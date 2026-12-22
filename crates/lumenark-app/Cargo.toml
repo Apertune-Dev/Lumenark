@@ -20,6 +20,7 @@ lumenark-image = { path = "../lumenark-image" }
 lumenark-services = { path = "../lumenark-services" }
 egui = { workspace = true }
 eframe = { workspace = true }
+egui_dock = { workspace = true }
 wgpu = { workspace = true }
 rfd = { workspace = true }
 tracing = { workspace = true }

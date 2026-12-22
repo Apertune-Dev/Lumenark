@@ -17,9 +17,12 @@ pub struct MaskInput {
 
 /// How strongly the mask selects a pixel (0.0 to 1.0).
 pub fn strength(mask: &Mask, input: MaskInput) -> f32 {
+    // Edge smoothing widens the transition zone, creating softer edges.
+    // It is additive with feather: both control the smoothstep width.
+    let effective_feather = mask.feather + mask.edge_smoothness;
     let mut selected = 0.0_f32;
     for component in &mask.components {
-        let shape = shape_strength(&component.shape, mask.feather, input);
+        let shape = shape_strength(&component.shape, effective_feather, input);
         selected = match component.combine {
             MaskCombine::Add => selected.max(shape),
             MaskCombine::Subtract => selected * (1.0 - shape),
@@ -228,5 +231,26 @@ mod tests {
         assert_eq!(at(&mask, 0.5, 0.5), 1.0);
         mask.density = 0.4;
         assert_eq!(at(&mask, 0.5, 0.5), 0.4);
+    }
+
+    #[test]
+    fn test_edge_smoothness_softens_edges() {
+        let shape = MaskShape::LinearGradient {
+            start: [0.5, 0.2],
+            end: [0.5, 0.6],
+        };
+        let mut mask = mask(vec![(MaskCombine::Add, shape)]);
+
+        // Without smoothing: sharp transition at the gradient boundary.
+        let sharp_edge = at(&mask, 0.5, 0.65);
+        assert_close(sharp_edge, 0.0);
+
+        // With edge smoothing: the transition zone widens.
+        mask.edge_smoothness = 0.5;
+        let smooth_edge = at(&mask, 0.5, 0.65);
+        assert!(
+            smooth_edge > sharp_edge,
+            "edge_smoothness should widen the transition: {smooth_edge} > {sharp_edge}"
+        );
     }
 }

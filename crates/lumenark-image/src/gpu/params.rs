@@ -49,7 +49,7 @@ impl CombineParams {
             has_mask: mask.is_some().into(),
             inverted: mask.is_some_and(|m| m.inverted).into(),
             component_count: mask.map_or(0, |m| m.components.len() as u32),
-            feather: mask.map_or(0.0, |m| m.feather),
+            feather: mask.map_or(0.0, |m| m.feather + m.edge_smoothness),
             density: mask.map_or(1.0, |m| m.density),
         }
     }

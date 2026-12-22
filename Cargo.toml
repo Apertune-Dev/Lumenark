@@ -35,6 +35,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 # UI
 egui = "0.38"
 eframe = { version = "0.38", features = ["wgpu"] }
+egui_dock = "0.23"
 # Must match eframe's wgpu version, so update egui, eframe and wgpu together.
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
