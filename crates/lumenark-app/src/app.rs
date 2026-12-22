@@ -117,7 +117,10 @@ pub struct LumenarkApp {
     /// Dockable panel layout state.
     dock_state: DockState<Tab>,
     /// Currently selected layer in the layer stack, if any.
+    /// This is the "primary" selection used for properties and canvas overlays.
     selected_layer: Option<LayerId>,
+    /// All selected layers for multi-select operations (group, delete, duplicate).
+    selected_layers: Vec<LayerId>,
     /// Name being edited inline (layer rename).
     renaming_layer: Option<LayerId>,
     /// Buffer for inline rename text field.
@@ -128,6 +131,8 @@ pub struct LumenarkApp {
     brush_size: f32,
     /// Current brush stroke being painted (accumulates points during drag).
     current_stroke: Vec<[f32; 2]>,
+    /// Whether to show the mask overlay on the canvas (hold `\`).
+    show_mask_overlay: bool,
 }
 
 /// Active canvas interaction mode.
@@ -161,11 +166,13 @@ impl LumenarkApp {
             tasks: TaskManager::new(),
             dock_state: create_default_dock_state(),
             selected_layer: None,
+            selected_layers: Vec::new(),
             renaming_layer: None,
             rename_buffer: String::new(),
             canvas_tool: CanvasTool::None,
             brush_size: 0.05,
             current_stroke: Vec::new(),
+            show_mask_overlay: false,
         };
 
         match open_default_catalog() {
@@ -888,6 +895,7 @@ impl LumenarkApp {
         match ungroup_layers(session, id) {
             Ok(child_ids) => {
                 self.selected_layer = child_ids.first().copied();
+                self.selected_layers = child_ids;
                 self.mark_edits_dirty();
                 self.show_status("Group dissolved");
             }
@@ -1042,11 +1050,40 @@ impl LumenarkApp {
         index: usize,
         selected: Option<LayerId>,
     ) {
-        let is_selected = selected == Some(layer.id);
+        let is_selected = selected == Some(layer.id) || self.selected_layers.contains(&layer.id);
         let is_renaming = self.renaming_layer == Some(layer.id);
         let is_group = matches!(layer.layer_type, LayerType::Group { .. });
 
         ui.horizontal(|ui| {
+            // Drag handle for reordering.
+            let (drag_rect, drag_response) =
+                ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::drag());
+            ui.painter().text(
+                drag_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "⠿",
+                egui::FontId::proportional(12.0),
+                ui.visuals().weak_text_color(),
+            );
+            drag_response.dnd_set_drag_payload(layer.id);
+
+            // Drop target: check if another layer is being dropped here.
+            if let Some(dragged_id) = drag_response.dnd_release_payload::<LayerId>() {
+                let dragged = *dragged_id;
+                if dragged != layer.id {
+                    self.reorder_layer_to(dragged, index);
+                }
+            }
+            // Highlight when a drag hovers over this row.
+            if drag_response.dnd_hover_payload::<LayerId>().is_some() {
+                ui.painter().rect_stroke(
+                    drag_rect,
+                    0.0,
+                    egui::Stroke::new(1.0, ui.visuals().selection.bg_fill),
+                    egui::StrokeKind::Inside,
+                );
+            }
+
             // Selection highlight background.
             if is_selected {
                 ui.visuals_mut().selection.bg_fill = ui.visuals().selection.bg_fill;
@@ -1109,7 +1146,9 @@ impl LumenarkApp {
                 };
                 let response = ui.selectable_label(is_selected, &label);
                 if response.clicked() {
-                    self.selected_layer = Some(layer.id);
+                    let ctrl = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
+                    let shift = ui.input(|i| i.modifiers.shift);
+                    self.handle_layer_click(layer.id, ctrl, shift);
                 }
                 if response.double_clicked() {
                     self.renaming_layer = Some(layer.id);
@@ -1153,6 +1192,37 @@ impl LumenarkApp {
 
     // ─── Layer operation helpers ───────────────────────────────────────
 
+    /// Handle a click on a layer row, supporting Ctrl+click (toggle) and
+    /// Shift+click (range select).
+    fn handle_layer_click(&mut self, id: LayerId, ctrl: bool, shift: bool) {
+        if ctrl {
+            // Toggle selection.
+            if self.selected_layers.contains(&id) {
+                self.selected_layers.retain(|&x| x != id);
+            } else {
+                self.selected_layers.push(id);
+            }
+            self.selected_layer = Some(id);
+        } else if shift {
+            // Range select from primary to clicked.
+            let Some(session) = &self.session else { return };
+            let layers = &session.graph().layers;
+            let primary_idx = self
+                .selected_layer
+                .and_then(|pid| layers.iter().position(|l| l.id == pid));
+            let clicked_idx = layers.iter().position(|l| l.id == id);
+            if let (Some(a), Some(b)) = (primary_idx, clicked_idx) {
+                let (start, end) = if a <= b { (a, b) } else { (b, a) };
+                self.selected_layers = layers[start..=end].iter().map(|l| l.id).collect();
+            }
+            self.selected_layer = Some(id);
+        } else {
+            // Single select.
+            self.selected_layer = Some(id);
+            self.selected_layers = vec![id];
+        }
+    }
+
     fn add_exposure_layer(&mut self) {
         let Some(session) = &mut self.session else {
             return;
@@ -1160,57 +1230,77 @@ impl LumenarkApp {
         let layer = Layer::exposure(0.0);
         let id = add_layer(session, layer);
         self.selected_layer = Some(id);
+        self.selected_layers = vec![id];
         self.mark_edits_dirty();
         self.show_status("Added exposure layer");
     }
 
     fn delete_selected_layer(&mut self) {
-        let Some(id) = self.selected_layer else {
+        if self.selected_layers.is_empty() {
             return;
-        };
+        }
         let Some(session) = &mut self.session else {
             return;
         };
-        match remove_layer(session, id) {
-            Ok(_) => {
-                self.selected_layer = None;
-                self.mark_edits_dirty();
-                self.show_status("Layer deleted");
+        let ids = self.selected_layers.clone();
+        let mut deleted = 0;
+        for id in &ids {
+            if remove_layer(session, *id).is_ok() {
+                deleted += 1;
             }
-            Err(e) => self.show_error("Failed to delete layer", &e),
         }
+        self.selected_layer = None;
+        self.selected_layers.clear();
+        self.mark_edits_dirty();
+        self.show_status(format!(
+            "Deleted {} layer{}",
+            deleted,
+            if deleted == 1 { "" } else { "s" }
+        ));
     }
 
     fn duplicate_selected_layer(&mut self) {
-        let Some(id) = self.selected_layer else {
+        if self.selected_layers.is_empty() {
             return;
-        };
+        }
         let Some(session) = &mut self.session else {
             return;
         };
-        match duplicate_layer(session, id) {
-            Ok(new_id) => {
-                self.selected_layer = Some(new_id);
-                self.mark_edits_dirty();
-                self.show_status("Layer duplicated");
+        let ids = self.selected_layers.clone();
+        let mut new_ids = Vec::new();
+        for id in &ids {
+            match duplicate_layer(session, *id) {
+                Ok(new_id) => new_ids.push(new_id),
+                Err(e) => {
+                    self.show_error("Failed to duplicate layer", &e);
+                    return;
+                }
             }
-            Err(e) => self.show_error("Failed to duplicate layer", &e),
         }
+        self.selected_layer = new_ids.last().copied();
+        self.selected_layers = new_ids;
+        self.mark_edits_dirty();
+        self.show_status("Layer(s) duplicated");
     }
 
     fn group_selected_layers(&mut self) {
-        let Some(id) = self.selected_layer else {
+        if self.selected_layers.is_empty() {
             return;
-        };
+        }
         let Some(session) = &mut self.session else {
             return;
         };
-        // For now, group just the selected layer. Multi-select comes later.
-        match group_layers(session, &[id], "Group") {
+        let ids = self.selected_layers.clone();
+        match group_layers(session, &ids, "Group") {
             Ok(group_id) => {
                 self.selected_layer = Some(group_id);
+                self.selected_layers = vec![group_id];
                 self.mark_edits_dirty();
-                self.show_status("Layer grouped");
+                self.show_status(format!(
+                    "Grouped {} layer{}",
+                    ids.len(),
+                    if ids.len() == 1 { "" } else { "s" }
+                ));
             }
             Err(e) => self.show_error("Failed to group layers", &e),
         }
@@ -1271,6 +1361,11 @@ impl LumenarkApp {
         }
     }
 
+    /// Reorder a dragged layer to the target index (used by drag-and-drop).
+    fn reorder_layer_to(&mut self, dragged_id: LayerId, target_index: usize) {
+        self.move_layer(dragged_id, target_index);
+    }
+
     fn mark_edits_dirty(&mut self) {
         self.unsaved_edits = true;
         self.preview.invalidate();
@@ -1294,6 +1389,9 @@ impl LumenarkApp {
 
     /// Handle global keyboard shortcuts.
     fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        // Mask overlay: hold `\` to show, release to hide.
+        self.show_mask_overlay = ctx.input(|i| i.key_down(egui::Key::Backslash));
+
         // Don't trigger shortcuts while typing in a text field.
         if ctx.memory(|m| m.focused().is_some()) {
             return;
@@ -1396,6 +1494,126 @@ impl LumenarkApp {
         }
         if brush_active {
             self.draw_brush_cursor(ui, area, image_size);
+        }
+        if self.show_mask_overlay {
+            self.draw_mask_overlay(ui, area, image_size, &selected_layer_data);
+        }
+    }
+
+    /// Draw a visual overlay showing where the selected layer's mask is active.
+    /// Uses simplified shape rendering (not per-pixel mask computation).
+    fn draw_mask_overlay(
+        &self,
+        ui: &mut egui::Ui,
+        area: egui::Rect,
+        image_size: [u32; 2],
+        selected_layer_data: &Option<(LayerId, Option<lumenark_core::Mask>)>,
+    ) {
+        let Some((_, Some(mask))) = selected_layer_data else {
+            return;
+        };
+
+        let painter = ui.painter_at(area);
+        let overlay_color = egui::Color32::from_rgba_unmultiplied(255, 50, 50, 80);
+        let outline_color = egui::Color32::from_rgba_unmultiplied(255, 100, 100, 200);
+
+        for component in &mask.components {
+            match &component.shape {
+                MaskShape::LinearGradient { start, end } => {
+                    let start_screen = self.canvas.image_to_screen(area, image_size, *start);
+                    let end_screen = self.canvas.image_to_screen(area, image_size, *end);
+
+                    // Draw a thick semi-transparent line showing the gradient axis.
+                    painter.line_segment(
+                        [start_screen, end_screen],
+                        egui::Stroke::new(40.0, overlay_color),
+                    );
+                    painter.line_segment(
+                        [start_screen, end_screen],
+                        egui::Stroke::new(2.0, outline_color),
+                    );
+
+                    // Draw perpendicular lines at start and end.
+                    let dir = (end_screen - start_screen).normalized();
+                    let perp = egui::vec2(-dir.y, dir.x) * 30.0;
+                    painter.line_segment(
+                        [start_screen - perp, start_screen + perp],
+                        egui::Stroke::new(2.0, outline_color),
+                    );
+                    painter.line_segment(
+                        [end_screen - perp, end_screen + perp],
+                        egui::Stroke::new(2.0, outline_color),
+                    );
+                }
+                MaskShape::RadialGradient {
+                    center,
+                    radius,
+                    rotation_degrees,
+                } => {
+                    let center_screen = self.canvas.image_to_screen(area, image_size, *center);
+                    let image_rect = self.canvas.image_rect_pub(area, image_size);
+                    let rx = radius[0] * image_rect.width();
+                    let ry = radius[1] * image_rect.height();
+
+                    // Draw ellipse outline.
+                    let points: Vec<egui::Pos2> = (0..64)
+                        .map(|i| {
+                            let angle = (i as f32 / 64.0) * std::f32::consts::TAU
+                                + rotation_degrees.to_radians();
+                            center_screen + egui::vec2(angle.cos() * rx, angle.sin() * ry)
+                        })
+                        .collect();
+                    painter.add(egui::Shape::convex_polygon(
+                        points,
+                        overlay_color,
+                        egui::Stroke::new(2.0, outline_color),
+                    ));
+                }
+                MaskShape::Brush { strokes } => {
+                    for stroke in strokes {
+                        if stroke.points.len() < 2 {
+                            continue;
+                        }
+                        let screen_points: Vec<egui::Pos2> = stroke
+                            .points
+                            .iter()
+                            .map(|uv| self.canvas.image_to_screen(area, image_size, *uv))
+                            .collect();
+                        let image_rect = self.canvas.image_rect_pub(area, image_size);
+                        let width = stroke.radius * image_rect.width() * 2.0;
+                        let color = if stroke.erase {
+                            egui::Color32::from_rgba_unmultiplied(50, 50, 255, 80)
+                        } else {
+                            overlay_color
+                        };
+                        painter.add(egui::Shape::line(
+                            screen_points,
+                            egui::Stroke::new(width, color),
+                        ));
+                    }
+                }
+                MaskShape::LuminanceRange { .. } | MaskShape::ColorRange { .. } => {
+                    // These are pixel-dependent; show a badge instead.
+                    let image_rect = self.canvas.image_rect_pub(area, image_size);
+                    painter.text(
+                        image_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "◐ Range Mask Active",
+                        egui::FontId::proportional(16.0),
+                        outline_color,
+                    );
+                }
+                MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => {
+                    let image_rect = self.canvas.image_rect_pub(area, image_size);
+                    painter.text(
+                        image_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "✦ AI Mask Active",
+                        egui::FontId::proportional(16.0),
+                        outline_color,
+                    );
+                }
+            }
         }
     }
 
