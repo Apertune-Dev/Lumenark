@@ -7,19 +7,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::{egui, egui_wgpu};
-use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
+use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::{Catalog, CatalogError};
-use lumenark_core::BaseAdjustments;
-use lumenark_services::{ImageSession, Renderer, export_image, open_image};
-use tracing::error;
+use lumenark_core::{BaseAdjustments, ImageRef};
+use lumenark_services::{
+    ExportJob, ExportOutcome, ImageSession, OverwritePolicy, Renderer, ServiceError, load_photo,
+    open_loaded,
+};
+use tracing::{error, warn};
 
 use crate::canvas::ImageCanvas;
 use crate::histogram::HistogramView;
 use crate::layers_panel::LayerSelection;
 use crate::mask_tools::MaskTools;
 use crate::preview::PreviewTexture;
-use crate::tasks::{TaskManager, TaskResult};
+use crate::settings::{Settings, SettingsFile, Tab, default_dock};
+use crate::tasks::{TaskResult, Tasks};
 use crate::theme::{self, ThemePreset};
+
+/// Seconds until edits that could not be saved are saved again.
+const SAVE_RETRY_SECONDS: f64 = 5.0;
 
 /// A main view, chosen with the module switcher.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,13 +34,6 @@ pub(crate) enum Module {
     Develop,
     Layers,
     Export,
-}
-
-/// Dockable panel tabs. Canvas is NOT a dock tab — it is a fixed central panel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Tab {
-    Tools,
-    Layers,
 }
 
 /// Tab viewer that renders dockable panels.
@@ -90,10 +90,16 @@ pub struct LumenarkApp {
     pub(crate) session: Option<ImageSession>,
     /// Whether the session has edits that are not in the catalog yet.
     unsaved_edits: bool,
+    /// When to try again after saving failed, in seconds since the start.
+    save_retry_at: Option<f64>,
+    /// The open photo and its virtual copies. Empty without a catalog.
+    variants: Vec<ImageRef>,
+    /// Number of images in the catalog.
+    image_count: usize,
     /// The active module.
     module: Module,
     /// Renders previews and exports.
-    renderer: Renderer,
+    renderer: Arc<Renderer>,
     /// The rendered preview of the session.
     preview: PreviewTexture,
     /// Histogram of the session.
@@ -104,16 +110,14 @@ pub struct LumenarkApp {
     status_message: String,
     /// Whether a status message is an error.
     status_is_error: bool,
-    /// Export quality setting.
-    export_quality: u8,
-    /// Active theme preset.
-    theme_preset: ThemePreset,
+    settings: Settings,
+    settings_file: SettingsFile,
     /// Whether the settings panel is open.
     settings_open: bool,
-    /// Background task manager (ADR-006).
-    tasks: TaskManager,
-    /// Dockable panel layout state.
-    dock_state: DockState<Tab>,
+    /// Loads and exports photos in the background (ADR-006).
+    tasks: Tasks,
+    /// Number of the latest request to open a photo.
+    latest_request: u64,
     /// Selected layers in the layer stack.
     pub(crate) selection: LayerSelection,
     /// Tools for editing masks on the canvas.
@@ -123,25 +127,29 @@ pub struct LumenarkApp {
 }
 
 impl LumenarkApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        theme::apply(&cc.egui_ctx);
+    pub fn new(cc: &eframe::CreationContext<'_>) -> std::io::Result<Self> {
+        let (settings_file, settings) = SettingsFile::load(settings_path());
+        theme::apply_preset(&cc.egui_ctx, settings.theme);
 
         let mut app = Self {
             catalog: None,
             session: None,
             unsaved_edits: false,
+            save_retry_at: None,
+            variants: Vec::new(),
+            image_count: 0,
             module: Module::Develop,
-            renderer: create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref()),
+            renderer: Arc::new(create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref())),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
             histogram: HistogramView::default(),
             canvas: ImageCanvas::default(),
             status_message: "Ready".to_string(),
             status_is_error: false,
-            export_quality: 90,
-            theme_preset: ThemePreset::default(),
+            settings,
+            settings_file,
             settings_open: false,
-            tasks: TaskManager::new(),
-            dock_state: create_default_dock_state(),
+            tasks: Tasks::new()?,
+            latest_request: 0,
             selection: LayerSelection::default(),
             mask_tools: MaskTools::default(),
             show_mask_overlay: false,
@@ -151,7 +159,8 @@ impl LumenarkApp {
             Ok(catalog) => app.catalog = Some(catalog),
             Err(e) => app.show_error("Catalog unavailable, edits will not be saved", &e),
         }
-        app
+        app.refresh_catalog_info();
+        Ok(app)
     }
 
     pub(crate) fn show_status(&mut self, message: impl Into<String>) {
@@ -167,43 +176,100 @@ impl LumenarkApp {
     }
 
     /// Ask for an image file and open it.
-    fn open_with_dialog(&mut self) {
+    fn open_with_dialog(&mut self, ctx: &egui::Context) {
         let file = rfd::FileDialog::new()
             .add_filter("Images", &["jpg", "jpeg", "png"])
             .pick_file();
 
         if let Some(path) = file {
-            self.open(&path);
+            self.open(ctx, path);
         }
     }
 
-    /// Open an image. On failure the current image stays open.
-    ///
-    /// Decoding stays synchronous — JPEG/PNG decode is fast. Export is the
-    /// blocking operation that benefits from background threads (ADR-006).
-    fn open(&mut self, path: &Path) {
-        self.save_edits();
+    /// Load an image in the background and show it when it is ready. Until then,
+    /// and if it fails, the current image stays open.
+    fn open(&mut self, ctx: &egui::Context, path: PathBuf) {
+        self.latest_request += 1;
+        let request = self.latest_request;
+        self.show_status(format!("Opening {}…", path.display()));
 
-        match open_image(self.catalog.as_ref(), &self.renderer, path) {
-            Ok(session) => {
-                let info = session.image_ref();
-                self.show_status(format!(
-                    "Loaded: {} ({}x{})",
-                    info.filename, info.width, info.height
-                ));
-                self.show_session(session);
+        let renderer = Arc::clone(&self.renderer);
+        self.tasks.run(
+            ctx,
+            move || load_photo(&renderer, &path).map(Box::new),
+            move |result| TaskResult::Loaded { request, result },
+        );
+    }
+
+    /// Show results of background tasks.
+    fn handle_finished_tasks(&mut self) {
+        while let Some(result) = self.tasks.next_result() {
+            match result {
+                // The user opened another photo in the meantime.
+                TaskResult::Loaded { request, .. } if request != self.latest_request => {}
+                TaskResult::Loaded {
+                    result: Ok(photo), ..
+                } => {
+                    // Saves edits first, in case it is the same photo.
+                    if !self.may_close_session() {
+                        self.show_status("Ready");
+                        continue;
+                    }
+                    match open_loaded(self.catalog.as_ref(), *photo) {
+                        Ok(session) => {
+                            let info = session.image_ref();
+                            self.show_status(format!(
+                                "Loaded: {} ({}x{})",
+                                info.filename, info.width, info.height
+                            ));
+                            self.show_session(session);
+                        }
+                        Err(e) => self.show_error("Failed to open image", &e),
+                    }
+                }
+                TaskResult::Loaded { result: Err(e), .. } => {
+                    self.show_error("Failed to open image", e.as_ref());
+                }
+                TaskResult::Exported(Ok(outcome)) => self.show_status(match outcome {
+                    ExportOutcome::Written(path) => format!("Exported: {}", path.display()),
+                    ExportOutcome::Skipped(path) => {
+                        format!("Not exported, file exists: {}", path.display())
+                    }
+                }),
+                TaskResult::Exported(Err(e)) => self.show_error("Export failed", e.as_ref()),
             }
-            Err(e) => self.show_error("Failed to open image", &e),
         }
     }
 
-    /// Replace the open image or variant.
+    /// Replace the open image.
     fn show_session(&mut self, session: ImageSession) {
         self.canvas.reset_view();
         self.histogram.reset();
-        self.preview.invalidate();
-        self.select_layers(Vec::new());
         self.session = Some(session);
+        self.show_other_edits();
+    }
+
+    /// Update everything that depends on the edits of the previous image or variant.
+    fn show_other_edits(&mut self) {
+        self.preview.invalidate();
+        self.histogram.invalidate();
+        self.select_layers(Vec::new());
+        self.refresh_catalog_info();
+    }
+
+    /// Read what the UI shows about the catalog. Not needed in every frame.
+    fn refresh_catalog_info(&mut self) {
+        let Some(catalog) = &self.catalog else { return };
+        let path = self.session.as_ref().map(|s| s.image_ref().path.clone());
+        let variants = path.map_or(Ok(Vec::new()), |path| catalog.list_variants(&path));
+        let result = variants.and_then(|variants| {
+            self.variants = variants;
+            self.image_count = catalog.count()?;
+            Ok(())
+        });
+        if let Err(e) = result {
+            self.show_error("Failed to read the catalog", &e);
+        }
     }
 
     /// Switch to another module and bring the panel it is about to the front.
@@ -213,31 +279,9 @@ impl LumenarkApp {
             Module::Layers => Tab::Layers,
             Module::Develop | Module::Export => Tab::Tools,
         };
-        if let Some(path) = self.dock_state.find_tab(&tab) {
+        if let Some(path) = self.settings.dock.find_tab(&tab) {
             // Fails only for a tab that does not exist.
-            let _ = self.dock_state.set_active_tab(path);
-        }
-    }
-
-    /// Poll background tasks and handle results. Call every frame.
-    fn poll_tasks(&mut self) {
-        for result in self.tasks.poll() {
-            match result {
-                TaskResult::Exported { path, result } => match result {
-                    Ok(()) => self.show_status(format!("Exported: {}", path.display())),
-                    Err(e) => {
-                        self.status_message = format!("Export failed: {e}");
-                        self.status_is_error = true;
-                    }
-                },
-                TaskResult::Failed { context, error } => {
-                    self.status_message = format!("{context}: {error}");
-                    self.status_is_error = true;
-                }
-                TaskResult::Decoded { .. } => {
-                    // Decode is synchronous; this variant is reserved for future use.
-                }
-            }
+            let _ = self.settings.dock.set_active_tab(path);
         }
     }
 
@@ -250,28 +294,62 @@ impl LumenarkApp {
         self.mark_edits_dirty();
     }
 
-    /// Write pending edits to the catalog. A failure is reported once, not retried.
-    ///
-    /// Returns `false` if there are edits that could not be saved.
-    fn save_edits(&mut self) -> bool {
-        if !std::mem::take(&mut self.unsaved_edits) {
-            return true;
-        }
-        if let (Some(catalog), Some(session)) = (&self.catalog, &self.session)
-            && let Err(e) = session.save(catalog)
+    /// Write pending edits to the catalog. On failure they stay pending.
+    fn save_edits(&mut self) -> Result<(), ServiceError> {
+        if self.unsaved_edits
+            && let (Some(catalog), Some(session)) = (&self.catalog, &self.session)
         {
-            self.show_error("Failed to save edits", &e);
-            return false;
+            session.save(catalog)?;
+            self.unsaved_edits = false;
         }
-        self.catalog.is_some()
+        Ok(())
+    }
+
+    /// Save after an edit. If that fails, tell the user and try again later.
+    fn save_automatically(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        if self.save_retry_at.is_some_and(|time| now < time) {
+            return;
+        }
+        let failed_before = self.save_retry_at.take().is_some();
+        match self.save_edits() {
+            Ok(()) if failed_before => self.show_status("Edits are saved again"),
+            Ok(()) => {}
+            Err(e) => {
+                self.save_retry_at = Some(now + SAVE_RETRY_SECONDS);
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(SAVE_RETRY_SECONDS));
+                if !failed_before {
+                    self.show_error("Failed to save edits, trying again", &e);
+                }
+            }
+        }
+    }
+
+    /// Save edits before other ones are shown. If that fails, ask the user whether
+    /// to lose them. Returns `false` if they must stay open.
+    fn may_close_session(&mut self) -> bool {
+        let Err(e) = self.save_edits() else {
+            return true;
+        };
+        error!(error = %e, "Failed to save edits");
+        let answer = rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Warning)
+            .set_title("Lumenark")
+            .set_description(format!(
+                "Your latest edits could not be saved: {e}\n\nContinue and lose them?"
+            ))
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show();
+        let may_close = answer == rfd::MessageDialogResult::Yes;
+        self.unsaved_edits = !may_close;
+        may_close
     }
 
     /// Save edits, tell the user, and exit, because the window cannot be drawn.
     fn exit_after_device_loss(&mut self) -> ! {
-        let saved = if self.save_edits() {
-            "Your edits are saved."
-        } else {
-            "Your latest edits could not be saved."
+        let saved = match self.save_edits() {
+            Ok(()) if !self.unsaved_edits => "Your edits are saved.",
+            _ => "Your latest edits could not be saved.",
         };
         // Drawn by the system, so it works without the graphics device.
         rfd::MessageDialog::new()
@@ -287,7 +365,7 @@ impl LumenarkApp {
     }
 
     /// Ask for a destination and export the image with edits applied.
-    fn export_with_dialog(&mut self) {
+    fn export_with_dialog(&mut self, ctx: &egui::Context) {
         let Some(session) = &self.session else {
             return;
         };
@@ -303,15 +381,21 @@ impl LumenarkApp {
             .save_file();
         let Some(path) = file else { return };
 
-        let result = export_image(
+        // The file dialog asks before replacing a file.
+        let job = ExportJob::new(
             self.catalog.as_ref(),
-            &self.renderer,
             session,
             &path,
-            self.export_quality,
+            self.settings.export_quality,
+            OverwritePolicy::Overwrite,
         );
-        match result {
-            Ok(()) => self.show_status(format!("Exported: {}", path.display())),
+        match job {
+            Ok(job) => {
+                self.show_status(format!("Exporting {}…", path.display()));
+                let renderer = Arc::clone(&self.renderer);
+                self.tasks
+                    .run(ctx, move || job.run(&renderer), TaskResult::Exported);
+            }
             Err(e) => self.show_error("Export failed", &e),
         }
     }
@@ -324,7 +408,7 @@ impl LumenarkApp {
             ui.separator();
 
             if ui.button("Open…").clicked() {
-                self.open_with_dialog();
+                self.open_with_dialog(ui.ctx());
             }
 
             let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
@@ -365,6 +449,13 @@ impl LumenarkApp {
         });
     }
 
+    fn save_settings(&mut self) {
+        if let Err(e) = self.settings_file.save(&self.settings) {
+            // Not worth a message on every click.
+            warn!(error = %e, "Failed to save settings");
+        }
+    }
+
     /// Render the settings panel as an overlay window.
     fn ui_settings(&mut self, ctx: &egui::Context) {
         if !self.settings_open {
@@ -381,10 +472,10 @@ impl LumenarkApp {
                 ui.horizontal(|ui| {
                     for preset in ThemePreset::all() {
                         if ui
-                            .selectable_label(self.theme_preset == *preset, preset.name())
+                            .selectable_label(self.settings.theme == *preset, preset.name())
                             .clicked()
                         {
-                            self.theme_preset = *preset;
+                            self.settings.theme = *preset;
                             theme::apply_preset(ui.ctx(), *preset);
                         }
                     }
@@ -394,8 +485,17 @@ impl LumenarkApp {
                 ui.strong("Export");
                 ui.horizontal(|ui| {
                     ui.label("JPEG quality");
-                    ui.add(egui::Slider::new(&mut self.export_quality, 1..=100));
+                    ui.add(egui::Slider::new(
+                        &mut self.settings.export_quality,
+                        1..=100,
+                    ));
                 });
+
+                ui.separator();
+                ui.strong("Panels");
+                if ui.button("Restore layout").clicked() {
+                    self.settings.dock = default_dock();
+                }
 
                 ui.separator();
                 ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
@@ -411,20 +511,11 @@ impl LumenarkApp {
         let Some(session) = &self.session else {
             return;
         };
-        let Some(catalog) = &self.catalog else {
+        if self.catalog.is_none() {
             return;
-        };
-
-        let path = session.image_ref().path.clone();
+        }
         let current_id = session.image_ref().id;
-
-        let variants = match catalog.list_variants(&path) {
-            Ok(v) => v,
-            Err(e) => {
-                self.show_error("Failed to list variants", &e);
-                return;
-            }
-        };
+        let variants = self.variants.clone();
 
         if variants.len() <= 1 {
             // Only one variant — just show a "create copy" button
@@ -481,11 +572,10 @@ impl LumenarkApp {
 
     /// Create a new virtual copy of the current image.
     fn create_variant(&mut self) {
-        self.save_edits();
-        let Some(session) = &self.session else {
+        if !self.may_close_session() {
             return;
-        };
-        let Some(catalog) = &self.catalog else {
+        }
+        let (Some(session), Some(catalog)) = (&self.session, &self.catalog) else {
             return;
         };
 
@@ -500,24 +590,20 @@ impl LumenarkApp {
 
     /// Switch to a different variant of the current image.
     fn switch_variant(&mut self, id: lumenark_core::ImageId) {
-        self.save_edits();
-        let Some(catalog) = &self.catalog else {
+        if !self.may_close_session() {
+            return;
+        }
+        let (Some(session), Some(catalog)) = (&mut self.session, &self.catalog) else {
             return;
         };
 
         match catalog.get_image(id) {
             Ok((image_ref, graph)) => {
-                // Re-open the image file and apply the variant's edit graph
-                let path = image_ref.path.clone();
-                match open_image(Some(catalog), &self.renderer, &path) {
-                    Ok(mut session) => {
-                        // Replace the session's graph and ref with the variant's
-                        session.replace_graph(image_ref.clone(), graph);
-                        self.show_session(session);
-                        self.show_status(format!("Switched to variant #{}", image_ref.variant));
-                    }
-                    Err(e) => self.show_error("Failed to switch variant", &e),
-                }
+                self.status_message = format!("Switched to variant #{}", image_ref.variant);
+                self.status_is_error = false;
+                // The photo is the same, so there is no need to load it again.
+                session.replace_graph(image_ref, graph);
+                self.show_other_edits();
             }
             Err(e) => self.show_error("Failed to load variant", &e),
         }
@@ -612,11 +698,14 @@ impl LumenarkApp {
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             ui.horizontal(|ui| {
                 ui.label("JPEG quality");
-                ui.add(egui::Slider::new(&mut self.export_quality, 1..=100));
+                ui.add(egui::Slider::new(
+                    &mut self.settings.export_quality,
+                    1..=100,
+                ));
             });
             ui.add_space(8.0);
             if ui.button("Export…").clicked() {
-                self.export_with_dialog();
+                self.export_with_dialog(ui.ctx());
             }
         });
     }
@@ -723,9 +812,11 @@ impl LumenarkApp {
             ui.colored_label(color, &self.status_message);
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(catalog) = &self.catalog
-                    && let Ok(count) = catalog.count()
-                {
+                if self.tasks.is_busy() {
+                    ui.spinner();
+                }
+                if self.catalog.is_some() {
+                    let count = self.image_count;
                     ui.label(format!(
                         "{} image{}",
                         count,
@@ -773,16 +864,6 @@ fn open_default_catalog() -> Result<Catalog, CatalogError> {
     )
 }
 
-/// Create the default dock layout: Tools above Layers in the side dock.
-/// Canvas is NOT part of the dock — it is a fixed central panel.
-fn create_default_dock_state() -> DockState<Tab> {
-    let mut dock_state = DockState::new(vec![Tab::Tools]);
-    dock_state
-        .main_surface_mut()
-        .split_below(NodeIndex::root(), 0.6, vec![Tab::Layers]);
-    dock_state
-}
-
 /// Location of an app's default catalog in the user's data directory.
 fn catalog_path(app: &str, extension: &str) -> PathBuf {
     directories::ProjectDirs::from("dev", app, app)
@@ -790,12 +871,18 @@ fn catalog_path(app: &str, extension: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(format!("{app}.{extension}")))
 }
 
+/// Location of the settings in the user's configuration directory.
+fn settings_path() -> PathBuf {
+    directories::ProjectDirs::from("dev", "lumenark", "lumenark")
+        .map(|dirs| dirs.config_dir().join("settings.json"))
+        .unwrap_or_else(|| PathBuf::from("lumenark-settings.json"))
+}
+
 impl eframe::App for LumenarkApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
 
-        // Poll background tasks (ADR-006)
-        self.poll_tasks();
+        self.handle_finished_tasks();
 
         // Keyboard shortcuts.
         self.handle_keyboard_shortcuts(ctx);
@@ -830,8 +917,7 @@ impl eframe::App for LumenarkApp {
             .size_range(200.0..=500.0)
             .resizable(true)
             .show(ui, |ui| {
-                let mut dock_state =
-                    std::mem::replace(&mut self.dock_state, DockState::new(vec![Tab::Tools]));
+                let mut dock_state = std::mem::replace(&mut self.settings.dock, default_dock());
                 {
                     let mut viewer = AppTabViewer { app: self };
                     DockArea::new(&mut dock_state)
@@ -839,7 +925,7 @@ impl eframe::App for LumenarkApp {
                         .show_leaf_close_all_buttons(false)
                         .show_inside(ui, &mut viewer);
                 }
-                self.dock_state = dock_state;
+                self.settings.dock = dock_state;
             });
 
         // Central panel: the image canvas. Fixed — never moves or closes.
@@ -864,18 +950,32 @@ impl eframe::App for LumenarkApp {
             if let Some(session) = &mut self.session {
                 session.finish_step();
             }
-            self.save_edits();
+            self.save_automatically(ctx);
+        }
+        // Every setting is changed with the mouse.
+        if ctx.input(|i| i.pointer.any_released()) {
+            self.save_settings();
         }
     }
 
     fn on_exit(&mut self) {
-        self.save_edits();
+        self.save_settings();
+        if let Err(e) = self.save_edits() {
+            error!(error = %e, "Failed to save edits");
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Lumenark")
+                .set_description(format!("Your latest edits could not be saved: {e}"))
+                .show();
+        }
     }
 }
 
 impl Drop for LumenarkApp {
     /// Save edits even if the app ends because of a panic.
     fn drop(&mut self) {
-        self.save_edits();
+        if let Err(e) = self.save_edits() {
+            error!(error = %e, "Failed to save edits");
+        }
     }
 }

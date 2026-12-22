@@ -1,9 +1,11 @@
 //! The editing session for one open image.
 
+use std::sync::Arc;
+
 use image::RgbaImage;
 use lumenark_catalog::Catalog;
 use lumenark_core::{EditGraph, ImageRef, LayerId};
-use lumenark_image::{Histogram, HistogramTask, Photo, Preview, Renderer, View};
+use lumenark_image::{Histogram, HistogramTask, Metadata, Photo, Preview, Renderer, View};
 
 use crate::error::ServiceError;
 
@@ -16,7 +18,10 @@ const MAX_UNDO_STEPS: usize = 100;
 pub struct ImageSession {
     pub(crate) image_ref: ImageRef,
     pub(crate) graph: EditGraph,
-    pub(crate) photo: Photo,
+    /// Shared with exports that run in the background.
+    pub(crate) photo: Arc<Photo>,
+    /// Metadata of the file, for exports.
+    pub(crate) metadata: Arc<Metadata>,
     history: History,
 }
 
@@ -39,12 +44,18 @@ impl History {
 }
 
 impl ImageSession {
-    pub(crate) fn new(image_ref: ImageRef, graph: EditGraph, photo: Photo) -> Self {
+    pub(crate) fn new(
+        image_ref: ImageRef,
+        graph: EditGraph,
+        photo: Photo,
+        metadata: Metadata,
+    ) -> Self {
         Self {
             history: History::new(&graph),
             image_ref,
             graph,
-            photo,
+            photo: Arc::new(photo),
+            metadata: Arc::new(metadata),
         }
     }
 

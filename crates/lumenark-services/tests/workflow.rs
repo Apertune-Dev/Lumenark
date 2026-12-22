@@ -8,8 +8,8 @@ use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
 use lumenark_core::EditGraph;
 use lumenark_services::{
-    ExportOutcome, OverwritePolicy, Renderer, ServiceError, export_image, export_image_with_policy,
-    open_image,
+    ExportJob, ExportOutcome, OverwritePolicy, Renderer, ServiceError, export_image,
+    export_image_with_policy, open_image,
 };
 
 fn write_png(dir: &Path, name: &str) -> PathBuf {
@@ -205,4 +205,41 @@ fn unsupported_format_is_not_added_to_the_catalog() {
     let result = open_image(Some(&catalog), &Renderer::cpu(), Path::new("/photos/a.cr3"));
     assert!(matches!(result, Err(ServiceError::Image(_))));
     assert_eq!(catalog.count().unwrap(), 0);
+}
+
+#[test]
+fn a_background_export_does_not_see_later_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = write_png(dir.path(), "a.png");
+    let output = dir.path().join("b.png");
+    let mut session = open_image(None, &Renderer::cpu(), &source).unwrap();
+
+    session.set_exposure(-1.0);
+    let job = ExportJob::new(None, &session, &output, 90, OverwritePolicy::Error).unwrap();
+    session.set_exposure(0.0);
+    let thread = std::thread::spawn(move || job.run(&Renderer::cpu()));
+    let outcome = thread.join().unwrap().unwrap();
+
+    assert_eq!(outcome, ExportOutcome::Written(output.clone()));
+    let exported = image::open(&output).unwrap().to_rgba8();
+    assert_eq!(exported.get_pixel(0, 0), &Rgba([188, 188, 188, 255]));
+}
+
+#[test]
+fn edits_that_could_not_be_saved_can_be_saved_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = write_png(dir.path(), "a.png");
+    let path = dir.path().join("test.lumcat");
+    let catalog = Catalog::open_or_create(&path).unwrap();
+    let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+    session.set_exposure(1.5);
+
+    let other_program = rusqlite::Connection::open(&path).unwrap();
+    other_program.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert!(session.save(&catalog).is_err());
+    other_program.execute_batch("ROLLBACK").unwrap();
+    session.save(&catalog).unwrap();
+
+    let reopened = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+    assert_eq!(reopened.graph().base.exposure, 1.5);
 }

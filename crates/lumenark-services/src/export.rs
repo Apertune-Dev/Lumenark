@@ -2,9 +2,11 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use lumenark_catalog::Catalog;
-use lumenark_image::{Renderer, encode_image};
+use lumenark_core::EditGraph;
+use lumenark_image::{Metadata, Photo, Renderer, encode_image};
 use same_file::Handle;
 use tracing::info;
 
@@ -66,20 +68,61 @@ pub fn export_image_with_policy(
     quality: u8,
     policy: OverwritePolicy,
 ) -> Result<ExportOutcome, ServiceError> {
-    if is_original(catalog, session, destination)? {
-        return Err(ServiceError::WouldOverwriteOriginal(
-            destination.to_path_buf(),
-        ));
+    ExportJob::new(catalog, session, destination, quality, policy)?.run(renderer)
+}
+
+/// An export of the edits as they are now, which can run on another thread.
+pub struct ExportJob {
+    photo: Arc<Photo>,
+    metadata: Arc<Metadata>,
+    graph: EditGraph,
+    /// Files that must not be overwritten.
+    originals: Vec<PathBuf>,
+    destination: PathBuf,
+    quality: u8,
+    policy: OverwritePolicy,
+}
+
+impl ExportJob {
+    /// Collect everything the export needs. This is fast.
+    pub fn new(
+        catalog: Option<&Catalog>,
+        session: &ImageSession,
+        destination: &Path,
+        quality: u8,
+        policy: OverwritePolicy,
+    ) -> Result<Self, ServiceError> {
+        let mut originals = vec![session.image_ref.path.clone()];
+        if let Some(catalog) = catalog {
+            let images = catalog.list_images()?;
+            originals.extend(images.into_iter().map(|image| image.path));
+        }
+        Ok(Self {
+            photo: Arc::clone(&session.photo),
+            metadata: Arc::clone(&session.metadata),
+            graph: session.graph.clone(),
+            originals,
+            destination: destination.to_path_buf(),
+            quality,
+            policy,
+        })
     }
 
-    let Some(final_path) = resolve_destination(destination, policy)? else {
-        info!(path = %destination.display(), "Skipped export (file exists)");
-        return Ok(ExportOutcome::Skipped(destination.to_path_buf()));
-    };
+    /// Render and write the file.
+    pub fn run(self, renderer: &Renderer) -> Result<ExportOutcome, ServiceError> {
+        if is_original(&self.originals, &self.destination)? {
+            return Err(ServiceError::WouldOverwriteOriginal(self.destination));
+        }
+        let Some(path) = resolve_destination(&self.destination, self.policy)? else {
+            info!(path = %self.destination.display(), "Skipped export (file exists)");
+            return Ok(ExportOutcome::Skipped(self.destination));
+        };
 
-    encode_image(&session.render_full(renderer)?, &final_path, quality)?;
-    info!(path = %final_path.display(), "Exported image");
-    Ok(ExportOutcome::Written(final_path))
+        let image = renderer.render_full(&self.photo, &self.graph)?;
+        encode_image(&image, &self.metadata, &path, self.quality)?;
+        info!(path = %path.display(), "Exported image");
+        Ok(ExportOutcome::Written(path))
+    }
 }
 
 /// The path to write to, or `None` if the export must be skipped.
@@ -117,25 +160,14 @@ fn resolve_destination(
     }
 }
 
-/// Whether `destination` is the session's source file or any cataloged image.
+/// Whether `destination` is one of `originals`.
 ///
 /// Also finds originals that are reached through another path: a relative path,
 /// a symbolic link, or a hard link.
-fn is_original(
-    catalog: Option<&Catalog>,
-    session: &ImageSession,
-    destination: &Path,
-) -> Result<bool, ServiceError> {
-    let source = &session.image_ref.path;
-    if destination == source {
+fn is_original(originals: &[PathBuf], destination: &Path) -> Result<bool, ServiceError> {
+    if originals.iter().any(|original| original == destination) {
         return Ok(true);
     }
-    if let Some(catalog) = catalog
-        && catalog.find_by_path(destination)?.is_some()
-    {
-        return Ok(true);
-    }
-
     // Only an existing file can be the same file under another path.
     let existing = match Handle::from_path(destination) {
         Ok(handle) => handle,
@@ -144,16 +176,6 @@ fn is_original(
     };
     // An original that cannot be opened (e.g. on a disconnected drive) is not
     // the destination, which could be opened.
-    let is_same = |path: &Path| Handle::from_path(path).is_ok_and(|handle| handle == existing);
-
-    if is_same(source) {
-        return Ok(true);
-    }
-    let Some(catalog) = catalog else {
-        return Ok(false);
-    };
-    Ok(catalog
-        .list_images()?
-        .iter()
-        .any(|image| is_same(&image.path)))
+    let is_same = |path: &PathBuf| Handle::from_path(path).is_ok_and(|handle| handle == existing);
+    Ok(originals.iter().any(is_same))
 }

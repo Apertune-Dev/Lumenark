@@ -9,12 +9,21 @@ use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use tracing::debug;
 
 use crate::error::ImageError;
+use crate::metadata::Metadata;
+
+/// A decoded image file.
+#[derive(Debug)]
+pub struct DecodedImage {
+    pub image: RgbaImage,
+    pub metadata: Metadata,
+}
 
 /// Decode an image file into an RGBA buffer.
 ///
 /// JPEG and PNG are supported. The image is turned upright if the camera stored
-/// it sideways (EXIF orientation).
-pub fn decode_image(path: &Path) -> Result<RgbaImage, ImageError> {
+/// it sideways (EXIF orientation). Images with more than 8 bits per channel are
+/// reduced to 8 bits.
+pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     debug!(path = %path.display(), "Decoding image");
     let decode_error = |source| ImageError::Decode {
         path: path.to_path_buf(),
@@ -23,17 +32,18 @@ pub fn decode_image(path: &Path) -> Result<RgbaImage, ImageError> {
 
     let mut decoder = open_decoder(path)?;
     let orientation = read_orientation(&mut decoder);
+    let metadata = Metadata::read(&mut decoder);
     let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     img.apply_orientation(orientation);
 
-    let rgba = img.into_rgba8();
+    let image = img.into_rgba8();
     debug!(
-        width = rgba.width(),
-        height = rgba.height(),
+        width = image.width(),
+        height = image.height(),
         "Image decoded"
     );
 
-    Ok(rgba)
+    Ok(DecodedImage { image, metadata })
 }
 
 /// Get the dimensions of an upright image without fully decoding it.
@@ -81,7 +91,7 @@ mod tests {
         let path = dir.path().join("test.jpg");
         create_test_jpeg(&path, 100, 80);
 
-        let img = decode_image(&path).unwrap();
+        let img = decode_image(&path).unwrap().image;
         assert_eq!(img.width(), 100);
         assert_eq!(img.height(), 80);
     }
@@ -93,7 +103,7 @@ mod tests {
         let img = RgbaImage::from_pixel(50, 50, image::Rgba([0, 255, 0, 255]));
         img.save(&path).unwrap();
 
-        let decoded = decode_image(&path).unwrap();
+        let decoded = decode_image(&path).unwrap().image;
         assert_eq!(decoded.width(), 50);
         assert_eq!(decoded.height(), 50);
     }
@@ -144,7 +154,7 @@ mod tests {
         encoder.set_exif_metadata(exif_orientation(6)).unwrap();
         stored.write_with_encoder(encoder).unwrap();
 
-        let upright = decode_image(&path).unwrap();
+        let upright = decode_image(&path).unwrap().image;
         assert_eq!(upright.dimensions(), (40, 60));
         assert_eq!(image_dimensions(&path).unwrap(), (40, 60));
         assert_eq!(upright.get_pixel(20, 5), &image::Rgba([255, 0, 0, 255]));

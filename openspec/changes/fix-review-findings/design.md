@@ -39,3 +39,28 @@ for every pull request.
 - **Tools on the canvas** (`mask_tools.rs`) are ordinary egui widgets on top of
   the photo. egui decides which one gets a drag, and the photo gets the rest. The
   brush reads every pointer event, since a slow frame can contain several.
+
+## Reliability
+
+- **Background work:** opening and exporting are split into a fast part that uses
+  the catalog, on the UI thread, and a slow part without it (`load_photo`,
+  `ExportJob::run`). The catalog connection therefore stays on one thread. A
+  number identifies the latest request to open a photo, and older results are
+  dropped. The runtime waits for running tasks when the app closes.
+- **GPU:** both threads share one renderer. It is locked for one export tile at a
+  time, so the preview waits for a tile at most.
+- **GPU tests:** some Vulkan drivers (seen with Mesa 26.2) crash when one thread
+  creates or drops an instance while another one uses the loader. All tests share
+  one instance that is never dropped. The app only ever has one.
+- **Metadata:** copied as it is, except for the orientation and the link to the
+  embedded preview. EXIF data that is too large for a JPEG file is left out,
+  because the encoder would write a damaged file. Profiles that are not RGB do
+  not apply to the decoded pixels and are left out as well.
+- **Settings:** a JSON file in the configuration directory, not the catalog,
+  since it does not depend on photos. A layout that lacks a panel is ignored.
+
+### Known limits
+
+- Images with 16 bits per channel are still reduced to 8 bits when opened.
+- Colors are treated as sRGB when editing and displaying, whatever the profile.
+- Without a graphics card, previews are rendered on the UI thread.

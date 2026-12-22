@@ -5,6 +5,8 @@ use lumenark_image::{Histogram, HistogramTask};
 use lumenark_services::{ImageSession, Renderer, ServiceError};
 
 const HEIGHT: f32 = 84.0;
+/// Dark in every theme, because the colors of the curves are added to it.
+const BACKGROUND: Color32 = Color32::from_gray(0x14);
 /// Neighboring values drawn as one point. Brightening 8-bit photos leaves gaps
 /// between values, which would look like a comb.
 const VALUES_PER_POINT: usize = 4;
@@ -59,11 +61,10 @@ impl HistogramView {
         let size = vec2(ui.available_width(), HEIGHT);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
-        let visuals = ui.visuals();
-        painter.rect_filled(rect, 0.0, visuals.extreme_bg_color);
+        painter.rect_filled(rect, 0.0, BACKGROUND);
         for quarter in [0.25, 0.5, 0.75] {
             let x = egui::lerp(rect.x_range(), quarter);
-            let line = Stroke::new(1.0_f32, visuals.faint_bg_color);
+            let line = Stroke::new(1.0_f32, Color32::from_gray(0x1d));
             painter.vline(x, rect.y_range(), line);
         }
 

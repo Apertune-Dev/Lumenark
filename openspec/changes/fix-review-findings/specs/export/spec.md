@@ -10,6 +10,25 @@ An export SHALL replace an existing file only once the new file is complete.
 - **WHEN** exporting over a previous export fails, for example because the disk is full
 - **THEN** the previous export SHALL still be there, unchanged
 
+### Requirement: Metadata Is Kept
+
+Until users can choose metadata, exports SHALL contain the EXIF data and the RGB
+color profile of the original. The orientation SHALL match the exported pixels,
+and an embedded preview of the unedited photo SHALL NOT be shown by viewers.
+
+#### Scenario: Photo with a wide color profile
+- **WHEN** a user exports a photo that has an Adobe RGB profile
+- **THEN** the export SHALL have the same profile
+
+### Requirement: Responsive While Exporting
+
+Exports SHALL run in the background with the edits at the time of the export.
+Closing the app SHALL not cut off a running export.
+
+#### Scenario: Edit during an export
+- **WHEN** a user changes the photo while it is being exported
+- **THEN** the export SHALL not contain that change
+
 ## MODIFIED Requirements
 
 ### Requirement: Non-Destructive Export

@@ -12,7 +12,7 @@ wrappers but are flagged below.
 | Need | Crate | License | Notes |
 |---|---|---|---|
 | UI framework | `egui` / `eframe` | MIT OR Apache-2.0 | **CONFIRMED** — see `ui-framework-decision.md` |
-| Dockable panels | `egui_dock` | MIT | Panel layout system |
+| Dockable panels | `egui_dock` (`serde`) | MIT | Panel layout system. The feature stores the layout |
 | Extra widgets | `egui_extras` | MIT OR Apache-2.0 | Tables, spinners, date picker |
 | Native file dialogs | `rfd` | MIT | Async, cross-platform |
 | Global hotkeys | `global-hotkey` | Apache-2.0 | System-wide shortcuts (optional) |

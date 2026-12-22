@@ -38,3 +38,12 @@ Shortcuts SHALL be ignored while the user types text, and only then.
 #### Scenario: Shortcut after using a slider
 - **WHEN** a user changed a slider and then presses a shortcut
 - **THEN** the shortcut SHALL work
+
+### Requirement: Settings Persist
+
+The theme, the JPEG quality, and the panel layout SHALL persist across sessions.
+Damaged settings SHALL be replaced by defaults and SHALL NOT prevent the start.
+
+#### Scenario: Restart
+- **WHEN** a user chooses the light theme and restarts the app
+- **THEN** the light theme SHALL be active from the start

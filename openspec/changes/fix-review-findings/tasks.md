@@ -25,3 +25,15 @@
 - [x] Panels cannot be lost; modules show their own tools
 - [x] Rename field gets the focus; shortcuts work unless text is typed
 - [ ] Try handles and brush on a real graphics card, on Windows, and on macOS
+
+## 3. Reliability
+
+- [x] GPU tests do not crash with new Vulkan drivers
+- [x] Layer tests check the real functions
+- [x] Photos are opened and exported in the background
+- [x] Failed saving is repeated; no edits are lost silently
+- [x] Switching variants does not load the photo again
+- [x] No database queries in every frame
+- [x] Exports keep EXIF data and the color profile
+- [x] Theme, JPEG quality, and panel layout persist
+- [x] Histogram is readable in the light theme

@@ -27,9 +27,6 @@ pub enum ServiceError {
     #[error("Layer not found: {0:?}")]
     LayerNotFound(LayerId),
 
-    #[error("Cannot remove the background layer")]
-    CannotRemoveBackground,
-
     #[error("Layer {0:?} is not a group")]
     NotAGroup(LayerId),
 

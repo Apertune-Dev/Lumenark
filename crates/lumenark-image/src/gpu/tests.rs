@@ -11,9 +11,12 @@ use crate::renderer::{Photo, Preview, Renderer};
 use crate::source::Source;
 use crate::test_support::{complex_graph, graph, photo};
 
+/// Shared by all tests and never dropped. Some Vulkan drivers crash when one
+/// thread creates or drops an instance while another thread uses one.
+static INSTANCE: LazyLock<wgpu::Instance> = LazyLock::new(wgpu::Instance::default);
+
 fn adapters() -> Vec<wgpu::Adapter> {
-    let instance = wgpu::Instance::default();
-    pollster::block_on(instance.enumerate_adapters(wgpu::Backends::PRIMARY))
+    pollster::block_on(INSTANCE.enumerate_adapters(wgpu::Backends::PRIMARY))
 }
 
 /// One renderer per adapter, with the adapter's name.

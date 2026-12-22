@@ -1,6 +1,6 @@
 use image::{Rgba, RgbaImage};
 use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef};
-use lumenark_image::Renderer;
+use lumenark_image::{Metadata, Renderer};
 
 use super::*;
 
@@ -9,7 +9,12 @@ fn session(names: &[&str]) -> ImageSession {
     let image = RgbaImage::from_pixel(8, 4, Rgba([100, 100, 100, 255]));
     let image_ref = ImageRef::new("a.png".into(), 8, 4, ImageFormat::Png, String::new());
     let graph = EditGraph::new(ImageId::new());
-    let mut session = ImageSession::new(image_ref, graph, Renderer::cpu().prepare(image));
+    let mut session = ImageSession::new(
+        image_ref,
+        graph,
+        Renderer::cpu().prepare(image),
+        Metadata::default(),
+    );
     for name in names {
         let mut layer = Layer::exposure(0.0);
         layer.name = (*name).to_string();

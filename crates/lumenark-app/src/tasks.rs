@@ -1,100 +1,135 @@
-//! Background task management (ADR-006).
+//! Work on background threads (ADR-006), so that the window stays responsive.
 //!
-//! CPU-intensive operations (decoding, export, CPU rendering) run on
-//! background threads so the UI never blocks. Results are delivered
-//! through channels polled in the update loop.
+//! Results come back through a channel that the app reads in every frame.
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::error::Error;
 
-use image::RgbaImage;
+use eframe::egui;
+use lumenark_services::{ExportOutcome, LoadedPhoto, ServiceError};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
-/// Messages sent from background threads to the UI.
-#[allow(dead_code)] // Decoded variant reserved for future async decode integration
+/// Why a task has no result: it failed, or it ended because of a bug.
+pub type TaskError = Box<dyn Error + Send + Sync>;
+
+/// The result of a background task.
 pub enum TaskResult {
-    /// An image was decoded and is ready to display.
-    Decoded { path: PathBuf, image: RgbaImage },
-    /// An export completed.
-    Exported {
-        path: PathBuf,
-        result: Result<(), String>,
+    /// A photo is ready to be shown, or could not be opened.
+    Loaded {
+        /// Number of the request, to recognize outdated ones.
+        request: u64,
+        result: Result<Box<LoadedPhoto>, TaskError>,
     },
-    /// A background task failed.
-    Failed { context: String, error: String },
+    Exported(Result<ExportOutcome, TaskError>),
 }
 
-/// Manages the tokio runtime and background task channels.
+/// Runs tasks and collects their results.
 ///
-/// Infrastructure for ADR-006. The runtime and channels are active;
-/// individual task methods are wired into app flows incrementally.
-pub struct TaskManager {
+/// Dropping it waits for running tasks, so that no export is cut off.
+pub struct Tasks {
     runtime: Runtime,
     sender: mpsc::UnboundedSender<TaskResult>,
     receiver: mpsc::UnboundedReceiver<TaskResult>,
+    running: usize,
 }
 
-impl TaskManager {
-    pub fn new() -> Self {
-        let runtime = Runtime::new().expect("Failed to create tokio runtime");
+impl Tasks {
+    pub fn new() -> std::io::Result<Self> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            // It only waits. The work runs on separate threads for blocking tasks.
+            .worker_threads(1)
+            .build()?;
         let (sender, receiver) = mpsc::unbounded_channel();
-        Self {
+        Ok(Self {
             runtime,
             sender,
             receiver,
-        }
+            running: 0,
+        })
     }
 
-    /// Decode an image file on a background thread.
-    #[allow(dead_code)] // Wired when async decode is integrated
-    pub fn decode_image(&self, path: PathBuf) {
+    /// Run `work` on another thread. `ctx` shows a new frame when it is done.
+    pub fn run<T: Send + 'static>(
+        &mut self,
+        ctx: &egui::Context,
+        work: impl FnOnce() -> Result<T, ServiceError> + Send + 'static,
+        to_result: impl FnOnce(Result<T, TaskError>) -> TaskResult + Send + 'static,
+    ) {
+        self.running += 1;
         let sender = self.sender.clone();
-        self.runtime
-            .spawn_blocking(move || match lumenark_image::decode_image(&path) {
-                Ok(image) => {
-                    let _ = sender.send(TaskResult::Decoded { path, image });
-                }
-                Err(e) => {
-                    let _ = sender.send(TaskResult::Failed {
-                        context: "Failed to decode image".to_string(),
-                        error: e.to_string(),
-                    });
-                }
-            });
-    }
-
-    /// Encode a pre-rendered image to disk on a background thread.
-    ///
-    /// Rendering happens on the UI thread (GPU-accelerated, fast).
-    /// Encoding (JPEG/PNG compression) is the slow part moved off-thread.
-    #[allow(dead_code)] // Wired when async export is integrated
-    pub fn encode_export(&self, image: Arc<RgbaImage>, destination: PathBuf, quality: u8) {
-        let sender = self.sender.clone();
-        self.runtime.spawn_blocking(move || {
-            let result = lumenark_image::encode_image(&image, &destination, quality)
-                .map_err(|e| e.to_string());
-            let _ = sender.send(TaskResult::Exported {
-                path: destination,
-                result,
-            });
+        let ctx = ctx.clone();
+        let work = self.runtime.spawn_blocking(work);
+        self.runtime.spawn(async move {
+            // Also reports a panic. Otherwise the app would wait forever.
+            let result = match work.await {
+                Ok(result) => result.map_err(TaskError::from),
+                Err(e) => Err(e.into()),
+            };
+            // Fails only if the app is closing.
+            let _ = sender.send(to_result(result));
+            ctx.request_repaint();
         });
     }
 
-    /// Poll for completed tasks. Call this every frame.
-    ///
-    /// Returns all pending results, or an empty vector if none are ready.
-    pub fn poll(&mut self) -> Vec<TaskResult> {
-        let mut results = Vec::new();
-        while let Ok(result) = self.receiver.try_recv() {
-            results.push(result);
-        }
-        results
+    /// The next finished task, if there is one.
+    pub fn next_result(&mut self) -> Option<TaskResult> {
+        let result = self.receiver.try_recv().ok()?;
+        self.running -= 1;
+        Some(result)
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.running > 0
     }
 }
 
-impl Default for TaskManager {
-    fn default() -> Self {
-        Self::new()
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn result_of(
+        work: impl FnOnce() -> Result<ExportOutcome, ServiceError> + Send + 'static,
+    ) -> Result<ExportOutcome, TaskError> {
+        let mut tasks = Tasks::new().unwrap();
+        tasks.run(&egui::Context::default(), work, TaskResult::Exported);
+        assert!(tasks.is_busy());
+        let result = tasks.receiver.blocking_recv().unwrap();
+        match result {
+            TaskResult::Exported(result) => result,
+            TaskResult::Loaded { .. } => panic!("wrong kind of result"),
+        }
+    }
+
+    #[test]
+    fn test_results_and_errors_are_delivered() {
+        let outcome = ExportOutcome::Written(PathBuf::from("a.jpg"));
+        let expected = outcome.clone();
+        assert_eq!(result_of(|| Ok(outcome)).unwrap(), expected);
+        let error = result_of(|| Err(ServiceError::NothingToGroup)).unwrap_err();
+        assert_eq!(error.to_string(), "No layers to group");
+    }
+
+    #[test]
+    fn test_a_panic_is_reported_as_error() {
+        assert!(result_of(|| panic!("bug")).is_err());
+    }
+
+    #[test]
+    fn test_waits_for_running_tasks() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut tasks = Tasks::new().unwrap();
+        let (started, has_started) = std::sync::mpsc::channel();
+        let work = move || {
+            started.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            sender.send(()).unwrap();
+            Ok(ExportOutcome::Written(PathBuf::new()))
+        };
+        tasks.run(&egui::Context::default(), work, TaskResult::Exported);
+        has_started.recv().unwrap();
+        drop(tasks);
+        assert!(receiver.try_recv().is_ok());
     }
 }
