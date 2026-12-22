@@ -2,7 +2,7 @@
 
 ## Philosophy
 
-Apertune treats AI as a **pluggable, user-controlled subsystem**, not a cloud
+Lumenark treats AI as a **pluggable, user-controlled subsystem**, not a cloud
 dependency. Every AI feature must work fully offline with local models. Hosted
 providers are an opt-in convenience. The user decides — per feature — what
 engine processes their images.
@@ -131,7 +131,7 @@ pub struct AiResponse {
 Settings store a routing table mapping each capability to a provider ID:
 
 ```toml
-# Example: apertune.toml (user settings)
+# Example: lumenark.toml (user settings)
 [ai.routing]
 denoise = "ort-local-realesrgan"
 sharpen = "candle-local-sharpen"
@@ -145,7 +145,7 @@ api_key_ref = "keychain:mistral"   # stored in OS keychain, not plaintext
 model = "pixtral-12b"
 
 [ai.providers.ort-local-realesrgan]
-model_path = "~/.local/share/apertune/models/RealESRGAN-x4.onnx"
+model_path = "~/.local/share/lumenark/models/RealESRGAN-x4.onnx"
 threads = 8
 ```
 
@@ -175,4 +175,4 @@ client respects the user's provider preferences.
   must acknowledge a dialog explaining that image data will leave the machine.
 - **Local model sandbox:** local inference runs in-process but models are
   loaded from user-specified paths; no auto-download without consent.
-- **No telemetry:** Apertune collects zero telemetry. AI usage never phones home.
+- **No telemetry:** Lumenark collects zero telemetry. AI usage never phones home.

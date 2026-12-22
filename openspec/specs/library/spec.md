@@ -13,13 +13,27 @@ application state.
 
 #### Scenario: Create new catalog
 - **WHEN** a user creates a new catalog
-- **THEN** a single `.apcat` file SHALL be created at the chosen location
+- **THEN** a single `.lumcat` file SHALL be created at the chosen location
 - **THEN** the catalog SHALL be self-contained and portable
 
 #### Scenario: Open existing catalog
 - **WHEN** a user opens an existing catalog file
 - **THEN** all images, edits, collections, and metadata SHALL be loaded
 - **THEN** missing image files SHALL be flagged with their last known path
+
+### Requirement: Catalogs from Before the Rename
+
+The application was called Apertune. It SHALL keep edits saved under that name.
+
+#### Scenario: First start after the rename
+- **WHEN** no Lumenark catalog exists and a default Apertune catalog does
+- **THEN** the application SHALL start with a copy of the Apertune catalog
+- **THEN** the Apertune catalog SHALL NOT be changed
+
+#### Scenario: Copy fails
+- **WHEN** the Apertune catalog cannot be copied
+- **THEN** the application SHALL report the error
+- **THEN** it SHALL NOT create an empty catalog in its place
 
 ### Requirement: Catalog Schema Upgrades
 
@@ -140,7 +154,7 @@ originals, enabling portability with other applications (Lightroom, darktable).
 
 #### Scenario: Read sidecar
 - **WHEN** a user imports an image that has an existing XMP sidecar
-- **THEN** compatible edit settings SHALL be imported into the Apertune edit graph
+- **THEN** compatible edit settings SHALL be imported into the Lumenark edit graph
 - **THEN** incompatible settings SHALL be reported in an import note
 
 ### Requirement: Duplicate Photo Detection

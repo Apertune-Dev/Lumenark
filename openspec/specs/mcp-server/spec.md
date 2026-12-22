@@ -1,6 +1,6 @@
 # MCP Server Spec
 
-Model Context Protocol (MCP) server exposing Apertune's library, editing, and
+Model Context Protocol (MCP) server exposing Lumenark's library, editing, and
 AI operations to external AI agents and automation tools. Built with `rmcp`
 (the official Rust MCP SDK).
 
@@ -19,11 +19,11 @@ transport (stdio for local CLI clients, Streamable HTTP for network clients).
 
 ### Requirement: Headless Mode
 
-The system SHALL provide a headless mode (`apertune-mcp` binary) that runs
+The system SHALL provide a headless mode (`lumenark-mcp` binary) that runs
 the MCP server without the desktop UI, operating on a specified catalog file.
 
 #### Scenario: Headless server
-- **WHEN** a user runs `apertune-mcp --catalog /path/to/catalog.apcat`
+- **WHEN** a user runs `lumenark-mcp --catalog /path/to/catalog.lumcat`
 - **THEN** the MCP server SHALL start without launching any UI
 - **THEN** all catalog operations SHALL be available
 
@@ -105,10 +105,10 @@ The MCP server SHALL expose import operations:
 
 The MCP server SHALL expose the following as resources:
 
-- `apertune://catalog/schema` — catalog database schema
-- `apertune://image/{id}/thumbnail` — image thumbnail
-- `apertune://image/{id}/edit-graph` — full edit graph JSON
-- `apertune://presets` — list of available develop/export presets
+- `lumenark://catalog/schema` — catalog database schema
+- `lumenark://image/{id}/thumbnail` — image thumbnail
+- `lumenark://image/{id}/edit-graph` — full edit graph JSON
+- `lumenark://presets` — list of available develop/export presets
 
 ### Requirement: MCP Prompts
 

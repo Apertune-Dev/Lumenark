@@ -1,0 +1,16 @@
+//! Core domain types for Lumenark.
+//!
+//! This crate contains the fundamental data structures used throughout
+//! the application: image references, edit graphs, and layer definitions.
+//! It has zero I/O dependencies — pure types only.
+
+mod edit_graph;
+mod edit_graph_v1;
+mod error;
+mod image_ref;
+mod mask;
+
+pub use edit_graph::{BaseAdjustments, BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
+pub use error::CoreError;
+pub use image_ref::{ImageFormat, ImageId, ImageRef};
+pub use mask::{Mask, MaskCombine, MaskComponent, MaskShape};

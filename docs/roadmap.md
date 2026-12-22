@@ -15,7 +15,7 @@ blend modes can be rendered but have no UI yet. Milestone 3 is not defined yet.
 | Milestone | Scope | Status |
 |---|---|---|
 | M1: Minimal Viable Pipeline | Open → edit → export, end to end | ✅ Done ([change](../openspec/changes/archive/2026-12-22-milestone-1-minimal-pipeline/)) |
-| Foundation cleanup | Bug fixes, `apertune-services`, enforced lints | ✅ Done ([change](../openspec/changes/archive/2026-12-22-stabilize-foundation/)) |
+| Foundation cleanup | Bug fixes, `lumenark-services`, enforced lints | ✅ Done ([change](../openspec/changes/archive/2026-12-22-stabilize-foundation/)) |
 | Alignment with v2 designs | `wgpu` display, linear exposure, layer format, virtual copies in the catalog | ✅ Done ([change](../openspec/changes/archive/2026-12-22-align-with-v2-designs/)) |
 | M2: GPU Compute Pipeline | Render layer by layer on the GPU, with masks, blend modes and a histogram | ✅ Done ([change](../openspec/changes/archive/2026-12-22-milestone-2-gpu-pipeline/)) |
 | M3 | Not defined yet | — |

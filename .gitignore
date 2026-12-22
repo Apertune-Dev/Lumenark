@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────
-# Apertune — Git Ignore
+# Lumenark — Git Ignore
 # ─────────────────────────────────────────────────────
 
 # === Rust / Cargo ===
@@ -47,13 +47,14 @@ $RECYCLE.BIN/
 secrets.toml
 credentials.json
 
-# === Apertune User Data ===
+# === Lumenark User Data ===
 # Catalog files (user data, not source)
+*.lumcat
+*.lumcat-wal
+*.lumcat-shm
+*.lumcat-journal
+*.lumcat-backup
 *.apcat
-*.apcat-wal
-*.apcat-shm
-*.apcat-journal
-*.apcat-backup
 
 # XMP sidecar files (user edit data)
 *.xmp

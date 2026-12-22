@@ -168,75 +168,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apertune-app"
-version = "0.1.0"
-dependencies = [
- "apertune-catalog",
- "apertune-core",
- "apertune-image",
- "apertune-services",
- "directories",
- "eframe",
- "egui",
- "rfd",
- "tracing",
- "tracing-subscriber",
- "wgpu",
- "winresource",
-]
-
-[[package]]
-name = "apertune-catalog"
-version = "0.1.0"
-dependencies = [
- "apertune-core",
- "chrono",
- "rusqlite",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "apertune-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "uuid",
-]
-
-[[package]]
-name = "apertune-image"
-version = "0.1.0"
-dependencies = [
- "apertune-core",
- "bytemuck",
- "image",
- "pollster",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "wgpu",
-]
-
-[[package]]
-name = "apertune-services"
-version = "0.1.0"
-dependencies = [
- "apertune-catalog",
- "apertune-core",
- "apertune-image",
- "image",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
 name = "arboard"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1931,6 +1862,75 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lumenark-app"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "eframe",
+ "egui",
+ "lumenark-catalog",
+ "lumenark-core",
+ "lumenark-image",
+ "lumenark-services",
+ "rfd",
+ "tracing",
+ "tracing-subscriber",
+ "wgpu",
+ "winresource",
+]
+
+[[package]]
+name = "lumenark-catalog"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "lumenark-core",
+ "rusqlite",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "lumenark-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "lumenark-image"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "image",
+ "lumenark-core",
+ "pollster",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
+name = "lumenark-services"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "lumenark-catalog",
+ "lumenark-core",
+ "lumenark-image",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
 
 [[package]]
 name = "malloc_buf"

@@ -1,4 +1,4 @@
-# Apertune
+# Lumenark
 
 [![CI](https://github.com/Apertune-Dev/apertune/actions/workflows/ci.yml/badge.svg)](https://github.com/Apertune-Dev/apertune/actions/workflows/ci.yml)
 [![Release](https://github.com/Apertune-Dev/apertune/actions/workflows/release.yml/badge.svg)](https://github.com/Apertune-Dev/apertune/actions/workflows/release.yml)
@@ -7,11 +7,14 @@
 
 **Open-source, cross-platform RAW photo editor and digital asset manager — built in Rust.**
 
-Apertune combines the best ideas from **Capture One** (layer-based
+Lumenark combines the best ideas from **Capture One** (layer-based
 non-destructive editing, tethered capture) and **Adobe Lightroom Classic**
 (catalog-based library management, AI-assisted masking) with a modern,
 extensible architecture featuring local-first AI and an MCP server for
 automation.
+
+Lumenark was called Apertune until December 2026. The repository keeps its old
+address for now.
 
 > **Status:** Early development. The features below are the v1.0 goal, and most
 > are not built yet. See the [roadmap](docs/roadmap.md) for what works today.
@@ -36,7 +39,7 @@ automation.
 ## Build and Run
 
 ```bash
-cargo run -p apertune-app
+cargo run -p lumenark-app
 ```
 
 Linux needs a few system packages, listed in
@@ -102,7 +105,7 @@ Full list with license analysis: [`docs/dependencies.md`](docs/dependencies.md)
 | Decision | Status |
 |---|---|
 | License | ✅ Apache-2.0 (confirmed) |
-| Project name | ✅ Apertune (confirmed) |
+| Project name | ✅ Lumenark (confirmed) |
 | UI framework | ✅ egui/eframe (confirmed) |
 
 ## License

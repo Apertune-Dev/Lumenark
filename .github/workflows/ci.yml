@@ -71,7 +71,7 @@ jobs:
       # and the GPU tests must not be skipped.
       - name: Require GPU tests
         if: matrix.os == 'ubuntu-latest'
-        run: echo "APERTUNE_REQUIRE_GPU=1" >> "$GITHUB_ENV"
+        run: echo "LUMENARK_REQUIRE_GPU=1" >> "$GITHUB_ENV"
 
       - name: Run tests
         run: cargo test --workspace --all-targets
@@ -150,10 +150,10 @@ jobs:
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
-          name: apertune-${{ matrix.os }}
+          name: lumenark-${{ matrix.os }}
           path: |
-            target/release/apertune
-            target/release/apertune.exe
+            target/release/lumenark
+            target/release/lumenark.exe
           if-no-files-found: warn
 
   # ────────────────────────────────────────────
@@ -196,6 +196,6 @@ jobs:
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
-          name: apertune-fedora${{ matrix.fedora }}-x86_64
-          path: target/release/apertune
+          name: lumenark-fedora${{ matrix.fedora }}-x86_64
+          path: target/release/lumenark
           if-no-files-found: warn

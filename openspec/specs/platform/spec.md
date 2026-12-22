@@ -61,8 +61,8 @@ platform-appropriate locations using the `directories` crate conventions.
 #### Scenario: Config location
 - **WHEN** the application needs to read or write configuration
 - **THEN** it SHALL use the platform config directory
-  (Linux: `~/.config/apertune/`, macOS: `~/Library/Application Support/apertune/`,
-  Windows: `%APPDATA%\apertune\`)
+  (Linux: `~/.config/lumenark/`, macOS: `~/Library/Application Support/lumenark/`,
+  Windows: `%APPDATA%\lumenark\`)
 
 ### Requirement: Frontend-Independent Application Logic
 
@@ -76,16 +76,16 @@ dependencies, so that every frontend (desktop, CLI, MCP) shares the same behavio
 
 ### Requirement: Application Icon
 
-The application SHALL show the Apertune icon wherever the operating system
+The application SHALL show the Lumenark icon wherever the operating system
 represents the application, using artwork that is readable on light and dark
 backgrounds.
 
 #### Scenario: Running application
 - **WHEN** the application window is open
-- **THEN** the taskbar or Dock SHALL show the Apertune icon instead of a framework default
+- **THEN** the taskbar or Dock SHALL show the Lumenark icon instead of a framework default
 
 #### Scenario: Windows executable
-- **WHEN** `apertune.exe` is shown in File Explorer
+- **WHEN** `lumenark.exe` is shown in File Explorer
 - **THEN** it SHALL show the icon embedded in the executable
 
 #### Scenario: Linux package

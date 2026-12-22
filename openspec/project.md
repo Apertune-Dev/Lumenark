@@ -4,7 +4,7 @@ This file provides project-level context for OpenSpec tooling and AI agents.
 
 ## Project
 
-- **Name:** Apertune
+- **Name:** Lumenark
 - **Description:** Open-source, cross-platform RAW photo editor and digital asset
   manager written in Rust. Combines Capture One-style layer-based editing with
   Lightroom-style catalog management, plus local-first AI integration and an

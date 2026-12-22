@@ -1,7 +1,7 @@
 # Layers Spec
 
 Capture One-style layer-based editing — the primary differentiating paradigm
-for Apertune. Layers are stackable, maskable, groupable, and non-destructive.
+for Lumenark. Layers are stackable, maskable, groupable, and non-destructive.
 
 ## Requirements
 

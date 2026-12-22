@@ -16,9 +16,9 @@ widgets), `rfd` (native file dialogs).
 
 #### Scenario: Framework isolated to frontend crate
 - **WHEN** the workspace is built
-- **THEN** only the `apertune-app` crate SHALL depend on `egui`/`eframe`
-- **THEN** all core crates (`apertune-core`, `apertune-image`, `apertune-catalog`,
-  `apertune-ai`, `apertune-mcp`) SHALL remain UI-framework-agnostic
+- **THEN** only the `lumenark-app` crate SHALL depend on `egui`/`eframe`
+- **THEN** all core crates (`lumenark-core`, `lumenark-image`, `lumenark-catalog`,
+  `lumenark-ai`, `lumenark-mcp`) SHALL remain UI-framework-agnostic
 
 ### Requirement: GPU-Accelerated Image Canvas
 

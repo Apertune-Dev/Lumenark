@@ -240,5 +240,5 @@ architecture — egui wins on ecosystem and velocity.
 
 *The UI framework is no longer framework-agnostic — `egui`/`eframe` is the
 chosen toolkit. The `openspec/specs/ui-framework/spec.md` has been updated
-accordingly. The core crates remain UI-agnostic by design; only `apertune-app`
+accordingly. The core crates remain UI-agnostic by design; only `lumenark-app`
 depends on egui.*

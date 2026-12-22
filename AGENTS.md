@@ -1,10 +1,10 @@
-# AGENTS.md — Apertune
+# AGENTS.md — Lumenark
 
 Instructions for AI coding agents working on this repository.
 
 ## Project Overview
 
-**Apertune** is an open-source, cross-platform RAW photo editor and digital asset
+**Lumenark** is an open-source, cross-platform RAW photo editor and digital asset
 manager written in Rust. It aims to combine the best ideas from Capture One
 (layer-based non-destructive editing, tethered capture) and Adobe Lightroom Classic
 (catalog-based library management, AI-assisted masking) with a modern, extensible
@@ -30,7 +30,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 ```
 
-Run the app with `cargo run -p apertune-app`. Set `RUST_LOG=debug` for more logs.
+Run the app with `cargo run -p lumenark-app`. Set `RUST_LOG=debug` for more logs.
 
 ## Repository Layout
 
@@ -47,13 +47,13 @@ Run the app with `cargo run -p apertune-app`. Set `RUST_LOG=debug` for more logs
 
 ### Where code goes
 
-- **Domain types without I/O:** `apertune-core`
-- **SQL and schema:** `apertune-catalog`. Append a step to `MIGRATIONS`, never edit one
+- **Domain types without I/O:** `lumenark-core`
+- **SQL and schema:** `lumenark-catalog`. Append a step to `MIGRATIONS`, never edit one
 - **Saved edit format:** `edit_graph.rs`. Increase `CURRENT_VERSION` for any change and
   upgrade the previous version
-- **Pixels and codecs:** `apertune-image`
-- **Workflows that combine these:** `apertune-services`
-- **Widgets, dialogs, status messages only:** `apertune-app`
+- **Pixels and codecs:** `lumenark-image`
+- **Workflows that combine these:** `lumenark-services`
+- **Widgets, dialogs, status messages only:** `lumenark-app`
 
 ## Spec-Driven Workflow (OpenSpec)
 
@@ -102,7 +102,7 @@ Key ADRs:
 - **ADR-005:** Non-destructive edit graph
 - **ADR-006:** tokio for async
 - **ADR-007:** Apache-2.0 license
-- **ADR-011:** Application logic lives in `apertune-services`, not in frontends
+- **ADR-011:** Application logic lives in `lumenark-services`, not in frontends
 - **ADR-012:** Exposure, opacity and Normal blending are calculated in linear light
 
 ## Key Constraints
@@ -123,7 +123,7 @@ Key ADRs:
 ## What Not To Do
 
 - Do not add crates outside of an approved change.
-- Do not put workflow logic in `apertune-app`. Other frontends cannot reuse it.
+- Do not put workflow logic in `lumenark-app`. Other frontends cannot reuse it.
 - Do not record project status outside `docs/roadmap.md`.
 - Do not add new dependencies without updating `docs/dependencies.md`.
 - Do not deviate from ADRs without creating a superseding ADR.
