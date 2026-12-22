@@ -14,17 +14,21 @@ use tracing_subscriber::EnvFilter;
 
 fn graphics_setup() -> egui_wgpu::WgpuConfiguration {
     // Let textures be as large as the graphics card allows, instead of 8192 pixels.
-    let setup = egui_wgpu::WgpuSetupCreateNew {
+    let wgpu_setup = egui_wgpu::WgpuSetupCreateNew {
         device_descriptor: Arc::new(|adapter| wgpu::DeviceDescriptor {
             label: Some("lumenark"),
             required_limits: adapter.limits(),
             ..Default::default()
         }),
-        ..Default::default()
+        // eframe adds the display handle.
+        ..egui_wgpu::WgpuSetupCreateNew::without_display_handle()
     };
     egui_wgpu::WgpuConfiguration {
-        present_mode: present_mode(),
-        wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(setup),
+        surface: egui_wgpu::SurfaceConfig {
+            present_mode: present_mode(),
+            ..egui_wgpu::SurfaceConfig::HIGH_THROUGHPUT
+        },
+        wgpu_setup: wgpu_setup.into(),
         ..Default::default()
     }
 }

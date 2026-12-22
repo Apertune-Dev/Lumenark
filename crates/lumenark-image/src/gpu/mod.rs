@@ -39,9 +39,6 @@ pub struct GpuRenderer {
     shaders: Mutex<Shaders>,
     is_lost: Arc<AtomicBool>,
     /// Working textures kept for the next render.
-    ///
-    /// The lock is held during all GPU work, because error scopes belong to the
-    /// whole device and must not overlap between threads.
     pool: Mutex<Pool>,
 }
 
@@ -93,7 +90,7 @@ impl GpuRenderer {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
         }))
-        .ok_or_else(|| ImageError::Gpu("no graphics adapter found".to_string()))?;
+        .map_err(|e| ImageError::Gpu(format!("no graphics adapter found: {e}")))?;
         Self::from_adapter(&adapter)
     }
 
@@ -103,7 +100,7 @@ impl GpuRenderer {
             required_limits: adapter.limits(),
             ..Default::default()
         };
-        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor, None))
+        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
             .map_err(|e| ImageError::Gpu(e.to_string()))?;
         Self::new(device, queue)
     }
@@ -156,6 +153,13 @@ impl GpuRenderer {
 
     fn catch_errors<T>(&self, work: impl FnOnce() -> T) -> Result<T, ImageError> {
         catch_errors(&self.device, &self.is_lost, work)
+    }
+
+    /// Let finished GPU work call its callbacks.
+    fn poll(&self, how: wgpu::PollType) -> Result<(), ImageError> {
+        self.catch_errors(|| self.device.poll(how))?
+            .map_err(|e| ImageError::Gpu(e.to_string()))?;
+        Ok(())
     }
 
     /// Copy a photo to GPU memory. Needed once per photo.
@@ -321,15 +325,14 @@ impl GpuRenderer {
         task: GpuHistogram,
     ) -> Result<Result<Histogram, GpuHistogram>, ImageError> {
         let _guard = self.lock();
-        self.catch_errors(|| self.device.poll(wgpu::Maintain::Poll))?;
+        self.poll(wgpu::PollType::Poll)?;
         match task.is_mapped.try_recv() {
             Err(mpsc::TryRecvError::Empty) => Ok(Err(task)),
-            Ok(Ok(())) => self
-                .catch_errors(|| {
-                    let bytes = task.buffer.slice(..).get_mapped_range();
-                    bytemuck::pod_read_unaligned(&bytes)
-                })
-                .map(Ok),
+            Ok(Ok(())) => {
+                let bytes = task.buffer.slice(..).get_mapped_range();
+                let bytes = bytes.map_err(|e| ImageError::Gpu(e.to_string()))?;
+                Ok(Ok(bytemuck::pod_read_unaligned(&bytes)))
+            }
             Ok(Err(e)) => Err(ImageError::Gpu(e.to_string())),
             Err(e) => Err(ImageError::Gpu(e.to_string())),
         }
@@ -453,15 +456,18 @@ impl GpuRenderer {
                 // Sending fails only if the receiver is gone, and then nobody is waiting.
                 let _ = sender.send(result);
             });
-            self.device.poll(wgpu::Maintain::Wait);
         })?;
+        self.poll(wgpu::PollType::wait_indefinitely())?;
         receiver
             .recv()
             .map_err(|e| ImageError::Gpu(e.to_string()))?
             .map_err(|e| ImageError::Gpu(e.to_string()))?;
 
         let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
-        for row in slice.get_mapped_range().chunks(bytes_per_row as usize) {
+        let bytes = slice
+            .get_mapped_range()
+            .map_err(|e| ImageError::Gpu(e.to_string()))?;
+        for row in bytes.chunks(bytes_per_row as usize) {
             pixels.extend_from_slice(&row[..width as usize * 4]);
         }
         RgbaImage::from_raw(width, height, pixels)
@@ -692,10 +698,14 @@ fn catch_errors<T>(
     };
     check_device()?;
 
-    device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let out_of_memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let result = catch_unwind(AssertUnwindSafe(work));
-    let errors = [device.pop_error_scope(), device.pop_error_scope()].map(pollster::block_on);
+    // Scopes must be closed in reverse order.
+    let errors = [
+        pollster::block_on(validation.pop()),
+        pollster::block_on(out_of_memory.pop()),
+    ];
 
     let result = match errors.into_iter().flatten().next() {
         Some(error) => Err(ImageError::Gpu(error.to_string())),
@@ -704,7 +714,9 @@ fn catch_errors<T>(
     if result.is_err() {
         // The device may have been lost without calling the callback yet. That
         // happens once earlier work is done. Waiting can panic on a lost device.
-        let _ = catch_unwind(AssertUnwindSafe(|| device.poll(wgpu::Maintain::Wait)));
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            device.poll(wgpu::PollType::wait_indefinitely())
+        }));
     }
     check_device()?;
     result

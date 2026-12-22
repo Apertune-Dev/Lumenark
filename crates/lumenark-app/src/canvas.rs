@@ -79,10 +79,13 @@ impl ImageCanvas {
 
     /// Zoom with the scroll wheel, pan by dragging, reset with a double-click.
     fn handle_input(&mut self, ui: &egui::Ui, area: Rect) {
-        let response = ui.interact(area, ui.id().with("canvas"), egui::Sense::click_and_drag());
+        let response = ui.interact(
+            area,
+            ui.scope_id().with("canvas"),
+            egui::Sense::click_and_drag(),
+        );
         if response.hovered() {
-            // The smoothed value would arrive spread over about 0.1 seconds.
-            let scroll = ui.input(|i| i.raw_scroll_delta.y);
+            let scroll = scrolled_points(ui, area);
             self.zoom = (self.zoom * (scroll * 0.001).exp()).clamp(0.1, 10.0);
         }
         if response.dragged() {
@@ -99,6 +102,24 @@ impl ImageCanvas {
         let fit = (area.width() / image.x).min(area.height() / image.y) * FIT_MARGIN;
         Rect::from_center_size(area.center() + self.pan, image * fit * self.zoom)
     }
+}
+
+/// How far the user scrolled vertically since the last frame.
+///
+/// `egui` only offers a smoothed value, which arrives spread over about 0.1 seconds.
+fn scrolled_points(ui: &egui::Ui, area: Rect) -> f32 {
+    let line_height = ui.options(|options| options.input_options.line_scroll_speed);
+    ui.input(|input| {
+        let distances = input.events.iter().map(|event| match event {
+            egui::Event::MouseWheel { unit, delta, .. } => match unit {
+                egui::MouseWheelUnit::Point => delta.y,
+                egui::MouseWheelUnit::Line => delta.y * line_height,
+                egui::MouseWheelUnit::Page => delta.y * area.height(),
+            },
+            _ => 0.0,
+        });
+        distances.sum()
+    })
 }
 
 /// The visible part of an image, aligned to screen pixels: where to draw it, and
@@ -168,9 +189,10 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| canvas.ui(ui, IMAGE, |_| None));
+            let mut output = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| canvas.ui(ui, IMAGE, |_| None));
             });
+            output.textures_delta.clear(); // `egui` panics if they are dropped unused
             canvas.zoom
         };
         frame(vec![egui::Event::PointerMoved(AREA.center())]);
@@ -179,6 +201,8 @@ mod tests {
         let zoomed = frame(vec![egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
             delta: vec2(0.0, 100.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
             modifiers: egui::Modifiers::NONE,
         }]);
         assert!((zoomed - 0.1_f32.exp()).abs() < 1e-4);

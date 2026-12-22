@@ -1,6 +1,6 @@
 //! Keeps the texture shown on the canvas up to date.
 
-use eframe::egui::{self, Color32, TextureHandle, TextureId, TextureOptions};
+use eframe::egui::{self, ColorImage, TextureHandle, TextureId, TextureOptions};
 use eframe::egui_wgpu::RenderState;
 use lumenark_image::{Preview, View};
 use lumenark_services::{ImageSession, Renderer, ServiceError};
@@ -57,7 +57,7 @@ impl PreviewTexture {
             Preview::Texture(texture) => self.show_gpu_texture(&texture),
             Preview::Image(image) => {
                 let size = [image.width() as usize, image.height() as usize];
-                let image = to_color_image(size, image.as_raw());
+                let image = ColorImage::from_rgba_unmultiplied(size, image.as_raw());
                 Some(self.show_cpu_image(ctx, image))
             }
         };
@@ -87,7 +87,7 @@ impl PreviewTexture {
         self.gpu_slot
     }
 
-    fn show_cpu_image(&mut self, ctx: &egui::Context, image: egui::ColorImage) -> TextureId {
+    fn show_cpu_image(&mut self, ctx: &egui::Context, image: ColorImage) -> TextureId {
         let texture = match self.cpu_texture.take() {
             Some(mut texture) => {
                 texture.set(image, TextureOptions::NEAREST);
@@ -99,34 +99,21 @@ impl PreviewTexture {
     }
 }
 
-/// Convert sRGB pixels with separate alpha for `egui`.
-///
-/// `ColorImage::from_rgba_unmultiplied` multiplies by alpha in linear light, but
-/// `egui` blends sRGB-encoded values, which makes transparent areas too bright.
-/// This matches `display.wgsl`.
-fn to_color_image(size: [usize; 2], rgba: &[u8]) -> egui::ColorImage {
-    let multiply = |value: u8, alpha: u8| ((u16::from(value) * u16::from(alpha) + 127) / 255) as u8;
-    let pixels = rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&[r, g, b, a]| {
-            let [r, g, b] = [r, g, b].map(|value| multiply(value, a));
-            Color32::from_rgba_premultiplied(r, g, b, a)
-        })
-        .collect();
-    egui::ColorImage { size, pixels }
-}
-
 #[cfg(test)]
 mod tests {
+    use eframe::egui::Color32;
+
     use super::*;
 
+    /// `display.wgsl` does the same for previews rendered on the GPU.
     #[test]
     fn test_encoded_color_is_multiplied_by_alpha() {
-        let image = to_color_image([3, 1], &[200, 100, 0, 128, 200, 100, 0, 255, 9, 9, 9, 0]);
+        let image = ColorImage::from_rgba_unmultiplied(
+            [3, 1],
+            &[200, 100, 0, 128, 200, 100, 0, 255, 9, 9, 9, 0],
+        );
         assert_eq!(
-            image.pixels,
+            image.pixels(),
             [
                 Color32::from_rgba_premultiplied(100, 50, 0, 128),
                 Color32::from_rgb(200, 100, 0),
