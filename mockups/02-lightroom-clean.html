@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Apertune — Lightroom Clean</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --bg-deep: #1e1e1e;
+    --bg-panel: #2d2d2d;
+    --bg-panel-alt: #333333;
+    --bg-hover: #3d3d3d;
+    --bg-active: #4a4a4a;
+    --border: #3d3d3d;
+    --text: #e8e8e8;
+    --text-dim: #a0a0a0;
+    --text-faint: #6a6a6a;
+    --accent: #4a9eff;
+    --accent-dim: #3a7ecc;
+    --accent-bg: #0e1a2a;
+    --success: #4caf50;
+    --warning: #ff9800;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg-deep);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-size: 13px;
+    user-select: none;
+  }
+
+  /* Title Bar */
+  .titlebar {
+    height: 40px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 20px;
+    flex-shrink: 0;
+  }
+  .titlebar .dots { display: flex; gap: 8px; }
+  .titlebar .dot { width: 12px; height: 12px; border-radius: 50%; }
+  .dot.red { background: #ff5f57; } .dot.yellow { background: #febc2e; } .dot.green { background: #28c840; }
+  .titlebar .app-name { font-weight: 700; color: var(--accent); font-size: 15px; letter-spacing: 0.5px; }
+  .titlebar .doc-name { color: var(--text-dim); font-size: 12px; }
+  .titlebar .spacer { flex: 1; }
+  .titlebar .modules { display: flex; gap: 4px; background: var(--bg-deep); padding: 3px; border-radius: 8px; }
+  .module-btn {
+    padding: 6px 18px; border-radius: 6px; cursor: pointer;
+    color: var(--text-dim); font-size: 12px; font-weight: 500;
+    transition: all 0.15s;
+  }
+  .module-btn:hover { color: var(--text); }
+  .module-btn.active { background: var(--bg-panel-alt); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+
+  /* Main Layout */
+  .main { flex: 1; display: flex; overflow: hidden; }
+
+  /* Left Panel */
+  .panel-left {
+    width: 250px;
+    background: var(--bg-panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  .panel-tab-bar {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .panel-tab {
+    flex: 1;
+    padding: 10px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-faint);
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+  }
+  .panel-tab:hover { color: var(--text-dim); }
+  .panel-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .panel-section-header {
+    padding: 10px 16px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--text-faint);
+  }
+  .folder-item {
+    padding: 6px 16px 6px 28px;
+    cursor: pointer;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    border-radius: 0;
+    transition: background 0.1s;
+  }
+  .folder-item:hover { background: var(--bg-hover); color: var(--text); }
+  .folder-item.active { background: var(--accent-bg); color: var(--accent); font-weight: 500; }
+  .folder-item .count { margin-left: auto; font-size: 11px; color: var(--text-faint); background: var(--bg-active); padding: 1px 6px; border-radius: 10px; }
+  .folder-item.active .count { background: var(--accent-dim); color: #fff; }
+
+  /* Center Canvas */
+  .canvas-area { flex: 1; display: flex; flex-direction: column; background: var(--bg-deep); min-width: 0; }
+  .canvas-toolbar {
+    height: 36px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .tool-btn {
+    width: 30px; height: 30px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 6px; cursor: pointer; color: var(--text-dim);
+    font-size: 15px; transition: all 0.15s;
+  }
+  .tool-btn:hover { background: var(--bg-hover); color: var(--text); }
+  .tool-btn.active { background: var(--accent-bg); color: var(--accent); }
+  .toolbar-divider { width: 1px; height: 22px; background: var(--border); margin: 0 6px; }
+  .zoom-label { color: var(--text-faint); font-size: 11px; margin-left: auto; }
+
+  .canvas { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+  .canvas-image {
+    max-width: 80%; max-height: 80%;
+    background: linear-gradient(135deg, #2a3a5e 0%, #1e2a4e 50%, #152038 100%);
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 56px;
+    box-shadow: 0 12px 48px rgba(0,0,0,0.5);
+    position: relative;
+    aspect-ratio: 3/2;
+    width: 65%;
+  }
+  .canvas-image::after {
+    content: 'IMG_2847.CR3  ·  Canon EOS R5  ·  35mm  ·  f/8  ·  1/250s  ·  ISO 100';
+    position: absolute; bottom: -28px; left: 0; right: 0;
+    font-size: 11px; color: var(--text-faint); text-align: center;
+  }
+  .histogram {
+    position: absolute; top: 16px; right: 16px;
+    width: 220px; height: 90px;
+    background: rgba(0,0,0,0.6);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    display: flex; align-items: flex-end; gap: 1px;
+    backdrop-filter: blur(8px);
+  }
+  .hist-bar { flex: 1; border-radius: 1px 1px 0 0; }
+  .hist-bar.r { background: #ff6b6b; } .hist-bar.g { background: #51cf66; } .hist-bar.b { background: #748ffc; }
+
+  /* Right Panel */
+  .panel-right {
+    width: 300px;
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    flex-shrink: 0; overflow-y: auto;
+  }
+  .tool-group { border-bottom: 1px solid var(--border); }
+  .tool-group-header {
+    padding: 12px 16px;
+    font-size: 13px; font-weight: 600; color: var(--text);
+    display: flex; align-items: center; justify-content: space-between;
+    cursor: pointer; transition: background 0.1s;
+  }
+  .tool-group-header:hover { background: var(--bg-hover); }
+  .tool-group-header .chevron { color: var(--text-faint); font-size: 10px; transition: transform 0.2s; }
+  .tool-group.collapsed .chevron { transform: rotate(-90deg); }
+  .tool-group.collapsed .tool-group-body { display: none; }
+  .tool-group-body { padding: 4px 16px 16px; }
+
+  .slider-row { margin-bottom: 12px; }
+  .slider-label { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-dim); margin-bottom: 5px; }
+  .slider-label .value { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 500; }
+  .slider-track { height: 4px; background: var(--bg-active); border-radius: 2px; position: relative; cursor: pointer; }
+  .slider-fill { height: 100%; background: var(--accent); border-radius: 2px; position: absolute; left: 0; top: 0; }
+  .slider-thumb {
+    width: 14px; height: 14px; background: #fff; border-radius: 50%;
+    position: absolute; top: -5px; transform: translateX(-50%); cursor: grab;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.4); border: 2px solid var(--accent);
+  }
+
+  /* Layer items - card style */
+  .layer-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 8px; cursor: pointer;
+    font-size: 13px; margin-bottom: 4px;
+    background: var(--bg-panel-alt);
+    transition: all 0.15s;
+  }
+  .layer-item:hover { background: var(--bg-hover); }
+  .layer-item.active { background: var(--accent-bg); border: 1px solid var(--accent-dim); color: var(--accent); }
+  .layer-item .eye { color: var(--text-faint); font-size: 12px; width: 18px; }
+  .layer-item.active .eye { color: var(--accent); }
+  .layer-item .layer-icon { width: 20px; text-align: center; font-size: 14px; }
+  .layer-item .layer-name { flex: 1; font-weight: 500; }
+  .layer-item .layer-opacity { font-size: 11px; color: var(--text-faint); background: var(--bg-active); padding: 2px 6px; border-radius: 4px; }
+  .layer-item.active .layer-opacity { background: var(--accent-dim); color: #fff; }
+  .layer-group-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px;
+    color: var(--text-faint); padding: 10px 10px 6px; font-weight: 700;
+  }
+
+  /* Filmstrip */
+  .filmstrip {
+    height: 100px;
+    background: var(--bg-panel);
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center;
+    padding: 10px 16px; gap: 8px;
+    flex-shrink: 0; overflow-x: auto;
+  }
+  .thumb {
+    width: 110px; height: 74px;
+    border-radius: 6px; flex-shrink: 0; cursor: pointer;
+    position: relative; border: 2px solid transparent;
+    transition: all 0.15s;
+    display: flex; align-items: center; justify-content: center; font-size: 24px;
+  }
+  .thumb:hover { border-color: var(--text-faint); transform: scale(1.02); }
+  .thumb.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); }
+  .thumb .rating { position: absolute; bottom: 3px; left: 6px; font-size: 9px; color: var(--accent); }
+  .thumb .flag { position: absolute; top: 3px; right: 6px; font-size: 11px; }
+  .thumb.t1 { background: linear-gradient(135deg, #2a3a5e, #1e2a4e); }
+  .thumb.t2 { background: linear-gradient(135deg, #1e2a4e, #2a3a5e); }
+  .thumb.t3 { background: linear-gradient(135deg, #152038, #1e2a4e); }
+  .thumb.t4 { background: linear-gradient(135deg, #2a3a5e, #152038); }
+  .thumb.t5 { background: linear-gradient(135deg, #1e2a4e, #152038); }
+  .thumb.t6 { background: linear-gradient(135deg, #152038, #2a3a5e); }
+
+  /* Status Bar */
+  .statusbar {
+    height: 28px; background: var(--bg-panel);
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center;
+    padding: 0 16px; font-size: 11px; color: var(--text-faint);
+    gap: 20px; flex-shrink: 0;
+  }
+  .statusbar .spacer { flex: 1; }
+  .status-item { display: flex; align-items: center; gap: 6px; }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: var(--bg-panel); }
+  ::-webkit-scrollbar-thumb { background: var(--bg-active); border-radius: 5px; border: 2px solid var(--bg-panel); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-faint); }
+</style>
+</head>
+<body>
+
+  <div class="titlebar">
+    <div class="dots"><div class="dot red"></div><div class="dot yellow"></div><div class="dot green"></div></div>
+    <span class="app-name">Apertune</span>
+    <span class="doc-name">Portugal_2025.apcat</span>
+    <div class="spacer"></div>
+    <div class="modules">
+      <div class="module-btn">Library</div>
+      <div class="module-btn active">Develop</div>
+      <div class="module-btn">Layers</div>
+      <div class="module-btn">Export</div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="panel-left">
+      <div class="panel-tab-bar">
+        <div class="panel-tab active">Folders</div>
+        <div class="panel-tab">Collections</div>
+        <div class="panel-tab">Tags</div>
+      </div>
+      <div class="panel-section-header">Catalog</div>
+      <div class="folder-item active">📷 All Photographs <span class="count">2,847</span></div>
+      <div class="folder-item">📁 Portugal 2025 <span class="count">342</span></div>
+      <div class="folder-item" style="padding-left:40px;">📁 Lisbon <span class="count">128</span></div>
+      <div class="folder-item" style="padding-left:40px;">📁 Porto <span class="count">94</span></div>
+      <div class="folder-item" style="padding-left:40px;">📁 Algarve <span class="count">120</span></div>
+      <div class="folder-item">📁 Iceland 2024 <span class="count">516</span></div>
+      <div class="folder-item">📁 Studio Work <span class="count">1,989</span></div>
+      <div class="panel-section-header" style="margin-top:8px;">Smart Collections</div>
+      <div class="folder-item">★ Best of 2025</div>
+      <div class="folder-item">⚡ 5★ Landscapes</div>
+      <div class="folder-item">⚡ Shot This Month</div>
+      <div class="folder-item">⚡ Needs Review</div>
+      <div style="flex:1;"></div>
+      <div class="panel-section-header">Quick Metadata</div>
+      <div style="padding:8px 16px 16px;font-size:12px;color:var(--text-dim);line-height:2;">
+        <div>📷 Canon EOS R5</div>
+        <div>🔭 RF 24-70mm f/2.8L IS USM</div>
+        <div>📐 35mm · f/8 · 1/250s · ISO 100</div>
+      </div>
+    </div>
+
+    <div class="canvas-area">
+      <div class="canvas-toolbar">
+        <div class="tool-btn active">🔍</div>
+        <div class="tool-btn">⊞</div>
+        <div class="tool-btn">◫</div>
+        <div class="toolbar-divider"></div>
+        <div class="tool-btn">⬚</div>
+        <div class="tool-btn">⟲</div>
+        <div class="tool-btn">🩹</div>
+        <div class="tool-btn">🖌</div>
+        <div class="tool-btn">◪</div>
+        <div class="toolbar-divider"></div>
+        <div class="tool-btn">◐</div>
+        <div class="tool-btn">🖨</div>
+        <span class="zoom-label">Fit · 66.7%</span>
+      </div>
+      <div class="canvas">
+        <div class="canvas-image">🌄</div>
+        <div class="histogram">
+          <div class="hist-bar r" style="height:20%"></div><div class="hist-bar r" style="height:35%"></div>
+          <div class="hist-bar r" style="height:55%"></div><div class="hist-bar r" style="height:80%"></div>
+          <div class="hist-bar r" style="height:95%"></div><div class="hist-bar r" style="height:70%"></div>
+          <div class="hist-bar r" style="height:45%"></div><div class="hist-bar r" style="height:25%"></div>
+          <div class="hist-bar g" style="height:15%"></div><div class="hist-bar g" style="height:30%"></div>
+          <div class="hist-bar g" style="height:50%"></div><div class="hist-bar g" style="height:75%"></div>
+          <div class="hist-bar g" style="height:90%"></div><div class="hist-bar g" style="height:65%"></div>
+          <div class="hist-bar g" style="height:40%"></div><div class="hist-bar g" style="height:20%"></div>
+          <div class="hist-bar b" style="height:10%"></div><div class="hist-bar b" style="height:25%"></div>
+          <div class="hist-bar b" style="height:45%"></div><div class="hist-bar b" style="height:70%"></div>
+          <div class="hist-bar b" style="height:85%"></div><div class="hist-bar b" style="height:60%"></div>
+          <div class="hist-bar b" style="height:35%"></div><div class="hist-bar b" style="height:15%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-right">
+      <div class="tool-group">
+        <div class="tool-group-header">✦ Layer Stack <span class="chevron">▼</span></div>
+        <div class="tool-group-body">
+          <div class="layer-item active">
+            <span class="eye">●</span><span class="layer-icon">🎨</span>
+            <span class="layer-name">Color Grade</span><span class="layer-opacity">80%</span>
+          </div>
+          <div class="layer-item">
+            <span class="eye">●</span><span class="layer-icon">✏️</span>
+            <span class="layer-name">Sky Darkening</span><span class="layer-opacity">100%</span>
+          </div>
+          <div class="layer-item">
+            <span class="eye">●</span><span class="layer-icon">🔍</span>
+            <span class="layer-name">Eye Sharpen</span><span class="layer-opacity">60%</span>
+          </div>
+          <div class="layer-group-label">▼ Portrait Retouch</div>
+          <div class="layer-item" style="margin-left:12px;">
+            <span class="eye">●</span><span class="layer-icon">✨</span>
+            <span class="layer-name">Skin Smoothing</span><span class="layer-opacity">40%</span>
+          </div>
+          <div class="layer-item" style="margin-left:12px;">
+            <span class="eye">○</span><span class="layer-icon">🩹</span>
+            <span class="layer-name">Blemish Removal</span><span class="layer-opacity">100%</span>
+          </div>
+          <div class="layer-item">
+            <span class="eye">●</span><span class="layer-icon">🌑</span>
+            <span class="layer-name">Vignette</span><span class="layer-opacity">30%</span>
+          </div>
+          <div class="layer-item">
+            <span class="eye">●</span><span class="layer-icon">🖼</span>
+            <span class="layer-name">Background</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="tool-group">
+        <div class="tool-group-header">Light <span class="chevron">▼</span></div>
+        <div class="tool-group-body">
+          <div class="slider-row">
+            <div class="slider-label"><span>Exposure</span><span class="value">+0.35</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:55%"></div><div class="slider-thumb" style="left:55%"></div></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label"><span>Contrast</span><span class="value">+12</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:56%"></div><div class="slider-thumb" style="left:56%"></div></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label"><span>Highlights</span><span class="value">−45</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:28%"></div><div class="slider-thumb" style="left:28%"></div></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label"><span>Shadows</span><span class="value">+30</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:65%"></div><div class="slider-thumb" style="left:65%"></div></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label"><span>Whites</span><span class="value">+10</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:55%"></div><div class="slider-thumb" style="left:55%"></div></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label"><span>Blacks</span><span class="value">−15</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:42%"></div><div class="slider-thumb" style="left:42%"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tool-group">
+        <div class="tool-group-header">Color <span class="chevron">▼</span></div>
+        <div class="tool-group-body">
+          <div class="slider-row">
+            <div class="slider-label"><span>White Balance</span><span class="value">5200K</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:48%"></div><div class="slider-thumb" style="left:48%"></div></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label"><span>Tint</span><span class="value">+3</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:52%"></div><div class="slider-thumb" style="left:52%"></div></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label"><span>Vibrance</span><span class="value">+20</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:60%"></div><div class="slider-thumb" style="left:60%"></div></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label"><span>Saturation</span><span class="value">+5</span></div>
+            <div class="slider-track"><div class="slider-fill" style="width:52%"></div><div class="slider-thumb" style="left:52%"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tool-group collapsed">
+        <div class="tool-group-header">Effects <span class="chevron">▼</span></div>
+      </div>
+      <div class="tool-group collapsed">
+        <div class="tool-group-header">Detail <span class="chevron">▼</span></div>
+      </div>
+      <div class="tool-group collapsed">
+        <div class="tool-group-header">Optics <span class="chevron">▼</span></div>
+      </div>
+      <div class="tool-group collapsed">
+        <div class="tool-group-header">🤖 AI Tools <span class="chevron">▼</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="filmstrip">
+    <div class="thumb t1">🌄<span class="rating">★★★★★</span></div>
+    <div class="thumb t2 active">🏖️<span class="rating">★★★★☆</span><span class="flag" style="color:var(--success);">⚑</span></div>
+    <div class="thumb t3">🌆<span class="rating">★★★★★</span></div>
+    <div class="thumb t4">⛪<span class="rating">★★★☆☆</span></div>
+    <div class="thumb t5">🌉<span class="rating">★★★★☆</span><span class="flag" style="color:var(--success);">⚑</span></div>
+    <div class="thumb t6">🏛️<span class="rating">★★★★★</span></div>
+    <div class="thumb t1">🌊<span class="rating">★★★☆☆</span></div>
+    <div class="thumb t2">🗼<span class="rating">★★★★☆</span></div>
+    <div class="thumb t3">🌅<span class="rating">★★★★★</span></div>
+  </div>
+
+  <div class="statusbar">
+    <div class="status-item"><span class="status-dot"></span> Ready</div>
+    <div class="status-item">2,847 photos</div>
+    <div class="spacer"></div>
+    <div class="status-item">GPU 42%</div>
+    <div class="status-item"><span class="status-dot"></span> MCP Server</div>
+    <div class="status-item">Apertune v0.1.0</div>
+  </div>
+
+</body>
+</html>

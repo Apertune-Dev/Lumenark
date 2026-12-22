@@ -1,0 +1,177 @@
+# Architecture
+
+## High-Level Overview
+
+Apertune follows a **layered, modular architecture** with a strict separation
+between the image processing engine, the data layer, the application logic, and
+the presentation layer. This separation enables multiple frontends (desktop UI,
+MCP server, CLI, future web frontend) to share the same core.
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      Frontends                              │
+│  ┌──────────┐  ┌──────────────┐  ┌─────────────────────┐   │
+│  │ Desktop  │  │  MCP Server  │  │  CLI (headless)     │   │
+│  │ UI       │  │  (rmcp)      │  │  (apertune-cli)     │   │
+│  │ (egui)   │  │              │  │                     │   │
+│  └────┬─────┘  └──────┬───────┘  └──────────┬──────────┘   │
+└───────┼───────────────┼─────────────────────┼──────────────┘
+        │               │                     │
+┌───────▼───────────────▼─────────────────────▼──────────────┐
+│                   Application Layer (core lib)              │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
+│  │ LibrarySvc   │  │ DevelopSvc   │  │ ExportSvc        │  │
+│  │ (catalog ops)│  │ (edit ops)   │  │ (render+write)   │  │
+│  └──────────────┘  └──────────────┘  └──────────────────┘  │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
+│  │ ImportSvc    │  │ AISvc        │  │ TetherSvc        │  │
+│  │ (ingest)     │  │ (provider    │  │ (camera ctl)     │  │
+│  │              │  │  routing)    │  │                  │  │
+│  └──────────────┘  └──────────────┘  └──────────────────┘  │
+└───────┼───────────────┼─────────────────────┼──────────────┘
+        │               │                     │
+┌───────▼───────────────▼─────────────────────▼──────────────┐
+│                     Domain Layer                            │
+│  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
+│  │ Catalog DB     │  │ Edit Graph   │  │ AI Provider     │ │
+│  │ (SQLite)       │  │ (layers,     │  │ Trait + Registry│ │
+│  │                │  │ masks, ops)  │  │                 │ │
+│  └────────────────┘  └──────────────┘  └─────────────────┘ │
+│  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
+│  │ Metadata       │  │ Job Queue    │  │ Plugin Host     │ │
+│  │ (EXIF/IPTC/    │  │ (background  │  │ (WASM plugins)  │ │
+│  │  XMP)          │  │  tasks)      │  │                 │ │
+│  └────────────────┘  └──────────────┘  └─────────────────┘ │
+└───────┼───────────────┼─────────────────────┼──────────────┘
+        │               │                     │
+┌───────▼───────────────▼─────────────────────▼──────────────┐
+│                  Infrastructure Layer                       │
+│  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
+│  │ RAW decoders   │  │ Image ops    │  │ Camera I/O      │ │
+│  │ rawloader/     │  │ (GPU via     │  │ libgphoto2      │ │
+│  │ LibRaw         │  │  wgpu)       │  │ (gphoto2-rs)    │ │
+│  └────────────────┘  └──────────────┘  └─────────────────┘ │
+│  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
+│  │ Codecs         │  │ AI runtimes  │  │ File system     │ │
+│  │ (JPEG/TIFF/    │  │ (candle,     │  │ watcher (notify)│ │
+│  │  PNG/WebP/     │  │  ort, HTTP   │  │                 │ │
+│  │  AVIF via      │  │  clients)    │  │                 │ │
+│  │  image-rs etc) │  │              │  │                 │ │
+│  └────────────────┘  └──────────────┘  └─────────────────┘ │
+└─────────────────────────────────────────────────────────────┘
+```
+
+## Crate Structure (planned workspace)
+
+```
+apertune/
+├── crates/
+│   ├── apertune-core/          # Domain models, edit graph, catalog schema
+│   ├── apertune-image/         # Image pipeline: decode, process, render (wgpu)
+│   ├── apertune-raw/           # RAW decoding abstraction (rawloader/LibRaw)
+│   ├── apertune-catalog/       # SQLite catalog: schema, queries, migrations
+│   ├── apertune-metadata/      # EXIF/IPTC/XMP read/write
+│   ├── apertune-import/        # File + camera import, watch folders
+│   ├── apertune-tether/        # Tethered capture (libgphoto2)
+│   ├── apertune-ai/            # AI provider trait, registry, local + hosted backends
+│   ├── apertune-export/        # Export pipeline, format encoders, presets
+│   ├── apertune-mcp/           # MCP server (rmcp) exposing core operations
+│   ├── apertune-cli/           # Headless CLI frontend
+│   └── apertune-app/           # Desktop application (egui frontend)
+├── openspec/                   # Specifications
+├── docs/                       # Human-readable documentation
+└── AGENTS.md
+```
+
+## Key Architectural Decisions
+
+### 1. Non-destructive editing model
+
+- **Originals are immutable.** The catalog stores file paths + content hashes.
+- **Edits are data, not pixels.** Every adjustment is a node in an edit graph
+  (layer stack). The graph is serialized to the catalog (SQLite) and can be
+  exported to XMP sidecars.
+- **Rendering is on-demand.** The preview pipeline evaluates the edit graph
+  through a GPU compute pipeline (wgpu). Export re-renders at full resolution.
+
+### 2. Edit graph: layers as first-class citizens
+
+Capture One's layer model is the primary editing paradigm:
+
+```
+EditGraph
+├── Layer: Background (RAW decode + base development)
+├── LayerGroup: "Portrait retouching"
+│   ├── Layer: Exposure (+0.3 EV)     mask: subject_brush
+│   ├── Layer: Skin smoothing          mask: ai_subject_skin
+│   └── Layer: Eye sharpening          mask: radial_gradient × 2
+├── Layer: Color grade (teal/orange)   mask: luminance_range
+└── Layer: Vignette                    mask: radial_gradient (inverted)
+```
+
+Each layer has: an **operation** (exposure, color, blur, etc.), an optional
+**mask** (brush, gradient, range, AI-generated), **opacity**, and a **blend mode**.
+Layers can be grouped, reordered, toggled, and saved as presets.
+
+A **node-based graph view** (alternative to the stack view) is planned as a
+power-user feature — the underlying data model supports both representations.
+
+### 3. Catalog storage
+
+- **SQLite** (via `rusqlite` or `sqlx`) as the catalog database. Single-file,
+  portable, battle-tested, and handles millions of rows.
+- Schema versioned with migrations. Catalog file is self-contained and
+  backed up as a unit.
+- **XMP sidecars** written alongside originals for portability (opt-in per
+  catalog or per image). Apertune can read XMP from Lightroom/darktable and
+  import those edit settings.
+
+### 4. AI provider abstraction
+
+All AI features route through a provider-agnostic trait. See
+`docs/ai-integration.md` for the full design. Summary:
+
+```rust
+#[async_trait]
+pub trait AiProvider: Send + Sync {
+    fn id(&self) -> &str;
+    fn capabilities(&self) -> &[AiCapability];
+    async fn run(&self, request: AiRequest) -> Result<AiResponse, AiError>;
+}
+```
+
+Providers include: `candle` (local, pure Rust), `ort` (ONNX Runtime, local),
+`ollama` (local LLM server), and HTTP-based hosted providers (Mistral, Anthropic,
+OpenAI-compatible). Users configure routing per capability in settings.
+
+### 5. MCP server
+
+The `apertune-mcp` crate embeds an MCP server (via `rmcp`) inside the desktop
+app and also supports a standalone headless mode. It exposes:
+
+- **Tools:** search library, get image info, apply preset, export image,
+  run AI operation, create collection, add tags, etc.
+- **Resources:** catalog schema, image thumbnails, edit graphs
+- **Prompts:** pre-built prompts for common workflows ("cull this shoot",
+  "export web gallery")
+
+See `openspec/specs/mcp-server/spec.md` for the full specification.
+
+### 6. Concurrency model
+
+- **UI thread:** egui event loop — never blocks on I/O or compute.
+- **Worker pool:** `tokio` runtime for async I/O (import, export, AI calls).
+- **GPU pipeline:** `wgpu` compute shaders for ALL image operations — see
+  `openspec/specs/gpu-compute/spec.md` for the full GPU compute specification.
+  Supports NVIDIA (Vulkan/DX12/Metal), AMD (Vulkan/DX12/Metal), Intel
+  (Vulkan/DX12/Metal/OpenGL ES), and Apple Silicon (Metal). A dedicated render
+  thread submits work and returns textures to the UI. CPU fallback with SIMD
+  when no GPU is available.
+- **Job queue:** persistent queue (SQLite-backed) for export batches, imports,
+  and AI operations. Survives app restarts.
+
+### 7. Plugin system (post-v1.0)
+
+WASM-based plugins (via `wasmtime`) for community-contributed image operations,
+export formats, and AI providers. Plugins run sandboxed and declare capabilities.
+Not required for v1.0 but the architecture keeps the door open.

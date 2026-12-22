@@ -1,0 +1,114 @@
+# Dependencies — Open Source Libraries
+
+All dependencies must be open-source and license-compatible with the project's
+license: **Apache-2.0**. C/C++ libraries are acceptable behind safe Rust
+wrappers but are flagged below.
+
+> **Note:** The "License" column shows each crate's own license, not the
+> project license. All listed crates are compatible with Apache-2.0 distribution.
+
+## UI & Windowing
+
+| Need | Crate | License | Notes |
+|---|---|---|---|
+| UI framework | `egui` / `eframe` | MIT OR Apache-2.0 | **CONFIRMED** — see `ui-framework-decision.md` |
+| Dockable panels | `egui_dock` | MIT | Panel layout system |
+| Extra widgets | `egui_extras` | MIT OR Apache-2.0 | Tables, spinners, date picker |
+| Native file dialogs | `rfd` | MIT | Async, cross-platform |
+| Global hotkeys | `global-hotkey` | Apache-2.0 | System-wide shortcuts (optional) |
+
+## Image Processing & Rendering
+
+| Need | Crate | License | Notes |
+|---|---|---|---|
+| GPU compute / rendering | `wgpu` | MIT OR Apache-2.0 | Core of the image pipeline. Backends: Vulkan (NVIDIA/AMD/Intel/Linux), Metal (Apple Silicon/macOS), DirectX 12 (Windows), OpenGL ES (fallback). See `openspec/specs/gpu-compute/spec.md` |
+| Image types & basic ops | `image` | MIT OR Apache-2.0 | Decode/encode JPEG, PNG, WebP, TIFF, AVIF, etc. |
+| RAW decoding (pure Rust) | `rawloader` | MIT OR Apache-2.0 | Broad camera support, no C deps |
+| RAW decoding (fallback) | `rawlib` or `rsraw` | MIT (bindings) | LibRaw bindings — wider camera support, C++ dep ⚠️ |
+| Color science | `palette` | MIT OR Apache-2.0 | Color spaces, conversions, LAB/LCH |
+| ICC profiles | `lcms2` bindings | MIT (lcms2 itself) | Soft proofing, color management ⚠️ (C dep) |
+| Lens corrections | `lensfun` bindings | LGPLv3 (lensfun) ⚠️ | Distortion/CA/vignetting — check license compatibility |
+| Fast resize | `fast_image_resize` | MIT OR Apache-2.0 | SIMD-optimized resizing |
+| Blur / convolution | `imgproc` / custom wgpu | MIT OR Apache-2.0 | GPU-accelerated preferred |
+
+## Data & Storage
+
+| Need | Crate | License | Notes |
+|---|---|---|---|
+| Catalog database | `rusqlite` (bundled) | MIT | SQLite — self-contained catalog file |
+| Async DB alternative | `sqlx` | MIT OR Apache-2.0 | If async DB access is preferred |
+| DB migrations | `refinery` or `sqlx migrate` | MIT OR Apache-2.0 | Schema versioning |
+| Serialization | `serde` + `serde_json` | MIT OR Apache-2.0 | Edit graphs, settings, presets |
+| XMP sidecars | `quick-xml` + custom | MIT OR Apache-2.0 | Write XMP via XML construction |
+| EXIF/IPTC | `kamadak-exif` / `exif` | MIT OR Apache-2.0 | Metadata reading |
+| Content hashing | `blake3` | MIT OR Apache-2.0 | Fast file fingerprinting for duplicate detection |
+
+## Camera & Import
+
+| Need | Crate | License | Notes |
+|---|---|---|---|
+| Camera control / tether | `gphoto2` (gphoto2-rs) | LGPLv2.1 (libgphoto2) ⚠️ | USB/PTP camera import + tethered capture. C dep. |
+| File system watcher | `notify` | CC0-1.0 | Watch folders for auto-import |
+| Async runtime | `tokio` | MIT | All async I/O |
+
+## AI Integration
+
+| Need | Crate | License | Notes |
+|---|---|---|---|
+| Local inference (pure Rust) | `candle` | MIT OR Apache-2.0 | Hugging Face's Rust ML framework — local models |
+| ONNX Runtime | `ort` | MIT (bindings) | Broader model zoo, C++ runtime ⚠️ |
+| LLM client (Ollama) | `ollama-rs` | MIT | Local LLM server client |
+| HTTP client (hosted APIs) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible |
+| Async trait macros | `async-trait` | MIT OR Apache-2.0 | Provider trait objects |
+| Tokenizers | `tokenizers` | Apache-2.0 | For local LLM providers |
+| OS keychain | `keyring` | MIT OR Apache-2.0 | Secure API key storage |
+
+## MCP Server
+
+| Need | Crate | License | Notes |
+|---|---|---|---|
+| MCP SDK | `rmcp` | MIT OR Apache-2.0 | Official Rust MCP SDK (modelcontextprotocol/rust-sdk) |
+| Transport | built into `rmcp` | — | stdio + Streamable HTTP |
+| Schema generation | `schemars` | MIT | JSON Schema for tool definitions |
+
+## Logging, Errors & Utilities
+
+| Need | Crate | License | Notes |
+|---|---|---|---|
+| Logging | `tracing` + `tracing-subscriber` | MIT | Structured, async-aware logging |
+| Error handling (lib) | `thiserror` | MIT OR Apache-2.0 | Typed errors in libraries |
+| Error handling (app) | `anyhow` | MIT OR Apache-2.0 | Application-level error propagation |
+| CLI parsing | `clap` | MIT OR Apache-2.0 | CLI frontend + developer tools |
+| Config | `config` or `figment` | MIT OR Apache-2.0 | Layered configuration (file + env + defaults) |
+| Directories | `directories` | MIT OR Apache-2.0 | Platform-correct config/cache paths |
+| UUID | `uuid` | MIT OR Apache-2.0 | Image IDs, job IDs |
+| Date/time | `chrono` | MIT OR Apache-2.0 | EXIF dates, catalog timestamps |
+| Cancellation | `tokio-util` | MIT | CancellationToken for async ops |
+
+## Licensing Notes
+
+Items marked **⚠️** require license review before inclusion:
+
+- **LibRaw** (via `rawlib`/`rsraw`): LibRaw is LGPLv2.1 or commercial. Dynamic
+  linking preserves Apache-2.0 for the rest of the app. `rawloader` (pure
+  Rust, MIT/Apache-2.0) is preferred where camera support overlaps.
+- **libgphoto2**: LGPLv2.1. Dynamic linking is standard practice and compatible
+  with Apache-2.0 distribution. Required for camera import and tethered
+  capture — no pure-Rust alternative exists yet.
+- **lcms2**: MIT licensed — fully compatible with Apache-2.0.
+- **lensfun**: LGPLv3. Database + library. Dynamic linking acceptable; confirm
+  before shipping. Alternative: implement corrections from Lensfun's XML
+  database directly (data is CC BY-SA 3.0).
+- **Slint**: GPLv3/commercial dual license — **incompatible** with Apache-2.0.
+  Was evaluated and rejected during UI framework selection.
+
+## Dependency Policy
+
+1. Prefer pure-Rust crates with Apache-2.0-compatible licenses
+   (MIT, Apache-2.0, BSD-*, CC0, Zlib).
+2. C/C++ dependencies must be behind a safe wrapper crate, dynamically linked,
+   and documented here.
+3. All dependencies must be listed in this file with their license.
+4. New dependencies require a PR that updates this file.
+5. Copyleft licenses (GPL, AGPL) are not accepted. LGPL is accepted only for
+   dynamically-linked C libraries with no pure-Rust alternative.

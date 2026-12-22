@@ -1,0 +1,97 @@
+# Apertune
+
+**Open-source, cross-platform RAW photo editor and digital asset manager — built in Rust.**
+
+Apertune combines the best ideas from **Capture One** (layer-based
+non-destructive editing, tethered capture) and **Adobe Lightroom Classic**
+(catalog-based library management, AI-assisted masking) with a modern,
+extensible architecture featuring local-first AI and an MCP server for
+automation.
+
+> **Status:** Specification phase complete. All decisions made. Implementation
+> starts with [Milestone 1: Minimal Viable Pipeline](openspec/changes/milestone-1-minimal-pipeline/).
+> AI agents should read [`docs/ai-onboarding.md`](docs/ai-onboarding.md) first.
+
+## Highlights
+
+- **Layer-based editing** — Capture One-style stackable, maskable adjustment
+  layers as the core editing paradigm, not an afterthought
+- **Catalog DAM** — Lightroom-style library with ratings, color labels,
+  hierarchical keywords, collections, smart collections, and full-text search
+- **Tethered capture** — control your camera from the app, with live view and
+  auto-import
+- **Local-first AI** — denoise, sharpen, super-resolution, subject masking, and
+  auto-tagging run on *your* hardware. Hosted providers (Mistral, Claude,
+  OpenAI-compatible) are opt-in, configured per-feature
+- **MCP server** — expose your entire library and editing engine to AI agents
+  and automation tools via the Model Context Protocol
+- **Cross-platform** — Linux, macOS, and Windows from a single Rust codebase
+- **Non-destructive** — your original files are never modified. Period.
+- **Open source** — Apache-2.0, community-driven
+
+## Documentation
+
+| Document | Description |
+|---|---|
+| [`docs/ai-onboarding.md`](docs/ai-onboarding.md) | **Start here for AI agents** — reading order and first tasks |
+| [`docs/vision.md`](docs/vision.md) | Project vision, principles, success criteria |
+| [`docs/feature-comparison.md`](docs/feature-comparison.md) | Feature analysis of Capture One, Lightroom, darktable, RawTherapee |
+| [`docs/architecture.md`](docs/architecture.md) | Technical architecture and crate layout |
+| [`docs/architecture-decisions.md`](docs/architecture-decisions.md) | **ADRs** — binding architectural decisions (the HOW) |
+| [`docs/ui-framework-decision.md`](docs/ui-framework-decision.md) | UI framework evaluation (egui confirmed) |
+| [`docs/dependencies.md`](docs/dependencies.md) | Open-source libraries and license analysis |
+| [`docs/ai-integration.md`](docs/ai-integration.md) | AI provider system design |
+| [`AGENTS.md`](AGENTS.md) | Instructions for AI coding agents |
+| [`mockups/`](mockups/) | HTML UI mockups — open `index.html` in browser |
+
+## Specifications (OpenSpec)
+
+This project uses [OpenSpec](https://openspec.dev) for spec-driven development.
+All normative requirements live in [`openspec/specs/`](openspec/specs/):
+
+| Domain | Spec |
+|---|---|
+| Platform & licensing | [`platform`](openspec/specs/platform/spec.md) |
+| UI framework & UX | [`ui-framework`](openspec/specs/ui-framework/spec.md) |
+| GPU compute pipeline | [`gpu-compute`](openspec/specs/gpu-compute/spec.md) |
+| Image import | [`image-import`](openspec/specs/image-import/spec.md) |
+| Tethered capture | [`tethering`](openspec/specs/tethering/spec.md) |
+| Library / DAM | [`library`](openspec/specs/library/spec.md) |
+| Develop module | [`develop`](openspec/specs/develop/spec.md) |
+| Layers | [`layers`](openspec/specs/layers/spec.md) |
+| Masking | [`masking`](openspec/specs/masking/spec.md) |
+| AI integration | [`ai-integration`](openspec/specs/ai-integration/spec.md) |
+| MCP server | [`mcp-server`](openspec/specs/mcp-server/spec.md) |
+| Export | [`export`](openspec/specs/export/spec.md) |
+| Presets | [`presets`](openspec/specs/presets/spec.md) |
+
+Workflow: **propose → apply → archive**. See [`openspec/project.md`](openspec/project.md).
+
+## Tech Stack (planned)
+
+- **Language:** Rust (edition 2024)
+- **UI:** `egui`/`eframe` (confirmed) with `egui_dock` for panels — see
+  [`docs/ui-framework-decision.md`](docs/ui-framework-decision.md)
+- **GPU:** `wgpu` for image pipeline — NVIDIA, AMD, Intel, Apple Silicon
+  (Vulkan / Metal / DirectX 12 / OpenGL ES) — see
+  [`openspec/specs/gpu-compute/`](openspec/specs/gpu-compute/spec.md)
+- **Catalog:** SQLite (`rusqlite`)
+- **RAW:** `rawloader` (primary) + LibRaw bindings (fallback)
+- **Camera:** `gphoto2` (libgphoto2)
+- **AI:** `candle` + `ort` (local), `reqwest` (hosted)
+- **MCP:** `rmcp` (official Rust SDK)
+
+Full list with license analysis: [`docs/dependencies.md`](docs/dependencies.md)
+
+## Decisions
+
+| Decision | Status |
+|---|---|
+| License | ✅ Apache-2.0 (confirmed) |
+| Project name | ✅ Apertune (confirmed) |
+| UI framework | ✅ egui/eframe (confirmed) |
+
+## License
+
+Apache-2.0. See [`docs/dependencies.md`](docs/dependencies.md)
+for dependency license compatibility analysis.

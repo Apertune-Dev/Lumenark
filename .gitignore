@@ -1,0 +1,142 @@
+# ─────────────────────────────────────────────────────
+# Apertune — Git Ignore
+# ─────────────────────────────────────────────────────
+
+# === Rust / Cargo ===
+/target/
+**/*.rs.bk
+*.pdb
+
+# Cargo.lock is COMMITTED for this project (application, not library)
+# This ensures reproducible builds across all platforms.
+
+# === IDE ===
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+*.sublime-workspace
+*.sublime-project
+
+# === OS ===
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# === Environment & Secrets ===
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.toml
+credentials.json
+
+# === Apertune User Data ===
+# Catalog files (user data, not source)
+*.apcat
+*.apcat-wal
+*.apcat-shm
+*.apcat-journal
+*.apcat-backup
+
+# XMP sidecar files (user edit data)
+*.xmp
+
+# Export output
+exports/
+output/
+
+# === Test Fixtures ===
+# Large binary test files should NOT be committed.
+# Small test images for unit tests go in crates/*/tests/fixtures/
+# and are explicitly allowed below.
+*.cr2
+*.cr3
+*.nef
+*.nrw
+*.arw
+*.srw
+*.raf
+*.orf
+*.rw2
+*.pef
+*.dng
+*.tiff
+*.tif
+*.psd
+
+# But allow small test fixtures
+!crates/*/tests/fixtures/**
+!tests/fixtures/**
+
+# Test images (JPEG/PNG for tests — allow small ones in fixtures)
+# Large photos should not be committed
+*.jpeg
+*.jpg
+*.png
+*.webp
+*.avif
+*.heic
+*.heif
+
+# Allow test fixtures
+!crates/*/tests/fixtures/**
+!tests/fixtures/**
+!mockups/**
+
+# === Build Artifacts ===
+*.profraw
+*.profdata
+coverage/
+llvm-cov/
+
+# === Documentation Build ===
+docs/book/
+*.aux
+*.log
+*.out
+
+# === Temporary Files ===
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+
+# === Database Files (non-catalog) ===
+*.db
+*.sqlite
+*.sqlite3
+!crates/*/tests/fixtures/*.db
+
+# === Logs ===
+*.log
+logs/
+
+# === AI Model Files (local models, not committed) ===
+*.onnx
+*.safetensors
+*.bin
+*.gguf
+*.pt
+*.pth
+models/
+
+# === Editor Config (allow shared config) ===
+!.editorconfig

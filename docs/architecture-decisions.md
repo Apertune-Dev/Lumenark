@@ -1,0 +1,371 @@
+# Architecture Decision Records (ADRs)
+
+This document records **binding** architectural decisions for Apertune. Each ADR
+describes not just WHAT was decided but WHY, and what alternatives were
+considered. AI agents and human developers MUST follow these decisions unless
+a new ADR explicitly supersedes them.
+
+---
+
+## ADR-001: Cargo Workspace with Separated Crates
+
+**Status:** Accepted
+**Date:** 2025-01 (spec phase)
+
+### Context
+A photo editor has distinct subsystems (catalog, image processing, UI, AI, MCP)
+that need to evolve independently and be testable in isolation.
+
+### Decision
+Use a Cargo workspace with separate crates per subsystem:
+
+```
+crates/
+├── apertune-core/      # Domain types, edit graph (no I/O, no UI)
+├── apertune-image/     # Image decode, process, encode
+├── apertune-catalog/   # SQLite storage
+├── apertune-import/    # File and camera import
+├── apertune-ai/        # AI provider abstraction
+├── apertune-export/    # Export pipeline
+├── apertune-mcp/       # MCP server
+├── apertune-cli/       # Headless CLI
+└── apertune-app/       # egui desktop app (only crate with UI deps)
+```
+
+### Rationale
+- **Testability:** Core logic testable without UI or GPU
+- **Dependency isolation:** UI framework only in `apertune-app`
+- **Multiple frontends:** CLI and MCP server share core crates
+- **Compile times:** Changes to UI don't rebuild image processing
+
+### Alternatives Considered
+- **Single crate:** Rejected — too tightly coupled, slow compiles
+- **Feature flags in one crate:** Rejected — doesn't enforce boundaries
+
+### Consequences
+- More upfront setup cost
+- Need to manage inter-crate dependencies carefully
+- `apertune-core` must have zero I/O dependencies (pure types)
+
+---
+
+## ADR-002: SQLite via rusqlite for Catalog
+
+**Status:** Accepted
+**Date:** 2025-01 (spec phase)
+
+### Context
+Need a local database for image metadata, edit graphs, collections, and
+settings. Must be cross-platform, zero-configuration, and handle millions
+of rows.
+
+### Decision
+Use SQLite via `rusqlite` with the `bundled` feature (compiles SQLite from
+source, no system dependency).
+
+### Rationale
+- **Single file:** Catalog is one `.apcat` file — easy backup, move, share
+- **Zero config:** No database server to install or configure
+- **Battle-tested:** Lightroom, Photoshop, and countless apps use SQLite
+- **SQL queries:** Smart collections are saved SQL queries
+- **ACID:** Edit data is safe even on crash
+- **Bundled:** No system SQLite version conflicts
+
+### Alternatives Considered
+- **PostgreSQL/MySQL:** Rejected — requires server, overkill for local app
+- **Redb/sled (Rust-native):** Rejected — less mature, no SQL, smaller ecosystem
+- **sqlx:** Considered — async-friendly but adds complexity; rusqlite is simpler
+  for M1. May revisit for async-heavy workloads.
+
+### Consequences
+- Catalog access is synchronous (acceptable — SQLite is fast for local files)
+- Need to manage schema migrations manually (use `schema_version` table)
+- Large BLOBs (thumbnails) should be stored as files, not in DB
+
+---
+
+## ADR-003: egui/eframe for Desktop UI
+
+**Status:** Accepted (confirmed by project owner)
+**Date:** 2025-01 (spec phase)
+
+### Context
+Need a cross-platform UI framework for a complex photo editing application
+with custom widgets (histograms, curves, layer stacks) and GPU-rendered
+image canvas.
+
+### Decision
+Use `egui` with `eframe` as the application shell, `egui_dock` for dockable
+panels, and `egui_extras` for extended widgets.
+
+### Rationale
+- **wgpu integration:** Shares GPU stack with image pipeline (zero-copy textures)
+- **Custom drawing:** Immediate-mode painter API ideal for histograms, curves
+- **Dockable panels:** `egui_dock` provides Lightroom-style workspace
+- **Ecosystem:** Large community, many third-party widgets
+- **License:** MIT/Apache-2.0 (compatible with Apache-2.0 project)
+- **Proven:** Rerun, grep.app, and many production tools use egui
+
+### Alternatives Considered
+- **GPUI:** Technically superior rendering but pre-1.0, no dock system,
+  small widget ecosystem. Rejected for velocity.
+- **iced:** Clean MVU architecture but smaller ecosystem, more manual work
+  for custom widgets.
+- **Tauri:** Webview boundary adds latency for image rendering. Rejected.
+- **Slint:** GPLv3 license incompatible with Apache-2.0. Rejected.
+
+### Consequences
+- Immediate mode requires discipline to avoid unnecessary re-renders
+- Accessibility (screen reader) support is improving but not best-in-class
+- Need to invest in keyboard shortcuts (photo editor requirement)
+- UI code isolated to `apertune-app` crate
+
+---
+
+## ADR-004: wgpu for GPU Compute and Rendering
+
+**Status:** Accepted
+**Date:** 2025-01 (spec phase)
+
+### Context
+Image processing must be GPU-accelerated across NVIDIA, AMD, Intel, and
+Apple Silicon on Linux, macOS, and Windows.
+
+### Decision
+Use `wgpu` as the GPU abstraction layer. All image operations implemented
+as WGSL compute shaders.
+
+### Rationale
+- **Cross-vendor:** Single API across Vulkan, Metal, DirectX 12, OpenGL ES
+- **Cross-platform:** Works on all target platforms
+- **Modern:** WebGPU-standard API, well-designed, safe
+- **egui compatibility:** egui already uses wgpu — shared context
+- **Rust-native:** Pure Rust, no C dependencies
+- **Community:** Active development, good documentation
+
+### Alternatives Considered
+- **CUDA:** NVIDIA-only. Rejected.
+- **OpenCL:** Declining support, especially on macOS. Rejected.
+- **Vulkan directly:** Too low-level, massive boilerplate. Rejected.
+- **Metal only:** Apple-only. Rejected.
+- **DirectX 12 only:** Windows-only. Rejected.
+
+### Consequences
+- WGSL shaders need to be written and maintained
+- Some vendor-specific optimizations may not be accessible
+- Need CPU fallback (SIMD) for systems without compatible GPUs
+- Shader compilation adds to build time
+
+---
+
+## ADR-005: Non-Destructive Edit Graph
+
+**Status:** Accepted
+**Date:** 2025-01 (spec phase)
+
+### Context
+Original image files must never be modified. All edits must be reversible,
+layerable, and portable.
+
+### Decision
+Store all edits as a serialized edit graph (JSON in SQLite, optional XMP
+sidecar). The graph is a list of layers, each with an operation type,
+parameters, optional mask, opacity, and blend mode. Rendering evaluates
+the graph on-demand.
+
+### Rationale:
+- **Non-destructive guarantee:** Originals are byte-identical forever
+- **Reversibility:** Any edit can be undone by removing a layer
+- **Layerability:** Capture One-style layer stack as core paradigm
+- **Portability:** Edit graph can be exported to XMP sidecar
+- **Small storage:** Edit parameters are tiny compared to pixel data
+
+### Alternatives Considered
+- **Destructive editing:** Rejected — violates core principle
+- **Pixel-level history states:** Rejected — too much storage
+- **XMP-only (no database):** Rejected — too limited for catalog features
+
+### Consequences:
+- Rendering must re-evaluate the graph on every preview update
+- Need efficient graph evaluation (GPU pipeline essential)
+- Edit graph format must be versioned for forward compatibility
+- XMP export/import needs careful mapping of Apertune-specific operations
+
+---
+
+## ADR-006: tokio for Async Runtime
+
+**Status:** Accepted
+**Date:** 2025-01 (spec phase)
+
+### Context
+Need async I/O for file operations, network requests (AI providers, MCP),
+and background job processing without blocking the UI thread.
+
+### Decision
+Use `tokio` as the async runtime with `tokio-util` for cancellation tokens.
+
+### Rationale:
+- **Ecosystem standard:** Most Rust async crates target tokio
+- **Mature:** Battle-tested, extensive documentation
+- **Compatible:** Works with `reqwest`, `rmcp`, `sqlx` (if needed), etc.
+- **Cancellation:** `CancellationToken` for clean async operation cancellation
+
+### Alternatives Considered:
+- **async-std:** Rejected — smaller ecosystem
+- **smol:** Rejected — less suitable for large applications
+- **No async (threads only):** Rejected — harder to compose, no cancellation
+
+### Consequences:
+- UI thread must never `block_on` — use channels to communicate
+- Need careful boundary between async (I/O) and sync (CPU/GPU compute)
+- `egui` is synchronous — need to bridge async results back to UI thread
+
+---
+
+## ADR-007: Apache-2.0 License
+
+**Status:** Accepted (confirmed by project owner)
+**Date:** 2025-01 (spec phase)
+
+### Context
+Need an open-source license that is permissive, well-understood, and
+compatible with the dependency ecosystem.
+
+### Decision
+Release under Apache License 2.0.
+
+### Rationale:
+- **Permissive:** Allows commercial use, modification, distribution
+- **Patent grant:** Explicit patent protection for contributors and users
+- **Compatible:** All planned dependencies are Apache-2.0 compatible
+- **Enterprise-friendly:** Many companies require Apache-2.0 or MIT
+- **Clear:** Well-understood, standard license text
+
+### Alternatives Considered:
+- **MIT:** Also viable, but no explicit patent grant
+- **MIT OR Apache-2.0:** Dual licensing adds complexity without clear benefit
+- **GPLv3:** Copyleft — would restrict dependency choices (e.g. Slint)
+
+### Consequences:
+- LGPL dependencies (LibRaw, libgphoto2) must be dynamically linked
+- GPL dependencies (Slint) are excluded
+- Need to include license text and attribution in distributions
+
+---
+
+## ADR-008: rawloader as Primary RAW Decoder
+
+**Status:** Accepted
+**Date:** 2025-01 (spec phase)
+
+### Context
+Need to decode RAW files from many camera manufacturers. Preference for
+pure-Rust solutions.
+
+### Decision
+Use `rawloader` (pure Rust) as the primary RAW decoder, with LibRaw bindings
+(`rawlib`/`rsraw`) as fallback for unsupported cameras.
+
+### Rationale:
+- **Pure Rust:** No C dependencies for the common case
+- **Active:** Maintained by the darktable-rs community
+- **Broad support:** Covers major camera manufacturers
+- **License:** MIT/Apache-2.0 (compatible)
+- **Fallback:** LibRaw (LGPL, dynamic linking) for edge cases
+
+### Alternatives Considered:
+- **LibRaw only:** Rejected — C++ dependency, LGPL license complexity
+- **libopenraw:** Considered — less mature Rust integration
+- **dcraw:** Rejected — unmaintained
+
+### Consequences:
+- Need to test RAW decoding across many camera models
+- LibRaw fallback adds a C dependency for some cameras
+- RAW decoding errors need graceful handling
+
+---
+
+## ADR-009: rmcp for MCP Server
+
+**Status:** Accepted
+**Date:** 2025-01 (spec phase)
+
+### Context
+Need to expose Apertune's functionality via the Model Context Protocol
+for AI agent integration.
+
+### Decision
+Use `rmcp` (the official Rust SDK for MCP) for the MCP server implementation.
+
+### Rationale:
+- **Official:** Maintained by the Model Context Protocol organization
+- **Rust-native:** Idiomatic Rust API with procedural macros
+- **Transport support:** stdio and Streamable HTTP
+- **Feature complete:** Tools, resources, prompts, sampling
+
+### Alternatives Considered:
+- **Custom implementation:** Rejected — protocol complexity, maintenance burden
+- **TypeScript SDK via sidecar:** Rejected — adds Node.js dependency
+
+### Consequences:
+- MCP server runs embedded in the desktop app or as standalone binary
+- Tool definitions use `rmcp` macros
+- Need to handle MCP protocol versioning
+
+---
+
+## ADR-010: AI Provider Trait Abstraction
+
+**Status:** Accepted
+**Date:** 2025-01 (spec phase)
+
+### Context
+AI features (denoise, masking, tagging) need to support multiple backends:
+local models (candle, ONNX) and hosted APIs (Mistral, Claude, OpenAI).
+Users must be able to route each capability to their preferred provider.
+
+### Decision
+Define an `AiProvider` async trait. All AI features route through this
+trait. Providers register themselves with capabilities they support.
+Per-capability routing is stored in user settings.
+
+### Rationale:
+- **Extensible:** New providers implement one trait
+- **User choice:** Per-capability routing (denoise→local, tagging→cloud)
+- **Local-first:** Every capability must have a local option
+- **Testable:** Mock providers for testing
+
+### Alternatives Considered:
+- **Hardcoded providers:** Rejected — inflexible, vendor lock-in
+- **Plugin system for AI:** Deferred — trait approach is simpler for v1
+
+### Consequences:
+- Need to design the trait carefully (it's a core abstraction)
+- Provider configuration (API keys, model paths) needs secure storage
+- Error handling must distinguish provider errors from feature errors
+
+---
+
+## ADR Index
+
+| ADR | Title | Status |
+|-----|-------|--------|
+| 001 | Cargo Workspace with Separated Crates | Accepted |
+| 002 | SQLite via rusqlite for Catalog | Accepted |
+| 003 | egui/eframe for Desktop UI | Accepted |
+| 004 | wgpu for GPU Compute and Rendering | Accepted |
+| 005 | Non-Destructive Edit Graph | Accepted |
+| 006 | tokio for Async Runtime | Accepted |
+| 007 | Apache-2.0 License | Accepted |
+| 008 | rawloader as Primary RAW Decoder | Accepted |
+| 009 | rmcp for MCP Server | Accepted |
+| 010 | AI Provider Trait Abstraction | Accepted |
+
+## Amending ADRs
+
+To change an architectural decision:
+1. Create a new ADR with a higher number
+2. Mark the old ADR as "Superseded by ADR-XXX"
+3. Update `docs/architecture.md` and relevant specs
+4. Document the migration path in the new ADR

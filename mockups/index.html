@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Apertune — UI Mock-up Gallery</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #0d0d0d;
+    color: #e0e0e0;
+    min-height: 100vh;
+    padding: 40px 20px;
+  }
+  h1 { font-size: 28px; font-weight: 600; margin-bottom: 8px; }
+  .subtitle { color: #888; font-size: 15px; margin-bottom: 40px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 24px;
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+  .card {
+    background: #1a1a1a;
+    border: 1px solid #2a2a2a;
+    border-radius: 12px;
+    overflow: hidden;
+    transition: transform 0.2s, border-color 0.2s;
+    text-decoration: none;
+    color: inherit;
+    display: block;
+  }
+  .card:hover { transform: translateY(-4px); border-color: #444; }
+  .card-preview {
+    height: 240px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    color: #666;
+    position: relative;
+    overflow: hidden;
+  }
+  .card-info { padding: 20px; }
+  .card-info h2 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+  .card-info p { font-size: 13px; color: #888; line-height: 1.5; }
+  .tag {
+    display: inline-block;
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    margin-top: 10px;
+    margin-right: 6px;
+    font-weight: 500;
+  }
+  /* Preview mini-layouts */
+  .mini { width: 100%; height: 100%; display: flex; flex-direction: column; }
+  .mini-top { height: 20px; display: flex; align-items: center; padding: 0 8px; font-size: 8px; }
+  .mini-body { flex: 1; display: flex; }
+  .mini-left { width: 25%; }
+  .mini-center { flex: 1; display: flex; align-items: center; justify-content: center; }
+  .mini-right { width: 25%; }
+  .mini-bottom { height: 30px; display: flex; gap: 3px; padding: 4px; }
+  .mini-thumb { flex: 1; border-radius: 2px; }
+
+  /* Style-specific preview colors */
+  .p-c1 .mini-top { background: #1a1a1a; color: #ff8c00; }
+  .p-c1 .mini-left, .p-c1 .mini-right { background: #222; }
+  .p-c1 .mini-center { background: #111; }
+  .p-c1 .mini-bottom { background: #1a1a1a; }
+  .p-c1 .mini-thumb { background: #333; }
+  .p-c1 .mini-thumb.active { background: #ff8c00; }
+
+  .p-lr .mini-top { background: #2d2d2d; color: #4a9eff; }
+  .p-lr .mini-left, .p-lr .mini-right { background: #3a3a3a; }
+  .p-lr .mini-center { background: #1e1e1e; }
+  .p-lr .mini-bottom { background: #2d2d2d; }
+  .p-lr .mini-thumb { background: #4a4a4a; }
+  .p-lr .mini-thumb.active { background: #4a9eff; }
+
+  .p-nor .mini-top { background: #f5f5f5; color: #2e3440; }
+  .p-nor .mini-left, .p-nor .mini-right { background: #eceff4; }
+  .p-nor .mini-center { background: #e5e9f0; }
+  .p-nor .mini-bottom { background: #f5f5f5; }
+  .p-nor .mini-thumb { background: #d8dee9; }
+  .p-nor .mini-thumb.active { background: #5e81ac; }
+
+  .p-stu .mini-top { background: #16161e; color: #bb9af7; }
+  .p-stu .mini-left, .p-stu .mini-right { background: #1e1e2e; }
+  .p-stu .mini-center { background: #0d0d14; }
+  .p-stu .mini-bottom { background: #16161e; }
+  .p-stu .mini-thumb { background: #2a2a3e; }
+  .p-stu .mini-thumb.active { background: #bb9af7; }
+
+  .footer { text-align: center; margin-top: 60px; color: #555; font-size: 13px; }
+</style>
+</head>
+<body>
+  <h1>Apertune — UI Design Directions</h1>
+  <p class="subtitle">Four theme styles + Focus Mode. Click any card to open the full interactive mock-up. All styles support theme customization.</p>
+
+  <div class="grid">
+    <a href="01-capture-one-dark.html" class="card">
+      <div class="card-preview p-c1">
+        <div class="mini">
+          <div class="mini-top">⬤ ⬤ ⬤ &nbsp; Apertune — Library</div>
+          <div class="mini-body">
+            <div class="mini-left"></div>
+            <div class="mini-center">🖼️</div>
+            <div class="mini-right"></div>
+          </div>
+          <div class="mini-bottom">
+            <div class="mini-thumb"></div><div class="mini-thumb active"></div>
+            <div class="mini-thumb"></div><div class="mini-thumb"></div>
+            <div class="mini-thumb"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card-info">
+        <h2>1. Capture One Dark</h2>
+        <p>Dense, professional, near-black panels with amber/orange accents. Built for long editing sessions in controlled lighting. Maximum information density.</p>
+        <span class="tag" style="background:#2a1e0e;color:#ff8c00;">Dark</span>
+        <span class="tag" style="background:#2a1e0e;color:#ff8c00;">Dense</span>
+        <span class="tag" style="background:#2a1e0e;color:#ff8c00;">Pro</span>
+      </div>
+    </a>
+
+    <a href="02-lightroom-clean.html" class="card">
+      <div class="card-preview p-lr">
+        <div class="mini">
+          <div class="mini-top">⬤ ⬤ ⬤ &nbsp; Apertune</div>
+          <div class="mini-body">
+            <div class="mini-left"></div>
+            <div class="mini-center">🖼️</div>
+            <div class="mini-right"></div>
+          </div>
+          <div class="mini-bottom">
+            <div class="mini-thumb"></div><div class="mini-thumb active"></div>
+            <div class="mini-thumb"></div><div class="mini-thumb"></div>
+            <div class="mini-thumb"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card-info">
+        <h2>2. Lightroom Clean</h2>
+        <p>Modern dark gray with blue accents. Balanced density, clear visual hierarchy, module-based navigation. The familiar Lightroom aesthetic refined.</p>
+        <span class="tag" style="background:#0e1a2a;color:#4a9eff;">Dark</span>
+        <span class="tag" style="background:#0e1a2a;color:#4a9eff;">Balanced</span>
+        <span class="tag" style="background:#0e1a2a;color:#4a9eff;">Modern</span>
+      </div>
+    </a>
+
+    <a href="03-nordic-light.html" class="card">
+      <div class="card-preview p-nor">
+        <div class="mini">
+          <div class="mini-top">⬤ ⬤ ⬤ &nbsp; Apertune</div>
+          <div class="mini-body">
+            <div class="mini-left"></div>
+            <div class="mini-center">🖼️</div>
+            <div class="mini-right"></div>
+          </div>
+          <div class="mini-bottom">
+            <div class="mini-thumb"></div><div class="mini-thumb active"></div>
+            <div class="mini-thumb"></div><div class="mini-thumb"></div>
+            <div class="mini-thumb"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card-info">
+        <h2>3. Nordic Light</h2>
+        <p>Light theme with Nordic-inspired palette (blues, soft grays). Clean, airy, easy on the eyes in bright environments. A fresh alternative to dark-only tools.</p>
+        <span class="tag" style="background:#e5e9f0;color:#2e3440;">Light</span>
+        <span class="tag" style="background:#e5e9f0;color:#2e3440;">Clean</span>
+        <span class="tag" style="background:#e5e9f0;color:#2e3440;">Airy</span>
+      </div>
+    </a>
+
+    <a href="04-studio-pro.html" class="card">
+      <div class="card-preview p-stu">
+        <div class="mini">
+          <div class="mini-top">⬤ ⬤ ⬤ &nbsp; Apertune Studio</div>
+          <div class="mini-body">
+            <div class="mini-left"></div>
+            <div class="mini-center">🖼️</div>
+            <div class="mini-right"></div>
+          </div>
+          <div class="mini-bottom">
+            <div class="mini-thumb"></div><div class="mini-thumb active"></div>
+            <div class="mini-thumb"></div><div class="mini-thumb"></div>
+            <div class="mini-thumb"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card-info">
+        <h2>4. Studio Pro</h2>
+        <p>Deep purple-accented dark theme inspired by modern code editors. Customizable accent colors, sleek animations, power-user aesthetic.</p>
+        <span class="tag" style="background:#1e1e2e;color:#bb9af7;">Dark</span>
+        <span class="tag" style="background:#1e1e2e;color:#bb9af7;">Customizable</span>
+        <span class="tag" style="background:#1e1e2e;color:#bb9af7;">Sleek</span>
+      </div>
+    </a>
+
+    <a href="05-focus-mode.html" class="card">
+      <div class="card-preview" style="background:#000;display:flex;align-items:center;justify-content:center;">
+        <div style="font-size:48px;">🌄</div>
+        <div style="position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:rgba(20,20,20,0.9);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:4px 12px;display:flex;gap:4px;font-size:10px;">
+          <span style="color:#666;">‹</span><span style="color:#666;">›</span>
+          <span style="color:#4a9eff;">⊡</span>
+          <span style="color:#666;">◐</span><span style="color:#666;">⚑</span>
+        </div>
+      </div>
+      <div class="card-info">
+        <h2>5. Focus Mode</h2>
+        <p>Immersive full-screen image view. All panels hidden, floating toolbar on hover, keyboard-driven navigation. Toggle with <kbd style="background:#333;padding:1px 6px;border-radius:3px;font-size:11px;">F</kbd> key. Hover anywhere to see controls.</p>
+        <span class="tag" style="background:#0e1a2a;color:#4a9eff;">Immersive</span>
+        <span class="tag" style="background:#0e1a2a;color:#4a9eff;">Keyboard</span>
+        <span class="tag" style="background:#0e1a2a;color:#4a9eff;">Distraction-free</span>
+      </div>
+    </a>
+
+    <div class="card" style="display:flex;align-items:center;justify-content:center;min-height:200px;border-style:dashed;">
+      <div style="text-align:center;padding:30px;">
+        <div style="font-size:32px;margin-bottom:12px;">🎨</div>
+        <h2 style="font-size:16px;color:#888;">Mix & Match</h2>
+        <p style="font-size:13px;color:#555;margin-top:8px;">Users will be able to customize themes in settings — choose dark/light base, pick accent colors, adjust panel density. The final design can combine elements from any of these styles.</p>
+      </div>
+    </div>
+  </div>
+
+  <p class="footer">Apertune · Open-source RAW photo editor · Built with Rust + egui</p>
+</body>
+</html>

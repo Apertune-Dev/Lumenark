@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Apertune — Focus Mode</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --bg: #000000;
+    --text: #ffffff;
+    --text-dim: #888888;
+    --text-faint: #444444;
+    --accent: #4a9eff;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    user-select: none;
+    cursor: default;
+  }
+
+  /* The image fills the entire screen */
+  .focus-image {
+    width: 100vw;
+    height: 100vh;
+    background: linear-gradient(135deg, #0a0a1a 0%, #0f0f2e 30%, #1a1a3e 60%, #0f0f2e 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 120px;
+    position: relative;
+  }
+
+  /* Info overlay — fades out after inactivity */
+  .info-overlay {
+    position: absolute;
+    top: 24px;
+    left: 24px;
+    font-size: 12px;
+    color: var(--text-dim);
+    background: rgba(0,0,0,0.5);
+    padding: 8px 16px;
+    border-radius: 8px;
+    backdrop-filter: blur(8px);
+    opacity: 1;
+    animation: fadeOut 2s ease-in 3s forwards;
+    pointer-events: none;
+  }
+  .info-overlay .filename { color: var(--text); font-weight: 600; }
+  .info-overlay .details { color: var(--text-faint); font-size: 11px; margin-top: 2px; }
+
+  @keyframes fadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  /* Zoom indicator — bottom right */
+  .zoom-indicator {
+    position: absolute;
+    bottom: 24px;
+    right: 24px;
+    font-size: 12px;
+    color: var(--text-dim);
+    background: rgba(0,0,0,0.5);
+    padding: 6px 12px;
+    border-radius: 6px;
+    backdrop-filter: blur(8px);
+    opacity: 1;
+    animation: fadeOut 2s ease-in 3s forwards;
+    pointer-events: none;
+  }
+
+  /* Floating toolbar — appears on mouse move near bottom */
+  .floating-toolbar {
+    position: absolute;
+    bottom: 32px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: rgba(20,20,20,0.92);
+    backdrop-filter: blur(20px);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 16px;
+    padding: 10px 16px;
+    display: flex;
+    gap: 8px;
+    opacity: 0;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+  body:hover .floating-toolbar {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+    transition-delay: 0s;
+  }
+  .floating-toolbar:hover {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .tool-btn {
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    cursor: pointer;
+    color: var(--text-dim);
+    font-size: 18px;
+    transition: all 0.15s;
+    position: relative;
+  }
+  .tool-btn:hover {
+    background: rgba(255,255,255,0.1);
+    color: var(--text);
+  }
+  .tool-btn.active {
+    background: rgba(74, 158, 255, 0.2);
+    color: var(--accent);
+  }
+  .tool-btn .shortcut {
+    position: absolute;
+    bottom: -18px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 9px;
+    color: var(--text-faint);
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .tool-btn:hover .shortcut { opacity: 1; }
+
+  .toolbar-divider {
+    width: 1px;
+    height: 28px;
+    background: rgba(255,255,255,0.1);
+    margin: 6px 4px;
+    align-self: center;
+  }
+
+  /* Rating stars — bottom left, visible on hover */
+  .rating-bar {
+    position: absolute;
+    bottom: 32px;
+    left: 32px;
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  body:hover .rating-bar { opacity: 1; }
+  .star {
+    font-size: 20px;
+    color: var(--text-faint);
+    cursor: pointer;
+    transition: all 0.15s;
+    padding: 4px;
+  }
+  .star:hover, .star.active { color: var(--accent); transform: scale(1.2); }
+
+  /* Navigation arrows */
+  .nav-arrow {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: var(--text-faint);
+    cursor: pointer;
+    border-radius: 50%;
+    transition: all 0.2s;
+    opacity: 0;
+  }
+  body:hover .nav-arrow { opacity: 0.6; }
+  .nav-arrow:hover { opacity: 1; background: rgba(255,255,255,0.1); color: var(--text); }
+  .nav-prev { left: 24px; }
+  .nav-next { right: 24px; }
+
+  /* Exit hint */
+  .exit-hint {
+    position: absolute;
+    top: 24px;
+    right: 24px;
+    font-size: 11px;
+    color: var(--text-faint);
+    background: rgba(0,0,0,0.5);
+    padding: 6px 12px;
+    border-radius: 6px;
+    backdrop-filter: blur(8px);
+    opacity: 1;
+    animation: fadeOut 2s ease-in 3s forwards;
+    pointer-events: none;
+  }
+  .exit-hint kbd {
+    background: rgba(255,255,255,0.1);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 10px;
+    color: var(--text-dim);
+  }
+
+  /* Focus mode indicator (shown briefly on enter) */
+  .focus-badge {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 14px;
+    color: var(--text-dim);
+    background: rgba(0,0,0,0.7);
+    padding: 12px 24px;
+    border-radius: 12px;
+    backdrop-filter: blur(8px);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    animation: badgeFade 1.5s ease-out forwards;
+    pointer-events: none;
+  }
+  @keyframes badgeFade {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.9); }
+    20% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    80% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+</style>
+</head>
+<body>
+
+  <div class="focus-image">🌄</div>
+
+  <!-- Info overlay (fades out) -->
+  <div class="info-overlay">
+    <div class="filename">IMG_2847.CR3</div>
+    <div class="details">Canon EOS R5 · 35mm · f/8 · 1/250s · ISO 100</div>
+  </div>
+
+  <!-- Zoom indicator (fades out) -->
+  <div class="zoom-indicator">Fit · 100%</div>
+
+  <!-- Exit hint (fades out) -->
+  <div class="exit-hint">Press <kbd>F</kbd> or <kbd>Esc</kbd> to exit focus mode</div>
+
+  <!-- Focus mode badge (shown briefly on enter) -->
+  <div class="focus-badge">Focus Mode</div>
+
+  <!-- Navigation arrows -->
+  <div class="nav-arrow nav-prev">‹</div>
+  <div class="nav-arrow nav-next">›</div>
+
+  <!-- Rating bar -->
+  <div class="rating-bar">
+    <span class="star">★</span>
+    <span class="star">★</span>
+    <span class="star">★</span>
+    <span class="star">★</span>
+    <span class="star active">★</span>
+  </div>
+
+  <!-- Floating toolbar (appears on hover) -->
+  <div class="floating-toolbar">
+    <div class="tool-btn" title="Previous image">‹<span class="shortcut">←</span></div>
+    <div class="tool-btn" title="Next image">›<span class="shortcut">→</span></div>
+    <div class="toolbar-divider"></div>
+    <div class="tool-btn" title="Zoom out">−<span class="shortcut">−</span></div>
+    <div class="tool-btn active" title="Fit to screen">⊡<span class="shortcut">0</span></div>
+    <div class="tool-btn" title="Zoom in">+<span class="shortcut">+</span></div>
+    <div class="tool-btn" title="Actual pixels (100%)">1:1<span class="shortcut">1</span></div>
+    <div class="toolbar-divider"></div>
+    <div class="tool-btn" title="Before/After">◐<span class="shortcut">\</span></div>
+    <div class="tool-btn" title="Flag as pick">⚑<span class="shortcut">P</span></div>
+    <div class="tool-btn" title="Flag as reject">✕<span class="shortcut">X</span></div>
+    <div class="toolbar-divider"></div>
+    <div class="tool-btn" title="Exit focus mode">⊘<span class="shortcut">F</span></div>
+  </div>
+
+</body>
+</html>

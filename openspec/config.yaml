@@ -1,0 +1,23 @@
+schema: spec-driven
+
+# OpenSpec configuration for Apertune
+# See https://openspec.dev/docs for format details.
+
+# Default domain when creating new specs without specifying one
+default_domain: library
+
+# Domains that exist in this project (used for validation)
+domains:
+  - platform
+  - ui-framework
+  - gpu-compute
+  - image-import
+  - tethering
+  - library
+  - develop
+  - layers
+  - masking
+  - ai-integration
+  - mcp-server
+  - export
+  - presets
