@@ -1,5 +1,10 @@
 # Apertune
 
+[![CI](https://github.com/Apertune-Dev/apertune/actions/workflows/ci.yml/badge.svg)](https://github.com/Apertune-Dev/apertune/actions/workflows/ci.yml)
+[![Release](https://github.com/Apertune-Dev/apertune/actions/workflows/release.yml/badge.svg)](https://github.com/Apertune-Dev/apertune/actions/workflows/release.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-2024%20edition-orange.svg)](https://www.rust-lang.org/)
+
 **Open-source, cross-platform RAW photo editor and digital asset manager — built in Rust.**
 
 Apertune combines the best ideas from **Capture One** (layer-based
