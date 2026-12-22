@@ -35,11 +35,10 @@ enum Module {
     Export,
 }
 
-/// Dockable panel tabs.
+/// Dockable panel tabs. Canvas is NOT a dock tab — it is a fixed central panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Tab {
     Tools,
-    Canvas,
     Layers,
 }
 
@@ -62,7 +61,6 @@ impl TabViewer for AppTabViewer<'_> {
     fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
         match tab {
             Tab::Tools => "Tools".into(),
-            Tab::Canvas => "Canvas".into(),
             Tab::Layers => "Layers".into(),
         }
     }
@@ -77,9 +75,6 @@ impl TabViewer for AppTabViewer<'_> {
                     Module::Layers => self.app.ui_develop_panel(ui),
                     Module::Export => self.app.ui_export_panel(ui),
                 }
-            }
-            Tab::Canvas => {
-                self.app.ui_canvas(ui);
             }
             Tab::Layers => {
                 self.app.ui_layers_panel(ui);
@@ -1293,19 +1288,10 @@ fn open_default_catalog() -> Result<Catalog, CatalogError> {
     )
 }
 
-/// Create the default dock layout: Canvas as main area, Tools and Layers on the right.
+/// Create the default dock layout: Tools and Layers as tabs in the side dock.
+/// Canvas is NOT part of the dock — it is a fixed central panel.
 fn create_default_dock_state() -> DockState<Tab> {
-    let mut dock_state = DockState::new(vec![Tab::Canvas]);
-    let surface = dock_state.main_surface_mut();
-    // Split the main area: Canvas on the left (70%), right side split between
-    // Tools (top) and Layers (bottom).
-    let [_canvas, right] = surface.split_right(
-        egui_dock::NodeIndex::root(),
-        0.70,
-        vec![Tab::Tools, Tab::Layers],
-    );
-    let _ = right;
-    dock_state
+    DockState::new(vec![Tab::Tools, Tab::Layers])
 }
 
 /// Location of an app's default catalog in the user's data directory.
@@ -1346,15 +1332,26 @@ impl eframe::App for LumenarkApp {
             ui.add_space(2.0);
         });
 
-        // Tools panel and canvas — dockable via egui_dock.
-        // Replace dock_state with a placeholder to avoid borrow conflicts.
-        let mut dock_state =
-            std::mem::replace(&mut self.dock_state, DockState::new(vec![Tab::Canvas]));
-        {
-            let mut viewer = AppTabViewer { app: self };
-            DockArea::new(&mut dock_state).show_inside(ui, &mut viewer);
-        }
-        self.dock_state = dock_state;
+        // Right side dock: Tools and Layers panels (resizable, dockable within).
+        egui::Panel::right("side_dock")
+            .default_size(300.0)
+            .size_range(200.0..=500.0)
+            .resizable(true)
+            .show(ui, |ui| {
+                let mut dock_state =
+                    std::mem::replace(&mut self.dock_state, DockState::new(vec![Tab::Tools]));
+                {
+                    let mut viewer = AppTabViewer { app: self };
+                    DockArea::new(&mut dock_state).show_inside(ui, &mut viewer);
+                }
+                self.dock_state = dock_state;
+            });
+
+        // Central panel: the image canvas. Fixed — never moves or closes.
+        // Must be added LAST, after all other panels.
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.ui_canvas(ui);
+        });
 
         // Settings overlay window
         self.ui_settings(ctx);
