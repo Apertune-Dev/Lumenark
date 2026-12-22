@@ -83,4 +83,11 @@ app = true
 # Linux-specific: depend on these system packages
 [workspace.metadata.dist.dependencies.apertune.linux]
 # Minimum glibc version for compatibility
+# Ubuntu 22.04 builds (glibc 2.35) run on:
+#   - Ubuntu 20.04+ (glibc 2.31+)
+#   - Debian 11+ (glibc 2.31+)
+#   - Fedora 36+ (glibc 2.35+)
+#   - RHEL/CentOS 9+ (glibc 2.34+)
+#   - Arch Linux, openSUSE Tumbleweed
+# Fedora 40/41 are additionally built natively + RPM packaged (see release.yml)
 min-glibc-version = "2.31"

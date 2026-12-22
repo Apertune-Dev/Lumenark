@@ -70,6 +70,43 @@ jobs:
         run: cargo test --workspace --all-targets
 
   # ────────────────────────────────────────────
+  # Test on Fedora (container-based)
+  # ────────────────────────────────────────────
+  test-fedora:
+    name: Test (Fedora ${{ matrix.fedora }})
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ["40", "41"]
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:${{ matrix.fedora }}
+    steps:
+      - name: Install system dependencies
+        run: |
+          dnf install -y \
+            gcc \
+            libxcb-devel \
+            libxkbcommon-devel \
+            openssl-devel \
+            pkgconf-pkg-config \
+            curl \
+            && dnf clean all
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run tests
+        run: |
+          source "$HOME/.cargo/env"
+          cargo test --workspace --all-targets
+
+  # ────────────────────────────────────────────
   # Build: verify release build compiles
   # ────────────────────────────────────────────
   build:
@@ -110,4 +147,48 @@ jobs:
           path: |
             target/release/apertune
             target/release/apertune.exe
+          if-no-files-found: warn
+
+  # ────────────────────────────────────────────
+  # Build on Fedora (container-based)
+  # ────────────────────────────────────────────
+  build-fedora:
+    name: Build (Fedora ${{ matrix.fedora }})
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ["40", "41"]
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:${{ matrix.fedora }}
+    steps:
+      - name: Install system dependencies
+        run: |
+          dnf install -y \
+            gcc \
+            libxcb-devel \
+            libxkbcommon-devel \
+            openssl-devel \
+            pkgconf-pkg-config \
+            curl \
+            && dnf clean all
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build release
+        run: |
+          source "$HOME/.cargo/env"
+          cargo build --release --workspace
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: apertune-fedora${{ matrix.fedora }}-x86_64
+          path: target/release/apertune
           if-no-files-found: warn

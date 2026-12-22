@@ -211,6 +211,96 @@ jobs:
           path: target/distrib/
 
   # ────────────────────────────────────────────
+  # Build: Fedora RPM package (x86_64)
+  # ────────────────────────────────────────────
+  build-fedora-rpm:
+    name: Build Fedora RPM (x86_64)
+    needs: plan
+    if: needs.plan.outputs.has-bin == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:41
+    steps:
+      - name: Install system dependencies
+        run: |
+          dnf install -y \
+            gcc \
+            libxcb-devel \
+            libxkbcommon-devel \
+            openssl-devel \
+            pkgconf-pkg-config \
+            curl \
+            rpm-build \
+            && dnf clean all
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build release
+        run: |
+          source "$HOME/.cargo/env"
+          cargo build --release --workspace
+
+      - name: Create RPM package
+        run: |
+          source "$HOME/.cargo/env"
+          VERSION=$(echo "${GITHUB_REF_NAME}" | sed 's/^v//')
+          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          mkdir -p /tmp/apertune-${VERSION}/usr/bin
+          cp target/release/apertune /tmp/apertune-${VERSION}/usr/bin/
+
+          cat > ~/rpmbuild/SPECS/apertune.spec << EOF
+          Name:           apertune
+          Version:        ${VERSION}
+          Release:        1%{?dist}
+          Summary:        Open-source RAW photo editor and digital asset manager
+          License:        Apache-2.0
+          URL:            https://github.com/Apertune-Dev/apertune
+          Source0:        %{name}-%{version}.tar.gz
+          BuildArch:      x86_64
+          Requires:       libxcb, libxkbcommon, openssl
+
+          %description
+          Apertune is an open-source, cross-platform RAW photo editor
+          and digital asset manager built in Rust. Features layer-based
+          non-destructive editing, catalog management, and AI integration.
+
+          %prep
+          # Source is pre-built binary, no prep needed
+
+          %build
+          # Pre-built binary, no build needed
+
+          %install
+          mkdir -p %{buildroot}/usr/bin
+          cp /tmp/apertune-${VERSION}/usr/bin/apertune %{buildroot}/usr/bin/
+
+          %files
+          /usr/bin/apertune
+
+          %changelog
+          * $(date "+%a %b %d %Y") Apertune Dev <dev@apertune.dev> - ${VERSION}-1
+          - Release ${VERSION}
+          EOF
+
+          cd /tmp && tar czf ~/rpmbuild/SOURCES/apertune-${VERSION}.tar.gz apertune-${VERSION}
+          rpmbuild -ba ~/rpmbuild/SPECS/apertune.spec
+
+      - name: Upload RPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: apertune-fedora-rpm
+          path: |
+            ~/rpmbuild/RPMS/x86_64/*.rpm
+            ~/rpmbuild/SRPMS/*.src.rpm
+          if-no-files-found: warn
+
+  # ────────────────────────────────────────────
   # Release: create GitHub release with all artifacts
   # ────────────────────────────────────────────
   release:
@@ -222,6 +312,7 @@ jobs:
       - build-windows-x64
       - build-macos-x64
       - build-macos-arm64
+      - build-fedora-rpm
     if: |
       always() &&
       needs.plan.result == 'success' &&
