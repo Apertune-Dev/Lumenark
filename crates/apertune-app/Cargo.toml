@@ -1,0 +1,26 @@
+[package]
+name = "apertune-app"
+description = "Apertune desktop application (egui frontend)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "apertune"
+path = "src/main.rs"
+
+[dependencies]
+apertune-core = { path = "../apertune-core" }
+apertune-catalog = { path = "../apertune-catalog" }
+apertune-image = { path = "../apertune-image" }
+egui = { workspace = true }
+eframe = { workspace = true }
+rfd = { workspace = true }
+image = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+directories = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+serde_json = { workspace = true }

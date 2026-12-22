@@ -1,0 +1,203 @@
+//! Image reference types — metadata about an image file in the catalog.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use uuid::Uuid;
+
+/// Unique identifier for an image in the catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ImageId(pub Uuid);
+
+impl ImageId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+
+impl Default for ImageId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Display for ImageId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Supported image file formats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImageFormat {
+    Jpeg,
+    Png,
+    Tiff,
+    Webp,
+    // RAW formats (future milestones)
+    Cr2,
+    Cr3,
+    Nef,
+    Arw,
+    Dng,
+    Raf,
+}
+
+impl ImageFormat {
+    /// Detect format from file extension.
+    pub fn from_extension(ext: &str) -> Option<Self> {
+        match ext.to_lowercase().as_str() {
+            "jpg" | "jpeg" => Some(Self::Jpeg),
+            "png" => Some(Self::Png),
+            "tiff" | "tif" => Some(Self::Tiff),
+            "webp" => Some(Self::Webp),
+            "cr2" => Some(Self::Cr2),
+            "cr3" => Some(Self::Cr3),
+            "nef" => Some(Self::Nef),
+            "arw" => Some(Self::Arw),
+            "dng" => Some(Self::Dng),
+            "raf" => Some(Self::Raf),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpeg",
+            Self::Png => "png",
+            Self::Tiff => "tiff",
+            Self::Webp => "webp",
+            Self::Cr2 => "cr2",
+            Self::Cr3 => "cr3",
+            Self::Nef => "nef",
+            Self::Arw => "arw",
+            Self::Dng => "dng",
+            Self::Raf => "raf",
+        }
+    }
+
+    /// Whether this format is supported in the current milestone.
+    pub fn is_supported(&self) -> bool {
+        matches!(self, Self::Jpeg | Self::Png)
+    }
+}
+
+impl std::fmt::Display for ImageFormat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
+/// Reference to an image file tracked in the catalog.
+///
+/// Contains metadata about the file but never the image data itself.
+/// The original file is never modified — all edits live in the EditGraph.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImageRef {
+    /// Unique identifier in the catalog.
+    pub id: ImageId,
+    /// Absolute path to the original file.
+    pub path: PathBuf,
+    /// Filename without directory.
+    pub filename: String,
+    /// Image width in pixels.
+    pub width: u32,
+    /// Image height in pixels.
+    pub height: u32,
+    /// File format.
+    pub format: ImageFormat,
+    /// Hash of the file contents (for duplicate detection).
+    pub file_hash: String,
+    /// When the image was imported into the catalog.
+    pub imported_at: DateTime<Utc>,
+}
+
+impl ImageRef {
+    /// Create a new ImageRef from a file path and image dimensions.
+    pub fn new(
+        path: PathBuf,
+        width: u32,
+        height: u32,
+        format: ImageFormat,
+        file_hash: String,
+    ) -> Self {
+        let filename = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+
+        Self {
+            id: ImageId::new(),
+            path,
+            filename,
+            width,
+            height,
+            format,
+            file_hash,
+            imported_at: Utc::now(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_image_id_generation() {
+        let id1 = ImageId::new();
+        let id2 = ImageId::new();
+        assert_ne!(id1, id2);
+    }
+
+    #[test]
+    fn test_image_format_from_extension() {
+        assert_eq!(ImageFormat::from_extension("jpg"), Some(ImageFormat::Jpeg));
+        assert_eq!(ImageFormat::from_extension("JPEG"), Some(ImageFormat::Jpeg));
+        assert_eq!(ImageFormat::from_extension("png"), Some(ImageFormat::Png));
+        assert_eq!(ImageFormat::from_extension("cr3"), Some(ImageFormat::Cr3));
+        assert_eq!(ImageFormat::from_extension("txt"), None);
+    }
+
+    #[test]
+    fn test_image_format_supported() {
+        assert!(ImageFormat::Jpeg.is_supported());
+        assert!(ImageFormat::Png.is_supported());
+        assert!(!ImageFormat::Cr3.is_supported()); // RAW not yet in M1
+    }
+
+    #[test]
+    fn test_image_ref_serialization_roundtrip() {
+        let image_ref = ImageRef::new(
+            PathBuf::from("/photos/IMG_2847.jpg"),
+            6000,
+            4000,
+            ImageFormat::Jpeg,
+            "abc123hash".to_string(),
+        );
+
+        let json = serde_json::to_string(&image_ref).unwrap();
+        let deserialized: ImageRef = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(image_ref.id, deserialized.id);
+        assert_eq!(image_ref.path, deserialized.path);
+        assert_eq!(image_ref.filename, deserialized.filename);
+        assert_eq!(image_ref.width, deserialized.width);
+        assert_eq!(image_ref.height, deserialized.height);
+        assert_eq!(image_ref.format, deserialized.format);
+        assert_eq!(image_ref.file_hash, deserialized.file_hash);
+    }
+
+    #[test]
+    fn test_image_ref_filename_extraction() {
+        let image_ref = ImageRef::new(
+            PathBuf::from("/photos/vacation/IMG_2847.jpg"),
+            6000,
+            4000,
+            ImageFormat::Jpeg,
+            "hash".to_string(),
+        );
+        assert_eq!(image_ref.filename, "IMG_2847.jpg");
+    }
+}
