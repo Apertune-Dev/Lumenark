@@ -52,8 +52,31 @@ impl ImageCanvas {
         image_size: [u32; 2],
         render: impl FnOnce(View) -> Option<TextureId>,
     ) {
+        self.ui_internal(ui, image_size, true, render);
+    }
+
+    /// Show an image without processing pan/zoom input. Used when an overlay
+    /// tool (gradient handles, brush) needs exclusive pointer access.
+    pub fn ui_no_input(
+        &mut self,
+        ui: &mut egui::Ui,
+        image_size: [u32; 2],
+        render: impl FnOnce(View) -> Option<TextureId>,
+    ) {
+        self.ui_internal(ui, image_size, false, render);
+    }
+
+    fn ui_internal(
+        &mut self,
+        ui: &mut egui::Ui,
+        image_size: [u32; 2],
+        handle_input: bool,
+        render: impl FnOnce(View) -> Option<TextureId>,
+    ) {
         let area = ui.available_rect_before_wrap();
-        self.handle_input(ui, area);
+        if handle_input {
+            self.handle_input(ui, area);
+        }
 
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
@@ -101,6 +124,33 @@ impl ImageCanvas {
         let image = vec2(width as f32, height as f32);
         let fit = (area.width() / image.x).min(area.height() / image.y) * FIT_MARGIN;
         Rect::from_center_size(area.center() + self.pan, image * fit * self.zoom)
+    }
+
+    /// Convert a screen position to normalized image coordinates (0.0–1.0,
+    /// origin top-left). Returns `None` if the point is outside the image.
+    pub fn screen_to_image(
+        &self,
+        area: Rect,
+        image_size: [u32; 2],
+        pos: egui::Pos2,
+    ) -> Option<[f32; 2]> {
+        let rect = self.image_rect(area, image_size);
+        if !rect.contains(pos) {
+            return None;
+        }
+        let uv = (pos - rect.min) / rect.size();
+        Some([uv.x, uv.y])
+    }
+
+    /// Convert normalized image coordinates (0.0–1.0) to a screen position.
+    pub fn image_to_screen(&self, area: Rect, image_size: [u32; 2], uv: [f32; 2]) -> egui::Pos2 {
+        let rect = self.image_rect(area, image_size);
+        rect.min + vec2(uv[0] * rect.width(), uv[1] * rect.height())
+    }
+
+    /// The screen rectangle where the image is drawn.
+    pub fn image_rect_pub(&self, area: Rect, image_size: [u32; 2]) -> Rect {
+        self.image_rect(area, image_size)
     }
 }
 
@@ -258,5 +308,45 @@ mod tests {
     fn test_image_outside_the_canvas_is_not_rendered() {
         let rect = Rect::from_min_size(pos2(2000.0, 0.0), vec2(400.0, 300.0));
         assert!(visible_part(AREA, rect, IMAGE, 1.0).is_none());
+    }
+
+    #[test]
+    fn test_screen_to_image_roundtrip() {
+        let canvas = ImageCanvas::default();
+        let rect = canvas.image_rect_pub(AREA, IMAGE);
+
+        // Center of the image should map to [0.5, 0.5].
+        let center_uv = canvas.screen_to_image(AREA, IMAGE, rect.center()).unwrap();
+        assert_close(center_uv, [0.5, 0.5]);
+
+        // Top-left corner should map to [0.0, 0.0].
+        let tl_uv = canvas.screen_to_image(AREA, IMAGE, rect.min).unwrap();
+        assert_close(tl_uv, [0.0, 0.0]);
+
+        // Bottom-right corner should map to [1.0, 1.0].
+        let br_uv = canvas.screen_to_image(AREA, IMAGE, rect.max).unwrap();
+        assert_close(br_uv, [1.0, 1.0]);
+
+        // Roundtrip: image → screen → image.
+        let uv = [0.3, 0.7];
+        let screen = canvas.image_to_screen(AREA, IMAGE, uv);
+        let back = canvas.screen_to_image(AREA, IMAGE, screen).unwrap();
+        assert_close(back, uv);
+    }
+
+    #[test]
+    fn test_screen_to_image_outside_returns_none() {
+        let canvas = ImageCanvas::default();
+        // Far outside the canvas area.
+        assert!(
+            canvas
+                .screen_to_image(AREA, IMAGE, pos2(-500.0, -500.0))
+                .is_none()
+        );
+        assert!(
+            canvas
+                .screen_to_image(AREA, IMAGE, pos2(5000.0, 5000.0))
+                .is_none()
+        );
     }
 }

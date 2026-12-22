@@ -10,14 +10,15 @@ use eframe::{egui, egui_wgpu};
 use egui_dock::{DockArea, DockState, TabViewer};
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{
-    BaseAdjustments, BlendMode, ColorTag, Layer, LayerId, LayerType, MaskCombine, MaskShape,
+    BaseAdjustments, BlendMode, BrushStroke, ColorTag, Layer, LayerId, LayerType, MaskCombine,
+    MaskShape,
 };
 use lumenark_services::{
-    ImageSession, Renderer, add_layer, add_mask_component, duplicate_layer, export_image,
-    group_layers, open_image, remove_layer, remove_mask_component, rename_layer, reorder_layer,
-    set_layer_blend_mode, set_layer_color_tag, set_layer_enabled, set_layer_exposure,
-    set_layer_opacity, set_mask_component_combine, set_mask_density, set_mask_feather,
-    set_mask_inverted, ungroup_layers,
+    ImageSession, Renderer, add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes,
+    duplicate_layer, export_image, group_layers, open_image, remove_layer, remove_mask_component,
+    rename_layer, reorder_layer, set_layer_blend_mode, set_layer_color_tag, set_layer_enabled,
+    set_layer_exposure, set_layer_opacity, set_mask_component_combine, set_mask_density,
+    set_mask_feather, set_mask_inverted, ungroup_layers,
 };
 use tracing::error;
 
@@ -121,6 +122,22 @@ pub struct LumenarkApp {
     renaming_layer: Option<LayerId>,
     /// Buffer for inline rename text field.
     rename_buffer: String,
+    /// Active canvas tool (brush painting mode).
+    canvas_tool: CanvasTool,
+    /// Brush size as a fraction of image width (0.01–0.5).
+    brush_size: f32,
+    /// Current brush stroke being painted (accumulates points during drag).
+    current_stroke: Vec<[f32; 2]>,
+}
+
+/// Active canvas interaction mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum CanvasTool {
+    /// Default: pan and zoom only.
+    #[default]
+    None,
+    /// Painting brush strokes on the canvas.
+    BrushPaint,
 }
 
 impl LumenarkApp {
@@ -146,6 +163,9 @@ impl LumenarkApp {
             selected_layer: None,
             renaming_layer: None,
             rename_buffer: String::new(),
+            canvas_tool: CanvasTool::None,
+            brush_size: 0.05,
+            current_stroke: Vec::new(),
         };
 
         match open_default_catalog() {
@@ -734,6 +754,15 @@ impl LumenarkApp {
 
         ui.add_space(4.0);
 
+        // Brush tool controls — shown when a brush mask component exists.
+        let has_brush = mask
+            .components
+            .iter()
+            .any(|c| matches!(c.shape, MaskShape::Brush { .. }));
+        if has_brush {
+            self.ui_brush_tool_controls(ui, layer_id);
+        }
+
         // Mask-level controls.
         let mut feather = mask.feather;
         ui.horizontal(|ui| {
@@ -760,6 +789,60 @@ impl LumenarkApp {
         let mut inverted = mask.inverted;
         if ui.checkbox(&mut inverted, "Invert").changed() {
             self.set_mask_inverted(layer_id, inverted);
+        }
+    }
+
+    /// Render brush tool activation and size controls.
+    fn ui_brush_tool_controls(&mut self, ui: &mut egui::Ui, layer_id: LayerId) {
+        ui.separator();
+        ui.horizontal(|ui| {
+            let painting = self.canvas_tool == CanvasTool::BrushPaint;
+            if ui
+                .selectable_label(
+                    painting,
+                    if painting {
+                        "⏹ Stop Painting"
+                    } else {
+                        "🖌 Paint"
+                    },
+                )
+                .clicked()
+            {
+                self.canvas_tool = if painting {
+                    CanvasTool::None
+                } else {
+                    CanvasTool::BrushPaint
+                };
+            }
+            if painting {
+                ui.label("Size");
+                let mut size = self.brush_size;
+                if ui
+                    .add(egui::Slider::new(&mut size, 0.01..=0.5).step_by(0.01))
+                    .changed()
+                {
+                    self.brush_size = size;
+                }
+                if ui.small_button("Clear").clicked() {
+                    let Some(session) = &mut self.session else {
+                        return;
+                    };
+                    if let Err(e) = clear_brush_strokes(session, layer_id) {
+                        self.show_error("Failed to clear strokes", &e);
+                    } else {
+                        self.mark_edits_dirty();
+                    }
+                }
+            }
+        });
+        if self.canvas_tool == CanvasTool::BrushPaint {
+            ui.label(
+                egui::RichText::new(
+                    "Click-drag on the image to paint. Hold Alt to erase. [ / ] adjust size.",
+                )
+                .weak()
+                .small(),
+            );
         }
     }
 
@@ -1209,22 +1292,363 @@ impl LumenarkApp {
         });
     }
 
+    /// Handle global keyboard shortcuts.
+    fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        // Don't trigger shortcuts while typing in a text field.
+        if ctx.memory(|m| m.focused().is_some()) {
+            return;
+        }
+
+        ctx.input(|i| {
+            let ctrl = i.modifiers.ctrl || i.modifiers.command;
+            let shift = i.modifiers.shift;
+
+            if ctrl && shift && i.key_pressed(egui::Key::N) {
+                self.add_exposure_layer();
+            } else if ctrl && shift && i.key_pressed(egui::Key::G) {
+                if let Some(id) = self.selected_layer {
+                    self.ungroup_selected_layer(id);
+                }
+            } else if ctrl && i.key_pressed(egui::Key::G) {
+                self.group_selected_layers();
+            } else if ctrl && i.key_pressed(egui::Key::J) {
+                self.duplicate_selected_layer();
+            } else if i.key_pressed(egui::Key::Delete) {
+                self.delete_selected_layer();
+            } else if i.key_pressed(egui::Key::OpenBracket) {
+                self.brush_size = (self.brush_size - 0.01).max(0.01);
+            } else if i.key_pressed(egui::Key::CloseBracket) {
+                self.brush_size = (self.brush_size + 0.01).min(0.5);
+            }
+        });
+    }
+
     /// Render the canvas with the visible part of the image.
+    /// Also handles gradient mask handles and brush painting overlays.
     fn ui_canvas(&mut self, ui: &mut egui::Ui) {
         let Some(session) = &self.session else {
             ImageCanvas::ui_empty(ui);
             return;
         };
 
+        let area = ui.available_rect_before_wrap();
+        let image_size = session.size();
+
+        // Clone data needed for overlay decisions (avoids borrow conflicts).
+        let selected_layer_data = self.selected_layer.and_then(|id| {
+            session
+                .graph()
+                .layers
+                .iter()
+                .find(|l| l.id == id)
+                .map(|l| (l.id, l.mask.clone()))
+        });
+
+        // Find the first gradient mask component on the selected layer.
+        let gradient_mask = selected_layer_data.as_ref().and_then(|(_, mask)| {
+            mask.as_ref().and_then(|m| {
+                m.components
+                    .iter()
+                    .enumerate()
+                    .find(|(_, c)| {
+                        matches!(
+                            c.shape,
+                            MaskShape::LinearGradient { .. } | MaskShape::RadialGradient { .. }
+                        )
+                    })
+                    .map(|(idx, c)| (idx, c.shape.clone()))
+            })
+        });
+
+        let brush_active = self.canvas_tool == CanvasTool::BrushPaint;
+        let overlay_active = gradient_mask.is_some() || brush_active;
+
+        // Handle overlay pointer input before rendering.
+        if overlay_active {
+            self.handle_overlay_input(ui, area, image_size, &gradient_mask);
+        }
+
+        // Render the canvas. When an overlay tool is active, suppress pan/zoom
+        // so pointer events go to the overlay instead.
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
-        self.canvas.ui(ui, session.size(), |view| {
-            result = self.preview.update(&ctx, &self.renderer, session, view);
+        let Some(session_ref) = self.session.as_ref() else {
+            return;
+        };
+        let render_fn = |view| {
+            result = self.preview.update(&ctx, &self.renderer, session_ref, view);
             self.preview.texture()
-        });
+        };
+
+        if overlay_active {
+            self.canvas.ui_no_input(ui, image_size, render_fn);
+        } else {
+            self.canvas.ui(ui, image_size, render_fn);
+        }
+
         if let Err(e) = result {
             self.show_error("Failed to update preview", &e);
         }
+
+        // Draw overlays on top of the rendered image.
+        if let Some((idx, shape)) = &gradient_mask {
+            self.draw_gradient_handles(ui, area, image_size, *idx, shape);
+        }
+        if brush_active {
+            self.draw_brush_cursor(ui, area, image_size);
+        }
+    }
+
+    /// Handle pointer input for canvas overlays (gradient handles, brush).
+    fn handle_overlay_input(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: egui::Rect,
+        image_size: [u32; 2],
+        gradient_mask: &Option<(usize, MaskShape)>,
+    ) {
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        let Some(pointer) = pointer else { return };
+
+        // Gradient handle dragging.
+        if let Some((idx, shape)) = gradient_mask {
+            self.handle_gradient_drag(ui, area, image_size, *idx, shape, pointer);
+        }
+
+        // Brush painting.
+        if self.canvas_tool == CanvasTool::BrushPaint {
+            self.handle_brush_input(ui, area, image_size, pointer);
+        }
+    }
+
+    /// Handle dragging of gradient mask handles.
+    fn handle_gradient_drag(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: egui::Rect,
+        image_size: [u32; 2],
+        component_idx: usize,
+        shape: &MaskShape,
+        pointer: egui::Pos2,
+    ) {
+        const HANDLE_RADIUS: f32 = 10.0;
+
+        let Some(layer_id) = self.selected_layer else {
+            return;
+        };
+
+        match shape {
+            MaskShape::LinearGradient { start, end } => {
+                let start_screen = self.canvas.image_to_screen(area, image_size, *start);
+                let end_screen = self.canvas.image_to_screen(area, image_size, *end);
+
+                let near_start = pointer.distance(start_screen) < HANDLE_RADIUS;
+                let near_end = pointer.distance(end_screen) < HANDLE_RADIUS;
+
+                if ui.input(|i| i.pointer.primary_down())
+                    && (near_start || near_end)
+                    && let Some(uv) = self.canvas.screen_to_image(area, image_size, pointer)
+                {
+                    let Some(session) = &mut self.session else {
+                        return;
+                    };
+                    let Some(layer) = session
+                        .graph_mut()
+                        .layers
+                        .iter_mut()
+                        .find(|l| l.id == layer_id)
+                    else {
+                        return;
+                    };
+                    let Some(mask) = &mut layer.mask else { return };
+                    let Some(comp) = mask.components.get_mut(component_idx) else {
+                        return;
+                    };
+                    if let MaskShape::LinearGradient { start, end } = &mut comp.shape {
+                        if near_start {
+                            *start = uv;
+                        } else {
+                            *end = uv;
+                        }
+                        self.mark_edits_dirty();
+                    }
+                }
+            }
+            MaskShape::RadialGradient {
+                center,
+                radius,
+                rotation_degrees: _,
+            } => {
+                let center_screen = self.canvas.image_to_screen(area, image_size, *center);
+                // Radius handle is at center + radius on the X axis (before rotation).
+                let radius_uv = [center[0] + radius[0], center[1]];
+                let radius_screen = self.canvas.image_to_screen(area, image_size, radius_uv);
+
+                let near_center = pointer.distance(center_screen) < HANDLE_RADIUS;
+                let near_radius = pointer.distance(radius_screen) < HANDLE_RADIUS;
+
+                if ui.input(|i| i.pointer.primary_down())
+                    && (near_center || near_radius)
+                    && let Some(uv) = self.canvas.screen_to_image(area, image_size, pointer)
+                {
+                    let Some(session) = &mut self.session else {
+                        return;
+                    };
+                    let Some(layer) = session
+                        .graph_mut()
+                        .layers
+                        .iter_mut()
+                        .find(|l| l.id == layer_id)
+                    else {
+                        return;
+                    };
+                    let Some(mask) = &mut layer.mask else { return };
+                    let Some(comp) = mask.components.get_mut(component_idx) else {
+                        return;
+                    };
+                    if let MaskShape::RadialGradient {
+                        center,
+                        radius,
+                        rotation_degrees: _,
+                    } = &mut comp.shape
+                    {
+                        if near_center {
+                            *center = uv;
+                        } else {
+                            let dx = (uv[0] - center[0]).abs();
+                            let dy = (uv[1] - center[1]).abs();
+                            radius[0] = dx.max(0.01);
+                            radius[1] = dy.max(0.01);
+                        }
+                        self.mark_edits_dirty();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Handle brush painting input on the canvas.
+    fn handle_brush_input(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: egui::Rect,
+        image_size: [u32; 2],
+        pointer: egui::Pos2,
+    ) {
+        let Some(layer_id) = self.selected_layer else {
+            return;
+        };
+
+        let primary_down = ui.input(|i| i.pointer.primary_down());
+        let primary_released = ui.input(|i| i.pointer.primary_released());
+        let alt_down = ui.input(|i| i.modifiers.alt);
+
+        if primary_down && let Some(uv) = self.canvas.screen_to_image(area, image_size, pointer) {
+            self.current_stroke.push(uv);
+        }
+
+        if primary_released && !self.current_stroke.is_empty() {
+            let stroke = BrushStroke {
+                points: std::mem::take(&mut self.current_stroke),
+                radius: self.brush_size,
+                hardness: 0.5,
+                strength: 1.0,
+                erase: alt_down,
+            };
+            let Some(session) = &mut self.session else {
+                return;
+            };
+            if let Err(e) = add_brush_stroke(session, layer_id, stroke) {
+                self.show_error("Failed to add brush stroke", &e);
+            } else {
+                self.mark_edits_dirty();
+            }
+        }
+    }
+
+    /// Draw gradient mask handles on the canvas.
+    fn draw_gradient_handles(
+        &self,
+        ui: &mut egui::Ui,
+        area: egui::Rect,
+        image_size: [u32; 2],
+        _component_idx: usize,
+        shape: &MaskShape,
+    ) {
+        let painter = ui.painter_at(area);
+        let handle_radius = 6.0_f32;
+        let green = egui::Color32::from_rgb(0, 200, 0);
+        let red = egui::Color32::from_rgb(220, 50, 50);
+        let white = egui::Color32::WHITE;
+
+        match shape {
+            MaskShape::LinearGradient { start, end } => {
+                let start_screen = self.canvas.image_to_screen(area, image_size, *start);
+                let end_screen = self.canvas.image_to_screen(area, image_size, *end);
+
+                // Dashed line between handles.
+                painter.line_segment([start_screen, end_screen], egui::Stroke::new(1.5, white));
+
+                // Start handle (green).
+                painter.circle_filled(start_screen, handle_radius, green);
+                painter.circle_stroke(start_screen, handle_radius, egui::Stroke::new(2.0, white));
+
+                // End handle (red).
+                painter.circle_filled(end_screen, handle_radius, red);
+                painter.circle_stroke(end_screen, handle_radius, egui::Stroke::new(2.0, white));
+            }
+            MaskShape::RadialGradient {
+                center,
+                radius,
+                rotation_degrees: _,
+            } => {
+                let center_screen = self.canvas.image_to_screen(area, image_size, *center);
+                let radius_uv = [center[0] + radius[0], center[1]];
+                let radius_screen = self.canvas.image_to_screen(area, image_size, radius_uv);
+
+                // Line from center to radius handle.
+                painter.line_segment(
+                    [center_screen, radius_screen],
+                    egui::Stroke::new(1.5, white),
+                );
+
+                // Center handle (green).
+                painter.circle_filled(center_screen, handle_radius, green);
+                painter.circle_stroke(center_screen, handle_radius, egui::Stroke::new(2.0, white));
+
+                // Radius handle (red).
+                painter.circle_filled(radius_screen, handle_radius, red);
+                painter.circle_stroke(radius_screen, handle_radius, egui::Stroke::new(2.0, white));
+            }
+            _ => {}
+        }
+    }
+
+    /// Draw the brush cursor circle at the pointer position.
+    fn draw_brush_cursor(&self, ui: &mut egui::Ui, area: egui::Rect, image_size: [u32; 2]) {
+        let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) else {
+            return;
+        };
+        if !area.contains(pointer) {
+            return;
+        }
+
+        let image_rect = self.canvas.image_rect_pub(area, image_size);
+        // Brush size is a fraction of image width; convert to screen points.
+        let brush_screen_radius = self.brush_size * image_rect.width();
+
+        let painter = ui.painter_at(area);
+        painter.circle_stroke(
+            pointer,
+            brush_screen_radius,
+            egui::Stroke::new(1.5, egui::Color32::WHITE),
+        );
+        painter.circle_stroke(
+            pointer,
+            brush_screen_radius + 1.0,
+            egui::Stroke::new(1.0, egui::Color32::BLACK),
+        );
     }
 
     /// Render the status bar.
@@ -1307,6 +1731,9 @@ impl eframe::App for LumenarkApp {
 
         // Poll background tasks (ADR-006)
         self.poll_tasks();
+
+        // Keyboard shortcuts.
+        self.handle_keyboard_shortcuts(ctx);
 
         #[cfg(debug_assertions)]
         {
