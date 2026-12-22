@@ -3,8 +3,8 @@
 mod app;
 mod canvas;
 mod histogram;
-mod preview;
 mod icon;
+mod preview;
 mod theme;
 
 use std::sync::Arc;
@@ -12,8 +12,8 @@ use std::sync::Arc;
 use eframe::egui_wgpu;
 use tracing_subscriber::EnvFilter;
 
-/// Let textures be as large as the graphics card allows, instead of 8192 pixels.
 fn graphics_setup() -> egui_wgpu::WgpuConfiguration {
+    // Let textures be as large as the graphics card allows, instead of 8192 pixels.
     let setup = egui_wgpu::WgpuSetupCreateNew {
         device_descriptor: Arc::new(|adapter| wgpu::DeviceDescriptor {
             label: Some("apertune"),
@@ -23,8 +23,23 @@ fn graphics_setup() -> egui_wgpu::WgpuConfiguration {
         ..Default::default()
     };
     egui_wgpu::WgpuConfiguration {
+        present_mode: present_mode(),
         wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(setup),
         ..Default::default()
+    }
+}
+
+/// How finished frames are passed to the screen.
+///
+/// With vsync on Linux, resizing the window queues frames much faster than the
+/// screen shows them. The window then lags behind and freezes for half a second or
+/// longer. Without vsync, outdated frames are skipped. Desktops that compose
+/// windows, as all Wayland ones do, still show only complete frames.
+fn present_mode() -> wgpu::PresentMode {
+    if cfg!(target_os = "linux") {
+        wgpu::PresentMode::AutoNoVsync
+    } else {
+        wgpu::PresentMode::AutoVsync
     }
 }
 
