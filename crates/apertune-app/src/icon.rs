@@ -32,7 +32,9 @@ mod tests {
     #[test]
     fn desktop_entry_matches_app_id() {
         let entry = include_str!("../../../assets/icons/linux/apertune.desktop");
-        assert!(entry.contains(&format!("StartupWMClass={APP_ID}\n")));
-        assert!(entry.contains(&format!("Icon={APP_ID}\n")));
+        // Compare whole lines: Git may check the file out with CRLF on Windows.
+        let has_line = |expected: String| entry.lines().any(|line| line == expected);
+        assert!(has_line(format!("StartupWMClass={APP_ID}")));
+        assert!(has_line(format!("Icon={APP_ID}")));
     }
 }
