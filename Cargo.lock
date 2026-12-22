@@ -172,18 +172,14 @@ name = "apertune-app"
 version = "0.1.0"
 dependencies = [
  "apertune-catalog",
- "apertune-core",
- "apertune-image",
- "chrono",
+ "apertune-services",
  "directories",
  "eframe",
  "egui",
  "image",
  "rfd",
- "serde_json",
  "tracing",
  "tracing-subscriber",
- "uuid",
 ]
 
 [[package]]
@@ -217,6 +213,19 @@ name = "apertune-image"
 version = "0.1.0"
 dependencies = [
  "apertune-core",
+ "image",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "apertune-services"
+version = "0.1.0"
+dependencies = [
+ "apertune-catalog",
+ "apertune-core",
+ "apertune-image",
  "image",
  "tempfile",
  "thiserror 2.0.21",

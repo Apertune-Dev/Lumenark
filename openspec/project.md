@@ -9,7 +9,7 @@ This file provides project-level context for OpenSpec tooling and AI agents.
   manager written in Rust. Combines Capture One-style layer-based editing with
   Lightroom-style catalog management, plus local-first AI integration and an
   MCP server for automation.
-- **Stage:** Pre-implementation — specifications being defined. No code exists yet.
+- **Stage:** See `docs/roadmap.md`
 
 ## Tech Stack
 
@@ -55,6 +55,7 @@ This project uses the OpenSpec **propose → apply → archive** workflow:
 
 ## Key Documents (human-readable)
 
+- `docs/roadmap.md` — status, milestones, known gaps
 - `docs/vision.md` — project vision and success criteria
 - `docs/feature-comparison.md` — competitor feature analysis
 - `docs/architecture.md` — technical architecture
@@ -64,7 +65,7 @@ This project uses the OpenSpec **propose → apply → archive** workflow:
 
 ## Constraints
 
-- No implementation code until a change is applied.
+- No implementation code without an approved spec or active change.
 - All specs use OpenSpec format: `### Requirement:` / `#### Scenario:` (4 hashtags).
 - Original image files are never modified (non-destructive guarantee).
 - AI features must support fully local operation.

@@ -83,6 +83,7 @@ wrappers but are flagged below.
 | Directories | `directories` | MIT OR Apache-2.0 | Platform-correct config/cache paths |
 | UUID | `uuid` | MIT OR Apache-2.0 | Image IDs, job IDs |
 | Date/time | `chrono` | MIT OR Apache-2.0 | EXIF dates, catalog timestamps |
+| Temporary files (tests only) | `tempfile` | MIT OR Apache-2.0 | Dev-dependency |
 | Cancellation | `tokio-util` | MIT | CancellationToken for async ops |
 
 ## Licensing Notes

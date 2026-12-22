@@ -63,3 +63,13 @@ platform-appropriate locations using the `directories` crate conventions.
 - **THEN** it SHALL use the platform config directory
   (Linux: `~/.config/apertune/`, macOS: `~/Library/Application Support/apertune/`,
   Windows: `%APPDATA%\apertune\`)
+
+### Requirement: Frontend-Independent Application Logic
+
+Import, edit, and export workflows SHALL be implemented in a crate without UI
+dependencies, so that every frontend (desktop, CLI, MCP) shares the same behavior.
+
+#### Scenario: Second frontend
+- **WHEN** a non-UI frontend opens, edits, or exports an image
+- **THEN** it SHALL use the same application-layer operations as the desktop app
+- **THEN** the same safety checks for original files SHALL apply

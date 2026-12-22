@@ -15,54 +15,42 @@ architecture that includes an MCP server and pluggable AI backends.
 - **License:** Apache-2.0 (confirmed; see `LICENSE` file)
 - **Spec format:** [OpenSpec](https://openspec.dev) — all requirements live in `openspec/`
 
-## Current State: Pre-Implementation
+## Current State
 
-**No code exists yet.** The project is in the specification phase. All design
-decisions are made and documented. Implementation starts with
-`openspec/changes/milestone-1-minimal-pipeline/`.
+See [`docs/roadmap.md`](docs/roadmap.md) for what works, what is next, and known
+gaps. New to the project? Read [`docs/ai-onboarding.md`](docs/ai-onboarding.md).
 
-**If you are an AI agent new to this project, read
-[`docs/ai-onboarding.md`](docs/ai-onboarding.md) first.** It gives you the
-exact reading order and tells you where to start.
+## Commands
+
+Run all three before calling a change done. CI runs the same checks.
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --all-targets
+```
+
+Run the app with `cargo run -p apertune-app`. Set `RUST_LOG=debug` for more logs.
 
 ## Repository Layout
 
-```
-apertune/
-├── AGENTS.md                  # This file
-├── README.md                  # Human-readable project overview
-├── LICENSE                    # Apache-2.0
-├── docs/                      # Human-readable design documents
-│   ├── ai-onboarding.md       # ← START HERE for AI agents
-│   ├── vision.md
-│   ├── feature-comparison.md
-│   ├── architecture.md
-│   ├── architecture-decisions.md  # ADRs — binding HOW decisions
-│   ├── ui-framework-decision.md
-│   ├── dependencies.md
-│   └── ai-integration.md
-├── mockups/                   # HTML UI mockups (visual reference)
-│   ├── index.html             # Gallery — open in browser
-│   ├── 01-capture-one-dark.html
-│   ├── 02-lightroom-clean.html
-│   ├── 03-nordic-light.html
-│   ├── 04-studio-pro.html
-│   ├── 05-focus-mode.html
-│   └── v2/                    # Detailed screens for every module (see its README)
-├── assets/logo/               # Logo mark, SVG
-├── openspec/
-│   ├── project.md             # Project context for OpenSpec tooling
-│   ├── config.yaml            # OpenSpec configuration
-│   ├── specs/                 # Source-of-truth specs, one folder per domain
-│   │   └── <domain>/spec.md
-│   └── changes/               # Proposed changes (propose → apply → archive)
-│       ├── scaffold-initial-specs/       # ✅ Completed (specs created)
-│       └── milestone-1-minimal-pipeline/  # ← NEXT: implementation starts here
-│           ├── proposal.md
-│           ├── design.md
-│           └── tasks.md
-└── (crates/ — not yet created; Milestone 1 creates the workspace)
-```
+| Path | Contents |
+|---|---|
+| `crates/` | Rust workspace. [`docs/architecture.md`](docs/architecture.md) has the crate list |
+| `docs/` | Design documents, ADRs, roadmap |
+| `openspec/specs/<domain>/spec.md` | Source-of-truth requirements |
+| `openspec/changes/<name>/` | Active changes |
+| `openspec/changes/archive/` | Finished changes (history, do not edit) |
+| `mockups/` | HTML UI mockups, open `index.html` in a browser. Detailed screens for every module are in `mockups/v2/` (see its README) |
+| `assets/logo/` | Logo mark, SVG |
+
+### Where code goes
+
+- **Domain types without I/O:** `apertune-core`
+- **SQL and schema:** `apertune-catalog`. Append a step to `MIGRATIONS`, never edit one
+- **Pixels and codecs:** `apertune-image`
+- **Workflows that combine these:** `apertune-services`
+- **Widgets, dialogs, status messages only:** `apertune-app`
 
 ## Spec-Driven Workflow (OpenSpec)
 
@@ -83,7 +71,7 @@ without a corresponding approved spec in `openspec/specs/` or an active change i
 - Delta specs in changes use `## ADDED Requirements`, `## MODIFIED Requirements`,
   `## REMOVED Requirements`, `## RENAMED Requirements` headers.
 
-## Coding Conventions (when implementation begins)
+## Coding Conventions
 
 - **Rust edition:** 2024
 - **Formatting:** `cargo fmt` (rustfmt defaults)
@@ -92,7 +80,8 @@ without a corresponding approved spec in `openspec/specs/` or an active change i
 - **Error handling:** `thiserror` for library errors, `anyhow` in application code
 - **Async runtime:** `tokio`
 - **Logging:** `tracing` + `tracing-subscriber`
-- **No `unwrap()`** in non-test code; use proper error propagation
+- **No `unwrap()`** in non-test code (enforced by clippy); propagate errors
+- **Lints:** set in `Cargo.toml` under `[workspace.lints]`. New crates need `[lints] workspace = true`
 - **Unsafe code:** only inside well-documented FFI wrappers (e.g. LibRaw, libgphoto2)
 
 ## Binding Architecture Decisions
@@ -110,6 +99,7 @@ Key ADRs:
 - **ADR-005:** Non-destructive edit graph
 - **ADR-006:** tokio for async
 - **ADR-007:** Apache-2.0 license
+- **ADR-011:** Application logic lives in `apertune-services`, not in frontends
 
 ## Key Constraints
 
@@ -128,8 +118,9 @@ Key ADRs:
 
 ## What Not To Do
 
-- Do not scaffold `crates/` or create `Cargo.toml` outside of an approved change
-  (start with `milestone-1-minimal-pipeline`).
+- Do not add crates outside of an approved change.
+- Do not put workflow logic in `apertune-app`. Other frontends cannot reuse it.
+- Do not record project status outside `docs/roadmap.md`.
 - Do not add new dependencies without updating `docs/dependencies.md`.
 - Do not deviate from ADRs without creating a superseding ADR.
 - Do not commit API keys, tokens, or secrets. AI provider credentials are configured

@@ -2,8 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use apertune_core::{EditGraph, ImageId, ImageRef};
-use rusqlite::{Connection, params};
+use apertune_core::{EditGraph, ImageFormat, ImageId, ImageRef};
+use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use tracing::{debug, info};
 
 use crate::error::CatalogError;
@@ -61,6 +62,17 @@ impl Catalog {
         })
     }
 
+    /// Open the catalog at the given path, creating it only if it does not exist.
+    ///
+    /// Errors from opening an existing catalog are returned, never hidden.
+    pub fn open_or_create(path: &Path) -> Result<Self, CatalogError> {
+        if path.exists() {
+            Self::open(path)
+        } else {
+            Self::create(path)
+        }
+    }
+
     /// Create a new in-memory catalog (for testing).
     pub fn in_memory() -> Result<Self, CatalogError> {
         let conn = Connection::open_in_memory()?;
@@ -113,140 +125,27 @@ impl Catalog {
 
     /// Get an image reference and its edit graph by ID.
     pub fn get_image(&self, id: ImageId) -> Result<(ImageRef, EditGraph), CatalogError> {
-        let result = self.conn.query_row(
-            "SELECT id, path, filename, width, height, format, file_hash, imported_at, edit_graph
-             FROM images WHERE id = ?1",
-            params![id.to_string()],
-            |row| {
-                let id_str: String = row.get(0)?;
-                let path_str: String = row.get(1)?;
-                let filename: String = row.get(2)?;
-                let width: u32 = row.get(3)?;
-                let height: u32 = row.get(4)?;
-                let format_str: String = row.get(5)?;
-                let file_hash: String = row.get(6)?;
-                let imported_at_str: String = row.get(7)?;
-                let edit_graph_json: String = row.get(8)?;
+        let (image, graph_json) = self
+            .conn
+            .query_row(
+                &format!("SELECT {IMAGE_COLUMNS}, edit_graph FROM images WHERE id = ?1"),
+                params![id.to_string()],
+                |row| Ok((image_from_row(row)?, row.get::<_, String>("edit_graph")?)),
+            )
+            .optional()?
+            .ok_or_else(|| CatalogError::ImageNotFound(id.to_string()))?;
 
-                Ok((
-                    id_str,
-                    path_str,
-                    filename,
-                    width,
-                    height,
-                    format_str,
-                    file_hash,
-                    imported_at_str,
-                    edit_graph_json,
-                ))
-            },
-        );
-
-        match result {
-            Ok((
-                id_str,
-                path_str,
-                filename,
-                width,
-                height,
-                format_str,
-                file_hash,
-                imported_at_str,
-                edit_graph_json,
-            )) => {
-                let image_id = ImageId(uuid::Uuid::parse_str(&id_str).map_err(|e| {
-                    CatalogError::Database(rusqlite::Error::InvalidParameterName(format!(
-                        "Invalid UUID: {}",
-                        e
-                    )))
-                })?);
-
-                let format = parse_format(&format_str)?;
-                let imported_at = chrono::DateTime::parse_from_rfc3339(&imported_at_str)
-                    .map_err(|e| {
-                        CatalogError::Database(rusqlite::Error::InvalidParameterName(format!(
-                            "Invalid datetime: {}",
-                            e
-                        )))
-                    })?
-                    .with_timezone(&chrono::Utc);
-
-                let image = ImageRef {
-                    id: image_id,
-                    path: PathBuf::from(path_str),
-                    filename,
-                    width,
-                    height,
-                    format,
-                    file_hash,
-                    imported_at,
-                };
-
-                let graph = EditGraph::from_json(&edit_graph_json)?;
-
-                Ok((image, graph))
-            }
-            Err(rusqlite::Error::QueryReturnedNoRows) => {
-                Err(CatalogError::ImageNotFound(id.to_string()))
-            }
-            Err(e) => Err(CatalogError::Database(e)),
-        }
+        Ok((image, EditGraph::from_json(&graph_json)?))
     }
 
     /// List all image references in the catalog.
     pub fn list_images(&self) -> Result<Vec<ImageRef>, CatalogError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, path, filename, width, height, format, file_hash, imported_at
-             FROM images ORDER BY imported_at DESC",
-        )?;
-
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, u32>(3)?,
-                row.get::<_, u32>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, String>(7)?,
-            ))
-        })?;
-
-        let mut images = Vec::new();
-        for row in rows {
-            let (id_str, path_str, filename, width, height, format_str, file_hash, imported_at_str) =
-                row?;
-
-            let id = ImageId(uuid::Uuid::parse_str(&id_str).map_err(|e| {
-                CatalogError::Database(rusqlite::Error::InvalidParameterName(format!(
-                    "Invalid UUID: {}",
-                    e
-                )))
-            })?);
-
-            let format = parse_format(&format_str)?;
-            let imported_at = chrono::DateTime::parse_from_rfc3339(&imported_at_str)
-                .map_err(|e| {
-                    CatalogError::Database(rusqlite::Error::InvalidParameterName(format!(
-                        "Invalid datetime: {}",
-                        e
-                    )))
-                })?
-                .with_timezone(&chrono::Utc);
-
-            images.push(ImageRef {
-                id,
-                path: PathBuf::from(path_str),
-                filename,
-                width,
-                height,
-                format,
-                file_hash,
-                imported_at,
-            });
-        }
-
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {IMAGE_COLUMNS} FROM images ORDER BY imported_at DESC"
+        ))?;
+        let images = stmt
+            .query_map([], image_from_row)?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(images)
     }
 
@@ -294,95 +193,57 @@ impl Catalog {
 
     /// Find an image by its file path.
     pub fn find_by_path(&self, path: &Path) -> Result<Option<ImageRef>, CatalogError> {
-        let path_str = path.to_string_lossy().to_string();
-
-        let result = self.conn.query_row(
-            "SELECT id, path, filename, width, height, format, file_hash, imported_at
-             FROM images WHERE path = ?1",
-            params![path_str],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, u32>(3)?,
-                    row.get::<_, u32>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, String>(6)?,
-                    row.get::<_, String>(7)?,
-                ))
-            },
-        );
-
-        match result {
-            Ok((
-                id_str,
-                path_str,
-                filename,
-                width,
-                height,
-                format_str,
-                file_hash,
-                imported_at_str,
-            )) => {
-                let id = ImageId(uuid::Uuid::parse_str(&id_str).map_err(|e| {
-                    CatalogError::Database(rusqlite::Error::InvalidParameterName(format!(
-                        "Invalid UUID: {}",
-                        e
-                    )))
-                })?);
-                let format = parse_format(&format_str)?;
-                let imported_at = chrono::DateTime::parse_from_rfc3339(&imported_at_str)
-                    .map_err(|e| {
-                        CatalogError::Database(rusqlite::Error::InvalidParameterName(format!(
-                            "Invalid datetime: {}",
-                            e
-                        )))
-                    })?
-                    .with_timezone(&chrono::Utc);
-
-                Ok(Some(ImageRef {
-                    id,
-                    path: PathBuf::from(path_str),
-                    filename,
-                    width,
-                    height,
-                    format,
-                    file_hash,
-                    imported_at,
-                }))
-            }
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(CatalogError::Database(e)),
-        }
+        let image = self
+            .conn
+            .query_row(
+                &format!("SELECT {IMAGE_COLUMNS} FROM images WHERE path = ?1"),
+                params![path.to_string_lossy()],
+                image_from_row,
+            )
+            .optional()?;
+        Ok(image)
     }
 }
 
-/// Parse a format string from the database into an ImageFormat.
-fn parse_format(s: &str) -> Result<apertune_core::ImageFormat, CatalogError> {
-    use apertune_core::ImageFormat;
-    match s {
-        "jpeg" => Ok(ImageFormat::Jpeg),
-        "png" => Ok(ImageFormat::Png),
-        "tiff" => Ok(ImageFormat::Tiff),
-        "webp" => Ok(ImageFormat::Webp),
-        "cr2" => Ok(ImageFormat::Cr2),
-        "cr3" => Ok(ImageFormat::Cr3),
-        "nef" => Ok(ImageFormat::Nef),
-        "arw" => Ok(ImageFormat::Arw),
-        "dng" => Ok(ImageFormat::Dng),
-        "raf" => Ok(ImageFormat::Raf),
-        _ => Err(CatalogError::Database(
-            rusqlite::Error::InvalidParameterName(format!("Unknown image format: {}", s)),
-        )),
-    }
+/// Columns needed by [`image_from_row`]. Excludes the potentially large edit graph.
+const IMAGE_COLUMNS: &str = "id, path, filename, width, height, format, file_hash, imported_at";
+
+/// Convert a database row into an [`ImageRef`].
+///
+/// This is the only place that reads image columns. When adding a field, update
+/// this function, [`IMAGE_COLUMNS`], the insert statement, and the schema.
+fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
+    let id: String = row.get("id")?;
+    let path: String = row.get("path")?;
+    let format: String = row.get("format")?;
+    let imported_at: String = row.get("imported_at")?;
+
+    Ok(ImageRef {
+        id: ImageId(uuid::Uuid::parse_str(&id).map_err(invalid_text)?),
+        path: PathBuf::from(path),
+        filename: row.get("filename")?,
+        width: row.get("width")?,
+        height: row.get("height")?,
+        format: ImageFormat::from_extension(&format)
+            .ok_or_else(|| invalid_text(format!("Unknown image format: {format}")))?,
+        file_hash: row.get("file_hash")?,
+        imported_at: chrono::DateTime::parse_from_rfc3339(&imported_at)
+            .map_err(invalid_text)?
+            .with_timezone(&chrono::Utc),
+    })
+}
+
+/// Report a text column whose content could not be parsed.
+fn invalid_text(
+    source: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
+) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(0, Type::Text, source.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use apertune_core::{ImageFormat, Layer};
-    use std::path::PathBuf;
+    use apertune_core::Layer;
 
     fn make_test_image(name: &str) -> ImageRef {
         ImageRef::new(
@@ -426,6 +287,32 @@ mod tests {
     fn test_open_nonexistent_fails() {
         let result = Catalog::open(Path::new("/nonexistent/path.apcat"));
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_open_or_create_reports_real_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("broken.apcat");
+        assert!(Catalog::open_or_create(&path).is_ok());
+
+        std::fs::write(&path, "not a database, but long enough to be read as one").unwrap();
+        let result = Catalog::open_or_create(&path);
+        assert!(matches!(result, Err(CatalogError::Database(_))));
+    }
+
+    #[test]
+    fn test_corrupt_row_is_an_error() {
+        let catalog = Catalog::in_memory().unwrap();
+        let image = make_test_image("test.jpg");
+        catalog.insert_image(&image).unwrap();
+        catalog
+            .conn
+            .execute("UPDATE images SET format = 'bogus'", [])
+            .unwrap();
+
+        assert!(catalog.get_image(image.id).is_err());
+        assert!(catalog.list_images().is_err());
+        assert!(catalog.find_by_path(&image.path).is_err());
     }
 
     #[test]

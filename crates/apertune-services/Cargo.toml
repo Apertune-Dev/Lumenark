@@ -1,0 +1,21 @@
+[package]
+name = "apertune-services"
+description = "UI-free application layer: import, edit, and export workflows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+apertune-core = { path = "../apertune-core" }
+apertune-catalog = { path = "../apertune-catalog" }
+apertune-image = { path = "../apertune-image" }
+image = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

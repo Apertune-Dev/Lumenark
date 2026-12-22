@@ -1,6 +1,4 @@
-//! Apertune desktop application — Milestone 1.
-//!
-//! Minimal viable pipeline: JPEG import → catalog → display → exposure → export.
+//! Apertune desktop application (egui frontend).
 
 mod app;
 mod canvas;

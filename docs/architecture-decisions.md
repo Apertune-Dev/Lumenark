@@ -9,7 +9,8 @@ a new ADR explicitly supersedes them.
 
 ## ADR-001: Cargo Workspace with Separated Crates
 
-**Status:** Accepted
+**Status:** Accepted, amended by ADR-011 (the crate list below is the original
+one; `docs/architecture.md` has the current list)
 **Date:** 2025-01 (spec phase)
 
 ### Context
@@ -347,11 +348,46 @@ Per-capability routing is stored in user settings.
 
 ---
 
+## ADR-011: Application Layer in `apertune-services`
+
+**Status:** Accepted
+**Date:** 2026-12
+**Amends:** ADR-001
+
+### Context
+The architecture shows an application layer shared by all frontends, but no crate
+was assigned to it. `apertune-core` cannot hold it because core must have no I/O.
+In M1 the import, edit, and export logic therefore ended up in `apertune-app`,
+where the CLI and MCP server could not reuse it.
+
+### Decision
+Add `apertune-services`. It combines the catalog, image, and later capability
+crates into complete workflows. Frontends call it and contain only presentation.
+`apertune-import` and `apertune-export` remain planned as capability crates that
+services build on.
+
+### Rationale
+- **One behavior:** Safety checks such as protecting originals apply everywhere
+- **Testability:** Whole workflows are tested without a window
+- **Core stays pure:** No I/O dependencies move into `apertune-core`
+
+### Alternatives Considered
+- **Put it in `apertune-core`:** Rejected, violates the no-I/O rule of ADR-001
+- **Keep it in `apertune-app`:** Rejected, each frontend would reimplement it
+- **One crate per service:** Rejected for now, too much overhead at this size
+
+### Consequences
+- Adding a workflow touches services and a frontend
+- `apertune-services` must never depend on a UI crate
+- Operations are synchronous until background jobs are introduced (ADR-006)
+
+---
+
 ## ADR Index
 
 | ADR | Title | Status |
 |-----|-------|--------|
-| 001 | Cargo Workspace with Separated Crates | Accepted |
+| 001 | Cargo Workspace with Separated Crates | Accepted, amended by 011 |
 | 002 | SQLite via rusqlite for Catalog | Accepted |
 | 003 | egui/eframe for Desktop UI | Accepted |
 | 004 | wgpu for GPU Compute and Rendering | Accepted |
@@ -361,6 +397,7 @@ Per-capability routing is stored in user settings.
 | 008 | rawloader as Primary RAW Decoder | Accepted |
 | 009 | rmcp for MCP Server | Accepted |
 | 010 | AI Provider Trait Abstraction | Accepted |
+| 011 | Application Layer in `apertune-services` | Accepted |
 
 ## Amending ADRs
 
