@@ -213,10 +213,13 @@ name = "apertune-image"
 version = "0.1.0"
 dependencies = [
  "apertune-core",
+ "bytemuck",
  "image",
+ "pollster",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "wgpu",
 ]
 
 [[package]]

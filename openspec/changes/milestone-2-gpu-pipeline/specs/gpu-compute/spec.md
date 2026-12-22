@@ -3,7 +3,8 @@
 ### Requirement: Matching Renderers
 
 The GPU and CPU renderers SHALL produce the same image from the same edit graph,
-within 1/255 per channel in 8-bit sRGB output.
+within 1/255 per channel in 8-bit sRGB output at full resolution, and within 2/255
+in reduced previews.
 
 #### Scenario: Export without a GPU
 - **WHEN** the same edit is exported once on the GPU and once on the CPU

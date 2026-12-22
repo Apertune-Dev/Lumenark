@@ -25,6 +25,9 @@ pub enum ImageError {
     #[error("Cannot render this edit yet: {0}")]
     UnsupportedEdit(String),
 
+    #[error("GPU error: {0}")]
+    Gpu(String),
+
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
 

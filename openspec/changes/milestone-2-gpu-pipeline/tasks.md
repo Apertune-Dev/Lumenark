@@ -12,13 +12,13 @@ Each phase ends with passing checks and leaves the app usable.
 
 ## Phase 2: GPU renderer
 
-- [ ] Add `wgpu`, `bytemuck` and `pollster` to `apertune-image` and `dependencies.md`
-- [ ] Create a context from an existing device or a new one
-- [ ] Upload photos with mipmaps, split when above the size limit
-- [ ] Shaders for exposure, blend modes and masks
-- [ ] Run plans with pooled textures
-- [ ] Tests comparing GPU with CPU
-- [ ] CI: software Vulkan driver, `APERTUNE_REQUIRE_GPU=1`
+- [x] Add `wgpu`, `bytemuck` and `pollster` to `apertune-image` and `dependencies.md`
+- [x] Create a context from an existing device or a new one
+- [x] Upload photos with mipmaps, split when above the size limit
+- [x] Shaders for exposure, blend modes and masks
+- [x] Run plans with pooled textures
+- [x] Tests comparing GPU with CPU
+- [x] CI: software Vulkan driver, `APERTUNE_REQUIRE_GPU=1`
 
 ## Phase 3: Preview
 

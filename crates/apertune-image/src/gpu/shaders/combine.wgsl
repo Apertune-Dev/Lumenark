@@ -1,0 +1,219 @@
+// Runs one step of a render plan: adjusts a color, blends it with the color below,
+// and mixes the result in by opacity and mask.
+// Must match cpu/mod.rs, cpu/blend.rs and cpu/mask.rs.
+
+struct Params {
+    origin: vec2f,
+    pixel_step: vec2f,
+    image_size: vec2f,
+    gain: f32,
+    opacity: f32,
+    blend_mode: u32,
+    has_mask: u32,
+    inverted: u32,
+    component_count: u32,
+    feather: f32,
+    density: f32,
+}
+
+struct Component {
+    combine: u32,
+    shape: u32,
+    a: vec4f,
+    b: vec4f,
+}
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read> components: array<Component>;
+@group(0) @binding(2) var below_texture: texture_2d<f32>;
+@group(0) @binding(3) var adjusted_texture: texture_2d<f32>;
+@group(0) @binding(4) var original_texture: texture_2d<f32>;
+@group(0) @binding(5) var output: texture_storage_2d<rgba16float, write>;
+
+// Largest value of a half float. Clipping avoids infinity, and NaN after it.
+const MAX_LIGHT = 65504.0;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= textureDimensions(output)) {
+        return;
+    }
+    let below = textureLoad(below_texture, id.xy, 0);
+    let adjusted = textureLoad(adjusted_texture, id.xy, 0).rgb * params.gain;
+
+    var amount = params.opacity;
+    if params.has_mask != 0u {
+        let position = params.origin + (vec2f(id.xy) + 0.5) * params.pixel_step;
+        amount *= mask_strength(position, textureLoad(original_texture, id.xy, 0).rgb);
+    }
+
+    var color = below.rgb;
+    if amount > 0.0 {
+        color += (blend(below.rgb, adjusted) - below.rgb) * amount;
+    }
+    textureStore(output, id.xy, vec4f(min(color, vec3f(MAX_LIGHT)), below.a));
+}
+
+// ---- Masks ----
+
+fn mask_strength(position: vec2f, original: vec3f) -> f32 {
+    var selected = 0.0;
+    for (var i = 0u; i < params.component_count; i++) {
+        let component = components[i];
+        let shape = shape_strength(component, position, original);
+        switch component.combine {
+            case 0u: { selected = max(selected, shape); }
+            case 1u: { selected *= 1.0 - shape; }
+            default: { selected *= shape; }
+        }
+    }
+    if params.inverted != 0u {
+        selected = 1.0 - selected;
+    }
+    return selected * params.density;
+}
+
+fn shape_strength(component: Component, position: vec2f, original: vec3f) -> f32 {
+    let a = component.a;
+    let feather = params.feather;
+    let offset = position - a.xy * params.image_size;
+
+    switch component.shape {
+        case 0u: { // linear gradient: a = start, end
+            let direction = (a.zw - a.xy) * params.image_size;
+            let length_squared = dot(direction, direction);
+            if length_squared == 0.0 {
+                return 0.0;
+            }
+            let along = dot(offset, direction) / length_squared;
+            return fade(-feather / 2.0, 1.0 + feather / 2.0, along);
+        }
+        case 1u: { // radial gradient: a = center, radius; b = sine, cosine
+            if any(a.zw <= vec2f(0.0)) {
+                return 0.0;
+            }
+            let sine = component.b.x;
+            let cosine = component.b.y;
+            let rotated = vec2f(
+                offset.x * cosine + offset.y * sine,
+                offset.y * cosine - offset.x * sine,
+            );
+            let distance = length(rotated / (a.zw * params.image_size));
+            return fade(1.0 - feather, 1.0 + feather, distance);
+        }
+        case 2u: { // luminance range: a = minimum, maximum, smoothness
+            let light = dot(original, vec3f(0.2126, 0.7152, 0.0722));
+            let luminance = encode(vec3f(light)).x;
+            let soft = a.z + feather;
+            return fade(-a.x, soft - a.x, -luminance) * fade(a.y, a.y + soft, luminance);
+        }
+        default: { // color range: a = color, tolerance
+            let difference = encode(original) - a.rgb;
+            let distance = sqrt(dot(difference, difference) / 3.0);
+            return fade(a.w, a.w + feather, distance);
+        }
+    }
+}
+
+// 1.0 up to `start`, 0.0 beyond `end`, with a smooth transition between.
+fn fade(start: f32, end: f32, value: f32) -> f32 {
+    if value <= start {
+        return 1.0;
+    }
+    if value >= end {
+        return 0.0;
+    }
+    let t = (value - start) / (end - start);
+    return 1.0 - t * t * (3.0 - 2.0 * t);
+}
+
+// ---- Blend modes ----
+
+fn blend(below_light: vec3f, above_light: vec3f) -> vec3f {
+    if params.blend_mode == 0u {
+        return above_light;
+    }
+    let below = encode(clip(below_light));
+    let above = encode(clip(above_light));
+    return decode(clip(blend_encoded(below, above)));
+}
+
+// Numbers are assigned in `blend_mode_code` in gpu/params.rs.
+fn blend_encoded(below: vec3f, above: vec3f) -> vec3f {
+    switch params.blend_mode {
+        case 1u: { return below * above; }
+        case 2u: { return screen(below, above); }
+        case 3u: { return hard_light(above, below); } // overlay
+        case 4u: { return soft_light(below, above); }
+        case 5u: { return hard_light(below, above); }
+        case 6u: { return set_luminosity(above, luminosity(below)); } // color
+        case 7u: { return set_luminosity(below, luminosity(above)); } // luminosity
+        case 8u: { // hue
+            return set_luminosity(set_saturation(above, saturation(below)), luminosity(below));
+        }
+        case 9u: { // saturation
+            return set_luminosity(set_saturation(below, saturation(above)), luminosity(below));
+        }
+        case 10u: { return abs(below - above); }
+        case 11u: { return select(below, above, luminosity(above) > luminosity(below)); }
+        case 12u: { return select(below, above, luminosity(above) < luminosity(below)); }
+        default: { return above; }
+    }
+}
+
+fn screen(below: vec3f, above: vec3f) -> vec3f {
+    return below + above - below * above;
+}
+
+fn hard_light(below: vec3f, above: vec3f) -> vec3f {
+    return select(screen(below, 2.0 * above - 1.0), below * 2.0 * above, above <= vec3f(0.5));
+}
+
+fn soft_light(below: vec3f, above: vec3f) -> vec3f {
+    let darker = below - (1.0 - 2.0 * above) * below * (1.0 - below);
+    let curve = select(
+        sqrt(below),
+        ((16.0 * below - 12.0) * below + 4.0) * below,
+        below <= vec3f(0.25),
+    );
+    let lighter = below + (2.0 * above - 1.0) * (curve - below);
+    return select(lighter, darker, above <= vec3f(0.5));
+}
+
+fn luminosity(color: vec3f) -> f32 {
+    return dot(color, vec3f(0.3, 0.59, 0.11));
+}
+
+fn lowest(color: vec3f) -> f32 {
+    return min(color.r, min(color.g, color.b));
+}
+
+fn highest(color: vec3f) -> f32 {
+    return max(color.r, max(color.g, color.b));
+}
+
+fn saturation(color: vec3f) -> f32 {
+    return highest(color) - lowest(color);
+}
+
+fn set_saturation(color: vec3f, wanted: f32) -> vec3f {
+    let low = lowest(color);
+    let high = highest(color);
+    if high <= low {
+        return vec3f(0.0);
+    }
+    return (color - low) * wanted / (high - low);
+}
+
+fn set_luminosity(color: vec3f, wanted: f32) -> vec3f {
+    let moved = color + (wanted - luminosity(color));
+    let low = lowest(moved);
+    let high = highest(moved);
+    if low < 0.0 {
+        return wanted + (moved - wanted) * wanted / (wanted - low);
+    }
+    if high > 1.0 {
+        return wanted + (moved - wanted) * (1.0 - wanted) / (high - wanted);
+    }
+    return moved;
+}

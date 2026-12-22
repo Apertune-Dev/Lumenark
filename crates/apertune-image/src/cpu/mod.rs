@@ -14,18 +14,8 @@ use crate::color::{Rgb, decode_u8, encode_u8};
 use crate::error::ImageError;
 use crate::plan::{Combine, Operation, Plan, Step};
 use crate::source::Source;
+use crate::view::View;
 use mask::MaskInput;
-
-/// The part of a photo to render, and the size to render it at.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct View {
-    /// Top left corner in photo pixels.
-    pub origin: [f32; 2],
-    /// Width and height in photo pixels.
-    pub size: [f32; 2],
-    /// Width and height of the result in pixels.
-    pub output: [u32; 2],
-}
 
 /// Render an edit graph onto a full-size image.
 ///
@@ -66,8 +56,8 @@ pub fn render_view(
     let image = source.image();
     let image_size = [image.width() as f32, image.height() as f32];
 
-    let step = [0, 1].map(|axis| view.size[axis] / view.output[axis].max(1) as f32);
-    let level = source.level_for(step[0].min(step[1]));
+    let step = view.pixel_step();
+    let level = source.level_for(view);
     let level_scale = [
         level.width() as f32 / image_size[0],
         level.height() as f32 / image_size[1],

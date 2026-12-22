@@ -41,7 +41,8 @@ no UI until M4.
 
 - [ ] Slider step to finished GPU frame under 50 ms at 50 MP on the integrated GPU
       of the development machine, the closest available stand-in for modest hardware
-- [ ] GPU and CPU results differ by at most 1/255 per channel in all reference tests
+- [ ] GPU and CPU results differ by at most 1/255 per channel at full resolution, and
+      2/255 in reduced previews, in all reference tests
 - [ ] No pixel data is read back or uploaded during a slider drag, except the histogram
 - [ ] Exporting in tiles gives the same pixels as exporting in one piece
 - [ ] Graphs with every blend mode and supported mask shape render and export

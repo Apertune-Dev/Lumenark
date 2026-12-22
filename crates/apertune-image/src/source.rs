@@ -3,6 +3,7 @@
 use image::{Rgba, RgbaImage};
 
 use crate::color::{decode_u8, encode_u8};
+use crate::view::View;
 
 /// A photo with successively halved copies (mipmaps) for smooth downscaling.
 pub struct Source {
@@ -27,11 +28,9 @@ impl Source {
         &self.levels[0]
     }
 
-    /// The smallest level that still has at least one pixel per output pixel,
-    /// where `scale` is the number of photo pixels per output pixel.
-    pub(crate) fn level_for(&self, scale: f32) -> &RgbaImage {
-        let level = scale.max(1.0).log2().floor() as usize;
-        &self.levels[level.min(self.levels.len() - 1)]
+    /// The mipmap level to sample for a view.
+    pub(crate) fn level_for(&self, view: View) -> &RgbaImage {
+        &self.levels[view.mip_level(self.levels.len() as u32) as usize]
     }
 }
 
@@ -73,14 +72,5 @@ mod tests {
             Rgba([value, value, value, 255])
         });
         assert_eq!(halve(&checker).get_pixel(0, 0), &Rgba([188, 188, 188, 255]));
-    }
-
-    #[test]
-    fn test_level_choice() {
-        let source = Source::new(RgbaImage::new(64, 64));
-        assert_eq!(source.level_for(0.5).width(), 64);
-        assert_eq!(source.level_for(1.9).width(), 64);
-        assert_eq!(source.level_for(4.0).width(), 16);
-        assert_eq!(source.level_for(1000.0).width(), 1);
     }
 }

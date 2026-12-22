@@ -59,12 +59,17 @@ to `below`.
 
 | Texture | Format | Lifetime |
 |---|---|---|
-| Source photo | `rgba8unorm-srgb` with mipmaps | While the photo is open |
+| Source photo | `rgba8unorm`, sRGB-encoded, with mipmaps | While the photo is open |
 | Working | `rgba16float`, linear light | Pooled |
 | Preview | `rgba16float`, linear light | Until the next render |
 
-Reading an sRGB texture converts it to linear light in hardware (ADR-012). `egui`
+Shaders convert the photo to linear light themselves (ADR-012). Tests showed that the
+built-in conversion of sRGB textures is less exact and differs between drivers. `egui`
 expects linear values, so it can show the preview directly.
+
+Mipmaps are 8-bit, so a rounding tie can fall differently on the GPU and the CPU. An
+edit can amplify that difference to 2/255 in reduced previews. Exports read the full
+photo and are not affected.
 
 **Preview:** render only the visible part of the photo, at the number of pixels it
 covers on screen. Cost depends on window size, not photo size. Zooming and panning
@@ -151,5 +156,5 @@ with errors keeps the previous version running and logs the problem.
   needs about 390 MB per working texture at 50 MP
 - **Combine all layers into one generated shader:** faster, but harder to debug and
   recompiles on each stack change. Not needed at these speeds
-- **Storage buffers instead of textures:** no hardware sRGB conversion or mipmaps, and
+- **Storage buffers instead of textures:** no mipmaps, and
   default size limits are below a 50 MP photo

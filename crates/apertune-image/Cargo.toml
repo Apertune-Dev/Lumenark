@@ -12,6 +12,9 @@ workspace = true
 [dependencies]
 apertune-core = { path = "../apertune-core" }
 image = { workspace = true }
+wgpu = { workspace = true }
+bytemuck = { workspace = true }
+pollster = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 

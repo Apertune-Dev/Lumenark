@@ -1,18 +1,25 @@
 //! Image decoding, rendering, and encoding.
 //!
 //! An edit graph is first turned into a plan (`plan`), which a renderer then
-//! runs. The CPU renderer is in `cpu`. The GPU renderer follows in Milestone 2.
+//! runs. `gpu` is the main renderer. `cpu` is the fallback and the reference that
+//! the GPU results are tested against.
 
 mod color;
 mod cpu;
 mod decode;
 mod encode;
 mod error;
+mod gpu;
 mod plan;
 mod source;
+#[cfg(test)]
+mod test_support;
+mod view;
 
-pub use cpu::{View, apply_edit_graph, render_view};
+pub use cpu::{apply_edit_graph, render_view};
 pub use decode::{decode_image, image_dimensions};
 pub use encode::encode_image;
 pub use error::ImageError;
+pub use gpu::{GpuRenderer, GpuSource};
 pub use source::Source;
+pub use view::View;
