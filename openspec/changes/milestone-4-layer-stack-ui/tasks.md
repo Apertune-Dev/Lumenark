@@ -46,7 +46,7 @@
 - [x] Implement layer selection (click to select, highlight selected)
 - [x] Implement visibility toggle (click eye icon)
 - [x] Implement inline name editing (double-click to edit)
-- [x] Implement reorder via up/down buttons (drag-and-drop deferred)
+- [x] Implement reorder via up/down buttons (drag-and-drop: M6)
 - [x] Render group rows with children indented
 - [x] Render Background row (not deletable, shows base exposure)
 - [x] Color tag picker (click dot to cycle through colors)
@@ -64,7 +64,7 @@
 - [x] Layer-type-specific controls (Exposure EV slider for exposure layers)
 - [x] Ungroup button for groups
 
-## Phase 3: Mask UI — PARTIAL
+## Phase 3: Mask UI ✅ COMPLETE
 
 ### 3.1 Mask list in layer properties ✅
 - [x] Show mask components list for selected layer
@@ -72,38 +72,38 @@
 - [x] Per-component: remove button, combine mode selector (Add/Subtract/Intersect)
 - [x] Mask-level controls: feather slider, density slider, invert checkbox
 
-### 3.2 Gradient mask editing on canvas ⬜ DEFERRED
-- [ ] Linear gradient: drag to set start/end points, render handles
-- [ ] Radial gradient: drag center, corner handle for radius, rotation handle
-- [ ] Visual overlay showing gradient direction/extent
+### 3.2 Gradient mask editing on canvas ✅ (M5, M6)
+- [x] Linear gradient: drag to set start/end points, render handles
+- [x] Radial gradient: drag center, corner handle for radius, rotation handle
+- [x] Visual overlay showing gradient direction/extent
 
-### 3.3 Brush mask painting on canvas ⬜ DEFERRED
-- [ ] Brush tool activation button in mask properties
-- [ ] Click-drag on canvas paints strokes (project screen → image coords)
-- [ ] Brush size slider + `[` / `]` keyboard shortcuts
-- [ ] Alt-to-erase (paint with subtract combine)
-- [ ] "Clear" button to remove all strokes
-- [ ] Brush cursor preview (circle showing brush size)
+### 3.3 Brush mask painting on canvas ✅ (M5, M6)
+- [x] Brush tool activation button in mask properties
+- [x] Click-drag on canvas paints strokes (project screen → image coords)
+- [x] Brush size slider + `[` / `]` keyboard shortcuts
+- [x] Alt-to-erase
+- [x] "Clear" button to remove all strokes
+- [x] Brush cursor preview (circle showing brush size)
 
-### 3.4 Mask overlay visualization ⬜ DEFERRED
-- [ ] Hold `\` to show active layer's mask as red overlay
-- [ ] Overlay opacity follows mask density
-- [ ] Works for all mask types (gradient, brush, luminance, etc.)
+### 3.4 Mask overlay visualization ✅ (M5, M6)
+- [x] Hold `\` to show active layer's mask as red overlay
+- [x] Overlay strength follows mask density
+- [x] Works for all mask types (gradient, brush, luminance)
 
-## Phase 4: Integration & Polish — PARTIAL
+## Phase 4: Integration & Polish ✅ COMPLETE
 
 ### 4.1 Module switcher ✅
 - [x] Enable "Layers" button in module switcher (remove `ui_planned_module`)
 - [x] Layers module shows Layers panel + Canvas + layer properties
 
-### 4.2 Keyboard shortcuts ⬜ DEFERRED
-- [ ] `Ctrl+Shift+N` — new layer menu
-- [ ] `Ctrl+G` — group selected
-- [ ] `Ctrl+Shift+G` — ungroup
-- [ ] `Delete` — delete selected layer
-- [ ] `Ctrl+J` — duplicate layer
-- [ ] `\` (hold) — mask overlay
-- [ ] `[` / `]` — brush size
+### 4.2 Keyboard shortcuts ✅ (M5)
+- [x] `Ctrl+Shift+N` — new exposure layer
+- [x] `Ctrl+G` — group selected
+- [x] `Ctrl+Shift+G` — ungroup
+- [x] `Delete` — delete selected layer
+- [x] `Ctrl+J` — duplicate layer
+- [x] `\` (hold) — mask overlay
+- [x] `[` / `]` — brush size
 
 ### 4.3 Preview invalidation ✅
 - [x] Any layer/mask change invalidates preview texture
@@ -117,19 +117,14 @@
 
 - [x] `cargo fmt --all -- --check` passes
 - [x] `cargo clippy --workspace --all-targets -- -D warnings` passes
-- [x] `cargo test --workspace --all-targets` — 139 tests pass
+- [x] `cargo test --workspace --all-targets` passes
 - [ ] Manual test: full workflow (add layers, mask, group, save, reload)
 - [ ] Manual test: GPU rendering with 5+ layers at 4K
 - [ ] Manual test: CPU fallback rendering with layers
-- [ ] Update `docs/roadmap.md` — mark M4 complete
+- [x] Update `docs/roadmap.md`
 - [ ] Archive this change to `openspec/changes/archive/YYYY-MM-DD-milestone-4-layer-stack-ui/`
 
-## Deferred to M5
+## Not Done
 
-- Canvas-based gradient mask editing (drag handles on canvas)
-- Brush mask painting on canvas
-- Mask overlay visualization (hold `\`)
-- Keyboard shortcuts
-- Drag-and-drop layer reordering
-- Multi-select layers for group operations
+- Color range masks and layer thumbnails
 - Additional adjustment layer types (curves, color balance, etc.)

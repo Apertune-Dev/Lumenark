@@ -1,5 +1,10 @@
 # Proposal: Milestone 5 — Canvas Mask Editing & Shortcuts
 
+**Status: implemented, needs checking by hand (see [tasks](tasks.md))**
+
+The delta specs for this milestone are part of
+[fix-review-findings](../fix-review-findings/), which repaired what did not work.
+
 ## Why
 
 M4 delivered the layer stack UI and mask property panels, but masks can only

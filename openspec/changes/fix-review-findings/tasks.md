@@ -37,3 +37,9 @@
 - [x] Exports keep EXIF data and the color profile
 - [x] Theme, JPEG quality, and panel layout persist
 - [x] Histogram is readable in the light theme
+
+## 4. Roadmap corrections
+
+- [x] Status of milestones 4 to 6
+- [x] Known gaps that were marked as fixed but were not, or only partly
+- [x] Task lists for milestones 4 to 6
