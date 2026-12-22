@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use image::{ImageFormat, RgbaImage};
+use apertune_core::ImageFormat;
+use image::RgbaImage;
 use tracing::debug;
 
 use crate::error::ImageError;
@@ -36,14 +37,14 @@ pub fn encode_image(image: &RgbaImage, path: &Path, quality: u8) -> Result<(), I
         }
         ImageFormat::Png => {
             image
-                .save_with_format(path, ImageFormat::Png)
+                .save_with_format(path, image::ImageFormat::Png)
                 .map_err(|source| ImageError::Encode {
                     path: path.to_path_buf(),
                     source,
                 })?;
         }
         _ => {
-            return Err(ImageError::UnsupportedFormat(format!("{:?}", format)));
+            return Err(ImageError::UnsupportedFormat(format.to_string()));
         }
     }
 
@@ -56,14 +57,8 @@ fn detect_format(path: &Path) -> Result<ImageFormat, ImageError> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
-        .map(|e| e.to_lowercase())
         .unwrap_or_default();
-
-    match ext.as_str() {
-        "jpg" | "jpeg" => Ok(ImageFormat::Jpeg),
-        "png" => Ok(ImageFormat::Png),
-        _ => Err(ImageError::UnsupportedFormat(ext)),
-    }
+    ImageFormat::from_extension(ext).ok_or_else(|| ImageError::UnsupportedFormat(ext.to_string()))
 }
 
 #[cfg(test)]

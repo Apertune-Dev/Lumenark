@@ -45,7 +45,25 @@ pub enum ImageFormat {
 }
 
 impl ImageFormat {
-    /// Detect format from file extension.
+    /// Every format, for exhaustive tests.
+    #[cfg(test)]
+    const ALL: [Self; 10] = [
+        Self::Jpeg,
+        Self::Png,
+        Self::Tiff,
+        Self::Webp,
+        Self::Cr2,
+        Self::Cr3,
+        Self::Nef,
+        Self::Arw,
+        Self::Dng,
+        Self::Raf,
+    ];
+
+    /// Detect format from a file extension or a name produced by [`Self::as_str`].
+    ///
+    /// This is the only place that maps text to formats. Every `as_str` name must
+    /// be accepted here because the catalog stores formats by that name.
     pub fn from_extension(ext: &str) -> Option<Self> {
         match ext.to_lowercase().as_str() {
             "jpg" | "jpeg" => Some(Self::Jpeg),
@@ -62,6 +80,7 @@ impl ImageFormat {
         }
     }
 
+    /// Canonical name, as stored in the catalog.
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Jpeg => "jpeg",
@@ -158,6 +177,13 @@ mod tests {
         assert_eq!(ImageFormat::from_extension("png"), Some(ImageFormat::Png));
         assert_eq!(ImageFormat::from_extension("cr3"), Some(ImageFormat::Cr3));
         assert_eq!(ImageFormat::from_extension("txt"), None);
+    }
+
+    #[test]
+    fn test_image_format_names_roundtrip() {
+        for format in ImageFormat::ALL {
+            assert_eq!(ImageFormat::from_extension(format.as_str()), Some(format));
+        }
     }
 
     #[test]

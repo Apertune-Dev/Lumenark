@@ -1,6 +1,6 @@
 //! Edit graph — the non-destructive edit state for an image.
 //!
-//! The edit graph is a ordered list of layers. Each layer applies one
+//! The edit graph is an ordered list of layers. Each layer applies one
 //! adjustment operation. Rendering evaluates the graph from bottom to top.
 //! The original image file is never modified.
 
@@ -148,6 +148,21 @@ impl EditGraph {
             .sum()
     }
 
+    /// Set the exposure, updating the first exposure layer or adding one.
+    ///
+    /// Layers of other types are never touched.
+    pub fn set_exposure(&mut self, new_ev: f32) {
+        let existing = self
+            .layers
+            .iter_mut()
+            .find(|l| matches!(l.layer_type, LayerType::Exposure { .. }));
+
+        match existing {
+            Some(layer) => layer.layer_type = LayerType::Exposure { ev: new_ev },
+            None => self.add_layer(Layer::exposure(new_ev)),
+        }
+    }
+
     /// Check if the edit graph has any enabled layers (i.e., any edits).
     pub fn has_edits(&self) -> bool {
         self.layers.iter().any(|l| l.enabled)
@@ -204,6 +219,18 @@ mod tests {
         graph.add_layer(Layer::exposure(0.3));
 
         assert!((graph.total_exposure_ev() - 0.8).abs() < 0.001);
+    }
+
+    #[test]
+    fn test_set_exposure_reuses_layer() {
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.set_exposure(0.5);
+        let layer_id = graph.layers[0].id;
+        graph.set_exposure(-1.0);
+
+        assert_eq!(graph.layers.len(), 1);
+        assert_eq!(graph.layers[0].id, layer_id);
+        assert!((graph.total_exposure_ev() + 1.0).abs() < 0.001);
     }
 
     #[test]

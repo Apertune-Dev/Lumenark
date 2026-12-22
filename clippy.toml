@@ -1,4 +1,5 @@
 # Apertune Clippy configuration
+# Lints are switched on in Cargo.toml under [workspace.lints]
 # https://doc.rust-lang.org/clippy/lint_configuration.html
 
 # Maximum cognitive complexity for functions
@@ -10,6 +11,5 @@ too-many-lines-threshold = 150
 # Maximum number of arguments for a function
 too-many-arguments-threshold = 8
 
-# Allow these lints (project-specific exceptions)
-# Uncomment to allow specific lints:
-# allow = ["clippy::module_name_repetitions"]
+# unwrap() is banned in production code only
+allow-unwrap-in-tests = true

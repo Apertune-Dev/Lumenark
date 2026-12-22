@@ -10,10 +10,12 @@ repository.workspace = true
 name = "apertune"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
-apertune-core = { path = "../apertune-core" }
 apertune-catalog = { path = "../apertune-catalog" }
-apertune-image = { path = "../apertune-image" }
+apertune-services = { path = "../apertune-services" }
 egui = { workspace = true }
 eframe = { workspace = true }
 rfd = { workspace = true }
@@ -21,6 +23,3 @@ image = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 directories = { workspace = true }
-uuid = { workspace = true }
-chrono = { workspace = true }
-serde_json = { workspace = true }

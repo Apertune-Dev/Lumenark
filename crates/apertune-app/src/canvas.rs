@@ -28,13 +28,20 @@ impl ImageCanvas {
         }
     }
 
-    /// Set a new image to display.
+    /// Display a newly opened image and reset zoom and pan.
     pub fn set_image(&mut self, img: RgbaImage) {
-        let width = img.width() as usize;
-        let height = img.height() as usize;
-        self.image_size = Some((width, height));
+        self.update_image(img);
+        self.reset_view();
+    }
+
+    /// Replace the pixels of the current image, keeping zoom and pan.
+    pub fn update_image(&mut self, img: RgbaImage) {
+        self.image_size = Some((img.width() as usize, img.height() as usize));
         // Texture will be created on next ui() call when we have access to egui context
         self.pending_image = Some(img);
+    }
+
+    fn reset_view(&mut self) {
         self.zoom = 1.0;
         self.pan = egui::Vec2::ZERO;
     }
@@ -135,8 +142,7 @@ impl ImageCanvas {
 
         // Double-click to reset zoom/pan
         if response.double_clicked() {
-            self.zoom = 1.0;
-            self.pan = egui::Vec2::ZERO;
+            self.reset_view();
         }
 
         // Show zoom level in corner
@@ -154,5 +160,25 @@ impl ImageCanvas {
 impl Default for ImageCanvas {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_only_a_new_image_resets_the_view() {
+        let mut canvas = ImageCanvas::new();
+        canvas.zoom = 3.0;
+        canvas.pan = egui::vec2(10.0, 20.0);
+
+        canvas.update_image(RgbaImage::new(2, 2));
+        assert_eq!(canvas.zoom, 3.0);
+        assert_eq!(canvas.pan, egui::vec2(10.0, 20.0));
+
+        canvas.set_image(RgbaImage::new(2, 2));
+        assert_eq!(canvas.zoom, 1.0);
+        assert_eq!(canvas.pan, egui::Vec2::ZERO);
     }
 }

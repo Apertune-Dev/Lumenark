@@ -19,6 +19,9 @@ pub enum CatalogError {
     #[error("Catalog already exists at path: {0}")]
     AlreadyExists(String),
 
+    #[error("Catalog schema version {found} is newer than supported version {supported}")]
+    UnsupportedVersion { found: i64, supported: i64 },
+
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
 }

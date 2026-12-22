@@ -18,7 +18,7 @@ MCP server, CLI, future web frontend) to share the same core.
 └───────┼───────────────┼─────────────────────┼──────────────┘
         │               │                     │
 ┌───────▼───────────────▼─────────────────────▼──────────────┐
-│                   Application Layer (core lib)              │
+│              Application Layer (apertune-services)          │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
 │  │ LibrarySvc   │  │ DevelopSvc   │  │ ExportSvc        │  │
 │  │ (catalog ops)│  │ (edit ops)   │  │ (render+write)   │  │
@@ -61,27 +61,29 @@ MCP server, CLI, future web frontend) to share the same core.
 └─────────────────────────────────────────────────────────────┘
 ```
 
-## Crate Structure (planned workspace)
+## Crate Structure
 
-```
-apertune/
-├── crates/
-│   ├── apertune-core/          # Domain models, edit graph, catalog schema
-│   ├── apertune-image/         # Image pipeline: decode, process, render (wgpu)
-│   ├── apertune-raw/           # RAW decoding abstraction (rawloader/LibRaw)
-│   ├── apertune-catalog/       # SQLite catalog: schema, queries, migrations
-│   ├── apertune-metadata/      # EXIF/IPTC/XMP read/write
-│   ├── apertune-import/        # File + camera import, watch folders
-│   ├── apertune-tether/        # Tethered capture (libgphoto2)
-│   ├── apertune-ai/            # AI provider trait, registry, local + hosted backends
-│   ├── apertune-export/        # Export pipeline, format encoders, presets
-│   ├── apertune-mcp/           # MCP server (rmcp) exposing core operations
-│   ├── apertune-cli/           # Headless CLI frontend
-│   └── apertune-app/           # Desktop application (egui frontend)
-├── openspec/                   # Specifications
-├── docs/                       # Human-readable documentation
-└── AGENTS.md
-```
+This is the authoritative crate list. Update it in the change that adds a crate.
+
+| Crate | Responsibility | Status |
+|---|---|---|
+| `apertune-core` | Domain types and edit graph. No I/O | Exists |
+| `apertune-image` | Decode, process, encode. Later rendering through `wgpu` | Exists |
+| `apertune-catalog` | SQLite schema, migrations, queries | Exists |
+| `apertune-services` | Workflows shared by all frontends (ADR-011) | Exists |
+| `apertune-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
+| `apertune-raw` | RAW decoding (rawloader/LibRaw) | Planned |
+| `apertune-metadata` | EXIF/IPTC/XMP read and write | Planned |
+| `apertune-import` | Camera import, watch folders | Planned |
+| `apertune-tether` | Tethered capture (libgphoto2) | Planned |
+| `apertune-ai` | AI provider trait, registry, backends | Planned |
+| `apertune-export` | Resizing, sharpening, watermarks, export presets | Planned |
+| `apertune-mcp` | MCP server frontend (rmcp) | Planned |
+| `apertune-cli` | Headless CLI frontend | Planned |
+
+**Dependency rule:** frontends → services → capability crates → core. A crate
+never depends on one to its left. The services in the diagram above are modules
+in `apertune-services`. Only opening, editing and exporting exist so far.
 
 ## Key Architectural Decisions
 
@@ -118,7 +120,7 @@ power-user feature — the underlying data model supports both representations.
 
 ### 3. Catalog storage
 
-- **SQLite** (via `rusqlite` or `sqlx`) as the catalog database. Single-file,
+- **SQLite** (via `rusqlite`) as the catalog database. Single-file,
   portable, battle-tested, and handles millions of rows.
 - Schema versioned with migrations. Catalog file is self-contained and
   backed up as a unit.

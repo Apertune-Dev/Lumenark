@@ -13,9 +13,8 @@ non-destructive editing, tethered capture) and **Adobe Lightroom Classic**
 extensible architecture featuring local-first AI and an MCP server for
 automation.
 
-> **Status:** Specification phase complete. All decisions made. Implementation
-> starts with [Milestone 1: Minimal Viable Pipeline](openspec/changes/milestone-1-minimal-pipeline/).
-> AI agents should read [`docs/ai-onboarding.md`](docs/ai-onboarding.md) first.
+> **Status:** Early development. The features below are the v1.0 goal, and most
+> are not built yet. See the [roadmap](docs/roadmap.md) for what works today.
 
 ## Highlights
 
@@ -34,11 +33,21 @@ automation.
 - **Non-destructive** — your original files are never modified. Period.
 - **Open source** — Apache-2.0, community-driven
 
+## Build and Run
+
+```bash
+cargo run -p apertune-app
+```
+
+Linux needs a few system packages, listed in
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
 ## Documentation
 
 | Document | Description |
 |---|---|
-| [`docs/ai-onboarding.md`](docs/ai-onboarding.md) | **Start here for AI agents** — reading order and first tasks |
+| [`docs/ai-onboarding.md`](docs/ai-onboarding.md) | **Start here for AI agents** — reading order |
+| [`docs/roadmap.md`](docs/roadmap.md) | **Current status**, milestones, known gaps |
 | [`docs/vision.md`](docs/vision.md) | Project vision, principles, success criteria |
 | [`docs/feature-comparison.md`](docs/feature-comparison.md) | Feature analysis of Capture One, Lightroom, darktable, RawTherapee |
 | [`docs/architecture.md`](docs/architecture.md) | Technical architecture and crate layout |

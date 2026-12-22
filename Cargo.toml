@@ -4,6 +4,7 @@ members = [
     "crates/apertune-core",
     "crates/apertune-catalog",
     "crates/apertune-image",
+    "crates/apertune-services",
     "crates/apertune-app",
 ]
 
@@ -40,6 +41,15 @@ rfd = "0.15"
 directories = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
+
+# Enforced in CI, where warnings are errors. Thresholds live in clippy.toml.
+[workspace.lints.rust]
+unsafe_code = "deny" # FFI wrapper crates may override this explicitly
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
 
 [profile.release]
 lto = "thin"

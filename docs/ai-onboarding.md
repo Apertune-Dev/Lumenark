@@ -4,11 +4,10 @@
 
 This guide tells you exactly what to read, in what order, and what to do first.
 
-## Project State: Pre-Implementation
+## Project State
 
-**No code exists yet.** This is a specification-phase project. All design
-decisions have been made and documented. Your job is to implement according
-to the specs — not to redesign them.
+See [`docs/roadmap.md`](roadmap.md). Your job is to implement according to the
+specs, not to redesign them.
 
 ## Reading Order
 
@@ -57,17 +56,16 @@ Read the spec domain(s) relevant to your assigned task, plus:
 | [`docs/ai-integration.md`](ai-integration.md) | When working on AI features |
 | [`docs/feature-comparison.md`](feature-comparison.md) | When unsure about expected behavior |
 | [`docs/ui-framework-decision.md`](ui-framework-decision.md) | When working on UI |
-| [`mockups/](../mockups/) | When implementing UI — visual reference |
+| [`mockups/`](../mockups/) | When implementing UI — visual reference |
 
 ## Where to Start
 
-**If you have no specific assignment**, start with the vertical slice:
+1. Check [`openspec/changes/`](../openspec/changes/) for an active change and
+   continue its `tasks.md`.
+2. If there is none, propose the next milestone from [`docs/roadmap.md`](roadmap.md).
 
-→ [`openspec/changes/milestone-1-minimal-pipeline/`](../openspec/changes/milestone-1-minimal-pipeline/)
-
-This is a small, end-to-end implementation task: import a JPEG, display it,
-apply one adjustment, export it. It touches every layer of the architecture
-and establishes patterns for all future work.
+To see how the crates fit together, follow one workflow through the code:
+`crates/apertune-services/tests/workflow.rs` opens, edits, and exports an image.
 
 ## Rules for AI Agents
 
