@@ -40,7 +40,7 @@ eframe = { version = "0.31", features = ["wgpu"] }
 wgpu = "24"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
-rfd = "0.15"
+rfd = "0.18"
 
 # Utilities
 directories = "6"
