@@ -264,7 +264,7 @@ jobs:
           Release:        1%{?dist}
           Summary:        Open-source RAW photo editor and digital asset manager
           License:        Apache-2.0
-          URL:            https://github.com/Apertune-Dev/apertune
+          URL:            https://github.com/Apertune-Dev/Lumenark
           Source0:        %{name}-%{version}.tar.gz
           BuildArch:      x86_64
           Requires:       libxcb, libxkbcommon, openssl, hicolor-icon-theme
