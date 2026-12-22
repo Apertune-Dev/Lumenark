@@ -5,6 +5,8 @@
 
 use lumenark_core::{BlendMode, EditGraph, Layer, LayerType, Mask};
 
+use crate::brush::{self, Piece};
+use crate::color::Rgb;
 use crate::error::ImageError;
 
 /// Steps to run in order for every pixel.
@@ -27,6 +29,10 @@ pub enum Step {
 pub enum Operation {
     /// Multiply linear light by a factor.
     Gain(f32),
+    /// Mix the visible color with the same amount of another one, in linear
+    /// light. Colors brighter than white count as white, so that overexposed
+    /// areas get the same tint as others.
+    Tint(Rgb),
 }
 
 /// How an adjusted color is combined with the color below it.
@@ -35,6 +41,8 @@ pub struct Combine {
     pub blend_mode: BlendMode,
     pub opacity: f32,
     pub mask: Option<Mask>,
+    /// Prepared brush strokes for each mask component.
+    pub brushes: Vec<Vec<Piece>>,
 }
 
 impl Combine {
@@ -43,7 +51,17 @@ impl Combine {
         blend_mode: BlendMode::Normal,
         opacity: 1.0,
         mask: None,
+        brushes: Vec::new(),
     };
+
+    pub fn new(blend_mode: BlendMode, opacity: f32, mask: Option<Mask>) -> Self {
+        Self {
+            blend_mode,
+            opacity,
+            brushes: mask.as_ref().map(brush::pieces).unwrap_or_default(),
+            mask,
+        }
+    }
 
     pub fn is_uniform(&self) -> bool {
         self.mask.is_none() && self.blend_mode == BlendMode::Normal
@@ -57,6 +75,16 @@ impl Plan {
         let mut steps = vec![Step::Apply(base, Combine::REPLACE)];
         add_layers(&mut steps, &graph.layers)?;
         Ok(Self { steps })
+    }
+
+    /// Color the area that `mask` selects, on top of all edits.
+    pub fn show_mask(&mut self, mask: &Mask) {
+        /// Red, in linear light.
+        const COLOR: Rgb = [1.0, 0.0, 0.0];
+
+        let combine = Combine::new(BlendMode::Normal, 1.0, Some(mask.clone()));
+        self.steps
+            .push(Step::Apply(Operation::Tint(COLOR), combine));
     }
 
     /// The factor by which this plan multiplies light, if it is the same for
@@ -87,11 +115,7 @@ fn add_layers(steps: &mut Vec<Step>, layers: &[Layer]) -> Result<(), ImageError>
             continue;
         }
 
-        let combine = Combine {
-            blend_mode: layer.blend_mode,
-            opacity: layer.opacity.min(1.0),
-            mask: layer.mask.clone(),
-        };
+        let combine = Combine::new(layer.blend_mode, layer.opacity.min(1.0), layer.mask.clone());
         match &layer.layer_type {
             LayerType::Exposure { ev } => {
                 steps.push(Step::Apply(Operation::Gain(ev.exp2()), combine));
@@ -166,5 +190,19 @@ mod tests {
         // Edge smoothing is now rendered (additive with feather), not rejected.
         let result = Plan::new(&graph(vec![Layer::group("Group", vec![layer])]));
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_shown_mask_is_visible_on_overexposed_areas() {
+        let mut graph = graph(vec![]);
+        graph.base.exposure = 4.0;
+        let mut plan = Plan::new(&graph).unwrap();
+        let mut everything = Mask::new(vec![]);
+        everything.inverted = true;
+        plan.show_mask(&everything);
+        let white = image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]));
+        let view = crate::View::full([1, 1]);
+        let shown = crate::cpu::render_plan(&crate::source::Source::new(white), &plan, view);
+        assert_eq!(shown.get_pixel(0, 0).0, [255, 188, 188, 255]);
     }
 }

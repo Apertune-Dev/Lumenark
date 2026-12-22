@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use image::Rgba;
-use lumenark_core::{BlendMode, Layer, Mask, MaskCombine, MaskComponent, MaskShape};
+use lumenark_core::{BlendMode, BrushStroke, Layer, Mask, MaskCombine, MaskComponent, MaskShape};
 
 use super::*;
 use crate::cpu::render_view;
@@ -94,7 +94,7 @@ fn test_display_multiplies_encoded_color_by_alpha() {
     for (name, renderer) in RENDERERS.iter() {
         let source = renderer.upload(&image).unwrap();
         let shown = renderer
-            .render_for_display(&source, &graph(vec![]), view)
+            .render_for_display(&source, &Plan::new(&graph(vec![])).unwrap(), view)
             .unwrap();
         let (buffer, bytes_per_row) = renderer.encode(&shown);
         let result = renderer.read_back(&buffer, bytes_per_row, [1, 1]).unwrap();
@@ -139,6 +139,62 @@ fn test_every_blend_mode() {
     }
 }
 
+/// A stroke of several pieces, an erased dot, and a weaker stroke.
+fn brush() -> MaskShape {
+    let stroke = |points, strength, erase| BrushStroke {
+        points,
+        radius: 0.12,
+        hardness: 0.4,
+        strength,
+        erase,
+    };
+    let curve = (0..40).map(|i| {
+        let along = i as f32 / 39.0;
+        [0.1 + along * 0.8, 0.5 + 0.3 * (along * 7.0).sin()]
+    });
+    MaskShape::Brush {
+        strokes: vec![
+            stroke(curve.collect(), 1.0, false),
+            stroke(vec![[0.5, 0.4]], 0.8, true),
+            stroke(vec![[0.2, 0.9], [0.9, 0.2]], 0.5, false),
+        ],
+    }
+}
+
+#[test]
+fn test_shown_mask() {
+    let image = photo(61, 47);
+    let mask = Mask::new(vec![MaskComponent {
+        combine: MaskCombine::Add,
+        shape: brush(),
+    }]);
+    let mut graph = complex_graph();
+    graph.base.exposure = 3.0; // Overexposed areas are tinted as well.
+    let mut plan = Plan::new(&graph).unwrap();
+    plan.show_mask(&mask);
+    let view = View::full([61, 47]);
+    let expected = crate::cpu::render_plan(&Source::new(image.clone()), &plan, view);
+    assert_eq!(
+        expected.get_pixel(0, 0),
+        &expected_unmasked(&image, &graph, view)
+    );
+    for (name, renderer) in RENDERERS.iter() {
+        let source = renderer.upload(&image).unwrap();
+        let linear = renderer.render(&source, &plan, view).unwrap();
+        let (buffer, bytes_per_row) = renderer.encode(&linear);
+        let actual = renderer
+            .read_back(&buffer, bytes_per_row, view.output)
+            .unwrap();
+        assert_close(name, "shown mask", &actual, &expected, 1);
+    }
+}
+
+/// The first pixel of the same edits without a shown mask.
+fn expected_unmasked(image: &RgbaImage, graph: &EditGraph, view: View) -> Rgba<u8> {
+    let image = render_view(&Source::new(image.clone()), graph, view).unwrap();
+    *image.get_pixel(0, 0)
+}
+
 #[test]
 fn test_every_mask_shape_and_combination() {
     let shapes = [
@@ -160,6 +216,7 @@ fn test_every_mask_shape_and_combination() {
             color: [0.8, 0.3, 0.5],
             tolerance: 0.2,
         },
+        brush(),
     ];
     for (first, second) in shapes.iter().zip(shapes.iter().cycle().skip(1)) {
         for combine in [
@@ -326,12 +383,12 @@ fn test_cpu_takes_over_when_a_gpu_render_fails() {
             ..View::full([8, 8])
         };
         for expect_notice in [true, false] {
-            let preview = renderer.preview(&photo, &graph, too_wide).unwrap();
+            let preview = renderer.preview(&photo, &graph, too_wide, None).unwrap();
             assert!(matches!(preview, Preview::Image(_)));
             assert_eq!(renderer.take_notice().is_some(), expect_notice);
         }
         // The next render works on the GPU again.
-        let preview = renderer.preview(&photo, &graph, View::full([8, 8]));
+        let preview = renderer.preview(&photo, &graph, View::full([8, 8]), None);
         assert!(matches!(preview, Ok(Preview::Texture(_))));
         assert!(!renderer.is_device_lost());
     }
@@ -352,7 +409,7 @@ fn test_cpu_takes_over_when_the_device_is_lost() {
         assert_eq!(renderer.render_full(&photo, &graph).unwrap(), expected);
         assert!(renderer.take_notice().is_some());
         assert!(renderer.is_device_lost());
-        let preview = renderer.preview(&photo, &graph, View::full([40, 30]));
+        let preview = renderer.preview(&photo, &graph, View::full([40, 30]), None);
         assert!(matches!(preview, Ok(Preview::Image(_))));
         // Opening another photo must not fail either.
         renderer.prepare(original.clone());

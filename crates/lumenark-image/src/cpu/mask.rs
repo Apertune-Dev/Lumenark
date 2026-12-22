@@ -2,6 +2,7 @@
 
 use lumenark_core::{Mask, MaskCombine, MaskShape};
 
+use crate::brush::Piece;
 use crate::color::{Rgb, encode, luminance};
 
 /// The pixel a mask is evaluated for.
@@ -16,13 +17,18 @@ pub struct MaskInput {
 }
 
 /// How strongly the mask selects a pixel (0.0 to 1.0).
-pub fn strength(mask: &Mask, input: MaskInput) -> f32 {
+///
+/// `brushes` holds the prepared strokes for each component, see [`crate::brush`].
+pub fn strength(mask: &Mask, brushes: &[Vec<Piece>], input: MaskInput) -> f32 {
     // Edge smoothing widens the transition zone, creating softer edges.
     // It is additive with feather: both control the smoothstep width.
     let effective_feather = mask.feather + mask.edge_smoothness;
     let mut selected = 0.0_f32;
-    for component in &mask.components {
-        let shape = shape_strength(&component.shape, effective_feather, input);
+    for (component, brush) in mask.components.iter().zip(brushes) {
+        let shape = match component.shape {
+            MaskShape::Brush { .. } => brush_strength(brush, effective_feather, input),
+            _ => shape_strength(&component.shape, effective_feather, input),
+        };
         selected = match component.combine {
             MaskCombine::Add => selected.max(shape),
             MaskCombine::Subtract => selected * (1.0 - shape),
@@ -88,10 +94,69 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
             let distance = (distance_squared / 3.0).sqrt();
             fade(*tolerance, tolerance + feather, distance)
         }
-        // Brush and AI masks have a storage format but no renderer yet.
-        // They evaluate to zero (no effect) until the Layers screen (M4).
+        // Brushes are handled by `brush_strength`. AI masks have a storage
+        // format, but nothing creates them yet.
         MaskShape::Brush { .. } | MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => 0.0,
     }
+}
+
+/// Paint the strokes one after another. Erasing only affects earlier strokes.
+fn brush_strength(pieces: &[Piece], feather: f32, input: MaskInput) -> f32 {
+    let [width, height] = input.image_size;
+    let mut painted = 0.0_f32;
+    // Strongest piece of the current stroke, so that it is even along its path.
+    let mut stroke = 0.0_f32;
+    for piece in pieces {
+        let radius = piece.radius * width;
+        let outer = radius * (1.0 + feather);
+        let inner = radius * piece.hardness * (1.0 - feather).max(0.0);
+        let [low, high] = piece.bounds;
+        let [x, y] = input.position;
+        let is_near = x >= low[0] * width - outer
+            && x <= high[0] * width + outer
+            && y >= low[1] * height - outer
+            && y <= high[1] * height + outer;
+        if is_near {
+            let distance = distance_to_path(&piece.points, input);
+            stroke = stroke.max(fade(inner, outer, distance));
+        }
+        if piece.ends_stroke {
+            let amount = stroke * piece.strength;
+            painted = if piece.erase {
+                painted * (1.0 - amount)
+            } else {
+                painted.max(amount)
+            };
+            stroke = 0.0;
+        }
+    }
+    painted
+}
+
+/// Distance in pixels to the closest point of a path.
+fn distance_to_path(points: &[[f32; 2]], input: MaskInput) -> f32 {
+    let in_pixels = |i: usize| {
+        [
+            points[i][0] * input.image_size[0],
+            points[i][1] * input.image_size[1],
+        ]
+    };
+    let mut closest_squared = f32::MAX;
+    for i in 0..(points.len() - 1).max(1) {
+        let start = in_pixels(i);
+        let end = in_pixels((i + 1).min(points.len() - 1));
+        let path = [end[0] - start[0], end[1] - start[1]];
+        let offset = [input.position[0] - start[0], input.position[1] - start[1]];
+        let length_squared = path[0] * path[0] + path[1] * path[1];
+        let mut along = 0.0;
+        if length_squared > 0.0 {
+            along = (offset[0] * path[0] + offset[1] * path[1]) / length_squared;
+            along = along.clamp(0.0, 1.0);
+        }
+        let away = [offset[0] - along * path[0], offset[1] - along * path[1]];
+        closest_squared = closest_squared.min(away[0] * away[0] + away[1] * away[1]);
+    }
+    closest_squared.sqrt()
 }
 
 /// 1.0 up to `from`, 0.0 beyond `to`, with a smooth transition between.
@@ -109,7 +174,7 @@ fn fade(from: f32, to: f32, value: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumenark_core::MaskComponent;
+    use lumenark_core::{BrushStroke, MaskComponent};
 
     /// Strength at a position given as fractions of a 200×100 image.
     fn at(mask: &Mask, x: f32, y: f32) -> f32 {
@@ -122,7 +187,7 @@ mod tests {
             image_size: [200.0, 100.0],
             original,
         };
-        strength(mask, input)
+        strength(mask, &crate::brush::pieces(mask), input)
     }
 
     fn mask(shapes: Vec<(MaskCombine, MaskShape)>) -> Mask {
@@ -204,6 +269,50 @@ mod tests {
         let mask = mask(vec![(MaskCombine::Add, shape)]);
         assert_close(with_color(&mask, 0.5, 0.5, [1.0, 0.0, 0.0]), 1.0);
         assert_close(with_color(&mask, 0.5, 0.5, [0.0, 0.0, 1.0]), 0.0);
+    }
+
+    fn stroke(points: Vec<[f32; 2]>, erase: bool) -> BrushStroke {
+        BrushStroke {
+            points,
+            radius: 0.1, // 20 pixels
+            hardness: 0.5,
+            strength: 1.0,
+            erase,
+        }
+    }
+
+    #[test]
+    fn test_brush() {
+        let line = stroke(vec![[0.2, 0.5], [0.8, 0.5]], false);
+        let strokes = vec![line.clone()];
+        let painted = mask(vec![(MaskCombine::Add, MaskShape::Brush { strokes })]);
+        assert_close(at(&painted, 0.5, 0.5), 1.0);
+        assert_close(at(&painted, 0.5, 0.59), 1.0); // 9 px away, full strength
+        assert_close(at(&painted, 0.5, 0.65), 0.5); // 15 px away
+        assert_close(at(&painted, 0.5, 0.71), 0.0); // 21 px away
+        assert_close(at(&painted, 0.09, 0.5), 0.0); // 22 px before the start
+
+        // A click without moving paints a dot, and erasing removes only what
+        // was painted before.
+        let dot = |erase| stroke(vec![[0.5, 0.5]], erase);
+        let strokes = vec![line, dot(true)];
+        let mut erased = mask(vec![(MaskCombine::Add, MaskShape::Brush { strokes })]);
+        assert_close(at(&erased, 0.5, 0.5), 0.0);
+        assert_close(at(&erased, 0.3, 0.5), 1.0);
+        if let MaskShape::Brush { strokes } = &mut erased.components[0].shape {
+            strokes.push(dot(false));
+        }
+        assert_close(at(&erased, 0.5, 0.5), 1.0);
+    }
+
+    #[test]
+    fn test_feather_softens_a_brush() {
+        let strokes = vec![stroke(vec![[0.5, 0.5]], false)];
+        let mut mask = mask(vec![(MaskCombine::Add, MaskShape::Brush { strokes })]);
+        assert_close(at(&mask, 0.5, 0.75), 0.0);
+        mask.feather = 0.5;
+        assert!(at(&mask, 0.5, 0.75) > 0.0);
+        assert!(at(&mask, 0.5, 0.59) < 1.0);
     }
 
     #[test]

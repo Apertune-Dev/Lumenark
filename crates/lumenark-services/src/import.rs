@@ -49,11 +49,11 @@ pub fn open_image(
         }
     };
 
-    Ok(ImageSession {
+    Ok(ImageSession::new(
         image_ref,
         graph,
-        photo: renderer.prepare(original),
-    })
+        renderer.prepare(original),
+    ))
 }
 
 fn supported_format(path: &Path) -> Result<ImageFormat, ImageError> {

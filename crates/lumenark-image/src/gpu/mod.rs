@@ -23,7 +23,7 @@ use crate::error::ImageError;
 use crate::histogram::{Histogram, sample_view};
 use crate::plan::{Combine, Operation, Plan, Step};
 use crate::view::View;
-use params::{CombineParams, SampleParams, ShapeParams};
+use params::{CombineParams, PieceParams, SampleParams, ShapeParams};
 use pipelines::{Pipelines, WORKING_FORMAT};
 use shaders::ShaderSources;
 
@@ -172,16 +172,15 @@ impl GpuRenderer {
     /// Render part of a photo to a texture in linear light.
     ///
     /// Returns once the work is submitted. The GPU may still be busy with it.
-    pub fn render(
+    fn render(
         &self,
         source: &GpuSource,
-        graph: &EditGraph,
+        plan: &Plan,
         view: View,
     ) -> Result<wgpu::Texture, ImageError> {
         check_size(view.output)?;
-        let plan = Plan::new(graph)?;
         let mut pool = self.lock();
-        let result = self.catch_errors(|| self.run(&plan, source, view, &mut pool));
+        let result = self.catch_errors(|| self.run(plan, source, view, &mut pool));
         if result.is_err() {
             // Textures that could not be created must not be used again.
             pool.textures.clear();
@@ -190,13 +189,13 @@ impl GpuRenderer {
     }
 
     /// Render part of a photo to a texture that `egui` can draw.
-    pub fn render_for_display(
+    pub(crate) fn render_for_display(
         &self,
         source: &GpuSource,
-        graph: &EditGraph,
+        plan: &Plan,
         view: View,
     ) -> Result<wgpu::Texture, ImageError> {
-        let linear = self.render(source, graph, view)?;
+        let linear = self.render(source, plan, view)?;
         let mut pool = self.lock();
         let shown = self.catch_errors(|| {
             let output = working_texture(&self.device, view.output);
@@ -225,7 +224,7 @@ impl GpuRenderer {
         graph: &EditGraph,
         view: View,
     ) -> Result<RgbaImage, ImageError> {
-        let linear = self.render(source, graph, view)?;
+        let linear = self.render(source, &Plan::new(graph)?, view)?;
         let mut pool = self.lock();
         let (buffer, bytes_per_row) = self.catch_errors(|| self.encode(&linear))?;
         let image = self.read_back(&buffer, bytes_per_row, view.output)?;
@@ -274,7 +273,7 @@ impl GpuRenderer {
         source: &GpuSource,
         graph: &EditGraph,
     ) -> Result<GpuHistogram, ImageError> {
-        let linear = self.render(source, graph, sample_view(source.size))?;
+        let linear = self.render(source, &Plan::new(graph)?, sample_view(source.size))?;
         let mut pool = self.lock();
         let task = self.catch_errors(|| self.count_tones(&linear))?;
         pool.textures.push(linear);
@@ -364,20 +363,20 @@ impl GpuRenderer {
         let fused_steps = fuse_uniform_gains(&plan.steps);
 
         for step in &fused_steps {
-            let (below, gain, combine) = match step {
+            let (below, operation, combine) = match step {
                 Step::BeginGroup => {
                     backdrops.push(current.clone());
                     continue;
                 }
-                Step::Apply(Operation::Gain(gain), combine) => (current.clone(), *gain, combine),
+                Step::Apply(operation, combine) => (current.clone(), *operation, combine),
                 Step::EndGroup(combine) => {
                     let Some(below) = backdrops.pop() else {
                         continue;
                     };
-                    (below, 1.0, combine)
+                    (below, Operation::Gain(1.0), combine)
                 }
             };
-            let result = frame.combine(&below, &current, &original, gain, combine);
+            let result = frame.combine(&below, &current, &original, operation, combine);
 
             // Reuse textures that no later step reads.
             let mut finished = vec![current];
@@ -557,19 +556,22 @@ impl Frame<'_> {
         output
     }
 
-    /// Blend `adjusted`, multiplied by `gain`, with `below`.
+    /// Apply `operation` to `adjusted`, and blend the result with `below`.
     fn combine(
         &mut self,
         below: &wgpu::Texture,
         adjusted: &wgpu::Texture,
         original: &wgpu::Texture,
-        gain: f32,
+        operation: Operation,
         combine: &Combine,
     ) -> wgpu::Texture {
-        let params = CombineParams::new(self.view, self.image_size, gain, combine);
+        let params = CombineParams::new(self.view, self.image_size, operation, combine);
         let params = self.buffer(&[params], wgpu::BufferUsages::UNIFORM);
-        let shapes = ShapeParams::for_mask(combine.mask.as_ref());
+        let shapes = ShapeParams::for_mask(combine.mask.as_ref(), &combine.brushes);
         let shapes = self.buffer(&shapes, wgpu::BufferUsages::STORAGE);
+        let (pieces, points) = PieceParams::for_brushes(&combine.brushes, self.image_size);
+        let pieces = self.buffer(&pieces, wgpu::BufferUsages::STORAGE);
+        let points = self.buffer(&points, wgpu::BufferUsages::STORAGE);
 
         let output = self.working_texture();
         let [below, adjusted, original, target] =
@@ -583,6 +585,8 @@ impl Frame<'_> {
                 wgpu::BindingResource::TextureView(&adjusted),
                 wgpu::BindingResource::TextureView(&original),
                 wgpu::BindingResource::TextureView(&target),
+                pieces.as_entire_binding(),
+                points.as_entire_binding(),
             ],
         );
         output
@@ -779,11 +783,7 @@ mod fuse_tests {
     fn gain_step(gain: f32, opacity: f32) -> Step {
         Step::Apply(
             Operation::Gain(gain),
-            Combine {
-                blend_mode: BlendMode::Normal,
-                opacity,
-                mask: None,
-            },
+            Combine::new(BlendMode::Normal, opacity, None),
         )
     }
 
@@ -808,11 +808,11 @@ mod fuse_tests {
     fn test_fuse_preserves_non_uniform_steps() {
         let masked = Step::Apply(
             Operation::Gain(2.0),
-            Combine {
-                blend_mode: BlendMode::Normal,
-                opacity: 1.0,
-                mask: Some(lumenark_core::Mask::new(vec![])),
-            },
+            Combine::new(
+                BlendMode::Normal,
+                1.0,
+                Some(lumenark_core::Mask::new(vec![])),
+            ),
         );
         let steps = vec![gain_step(2.0, 1.0), masked.clone(), gain_step(0.5, 1.0)];
         let fused = fuse_uniform_gains(&steps);

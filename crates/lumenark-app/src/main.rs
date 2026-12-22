@@ -4,6 +4,8 @@ mod app;
 mod canvas;
 mod histogram;
 mod icon;
+mod layers_panel;
+mod mask_tools;
 mod preview;
 mod tasks;
 mod theme;

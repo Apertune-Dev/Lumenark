@@ -11,3 +11,17 @@
 - [x] Release workflow stops at errors and checks that no file is missing
 - [x] macOS `.app` bundle in releases
 - [ ] Start the release workflow by hand once (builds everything, publishes nothing)
+
+## 2. Layers (milestones 4 to 6)
+
+- [x] Render brush strokes on the CPU and the GPU
+- [x] Every layer operation works inside groups; copies get their own IDs
+- [x] Groups can be collapsed
+- [x] Undo and redo
+- [x] Gradient handles: stay grabbed, work beyond the edges, rotation, every component
+- [x] Paint with live preview, for the selected component only
+- [x] Controls and picker for luminance range masks
+- [x] Exact mask overlay instead of an approximation
+- [x] Panels cannot be lost; modules show their own tools
+- [x] Rename field gets the focus; shortcuts work unless text is typed
+- [ ] Try handles and brush on a real graphics card, on Windows, and on macOS

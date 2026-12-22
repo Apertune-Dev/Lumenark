@@ -2,10 +2,13 @@
 
 use image::RgbaImage;
 use lumenark_catalog::Catalog;
-use lumenark_core::{EditGraph, ImageRef};
+use lumenark_core::{EditGraph, ImageRef, LayerId};
 use lumenark_image::{Histogram, HistogramTask, Photo, Preview, Renderer, View};
 
 use crate::error::ServiceError;
+
+/// Steps that can be undone. A step is small, except for long brush strokes.
+const MAX_UNDO_STEPS: usize = 100;
 
 /// One open image: its catalog reference, edits, and unedited photo.
 ///
@@ -14,9 +17,37 @@ pub struct ImageSession {
     pub(crate) image_ref: ImageRef,
     pub(crate) graph: EditGraph,
     pub(crate) photo: Photo,
+    history: History,
+}
+
+/// Edits before and after the current ones.
+struct History {
+    /// Edits at the end of the latest step.
+    current: EditGraph,
+    undo: Vec<EditGraph>,
+    redo: Vec<EditGraph>,
+}
+
+impl History {
+    fn new(graph: &EditGraph) -> Self {
+        Self {
+            current: graph.clone(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
 }
 
 impl ImageSession {
+    pub(crate) fn new(image_ref: ImageRef, graph: EditGraph, photo: Photo) -> Self {
+        Self {
+            history: History::new(&graph),
+            image_ref,
+            graph,
+            photo,
+        }
+    }
+
     /// Metadata of the open image.
     pub fn image_ref(&self) -> &ImageRef {
         &self.image_ref
@@ -29,7 +60,8 @@ impl ImageSession {
 
     /// Mutable access to the edit graph for layer operations.
     ///
-    /// Call [`save`](Self::save) once the user is done, not for every change.
+    /// Call [`finish_step`](Self::finish_step) and [`save`](Self::save) once the
+    /// user is done, not for every change.
     pub fn graph_mut(&mut self) -> &mut EditGraph {
         &mut self.graph
     }
@@ -41,9 +73,24 @@ impl ImageSession {
 
     /// Render the visible part of the image with all edits applied.
     ///
-    /// Fails if the edits contain something the renderer does not support yet.
-    pub fn preview(&self, renderer: &Renderer, view: View) -> Result<Preview, ServiceError> {
-        Ok(renderer.preview(&self.photo, &self.graph, view)?)
+    /// The mask of the layer `shown_mask`, if it has one, is colored red. Fails if
+    /// the edits contain something the renderer does not support yet.
+    pub fn preview(
+        &self,
+        renderer: &Renderer,
+        view: View,
+        shown_mask: Option<LayerId>,
+    ) -> Result<Preview, ServiceError> {
+        let mask = shown_mask
+            .and_then(|id| self.graph.layer(id))
+            .and_then(|layer| layer.mask.as_ref());
+        Ok(renderer.preview(&self.photo, &self.graph, view, mask)?)
+    }
+
+    /// Brightness of the unedited photo at a position given as fractions of its
+    /// size, for setting up luminance range masks.
+    pub fn luminance_at(&self, position: [f32; 2]) -> f32 {
+        self.photo.luminance_at(position)
     }
 
     /// Render the whole image at full resolution with all edits applied.
@@ -67,9 +114,57 @@ impl ImageSession {
 
     /// Set the exposure of the whole image, in EV.
     ///
-    /// Call [`save`](Self::save) once the user is done, not for every slider step.
+    /// Call [`finish_step`](Self::finish_step) and [`save`](Self::save) once the
+    /// user is done, not for every slider step.
     pub fn set_exposure(&mut self, ev: f32) {
         self.graph.base.exposure = ev;
+    }
+
+    /// Combine all changes since the last call into one step that can be undone.
+    ///
+    /// Does nothing if there were none.
+    pub fn finish_step(&mut self) {
+        if self.graph == self.history.current {
+            return;
+        }
+        let before = std::mem::replace(&mut self.history.current, self.graph.clone());
+        self.history.undo.push(before);
+        if self.history.undo.len() > MAX_UNDO_STEPS {
+            self.history.undo.remove(0);
+        }
+        self.history.redo.clear();
+    }
+
+    /// Go back by one step. Returns whether there was one.
+    pub fn undo(&mut self) -> bool {
+        self.finish_step();
+        let Some(graph) = self.history.undo.pop() else {
+            return false;
+        };
+        self.graph = graph.clone();
+        let undone = std::mem::replace(&mut self.history.current, graph);
+        self.history.redo.push(undone);
+        true
+    }
+
+    /// Repeat the step that was undone last. Returns whether there was one.
+    pub fn redo(&mut self) -> bool {
+        self.finish_step();
+        let Some(graph) = self.history.redo.pop() else {
+            return false;
+        };
+        self.graph = graph.clone();
+        let before = std::mem::replace(&mut self.history.current, graph);
+        self.history.undo.push(before);
+        true
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.history.undo.is_empty() || self.graph != self.history.current
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.history.redo.is_empty() && self.graph == self.history.current
     }
 
     /// Save the edits to the catalog.
@@ -80,8 +175,10 @@ impl ImageSession {
 
     /// Replace the edit graph, used when switching between virtual copies.
     ///
-    /// Also updates the image reference so saves go to the correct variant.
+    /// Also updates the image reference so saves go to the correct variant. The
+    /// steps that could be undone belong to the other copy, so they are dropped.
     pub fn replace_graph(&mut self, image_ref: ImageRef, graph: EditGraph) {
+        self.history = History::new(&graph);
         self.image_ref = image_ref;
         self.graph = graph;
     }

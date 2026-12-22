@@ -3,9 +3,10 @@
 use std::sync::{Mutex, PoisonError};
 
 use image::RgbaImage;
-use lumenark_core::EditGraph;
+use lumenark_core::{EditGraph, Mask};
 use tracing::{info, warn};
 
+use crate::color::{decode_u8, encode, luminance};
 use crate::cpu;
 use crate::error::ImageError;
 use crate::gpu::{GpuHistogram, GpuRenderer, GpuSource};
@@ -110,17 +111,24 @@ impl Renderer {
     }
 
     /// Render the visible part of a photo for display.
+    ///
+    /// The area that `shown_mask` selects is colored red.
     pub fn preview(
         &self,
         photo: &Photo,
         graph: &EditGraph,
         view: View,
+        shown_mask: Option<&Mask>,
     ) -> Result<Preview, ImageError> {
+        let mut plan = Plan::new(graph)?;
+        if let Some(mask) = shown_mask {
+            plan.show_mask(mask);
+        }
         self.on_gpu(photo, |gpu, source| {
-            gpu.render_for_display(source, graph, view)
+            gpu.render_for_display(source, &plan, view)
                 .map(Preview::Texture)
         })
-        .unwrap_or_else(|| cpu::render_view(&photo.source, graph, view).map(Preview::Image))
+        .unwrap_or_else(|| Ok(Preview::Image(cpu::render_plan(&photo.source, &plan, view))))
     }
 
     /// Render the whole photo at full resolution.
@@ -255,5 +263,17 @@ impl Photo {
     /// Width and height in pixels.
     pub fn size(&self) -> [u32; 2] {
         self.source.image().dimensions().into()
+    }
+
+    /// Brightness of the unedited photo at a position given as fractions of its
+    /// size. Matches the values of luminance range masks.
+    pub fn luminance_at(&self, [x, y]: [f32; 2]) -> f32 {
+        let image = self.source.image();
+        let pixel = image.get_pixel(
+            ((x * image.width() as f32) as u32).min(image.width() - 1),
+            ((y * image.height() as f32) as u32).min(image.height() - 1),
+        );
+        let [red, green, blue, _] = pixel.0;
+        encode(luminance([red, green, blue].map(decode_u8)))
     }
 }

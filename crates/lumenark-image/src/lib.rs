@@ -4,6 +4,7 @@
 //! runs. `gpu` is the main renderer. `cpu` is the fallback and the reference that
 //! the GPU results are tested against.
 
+mod brush;
 mod color;
 mod cpu;
 mod decode;

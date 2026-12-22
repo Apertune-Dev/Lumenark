@@ -1,8 +1,8 @@
 //! Masks — where on the image a layer applies.
 //!
 //! Positions and sizes are fractions of the image (0.0 to 1.0, origin top left),
-//! so a mask looks the same at preview and export resolution. Brush and AI masks
-//! have a defined storage format; their rendering arrives with the Layers screen (M4).
+//! so a mask looks the same at preview and export resolution. AI masks have a
+//! storage format, but nothing creates or renders them yet.
 
 use serde::{Deserialize, Serialize};
 
@@ -65,8 +65,7 @@ pub enum MaskShape {
     LuminanceRange { min: f32, max: f32, smoothness: f32 },
     /// Pixels similar to a sampled sRGB color.
     ColorRange { color: [f32; 3], tolerance: f32 },
-    /// Freehand brush strokes. Rendering arrives with the Layers screen (M4);
-    /// the storage format is defined now so saved edits are forward-compatible.
+    /// Freehand brush strokes, painted in order.
     Brush { strokes: Vec<BrushStroke> },
     /// AI-generated subject mask. The mask data is stored as a brush-shaped
     /// alpha buffer alongside the edit graph; this variant records the model
