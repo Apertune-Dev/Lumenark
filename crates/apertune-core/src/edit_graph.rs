@@ -1,12 +1,16 @@
 //! Edit graph — the non-destructive edit state for an image.
 //!
-//! The edit graph is an ordered list of layers. Each layer applies one
-//! adjustment operation. Rendering evaluates the graph from bottom to top.
-//! The original image file is never modified.
+//! A graph is a permanent base (the "Background" in the UI) plus an ordered
+//! stack of layers above it. Rendering starts at the base and applies layers
+//! from index 0 upwards. The original image file is never modified.
 
-use crate::image_ref::ImageId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::edit_graph_v1;
+use crate::error::CoreError;
+use crate::image_ref::ImageId;
+use crate::mask::Mask;
 
 /// Unique identifier for a layer within an edit graph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -24,85 +28,137 @@ impl Default for LayerId {
     }
 }
 
-/// A single adjustment layer in the edit graph.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Settings of the permanent background: adjustments to the whole image.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BaseAdjustments {
+    /// Exposure in EV (stops). See [`EXPOSURE_RANGE`](Self::EXPOSURE_RANGE).
+    pub exposure: f32,
+}
+
+impl BaseAdjustments {
+    /// Exposure range offered to users, in EV.
+    pub const EXPOSURE_RANGE: std::ops::RangeInclusive<f32> = -4.0..=4.0;
+}
+
+/// A layer or group above the background.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Layer {
     /// Unique identifier for this layer.
     pub id: LayerId,
-    /// The type of adjustment this layer applies.
+    /// Human-readable name for this layer.
+    pub name: String,
+    /// What this layer does.
     pub layer_type: LayerType,
     /// Whether this layer is currently enabled.
     pub enabled: bool,
     /// Layer opacity (0.0 = invisible, 1.0 = full strength).
     pub opacity: f32,
-    /// Human-readable name for this layer.
-    pub name: String,
+    /// How the result is combined with the layers below.
+    pub blend_mode: BlendMode,
+    /// Where the layer applies. `None` means everywhere.
+    pub mask: Option<Mask>,
+    /// Color used to organize the stack in the UI.
+    pub color_tag: Option<ColorTag>,
 }
 
 impl Layer {
-    /// Create a new exposure adjustment layer.
-    pub fn exposure(ev: f32) -> Self {
+    fn new(name: &str, layer_type: LayerType) -> Self {
         Self {
             id: LayerId::new(),
-            layer_type: LayerType::Exposure { ev },
+            name: name.to_string(),
+            layer_type,
             enabled: true,
             opacity: 1.0,
-            name: "Exposure".to_string(),
+            blend_mode: BlendMode::Normal,
+            mask: None,
+            color_tag: None,
         }
     }
 
-    /// Create a new layer with a custom name.
-    pub fn with_name(mut self, name: impl Into<String>) -> Self {
-        self.name = name.into();
-        self
+    /// Create a new exposure adjustment layer.
+    pub fn exposure(ev: f32) -> Self {
+        Self::new("Exposure", LayerType::Exposure { ev })
+    }
+
+    /// Create a group containing `layers`, bottom layer first.
+    pub fn group(name: &str, layers: Vec<Layer>) -> Self {
+        Self::new(name, LayerType::Group { layers })
     }
 }
 
-/// The type of adjustment a layer applies.
-///
-/// In Milestone 1, only Exposure is supported. Additional layer types
-/// will be added in future milestones.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// What a layer does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LayerType {
-    /// Exposure adjustment in EV (stops). Range: -2.0 to +2.0.
+    /// Exposure adjustment in EV (stops).
     Exposure { ev: f32 },
+    /// A folder of layers, blended as one. Index 0 is the bottom layer.
+    Group { layers: Vec<Layer> },
 }
 
-impl LayerType {
-    /// Returns a human-readable description of this layer type.
-    pub fn description(&self) -> String {
-        match self {
-            Self::Exposure { ev } => format!("Exposure {:+.2} EV", ev),
-        }
-    }
+/// How a layer is combined with the layers below it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlendMode {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Overlay,
+    SoftLight,
+    HardLight,
+    Color,
+    Luminosity,
+    Hue,
+    Saturation,
+    Difference,
+    LighterColor,
+    DarkerColor,
+}
+
+/// Color for organizing layers in the stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorTag {
+    Gray,
+    Red,
+    Orange,
+    Green,
+    Blue,
+    Purple,
 }
 
 /// The complete non-destructive edit state for one image.
 ///
-/// Serialized to JSON for storage in the catalog database.
-/// The original image file is never modified — this graph is the
+/// Serialized to JSON for storage in the catalog database. This graph is the
 /// single source of truth for all edits.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EditGraph {
     /// The image this edit graph belongs to.
     pub image_id: ImageId,
+    /// Format version, always [`CURRENT_VERSION`](Self::CURRENT_VERSION) in memory.
+    pub version: u32,
+    /// The permanent background below all layers.
+    pub base: BaseAdjustments,
     /// Ordered list of layers. Index 0 is the bottom layer.
     pub layers: Vec<Layer>,
-    /// Version of the edit graph format (for future migrations).
-    pub version: u32,
 }
 
 impl EditGraph {
     /// Current edit graph format version.
-    pub const CURRENT_VERSION: u32 = 1;
+    ///
+    /// Increase this for every format change, even an added field, so that an
+    /// older app reports an error instead of silently dropping edits. Then teach
+    /// [`from_json`](Self::from_json) to upgrade the previous version.
+    pub const CURRENT_VERSION: u32 = 2;
 
-    /// Create a new, empty edit graph for an image.
+    /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
         Self {
             image_id,
-            layers: Vec::new(),
             version: Self::CURRENT_VERSION,
+            base: BaseAdjustments::default(),
+            layers: Vec::new(),
         }
     }
 
@@ -111,196 +167,80 @@ impl EditGraph {
         self.layers.push(layer);
     }
 
-    /// Remove a layer by its ID.
-    pub fn remove_layer(&mut self, layer_id: LayerId) -> bool {
-        if let Some(pos) = self.layers.iter().position(|l| l.id == layer_id) {
-            self.layers.remove(pos);
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Get a mutable reference to a layer by its ID.
-    pub fn get_layer_mut(&mut self, layer_id: LayerId) -> Option<&mut Layer> {
-        self.layers.iter_mut().find(|l| l.id == layer_id)
-    }
-
-    /// Get an immutable reference to a layer by its ID.
-    pub fn get_layer(&self, layer_id: LayerId) -> Option<&Layer> {
-        self.layers.iter().find(|l| l.id == layer_id)
-    }
-
-    /// Get the total exposure adjustment from all enabled exposure layers.
-    ///
-    /// Multiple exposure layers stack multiplicatively in the render pipeline,
-    /// but for simple UI display we sum the EV values.
-    pub fn total_exposure_ev(&self) -> f32 {
-        self.layers
-            .iter()
-            .filter(|l| l.enabled)
-            .map(|l| {
-                let base = match &l.layer_type {
-                    LayerType::Exposure { ev } => *ev,
-                };
-                base * l.opacity
-            })
-            .sum()
-    }
-
-    /// Set the exposure, updating the first exposure layer or adding one.
-    ///
-    /// Layers of other types are never touched.
-    pub fn set_exposure(&mut self, new_ev: f32) {
-        let existing = self
-            .layers
-            .iter_mut()
-            .find(|l| matches!(l.layer_type, LayerType::Exposure { .. }));
-
-        match existing {
-            Some(layer) => layer.layer_type = LayerType::Exposure { ev: new_ev },
-            None => self.add_layer(Layer::exposure(new_ev)),
-        }
-    }
-
-    /// Check if the edit graph has any enabled layers (i.e., any edits).
-    pub fn has_edits(&self) -> bool {
-        self.layers.iter().any(|l| l.enabled)
-    }
-
     /// Serialize to JSON string.
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string(self)
+    pub fn to_json(&self) -> Result<String, CoreError> {
+        Ok(serde_json::to_string(self)?)
     }
 
-    /// Deserialize from JSON string.
-    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(json)
+    /// Deserialize from JSON, upgrading older format versions.
+    pub fn from_json(json: &str) -> Result<Self, CoreError> {
+        #[derive(Deserialize)]
+        struct Header {
+            version: u32,
+        }
+
+        let Header { version } = serde_json::from_str(json)?;
+        match version {
+            1 => Ok(serde_json::from_str::<edit_graph_v1::EditGraph>(json)?.upgrade()),
+            Self::CURRENT_VERSION => Ok(serde_json::from_str(json)?),
+            found => Err(CoreError::UnsupportedEditVersion {
+                found,
+                supported: Self::CURRENT_VERSION,
+            }),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mask::{MaskCombine, MaskComponent, MaskShape};
 
     #[test]
-    fn test_edit_graph_new() {
-        let image_id = ImageId::new();
-        let graph = EditGraph::new(image_id);
-        assert_eq!(graph.image_id, image_id);
+    fn test_new_graph_has_no_edits() {
+        let graph = EditGraph::new(ImageId::new());
+        assert_eq!(graph.base, BaseAdjustments::default());
         assert!(graph.layers.is_empty());
-        assert_eq!(graph.version, EditGraph::CURRENT_VERSION);
-        assert!(!graph.has_edits());
-    }
-
-    #[test]
-    fn test_add_and_remove_layer() {
-        let image_id = ImageId::new();
-        let mut graph = EditGraph::new(image_id);
-
-        let layer = Layer::exposure(0.5);
-        let layer_id = layer.id;
-        graph.add_layer(layer);
-
-        assert_eq!(graph.layers.len(), 1);
-        assert!(graph.has_edits());
-
-        assert!(graph.remove_layer(layer_id));
-        assert!(graph.layers.is_empty());
-        assert!(!graph.has_edits());
-    }
-
-    #[test]
-    fn test_total_exposure_ev() {
-        let image_id = ImageId::new();
-        let mut graph = EditGraph::new(image_id);
-
-        graph.add_layer(Layer::exposure(0.5));
-        graph.add_layer(Layer::exposure(0.3));
-
-        assert!((graph.total_exposure_ev() - 0.8).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_set_exposure_reuses_layer() {
-        let mut graph = EditGraph::new(ImageId::new());
-        graph.set_exposure(0.5);
-        let layer_id = graph.layers[0].id;
-        graph.set_exposure(-1.0);
-
-        assert_eq!(graph.layers.len(), 1);
-        assert_eq!(graph.layers[0].id, layer_id);
-        assert!((graph.total_exposure_ev() + 1.0).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_disabled_layer_not_counted() {
-        let image_id = ImageId::new();
-        let mut graph = EditGraph::new(image_id);
-
-        let mut layer = Layer::exposure(1.0);
-        layer.enabled = false;
-        graph.add_layer(layer);
-        graph.add_layer(Layer::exposure(0.5));
-
-        assert!((graph.total_exposure_ev() - 0.5).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_opacity_affects_exposure() {
-        let image_id = ImageId::new();
-        let mut graph = EditGraph::new(image_id);
-
-        let mut layer = Layer::exposure(1.0);
-        layer.opacity = 0.5;
-        graph.add_layer(layer);
-
-        assert!((graph.total_exposure_ev() - 0.5).abs() < 0.001);
     }
 
     #[test]
     fn test_json_roundtrip() {
-        let image_id = ImageId::new();
-        let mut graph = EditGraph::new(image_id);
-        graph.add_layer(Layer::exposure(0.35).with_name("Brighten"));
-        graph.add_layer(Layer::exposure(-0.15).with_name("Darken sky"));
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.base.exposure = 0.35;
 
-        let json = graph.to_json().unwrap();
-        let deserialized = EditGraph::from_json(&json).unwrap();
+        let mut sky = Layer::exposure(-0.7);
+        sky.blend_mode = BlendMode::SoftLight;
+        sky.color_tag = Some(ColorTag::Blue);
+        sky.mask = Some(Mask::new(vec![
+            MaskComponent {
+                combine: MaskCombine::Add,
+                shape: MaskShape::LinearGradient {
+                    start: [0.5, 0.0],
+                    end: [0.5, 0.42],
+                },
+            },
+            MaskComponent {
+                combine: MaskCombine::Intersect,
+                shape: MaskShape::LuminanceRange {
+                    min: 0.38,
+                    max: 1.0,
+                    smoothness: 0.1,
+                },
+            },
+        ]));
+        graph.add_layer(Layer::group("Sky", vec![sky, Layer::exposure(0.1)]));
 
-        assert_eq!(graph.image_id, deserialized.image_id);
-        assert_eq!(graph.layers.len(), deserialized.layers.len());
-        assert_eq!(graph.version, deserialized.version);
-
-        for (orig, deser) in graph.layers.iter().zip(deserialized.layers.iter()) {
-            assert_eq!(orig.id, deser.id);
-            assert_eq!(orig.name, deser.name);
-            assert_eq!(orig.enabled, deser.enabled);
-            assert!((orig.opacity - deser.opacity).abs() < 0.001);
-        }
+        let restored = EditGraph::from_json(&graph.to_json().unwrap()).unwrap();
+        assert_eq!(restored, graph);
     }
 
     #[test]
-    fn test_layer_type_description() {
-        let lt = LayerType::Exposure { ev: 0.5 };
-        assert_eq!(lt.description(), "Exposure +0.50 EV");
-
-        let lt = LayerType::Exposure { ev: -1.25 };
-        assert_eq!(lt.description(), "Exposure -1.25 EV");
-    }
-
-    #[test]
-    fn test_get_layer_mut() {
-        let image_id = ImageId::new();
-        let mut graph = EditGraph::new(image_id);
-        let layer = Layer::exposure(0.0);
-        let layer_id = layer.id;
-        graph.add_layer(layer);
-
-        if let Some(l) = graph.get_layer_mut(layer_id) {
-            l.layer_type = LayerType::Exposure { ev: 1.0 };
-        }
-
-        assert!((graph.total_exposure_ev() - 1.0).abs() < 0.001);
+    fn test_newer_version_is_rejected() {
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.version = 99;
+        assert!(matches!(
+            EditGraph::from_json(&graph.to_json().unwrap()),
+            Err(CoreError::UnsupportedEditVersion { found: 99, .. })
+        ));
     }
 }

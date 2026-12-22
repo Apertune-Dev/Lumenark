@@ -104,11 +104,12 @@ impl Catalog {
         let graph_json = graph.to_json()?;
 
         self.conn.execute(
-            "INSERT INTO images (id, path, filename, width, height, format, file_hash, imported_at, edit_graph)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO images (id, path, variant, filename, width, height, format, file_hash, imported_at, edit_graph)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 image.id.to_string(),
                 image.path.to_string_lossy().to_string(),
+                image.variant,
                 image.filename,
                 image.width,
                 image.height,
@@ -191,12 +192,36 @@ impl Catalog {
         Ok(count as usize)
     }
 
-    /// Find an image by its file path.
+    /// Create a virtual copy: a new entry for the same file with its own edits.
+    ///
+    /// The copy starts with the edits of `id`. The file itself is not duplicated.
+    pub fn create_variant(&self, id: ImageId) -> Result<ImageRef, CatalogError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let (mut image, mut graph) = self.get_image(id)?;
+
+        let highest: u32 = self.conn.query_row(
+            "SELECT MAX(variant) FROM images WHERE path = ?1",
+            params![image.path.to_string_lossy()],
+            |row| row.get(0),
+        )?;
+        image.id = ImageId::new();
+        image.variant = highest + 1;
+        image.imported_at = chrono::Utc::now();
+        graph.image_id = image.id;
+
+        self.insert_image_with_graph(&image, &graph)?;
+        tx.commit()?;
+        Ok(image)
+    }
+
+    /// Find an image by its file path. Virtual copies come after the first entry.
     pub fn find_by_path(&self, path: &Path) -> Result<Option<ImageRef>, CatalogError> {
         let image = self
             .conn
             .query_row(
-                &format!("SELECT {IMAGE_COLUMNS} FROM images WHERE path = ?1"),
+                &format!(
+                    "SELECT {IMAGE_COLUMNS} FROM images WHERE path = ?1 ORDER BY variant LIMIT 1"
+                ),
                 params![path.to_string_lossy()],
                 image_from_row,
             )
@@ -206,7 +231,8 @@ impl Catalog {
 }
 
 /// Columns needed by [`image_from_row`]. Excludes the potentially large edit graph.
-const IMAGE_COLUMNS: &str = "id, path, filename, width, height, format, file_hash, imported_at";
+const IMAGE_COLUMNS: &str =
+    "id, path, variant, filename, width, height, format, file_hash, imported_at";
 
 /// Convert a database row into an [`ImageRef`].
 ///
@@ -221,6 +247,7 @@ fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
     Ok(ImageRef {
         id: ImageId(uuid::Uuid::parse_str(&id).map_err(invalid_text)?),
         path: PathBuf::from(path),
+        variant: row.get("variant")?,
         filename: row.get("filename")?,
         width: row.get("width")?,
         height: row.get("height")?,
@@ -362,13 +389,13 @@ mod tests {
 
         // Update with an exposure layer
         let mut graph = EditGraph::new(image_id);
-        graph.add_layer(Layer::exposure(0.5));
+        graph.base.exposure = 0.5;
+        graph.add_layer(Layer::exposure(0.25));
         catalog.update_edit_graph(image_id, &graph).unwrap();
 
         // Verify
         let (_, retrieved_graph) = catalog.get_image(image_id).unwrap();
-        assert_eq!(retrieved_graph.layers.len(), 1);
-        assert!((retrieved_graph.total_exposure_ev() - 0.5).abs() < 0.001);
+        assert_eq!(retrieved_graph, graph);
     }
 
     #[test]
@@ -428,6 +455,29 @@ mod tests {
     }
 
     #[test]
+    fn test_variants_have_independent_edits() {
+        let catalog = Catalog::in_memory().unwrap();
+        let image = make_test_image("a.jpg");
+        let mut graph = EditGraph::new(image.id);
+        graph.base.exposure = 1.0;
+        catalog.insert_image_with_graph(&image, &graph).unwrap();
+
+        let copy = catalog.create_variant(image.id).unwrap();
+        assert_eq!((copy.variant, &copy.path), (1, &image.path));
+        assert_eq!(catalog.create_variant(copy.id).unwrap().variant, 2);
+
+        let (_, mut copy_graph) = catalog.get_image(copy.id).unwrap();
+        assert_eq!(copy_graph.image_id, copy.id);
+        assert_eq!(copy_graph.base.exposure, 1.0);
+        copy_graph.base.exposure = -1.0;
+        catalog.update_edit_graph(copy.id, &copy_graph).unwrap();
+
+        assert_eq!(catalog.get_image(image.id).unwrap().1.base.exposure, 1.0);
+        let found = catalog.find_by_path(&image.path).unwrap().unwrap();
+        assert_eq!(found.id, image.id);
+    }
+
+    #[test]
     fn test_persistence_across_open() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("persist.apcat");
@@ -440,7 +490,7 @@ mod tests {
             catalog.insert_image(&image).unwrap();
 
             let mut graph = EditGraph::new(image_id);
-            graph.add_layer(Layer::exposure(1.0));
+            graph.base.exposure = 1.0;
             catalog.update_edit_graph(image_id, &graph).unwrap();
         }
 
@@ -451,8 +501,7 @@ mod tests {
 
             let (retrieved, graph) = catalog.get_image(image_id).unwrap();
             assert_eq!(retrieved.filename, "persist.jpg");
-            assert_eq!(graph.layers.len(), 1);
-            assert!((graph.total_exposure_ev() - 1.0).abs() < 0.001);
+            assert_eq!(graph.base.exposure, 1.0);
         }
     }
 }

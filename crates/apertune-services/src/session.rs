@@ -28,20 +28,24 @@ impl ImageSession {
     }
 
     /// Render the image with all edits applied. The original pixels are kept.
-    pub fn render(&self) -> RgbaImage {
+    ///
+    /// Fails if the edits contain something the renderer does not support yet.
+    pub fn render(&self) -> Result<RgbaImage, ServiceError> {
         let mut rendered = self.original.clone();
-        apply_edit_graph(&mut rendered, &self.graph);
-        rendered
+        apply_edit_graph(&mut rendered, &self.graph)?;
+        Ok(rendered)
     }
 
-    /// Set the exposure and save the edit graph to the catalog, if there is one.
+    /// Set the exposure of the whole image, in EV.
     ///
-    /// The edit stays active in this session even if saving fails.
-    pub fn set_exposure(&mut self, catalog: Option<&Catalog>, ev: f32) -> Result<(), ServiceError> {
-        self.graph.set_exposure(ev);
-        if let Some(catalog) = catalog {
-            catalog.update_edit_graph(self.image_ref.id, &self.graph)?;
-        }
+    /// Call [`save`](Self::save) once the user is done, not for every slider step.
+    pub fn set_exposure(&mut self, ev: f32) {
+        self.graph.base.exposure = ev;
+    }
+
+    /// Save the edits to the catalog.
+    pub fn save(&self, catalog: &Catalog) -> Result<(), ServiceError> {
+        catalog.update_edit_graph(self.image_ref.id, &self.graph)?;
         Ok(())
     }
 }

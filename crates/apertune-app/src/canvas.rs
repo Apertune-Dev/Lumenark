@@ -7,7 +7,7 @@ use image::RgbaImage;
 pub struct ImageCanvas {
     /// The texture handle for the currently displayed image.
     texture: Option<TextureHandle>,
-    /// Original image dimensions.
+    /// Full image dimensions. The texture can be smaller, see [`shrink_to_fit`].
     image_size: Option<(usize, usize)>,
     /// Zoom factor (1.0 = fit to view).
     zoom: f32,
@@ -50,11 +50,9 @@ impl ImageCanvas {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         // Upload pending image to GPU texture
         if let Some(img) = self.pending_image.take() {
-            let width = img.width() as usize;
-            let height = img.height() as usize;
-            let rgba_bytes = img.as_raw();
-
-            let image_data = egui::ColorImage::from_rgba_unmultiplied([width, height], rgba_bytes);
+            let img = shrink_to_fit(img, ui.input(|i| i.max_texture_side));
+            let size = [img.width() as usize, img.height() as usize];
+            let image_data = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
             let handle =
                 ui.ctx()
                     .load_texture("current_image", image_data, egui::TextureOptions::LINEAR);
@@ -146,7 +144,8 @@ impl ImageCanvas {
         }
 
         // Show zoom level in corner
-        let zoom_text = format!("{:.0}%", self.zoom * 100.0);
+        let scale = display_width * ui.ctx().pixels_per_point() / img_width as f32;
+        let zoom_text = zoom_label(scale, self.zoom == 1.0);
         ui.painter().text(
             available_rect.right_bottom() - egui::vec2(60.0, 20.0),
             egui::Align2::CENTER_CENTER,
@@ -163,9 +162,55 @@ impl Default for ImageCanvas {
     }
 }
 
+/// Text for the current zoom. `scale` is screen pixels per image pixel.
+fn zoom_label(scale: f32, is_fit: bool) -> String {
+    let percent = scale * 100.0;
+    if is_fit {
+        format!("Fit {percent:.0}%")
+    } else {
+        format!("{percent:.0}%")
+    }
+}
+
+/// Scale an image down if it is larger than the GPU's texture size limit.
+fn shrink_to_fit(img: RgbaImage, max_side: usize) -> RgbaImage {
+    let max_side = u32::try_from(max_side).unwrap_or(u32::MAX);
+    let longest = img.width().max(img.height());
+    if longest <= max_side {
+        return img;
+    }
+    let scaled = |side: u32| {
+        let side = u64::from(side) * u64::from(max_side) / u64::from(longest);
+        (side as u32).max(1)
+    };
+    image::imageops::thumbnail(&img, scaled(img.width()), scaled(img.height()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_zoom_label_shows_real_scale() {
+        assert_eq!(zoom_label(0.11, true), "Fit 11%");
+        assert_eq!(zoom_label(1.0, false), "100%");
+    }
+
+    #[test]
+    fn test_shrink_to_fit() {
+        assert_eq!(
+            shrink_to_fit(RgbaImage::new(30, 20), 30).dimensions(),
+            (30, 20)
+        );
+        assert_eq!(
+            shrink_to_fit(RgbaImage::new(30, 20), 15).dimensions(),
+            (15, 10)
+        );
+        assert_eq!(
+            shrink_to_fit(RgbaImage::new(1, 40), 10).dimensions(),
+            (1, 10)
+        );
+    }
 
     #[test]
     fn test_only_a_new_image_resets_the_view() {

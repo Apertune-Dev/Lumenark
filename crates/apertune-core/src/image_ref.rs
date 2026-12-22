@@ -118,6 +118,8 @@ pub struct ImageRef {
     pub id: ImageId,
     /// Absolute path to the original file.
     pub path: PathBuf,
+    /// 0 for the first catalog entry of a file, 1 and up for virtual copies.
+    pub variant: u32,
     /// Filename without directory.
     pub filename: String,
     /// Image width in pixels.
@@ -149,6 +151,7 @@ impl ImageRef {
         Self {
             id: ImageId::new(),
             path,
+            variant: 0,
             filename,
             width,
             height,
