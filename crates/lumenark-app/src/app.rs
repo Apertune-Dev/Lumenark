@@ -9,8 +9,16 @@ use std::sync::Arc;
 use eframe::{egui, egui_wgpu};
 use egui_dock::{DockArea, DockState, TabViewer};
 use lumenark_catalog::{Catalog, CatalogError};
-use lumenark_core::BaseAdjustments;
-use lumenark_services::{ImageSession, Renderer, export_image, open_image};
+use lumenark_core::{
+    BaseAdjustments, BlendMode, ColorTag, Layer, LayerId, LayerType, MaskCombine, MaskShape,
+};
+use lumenark_services::{
+    ImageSession, Renderer, add_layer, add_mask_component, duplicate_layer, export_image,
+    group_layers, open_image, remove_layer, remove_mask_component, rename_layer, reorder_layer,
+    set_layer_blend_mode, set_layer_color_tag, set_layer_enabled, set_layer_exposure,
+    set_layer_opacity, set_mask_component_combine, set_mask_density, set_mask_feather,
+    set_mask_inverted, ungroup_layers,
+};
 use tracing::error;
 
 use crate::canvas::ImageCanvas;
@@ -23,6 +31,7 @@ use crate::theme::{self, ThemePreset};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Module {
     Develop,
+    Layers,
     Export,
 }
 
@@ -31,6 +40,7 @@ enum Module {
 enum Tab {
     Tools,
     Canvas,
+    Layers,
 }
 
 /// Tab viewer that renders dockable panels.
@@ -53,6 +63,7 @@ impl TabViewer for AppTabViewer<'_> {
         match tab {
             Tab::Tools => "Tools".into(),
             Tab::Canvas => "Canvas".into(),
+            Tab::Layers => "Layers".into(),
         }
     }
 
@@ -63,11 +74,15 @@ impl TabViewer for AppTabViewer<'_> {
                 ui.set_min_width(ui.available_width());
                 match self.app.module {
                     Module::Develop => self.app.ui_develop_panel(ui),
+                    Module::Layers => self.app.ui_develop_panel(ui),
                     Module::Export => self.app.ui_export_panel(ui),
                 }
             }
             Tab::Canvas => {
                 self.app.ui_canvas(ui);
+            }
+            Tab::Layers => {
+                self.app.ui_layers_panel(ui);
             }
         }
     }
@@ -105,6 +120,12 @@ pub struct LumenarkApp {
     tasks: TaskManager,
     /// Dockable panel layout state.
     dock_state: DockState<Tab>,
+    /// Currently selected layer in the layer stack, if any.
+    selected_layer: Option<LayerId>,
+    /// Name being edited inline (layer rename).
+    renaming_layer: Option<LayerId>,
+    /// Buffer for inline rename text field.
+    rename_buffer: String,
 }
 
 impl LumenarkApp {
@@ -127,6 +148,9 @@ impl LumenarkApp {
             settings_open: false,
             tasks: TaskManager::new(),
             dock_state: create_default_dock_state(),
+            selected_layer: None,
+            renaming_layer: None,
+            rename_buffer: String::new(),
         };
 
         match open_default_catalog() {
@@ -298,7 +322,7 @@ impl LumenarkApp {
                     self.settings_open = !self.settings_open;
                 }
                 ui.selectable_value(&mut self.module, Module::Export, "Export");
-                ui_planned_module(ui, "Layers");
+                ui.selectable_value(&mut self.module, Module::Layers, "Layers");
                 ui.selectable_value(&mut self.module, Module::Develop, "Develop");
                 ui_planned_module(ui, "Library");
             });
@@ -520,6 +544,659 @@ impl LumenarkApp {
             ui.label(format!("Size: {}×{}", image_ref.width, image_ref.height));
             ui.label(format!("Format: {}", image_ref.format));
         }
+
+        // Layer properties — shown when a layer is selected in the Layers panel.
+        if let Some(layer_id) = self.selected_layer {
+            ui.separator();
+            self.ui_layer_properties(ui, layer_id);
+        }
+    }
+
+    /// Render properties of the selected layer in the Tools panel.
+    fn ui_layer_properties(&mut self, ui: &mut egui::Ui, layer_id: LayerId) {
+        let Some(session) = &self.session else { return };
+
+        // Find the layer (clone to avoid borrow issues).
+        let layer = session
+            .graph()
+            .layers
+            .iter()
+            .find(|l| l.id == layer_id)
+            .cloned();
+        let Some(layer) = layer else {
+            self.selected_layer = None;
+            return;
+        };
+
+        ui.strong(format!("Layer: {}", layer.name));
+        ui.add_space(4.0);
+
+        // Opacity slider.
+        let mut opacity = layer.opacity;
+        ui.horizontal(|ui| {
+            ui.label("Opacity");
+            if ui
+                .add(egui::Slider::new(&mut opacity, 0.0..=1.0).step_by(0.01))
+                .changed()
+            {
+                self.set_selected_layer_opacity(layer_id, opacity);
+            }
+        });
+
+        // Blend mode dropdown.
+        let mut blend_mode = layer.blend_mode;
+        ui.horizontal(|ui| {
+            ui.label("Blend Mode");
+            egui::ComboBox::from_id_salt("blend_mode")
+                .selected_text(format!("{:?}", blend_mode))
+                .show_ui(ui, |ui| {
+                    for mode in [
+                        BlendMode::Normal,
+                        BlendMode::Multiply,
+                        BlendMode::Screen,
+                        BlendMode::Overlay,
+                        BlendMode::SoftLight,
+                        BlendMode::HardLight,
+                        BlendMode::Color,
+                        BlendMode::Luminosity,
+                        BlendMode::Hue,
+                        BlendMode::Saturation,
+                        BlendMode::Difference,
+                        BlendMode::LighterColor,
+                        BlendMode::DarkerColor,
+                    ] {
+                        if ui
+                            .selectable_label(blend_mode == mode, format!("{:?}", mode))
+                            .clicked()
+                        {
+                            blend_mode = mode;
+                            self.set_selected_layer_blend_mode(layer_id, mode);
+                        }
+                    }
+                });
+        });
+
+        // Layer-type-specific controls.
+        match &layer.layer_type {
+            LayerType::Exposure { ev } => {
+                let mut layer_ev = *ev;
+                ui.horizontal(|ui| {
+                    ui.label("Exposure");
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut layer_ev, BaseAdjustments::EXPOSURE_RANGE)
+                                .step_by(0.05)
+                                .custom_formatter(|v, _| format!("{v:+.2}")),
+                        )
+                        .changed()
+                    {
+                        self.set_selected_layer_exposure(layer_id, layer_ev);
+                    }
+                });
+            }
+            LayerType::Group { layers } => {
+                ui.label(format!("Group with {} layer(s)", layers.len()));
+                if ui.small_button("Ungroup").clicked() {
+                    self.ungroup_selected_layer(layer_id);
+                }
+            }
+        }
+
+        // Mask section.
+        ui.separator();
+        ui.strong("Mask");
+        self.ui_mask_section(ui, layer_id, &layer);
+    }
+
+    /// Render the mask editing section for a layer.
+    fn ui_mask_section(&mut self, ui: &mut egui::Ui, layer_id: LayerId, layer: &Layer) {
+        // Add mask dropdown.
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("add_mask")
+                .selected_text("+ Add Mask")
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(false, "Linear Gradient").clicked() {
+                        self.add_mask_to_layer(
+                            layer_id,
+                            MaskShape::LinearGradient {
+                                start: [0.5, 0.0],
+                                end: [0.5, 0.5],
+                            },
+                        );
+                    }
+                    if ui.selectable_label(false, "Radial Gradient").clicked() {
+                        self.add_mask_to_layer(
+                            layer_id,
+                            MaskShape::RadialGradient {
+                                center: [0.5, 0.5],
+                                radius: [0.3, 0.3],
+                                rotation_degrees: 0.0,
+                            },
+                        );
+                    }
+                    if ui.selectable_label(false, "Brush").clicked() {
+                        self.add_mask_to_layer(layer_id, MaskShape::Brush { strokes: vec![] });
+                    }
+                    if ui.selectable_label(false, "Luminance Range").clicked() {
+                        self.add_mask_to_layer(
+                            layer_id,
+                            MaskShape::LuminanceRange {
+                                min: 0.0,
+                                max: 1.0,
+                                smoothness: 0.1,
+                            },
+                        );
+                    }
+                });
+        });
+
+        let Some(mask) = &layer.mask else {
+            ui.label("No mask — layer applies everywhere");
+            return;
+        };
+
+        ui.add_space(4.0);
+
+        // Mask components list.
+        for (idx, component) in mask.components.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let shape_name = match &component.shape {
+                    MaskShape::LinearGradient { .. } => "Linear Gradient",
+                    MaskShape::RadialGradient { .. } => "Radial Gradient",
+                    MaskShape::LuminanceRange { .. } => "Luminance Range",
+                    MaskShape::ColorRange { .. } => "Color Range",
+                    MaskShape::Brush { strokes } => &format!("Brush ({} strokes)", strokes.len()),
+                    MaskShape::AiSubject { .. } => "AI Subject",
+                    MaskShape::AiSky { .. } => "AI Sky",
+                };
+                ui.label(shape_name);
+
+                // Combine mode.
+                let mut combine = component.combine;
+                egui::ComboBox::from_id_salt(format!("combine_{}", idx))
+                    .selected_text(format!("{:?}", combine))
+                    .show_ui(ui, |ui| {
+                        for mode in [
+                            MaskCombine::Add,
+                            MaskCombine::Subtract,
+                            MaskCombine::Intersect,
+                        ] {
+                            if ui
+                                .selectable_label(combine == mode, format!("{:?}", mode))
+                                .clicked()
+                            {
+                                combine = mode;
+                                self.set_mask_combine(layer_id, idx, mode);
+                            }
+                        }
+                    });
+
+                if ui.small_button("✕").clicked() {
+                    self.remove_mask_component(layer_id, idx);
+                }
+            });
+        }
+
+        ui.add_space(4.0);
+
+        // Mask-level controls.
+        let mut feather = mask.feather;
+        ui.horizontal(|ui| {
+            ui.label("Feather");
+            if ui
+                .add(egui::Slider::new(&mut feather, 0.0..=1.0).step_by(0.01))
+                .changed()
+            {
+                self.set_mask_feather(layer_id, feather);
+            }
+        });
+
+        let mut density = mask.density;
+        ui.horizontal(|ui| {
+            ui.label("Density");
+            if ui
+                .add(egui::Slider::new(&mut density, 0.0..=1.0).step_by(0.01))
+                .changed()
+            {
+                self.set_mask_density(layer_id, density);
+            }
+        });
+
+        let mut inverted = mask.inverted;
+        if ui.checkbox(&mut inverted, "Invert").changed() {
+            self.set_mask_inverted(layer_id, inverted);
+        }
+    }
+
+    // ─── Layer property helpers ────────────────────────────────────────
+
+    fn set_selected_layer_opacity(&mut self, id: LayerId, opacity: f32) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = set_layer_opacity(session, id, opacity) {
+            self.show_error("Failed to set opacity", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn set_selected_layer_blend_mode(&mut self, id: LayerId, mode: BlendMode) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = set_layer_blend_mode(session, id, mode) {
+            self.show_error("Failed to set blend mode", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn set_selected_layer_exposure(&mut self, id: LayerId, ev: f32) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = set_layer_exposure(session, id, ev) {
+            self.show_error("Failed to set exposure", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn ungroup_selected_layer(&mut self, id: LayerId) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        match ungroup_layers(session, id) {
+            Ok(child_ids) => {
+                self.selected_layer = child_ids.first().copied();
+                self.mark_edits_dirty();
+                self.show_status("Group dissolved");
+            }
+            Err(e) => self.show_error("Failed to ungroup", &e),
+        }
+    }
+
+    fn add_mask_to_layer(&mut self, layer_id: LayerId, shape: MaskShape) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = add_mask_component(session, layer_id, MaskCombine::Add, shape) {
+            self.show_error("Failed to add mask", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn remove_mask_component(&mut self, layer_id: LayerId, index: usize) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = remove_mask_component(session, layer_id, index) {
+            self.show_error("Failed to remove mask", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn set_mask_combine(&mut self, layer_id: LayerId, index: usize, combine: MaskCombine) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = set_mask_component_combine(session, layer_id, index, combine) {
+            self.show_error("Failed to set combine mode", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn set_mask_feather(&mut self, layer_id: LayerId, feather: f32) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = set_mask_feather(session, layer_id, feather) {
+            self.show_error("Failed to set feather", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn set_mask_density(&mut self, layer_id: LayerId, density: f32) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = set_mask_density(session, layer_id, density) {
+            self.show_error("Failed to set density", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn set_mask_inverted(&mut self, layer_id: LayerId, inverted: bool) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = set_mask_inverted(session, layer_id, inverted) {
+            self.show_error("Failed to invert mask", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    /// Render the Layers panel — the layer stack for the current image.
+    fn ui_layers_panel(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(4.0);
+
+        // Toolbar: Add Layer, Group, Duplicate, Delete
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(self.session.is_some(), |ui| {
+                // Add Layer dropdown
+                egui::ComboBox::from_id_salt("add_layer")
+                    .selected_text("+ Layer")
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(false, "Exposure").clicked() {
+                            self.add_exposure_layer();
+                        }
+                    });
+
+                if ui
+                    .small_button("Group")
+                    .on_hover_text("Group selected layers (Ctrl+G)")
+                    .clicked()
+                {
+                    self.group_selected_layers();
+                }
+
+                if ui
+                    .small_button("Dup")
+                    .on_hover_text("Duplicate selected layer (Ctrl+J)")
+                    .clicked()
+                {
+                    self.duplicate_selected_layer();
+                }
+
+                if ui
+                    .small_button("Del")
+                    .on_hover_text("Delete selected layer (Delete)")
+                    .clicked()
+                {
+                    self.delete_selected_layer();
+                }
+            });
+        });
+        ui.separator();
+
+        let Some(session) = &self.session else {
+            ui.label("No image open");
+            return;
+        };
+
+        // Clone layer data to avoid borrow conflicts during rendering.
+        let layers = session.graph().layers.clone();
+        let base_exposure = session.graph().base.exposure;
+        let selected = self.selected_layer;
+
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            // Render layers top-to-bottom (reverse of storage order).
+            for (index, layer) in layers.iter().enumerate().rev() {
+                self.ui_layer_row(ui, layer, index, selected);
+            }
+
+            ui.separator();
+
+            // Background row (not deletable, not selectable as a layer).
+            ui.horizontal(|ui| {
+                ui.add_space(20.0); // indent to align with layer rows
+                ui.label("🔒");
+                ui.strong("Background");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(format!("{:+.2} EV", base_exposure));
+                });
+            });
+        });
+    }
+
+    /// Render a single layer row in the layer stack.
+    fn ui_layer_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        layer: &Layer,
+        index: usize,
+        selected: Option<LayerId>,
+    ) {
+        let is_selected = selected == Some(layer.id);
+        let is_renaming = self.renaming_layer == Some(layer.id);
+        let is_group = matches!(layer.layer_type, LayerType::Group { .. });
+
+        ui.horizontal(|ui| {
+            // Selection highlight background.
+            if is_selected {
+                ui.visuals_mut().selection.bg_fill = ui.visuals().selection.bg_fill;
+            }
+
+            // Visibility toggle.
+            let mut enabled = layer.enabled;
+            if ui
+                .selectable_label(enabled, if enabled { "👁" } else { "  " })
+                .clicked()
+            {
+                enabled = !enabled;
+                self.toggle_layer_enabled(layer.id, enabled);
+            }
+
+            // Color tag dot.
+            let tag_color = match layer.color_tag {
+                Some(ColorTag::Gray) => egui::Color32::GRAY,
+                Some(ColorTag::Red) => egui::Color32::RED,
+                Some(ColorTag::Orange) => egui::Color32::from_rgb(255, 165, 0),
+                Some(ColorTag::Green) => egui::Color32::GREEN,
+                Some(ColorTag::Blue) => egui::Color32::BLUE,
+                Some(ColorTag::Purple) => egui::Color32::from_rgb(128, 0, 128),
+                None => egui::Color32::TRANSPARENT,
+            };
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::click());
+            if response.clicked() {
+                self.cycle_color_tag(layer.id, layer.color_tag);
+            }
+            ui.painter().circle_filled(
+                rect.center(),
+                5.0,
+                if tag_color == egui::Color32::TRANSPARENT {
+                    ui.visuals().widgets.noninteractive.bg_stroke.color
+                } else {
+                    tag_color
+                },
+            );
+            ui.painter().circle_stroke(
+                rect.center(),
+                5.0,
+                egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
+            );
+
+            // Layer name (or rename field).
+            if is_renaming {
+                let response = ui.text_edit_singleline(&mut self.rename_buffer);
+                if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    self.finish_rename(layer.id);
+                }
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    self.renaming_layer = None;
+                }
+            } else {
+                let label = if is_group {
+                    format!("📁 {}", layer.name)
+                } else {
+                    layer.name.clone()
+                };
+                let response = ui.selectable_label(is_selected, &label);
+                if response.clicked() {
+                    self.selected_layer = Some(layer.id);
+                }
+                if response.double_clicked() {
+                    self.renaming_layer = Some(layer.id);
+                    self.rename_buffer = layer.name.clone();
+                }
+            }
+
+            // Layer type indicator on the right.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let type_label = match &layer.layer_type {
+                    LayerType::Exposure { ev } => format!("{:+.2}", ev),
+                    LayerType::Group { layers } => format!("({})", layers.len()),
+                };
+                ui.label(type_label);
+
+                // Opacity indicator if not 100%.
+                if layer.opacity < 1.0 {
+                    ui.label(format!("{:.0}%", layer.opacity * 100.0));
+                }
+
+                // Reorder buttons.
+                if ui.small_button("▲").on_hover_text("Move up").clicked() {
+                    self.move_layer(layer.id, index + 1);
+                }
+                if ui.small_button("▼").on_hover_text("Move down").clicked() && index > 0 {
+                    self.move_layer(layer.id, index - 1);
+                }
+            });
+        });
+
+        // Render group children indented.
+        if is_group && let LayerType::Group { layers } = &layer.layer_type {
+            for child in layers.iter().rev() {
+                ui.horizontal(|ui| {
+                    ui.add_space(24.0);
+                    self.ui_layer_row(ui, child, index, selected);
+                });
+            }
+        }
+    }
+
+    // ─── Layer operation helpers ───────────────────────────────────────
+
+    fn add_exposure_layer(&mut self) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let layer = Layer::exposure(0.0);
+        let id = add_layer(session, layer);
+        self.selected_layer = Some(id);
+        self.mark_edits_dirty();
+        self.show_status("Added exposure layer");
+    }
+
+    fn delete_selected_layer(&mut self) {
+        let Some(id) = self.selected_layer else {
+            return;
+        };
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        match remove_layer(session, id) {
+            Ok(_) => {
+                self.selected_layer = None;
+                self.mark_edits_dirty();
+                self.show_status("Layer deleted");
+            }
+            Err(e) => self.show_error("Failed to delete layer", &e),
+        }
+    }
+
+    fn duplicate_selected_layer(&mut self) {
+        let Some(id) = self.selected_layer else {
+            return;
+        };
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        match duplicate_layer(session, id) {
+            Ok(new_id) => {
+                self.selected_layer = Some(new_id);
+                self.mark_edits_dirty();
+                self.show_status("Layer duplicated");
+            }
+            Err(e) => self.show_error("Failed to duplicate layer", &e),
+        }
+    }
+
+    fn group_selected_layers(&mut self) {
+        let Some(id) = self.selected_layer else {
+            return;
+        };
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        // For now, group just the selected layer. Multi-select comes later.
+        match group_layers(session, &[id], "Group") {
+            Ok(group_id) => {
+                self.selected_layer = Some(group_id);
+                self.mark_edits_dirty();
+                self.show_status("Layer grouped");
+            }
+            Err(e) => self.show_error("Failed to group layers", &e),
+        }
+    }
+
+    fn toggle_layer_enabled(&mut self, id: LayerId, enabled: bool) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = set_layer_enabled(session, id, enabled) {
+            self.show_error("Failed to toggle layer", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn cycle_color_tag(&mut self, id: LayerId, current: Option<ColorTag>) {
+        let next = match current {
+            None => Some(ColorTag::Red),
+            Some(ColorTag::Red) => Some(ColorTag::Orange),
+            Some(ColorTag::Orange) => Some(ColorTag::Green),
+            Some(ColorTag::Green) => Some(ColorTag::Blue),
+            Some(ColorTag::Blue) => Some(ColorTag::Purple),
+            Some(ColorTag::Purple) => Some(ColorTag::Gray),
+            Some(ColorTag::Gray) => None,
+        };
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = set_layer_color_tag(session, id, next) {
+            self.show_error("Failed to set color tag", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn finish_rename(&mut self, id: LayerId) {
+        let name = self.rename_buffer.clone();
+        self.renaming_layer = None;
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = rename_layer(session, id, &name) {
+            self.show_error("Failed to rename layer", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn move_layer(&mut self, id: LayerId, new_index: usize) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Err(e) = reorder_layer(session, id, new_index) {
+            self.show_error("Failed to reorder layer", &e);
+        } else {
+            self.mark_edits_dirty();
+        }
+    }
+
+    fn mark_edits_dirty(&mut self) {
+        self.unsaved_edits = true;
+        self.preview.invalidate();
+        self.histogram.invalidate();
     }
 
     /// Render the Export panel.
@@ -616,18 +1293,18 @@ fn open_default_catalog() -> Result<Catalog, CatalogError> {
     )
 }
 
-/// Create the default dock layout: Canvas as main area, Tools on the right.
+/// Create the default dock layout: Canvas as main area, Tools and Layers on the right.
 fn create_default_dock_state() -> DockState<Tab> {
     let mut dock_state = DockState::new(vec![Tab::Canvas]);
     let surface = dock_state.main_surface_mut();
-    // Split the main area: Canvas on the left, Tools on the right.
-    let [canvas, tools] = surface.split_right(
+    // Split the main area: Canvas on the left (70%), right side split between
+    // Tools (top) and Layers (bottom).
+    let [_canvas, right] = surface.split_right(
         egui_dock::NodeIndex::root(),
-        0.75, // Canvas takes 75% of the width
-        vec![Tab::Tools],
+        0.70,
+        vec![Tab::Tools, Tab::Layers],
     );
-    // Name the variables to avoid unused warnings (the split returns node indices).
-    let _ = (canvas, tools);
+    let _ = right;
     dock_state
 }
 
