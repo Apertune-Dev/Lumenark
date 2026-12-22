@@ -13,4 +13,4 @@ mod mask;
 pub use edit_graph::{BaseAdjustments, BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use error::CoreError;
 pub use image_ref::{ImageFormat, ImageId, ImageRef, compute_file_hash};
-pub use mask::{Mask, MaskCombine, MaskComponent, MaskShape};
+pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};

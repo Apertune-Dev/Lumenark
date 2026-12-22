@@ -27,6 +27,13 @@ impl ImageSession {
         &self.graph
     }
 
+    /// Mutable access to the edit graph for layer operations.
+    ///
+    /// Call [`save`](Self::save) once the user is done, not for every change.
+    pub fn graph_mut(&mut self) -> &mut EditGraph {
+        &mut self.graph
+    }
+
     /// Width and height of the photo in pixels.
     pub fn size(&self) -> [u32; 2] {
         self.photo.size()
