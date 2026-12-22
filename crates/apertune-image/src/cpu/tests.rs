@@ -128,6 +128,7 @@ fn test_view_of_whole_photo_equals_direct_render() {
         origin: [0.0, 0.0],
         size: [61.0, 47.0],
         output: [61, 47],
+        full_detail: false,
     };
     let actual = render_view(&Source::new(photo(61, 47)), &graph, view).unwrap();
     assert_eq!(actual, expected);
@@ -143,6 +144,7 @@ fn test_view_of_a_part_equals_that_part() {
         origin: [20.0, 11.0],
         size: [30.0, 25.0],
         output: [30, 25],
+        full_detail: false,
     };
     let part = render_view(&Source::new(photo(61, 47)), &graph, view).unwrap();
     let expected = image::imageops::crop_imm(&whole, 20, 11, 30, 25).to_image();
@@ -159,6 +161,7 @@ fn test_downscaled_view_averages_light() {
         origin: [0.0, 0.0],
         size: [64.0, 64.0],
         output: [16, 16],
+        full_detail: false,
     };
     let result = render_view(&Source::new(checker), &graph(vec![]), view).unwrap();
     assert!(result.pixels().all(|p| p == &Rgba([188, 188, 188, 255])));
@@ -171,6 +174,7 @@ fn test_view_outside_the_photo_repeats_edges() {
         origin: [-10.0, -10.0],
         size: [24.0, 24.0],
         output: [24, 24],
+        full_detail: false,
     };
     let result = render_view(&source, &graph(vec![]), view).unwrap();
     assert!(result.pixels().all(|p| p == &Rgba([90, 90, 90, 255])));

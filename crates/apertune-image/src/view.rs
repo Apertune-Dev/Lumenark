@@ -9,6 +9,9 @@ pub struct View {
     pub size: [f32; 2],
     /// Width and height of the result in pixels.
     pub output: [u32; 2],
+    /// Read single pixels of the full-size photo when reducing, instead of
+    /// averages. Looks rough, but keeps the extremes.
+    pub full_detail: bool,
 }
 
 impl View {
@@ -18,6 +21,7 @@ impl View {
             origin: [0.0, 0.0],
             size: [width as f32, height as f32],
             output: [width, height],
+            full_detail: false,
         }
     }
 
@@ -28,6 +32,9 @@ impl View {
 
     /// The smallest mipmap level that still has a pixel for every output pixel.
     pub(crate) fn mip_level(&self, level_count: u32) -> u32 {
+        if self.full_detail {
+            return 0;
+        }
         let [x, y] = self.pixel_step();
         let level = x.min(y).max(1.0).log2().floor() as u32;
         level.min(level_count.saturating_sub(1))
@@ -45,6 +52,7 @@ mod tests {
                 origin: [0.0, 0.0],
                 size: [scale * 10.0, scale * 10.0],
                 output: [10, 10],
+                full_detail: false,
             };
             view.mip_level(7)
         };

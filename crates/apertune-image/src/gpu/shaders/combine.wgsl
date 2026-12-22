@@ -102,10 +102,9 @@ fn shape_strength(component: Component, position: vec2f, original: vec3f) -> f32
             return fade(1.0 - feather, 1.0 + feather, distance);
         }
         case 2u: { // luminance range: a = minimum, maximum, smoothness
-            let light = dot(original, vec3f(0.2126, 0.7152, 0.0722));
-            let luminance = encode(vec3f(light)).x;
+            let encoded = encode(vec3f(luminance(original))).x;
             let soft = a.z + feather;
-            return fade(-a.x, soft - a.x, -luminance) * fade(a.y, a.y + soft, luminance);
+            return fade(-a.x, soft - a.x, -encoded) * fade(a.y, a.y + soft, encoded);
         }
         default: { // color range: a = color, tolerance
             let difference = encode(original) - a.rgb;

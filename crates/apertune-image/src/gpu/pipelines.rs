@@ -15,6 +15,7 @@ pub struct Pipelines {
     pub combine: wgpu::ComputePipeline,
     pub encode: wgpu::ComputePipeline,
     pub display: wgpu::ComputePipeline,
+    pub histogram: wgpu::ComputePipeline,
     pub halve: wgpu::RenderPipeline,
 }
 
@@ -25,6 +26,7 @@ impl Pipelines {
             combine: compute(device, sources, "combine"),
             encode: compute(device, sources, "encode"),
             display: compute(device, sources, "display"),
+            histogram: compute(device, sources, "histogram"),
             halve: halve(device, sources),
         }
     }

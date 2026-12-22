@@ -2,7 +2,7 @@
 
 use apertune_catalog::Catalog;
 use apertune_core::{EditGraph, ImageRef};
-use apertune_image::{Photo, Preview, Renderer, View};
+use apertune_image::{Histogram, HistogramTask, Photo, Preview, Renderer, View};
 use image::RgbaImage;
 
 use crate::error::ServiceError;
@@ -42,6 +42,20 @@ impl ImageSession {
     /// Render the whole image at full resolution with all edits applied.
     pub fn render_full(&self, renderer: &Renderer) -> Result<RgbaImage, ServiceError> {
         Ok(renderer.render_full(&self.photo, &self.graph)?)
+    }
+
+    /// Start calculating the histogram of the whole image with all edits applied.
+    pub fn start_histogram(&self, renderer: &Renderer) -> Result<HistogramTask, ServiceError> {
+        Ok(renderer.start_histogram(&self.photo, &self.graph)?)
+    }
+
+    /// The finished histogram, or the task again if it is not ready.
+    pub fn finish_histogram(
+        &self,
+        renderer: &Renderer,
+        task: HistogramTask,
+    ) -> Result<Result<Histogram, HistogramTask>, ServiceError> {
+        Ok(renderer.finish_histogram(&self.photo, &self.graph, task)?)
     }
 
     /// Set the exposure of the whole image, in EV.

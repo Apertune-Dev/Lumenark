@@ -112,6 +112,18 @@ Photos without edits are copied, not rendered, so that every pixel stays the sam
 
 `export_image` and its protection of originals do not change.
 
+## Histogram
+
+Counts a grid of about 1000 pixels along the longer side of the whole photo, whatever
+part is visible. The pixels are not averaged, because that would hide small clipped
+areas. The percentages are therefore estimates.
+
+A pixel counts as clipped if any channel is 0 or 255 in the 8-bit result. This includes
+strong colors such as pure red, whose other channels are 0.
+
+The app asks for the result in each frame and never waits for the GPU. Only one
+histogram runs at a time, so a fast drag skips steps.
+
 ## 7. Fallback and errors
 
 | Situation | Behavior |

@@ -126,6 +126,7 @@ fn visible_part(
         origin: origin.into(),
         size: size.into(),
         output: [output.x as u32, output.y as u32],
+        full_detail: false,
     };
     Some((Rect::from_min_max(min, max) / pixels_per_point, view))
 }

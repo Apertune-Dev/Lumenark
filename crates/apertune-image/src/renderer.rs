@@ -8,7 +8,8 @@ use tracing::{info, warn};
 
 use crate::cpu;
 use crate::error::ImageError;
-use crate::gpu::{GpuRenderer, GpuSource};
+use crate::gpu::{GpuHistogram, GpuRenderer, GpuSource};
+use crate::histogram::{Histogram, sample_view};
 use crate::plan::Plan;
 use crate::source::Source;
 use crate::view::View;
@@ -41,6 +42,14 @@ pub enum Preview {
     Texture(wgpu::Texture),
     /// sRGB with separate alpha.
     Image(RgbaImage),
+}
+
+/// A histogram that is being calculated.
+pub struct HistogramTask(TaskState);
+
+enum TaskState {
+    Running(GpuHistogram),
+    Finished(Box<Histogram>),
 }
 
 impl Renderer {
@@ -128,6 +137,41 @@ impl Renderer {
             })
     }
 
+    /// Start calculating the histogram of the whole photo with its edits.
+    ///
+    /// Without a GPU, the result is ready when this returns.
+    pub fn start_histogram(
+        &self,
+        photo: &Photo,
+        graph: &EditGraph,
+    ) -> Result<HistogramTask, ImageError> {
+        self.on_gpu(photo, |gpu, source| {
+            gpu.start_histogram(source, graph).map(TaskState::Running)
+        })
+        .unwrap_or_else(|| cpu_histogram(photo, graph).map(TaskState::Finished))
+        .map(HistogramTask)
+    }
+
+    /// The finished histogram, or the task again if it is not ready.
+    ///
+    /// If the GPU failed, the CPU calculates it from the given photo and edits.
+    pub fn finish_histogram(
+        &self,
+        photo: &Photo,
+        graph: &EditGraph,
+        task: HistogramTask,
+    ) -> Result<Result<Histogram, HistogramTask>, ImageError> {
+        let task = match task.0 {
+            TaskState::Finished(histogram) => return Ok(Ok(*histogram)),
+            TaskState::Running(task) => task,
+        };
+        self.on_gpu(photo, |gpu, _| {
+            let result = gpu.finish_histogram(task)?;
+            Ok(result.map_err(|task| HistogramTask(TaskState::Running(task))))
+        })
+        .unwrap_or_else(|| cpu_histogram(photo, graph).map(|histogram| Ok(*histogram)))
+    }
+
     /// A message about falling back to the CPU, once per problem.
     pub fn take_notice(&self) -> Option<String> {
         self.fallback().notice.take()
@@ -180,6 +224,11 @@ impl Renderer {
     fn fallback(&self) -> std::sync::MutexGuard<'_, Fallback> {
         self.fallback.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn cpu_histogram(photo: &Photo, graph: &EditGraph) -> Result<Box<Histogram>, ImageError> {
+    let image = cpu::render_view(&photo.source, graph, sample_view(photo.size()))?;
+    Ok(Box::new(Histogram::of(&image)))
 }
 
 impl Photo {

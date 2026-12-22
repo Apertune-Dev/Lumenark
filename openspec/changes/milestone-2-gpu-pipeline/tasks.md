@@ -49,9 +49,18 @@ The other rows are from slider change to finished frame in the app, without vsyn
 
 ## Phase 5: Histogram
 
-- [ ] Compute RGB and luminosity histograms on the GPU and CPU
-- [ ] Read results back without blocking the UI
-- [ ] Draw the histogram with clipping percentages, as in `mockups/v2/`
+- [x] Compute RGB and luminosity histograms on the GPU and CPU
+- [x] Read results back without blocking the UI
+- [x] Draw the histogram with clipping percentages, as in `mockups/v2/`
+
+Measured on 2026-12-22 with a 60 MP photo, release build, from start to result. The
+requirement is less than 10 ms.
+
+| Renderer | Exposure | Exposure and 10 layers |
+|---|---|---|
+| RTX 5070 | 0.7 ms | 0.9 ms |
+| Integrated AMD GPU | 5.1 ms | 9.2 ms |
+| CPU fallback | 6.5 ms | 34 ms |
 
 ## Finish
 

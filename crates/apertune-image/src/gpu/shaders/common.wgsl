@@ -15,3 +15,8 @@ fn encode(light: vec3f) -> vec3f {
 fn clip(color: vec3f) -> vec3f {
     return clamp(color, vec3f(0.0), vec3f(1.0));
 }
+
+// Perceived brightness of linear light (Rec. 709).
+fn luminance(light: vec3f) -> f32 {
+    return dot(light, vec3f(0.2126, 0.7152, 0.0722));
+}

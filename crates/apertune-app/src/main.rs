@@ -2,6 +2,7 @@
 
 mod app;
 mod canvas;
+mod histogram;
 mod preview;
 mod theme;
 

@@ -2,7 +2,7 @@
 
 use apertune_core::{Mask, MaskCombine, MaskShape};
 
-use crate::color::{Rgb, encode};
+use crate::color::{Rgb, encode, luminance};
 
 /// The pixel a mask is evaluated for.
 #[derive(Clone, Copy)]
@@ -71,8 +71,7 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
             max,
             smoothness,
         } => {
-            let [r, g, b] = input.original;
-            let luminance = encode(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            let luminance = encode(luminance(input.original));
             let soft = smoothness + feather;
             fade(-min, soft - min, -luminance) * fade(*max, max + soft, luminance)
         }

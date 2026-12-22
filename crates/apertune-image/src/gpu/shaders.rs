@@ -6,8 +6,15 @@ macro_rules! shaders {
     };
 }
 
-const EMBEDDED: [(&str, &str); 6] =
-    shaders!("common", "sample", "combine", "encode", "display", "halve");
+const EMBEDDED: [(&str, &str); 7] = shaders!(
+    "common",
+    "sample",
+    "combine",
+    "encode",
+    "display",
+    "halve",
+    "histogram"
+);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShaderSources(Vec<(&'static str, String)>);

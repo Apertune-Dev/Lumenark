@@ -20,6 +20,7 @@ use tracing::error;
 use wgpu::util::DeviceExt;
 
 use crate::error::ImageError;
+use crate::histogram::{Histogram, sample_view};
 use crate::plan::{Combine, Operation, Plan, Step};
 use crate::view::View;
 use params::{CombineParams, SampleParams, ShapeParams};
@@ -41,7 +42,7 @@ pub struct GpuRenderer {
     ///
     /// The lock is held during all GPU work, because error scopes belong to the
     /// whole device and must not overlap between threads.
-    pool: Mutex<Vec<wgpu::Texture>>,
+    pool: Mutex<Pool>,
 }
 
 struct Shaders {
@@ -179,7 +180,7 @@ impl GpuRenderer {
         let result = self.catch_errors(|| self.run(&plan, source, view, &mut pool));
         if result.is_err() {
             // Textures that could not be created must not be used again.
-            pool.clear();
+            pool.textures.clear();
         }
         result
     }
@@ -209,7 +210,7 @@ impl GpuRenderer {
             self.queue.submit([encoder.finish()]);
             output
         })?;
-        pool.push(linear);
+        pool.textures.push(linear);
         Ok(shown)
     }
 
@@ -224,7 +225,7 @@ impl GpuRenderer {
         let mut pool = self.lock();
         let (buffer, bytes_per_row) = self.catch_errors(|| self.encode(&linear))?;
         let image = self.read_back(&buffer, bytes_per_row, view.output)?;
-        pool.push(linear);
+        pool.textures.push(linear);
         Ok(image)
     }
 
@@ -263,26 +264,91 @@ impl GpuRenderer {
         Ok(result)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<wgpu::Texture>> {
+    /// Start counting the tones of an edited photo. Does not wait for the GPU.
+    pub fn start_histogram(
+        &self,
+        source: &GpuSource,
+        graph: &EditGraph,
+    ) -> Result<GpuHistogram, ImageError> {
+        let linear = self.render(source, graph, sample_view(source.size))?;
+        let mut pool = self.lock();
+        let task = self.catch_errors(|| self.count_tones(&linear))?;
+        pool.textures.push(linear);
+        Ok(task)
+    }
+
+    fn count_tones(&self, linear: &wgpu::Texture) -> GpuHistogram {
+        let size = size_of::<Histogram>() as u64;
+        let create_buffer = |usage| {
+            self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("histogram"),
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        // New buffers contain zeros.
+        let counters = create_buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+        let buffer = create_buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        dispatch(
+            &self.device,
+            &mut encoder,
+            &self.pipelines().histogram,
+            &[
+                wgpu::BindingResource::TextureView(&linear.create_view(&Default::default())),
+                counters.as_entire_binding(),
+            ],
+            [linear.width(), linear.height()],
+        );
+        encoder.copy_buffer_to_buffer(&counters, 0, &buffer, 0, size);
+        self.queue.submit([encoder.finish()]);
+
+        let (sender, is_mapped) = mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                // Sending fails only if nobody waits for this histogram any more.
+                let _ = sender.send(result);
+            });
+        GpuHistogram { buffer, is_mapped }
+    }
+
+    /// The finished histogram, or the task again if the GPU is still busy.
+    pub fn finish_histogram(
+        &self,
+        task: GpuHistogram,
+    ) -> Result<Result<Histogram, GpuHistogram>, ImageError> {
+        let _guard = self.lock();
+        self.catch_errors(|| self.device.poll(wgpu::Maintain::Poll))?;
+        match task.is_mapped.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => Ok(Err(task)),
+            Ok(Ok(())) => self
+                .catch_errors(|| {
+                    let bytes = task.buffer.slice(..).get_mapped_range();
+                    bytemuck::pod_read_unaligned(&bytes)
+                })
+                .map(Ok),
+            Ok(Err(e)) => Err(ImageError::Gpu(e.to_string())),
+            Err(e) => Err(ImageError::Gpu(e.to_string())),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Pool> {
         // The pool only holds reusable textures, so it is valid even after a panic.
         self.pool.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn run(
-        &self,
-        plan: &Plan,
-        source: &GpuSource,
-        view: View,
-        pool: &mut Vec<wgpu::Texture>,
-    ) -> wgpu::Texture {
-        pool.retain(|texture| [texture.width(), texture.height()] == view.output);
+    fn run(&self, plan: &Plan, source: &GpuSource, view: View, pool: &mut Pool) -> wgpu::Texture {
+        pool.keep_size(view.output);
         let mut frame = Frame {
             renderer: self,
             pipelines: self.pipelines(),
             encoder: self.device.create_command_encoder(&Default::default()),
             view,
             image_size: source.size.map(|side| side as f32),
-            unused: std::mem::take(pool),
+            pool,
         };
 
         let original = frame.sample(source);
@@ -312,16 +378,15 @@ impl GpuRenderer {
             }
             for texture in finished {
                 if texture != original && !backdrops.contains(&texture) {
-                    frame.unused.push(texture);
+                    frame.pool.textures.push(texture);
                 }
             }
             current = result;
         }
 
         self.queue.submit([frame.encoder.finish()]);
-        *pool = frame.unused;
         if current != original {
-            pool.push(original);
+            frame.pool.textures.push(original);
         }
         current
     }
@@ -404,6 +469,40 @@ impl GpuRenderer {
     }
 }
 
+/// Working textures that no render uses at the moment.
+#[derive(Default)]
+struct Pool {
+    textures: Vec<wgpu::Texture>,
+    /// The last two sizes used. Previews and histograms alternate during a drag.
+    sizes: [[u32; 2]; 2],
+}
+
+impl Pool {
+    /// Free textures of sizes that were not used recently.
+    fn keep_size(&mut self, size: [u32; 2]) {
+        if self.sizes[0] != size {
+            self.sizes = [size, self.sizes[0]];
+        }
+        let sizes = self.sizes;
+        self.textures
+            .retain(|texture| sizes.contains(&[texture.width(), texture.height()]));
+    }
+
+    fn take(&mut self, size: [u32; 2]) -> Option<wgpu::Texture> {
+        let index = self
+            .textures
+            .iter()
+            .position(|texture| [texture.width(), texture.height()] == size)?;
+        Some(self.textures.swap_remove(index))
+    }
+}
+
+/// A histogram the GPU is still working on.
+pub struct GpuHistogram {
+    buffer: wgpu::Buffer,
+    is_mapped: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+}
+
 /// Commands and textures of one render.
 struct Frame<'a> {
     renderer: &'a GpuRenderer,
@@ -411,7 +510,7 @@ struct Frame<'a> {
     encoder: wgpu::CommandEncoder,
     view: View,
     image_size: [f32; 2],
-    unused: Vec<wgpu::Texture>,
+    pool: &'a mut Pool,
 }
 
 impl Frame<'_> {
@@ -504,8 +603,8 @@ impl Frame<'_> {
     }
 
     fn working_texture(&mut self) -> wgpu::Texture {
-        self.unused
-            .pop()
+        self.pool
+            .take(self.view.output)
             .unwrap_or_else(|| working_texture(&self.renderer.device, self.view.output))
     }
 }

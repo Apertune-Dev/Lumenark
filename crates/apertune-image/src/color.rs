@@ -40,6 +40,11 @@ pub fn encode_u8(light: f32) -> u8 {
     TABLE[(light.clamp(0.0, 1.0) * 65535.0).round() as usize]
 }
 
+/// Perceived brightness of a color in linear light (Rec. 709).
+pub fn luminance([red, green, blue]: Rgb) -> f32 {
+    0.2126 * red + 0.7152 * green + 0.0722 * blue
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

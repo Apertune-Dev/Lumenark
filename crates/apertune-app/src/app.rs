@@ -12,6 +12,7 @@ use eframe::{egui, egui_wgpu};
 use tracing::error;
 
 use crate::canvas::ImageCanvas;
+use crate::histogram::HistogramView;
 use crate::preview::PreviewTexture;
 use crate::theme;
 
@@ -36,6 +37,8 @@ pub struct ApertuneApp {
     renderer: Renderer,
     /// The rendered preview of the session.
     preview: PreviewTexture,
+    /// Histogram of the session.
+    histogram: HistogramView,
     /// Zoom and pan of the canvas.
     canvas: ImageCanvas,
     /// Status message shown in the status bar.
@@ -57,6 +60,7 @@ impl ApertuneApp {
             module: Module::Develop,
             renderer: create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref()),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
+            histogram: HistogramView::default(),
             canvas: ImageCanvas::default(),
             status_message: "Ready".to_string(),
             status_is_error: false,
@@ -105,6 +109,7 @@ impl ApertuneApp {
                     info.filename, info.width, info.height
                 ));
                 self.canvas.reset_view();
+                self.histogram.reset();
                 self.preview.invalidate();
                 self.session = Some(session);
             }
@@ -120,6 +125,7 @@ impl ApertuneApp {
         session.set_exposure(ev);
         self.unsaved_edits = true;
         self.preview.invalidate();
+        self.histogram.invalidate();
     }
 
     /// Write pending edits to the catalog. A failure is reported once, not retried.
@@ -211,6 +217,14 @@ impl ApertuneApp {
 
     /// Render the Develop panel.
     fn ui_develop_panel(&mut self, ui: &mut egui::Ui) {
+        if let Some(session) = &self.session
+            && let Err(e) = self.histogram.update(ui.ctx(), &self.renderer, session)
+        {
+            self.show_error("Failed to calculate histogram", &e);
+        }
+        self.histogram.ui(ui);
+        ui.separator();
+
         let mut ev = self
             .session
             .as_ref()
@@ -352,6 +366,7 @@ impl eframe::App for ApertuneApp {
         {
             if self.renderer.reload_changed_shaders() {
                 self.preview.invalidate();
+                self.histogram.invalidate();
             }
             // Check again even without user input.
             ctx.request_repaint_after(std::time::Duration::from_secs(1));

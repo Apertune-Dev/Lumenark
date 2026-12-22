@@ -7,7 +7,7 @@ use image::Rgba;
 
 use super::*;
 use crate::cpu::render_view;
-use crate::renderer::{Preview, Renderer};
+use crate::renderer::{Photo, Preview, Renderer};
 use crate::source::Source;
 use crate::test_support::{complex_graph, graph, photo};
 
@@ -228,6 +228,7 @@ fn test_views() {
             origin,
             size,
             output,
+            full_detail: false,
         };
         compare(case, &image, &graph, view);
         compare(&format!("{case}, unedited"), &image, &unedited, view);
@@ -403,5 +404,91 @@ fn test_shader_reload() {
         std::fs::write(&combine, "not a shader").unwrap();
         assert!(!renderer.reload_shaders(folder.path()));
         assert_eq!(first_pixel_sum(), 0, "the previous shader must stay");
+    }
+}
+
+/// Wait for a histogram like the app does, by asking repeatedly.
+fn histogram(renderer: &Renderer, photo: &Photo, graph: &EditGraph) -> Histogram {
+    let mut task = renderer.start_histogram(photo, graph).unwrap();
+    for _ in 0..10_000 {
+        match renderer.finish_histogram(photo, graph, task).unwrap() {
+            Ok(histogram) => return histogram,
+            Err(running) => task = running,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the histogram was never finished");
+}
+
+#[test]
+fn test_histogram_matches_cpu() {
+    // Larger than the number of samples, so that pixels are skipped.
+    let image = photo(2500, 900);
+    let graph = complex_graph();
+    let cpu = Renderer::cpu();
+    let expected = histogram(&cpu, &cpu.prepare(image.clone()), &graph);
+    let total: u32 = expected.red.iter().sum();
+    assert_eq!(total, 833 * 300);
+
+    for gpu in fresh_renderers() {
+        let name = format!("{:?}", gpu.device);
+        let renderer = Renderer::gpu(gpu);
+        let actual = histogram(&renderer, &renderer.prepare(image.clone()), &graph);
+        assert_eq!(renderer.take_notice(), None);
+        // Renders may differ by 1, so pixels can be 254 on one and 255 on the other.
+        let part = actual.clipped_highlights() - expected.clipped_highlights();
+        assert!(part.abs() < 0.005, "{name}");
+        let part = actual.clipped_shadows() - expected.clipped_shadows();
+        assert!(part.abs() < 0.005, "{name}");
+
+        for (actual, expected) in [
+            (&actual.red, &expected.red),
+            (&actual.green, &expected.green),
+            (&actual.blue, &expected.blue),
+            (&actual.luminosity, &expected.luminosity),
+        ] {
+            assert_eq!(actual.iter().sum::<u32>(), total, "{name}");
+            // How far each pixel moved between values, on average.
+            let mut surplus = 0;
+            let mut moved = 0;
+            for (a, e) in actual.iter().zip(expected) {
+                surplus += i64::from(*a) - i64::from(*e);
+                moved += surplus.abs();
+            }
+            assert!(moved * 10 < i64::from(total), "{name}: {moved} of {total}");
+        }
+    }
+}
+
+#[test]
+fn test_histogram_keeps_small_clipped_areas_and_ignores_the_view() {
+    // Single white pixels. Averaging would turn them grey.
+    let mut image = RgbaImage::from_pixel(4096, 16, Rgba([100, 100, 100, 255]));
+    for (x, _, pixel) in image.enumerate_pixels_mut() {
+        if x % 8 == 2 {
+            *pixel = Rgba([255, 255, 255, 255]);
+        }
+    }
+    for gpu in fresh_renderers() {
+        let renderer = Renderer::gpu(gpu);
+        let photo = renderer.prepare(image.clone());
+        let histogram = histogram(&renderer, &photo, &graph(vec![]));
+        assert_eq!(histogram.clipped_highlights(), 0.5);
+        assert_eq!(histogram.red[100], histogram.red[255]);
+    }
+}
+
+#[test]
+fn test_histogram_finishes_on_the_cpu_when_the_device_is_lost() {
+    let image = photo(40, 30);
+    let graph = complex_graph();
+    let cpu = Renderer::cpu();
+    let expected = histogram(&cpu, &cpu.prepare(image.clone()), &graph);
+    for gpu in fresh_renderers() {
+        let device = gpu.device.clone();
+        let renderer = Renderer::gpu(gpu);
+        let photo = renderer.prepare(image.clone());
+        device.destroy();
+        assert_eq!(histogram(&renderer, &photo, &graph), expected);
     }
 }
