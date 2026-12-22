@@ -70,4 +70,12 @@ impl ImageSession {
         catalog.update_edit_graph(self.image_ref.id, &self.graph)?;
         Ok(())
     }
+
+    /// Replace the edit graph, used when switching between virtual copies.
+    ///
+    /// Also updates the image reference so saves go to the correct variant.
+    pub fn replace_graph(&mut self, image_ref: ImageRef, graph: EditGraph) {
+        self.image_ref = image_ref;
+        self.graph = graph;
+    }
 }

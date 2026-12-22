@@ -9,7 +9,7 @@ use tracing::{info, warn};
 use crate::cpu;
 use crate::error::ImageError;
 use crate::gpu::{GpuHistogram, GpuRenderer, GpuSource};
-use crate::histogram::{Histogram, sample_view};
+use crate::histogram::Histogram;
 use crate::plan::Plan;
 use crate::source::Source;
 use crate::view::View;
@@ -241,7 +241,13 @@ impl Renderer {
 }
 
 fn cpu_histogram(photo: &Photo, graph: &EditGraph) -> Result<Box<Histogram>, ImageError> {
-    let image = cpu::render_view(&photo.source, graph, sample_view(photo.size()))?;
+    // Use reduced sampling for CPU fallback — halves computation time
+    // compared to the GPU sample rate while staying visually accurate.
+    let image = cpu::render_view(
+        &photo.source,
+        graph,
+        crate::histogram::cpu_sample_view(photo.size()),
+    )?;
     Ok(Box::new(Histogram::of(&image)))
 }
 

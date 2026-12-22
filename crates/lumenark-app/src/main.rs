@@ -5,6 +5,7 @@ mod canvas;
 mod histogram;
 mod icon;
 mod preview;
+mod tasks;
 mod theme;
 
 use std::sync::Arc;
