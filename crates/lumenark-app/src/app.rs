@@ -15,7 +15,8 @@ use tracing::error;
 use crate::canvas::ImageCanvas;
 use crate::histogram::HistogramView;
 use crate::preview::PreviewTexture;
-use crate::theme;
+use crate::tasks::{TaskManager, TaskResult};
+use crate::theme::{self, ThemePreset};
 
 /// A main view, chosen with the module switcher.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,6 +49,12 @@ pub struct LumenarkApp {
     status_is_error: bool,
     /// Export quality setting.
     export_quality: u8,
+    /// Active theme preset.
+    theme_preset: ThemePreset,
+    /// Whether the settings panel is open.
+    settings_open: bool,
+    /// Background task manager (ADR-006).
+    tasks: TaskManager,
 }
 
 impl LumenarkApp {
@@ -66,6 +73,9 @@ impl LumenarkApp {
             status_message: "Ready".to_string(),
             status_is_error: false,
             export_quality: 90,
+            theme_preset: ThemePreset::default(),
+            settings_open: false,
+            tasks: TaskManager::new(),
         };
 
         match open_default_catalog() {
@@ -99,6 +109,9 @@ impl LumenarkApp {
     }
 
     /// Open an image. On failure the current image stays open.
+    ///
+    /// Decoding stays synchronous — JPEG/PNG decode is fast. Export is the
+    /// blocking operation that benefits from background threads (ADR-006).
     fn open(&mut self, path: &Path) {
         self.save_edits();
 
@@ -115,6 +128,28 @@ impl LumenarkApp {
                 self.session = Some(session);
             }
             Err(e) => self.show_error("Failed to open image", &e),
+        }
+    }
+
+    /// Poll background tasks and handle results. Call every frame.
+    fn poll_tasks(&mut self) {
+        for result in self.tasks.poll() {
+            match result {
+                TaskResult::Exported { path, result } => match result {
+                    Ok(()) => self.show_status(format!("Exported: {}", path.display())),
+                    Err(e) => {
+                        self.status_message = format!("Export failed: {e}");
+                        self.status_is_error = true;
+                    }
+                },
+                TaskResult::Failed { context, error } => {
+                    self.status_message = format!("{context}: {error}");
+                    self.status_is_error = true;
+                }
+                TaskResult::Decoded { .. } => {
+                    // Decode is synchronous; this variant is reserved for future use.
+                }
+            }
         }
     }
 
@@ -190,7 +225,7 @@ impl LumenarkApp {
             self.export_quality,
         );
         match result {
-            Ok(()) => self.show_status(format!("Exported: {}", path.display())),
+            Ok(written_path) => self.show_status(format!("Exported: {}", written_path.display())),
             Err(e) => self.show_error("Export failed", &e),
         }
     }
@@ -208,6 +243,9 @@ impl LumenarkApp {
 
             // Right to left, so the last module comes first.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("⚙").on_hover_text("Settings").clicked() {
+                    self.settings_open = !self.settings_open;
+                }
                 ui.selectable_value(&mut self.module, Module::Export, "Export");
                 ui_planned_module(ui, "Layers");
                 ui.selectable_value(&mut self.module, Module::Develop, "Develop");
@@ -216,8 +254,172 @@ impl LumenarkApp {
         });
     }
 
+    /// Render the settings panel as an overlay window.
+    fn ui_settings(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+
+        let mut open = self.settings_open;
+        egui::Window::new("Settings")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.strong("Theme");
+                ui.horizontal(|ui| {
+                    for preset in ThemePreset::all() {
+                        if ui
+                            .selectable_label(self.theme_preset == *preset, preset.name())
+                            .clicked()
+                        {
+                            self.theme_preset = *preset;
+                            theme::apply_preset(ui.ctx(), *preset);
+                        }
+                    }
+                });
+
+                ui.separator();
+                ui.strong("Export");
+                ui.horizontal(|ui| {
+                    ui.label("JPEG quality");
+                    ui.add(egui::Slider::new(&mut self.export_quality, 1..=100));
+                });
+
+                ui.separator();
+                ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+            });
+        self.settings_open = open;
+    }
+
+    /// Render the variant (virtual copy) selector.
+    ///
+    /// Shows a dropdown when the current image has multiple variants,
+    /// plus a button to create a new variant.
+    fn ui_variant_selector(&mut self, ui: &mut egui::Ui) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+
+        let path = session.image_ref().path.clone();
+        let current_id = session.image_ref().id;
+
+        let variants = match catalog.list_variants(&path) {
+            Ok(v) => v,
+            Err(e) => {
+                self.show_error("Failed to list variants", &e);
+                return;
+            }
+        };
+
+        if variants.len() <= 1 {
+            // Only one variant — just show a "create copy" button
+            ui.horizontal(|ui| {
+                if ui
+                    .small_button("+ Variant")
+                    .on_hover_text("Create a virtual copy")
+                    .clicked()
+                {
+                    self.create_variant();
+                }
+            });
+            ui.separator();
+            return;
+        }
+
+        ui.horizontal(|ui| {
+            ui.strong("Variant");
+            let current_label = variants
+                .iter()
+                .find(|v| v.id == current_id)
+                .map(|v| format!("#{}", v.variant))
+                .unwrap_or_else(|| "#0".to_string());
+
+            egui::ComboBox::from_id_salt("variant_selector")
+                .selected_text(&current_label)
+                .show_ui(ui, |ui| {
+                    for variant in &variants {
+                        let label = if variant.variant == 0 {
+                            "Original".to_string()
+                        } else {
+                            format!("Copy {}", variant.variant)
+                        };
+                        if ui
+                            .selectable_label(variant.id == current_id, &label)
+                            .clicked()
+                            && variant.id != current_id
+                        {
+                            self.switch_variant(variant.id);
+                        }
+                    }
+                });
+
+            if ui
+                .small_button("+")
+                .on_hover_text("Create a virtual copy")
+                .clicked()
+            {
+                self.create_variant();
+            }
+        });
+        ui.separator();
+    }
+
+    /// Create a new virtual copy of the current image.
+    fn create_variant(&mut self) {
+        self.save_edits();
+        let Some(session) = &self.session else {
+            return;
+        };
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+
+        match catalog.create_variant(session.image_ref().id) {
+            Ok(new_ref) => {
+                self.show_status(format!("Created variant #{}", new_ref.variant));
+                self.switch_variant(new_ref.id);
+            }
+            Err(e) => self.show_error("Failed to create variant", &e),
+        }
+    }
+
+    /// Switch to a different variant of the current image.
+    fn switch_variant(&mut self, id: lumenark_core::ImageId) {
+        self.save_edits();
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+
+        match catalog.get_image(id) {
+            Ok((image_ref, graph)) => {
+                // Re-open the image file and apply the variant's edit graph
+                let path = image_ref.path.clone();
+                match open_image(Some(catalog), &self.renderer, &path) {
+                    Ok(mut session) => {
+                        // Replace the session's graph and ref with the variant's
+                        session.replace_graph(image_ref.clone(), graph);
+                        self.canvas.reset_view();
+                        self.histogram.reset();
+                        self.preview.invalidate();
+                        self.session = Some(session);
+                        self.show_status(format!("Switched to variant #{}", image_ref.variant));
+                    }
+                    Err(e) => self.show_error("Failed to switch variant", &e),
+                }
+            }
+            Err(e) => self.show_error("Failed to load variant", &e),
+        }
+    }
+
     /// Render the Develop panel.
     fn ui_develop_panel(&mut self, ui: &mut egui::Ui) {
+        // Variant selector — shown when the image has virtual copies
+        self.ui_variant_selector(ui);
+
         if let Some(session) = &self.session
             && let Err(e) = self.histogram.update(ui.ctx(), &self.renderer, session)
         {
@@ -373,6 +575,10 @@ fn catalog_path(app: &str, extension: &str) -> PathBuf {
 impl eframe::App for LumenarkApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
+
+        // Poll background tasks (ADR-006)
+        self.poll_tasks();
+
         #[cfg(debug_assertions)]
         {
             if self.renderer.reload_changed_shaders() {
@@ -413,6 +619,9 @@ impl eframe::App for LumenarkApp {
         egui::CentralPanel::default().show(ui, |ui| {
             self.ui_canvas(ui);
         });
+
+        // Settings overlay window
+        self.ui_settings(ctx);
 
         if self.renderer.is_device_lost() {
             self.exit_after_device_loss();

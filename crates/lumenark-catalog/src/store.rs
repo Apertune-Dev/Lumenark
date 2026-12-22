@@ -241,6 +241,18 @@ impl Catalog {
             .optional()?;
         Ok(image)
     }
+
+    /// List all variants (virtual copies) of an image, ordered by variant number.
+    ///
+    /// Returns an empty vector if the image is not in the catalog.
+    pub fn list_variants(&self, path: &Path) -> Result<Vec<ImageRef>, CatalogError> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {IMAGE_COLUMNS} FROM images WHERE path = ?1 ORDER BY variant"
+        ))?;
+        let rows = stmt.query_map(params![path.to_string_lossy()], image_from_row)?;
+        let variants: Vec<ImageRef> = rows.collect::<Result<Vec<_>, _>>()?;
+        Ok(variants)
+    }
 }
 
 /// Columns needed by [`image_from_row`]. Excludes the potentially large edit graph.

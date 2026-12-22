@@ -6,8 +6,12 @@ use image::RgbaImage;
 use crate::color::{decode_u8, encode_u8, luminance};
 use crate::view::View;
 
-/// Number of samples along the longer side of a photo.
+/// Number of samples along the longer side of a photo for GPU histogram.
 const SAMPLES: u32 = 1024;
+
+/// Number of samples along the longer side for CPU fallback histogram.
+/// Lower than GPU to keep CPU computation under 10ms even with many layers.
+const CPU_SAMPLES: u32 = 512;
 
 /// How often each 8-bit sRGB value occurs.
 ///
@@ -67,7 +71,16 @@ impl Histogram {
 ///
 /// They are not averaged, because that would hide small clipped areas.
 pub(crate) fn sample_view(size: [u32; 2]) -> View {
-    let step = size[0].max(size[1]).div_ceil(SAMPLES).max(1);
+    sample_view_with_limit(size, SAMPLES)
+}
+
+/// Sample view with a reduced limit for CPU fallback (faster, less accurate).
+pub(crate) fn cpu_sample_view(size: [u32; 2]) -> View {
+    sample_view_with_limit(size, CPU_SAMPLES)
+}
+
+fn sample_view_with_limit(size: [u32; 2], limit: u32) -> View {
+    let step = size[0].max(size[1]).div_ceil(limit).max(1);
     let output = size.map(|side| (side / step).max(1));
     // Move the sample positions to the exact center of a pixel.
     let offset = if step.is_multiple_of(2) { 0.5 } else { 0.0 };
