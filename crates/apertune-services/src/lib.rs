@@ -9,6 +9,7 @@ mod export;
 mod import;
 mod session;
 
+pub use apertune_image::Renderer;
 pub use error::ServiceError;
 pub use export::export_image;
 pub use import::open_image;

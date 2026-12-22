@@ -16,12 +16,12 @@ workspace = true
 [dependencies]
 apertune-catalog = { path = "../apertune-catalog" }
 apertune-core = { path = "../apertune-core" }
+apertune-image = { path = "../apertune-image" }
 apertune-services = { path = "../apertune-services" }
 egui = { workspace = true }
 eframe = { workspace = true }
 wgpu = { workspace = true }
 rfd = { workspace = true }
-image = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 directories = { workspace = true }

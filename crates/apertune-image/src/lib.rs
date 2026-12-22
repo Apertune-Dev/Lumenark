@@ -1,14 +1,29 @@
-//! Image decoding, processing, and encoding.
+//! Image decoding, rendering, and encoding.
 //!
-//! In Milestone 1, this crate handles JPEG/PNG decode, exposure adjustment
-//! (CPU-based), and JPEG/PNG encode. GPU compute shaders arrive in M2.
+//! An edit graph is first turned into a plan (`plan`), which a renderer then
+//! runs. `gpu` is the main renderer. `cpu` is the fallback and the reference that
+//! the GPU results are tested against.
 
+mod color;
+mod cpu;
 mod decode;
 mod encode;
 mod error;
-mod process;
+mod gpu;
+mod histogram;
+mod plan;
+mod renderer;
+mod source;
+#[cfg(test)]
+mod test_support;
+mod view;
 
+pub use cpu::{apply_edit_graph, render_view};
 pub use decode::{decode_image, image_dimensions};
 pub use encode::encode_image;
 pub use error::ImageError;
-pub use process::{apply_edit_graph, apply_exposure};
+pub use gpu::{GpuRenderer, GpuSource};
+pub use histogram::Histogram;
+pub use renderer::{HistogramTask, Photo, Preview, Renderer};
+pub use source::Source;
+pub use view::View;

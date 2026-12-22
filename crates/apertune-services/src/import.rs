@@ -4,7 +4,7 @@ use std::path::Path;
 
 use apertune_catalog::Catalog;
 use apertune_core::{EditGraph, ImageFormat, ImageRef};
-use apertune_image::{ImageError, decode_image};
+use apertune_image::{ImageError, Renderer, decode_image};
 use tracing::info;
 
 use crate::error::ServiceError;
@@ -13,7 +13,11 @@ use crate::session::ImageSession;
 /// Open an image, adding it to the catalog or restoring its saved edits.
 ///
 /// Without a catalog the image can still be edited, but edits are not saved.
-pub fn open_image(catalog: Option<&Catalog>, path: &Path) -> Result<ImageSession, ServiceError> {
+pub fn open_image(
+    catalog: Option<&Catalog>,
+    renderer: &Renderer,
+    path: &Path,
+) -> Result<ImageSession, ServiceError> {
     info!(path = %path.display(), "Opening image");
 
     let format = supported_format(path)?;
@@ -42,7 +46,7 @@ pub fn open_image(catalog: Option<&Catalog>, path: &Path) -> Result<ImageSession
     Ok(ImageSession {
         image_ref,
         graph,
-        original,
+        photo: renderer.prepare(original),
     })
 }
 

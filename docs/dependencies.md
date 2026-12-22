@@ -22,6 +22,8 @@ wrappers but are flagged below.
 | Need | Crate | License | Notes |
 |---|---|---|---|
 | GPU compute / rendering | `wgpu` | MIT OR Apache-2.0 | Core of the image pipeline. Backends: Vulkan (NVIDIA/AMD/Intel/Linux), Metal (Apple Silicon/macOS), DirectX 12 (Windows), OpenGL ES (fallback). See `openspec/specs/gpu-compute/spec.md` |
+| Shader parameters | `bytemuck` | Zlib OR Apache-2.0 OR MIT | Typed data to GPU buffers |
+| Waiting for GPU setup | `pollster` | Apache-2.0 OR MIT | Runs `wgpu` async calls without a runtime |
 | Image types & basic ops | `image` | MIT OR Apache-2.0 | Decode/encode JPEG, PNG, WebP, TIFF, AVIF, etc. |
 | RAW decoding (pure Rust) | `rawloader` | MIT OR Apache-2.0 | Broad camera support, no C deps |
 | RAW decoding (fallback) | `rawlib` or `rsraw` | MIT (bindings) | LibRaw bindings — wider camera support, C++ dep ⚠️ |

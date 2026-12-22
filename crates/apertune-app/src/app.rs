@@ -7,11 +7,13 @@ use std::path::{Path, PathBuf};
 
 use apertune_catalog::Catalog;
 use apertune_core::BaseAdjustments;
-use apertune_services::{ImageSession, export_image, open_image};
-use eframe::egui;
+use apertune_services::{ImageSession, Renderer, export_image, open_image};
+use eframe::{egui, egui_wgpu};
 use tracing::error;
 
 use crate::canvas::ImageCanvas;
+use crate::histogram::HistogramView;
+use crate::preview::PreviewTexture;
 use crate::theme;
 
 /// A main view, chosen with the module switcher.
@@ -31,7 +33,13 @@ pub struct ApertuneApp {
     unsaved_edits: bool,
     /// The active module.
     module: Module,
-    /// The image canvas widget.
+    /// Renders previews and exports.
+    renderer: Renderer,
+    /// The rendered preview of the session.
+    preview: PreviewTexture,
+    /// Histogram of the session.
+    histogram: HistogramView,
+    /// Zoom and pan of the canvas.
     canvas: ImageCanvas,
     /// Status message shown in the status bar.
     status_message: String,
@@ -50,7 +58,10 @@ impl ApertuneApp {
             session: None,
             unsaved_edits: false,
             module: Module::Develop,
-            canvas: ImageCanvas::new(),
+            renderer: create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref()),
+            preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
+            histogram: HistogramView::default(),
+            canvas: ImageCanvas::default(),
             status_message: "Ready".to_string(),
             status_is_error: false,
             export_quality: 90,
@@ -90,16 +101,16 @@ impl ApertuneApp {
     fn open(&mut self, path: &Path) {
         self.save_edits();
 
-        let opened = open_image(self.catalog.as_ref(), path)
-            .and_then(|session| Ok((session.render()?, session)));
-        match opened {
-            Ok((preview, session)) => {
+        match open_image(self.catalog.as_ref(), &self.renderer, path) {
+            Ok(session) => {
                 let info = session.image_ref();
                 self.show_status(format!(
                     "Loaded: {} ({}x{})",
                     info.filename, info.width, info.height
                 ));
-                self.canvas.set_image(preview);
+                self.canvas.reset_view();
+                self.histogram.reset();
+                self.preview.invalidate();
                 self.session = Some(session);
             }
             Err(e) => self.show_error("Failed to open image", &e),
@@ -113,23 +124,44 @@ impl ApertuneApp {
         };
         session.set_exposure(ev);
         self.unsaved_edits = true;
-
-        match session.render() {
-            Ok(preview) => self.canvas.update_image(preview),
-            Err(e) => self.show_error("Failed to update preview", &e),
-        }
+        self.preview.invalidate();
+        self.histogram.invalidate();
     }
 
     /// Write pending edits to the catalog. A failure is reported once, not retried.
-    fn save_edits(&mut self) {
+    ///
+    /// Returns `false` if there are edits that could not be saved.
+    fn save_edits(&mut self) -> bool {
         if !std::mem::take(&mut self.unsaved_edits) {
-            return;
+            return true;
         }
         if let (Some(catalog), Some(session)) = (&self.catalog, &self.session)
             && let Err(e) = session.save(catalog)
         {
             self.show_error("Failed to save edits", &e);
+            return false;
         }
+        self.catalog.is_some()
+    }
+
+    /// Save edits, tell the user, and exit, because the window cannot be drawn.
+    fn exit_after_device_loss(&mut self) -> ! {
+        let saved = if self.save_edits() {
+            "Your edits are saved."
+        } else {
+            "Your latest edits could not be saved."
+        };
+        // Drawn by the system, so it works without the graphics device.
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Apertune")
+            .set_description(format!(
+                "The graphics card stopped responding, and Apertune must close. \
+                 {saved} Please start Apertune again."
+            ))
+            .show();
+        // A normal exit would draw another frame first, which can crash.
+        std::process::exit(1)
     }
 
     /// Ask for a destination and export the image with edits applied.
@@ -149,7 +181,14 @@ impl ApertuneApp {
             .save_file();
         let Some(path) = file else { return };
 
-        match export_image(self.catalog.as_ref(), session, &path, self.export_quality) {
+        let result = export_image(
+            self.catalog.as_ref(),
+            &self.renderer,
+            session,
+            &path,
+            self.export_quality,
+        );
+        match result {
             Ok(()) => self.show_status(format!("Exported: {}", path.display())),
             Err(e) => self.show_error("Export failed", &e),
         }
@@ -178,6 +217,14 @@ impl ApertuneApp {
 
     /// Render the Develop panel.
     fn ui_develop_panel(&mut self, ui: &mut egui::Ui) {
+        if let Some(session) = &self.session
+            && let Err(e) = self.histogram.update(ui.ctx(), &self.renderer, session)
+        {
+            self.show_error("Failed to calculate histogram", &e);
+        }
+        self.histogram.ui(ui);
+        ui.separator();
+
         let mut ev = self
             .session
             .as_ref()
@@ -236,6 +283,24 @@ impl ApertuneApp {
         });
     }
 
+    /// Render the canvas with the visible part of the image.
+    fn ui_canvas(&mut self, ui: &mut egui::Ui) {
+        let Some(session) = &self.session else {
+            ImageCanvas::ui_empty(ui);
+            return;
+        };
+
+        let ctx = ui.ctx().clone();
+        let mut result = Ok(());
+        self.canvas.ui(ui, session.size(), |view| {
+            result = self.preview.update(&ctx, &self.renderer, session, view);
+            self.preview.texture()
+        });
+        if let Err(e) = result {
+            self.show_error("Failed to update preview", &e);
+        }
+    }
+
     /// Render the status bar.
     fn ui_status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
@@ -261,6 +326,27 @@ impl ApertuneApp {
     }
 }
 
+/// Render on the GPU that draws the window.
+fn create_renderer(ctx: &egui::Context, state: Option<&egui_wgpu::RenderState>) -> Renderer {
+    let Some(state) = state else {
+        return Renderer::cpu();
+    };
+    // The default is to panic. After a device loss, that would happen before the
+    // app can save edits and inform the user.
+    state
+        .device
+        .on_uncaptured_error(Box::new(|e| error!(error = %e, "Graphics error")));
+
+    let ctx = ctx.clone();
+    Renderer::for_window(
+        &state.adapter.get_info(),
+        state.device.clone(),
+        state.queue.clone(),
+        // Run `update` soon, which handles the loss.
+        move || ctx.request_repaint(),
+    )
+}
+
 /// Show a module that is designed but not built yet.
 fn ui_planned_module(ui: &mut egui::Ui, name: &str) {
     ui.add_enabled(false, egui::SelectableLabel::new(false, name))
@@ -276,6 +362,16 @@ fn catalog_path() -> PathBuf {
 
 impl eframe::App for ApertuneApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(debug_assertions)]
+        {
+            if self.renderer.reload_changed_shaders() {
+                self.preview.invalidate();
+                self.histogram.invalidate();
+            }
+            // Check again even without user input.
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+
         // Toolbar at top
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
             ui.add_space(4.0);
@@ -304,8 +400,15 @@ impl eframe::App for ApertuneApp {
 
         // Central canvas
         egui::CentralPanel::default().show(ctx, |ui| {
-            self.canvas.ui(ui);
+            self.ui_canvas(ui);
         });
+
+        if self.renderer.is_device_lost() {
+            self.exit_after_device_loss();
+        }
+        if let Some(notice) = self.renderer.take_notice() {
+            self.status_message = format!("{} — {notice}", self.status_message);
+        }
 
         // Save when the user lets go, not on every step of a drag.
         if !ctx.input(|i| i.pointer.any_down()) {
@@ -314,6 +417,13 @@ impl eframe::App for ApertuneApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_edits();
+    }
+}
+
+impl Drop for ApertuneApp {
+    /// Save edits even if the app ends because of a panic.
+    fn drop(&mut self) {
         self.save_edits();
     }
 }
