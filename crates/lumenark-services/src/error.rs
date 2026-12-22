@@ -14,6 +14,12 @@ pub enum ServiceError {
     #[error(transparent)]
     Catalog(#[from] CatalogError),
 
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+
     #[error("Refusing to overwrite an original image: {0}")]
     WouldOverwriteOriginal(PathBuf),
+
+    #[error("Destination file already exists: {0}")]
+    DestinationExists(PathBuf),
 }

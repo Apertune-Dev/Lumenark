@@ -190,7 +190,7 @@ impl LumenarkApp {
             self.export_quality,
         );
         match result {
-            Ok(()) => self.show_status(format!("Exported: {}", path.display())),
+            Ok(written_path) => self.show_status(format!("Exported: {}", written_path.display())),
             Err(e) => self.show_error("Export failed", &e),
         }
     }

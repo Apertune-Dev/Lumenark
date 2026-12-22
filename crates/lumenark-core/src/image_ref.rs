@@ -2,8 +2,19 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
+
+/// Compute a BLAKE3 content hash of a file.
+///
+/// Used for duplicate detection — two files with the same hash have
+/// identical contents regardless of filename or location.
+pub fn compute_file_hash(path: &Path) -> std::io::Result<String> {
+    let mut hasher = blake3::Hasher::new();
+    let mut file = std::fs::File::open(path)?;
+    std::io::copy(&mut file, &mut hasher)?;
+    Ok(hasher.finalize().to_hex().to_string())
+}
 
 /// Unique identifier for an image in the catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -228,5 +239,40 @@ mod tests {
             "hash".to_string(),
         );
         assert_eq!(image_ref.filename, "IMG_2847.jpg");
+    }
+
+    #[test]
+    fn test_compute_file_hash_same_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let path_a = dir.path().join("a.jpg");
+        let path_b = dir.path().join("b.jpg");
+        std::fs::write(&path_a, b"identical content").unwrap();
+        std::fs::write(&path_b, b"identical content").unwrap();
+
+        let hash_a = compute_file_hash(&path_a).unwrap();
+        let hash_b = compute_file_hash(&path_b).unwrap();
+        assert_eq!(hash_a, hash_b, "Same content must produce same hash");
+    }
+
+    #[test]
+    fn test_compute_file_hash_different_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let path_a = dir.path().join("a.jpg");
+        let path_b = dir.path().join("b.jpg");
+        std::fs::write(&path_a, b"content A").unwrap();
+        std::fs::write(&path_b, b"content B").unwrap();
+
+        let hash_a = compute_file_hash(&path_a).unwrap();
+        let hash_b = compute_file_hash(&path_b).unwrap();
+        assert_ne!(
+            hash_a, hash_b,
+            "Different content must produce different hashes"
+        );
+    }
+
+    #[test]
+    fn test_compute_file_hash_nonexistent() {
+        let result = compute_file_hash(Path::new("/nonexistent/file.jpg"));
+        assert!(result.is_err());
     }
 }

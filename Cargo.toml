@@ -45,6 +45,7 @@ rfd = "0.18"
 directories = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
+blake3 = "1"
 
 # Build scripts
 winresource = "0.1"
@@ -83,7 +84,7 @@ targets = [
 # Which actions to run on PRs
 pr-run-mode = "plan"
 # Installers to produce
-installers = ["shell", "powershell", "npm", "homebrew"]
+installers = ["shell", "powershell", "npm", "homebrew", "msi"]
 # Tap name for Homebrew
 tap = "Apertune-Dev/homebrew-tap"
 # Publish jobs to run on tag push
@@ -92,6 +93,11 @@ publish-jobs = ["homebrew"]
 create-release = true
 # GitHub API token for releases (set as secret)
 github-release-timestamp = true
+
+# macOS .app bundle configuration
+[workspace.metadata.dist.mac-pkg-config]
+identifier = "dev.lumenark.app"
+name = "Lumenark"
 
 # Package the lumenark binary
 [workspace.metadata.dist.dependencies.lumenark]

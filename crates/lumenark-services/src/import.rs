@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use lumenark_catalog::Catalog;
-use lumenark_core::{EditGraph, ImageFormat, ImageRef};
+use lumenark_core::{EditGraph, ImageFormat, ImageRef, compute_file_hash};
 use lumenark_image::{ImageError, Renderer, decode_image};
 use tracing::info;
 
@@ -32,8 +32,7 @@ pub fn open_image(
         (Some(catalog), Some(existing)) => catalog.get_image(existing.id)?,
         (catalog, _) => {
             let (width, height) = original.dimensions();
-            // Placeholder until content hashing arrives with duplicate detection.
-            let file_hash = format!("{}:{}:{}", path.display(), width, height);
+            let file_hash = compute_file_hash(path)?;
             let image_ref = ImageRef::new(path.to_path_buf(), width, height, format, file_hash);
             if let Some(catalog) = catalog {
                 catalog.insert_image(&image_ref)?;

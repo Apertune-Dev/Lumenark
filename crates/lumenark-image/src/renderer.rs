@@ -125,10 +125,24 @@ impl Renderer {
 
     /// Render the whole photo at full resolution.
     pub fn render_full(&self, photo: &Photo, graph: &EditGraph) -> Result<RgbaImage, ImageError> {
-        if Plan::new(graph)?.uniform_gain() == Some(1.0) {
-            // Without edits, keep every pixel exactly as it is.
+        let plan = Plan::new(graph)?;
+
+        // Fast-path: no edits — return the original pixels exactly.
+        if plan.uniform_gain() == Some(1.0) {
             return Ok(photo.source.image().clone());
         }
+
+        // Fast-path: uniform gain (simple exposure) — CPU is faster than GPU
+        // round-trip for a single multiply per pixel. The GPU path has texture
+        // upload + compute + readback overhead that dominates for simple edits.
+        // cpu::apply_edit_graph internally uses the same uniform_gain fast-path.
+        if plan.uniform_gain().is_some() {
+            let mut image = photo.source.image().clone();
+            cpu::apply_edit_graph(&mut image, graph)?;
+            return Ok(image);
+        }
+
+        // Complex graph — use GPU with CPU fallback.
         self.on_gpu(photo, |gpu, source| gpu.render_full(source, graph))
             .unwrap_or_else(|| {
                 let mut image = photo.source.image().clone();

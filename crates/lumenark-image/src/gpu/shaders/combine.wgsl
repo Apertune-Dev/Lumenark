@@ -106,10 +106,13 @@ fn shape_strength(component: Component, position: vec2f, original: vec3f) -> f32
             let soft = a.z + feather;
             return fade(-a.x, soft - a.x, -encoded) * fade(a.y, a.y + soft, encoded);
         }
-        default: { // color range: a = color, tolerance
+        case 3u: { // color range: a = color, tolerance
             let difference = encode(original) - a.rgb;
             let distance = sqrt(dot(difference, difference) / 3.0);
             return fade(a.w, a.w + feather, distance);
+        }
+        default: { // brush/AI masks (255) and unknown shapes: no effect yet (M4)
+            return 0.0;
         }
     }
 }

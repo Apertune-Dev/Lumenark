@@ -85,6 +85,9 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
             let distance = (distance_squared / 3.0).sqrt();
             fade(*tolerance, tolerance + feather, distance)
         }
+        // Brush and AI masks have a storage format but no renderer yet.
+        // They evaluate to zero (no effect) until the Layers screen (M4).
+        MaskShape::Brush { .. } | MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => 0.0,
     }
 }
 

@@ -104,6 +104,11 @@ impl ShapeParams {
                 color: [red, green, blue],
                 tolerance,
             } => (3, [red, green, blue, tolerance], [0.0; 4]),
+            // Brush and AI masks have no GPU renderer yet (M4).
+            // Shape 255 signals the shader to output zero.
+            MaskShape::Brush { .. } | MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => {
+                (255, [0.0; 4], [0.0; 4])
+            }
         };
         Self {
             combine: match component.combine {
