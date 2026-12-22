@@ -68,7 +68,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | Crate | Responsibility | Status |
 |---|---|---|
 | `apertune-core` | Domain types and edit graph. No I/O | Exists |
-| `apertune-image` | Decode, process, encode. Later rendering through `wgpu` | Exists |
+| `apertune-image` | Decode, render on the GPU (`wgpu`) or CPU, encode | Exists |
 | `apertune-catalog` | SQLite schema, migrations, queries | Exists |
 | `apertune-services` | Workflows shared by all frontends (ADR-011) | Exists |
 | `apertune-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
@@ -95,6 +95,20 @@ in `apertune-services`. Only opening, editing and exporting exist so far.
   exported to XMP sidecars.
 - **Rendering is on-demand.** The preview pipeline evaluates the edit graph
   through a GPU compute pipeline (wgpu). Export re-renders at full resolution.
+
+How `apertune-image` renders:
+
+1. `plan.rs` turns the edit graph into a flat list of steps and rejects edits that
+   cannot be rendered yet. Both renderers run this plan.
+2. `gpu/` runs it with one compute shader pass per step. The photo is uploaded once.
+   Previews cover only the visible part at screen resolution. Exports are rendered in
+   tiles. The desktop app passes in the device that draws its window, so previews are
+   shown without copying them.
+3. `cpu/` gives the same result without a GPU, and is the reference in tests.
+4. `renderer.rs` chooses between them and falls back to the CPU on errors.
+
+A new adjustment needs a step in `plan.rs`, an implementation in both renderers, and a
+test that compares them.
 
 ### 2. Edit graph: layers as first-class citizens
 
@@ -166,9 +180,9 @@ See `openspec/specs/mcp-server/spec.md` for the full specification.
 - **GPU pipeline:** `wgpu` compute shaders for ALL image operations — see
   `openspec/specs/gpu-compute/spec.md` for the full GPU compute specification.
   Supports NVIDIA (Vulkan/DX12/Metal), AMD (Vulkan/DX12/Metal), Intel
-  (Vulkan/DX12/Metal/OpenGL ES), and Apple Silicon (Metal). A dedicated render
-  thread submits work and returns textures to the UI. CPU fallback with SIMD
-  when no GPU is available.
+  (Vulkan/DX12/Metal/OpenGL ES), and Apple Silicon (Metal). The UI thread submits
+  work without waiting for it, except for exports. A CPU fallback on multiple
+  threads is used when no GPU is available.
 - **Job queue:** persistent queue (SQLite-backed) for export batches, imports,
   and AI operations. Survives app restarts.
 

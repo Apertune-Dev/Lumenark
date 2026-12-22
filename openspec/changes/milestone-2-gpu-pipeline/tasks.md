@@ -65,5 +65,5 @@ requirement is less than 10 ms.
 ## Finish
 
 - [ ] Check the app by hand on Linux, and on Windows and macOS if available
-- [ ] Update `docs/architecture.md` and `docs/roadmap.md`
+- [x] Update `docs/architecture.md` and `docs/roadmap.md`
 - [ ] Merge delta specs and archive this change
