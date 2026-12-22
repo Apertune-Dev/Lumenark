@@ -45,6 +45,9 @@ directories = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 
+# Build scripts
+winresource = "0.1"
+
 # Enforced in CI, where warnings are errors. Thresholds live in clippy.toml.
 [workspace.lints.rust]
 unsafe_code = "deny" # FFI wrapper crates may override this explicitly

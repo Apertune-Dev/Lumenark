@@ -96,6 +96,9 @@ output/
 !crates/*/tests/fixtures/**
 !tests/fixtures/**
 
+# Allow app icons
+!assets/icons/**
+
 # === Build Artifacts ===
 *.profraw
 *.profdata
