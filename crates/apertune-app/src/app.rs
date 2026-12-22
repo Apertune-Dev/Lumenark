@@ -7,11 +7,13 @@ use std::path::{Path, PathBuf};
 
 use apertune_catalog::Catalog;
 use apertune_core::BaseAdjustments;
-use apertune_services::{ImageSession, export_image, open_image};
-use eframe::egui;
-use tracing::error;
+use apertune_image::GpuRenderer;
+use apertune_services::{ImageSession, Renderer, export_image, open_image};
+use eframe::{egui, egui_wgpu};
+use tracing::{error, info, warn};
 
 use crate::canvas::ImageCanvas;
+use crate::preview::PreviewTexture;
 use crate::theme;
 
 /// A main view, chosen with the module switcher.
@@ -31,7 +33,11 @@ pub struct ApertuneApp {
     unsaved_edits: bool,
     /// The active module.
     module: Module,
-    /// The image canvas widget.
+    /// Renders previews and exports.
+    renderer: Renderer,
+    /// The rendered preview of the session.
+    preview: PreviewTexture,
+    /// Zoom and pan of the canvas.
     canvas: ImageCanvas,
     /// Status message shown in the status bar.
     status_message: String,
@@ -50,7 +56,9 @@ impl ApertuneApp {
             session: None,
             unsaved_edits: false,
             module: Module::Develop,
-            canvas: ImageCanvas::new(),
+            renderer: create_renderer(cc.wgpu_render_state.as_ref()),
+            preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
+            canvas: ImageCanvas::default(),
             status_message: "Ready".to_string(),
             status_is_error: false,
             export_quality: 90,
@@ -90,16 +98,15 @@ impl ApertuneApp {
     fn open(&mut self, path: &Path) {
         self.save_edits();
 
-        let opened = open_image(self.catalog.as_ref(), path)
-            .and_then(|session| Ok((session.render()?, session)));
-        match opened {
-            Ok((preview, session)) => {
+        match open_image(self.catalog.as_ref(), &self.renderer, path) {
+            Ok(session) => {
                 let info = session.image_ref();
                 self.show_status(format!(
                     "Loaded: {} ({}x{})",
                     info.filename, info.width, info.height
                 ));
-                self.canvas.set_image(preview);
+                self.canvas.reset_view();
+                self.preview.invalidate();
                 self.session = Some(session);
             }
             Err(e) => self.show_error("Failed to open image", &e),
@@ -113,11 +120,7 @@ impl ApertuneApp {
         };
         session.set_exposure(ev);
         self.unsaved_edits = true;
-
-        match session.render() {
-            Ok(preview) => self.canvas.update_image(preview),
-            Err(e) => self.show_error("Failed to update preview", &e),
-        }
+        self.preview.invalidate();
     }
 
     /// Write pending edits to the catalog. A failure is reported once, not retried.
@@ -149,7 +152,14 @@ impl ApertuneApp {
             .save_file();
         let Some(path) = file else { return };
 
-        match export_image(self.catalog.as_ref(), session, &path, self.export_quality) {
+        let result = export_image(
+            self.catalog.as_ref(),
+            &self.renderer,
+            session,
+            &path,
+            self.export_quality,
+        );
+        match result {
             Ok(()) => self.show_status(format!("Exported: {}", path.display())),
             Err(e) => self.show_error("Export failed", &e),
         }
@@ -236,6 +246,24 @@ impl ApertuneApp {
         });
     }
 
+    /// Render the canvas with the visible part of the image.
+    fn ui_canvas(&mut self, ui: &mut egui::Ui) {
+        let Some(session) = &self.session else {
+            ImageCanvas::ui_empty(ui);
+            return;
+        };
+
+        let ctx = ui.ctx().clone();
+        let mut result = Ok(());
+        self.canvas.ui(ui, session.size(), |view| {
+            result = self.preview.update(&ctx, &self.renderer, session, view);
+            self.preview.texture()
+        });
+        if let Err(e) = result {
+            self.show_error("Failed to update preview", &e);
+        }
+    }
+
     /// Render the status bar.
     fn ui_status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
@@ -258,6 +286,28 @@ impl ApertuneApp {
                 }
             });
         });
+    }
+}
+
+/// Render on the GPU that draws the window, unless it is only emulated.
+fn create_renderer(state: Option<&egui_wgpu::RenderState>) -> Renderer {
+    let Some(state) = state else {
+        return Renderer::cpu();
+    };
+    let adapter = state.adapter.get_info();
+    if adapter.device_type == wgpu::DeviceType::Cpu {
+        warn!(adapter = adapter.name, "No GPU found, rendering on the CPU");
+        return Renderer::cpu();
+    }
+    match GpuRenderer::new(state.device.clone(), state.queue.clone()) {
+        Ok(gpu) => {
+            info!(adapter = adapter.name, "Rendering on the GPU");
+            Renderer::gpu(gpu)
+        }
+        Err(e) => {
+            warn!(error = %e, "Cannot use the GPU, rendering on the CPU");
+            Renderer::cpu()
+        }
     }
 }
 
@@ -304,7 +354,7 @@ impl eframe::App for ApertuneApp {
 
         // Central canvas
         egui::CentralPanel::default().show(ctx, |ui| {
-            self.canvas.ui(ui);
+            self.ui_canvas(ui);
         });
 
         // Save when the user lets go, not on every step of a drag.

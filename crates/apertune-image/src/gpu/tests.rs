@@ -82,6 +82,26 @@ fn test_known_exposure_values() {
 }
 
 #[test]
+fn test_display_multiplies_encoded_color_by_alpha() {
+    // Encoded 200 at 50% alpha must become encoded 100.
+    let image = RgbaImage::from_pixel(1, 1, Rgba([200, 200, 200, 128]));
+    let view = View::full([1, 1]);
+    for (name, renderer) in RENDERERS.iter() {
+        let source = renderer.upload(&image).unwrap();
+        let shown = renderer
+            .render_for_display(&source, &graph(vec![]), view)
+            .unwrap();
+        let (buffer, bytes_per_row) = renderer.encode(&shown);
+        let result = renderer.read_back(&buffer, bytes_per_row, [1, 1]).unwrap();
+        assert_eq!(
+            result.get_pixel(0, 0),
+            &Rgba([100, 100, 100, 128]),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn test_extreme_exposure() {
     // 2^20 is more than a half float can hold.
     let layers = vec![Layer::exposure(4.0); 5];

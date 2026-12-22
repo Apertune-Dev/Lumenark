@@ -173,11 +173,11 @@ version = "0.1.0"
 dependencies = [
  "apertune-catalog",
  "apertune-core",
+ "apertune-image",
  "apertune-services",
  "directories",
  "eframe",
  "egui",
- "image",
  "rfd",
  "tracing",
  "tracing-subscriber",

@@ -11,6 +11,7 @@ mod encode;
 mod error;
 mod gpu;
 mod plan;
+mod renderer;
 mod source;
 #[cfg(test)]
 mod test_support;
@@ -21,5 +22,6 @@ pub use decode::{decode_image, image_dimensions};
 pub use encode::encode_image;
 pub use error::ImageError;
 pub use gpu::{GpuRenderer, GpuSource};
+pub use renderer::{Photo, Preview, Renderer};
 pub use source::Source;
 pub use view::View;

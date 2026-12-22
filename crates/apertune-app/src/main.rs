@@ -2,9 +2,29 @@
 
 mod app;
 mod canvas;
+mod preview;
 mod theme;
 
+use std::sync::Arc;
+
+use eframe::egui_wgpu;
 use tracing_subscriber::EnvFilter;
+
+/// Let textures be as large as the graphics card allows, instead of 8192 pixels.
+fn graphics_setup() -> egui_wgpu::WgpuConfiguration {
+    let setup = egui_wgpu::WgpuSetupCreateNew {
+        device_descriptor: Arc::new(|adapter| wgpu::DeviceDescriptor {
+            label: Some("apertune"),
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    egui_wgpu::WgpuConfiguration {
+        wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(setup),
+        ..Default::default()
+    }
+}
 
 fn main() -> eframe::Result<()> {
     // Initialize logging
@@ -19,6 +39,7 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu, // ADR-004
+        wgpu_options: graphics_setup(),
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 800.0])
             .with_min_inner_size([800.0, 600.0])

@@ -1,36 +1,55 @@
 //! A decoded photo prepared for rendering at any size.
 
+use std::sync::OnceLock;
+
 use image::{Rgba, RgbaImage};
 
 use crate::color::{decode_u8, encode_u8};
 use crate::view::View;
 
 /// A photo with successively halved copies (mipmaps) for smooth downscaling.
+///
+/// The copies are made on first use, so photos rendered on the GPU skip them.
 pub struct Source {
-    /// Level 0 is the full image. Each further level has half the size.
-    levels: Vec<RgbaImage>,
+    image: RgbaImage,
+    /// Each level has half the size of the one before, starting with half of `image`.
+    smaller: OnceLock<Vec<RgbaImage>>,
 }
 
 impl Source {
     pub fn new(image: RgbaImage) -> Self {
-        let mut levels = vec![image];
-        while let Some(last) = levels.last()
-            && last.width().max(last.height()) > 1
-        {
-            let next = halve(last);
-            levels.push(next);
+        Self {
+            image,
+            smaller: OnceLock::new(),
         }
-        Self { levels }
     }
 
     /// The full-size photo.
     pub fn image(&self) -> &RgbaImage {
-        &self.levels[0]
+        &self.image
     }
 
-    /// The mipmap level to sample for a view.
+    /// The mipmap level to sample for a view. Level 0 is the full-size photo.
     pub(crate) fn level_for(&self, view: View) -> &RgbaImage {
-        &self.levels[view.mip_level(self.levels.len() as u32) as usize]
+        let level_count = self.image.width().max(self.image.height()).max(1).ilog2() + 1;
+        match view.mip_level(level_count) {
+            0 => &self.image,
+            level => &self.smaller()[level as usize - 1],
+        }
+    }
+
+    fn smaller(&self) -> &[RgbaImage] {
+        self.smaller.get_or_init(|| {
+            let mut levels: Vec<RgbaImage> = Vec::new();
+            loop {
+                let last = levels.last().unwrap_or(&self.image);
+                if last.width().max(last.height()) <= 1 {
+                    return levels;
+                }
+                let next = halve(last);
+                levels.push(next);
+            }
+        })
     }
 }
 
@@ -61,8 +80,8 @@ mod tests {
     #[test]
     fn test_levels_halve_down_to_one_pixel() {
         let source = Source::new(RgbaImage::new(9, 4));
-        let sizes: Vec<_> = source.levels.iter().map(RgbaImage::dimensions).collect();
-        assert_eq!(sizes, [(9, 4), (4, 2), (2, 1), (1, 1)]);
+        let sizes: Vec<_> = source.smaller().iter().map(RgbaImage::dimensions).collect();
+        assert_eq!(sizes, [(4, 2), (2, 1), (1, 1)]);
     }
 
     #[test]

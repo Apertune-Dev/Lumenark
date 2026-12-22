@@ -93,6 +93,35 @@ impl GpuRenderer {
         catch_errors(&self.device, || self.run(&plan, source, view, &mut pool))
     }
 
+    /// Render part of a photo to a texture that `egui` can draw.
+    pub fn render_for_display(
+        &self,
+        source: &GpuSource,
+        graph: &EditGraph,
+        view: View,
+    ) -> Result<wgpu::Texture, ImageError> {
+        let linear = self.render(source, graph, view)?;
+        let mut pool = self.lock();
+        let shown = catch_errors(&self.device, || {
+            let output = working_texture(&self.device, view.output);
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            dispatch(
+                &self.device,
+                &mut encoder,
+                &self.pipelines.display,
+                &[
+                    wgpu::BindingResource::TextureView(&linear.create_view(&Default::default())),
+                    wgpu::BindingResource::TextureView(&output.create_view(&Default::default())),
+                ],
+                view.output,
+            );
+            self.queue.submit([encoder.finish()]);
+            output
+        })?;
+        pool.push(linear);
+        Ok(shown)
+    }
+
     /// Render part of a photo and copy the result back as an sRGB image.
     pub fn render_to_image(
         &self,
@@ -346,27 +375,27 @@ impl Frame<'_> {
     }
 
     fn working_texture(&mut self) -> wgpu::Texture {
-        if let Some(texture) = self.unused.pop() {
-            return texture;
-        }
-        let [width, height] = self.view.output;
-        self.renderer
-            .device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("working"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: WORKING_FORMAT,
-                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })
+        self.unused
+            .pop()
+            .unwrap_or_else(|| working_texture(&self.renderer.device, self.view.output))
     }
+}
+
+fn working_texture(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("working"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: WORKING_FORMAT,
+        usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
 }
 
 /// Run a compute shader over `size` pixels. Bindings are numbered in order.

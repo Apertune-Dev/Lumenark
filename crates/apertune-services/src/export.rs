@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use apertune_catalog::Catalog;
-use apertune_image::encode_image;
+use apertune_image::{Renderer, encode_image};
 use tracing::info;
 
 use crate::error::ServiceError;
@@ -15,6 +15,7 @@ use crate::session::ImageSession;
 /// `quality` is the JPEG quality (1-100) and is ignored for PNG.
 pub fn export_image(
     catalog: Option<&Catalog>,
+    renderer: &Renderer,
     session: &ImageSession,
     destination: &Path,
     quality: u8,
@@ -25,7 +26,7 @@ pub fn export_image(
         ));
     }
 
-    encode_image(&session.render()?, destination, quality)?;
+    encode_image(&session.render_full(renderer)?, destination, quality)?;
     info!(path = %destination.display(), "Exported image");
     Ok(())
 }

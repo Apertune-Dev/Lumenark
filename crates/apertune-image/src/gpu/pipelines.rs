@@ -14,6 +14,7 @@ pub struct Pipelines {
     pub sample: wgpu::ComputePipeline,
     pub combine: wgpu::ComputePipeline,
     pub encode: wgpu::ComputePipeline,
+    pub display: wgpu::ComputePipeline,
     pub halve: wgpu::RenderPipeline,
 }
 
@@ -23,6 +24,7 @@ impl Pipelines {
             sample: compute(device, "sample", include_str!("shaders/sample.wgsl")),
             combine: compute(device, "combine", include_str!("shaders/combine.wgsl")),
             encode: compute(device, "encode", include_str!("shaders/encode.wgsl")),
+            display: compute(device, "display", include_str!("shaders/display.wgsl")),
             halve: halve(device),
         }
     }

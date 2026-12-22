@@ -22,11 +22,23 @@ Each phase ends with passing checks and leaves the app usable.
 
 ## Phase 3: Preview
 
-- [ ] Request the adapter's texture size limit
-- [ ] Render the visible region and show the texture without readback
-- [ ] Render again on zoom, pan and window resize
-- [ ] Remove the display downscaling from `canvas.rs`
-- [ ] Measure slider latency on the integrated GPU and record it here
+- [x] Request the adapter's texture size limit
+- [x] Render the visible region and show the texture without readback
+- [x] Render again on zoom, pan and window resize
+- [x] Remove the display downscaling from `canvas.rs`
+- [x] Measure slider latency on the integrated GPU and record it here
+
+Measured on 2026-12-22 with a 60 MP photo, release build. "Integrated" is the AMD GPU of
+a Ryzen 7 9850X3D, rendering without a window because the desktop runs on the other GPU.
+The other rows are from slider change to finished frame in the app, without vsync.
+
+| Renderer | Preview size | Exposure | Exposure and 10 layers |
+|---|---|---|---|
+| Integrated | 1307×871 | 2.6 ms | 9.5 ms |
+| Integrated | 2560×1707 | 8.3 ms | 33 ms |
+| Integrated | 3840×2560 | 18 ms | 76 ms |
+| RTX 5070, in the app | 1307×871 | 0.3 ms | not measured |
+| CPU fallback, in the app | 1307×871 | 8.7 ms | not measured |
 
 ## Phase 4: Export and fallback
 

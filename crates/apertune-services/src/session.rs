@@ -2,18 +2,18 @@
 
 use apertune_catalog::Catalog;
 use apertune_core::{EditGraph, ImageRef};
-use apertune_image::apply_edit_graph;
+use apertune_image::{Photo, Preview, Renderer, View};
 use image::RgbaImage;
 
 use crate::error::ServiceError;
 
-/// One open image: its catalog reference, edits, and unedited pixels.
+/// One open image: its catalog reference, edits, and unedited photo.
 ///
 /// These always belong together. Replace the whole session to switch images.
 pub struct ImageSession {
     pub(crate) image_ref: ImageRef,
     pub(crate) graph: EditGraph,
-    pub(crate) original: RgbaImage,
+    pub(crate) photo: Photo,
 }
 
 impl ImageSession {
@@ -27,13 +27,21 @@ impl ImageSession {
         &self.graph
     }
 
-    /// Render the image with all edits applied. The original pixels are kept.
+    /// Width and height of the photo in pixels.
+    pub fn size(&self) -> [u32; 2] {
+        self.photo.size()
+    }
+
+    /// Render the visible part of the image with all edits applied.
     ///
     /// Fails if the edits contain something the renderer does not support yet.
-    pub fn render(&self) -> Result<RgbaImage, ServiceError> {
-        let mut rendered = self.original.clone();
-        apply_edit_graph(&mut rendered, &self.graph)?;
-        Ok(rendered)
+    pub fn preview(&self, renderer: &Renderer, view: View) -> Result<Preview, ServiceError> {
+        Ok(renderer.preview(&self.photo, &self.graph, view)?)
+    }
+
+    /// Render the whole image at full resolution with all edits applied.
+    pub fn render_full(&self, renderer: &Renderer) -> Result<RgbaImage, ServiceError> {
+        Ok(renderer.render_full(&self.photo, &self.graph)?)
     }
 
     /// Set the exposure of the whole image, in EV.
