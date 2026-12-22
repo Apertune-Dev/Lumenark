@@ -10,8 +10,8 @@ Four UI mock-up styles were created in `mockups/` for evaluation:
 
 | # | Style | Status |
 |---|---|---|
-| 1 | Capture One Dark | ✅ Liked — dense, professional |
-| 2 | Lightroom Clean | ✅ Liked — modern, balanced |
+| 1 | Lumenark Dark | ✅ Liked — dense, professional |
+| 2 | Lumenark Light | ✅ Liked — modern, balanced |
 | 3 | ~~Minimal Focus~~ | ❌ Rejected by project owner |
 | 4 | Nordic Light | ✅ Liked — light theme option |
 | 5 | Studio Pro | ✅ Liked — customizable accents |

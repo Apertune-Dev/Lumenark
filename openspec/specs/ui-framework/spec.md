@@ -167,8 +167,8 @@ switching. Theme settings SHALL include:
   user judges color
 - **Font size**: UI scale adjustment for accessibility
 
-Preset themes SHALL be provided as starting points (e.g. "Capture One Dark",
-"Lightroom Clean", "Nordic Light", "Studio Pro" — see `mockups/`), and users
+Preset themes SHALL be provided as starting points (e.g. "Lumenark Dark",
+"Lumenark Light", "Nordic Light", "Studio Pro" — see `mockups/`), and users
 SHALL be able to modify any preset and save it as a custom theme.
 
 #### Scenario: Customize accent color
