@@ -81,7 +81,8 @@ impl ImageCanvas {
     fn handle_input(&mut self, ui: &egui::Ui, area: Rect) {
         let response = ui.interact(area, ui.id().with("canvas"), egui::Sense::click_and_drag());
         if response.hovered() {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+            // The smoothed value would arrive spread over about 0.1 seconds.
+            let scroll = ui.input(|i| i.raw_scroll_delta.y);
             self.zoom = (self.zoom * (scroll * 0.001).exp()).clamp(0.1, 10.0);
         }
         if response.dragged() {
@@ -155,6 +156,33 @@ mod tests {
         for (a, e) in actual.iter().zip(expected) {
             assert!((a - e).abs() < 0.1, "{actual:?} is not {expected:?}");
         }
+    }
+
+    #[test]
+    fn test_scrolling_zooms_without_delay() {
+        let ctx = egui::Context::default();
+        let mut canvas = ImageCanvas::default();
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(AREA),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| canvas.ui(ui, IMAGE, |_| None));
+            });
+            canvas.zoom
+        };
+        frame(vec![egui::Event::PointerMoved(AREA.center())]);
+        assert_eq!(frame(vec![]), 1.0);
+
+        let zoomed = frame(vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, 100.0),
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!((zoomed - 0.1_f32.exp()).abs() < 1e-4);
+        assert_eq!(frame(vec![]), zoomed, "nothing follows later");
     }
 
     #[test]

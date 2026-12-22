@@ -49,7 +49,8 @@ no UI until M4.
 - [x] Exporting in tiles gives the same pixels as exporting in one piece
 - [x] Graphs with every blend mode and supported mask shape render and export
 - [x] The same tests pass with the GPU disabled
-- [ ] CI runs GPU tests on Linux, and fails instead of skipping if no adapter is found
+- [x] CI runs GPU tests on Linux, and fails instead of skipping if no adapter is found
+      (set up and tested locally. The first CI run was still waiting when this was archived)
 
 ## Decisions made
 

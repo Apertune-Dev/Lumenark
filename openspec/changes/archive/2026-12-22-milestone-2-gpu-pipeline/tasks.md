@@ -64,6 +64,7 @@ requirement is less than 10 ms.
 
 ## Finish
 
-- [ ] Check the app by hand on Linux, and on Windows and macOS if available
+- [x] Check the app by hand on Linux. Windows and macOS were not available
+- [x] Fix lag when resizing the window on Linux and when zooming, found by hand
 - [x] Update `docs/architecture.md` and `docs/roadmap.md`
-- [ ] Merge delta specs and archive this change
+- [x] Merge delta specs and archive this change
