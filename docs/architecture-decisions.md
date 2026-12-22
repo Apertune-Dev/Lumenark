@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADRs)
 
-This document records **binding** architectural decisions for Apertune. Each ADR
+This document records **binding** architectural decisions for Lumenark. Each ADR
 describes not just WHAT was decided but WHY, and what alternatives were
 considered. AI agents and human developers MUST follow these decisions unless
 a new ADR explicitly supersedes them.
@@ -22,20 +22,20 @@ Use a Cargo workspace with separate crates per subsystem:
 
 ```
 crates/
-├── apertune-core/      # Domain types, edit graph (no I/O, no UI)
-├── apertune-image/     # Image decode, process, encode
-├── apertune-catalog/   # SQLite storage
-├── apertune-import/    # File and camera import
-├── apertune-ai/        # AI provider abstraction
-├── apertune-export/    # Export pipeline
-├── apertune-mcp/       # MCP server
-├── apertune-cli/       # Headless CLI
-└── apertune-app/       # egui desktop app (only crate with UI deps)
+├── lumenark-core/      # Domain types, edit graph (no I/O, no UI)
+├── lumenark-image/     # Image decode, process, encode
+├── lumenark-catalog/   # SQLite storage
+├── lumenark-import/    # File and camera import
+├── lumenark-ai/        # AI provider abstraction
+├── lumenark-export/    # Export pipeline
+├── lumenark-mcp/       # MCP server
+├── lumenark-cli/       # Headless CLI
+└── lumenark-app/       # egui desktop app (only crate with UI deps)
 ```
 
 ### Rationale
 - **Testability:** Core logic testable without UI or GPU
-- **Dependency isolation:** UI framework only in `apertune-app`
+- **Dependency isolation:** UI framework only in `lumenark-app`
 - **Multiple frontends:** CLI and MCP server share core crates
 - **Compile times:** Changes to UI don't rebuild image processing
 
@@ -46,7 +46,7 @@ crates/
 ### Consequences
 - More upfront setup cost
 - Need to manage inter-crate dependencies carefully
-- `apertune-core` must have zero I/O dependencies (pure types)
+- `lumenark-core` must have zero I/O dependencies (pure types)
 
 ---
 
@@ -65,7 +65,7 @@ Use SQLite via `rusqlite` with the `bundled` feature (compiles SQLite from
 source, no system dependency).
 
 ### Rationale
-- **Single file:** Catalog is one `.apcat` file — easy backup, move, share
+- **Single file:** Catalog is one `.lumcat` file — easy backup, move, share
 - **Zero config:** No database server to install or configure
 - **Battle-tested:** Lightroom, Photoshop, and countless apps use SQLite
 - **SQL queries:** Smart collections are saved SQL queries
@@ -119,7 +119,7 @@ panels, and `egui_extras` for extended widgets.
 - Immediate mode requires discipline to avoid unnecessary re-renders
 - Accessibility (screen reader) support is improving but not best-in-class
 - Need to invest in keyboard shortcuts (photo editor requirement)
-- UI code isolated to `apertune-app` crate
+- UI code isolated to `lumenark-app` crate
 
 ---
 
@@ -190,7 +190,7 @@ the graph on-demand.
 - Rendering must re-evaluate the graph on every preview update
 - Need efficient graph evaluation (GPU pipeline essential)
 - Edit graph format must be versioned for forward compatibility
-- XMP export/import needs careful mapping of Apertune-specific operations
+- XMP export/import needs careful mapping of Lumenark-specific operations
 
 ---
 
@@ -293,7 +293,7 @@ Use `rawloader` (pure Rust) as the primary RAW decoder, with LibRaw bindings
 **Date:** 2025-01 (spec phase)
 
 ### Context
-Need to expose Apertune's functionality via the Model Context Protocol
+Need to expose Lumenark's functionality via the Model Context Protocol
 for AI agent integration.
 
 ### Decision
@@ -348,7 +348,7 @@ Per-capability routing is stored in user settings.
 
 ---
 
-## ADR-011: Application Layer in `apertune-services`
+## ADR-011: Application Layer in `lumenark-services`
 
 **Status:** Accepted
 **Date:** 2026-12
@@ -356,29 +356,29 @@ Per-capability routing is stored in user settings.
 
 ### Context
 The architecture shows an application layer shared by all frontends, but no crate
-was assigned to it. `apertune-core` cannot hold it because core must have no I/O.
-In M1 the import, edit, and export logic therefore ended up in `apertune-app`,
+was assigned to it. `lumenark-core` cannot hold it because core must have no I/O.
+In M1 the import, edit, and export logic therefore ended up in `lumenark-app`,
 where the CLI and MCP server could not reuse it.
 
 ### Decision
-Add `apertune-services`. It combines the catalog, image, and later capability
+Add `lumenark-services`. It combines the catalog, image, and later capability
 crates into complete workflows. Frontends call it and contain only presentation.
-`apertune-import` and `apertune-export` remain planned as capability crates that
+`lumenark-import` and `lumenark-export` remain planned as capability crates that
 services build on.
 
 ### Rationale
 - **One behavior:** Safety checks such as protecting originals apply everywhere
 - **Testability:** Whole workflows are tested without a window
-- **Core stays pure:** No I/O dependencies move into `apertune-core`
+- **Core stays pure:** No I/O dependencies move into `lumenark-core`
 
 ### Alternatives Considered
-- **Put it in `apertune-core`:** Rejected, violates the no-I/O rule of ADR-001
-- **Keep it in `apertune-app`:** Rejected, each frontend would reimplement it
+- **Put it in `lumenark-core`:** Rejected, violates the no-I/O rule of ADR-001
+- **Keep it in `lumenark-app`:** Rejected, each frontend would reimplement it
 - **One crate per service:** Rejected for now, too much overhead at this size
 
 ### Consequences
 - Adding a workflow touches services and a frontend
-- `apertune-services` must never depend on a UI crate
+- `lumenark-services` must never depend on a UI crate
 - Operations are synchronous until background jobs are introduced (ADR-006)
 
 ---
@@ -457,7 +457,7 @@ is converted back to linear light before opacity and mask are applied.
 | 008 | rawloader as Primary RAW Decoder | Accepted |
 | 009 | rmcp for MCP Server | Accepted |
 | 010 | AI Provider Trait Abstraction | Accepted |
-| 011 | Application Layer in `apertune-services` | Accepted |
+| 011 | Application Layer in `lumenark-services` | Accepted |
 | 012 | Tonal Adjustments in Linear Light | Accepted |
 | 013 | Blend Modes Use Encoded Values | Accepted |
 

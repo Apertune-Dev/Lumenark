@@ -1,8 +1,8 @@
-# Apertune — Project Vision
+# Lumenark — Project Vision
 
-## What is Apertune?
+## What is Lumenark?
 
-Apertune is a free and open-source RAW photo editor and digital asset manager
+Lumenark is a free and open-source RAW photo editor and digital asset manager
 (DAM) built in Rust. It is designed for photographers who want professional-grade
 tools without subscription fees, vendor lock-in, or privacy compromises.
 
@@ -38,7 +38,7 @@ compromise on image quality, workflow speed, or user freedom.
 
 ## Competitive Positioning
 
-| Dimension | Capture One | Lightroom Classic | darktable | **Apertune** |
+| Dimension | Capture One | Lightroom Classic | darktable | **Lumenark** |
 |---|---|---|---|---|
 | Price | Subscription / perpetual | Subscription | Free | **Free & open source** |
 | Layers | Yes (best-in-class) | Limited (masks only) | Masks + blending | **Yes (core paradigm)** |

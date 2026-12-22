@@ -1,9 +1,9 @@
 # Feature Comparison — Capture One, Lightroom Classic, darktable, RawTherapee
 
 This document catalogs the features found in competing applications. It serves as
-the input for Apertune's specification. Features marked **[C1]** come from
+the input for Lumenark's specification. Features marked **[C1]** come from
 Capture One, **[Lr]** from Lightroom Classic, **[dt]** from darktable, **[RT]**
-from RawTherapee, and **[AP]** are proposed as Apertune differentiators.
+from RawTherapee, and **[AP]** are proposed as Lumenark differentiators.
 
 ## 1. Import & Ingest
 
@@ -158,7 +158,7 @@ from RawTherapee, and **[AP]** are proposed as Apertune differentiators.
 |---|---|---|---|---|---|
 | Windows | ✅ | ✅ | ✅ | ✅ | |
 | macOS | ✅ | ✅ | ✅ | ✅ | |
-| Linux | ❌ | ❌ | ✅ | ✅ | **Apertune target** |
+| Linux | ❌ | ❌ | ✅ | ✅ | **Lumenark target** |
 | GPU acceleration | ✅ | ✅ | ✅ | ❌ | |
 | Apple Silicon native | ✅ | ✅ | ✅ | ✅ | |
 | HiDPI / Retina support | ✅ | ✅ | ✅ | ✅ | |
@@ -166,7 +166,7 @@ from RawTherapee, and **[AP]** are proposed as Apertune differentiators.
 | Dark / light theme | ✅ | ✅ | ✅ | ✅ | |
 | Multi-monitor (second window) | ✅ | ✅ | ✅ | ❌ | Loupe on second display |
 
-## Summary: Apertune Differentiators [AP]
+## Summary: Lumenark Differentiators [AP]
 
 1. **Layer-based editing as the core paradigm** (not an afterthought) — Capture One style
 2. **Local-first AI with per-feature provider routing** — user's hardware, user's choice

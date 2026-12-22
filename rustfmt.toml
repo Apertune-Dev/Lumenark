@@ -1,4 +1,4 @@
-# Apertune Rust formatting configuration
+# Lumenark Rust formatting configuration
 # https://rust-lang.github.io/rustfmt/
 
 edition = "2024"

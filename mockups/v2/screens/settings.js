@@ -18,7 +18,7 @@ template: `
 <div style="position: relative; width: 720px; height: 450px; overflow: hidden; border-radius: 4px; box-shadow: 0 0 0 1px var(--line)"><div style="width: 1440px; height: 900px; transform: scale(.5); transform-origin: 0 0"><screen-embed name="Develop" theme="{{th}}" accent="{{accP}}" density="{{den}}" canvas="{{can}}"></screen-embed></div></div>
 <h2 style="margin: 10px 0 0; font-size: 13px; font-weight: 600">Legibility</h2>
 <div style="display: grid; gap: 1px; max-width: 720px"><sc-for list="{{checks}}" as="c"><div style="display: grid; grid-template-columns: 1fr 90px 130px; align-items: center; height: 34px; border-top: 1px solid var(--line)"><span>{{c.n}}</span><span style="font-family: var(--num)">{{c.r}}</span><span style="font-weight: 500">{{c.v}}</span></div></sc-for></div>
-<span style="color: var(--dim)">Aim for 4.5 to 1. Apertune warns before saving a theme below that.</span>
+<span style="color: var(--dim)">Aim for 4.5 to 1. Lumenark warns before saving a theme below that.</span>
 </section>
 </div>`,
 create(Screen) {

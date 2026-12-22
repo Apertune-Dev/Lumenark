@@ -2,7 +2,7 @@
 
 ## High-Level Overview
 
-Apertune follows a **layered, modular architecture** with a strict separation
+Lumenark follows a **layered, modular architecture** with a strict separation
 between the image processing engine, the data layer, the application logic, and
 the presentation layer. This separation enables multiple frontends (desktop UI,
 MCP server, CLI, future web frontend) to share the same core.
@@ -12,13 +12,13 @@ MCP server, CLI, future web frontend) to share the same core.
 │                      Frontends                              │
 │  ┌──────────┐  ┌──────────────┐  ┌─────────────────────┐   │
 │  │ Desktop  │  │  MCP Server  │  │  CLI (headless)     │   │
-│  │ UI       │  │  (rmcp)      │  │  (apertune-cli)     │   │
+│  │ UI       │  │  (rmcp)      │  │  (lumenark-cli)     │   │
 │  │ (egui)   │  │              │  │                     │   │
 │  └────┬─────┘  └──────┬───────┘  └──────────┬──────────┘   │
 └───────┼───────────────┼─────────────────────┼──────────────┘
         │               │                     │
 ┌───────▼───────────────▼─────────────────────▼──────────────┐
-│              Application Layer (apertune-services)          │
+│              Application Layer (lumenark-services)          │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
 │  │ LibrarySvc   │  │ DevelopSvc   │  │ ExportSvc        │  │
 │  │ (catalog ops)│  │ (edit ops)   │  │ (render+write)   │  │
@@ -67,23 +67,23 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 
 | Crate | Responsibility | Status |
 |---|---|---|
-| `apertune-core` | Domain types and edit graph. No I/O | Exists |
-| `apertune-image` | Decode, render on the GPU (`wgpu`) or CPU, encode | Exists |
-| `apertune-catalog` | SQLite schema, migrations, queries | Exists |
-| `apertune-services` | Workflows shared by all frontends (ADR-011) | Exists |
-| `apertune-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
-| `apertune-raw` | RAW decoding (rawloader/LibRaw) | Planned |
-| `apertune-metadata` | EXIF/IPTC/XMP read and write | Planned |
-| `apertune-import` | Camera import, watch folders | Planned |
-| `apertune-tether` | Tethered capture (libgphoto2) | Planned |
-| `apertune-ai` | AI provider trait, registry, backends | Planned |
-| `apertune-export` | Resizing, sharpening, watermarks, export presets | Planned |
-| `apertune-mcp` | MCP server frontend (rmcp) | Planned |
-| `apertune-cli` | Headless CLI frontend | Planned |
+| `lumenark-core` | Domain types and edit graph. No I/O | Exists |
+| `lumenark-image` | Decode, render on the GPU (`wgpu`) or CPU, encode | Exists |
+| `lumenark-catalog` | SQLite schema, migrations, queries | Exists |
+| `lumenark-services` | Workflows shared by all frontends (ADR-011) | Exists |
+| `lumenark-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
+| `lumenark-raw` | RAW decoding (rawloader/LibRaw) | Planned |
+| `lumenark-metadata` | EXIF/IPTC/XMP read and write | Planned |
+| `lumenark-import` | Camera import, watch folders | Planned |
+| `lumenark-tether` | Tethered capture (libgphoto2) | Planned |
+| `lumenark-ai` | AI provider trait, registry, backends | Planned |
+| `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |
+| `lumenark-mcp` | MCP server frontend (rmcp) | Planned |
+| `lumenark-cli` | Headless CLI frontend | Planned |
 
 **Dependency rule:** frontends → services → capability crates → core. A crate
 never depends on one to its left. The services in the diagram above are modules
-in `apertune-services`. Only opening, editing and exporting exist so far.
+in `lumenark-services`. Only opening, editing and exporting exist so far.
 
 ## Key Architectural Decisions
 
@@ -96,7 +96,7 @@ in `apertune-services`. Only opening, editing and exporting exist so far.
 - **Rendering is on-demand.** The preview pipeline evaluates the edit graph
   through a GPU compute pipeline (wgpu). Export re-renders at full resolution.
 
-How `apertune-image` renders:
+How `lumenark-image` renders:
 
 1. `plan.rs` turns the edit graph into a flat list of steps and rejects edits that
    cannot be rendered yet. Both renderers run this plan.
@@ -139,7 +139,7 @@ power-user feature — the underlying data model supports both representations.
 - Schema versioned with migrations. Catalog file is self-contained and
   backed up as a unit.
 - **XMP sidecars** written alongside originals for portability (opt-in per
-  catalog or per image). Apertune can read XMP from Lightroom/darktable and
+  catalog or per image). Lumenark can read XMP from Lightroom/darktable and
   import those edit settings.
 
 ### 4. AI provider abstraction
@@ -162,7 +162,7 @@ OpenAI-compatible). Users configure routing per capability in settings.
 
 ### 5. MCP server
 
-The `apertune-mcp` crate embeds an MCP server (via `rmcp`) inside the desktop
+The `lumenark-mcp` crate embeds an MCP server (via `rmcp`) inside the desktop
 app and also supports a standalone headless mode. It exposes:
 
 - **Tools:** search library, get image info, apply preset, export image,

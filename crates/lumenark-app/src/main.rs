@@ -1,0 +1,74 @@
+//! Lumenark desktop application (egui frontend).
+
+mod app;
+mod canvas;
+mod histogram;
+mod icon;
+mod preview;
+mod theme;
+
+use std::sync::Arc;
+
+use eframe::egui_wgpu;
+use tracing_subscriber::EnvFilter;
+
+fn graphics_setup() -> egui_wgpu::WgpuConfiguration {
+    // Let textures be as large as the graphics card allows, instead of 8192 pixels.
+    let setup = egui_wgpu::WgpuSetupCreateNew {
+        device_descriptor: Arc::new(|adapter| wgpu::DeviceDescriptor {
+            label: Some("lumenark"),
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    egui_wgpu::WgpuConfiguration {
+        present_mode: present_mode(),
+        wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(setup),
+        ..Default::default()
+    }
+}
+
+/// How finished frames are passed to the screen.
+///
+/// With vsync on Linux, resizing the window queues frames much faster than the
+/// screen shows them. The window then lags behind and freezes for half a second or
+/// longer. Without vsync, outdated frames are skipped. Desktops that compose
+/// windows, as all Wayland ones do, still show only complete frames.
+fn present_mode() -> wgpu::PresentMode {
+    if cfg!(target_os = "linux") {
+        wgpu::PresentMode::AutoNoVsync
+    } else {
+        wgpu::PresentMode::AutoVsync
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    // Initialize logging
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("info,wgpu_core=warn,wgpu_hal=warn")),
+        )
+        .init();
+
+    tracing::info!("Starting Lumenark v{}", env!("CARGO_PKG_VERSION"));
+
+    let options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu, // ADR-004
+        wgpu_options: graphics_setup(),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1200.0, 800.0])
+            .with_min_inner_size([800.0, 600.0])
+            .with_title("Lumenark")
+            .with_app_id(icon::APP_ID)
+            .with_icon(icon::load()),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "Lumenark",
+        options,
+        Box::new(|cc| Ok(Box::new(app::LumenarkApp::new(cc)))),
+    )
+}

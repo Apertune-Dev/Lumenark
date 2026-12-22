@@ -1,4 +1,4 @@
-# Apertune Clippy configuration
+# Lumenark Clippy configuration
 # Lints are switched on in Cargo.toml under [workspace.lints]
 # https://doc.rust-lang.org/clippy/lint_configuration.html
 

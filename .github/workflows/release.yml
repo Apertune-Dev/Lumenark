@@ -72,7 +72,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: apertune-x86_64-unknown-linux-gnu
+          name: lumenark-x86_64-unknown-linux-gnu
           path: target/distrib/
 
   # ────────────────────────────────────────────
@@ -111,7 +111,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: apertune-aarch64-unknown-linux-gnu
+          name: lumenark-aarch64-unknown-linux-gnu
           path: target/distrib/
 
   # ────────────────────────────────────────────
@@ -143,7 +143,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: apertune-x86_64-pc-windows-msvc
+          name: lumenark-x86_64-pc-windows-msvc
           path: target/distrib/
 
   # ────────────────────────────────────────────
@@ -175,7 +175,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: apertune-x86_64-apple-darwin
+          name: lumenark-x86_64-apple-darwin
           path: target/distrib/
 
   # ────────────────────────────────────────────
@@ -207,7 +207,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: apertune-aarch64-apple-darwin
+          name: lumenark-aarch64-apple-darwin
           path: target/distrib/
 
   # ────────────────────────────────────────────
@@ -251,15 +251,15 @@ jobs:
           source "$HOME/.cargo/env"
           VERSION=$(echo "${GITHUB_REF_NAME}" | sed 's/^v//')
           mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          mkdir -p /tmp/apertune-${VERSION}/usr/bin
-          cp target/release/apertune /tmp/apertune-${VERSION}/usr/bin/
-          SHARE=/tmp/apertune-${VERSION}/usr/share
-          install -Dm644 assets/icons/linux/apertune.desktop "$SHARE/applications/apertune.desktop"
-          install -Dm644 assets/icons/apertune.svg "$SHARE/icons/hicolor/scalable/apps/apertune.svg"
+          mkdir -p /tmp/lumenark-${VERSION}/usr/bin
+          cp target/release/lumenark /tmp/lumenark-${VERSION}/usr/bin/
+          SHARE=/tmp/lumenark-${VERSION}/usr/share
+          install -Dm644 assets/icons/linux/lumenark.desktop "$SHARE/applications/lumenark.desktop"
+          install -Dm644 assets/icons/lumenark.svg "$SHARE/icons/hicolor/scalable/apps/lumenark.svg"
           cp -r assets/icons/linux/hicolor "$SHARE/icons/"
 
-          cat > ~/rpmbuild/SPECS/apertune.spec << EOF
-          Name:           apertune
+          cat > ~/rpmbuild/SPECS/lumenark.spec << EOF
+          Name:           lumenark
           Version:        ${VERSION}
           Release:        1%{?dist}
           Summary:        Open-source RAW photo editor and digital asset manager
@@ -270,7 +270,7 @@ jobs:
           Requires:       libxcb, libxkbcommon, openssl, hicolor-icon-theme
 
           %description
-          Apertune is an open-source, cross-platform RAW photo editor
+          Lumenark is an open-source, cross-platform RAW photo editor
           and digital asset manager built in Rust. Features layer-based
           non-destructive editing, catalog management, and AI integration.
 
@@ -282,26 +282,26 @@ jobs:
 
           %install
           mkdir -p %{buildroot}/usr/bin
-          cp /tmp/apertune-${VERSION}/usr/bin/apertune %{buildroot}/usr/bin/
-          cp -r /tmp/apertune-${VERSION}/usr/share %{buildroot}/usr/
+          cp /tmp/lumenark-${VERSION}/usr/bin/lumenark %{buildroot}/usr/bin/
+          cp -r /tmp/lumenark-${VERSION}/usr/share %{buildroot}/usr/
 
           %files
-          /usr/bin/apertune
-          /usr/share/applications/apertune.desktop
-          /usr/share/icons/hicolor/*/apps/apertune.*
+          /usr/bin/lumenark
+          /usr/share/applications/lumenark.desktop
+          /usr/share/icons/hicolor/*/apps/lumenark.*
 
           %changelog
           * $(date "+%a %b %d %Y") Apertune Dev <dev@apertune.dev> - ${VERSION}-1
           - Release ${VERSION}
           EOF
 
-          cd /tmp && tar czf ~/rpmbuild/SOURCES/apertune-${VERSION}.tar.gz apertune-${VERSION}
-          rpmbuild -ba ~/rpmbuild/SPECS/apertune.spec
+          cd /tmp && tar czf ~/rpmbuild/SOURCES/lumenark-${VERSION}.tar.gz lumenark-${VERSION}
+          rpmbuild -ba ~/rpmbuild/SPECS/lumenark.spec
 
       - name: Upload RPM
         uses: actions/upload-artifact@v4
         with:
-          name: apertune-fedora-rpm
+          name: lumenark-fedora-rpm
           path: |
             ~/rpmbuild/RPMS/x86_64/*.rpm
             ~/rpmbuild/SRPMS/*.src.rpm

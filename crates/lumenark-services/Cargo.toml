@@ -1,0 +1,21 @@
+[package]
+name = "lumenark-services"
+description = "UI-free application layer: import, edit, and export workflows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lumenark-core = { path = "../lumenark-core" }
+lumenark-catalog = { path = "../lumenark-catalog" }
+lumenark-image = { path = "../lumenark-image" }
+image = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

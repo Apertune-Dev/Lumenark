@@ -1,7 +1,7 @@
 # Image Import Spec
 
 Importing images from disk, folders, cameras, and watch folders into the
-Apertune catalog.
+Lumenark catalog.
 
 ## Requirements
 

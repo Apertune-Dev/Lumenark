@@ -1,6 +1,6 @@
 # AI Agent Onboarding Guide
 
-**Read this first if you are an AI coding agent new to the Apertune project.**
+**Read this first if you are an AI coding agent new to the Lumenark project.**
 
 This guide tells you exactly what to read, in what order, and what to do first.
 
@@ -65,7 +65,7 @@ Read the spec domain(s) relevant to your assigned task, plus:
 2. If there is none, propose the next milestone from [`docs/roadmap.md`](roadmap.md).
 
 To see how the crates fit together, follow one workflow through the code:
-`crates/apertune-services/tests/workflow.rs` opens, edits, and exports an image.
+`crates/lumenark-services/tests/workflow.rs` opens, edits, and exports an image.
 
 ## Rules for AI Agents
 

@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/apertune-core",
-    "crates/apertune-catalog",
-    "crates/apertune-image",
-    "crates/apertune-services",
-    "crates/apertune-app",
+    "crates/lumenark-core",
+    "crates/lumenark-catalog",
+    "crates/lumenark-image",
+    "crates/lumenark-services",
+    "crates/lumenark-app",
 ]
 
 [workspace.package]
@@ -94,12 +94,12 @@ create-release = true
 # GitHub API token for releases (set as secret)
 github-release-timestamp = true
 
-# Package the apertune binary
-[workspace.metadata.dist.dependencies.apertune]
+# Package the lumenark binary
+[workspace.metadata.dist.dependencies.lumenark]
 app = true
 
 # Linux-specific: depend on these system packages
-[workspace.metadata.dist.dependencies.apertune.linux]
+[workspace.metadata.dist.dependencies.lumenark.linux]
 # Minimum glibc version for compatibility
 # Ubuntu 22.04 builds (glibc 2.35) run on:
 #   - Ubuntu 20.04+ (glibc 2.31+)
