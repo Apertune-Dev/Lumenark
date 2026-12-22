@@ -70,7 +70,7 @@ fn halve(device: &wgpu::Device, sources: &ShaderSources) -> wgpu::RenderPipeline
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     })
 }

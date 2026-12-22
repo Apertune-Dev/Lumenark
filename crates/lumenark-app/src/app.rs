@@ -4,6 +4,7 @@
 //! live in `lumenark-services` so other frontends can share them.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use eframe::{egui, egui_wgpu};
 use lumenark_catalog::{Catalog, CatalogError};
@@ -335,21 +336,21 @@ fn create_renderer(ctx: &egui::Context, state: Option<&egui_wgpu::RenderState>) 
     // app can save edits and inform the user.
     state
         .device
-        .on_uncaptured_error(Box::new(|e| error!(error = %e, "Graphics error")));
+        .on_uncaptured_error(Arc::new(|e| error!(error = %e, "Graphics error")));
 
     let ctx = ctx.clone();
     Renderer::for_window(
         &state.adapter.get_info(),
         state.device.clone(),
         state.queue.clone(),
-        // Run `update` soon, which handles the loss.
+        // Run `ui` soon, which handles the loss.
         move || ctx.request_repaint(),
     )
 }
 
 /// Show a module that is designed but not built yet.
 fn ui_planned_module(ui: &mut egui::Ui, name: &str) {
-    ui.add_enabled(false, egui::SelectableLabel::new(false, name))
+    ui.add_enabled(false, egui::Button::selectable(false, name))
         .on_disabled_hover_text("Not available yet");
 }
 
@@ -370,7 +371,8 @@ fn catalog_path(app: &str, extension: &str) -> PathBuf {
 }
 
 impl eframe::App for LumenarkApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         #[cfg(debug_assertions)]
         {
             if self.renderer.reload_changed_shaders() {
@@ -382,23 +384,23 @@ impl eframe::App for LumenarkApp {
         }
 
         // Toolbar at top
-        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+        egui::Panel::top("toolbar").show(ui, |ui| {
             ui.add_space(4.0);
             self.ui_toolbar(ui);
             ui.add_space(4.0);
         });
 
         // Status bar at bottom
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+        egui::Panel::bottom("status").show(ui, |ui| {
             ui.add_space(2.0);
             self.ui_status_bar(ui);
             ui.add_space(2.0);
         });
 
         // Tools of the active module
-        egui::SidePanel::right("tools")
-            .default_width(304.0)
-            .show(ctx, |ui| {
+        egui::Panel::right("tools")
+            .default_size(304.0)
+            .show(ui, |ui| {
                 ui.add_space(8.0);
                 ui.set_min_width(ui.available_width()); // same panel width in every module
                 match self.module {
@@ -408,7 +410,7 @@ impl eframe::App for LumenarkApp {
             });
 
         // Central canvas
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             self.ui_canvas(ui);
         });
 
@@ -425,7 +427,7 @@ impl eframe::App for LumenarkApp {
         }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         self.save_edits();
     }
 }

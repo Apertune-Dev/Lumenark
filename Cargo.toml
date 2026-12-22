@@ -33,11 +33,10 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 # UI
-egui = "0.31"
-eframe = { version = "0.31", features = ["wgpu"] }
-# Must match eframe's wgpu version. Its default features add DirectX 12, which
-# eframe does not enable.
-wgpu = "24"
+egui = "0.38"
+eframe = { version = "0.38", features = ["wgpu"] }
+# Must match eframe's wgpu version, so update egui, eframe and wgpu together.
+wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 rfd = "0.18"

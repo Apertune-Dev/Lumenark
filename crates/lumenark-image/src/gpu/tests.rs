@@ -11,13 +11,17 @@ use crate::renderer::{Photo, Preview, Renderer};
 use crate::source::Source;
 use crate::test_support::{complex_graph, graph, photo};
 
+fn adapters() -> Vec<wgpu::Adapter> {
+    let instance = wgpu::Instance::default();
+    pollster::block_on(instance.enumerate_adapters(wgpu::Backends::PRIMARY))
+}
+
 /// One renderer per adapter, with the adapter's name.
 ///
 /// Without an adapter the tests pass without checking anything, unless
 /// `LUMENARK_REQUIRE_GPU` is set, as it is in CI.
 static RENDERERS: LazyLock<Vec<(String, GpuRenderer)>> = LazyLock::new(|| {
-    let renderers: Vec<_> = wgpu::Instance::default()
-        .enumerate_adapters(wgpu::Backends::PRIMARY)
+    let renderers: Vec<_> = adapters()
         .iter()
         .map(|adapter| {
             let info = adapter.get_info();
@@ -304,8 +308,7 @@ fn test_export_in_tiles_matches_whole_render() {
 
 /// A device of its own for each adapter, for tests that break it.
 fn fresh_renderers() -> Vec<GpuRenderer> {
-    wgpu::Instance::default()
-        .enumerate_adapters(wgpu::Backends::PRIMARY)
+    adapters()
         .iter()
         .map(|adapter| GpuRenderer::from_adapter(adapter).unwrap())
         .collect()
