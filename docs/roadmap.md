@@ -5,10 +5,11 @@ instead of repeating it. Update it when a milestone starts or finishes.
 
 ## Current status
 
-Milestones 1 and 2 are complete. The desktop app can open a JPEG or PNG, adjust its
+Milestones 1, 2 and 3 are complete. The desktop app can open a JPEG or PNG, adjust its
 exposure, save the edit to the catalog, and export the result. Previews, exports and a
 live histogram are rendered on the GPU, with the CPU as fallback. Layers, masks and
-blend modes can be rendered but have no UI yet. Milestone 3 is not defined yet.
+blend modes can be rendered but have no UI yet. The UI has dockable panels, two theme
+presets, and a settings panel. Milestone 4 (full layer stack UI) is next.
 
 ## Milestones
 
@@ -18,8 +19,8 @@ blend modes can be rendered but have no UI yet. Milestone 3 is not defined yet.
 | Foundation cleanup | Bug fixes, `lumenark-services`, enforced lints | ✅ Done ([change](../openspec/changes/archive/2026-12-22-stabilize-foundation/)) |
 | Alignment with v2 designs | `wgpu` display, linear exposure, layer format, virtual copies in the catalog | ✅ Done ([change](../openspec/changes/archive/2026-12-22-align-with-v2-designs/)) |
 | M2: GPU Compute Pipeline | Render layer by layer on the GPU, with masks, blend modes and a histogram | ✅ Done ([change](../openspec/changes/archive/2026-12-22-milestone-2-gpu-pipeline/)) |
-| M3 | Not defined yet | — |
-| M4: Full layer stack | Multiple layers per image | Planned |
+| M3: Address Known Gaps | BLAKE3 hashing, export policies, hard link detection, GPU optimization, dockable panels, themes, TaskManager | ✅ Done ([change](../openspec/changes/archive/2026-12-23-milestone-3-address-gaps/)) |
+| M4: Full layer stack UI | Layer list, blend modes, opacity, masks, reordering — the Capture One-style editing experience | 📋 Proposed |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
