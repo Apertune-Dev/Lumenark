@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use lumenark_catalog::CatalogError;
+use lumenark_core::LayerId;
 use lumenark_image::ImageError;
 use thiserror::Error;
 
@@ -22,4 +23,16 @@ pub enum ServiceError {
 
     #[error("Destination file already exists: {0}")]
     DestinationExists(PathBuf),
+
+    #[error("Layer not found: {0:?}")]
+    LayerNotFound(LayerId),
+
+    #[error("Cannot remove the background layer")]
+    CannotRemoveBackground,
+
+    #[error("Layer {0:?} is not a group")]
+    NotAGroup(LayerId),
+
+    #[error("Mask component index {0} out of bounds")]
+    MaskIndexOutOfBounds(usize),
 }

@@ -7,10 +7,18 @@
 mod error;
 mod export;
 mod import;
+mod layers;
 mod session;
 
 pub use error::ServiceError;
 pub use export::{OverwritePolicy, export_image, export_image_with_policy};
 pub use import::open_image;
+pub use layers::{
+    add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,
+    group_layers, remove_layer, remove_mask_component, rename_layer, reorder_layer,
+    set_layer_blend_mode, set_layer_color_tag, set_layer_enabled, set_layer_exposure,
+    set_layer_opacity, set_mask_component_combine, set_mask_density, set_mask_feather,
+    set_mask_inverted, ungroup_layers,
+};
 pub use lumenark_image::Renderer;
 pub use session::ImageSession;
