@@ -253,6 +253,10 @@ jobs:
           mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
           mkdir -p /tmp/apertune-${VERSION}/usr/bin
           cp target/release/apertune /tmp/apertune-${VERSION}/usr/bin/
+          SHARE=/tmp/apertune-${VERSION}/usr/share
+          install -Dm644 assets/icons/linux/apertune.desktop "$SHARE/applications/apertune.desktop"
+          install -Dm644 assets/icons/apertune.svg "$SHARE/icons/hicolor/scalable/apps/apertune.svg"
+          cp -r assets/icons/linux/hicolor "$SHARE/icons/"
 
           cat > ~/rpmbuild/SPECS/apertune.spec << EOF
           Name:           apertune
@@ -263,7 +267,7 @@ jobs:
           URL:            https://github.com/Apertune-Dev/apertune
           Source0:        %{name}-%{version}.tar.gz
           BuildArch:      x86_64
-          Requires:       libxcb, libxkbcommon, openssl
+          Requires:       libxcb, libxkbcommon, openssl, hicolor-icon-theme
 
           %description
           Apertune is an open-source, cross-platform RAW photo editor
@@ -279,9 +283,12 @@ jobs:
           %install
           mkdir -p %{buildroot}/usr/bin
           cp /tmp/apertune-${VERSION}/usr/bin/apertune %{buildroot}/usr/bin/
+          cp -r /tmp/apertune-${VERSION}/usr/share %{buildroot}/usr/
 
           %files
           /usr/bin/apertune
+          /usr/share/applications/apertune.desktop
+          /usr/share/icons/hicolor/*/apps/apertune.*
 
           %changelog
           * $(date "+%a %b %d %Y") Apertune Dev <dev@apertune.dev> - ${VERSION}-1

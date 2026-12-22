@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Apertune
+GenericName=Photo Editor
+Comment=Edit RAW photos and manage your photo library
+Exec=apertune
+Icon=apertune
+Terminal=false
+Categories=Graphics;Photography;
+Keywords=photo;raw;develop;library;
+StartupWMClass=apertune
