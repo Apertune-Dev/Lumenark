@@ -28,7 +28,7 @@ but not yet assigned to a milestone. See the v1.0 criteria in
 
 | Gap | Resolve in |
 |---|---|
-| Masks and blend modes can be saved but not rendered (reported as an error) | M2 |
+| Mask edge smoothing can be saved but not rendered (reported as an error) | Before the Layers screen |
 | Slider updates miss the speed target on large photos: exposure alone takes about 85 ms at 50 MP | M2 |
 | Brush and AI masks have no storage format | Before the Layers screen |
 | Virtual copies exist in the catalog but not in the UI | With the Library screen |

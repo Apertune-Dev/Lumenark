@@ -4,11 +4,11 @@ Each phase ends with passing checks and leaves the app usable.
 
 ## Phase 1: Plan and CPU reference
 
-- [ ] Write ADR-013 (blend mode values)
-- [ ] Build render plans from edit graphs, rejecting unsupported edits
-- [ ] CPU: operations, opacity, groups and all blend modes, with reference values
-- [ ] CPU: four mask shapes, combining, inversion, feather and density
-- [ ] CPU: render a region at a given output size, on several threads
+- [x] Write ADR-013 (blend mode values)
+- [x] Build render plans from edit graphs, rejecting unsupported edits
+- [x] CPU: operations, opacity, groups and all blend modes, with reference values
+- [x] CPU: four mask shapes, combining, inversion, feather and density
+- [x] CPU: render a region at a given output size, on several threads
 
 ## Phase 2: GPU renderer
 
