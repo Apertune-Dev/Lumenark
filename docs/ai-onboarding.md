@@ -57,7 +57,7 @@ Read the spec domain(s) relevant to your assigned task, plus:
 | [`docs/ai-integration.md`](ai-integration.md) | When working on AI features |
 | [`docs/feature-comparison.md`](feature-comparison.md) | When unsure about expected behavior |
 | [`docs/ui-framework-decision.md`](ui-framework-decision.md) | When working on UI |
-| [`mockups/](../mockups/) | When implementing UI — visual reference |
+| [`mockups/](../mockups/) | When implementing UI — visual reference; the detailed screens are in `mockups/v2/` |
 
 ## Where to Start
 
