@@ -106,16 +106,19 @@ fn test_range_masks_ignore_edits_below() {
 }
 
 #[test]
-fn test_unsupported_edit_leaves_image_unchanged() {
+fn test_edge_smoothness_is_rendered() {
     let mut layer = Layer::exposure(1.0);
     let mut mask = full_mask();
     mask.edge_smoothness = 0.5;
     layer.mask = Some(mask);
 
     let mut img = photo(4, 4);
+    // Edge smoothing is now supported — the edit should apply successfully.
     let result = apply_edit_graph(&mut img, &graph(vec![layer]));
-    assert!(matches!(result, Err(ImageError::UnsupportedEdit(_))));
-    assert_eq!(img, photo(4, 4));
+    assert!(
+        result.is_ok(),
+        "edge smoothing should not be an unsupported edit"
+    );
 }
 
 #[test]

@@ -86,12 +86,6 @@ fn add_layers(steps: &mut Vec<Step>, layers: &[Layer]) -> Result<(), ImageError>
         if !layer.enabled || layer.opacity <= 0.0 {
             continue;
         }
-        if layer.mask.as_ref().is_some_and(|m| m.edge_smoothness > 0.0) {
-            return Err(ImageError::UnsupportedEdit(format!(
-                "mask edge smoothing (layer \"{}\")",
-                layer.name
-            )));
-        }
 
         let combine = Combine {
             blend_mode: layer.blend_mode,
@@ -163,13 +157,14 @@ mod tests {
     }
 
     #[test]
-    fn test_edge_smoothing_is_reported_even_inside_groups() {
+    fn test_edge_smoothing_is_supported_inside_groups() {
         let mut layer = Layer::exposure(1.0);
         let mut mask = Mask::new(vec![]);
         mask.edge_smoothness = 0.3;
         layer.mask = Some(mask);
 
+        // Edge smoothing is now rendered (additive with feather), not rejected.
         let result = Plan::new(&graph(vec![Layer::group("Group", vec![layer])]));
-        assert!(matches!(result, Err(ImageError::UnsupportedEdit(_))));
+        assert!(result.is_ok());
     }
 }

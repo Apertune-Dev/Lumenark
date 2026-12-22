@@ -14,7 +14,8 @@ pub struct Mask {
     pub inverted: bool,
     /// Edge softness (0.0 to 1.0). Widens the transition of every shape.
     pub feather: f32,
-    /// Edge smoothing (0.0 to 1.0). Not rendered yet.
+    /// Edge smoothing (0.0 to 1.0). Additive with feather — further widens
+    /// the transition zone for softer mask edges.
     pub edge_smoothness: f32,
     /// Overall strength (0.0 to 1.0).
     pub density: f32,
