@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/lumenark-on-dark.svg">
+  <img src="assets/logo/lumenark-on-light.svg" alt="Lumenark logo" width="96">
+</picture>
+
 # Lumenark
 
 [![CI](https://github.com/Apertune-Dev/Lumenark/actions/workflows/ci.yml/badge.svg)](https://github.com/Apertune-Dev/Lumenark/actions/workflows/ci.yml)
