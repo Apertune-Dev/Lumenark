@@ -1,4 +1,4 @@
-//! Visual theme. Colors come from the "Capture One Dark" preset in `mockups/v2/`
+//! Visual theme. Dark preset uses a neutral studio gray palette
 //! with a "Nordic Light" alternative for bright environments.
 
 use eframe::egui::{Color32, Context, Stroke, Theme, Visuals};
@@ -35,7 +35,7 @@ pub enum ThemePreset {
 impl ThemePreset {
     pub fn name(&self) -> &'static str {
         match self {
-            Self::Dark => "Capture One Dark",
+            Self::Dark => "Lumenark Dark",
             Self::Light => "Nordic Light",
         }
     }
