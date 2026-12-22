@@ -1,8 +1,13 @@
 //! Image encoding to file.
 
-use std::path::Path;
+use std::fs::{File, OpenOptions};
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use image::RgbaImage;
+use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::PngEncoder;
 use lumenark_core::ImageFormat;
 use tracing::debug;
 
@@ -10,8 +15,10 @@ use crate::error::ImageError;
 
 /// Encode an image to a file.
 ///
-/// The format is determined from the file extension.
-/// Supports JPEG and PNG in Milestone 1.
+/// The format is determined from the file extension. JPEG and PNG are
+/// supported. The image is written to a temporary file in the same folder, which
+/// replaces `path` only once it is complete. If anything fails, a file that was
+/// already at `path` stays as it was.
 ///
 /// # Arguments
 /// * `image` - The image to encode
@@ -21,35 +28,76 @@ pub fn encode_image(image: &RgbaImage, path: &Path, quality: u8) -> Result<(), I
     debug!(path = %path.display(), quality = quality, "Encoding image");
 
     let format = detect_format(path)?;
-
-    match format {
-        ImageFormat::Jpeg => {
-            // Convert RGBA to RGB for JPEG (no alpha support)
-            let rgb_img = image::DynamicImage::ImageRgba8(image.clone()).to_rgb8();
-            let mut file = std::fs::File::create(path)?;
-            let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, quality);
-            rgb_img
-                .write_with_encoder(encoder)
-                .map_err(|source| ImageError::Encode {
-                    path: path.to_path_buf(),
-                    source,
-                })?;
-        }
-        ImageFormat::Png => {
-            image
-                .save_with_format(path, image::ImageFormat::Png)
-                .map_err(|source| ImageError::Encode {
-                    path: path.to_path_buf(),
-                    source,
-                })?;
-        }
-        _ => {
-            return Err(ImageError::UnsupportedFormat(format.to_string()));
-        }
+    if !format.is_supported() {
+        return Err(ImageError::UnsupportedFormat(format.to_string()));
     }
+
+    let mut temporary = TemporaryFile::next_to(path)?;
+    let mut writer = BufWriter::new(&mut temporary.file);
+    write_image(image, format, quality, &mut writer).map_err(|source| ImageError::Encode {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    writer.flush()?;
+    drop(writer);
+    temporary.replace(path)?;
 
     debug!(path = %path.display(), "Image encoded successfully");
     Ok(())
+}
+
+fn write_image(
+    image: &RgbaImage,
+    format: ImageFormat,
+    quality: u8,
+    writer: &mut impl Write,
+) -> image::ImageResult<()> {
+    match format {
+        ImageFormat::Jpeg => {
+            // JPEG has no alpha channel.
+            let rgb = image::DynamicImage::ImageRgba8(image.clone()).to_rgb8();
+            rgb.write_with_encoder(JpegEncoder::new_with_quality(writer, quality))
+        }
+        _ => image.write_with_encoder(PngEncoder::new(writer)),
+    }
+}
+
+/// A file that is deleted again unless it replaces its destination.
+struct TemporaryFile {
+    file: File,
+    path: PathBuf,
+}
+
+impl TemporaryFile {
+    /// Create a hidden file in the folder of `destination`, so that it can be
+    /// renamed without copying.
+    fn next_to(destination: &Path) -> std::io::Result<Self> {
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+        let number = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = destination.with_file_name(format!(
+            ".lumenark-export-{}-{number}.tmp",
+            std::process::id()
+        ));
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        Ok(Self { file, path })
+    }
+
+    /// Finish writing and move the file to `destination`.
+    fn replace(self, destination: &Path) -> std::io::Result<()> {
+        self.file.sync_all()?;
+        std::fs::rename(&self.path, destination)
+    }
+}
+
+impl Drop for TemporaryFile {
+    fn drop(&mut self) {
+        // Fails when the file was already renamed, which is fine.
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 /// Detect the image format from a file path extension.
@@ -92,6 +140,21 @@ mod tests {
         assert!(path.exists());
         let decoded = image::open(&path).unwrap();
         assert_eq!(decoded.width(), 50);
+    }
+
+    #[test]
+    fn test_failed_encode_keeps_the_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("output.jpg");
+        std::fs::write(&path, b"previous export").unwrap();
+
+        // JPEG is limited to 65,535 pixels per side.
+        let too_wide = RgbaImage::new(70_000, 1);
+        assert!(encode_image(&too_wide, &path, 90).is_err());
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous export");
+        let files = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(files, 1, "temporary file was left behind");
     }
 
     #[test]

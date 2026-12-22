@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
 use lumenark_core::EditGraph;
-use lumenark_services::{Renderer, ServiceError, export_image, open_image};
+use lumenark_services::{
+    ExportOutcome, OverwritePolicy, Renderer, ServiceError, export_image, export_image_with_policy,
+    open_image,
+};
 
 fn write_png(dir: &Path, name: &str) -> PathBuf {
     let path = dir.join(name);
@@ -90,6 +93,90 @@ fn export_refuses_symlink_to_original() {
         result,
         Err(ServiceError::WouldOverwriteOriginal(_))
     ));
+}
+
+#[test]
+fn export_refuses_hard_link_to_another_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = write_png(dir.path(), "a.png");
+    let b = write_png(dir.path(), "b.png");
+    let link = dir.path().join("link.png");
+    std::fs::hard_link(&b, &link).unwrap();
+
+    let catalog = Catalog::in_memory().unwrap();
+    open_image(Some(&catalog), &Renderer::cpu(), &b).unwrap();
+    let session = open_image(Some(&catalog), &Renderer::cpu(), &a).unwrap();
+
+    let result = export_image(Some(&catalog), &Renderer::cpu(), &session, &link, 90);
+    assert!(matches!(
+        result,
+        Err(ServiceError::WouldOverwriteOriginal(_))
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn export_refuses_original_that_was_opened_through_a_linked_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    let linked = dir.path().join("linked");
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &linked).unwrap();
+    let a = write_png(dir.path(), "a.png");
+    let b = write_png(&real, "b.png");
+
+    let catalog = Catalog::in_memory().unwrap();
+    open_image(Some(&catalog), &Renderer::cpu(), &linked.join("b.png")).unwrap();
+    let session = open_image(Some(&catalog), &Renderer::cpu(), &a).unwrap();
+
+    let result = export_image(Some(&catalog), &Renderer::cpu(), &session, &b, 90);
+    assert!(matches!(
+        result,
+        Err(ServiceError::WouldOverwriteOriginal(_))
+    ));
+}
+
+#[test]
+fn existing_destination_follows_the_overwrite_policy() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = write_png(dir.path(), "a.png");
+    let output = dir.path().join("out.png");
+    std::fs::write(&output, b"previous export").unwrap();
+    let session = open_image(None, &Renderer::cpu(), &source).unwrap();
+    let export =
+        |policy| export_image_with_policy(None, &Renderer::cpu(), &session, &output, 90, policy);
+
+    assert_eq!(
+        export(OverwritePolicy::Skip).unwrap(),
+        ExportOutcome::Skipped(output.clone())
+    );
+    assert!(matches!(
+        export(OverwritePolicy::Error),
+        Err(ServiceError::DestinationExists(_))
+    ));
+    let renamed = dir.path().join("out_1.png");
+    assert_eq!(
+        export(OverwritePolicy::Rename).unwrap(),
+        ExportOutcome::Written(renamed.clone())
+    );
+    assert!(renamed.exists());
+    assert_eq!(std::fs::read(&output).unwrap(), b"previous export");
+
+    export(OverwritePolicy::Overwrite).unwrap();
+    assert!(image::open(&output).is_ok());
+}
+
+#[test]
+fn stored_size_is_corrected_when_the_photo_has_another_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = write_png(dir.path(), "a.png");
+    let catalog = Catalog::in_memory().unwrap();
+    open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+    RgbaImage::new(3, 5).save(&source).unwrap();
+
+    let session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+    let image = session.image_ref();
+    assert_eq!((image.width, image.height), (3, 5));
 }
 
 #[test]

@@ -28,10 +28,17 @@ pub fn open_image(
         None => None,
     };
 
+    let (width, height) = original.dimensions();
     let (image_ref, graph) = match (catalog, existing) {
-        (Some(catalog), Some(existing)) => catalog.get_image(existing.id)?,
+        (Some(catalog), Some(existing)) => {
+            // Differs when the file was replaced, or was added by a version that
+            // did not turn photos upright.
+            if (existing.width, existing.height) != (width, height) {
+                catalog.update_image_size(path, width, height)?;
+            }
+            catalog.get_image(existing.id)?
+        }
         (catalog, _) => {
-            let (width, height) = original.dimensions();
             let file_hash = compute_file_hash(path)?;
             let image_ref = ImageRef::new(path.to_path_buf(), width, height, format, file_hash);
             if let Some(catalog) = catalog {

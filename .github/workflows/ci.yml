@@ -35,6 +35,23 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
   # ────────────────────────────────────────────
+  # Release config: a broken one would only show up when releasing
+  # ────────────────────────────────────────────
+  release-plan:
+    name: Release config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Must match cargo-dist-version in Cargo.toml
+      - name: Install cargo-dist
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/cargo-dist-installer.sh | sh
+
+      - name: Run cargo-dist plan
+        run: dist plan
+
+  # ────────────────────────────────────────────
   # Test: full test suite on all 3 OSes
   # ────────────────────────────────────────────
   test:

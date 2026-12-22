@@ -11,7 +11,7 @@ mod layers;
 mod session;
 
 pub use error::ServiceError;
-pub use export::{OverwritePolicy, export_image, export_image_with_policy};
+pub use export::{ExportOutcome, OverwritePolicy, export_image, export_image_with_policy};
 pub use import::open_image;
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,

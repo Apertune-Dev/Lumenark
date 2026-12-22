@@ -13,6 +13,7 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/Apertune-Dev/Lumenark"
+homepage = "https://github.com/Apertune-Dev/Lumenark"
 
 [workspace.dependencies]
 # Serialization
@@ -47,6 +48,7 @@ directories = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 blake3 = "1"
+same-file = "1"
 
 # Async runtime (ADR-006)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
@@ -72,10 +74,14 @@ codegen-units = 1
 inherits = "release"
 lto = "thin"
 
-# cargo-dist configuration
+# cargo-dist configuration. Try changes with `dist plan` (also run in CI).
 [workspace.metadata.dist]
-# The CI backend to use
+# Must match the version installed in .github/workflows/{ci,release}.yml
+cargo-dist-version = "0.34.0"
 ci = "github"
+# release.yml is maintained by hand, because it also builds the RPM package and
+# the macOS app. It takes its build jobs from `dist plan`.
+allow-dirty = ["ci"]
 # Target platforms to build for
 targets = [
     "x86_64-unknown-linux-gnu",
@@ -85,36 +91,7 @@ targets = [
     "x86_64-apple-darwin",
     "aarch64-apple-darwin",
 ]
-# Which actions to run on PRs
-pr-run-mode = "plan"
 # Installers to produce
-installers = ["shell", "powershell", "npm", "homebrew", "msi"]
-# Tap name for Homebrew
-tap = "Apertune-Dev/homebrew-tap"
-# Publish jobs to run on tag push
-publish-jobs = ["homebrew"]
-# GitHub releases
-create-release = true
-# GitHub API token for releases (set as secret)
-github-release-timestamp = true
-
-# macOS .app bundle configuration
-[workspace.metadata.dist.mac-pkg-config]
-identifier = "dev.lumenark.app"
-name = "Lumenark"
-
-# Package the lumenark binary
-[workspace.metadata.dist.dependencies.lumenark]
-app = true
-
-# Linux-specific: depend on these system packages
-[workspace.metadata.dist.dependencies.lumenark.linux]
-# Minimum glibc version for compatibility
-# Ubuntu 22.04 builds (glibc 2.35) run on:
-#   - Ubuntu 20.04+ (glibc 2.31+)
-#   - Debian 11+ (glibc 2.31+)
-#   - Fedora 36+ (glibc 2.35+)
-#   - RHEL/CentOS 9+ (glibc 2.34+)
-#   - Arch Linux, openSUSE Tumbleweed
-# Fedora 40/41 are additionally built natively + RPM packaged (see release.yml)
-min-glibc-version = "2.31"
+installers = ["shell", "powershell", "npm", "homebrew"]
+install-path = "CARGO_HOME"
+install-updater = false

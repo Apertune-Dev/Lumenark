@@ -180,6 +180,20 @@ impl Catalog {
         Ok(())
     }
 
+    /// Correct the pixel size stored for a file, including its virtual copies.
+    pub fn update_image_size(
+        &self,
+        path: &Path,
+        width: u32,
+        height: u32,
+    ) -> Result<(), CatalogError> {
+        self.conn.execute(
+            "UPDATE images SET width = ?1, height = ?2 WHERE path = ?3",
+            params![width, height, path.to_string_lossy()],
+        )?;
+        Ok(())
+    }
+
     /// Delete an image from the catalog.
     ///
     /// Note: This only removes the catalog entry. The original file
