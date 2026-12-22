@@ -7,7 +7,7 @@ instead of repeating it. Update it when a milestone starts or finishes.
 
 Milestone 1 is complete: the desktop app can open a JPEG or PNG, adjust its
 exposure, save the edit to the catalog, and export the result. Processing runs on
-the CPU, and `wgpu` displays the result. The next step is to propose M2.
+the CPU, and `wgpu` displays the result. M2 is in progress.
 
 ## Milestones
 
@@ -16,7 +16,7 @@ the CPU, and `wgpu` displays the result. The next step is to propose M2.
 | M1: Minimal Viable Pipeline | Open → edit → export, end to end | ✅ Done ([change](../openspec/changes/archive/2026-12-22-milestone-1-minimal-pipeline/)) |
 | Foundation cleanup | Bug fixes, `apertune-services`, enforced lints | ✅ Done ([change](../openspec/changes/archive/2026-12-22-stabilize-foundation/)) |
 | Alignment with v2 designs | `wgpu` display, linear exposure, layer format, virtual copies in the catalog | ✅ Done ([change](../openspec/changes/archive/2026-12-22-align-with-v2-designs/)) |
-| M2: GPU Compute Pipeline | Move processing to `wgpu`, render layer by layer | Next, not yet proposed |
+| M2: GPU Compute Pipeline | Render layer by layer on the GPU, with masks, blend modes and a histogram | In progress ([change](../openspec/changes/milestone-2-gpu-pipeline/)) |
 | M3 | Not defined yet | — |
 | M4: Full layer stack | Multiple layers per image | Planned |
 
