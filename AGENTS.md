@@ -47,7 +47,9 @@ apertune/
 │   ├── 02-lightroom-clean.html
 │   ├── 03-nordic-light.html
 │   ├── 04-studio-pro.html
-│   └── 05-focus-mode.html
+│   ├── 05-focus-mode.html
+│   └── v2/                    # Detailed screens for every module (see its README)
+├── assets/logo/               # Logo mark, SVG
 ├── openspec/
 │   ├── project.md             # Project context for OpenSpec tooling
 │   ├── config.yaml            # OpenSpec configuration

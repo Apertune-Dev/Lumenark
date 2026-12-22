@@ -43,6 +43,9 @@
     position: relative;
     overflow: hidden;
   }
+  .shot { display: block; width: 100%; aspect-ratio: 8 / 5; }
+  .section { max-width: 1400px; margin: 0 auto 20px; font-size: 20px; font-weight: 600; }
+  .grid + .section { margin-top: 56px; }
   .card-info { padding: 20px; }
   .card-info h2 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
   .card-info p { font-size: 13px; color: #888; line-height: 1.5; }
@@ -101,6 +104,74 @@
   <h1>Apertune — UI Design Directions</h1>
   <p class="subtitle">Four theme styles + Focus Mode. Click any card to open the full interactive mock-up. All styles support theme customization.</p>
 
+  <h2 class="section">Version 2: detailed screens</h2>
+  <div class="grid">
+    <a href="v2/develop.html" class="card">
+      <img src="v2/previews/develop.jpg" alt="" class="shot">
+      <div class="card-info">
+        <h2>Develop</h2>
+        <p>Layer stack, adjustments for the selected layer, live histogram, before/after.</p>
+      </div>
+    </a>
+    <a href="v2/library.html" class="card">
+      <img src="v2/previews/library.jpg" alt="" class="shot">
+      <div class="card-info">
+        <h2>Library</h2>
+        <p>Filters, search, ratings, labels, keyword suggestions and metadata.</p>
+      </div>
+    </a>
+    <a href="v2/layers.html" class="card">
+      <img src="v2/previews/layers.jpg" alt="" class="shot">
+      <div class="card-info">
+        <h2>Layers</h2>
+        <p>Combined masks, red overlay and the node graph.</p>
+      </div>
+    </a>
+    <a href="v2/export.html" class="card">
+      <img src="v2/previews/export.jpg" alt="" class="shot">
+      <div class="card-info">
+        <h2>Export</h2>
+        <p>Formats, size estimate, watermark and queue.</p>
+      </div>
+    </a>
+    <a href="v2/focus.html" class="card">
+      <img src="v2/previews/focus.jpg" alt="" class="shot">
+      <div class="card-info">
+        <h2>Focus Mode</h2>
+        <p>Full-window photo with rating and culling controls.</p>
+      </div>
+    </a>
+    <a href="v2/settings.html" class="card">
+      <img src="v2/previews/settings.jpg" alt="" class="shot">
+      <div class="card-info">
+        <h2>Appearance settings</h2>
+        <p>Theme, accent and density with a live preview.</p>
+      </div>
+    </a>
+    <a href="v2/develop.html?theme=clean" class="card">
+      <img src="v2/previews/develop-clean.jpg" alt="" class="shot">
+      <div class="card-info">
+        <h2>Lightroom Clean</h2>
+        <p>The Develop screen in this theme.</p>
+      </div>
+    </a>
+    <a href="v2/develop.html?theme=nordic&amp;density=comfortable" class="card">
+      <img src="v2/previews/develop-nordic.jpg" alt="" class="shot">
+      <div class="card-info">
+        <h2>Nordic Light</h2>
+        <p>The Develop screen in this theme, comfortable density.</p>
+      </div>
+    </a>
+    <a href="v2/develop.html?theme=studio" class="card">
+      <img src="v2/previews/develop-studio.jpg" alt="" class="shot">
+      <div class="card-info">
+        <h2>Studio Pro</h2>
+        <p>The Develop screen in this theme.</p>
+      </div>
+    </a>
+  </div>
+
+  <h2 class="section">Version 1: original style directions</h2>
   <div class="grid">
     <a href="01-capture-one-dark.html" class="card">
       <div class="card-preview p-c1">

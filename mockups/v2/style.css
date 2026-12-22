@@ -1,0 +1,7 @@
+body { margin: 0; background: #0d0d0d; }
+#screen { width: 1440px; margin: 0 auto; }
+a{color:inherit}a:hover{filter:brightness(1.15)}
+button:hover{filter:brightness(1.15)}
+:focus-visible{outline:2px solid #6db3ff;outline-offset:1px}
+input[type=range].h{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}
+.vt:has(input:focus-visible){outline:2px solid #6db3ff;outline-offset:1px}

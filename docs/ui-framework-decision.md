@@ -16,6 +16,8 @@ Four UI mock-up styles were created in `mockups/` for evaluation:
 | 4 | Nordic Light | ✅ Liked — light theme option |
 | 5 | Studio Pro | ✅ Liked — customizable accents |
 
+Detailed screens for every module, built on these styles, are in `mockups/v2/`.
+
 **Key design decisions from review:**
 
 - **Module switcher on top right** (Library / Develop / Layers / Export) —
