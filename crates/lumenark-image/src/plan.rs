@@ -13,7 +13,7 @@ pub struct Plan {
     pub steps: Vec<Step>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Step {
     /// Apply an operation to the current color, then combine.
     Apply(Operation, Combine),
@@ -30,7 +30,7 @@ pub enum Operation {
 }
 
 /// How an adjusted color is combined with the color below it.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Combine {
     pub blend_mode: BlendMode,
     pub opacity: f32,
@@ -39,13 +39,13 @@ pub struct Combine {
 
 impl Combine {
     /// Replace the color below completely.
-    const REPLACE: Self = Self {
+    pub const REPLACE: Self = Self {
         blend_mode: BlendMode::Normal,
         opacity: 1.0,
         mask: None,
     };
 
-    fn is_uniform(&self) -> bool {
+    pub fn is_uniform(&self) -> bool {
         self.mask.is_none() && self.blend_mode == BlendMode::Normal
     }
 }

@@ -358,7 +358,12 @@ impl GpuRenderer {
         let mut current = original.clone();
         let mut backdrops: Vec<wgpu::Texture> = Vec::new();
 
-        for step in &plan.steps {
+        // Fuse consecutive uniform Gain steps into single passes.
+        // N exposure layers with no mask become 1 compute pass instead of N.
+        // This is the primary optimization for multi-layer preview latency.
+        let fused_steps = fuse_uniform_gains(&plan.steps);
+
+        for step in &fused_steps {
             let (below, gain, combine) = match step {
                 Step::BeginGroup => {
                     backdrops.push(current.clone());
@@ -681,6 +686,50 @@ fn check_size([width, height]: [u32; 2]) -> Result<(), ImageError> {
     Ok(())
 }
 
+/// Fuse consecutive uniform Gain steps into single steps.
+///
+/// When multiple layers apply only exposure (Gain) with no mask and Normal
+/// blend mode, they can be merged into one compute pass. The combined gain
+/// accounts for each layer's opacity:
+///
+/// ```text
+/// effective_multiplier = 1 + (gain - 1) * opacity
+/// combined = product of all effective multipliers
+/// fused_gain = combined (with opacity 1.0)
+/// ```
+///
+/// This reduces N exposure layers from N compute passes to 1, which is the
+/// primary optimization for multi-layer preview latency. Group boundaries
+/// (BeginGroup/EndGroup) and non-uniform steps (masks, blend modes) are
+/// preserved as-is.
+fn fuse_uniform_gains(steps: &[Step]) -> Vec<Step> {
+    let mut fused: Vec<Step> = Vec::with_capacity(steps.len());
+    let mut pending_gain: Option<f32> = None;
+
+    for step in steps {
+        match step {
+            Step::Apply(Operation::Gain(gain), combine) if combine.is_uniform() => {
+                let multiplier = 1.0 + (gain - 1.0) * combine.opacity;
+                pending_gain = Some(pending_gain.map_or(multiplier, |p| p * multiplier));
+            }
+            _ => {
+                // Flush any pending fused gain before this step.
+                if let Some(gain) = pending_gain.take() {
+                    fused.push(Step::Apply(Operation::Gain(gain), Combine::REPLACE));
+                }
+                fused.push(step.clone());
+            }
+        }
+    }
+
+    // Flush any remaining pending gain.
+    if let Some(gain) = pending_gain {
+        fused.push(Step::Apply(Operation::Gain(gain), Combine::REPLACE));
+    }
+
+    fused
+}
+
 /// Run GPU calls and return their errors, which would otherwise end the app.
 ///
 /// `wgpu` reports most errors to error scopes, but panics in some calls when the
@@ -720,4 +769,93 @@ fn catch_errors<T>(
     }
     check_device()?;
     result
+}
+
+#[cfg(test)]
+mod fuse_tests {
+    use super::*;
+    use lumenark_core::BlendMode;
+
+    fn gain_step(gain: f32, opacity: f32) -> Step {
+        Step::Apply(
+            Operation::Gain(gain),
+            Combine {
+                blend_mode: BlendMode::Normal,
+                opacity,
+                mask: None,
+            },
+        )
+    }
+
+    #[test]
+    fn test_fuse_consecutive_uniform_gains() {
+        let steps = vec![
+            gain_step(2.0, 1.0), // multiplier: 2.0
+            gain_step(0.5, 1.0), // multiplier: 0.5
+            gain_step(1.5, 0.5), // multiplier: 1.0 + 0.5*0.5 = 1.25
+        ];
+        let fused = fuse_uniform_gains(&steps);
+        assert_eq!(fused.len(), 1, "3 uniform gains should fuse to 1 step");
+        // Combined: 2.0 * 0.5 * 1.25 = 1.25
+        if let Step::Apply(Operation::Gain(g), _) = &fused[0] {
+            assert!((g - 1.25).abs() < 1e-5, "expected 1.25, got {g}");
+        } else {
+            panic!("expected Gain step");
+        }
+    }
+
+    #[test]
+    fn test_fuse_preserves_non_uniform_steps() {
+        let masked = Step::Apply(
+            Operation::Gain(2.0),
+            Combine {
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                mask: Some(lumenark_core::Mask::new(vec![])),
+            },
+        );
+        let steps = vec![gain_step(2.0, 1.0), masked.clone(), gain_step(0.5, 1.0)];
+        let fused = fuse_uniform_gains(&steps);
+        assert_eq!(fused.len(), 3, "masked step breaks the fuse chain");
+    }
+
+    #[test]
+    fn test_fuse_preserves_group_boundaries() {
+        let steps = vec![
+            gain_step(2.0, 1.0),
+            Step::BeginGroup,
+            gain_step(0.5, 1.0),
+            Step::EndGroup(Combine::REPLACE),
+        ];
+        let fused = fuse_uniform_gains(&steps);
+        assert_eq!(fused.len(), 4, "group boundaries are preserved");
+    }
+
+    #[test]
+    fn test_fuse_empty_steps() {
+        let fused = fuse_uniform_gains(&[]);
+        assert!(fused.is_empty());
+    }
+
+    #[test]
+    fn test_fuse_single_step() {
+        let steps = vec![gain_step(2.0, 1.0)];
+        let fused = fuse_uniform_gains(&steps);
+        assert_eq!(fused.len(), 1);
+    }
+
+    #[test]
+    fn test_fuse_with_opacity() {
+        // gain=3.0, opacity=0.5 → multiplier = 1 + (3-1)*0.5 = 2.0
+        // gain=2.0, opacity=1.0 → multiplier = 2.0
+        // combined = 2.0 * 2.0 = 4.0
+        let steps = vec![gain_step(3.0, 0.5), gain_step(2.0, 1.0)];
+        let fused = fuse_uniform_gains(&steps);
+        assert_eq!(fused.len(), 1);
+        if let Step::Apply(Operation::Gain(g), _) = &fused[0] {
+            assert!((g - 4.0).abs() < 1e-5, "expected 4.0, got {g}");
+        } else {
+            panic!("expected Gain step");
+        }
+    }
 }
