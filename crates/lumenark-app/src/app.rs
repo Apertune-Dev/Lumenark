@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::{egui, egui_wgpu};
+use egui_dock::{DockArea, DockState, TabViewer};
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::BaseAdjustments;
 use lumenark_services::{ImageSession, Renderer, export_image, open_image};
@@ -23,6 +24,53 @@ use crate::theme::{self, ThemePreset};
 enum Module {
     Develop,
     Export,
+}
+
+/// Dockable panel tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Tab {
+    Tools,
+    Canvas,
+}
+
+/// Tab viewer that renders dockable panels.
+///
+/// Holds a mutable reference to the app. The dock state is taken out of
+/// the app before creating the viewer, so there is no borrow conflict.
+struct AppTabViewer<'a> {
+    app: &'a mut LumenarkApp,
+}
+
+impl TabViewer for AppTabViewer<'_> {
+    type Tab = Tab;
+
+    fn id(&mut self, tab: &mut Tab) -> egui::Id {
+        #[allow(deprecated)] // Id::new(hash) is the pattern recommended by egui_dock docs
+        egui::Id::new(tab)
+    }
+
+    fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
+        match tab {
+            Tab::Tools => "Tools".into(),
+            Tab::Canvas => "Canvas".into(),
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
+        match tab {
+            Tab::Tools => {
+                ui.add_space(8.0);
+                ui.set_min_width(ui.available_width());
+                match self.app.module {
+                    Module::Develop => self.app.ui_develop_panel(ui),
+                    Module::Export => self.app.ui_export_panel(ui),
+                }
+            }
+            Tab::Canvas => {
+                self.app.ui_canvas(ui);
+            }
+        }
+    }
 }
 
 /// Main application state.
@@ -55,6 +103,8 @@ pub struct LumenarkApp {
     settings_open: bool,
     /// Background task manager (ADR-006).
     tasks: TaskManager,
+    /// Dockable panel layout state.
+    dock_state: DockState<Tab>,
 }
 
 impl LumenarkApp {
@@ -76,6 +126,7 @@ impl LumenarkApp {
             theme_preset: ThemePreset::default(),
             settings_open: false,
             tasks: TaskManager::new(),
+            dock_state: create_default_dock_state(),
         };
 
         match open_default_catalog() {
@@ -565,6 +616,21 @@ fn open_default_catalog() -> Result<Catalog, CatalogError> {
     )
 }
 
+/// Create the default dock layout: Canvas as main area, Tools on the right.
+fn create_default_dock_state() -> DockState<Tab> {
+    let mut dock_state = DockState::new(vec![Tab::Canvas]);
+    let surface = dock_state.main_surface_mut();
+    // Split the main area: Canvas on the left, Tools on the right.
+    let [canvas, tools] = surface.split_right(
+        egui_dock::NodeIndex::root(),
+        0.75, // Canvas takes 75% of the width
+        vec![Tab::Tools],
+    );
+    // Name the variables to avoid unused warnings (the split returns node indices).
+    let _ = (canvas, tools);
+    dock_state
+}
+
 /// Location of an app's default catalog in the user's data directory.
 fn catalog_path(app: &str, extension: &str) -> PathBuf {
     directories::ProjectDirs::from("dev", app, app)
@@ -603,22 +669,15 @@ impl eframe::App for LumenarkApp {
             ui.add_space(2.0);
         });
 
-        // Tools of the active module
-        egui::Panel::right("tools")
-            .default_size(304.0)
-            .show(ui, |ui| {
-                ui.add_space(8.0);
-                ui.set_min_width(ui.available_width()); // same panel width in every module
-                match self.module {
-                    Module::Develop => self.ui_develop_panel(ui),
-                    Module::Export => self.ui_export_panel(ui),
-                }
-            });
-
-        // Central canvas
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.ui_canvas(ui);
-        });
+        // Tools panel and canvas — dockable via egui_dock.
+        // Replace dock_state with a placeholder to avoid borrow conflicts.
+        let mut dock_state =
+            std::mem::replace(&mut self.dock_state, DockState::new(vec![Tab::Canvas]));
+        {
+            let mut viewer = AppTabViewer { app: self };
+            DockArea::new(&mut dock_state).show_inside(ui, &mut viewer);
+        }
+        self.dock_state = dock_state;
 
         // Settings overlay window
         self.ui_settings(ctx);
