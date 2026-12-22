@@ -11,7 +11,7 @@ use image::{Rgba, RgbaImage};
 
 fn write_png(dir: &Path, name: &str) -> PathBuf {
     let path = dir.join(name);
-    RgbaImage::from_pixel(4, 4, Rgba([50, 50, 50, 255]))
+    RgbaImage::from_pixel(4, 4, Rgba([255, 255, 255, 255]))
         .save(&path)
         .unwrap();
     path
@@ -25,16 +25,17 @@ fn edits_are_restored_and_exported_without_touching_the_original() {
     let catalog = Catalog::in_memory().unwrap();
 
     let mut session = open_image(Some(&catalog), &source).unwrap();
-    session.set_exposure(Some(&catalog), 1.0).unwrap();
+    session.set_exposure(-1.0);
+    session.save(&catalog).unwrap();
 
     let reopened = open_image(Some(&catalog), &source).unwrap();
-    assert_eq!(reopened.graph().total_exposure_ev(), 1.0);
+    assert_eq!(reopened.graph().base.exposure, -1.0);
     assert_eq!(catalog.count().unwrap(), 1);
 
     let output = dir.path().join("out.png");
     export_image(Some(&catalog), &reopened, &output, 90).unwrap();
     let exported = image::open(&output).unwrap().to_rgba8();
-    assert_eq!(exported.get_pixel(0, 0), &Rgba([100, 100, 100, 255]));
+    assert_eq!(exported.get_pixel(0, 0), &Rgba([188, 188, 188, 255]));
     assert_eq!(std::fs::read(&source).unwrap(), before);
 
     // Exporting again over a previous export is allowed.
@@ -51,7 +52,8 @@ fn export_refuses_to_overwrite_originals() {
 
     open_image(Some(&catalog), &b).unwrap();
     let mut session = open_image(Some(&catalog), &a).unwrap();
-    session.set_exposure(Some(&catalog), 1.0).unwrap();
+    session.set_exposure(-1.0);
+    session.save(&catalog).unwrap();
 
     std::fs::create_dir(dir.path().join("sub")).unwrap();
     let alias = dir.path().join("sub").join("..").join("a.png");
@@ -98,10 +100,9 @@ fn unreadable_edits_fail_instead_of_opening_a_partial_session() {
     let catalog = Catalog::create(&db).unwrap();
     let id = open_image(Some(&catalog), &source).unwrap().image_ref().id;
 
-    // A NaN opacity serializes to null, which cannot be loaded back.
+    // A NaN exposure serializes to null, which cannot be loaded back.
     let mut graph = EditGraph::new(id);
-    graph.set_exposure(1.0);
-    graph.layers[0].opacity = f32::NAN;
+    graph.base.exposure = f32::NAN;
     catalog.update_edit_graph(id, &graph).unwrap();
 
     let result = open_image(Some(&catalog), &source);

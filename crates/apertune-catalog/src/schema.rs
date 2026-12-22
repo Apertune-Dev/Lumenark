@@ -8,7 +8,7 @@ use crate::error::CatalogError;
 ///
 /// To change the schema, append a step. Never edit an existing one, because
 /// catalogs in the wild have already run it.
-const MIGRATIONS: &[&str] = &[SCHEMA_V1];
+const MIGRATIONS: &[&str] = &[SCHEMA_V1, VIRTUAL_COPIES];
 
 /// SQL statements to create the initial schema.
 const SCHEMA_V1: &str = "
@@ -30,6 +30,34 @@ CREATE TABLE IF NOT EXISTS images (
 
 CREATE INDEX IF NOT EXISTS idx_images_path ON images(path);
 CREATE INDEX IF NOT EXISTS idx_images_filename ON images(filename);
+";
+
+/// Version 2: allow several entries per file, numbered by `variant`.
+///
+/// SQLite cannot drop the UNIQUE constraint on `path`, so the table is rebuilt.
+const VIRTUAL_COPIES: &str = "
+CREATE TABLE images_new (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    variant INTEGER NOT NULL DEFAULT 0,
+    filename TEXT NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    format TEXT NOT NULL,
+    file_hash TEXT NOT NULL,
+    imported_at TEXT NOT NULL,
+    edit_graph TEXT NOT NULL,
+    UNIQUE (path, variant)
+);
+
+INSERT INTO images_new
+    (id, path, filename, width, height, format, file_hash, imported_at, edit_graph)
+SELECT id, path, filename, width, height, format, file_hash, imported_at, edit_graph
+FROM images;
+
+DROP TABLE images;
+ALTER TABLE images_new RENAME TO images;
+CREATE INDEX idx_images_filename ON images(filename);
 ";
 
 /// Initialize a new catalog database with the current schema.
@@ -108,6 +136,27 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(check_version(&conn).unwrap(), 1);
         assert!(conn.prepare("SELECT rating FROM images").is_err());
+    }
+
+    #[test]
+    fn test_virtual_copies_upgrade_keeps_images() {
+        let conn = v1_catalog();
+        conn.execute(
+            "INSERT INTO images VALUES ('id', '/a.jpg', 'a.jpg', 3, 2, 'jpeg', 'h', 't', 'edits')",
+            [],
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        let row: (String, u32, String, String) = conn
+            .query_row(
+                "SELECT path, variant, imported_at, edit_graph FROM images WHERE id = 'id'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("/a.jpg".into(), 0, "t".into(), "edits".into()));
     }
 
     #[test]

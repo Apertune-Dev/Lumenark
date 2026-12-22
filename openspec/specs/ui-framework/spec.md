@@ -47,6 +47,25 @@ filmstrip bottom, image canvas center).
 - **WHEN** a user collapses a panel
 - **THEN** the image canvas SHALL expand to fill the freed space
 
+### Requirement: Module Switcher
+
+The UI SHALL provide a module switcher at the top right with Library, Develop,
+Layers, and Export, in that order. The active module SHALL be highlighted with
+the accent color.
+
+#### Scenario: Switch module
+- **WHEN** a user selects a module
+- **THEN** its tools SHALL be shown and the open image SHALL stay open
+
+### Requirement: Zoom Indicator
+
+The canvas SHALL show the zoom as screen pixels per image pixel, and SHALL mark
+when the image is fitted to the window.
+
+#### Scenario: Fitted image
+- **WHEN** an image is fitted to the window at 11% of its size
+- **THEN** the indicator SHALL read "Fit 11%"
+
 ### Requirement: Custom Widget Set
 
 The UI SHALL provide custom-painted widgets for: histogram (RGB + luminosity),
@@ -67,6 +86,8 @@ context-aware (different shortcuts active in different modules/views).
 - **WHEN** a user reviews images in loupe view
 - **THEN** they SHALL be able to flag (P/X), rate (0-5), color label (6-9),
   and advance (Right arrow) using only the keyboard
+- **THEN** keys 6-9 SHALL set red, yellow, green, and blue by default, and the
+  other labels SHALL be available for custom shortcuts
 
 #### Scenario: Develop module shortcuts
 - **WHEN** a user is in the Develop module
@@ -141,7 +162,9 @@ switching. Theme settings SHALL include:
 - **Base theme**: choice of dark or light foundation
 - **Accent color**: user-selectable accent color from a palette or custom picker
 - **Panel density**: comfortable (spacious) vs compact (dense) panel spacing
-- **Canvas background**: customizable color for the area surrounding the image
+- **Canvas background**: a choice of neutral greys, from black to white, for the
+  area surrounding the image. Tints are not offered because they affect how the
+  user judges color
 - **Font size**: UI scale adjustment for accessibility
 
 Preset themes SHALL be provided as starting points (e.g. "Capture One Dark",
@@ -164,6 +187,15 @@ SHALL be able to modify any preset and save it as a custom theme.
 - **THEN** panel padding, row heights, and font sizes SHALL adjust to fit more
   information on screen
 - **THEN** the canvas area SHALL expand proportionally
+
+### Requirement: Theme Legibility
+
+Theme settings SHALL show the contrast ratio of text against its background, and
+the system SHALL warn before saving a theme with a ratio below 4.5 to 1.
+
+#### Scenario: Low contrast accent
+- **WHEN** a user saves a theme whose accent text has a contrast of 3 to 1
+- **THEN** the system SHALL warn that the text is too faint
 
 ### Requirement: Multi-Monitor Support
 

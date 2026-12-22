@@ -34,7 +34,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 
 # UI
 egui = "0.31"
-eframe = "0.31"
+eframe = { version = "0.31", features = ["wgpu"] }
+# Must match eframe's wgpu version. Its default features add DirectX 12, which
+# eframe does not enable.
+wgpu = "24"
 rfd = "0.15"
 
 # Utilities

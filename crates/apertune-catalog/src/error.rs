@@ -7,8 +7,8 @@ pub enum CatalogError {
     #[error("Database error: {0}")]
     Database(#[from] rusqlite::Error),
 
-    #[error("Serialization error: {0}")]
-    Serialization(#[from] serde_json::Error),
+    #[error("Cannot read or write edits: {0}")]
+    Edits(#[from] apertune_core::CoreError),
 
     #[error("Catalog not found at path: {0}")]
     NotFound(String),

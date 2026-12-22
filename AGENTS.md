@@ -48,6 +48,8 @@ Run the app with `cargo run -p apertune-app`. Set `RUST_LOG=debug` for more logs
 
 - **Domain types without I/O:** `apertune-core`
 - **SQL and schema:** `apertune-catalog`. Append a step to `MIGRATIONS`, never edit one
+- **Saved edit format:** `edit_graph.rs`. Increase `CURRENT_VERSION` for any change and
+  upgrade the previous version
 - **Pixels and codecs:** `apertune-image`
 - **Workflows that combine these:** `apertune-services`
 - **Widgets, dialogs, status messages only:** `apertune-app`
@@ -100,6 +102,7 @@ Key ADRs:
 - **ADR-006:** tokio for async
 - **ADR-007:** Apache-2.0 license
 - **ADR-011:** Application logic lives in `apertune-services`, not in frontends
+- **ADR-012:** Exposure, opacity and Normal blending are calculated in linear light
 
 ## Key Constraints
 

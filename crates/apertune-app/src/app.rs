@@ -6,11 +6,20 @@
 use std::path::{Path, PathBuf};
 
 use apertune_catalog::Catalog;
+use apertune_core::BaseAdjustments;
 use apertune_services::{ImageSession, export_image, open_image};
 use eframe::egui;
 use tracing::error;
 
 use crate::canvas::ImageCanvas;
+use crate::theme;
+
+/// A main view, chosen with the module switcher.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Module {
+    Develop,
+    Export,
+}
 
 /// Main application state.
 pub struct ApertuneApp {
@@ -18,6 +27,10 @@ pub struct ApertuneApp {
     catalog: Option<Catalog>,
     /// The image being edited.
     session: Option<ImageSession>,
+    /// Whether the session has edits that are not in the catalog yet.
+    unsaved_edits: bool,
+    /// The active module.
+    module: Module,
     /// The image canvas widget.
     canvas: ImageCanvas,
     /// Status message shown in the status bar.
@@ -29,10 +42,14 @@ pub struct ApertuneApp {
 }
 
 impl ApertuneApp {
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::apply(&cc.egui_ctx);
+
         let mut app = Self {
             catalog: None,
             session: None,
+            unsaved_edits: false,
+            module: Module::Develop,
             canvas: ImageCanvas::new(),
             status_message: "Ready".to_string(),
             status_is_error: false,
@@ -71,14 +88,18 @@ impl ApertuneApp {
 
     /// Open an image. On failure the current image stays open.
     fn open(&mut self, path: &Path) {
-        match open_image(self.catalog.as_ref(), path) {
-            Ok(session) => {
+        self.save_edits();
+
+        let opened = open_image(self.catalog.as_ref(), path)
+            .and_then(|session| Ok((session.render()?, session)));
+        match opened {
+            Ok((preview, session)) => {
                 let info = session.image_ref();
                 self.show_status(format!(
                     "Loaded: {} ({}x{})",
                     info.filename, info.width, info.height
                 ));
-                self.canvas.set_image(session.render());
+                self.canvas.set_image(preview);
                 self.session = Some(session);
             }
             Err(e) => self.show_error("Failed to open image", &e),
@@ -90,10 +111,23 @@ impl ApertuneApp {
         let Some(session) = &mut self.session else {
             return;
         };
-        let saved = session.set_exposure(self.catalog.as_ref(), ev);
-        self.canvas.update_image(session.render());
+        session.set_exposure(ev);
+        self.unsaved_edits = true;
 
-        if let Err(e) = saved {
+        match session.render() {
+            Ok(preview) => self.canvas.update_image(preview),
+            Err(e) => self.show_error("Failed to update preview", &e),
+        }
+    }
+
+    /// Write pending edits to the catalog. A failure is reported once, not retried.
+    fn save_edits(&mut self) {
+        if !std::mem::take(&mut self.unsaved_edits) {
+            return;
+        }
+        if let (Some(catalog), Some(session)) = (&self.catalog, &self.session)
+            && let Err(e) = session.save(catalog)
+        {
             self.show_error("Failed to save edits", &e);
         }
     }
@@ -121,82 +155,85 @@ impl ApertuneApp {
         }
     }
 
-    /// Render the toolbar.
+    /// Render the toolbar with the module switcher on the right.
     fn ui_toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Apertune");
+            ui.heading("Apertune")
+                .on_hover_text(concat!("Version ", env!("CARGO_PKG_VERSION")));
             ui.separator();
 
             if ui.button("Open…").clicked() {
                 self.open_with_dialog();
             }
 
-            ui.add_enabled_ui(self.session.is_some(), |ui| {
-                if ui.button("Export…").clicked() {
-                    self.export_with_dialog();
-                }
-            });
-
+            // Right to left, so the last module comes first.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("v{}", env!("CARGO_PKG_VERSION")));
+                ui.selectable_value(&mut self.module, Module::Export, "Export");
+                ui_planned_module(ui, "Layers");
+                ui.selectable_value(&mut self.module, Module::Develop, "Develop");
+                ui_planned_module(ui, "Library");
             });
         });
     }
 
-    /// Render the right panel with adjustment controls.
-    fn ui_right_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Adjustments");
-        ui.separator();
-
+    /// Render the Develop panel.
+    fn ui_develop_panel(&mut self, ui: &mut egui::Ui) {
         let mut ev = self
             .session
             .as_ref()
-            .map_or(0.0, |session| session.graph().total_exposure_ev());
+            .map_or(0.0, |session| session.graph().base.exposure);
 
         ui.add_enabled_ui(self.session.is_some(), |ui| {
-            ui.label("Exposure");
-            let response = ui.add(
-                egui::Slider::new(&mut ev, -2.0..=2.0)
-                    .step_by(0.01)
-                    .suffix(" EV")
-                    .show_value(true),
-            );
-
-            if response.changed() {
-                self.set_exposure(ev);
-            }
-
-            ui.add_space(8.0);
-
-            // Show current EV value
+            let mut reset = false;
             ui.horizontal(|ui| {
-                ui.label("Current:");
-                ui.monospace(format!("{ev:+.2} EV"));
+                ui.strong("Exposure");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    reset |= ui.small_button("Reset").clicked();
+                });
             });
 
-            if ui.button("Reset").clicked() {
+            ui.horizontal(|ui| {
+                reset |= ui
+                    .add(egui::Label::new("Exposure").sense(egui::Sense::click()))
+                    .on_hover_text("Double-click to reset")
+                    .double_clicked();
+
+                let slider = egui::Slider::new(&mut ev, BaseAdjustments::EXPOSURE_RANGE)
+                    .step_by(0.05)
+                    .custom_formatter(|value, _| format!("{value:+.2}"));
+                if ui.add(slider).changed() {
+                    self.set_exposure(ev);
+                }
+            });
+
+            if reset {
                 self.set_exposure(0.0);
             }
         });
 
-        ui.separator();
-        ui.heading("Export");
-        ui.add_enabled_ui(self.session.is_some(), |ui| {
-            ui.horizontal(|ui| {
-                ui.label("Quality:");
-                ui.add(egui::Slider::new(&mut self.export_quality, 1..=100).suffix("%"));
-            });
-        });
-
-        // Image info
         if let Some(session) = &self.session {
             let image_ref = session.image_ref();
             ui.separator();
-            ui.heading("Info");
+            ui.strong("Info");
             ui.label(format!("File: {}", image_ref.filename));
             ui.label(format!("Size: {}×{}", image_ref.width, image_ref.height));
             ui.label(format!("Format: {}", image_ref.format));
         }
+    }
+
+    /// Render the Export panel.
+    fn ui_export_panel(&mut self, ui: &mut egui::Ui) {
+        ui.strong("File");
+        ui.add_enabled_ui(self.session.is_some(), |ui| {
+            ui.horizontal(|ui| {
+                ui.label("JPEG quality");
+                ui.add(egui::Slider::new(&mut self.export_quality, 1..=100));
+            });
+            ui.add_space(8.0);
+            if ui.button("Export…").clicked() {
+                self.export_with_dialog();
+            }
+        });
     }
 
     /// Render the status bar.
@@ -224,6 +261,12 @@ impl ApertuneApp {
     }
 }
 
+/// Show a module that is designed but not built yet.
+fn ui_planned_module(ui: &mut egui::Ui, name: &str) {
+    ui.add_enabled(false, egui::SelectableLabel::new(false, name))
+        .on_disabled_hover_text("Not available yet");
+}
+
 /// Location of the default catalog in the user's data directory.
 fn catalog_path() -> PathBuf {
     directories::ProjectDirs::from("dev", "apertune", "apertune")
@@ -247,17 +290,30 @@ impl eframe::App for ApertuneApp {
             ui.add_space(2.0);
         });
 
-        // Right panel with adjustments
-        egui::SidePanel::right("adjustments")
-            .default_width(250.0)
+        // Tools of the active module
+        egui::SidePanel::right("tools")
+            .default_width(304.0)
             .show(ctx, |ui| {
                 ui.add_space(8.0);
-                self.ui_right_panel(ui);
+                ui.set_min_width(ui.available_width()); // same panel width in every module
+                match self.module {
+                    Module::Develop => self.ui_develop_panel(ui),
+                    Module::Export => self.ui_export_panel(ui),
+                }
             });
 
         // Central canvas
         egui::CentralPanel::default().show(ctx, |ui| {
             self.canvas.ui(ui);
         });
+
+        // Save when the user lets go, not on every step of a drag.
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.save_edits();
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_edits();
     }
 }

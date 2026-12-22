@@ -22,6 +22,9 @@ pub enum ImageError {
     #[error("Unsupported image format: {0}")]
     UnsupportedFormat(String),
 
+    #[error("Cannot render this edit yet: {0}")]
+    UnsupportedEdit(String),
+
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
 

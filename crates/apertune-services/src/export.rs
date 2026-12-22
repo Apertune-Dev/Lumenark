@@ -25,7 +25,7 @@ pub fn export_image(
         ));
     }
 
-    encode_image(&session.render(), destination, quality)?;
+    encode_image(&session.render()?, destination, quality)?;
     info!(path = %destination.display(), "Exported image");
     Ok(())
 }

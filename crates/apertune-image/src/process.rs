@@ -1,174 +1,176 @@
 //! Image processing operations.
 //!
-//! In Milestone 1, processing is CPU-based using simple pixel operations.
-//! GPU compute shaders (wgpu) arrive in Milestone 2.
+//! Processing runs on the CPU until the GPU pipeline arrives in Milestone 2.
+//! Tonal adjustments work in linear light (ADR-012).
 
+use apertune_core::{BlendMode, EditGraph, Layer, LayerType};
 use image::RgbaImage;
 use tracing::debug;
 
-/// Apply an exposure adjustment to an image.
+use crate::error::ImageError;
+
+/// Apply an exposure adjustment in EV (stops) to an sRGB image.
 ///
-/// Exposure is measured in EV (stops). The formula is:
-/// ```text
-/// factor = 2^ev
-/// output = clamp(input * factor, 0, 255)
-/// ```
-///
-/// # Arguments
-/// * `image` - The source image (modified in place)
-/// * `ev` - Exposure value in stops (-2.0 to +2.0 typical)
+/// One stop doubles or halves the amount of light. Alpha is unchanged.
 pub fn apply_exposure(image: &mut RgbaImage, ev: f32) {
-    if ev.abs() < f32::EPSILON {
-        return; // No-op for zero exposure
+    apply_gain(image, ev.exp2());
+}
+
+/// Render an edit graph onto an image.
+///
+/// Fails without changing the image if the graph contains something this
+/// renderer does not support, so edits are never silently ignored.
+pub fn apply_edit_graph(image: &mut RgbaImage, graph: &EditGraph) -> Result<(), ImageError> {
+    let gain = graph.base.exposure.exp2() * stack_gain(&graph.layers)?;
+    apply_gain(image, gain);
+    Ok(())
+}
+
+/// Combined light gain of a layer stack.
+///
+/// Every supported layer multiplies light by a constant, so a stack does too.
+fn stack_gain(layers: &[Layer]) -> Result<f32, ImageError> {
+    let mut total = 1.0;
+    for layer in layers.iter().filter(|layer| layer.enabled) {
+        if layer.mask.is_some() {
+            return Err(unsupported(layer, "masks"));
+        }
+        if layer.blend_mode != BlendMode::Normal {
+            return Err(unsupported(layer, "blend modes"));
+        }
+        let gain = match &layer.layer_type {
+            LayerType::Exposure { ev } => ev.exp2(),
+            LayerType::Group { layers } => stack_gain(layers)?,
+        };
+        total *= 1.0 + (gain - 1.0) * layer.opacity;
     }
+    Ok(total)
+}
 
-    debug!(ev = ev, "Applying exposure adjustment");
+fn unsupported(layer: &Layer, feature: &str) -> ImageError {
+    ImageError::UnsupportedEdit(format!("{feature} (layer \"{}\")", layer.name))
+}
 
-    let factor = 2.0_f32.powf(ev);
+/// Multiply the light of every pixel by `gain`.
+fn apply_gain(image: &mut RgbaImage, gain: f32) {
+    if gain == 1.0 {
+        return;
+    }
+    debug!(gain, "Applying exposure");
+
+    // Only 256 input values exist, so compute each result once.
+    let table: [u8; 256] = std::array::from_fn(|value| {
+        let light = srgb_to_linear(value as f32 / 255.0) * gain;
+        (linear_to_srgb(light.clamp(0.0, 1.0)) * 255.0).round() as u8
+    });
 
     for pixel in image.pixels_mut() {
         for channel in &mut pixel.0[..3] {
-            // Skip alpha channel (index 3)
-            let adjusted = (*channel as f32) * factor;
-            *channel = adjusted.clamp(0.0, 255.0) as u8;
+            *channel = table[usize::from(*channel)];
         }
     }
 }
 
-/// Apply the total exposure from an edit graph to an image.
-///
-/// This is a convenience function that extracts the total EV from the
-/// edit graph and applies it. In future milestones, this will evaluate
-/// the full layer stack through the GPU pipeline.
-pub fn apply_edit_graph(image: &mut RgbaImage, graph: &apertune_core::EditGraph) {
-    let total_ev = graph.total_exposure_ev();
-    if total_ev.abs() > f32::EPSILON {
-        apply_exposure(image, total_ev);
+/// Decode an sRGB value (0.0 to 1.0) to linear light, per IEC 61966-2-1.
+fn srgb_to_linear(value: f32) -> f32 {
+    if value <= 0.04045 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Encode linear light (0.0 to 1.0) as sRGB, per IEC 61966-2-1.
+fn linear_to_srgb(light: f32) -> f32 {
+    if light <= 0.003_130_8 {
+        light * 12.92
+    } else {
+        1.055 * light.powf(1.0 / 2.4) - 0.055
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use apertune_core::{EditGraph, ImageId, Layer};
-    use image::{Rgba, RgbaImage};
+    use apertune_core::{ImageId, Mask};
+    use image::Rgba;
 
-    #[test]
-    fn test_exposure_zero_is_identity() {
-        let mut img = RgbaImage::from_pixel(10, 10, Rgba([100, 150, 200, 255]));
-        let original = img.clone();
-
-        apply_exposure(&mut img, 0.0);
-
-        assert_eq!(img, original);
-    }
-
-    #[test]
-    fn test_exposure_plus_one_doubles() {
-        let mut img = RgbaImage::from_pixel(1, 1, Rgba([100, 50, 25, 255]));
-
-        apply_exposure(&mut img, 1.0);
-
+    fn exposed(value: u8, ev: f32) -> u8 {
+        let mut img = RgbaImage::from_pixel(1, 1, Rgba([value, value, value, 128]));
+        apply_exposure(&mut img, ev);
         let pixel = img.get_pixel(0, 0);
-        assert_eq!(pixel[0], 200); // 100 * 2^1 = 200
-        assert_eq!(pixel[1], 100); // 50 * 2^1 = 100
-        assert_eq!(pixel[2], 50); // 25 * 2^1 = 50
-        assert_eq!(pixel[3], 255); // Alpha unchanged
+        assert_eq!(pixel[3], 128, "alpha must not change");
+        pixel[0]
+    }
+
+    fn rendered(graph: &EditGraph) -> u8 {
+        let mut img = RgbaImage::from_pixel(1, 1, Rgba([255, 255, 255, 255]));
+        apply_edit_graph(&mut img, graph).unwrap();
+        img.get_pixel(0, 0)[0]
     }
 
     #[test]
-    fn test_exposure_minus_one_halves() {
-        let mut img = RgbaImage::from_pixel(1, 1, Rgba([200, 100, 50, 255]));
-
-        apply_exposure(&mut img, -1.0);
-
-        let pixel = img.get_pixel(0, 0);
-        assert_eq!(pixel[0], 100); // 200 * 2^-1 = 100
-        assert_eq!(pixel[1], 50); // 100 * 2^-1 = 50
-        assert_eq!(pixel[2], 25); // 50 * 2^-1 = 25
+    fn test_exposure_is_measured_in_light() {
+        // Known sRGB values: 50% light is 188, 25% is 137.
+        assert_eq!(exposed(255, -1.0), 188);
+        assert_eq!(exposed(255, -2.0), 137);
+        assert_eq!(exposed(137, 1.0), 188);
     }
 
     #[test]
-    fn test_exposure_clamping_high() {
-        let mut img = RgbaImage::from_pixel(1, 1, Rgba([200, 200, 200, 255]));
-
-        apply_exposure(&mut img, 2.0); // 4x multiplier
-
-        let pixel = img.get_pixel(0, 0);
-        assert_eq!(pixel[0], 255); // Clamped from 800
-        assert_eq!(pixel[1], 255);
-        assert_eq!(pixel[2], 255);
+    fn test_exposure_limits() {
+        assert_eq!(exposed(0, 4.0), 0);
+        assert_eq!(exposed(200, 4.0), 255);
     }
 
     #[test]
-    fn test_exposure_clamping_low() {
-        let mut img = RgbaImage::from_pixel(1, 1, Rgba([10, 10, 10, 255]));
-
-        apply_exposure(&mut img, -3.0); // 1/8 multiplier
-
-        let pixel = img.get_pixel(0, 0);
-        // 10 * 0.125 = 1.25, truncates to 1
-        assert!(pixel[0] <= 2);
+    fn test_zero_exposure_changes_nothing() {
+        for value in 0..=255 {
+            assert_eq!(exposed(value, 0.0), value);
+        }
     }
 
     #[test]
-    fn test_exposure_alpha_unchanged() {
-        let mut img = RgbaImage::from_pixel(1, 1, Rgba([100, 100, 100, 128]));
+    fn test_base_and_layers_stack() {
+        let mut graph = EditGraph::new(ImageId::new());
+        assert_eq!(rendered(&graph), 255);
 
-        apply_exposure(&mut img, 1.0);
+        graph.base.exposure = -1.0;
+        assert_eq!(rendered(&graph), 188);
 
-        let pixel = img.get_pixel(0, 0);
-        assert_eq!(pixel[3], 128); // Alpha must not change
+        graph.add_layer(Layer::group("Group", vec![Layer::exposure(-1.0)]));
+        assert_eq!(rendered(&graph), 137);
+
+        graph.layers[0].enabled = false;
+        assert_eq!(rendered(&graph), 188);
     }
 
     #[test]
-    fn test_apply_edit_graph() {
-        let image_id = ImageId::new();
-        let mut graph = EditGraph::new(image_id);
-        graph.add_layer(Layer::exposure(1.0));
-
-        let mut img = RgbaImage::from_pixel(1, 1, Rgba([100, 100, 100, 255]));
-        apply_edit_graph(&mut img, &graph);
-
-        let pixel = img.get_pixel(0, 0);
-        assert_eq!(pixel[0], 200);
-    }
-
-    #[test]
-    fn test_apply_edit_graph_empty() {
-        let image_id = ImageId::new();
-        let graph = EditGraph::new(image_id);
-
-        let mut img = RgbaImage::from_pixel(1, 1, Rgba([100, 100, 100, 255]));
-        let original = img.clone();
-        apply_edit_graph(&mut img, &graph);
-
-        assert_eq!(img, original);
-    }
-
-    #[test]
-    fn test_apply_edit_graph_disabled_layer() {
-        let image_id = ImageId::new();
-        let mut graph = EditGraph::new(image_id);
-        let mut layer = Layer::exposure(2.0);
-        layer.enabled = false;
+    fn test_opacity_blends_light() {
+        // Half of (100% light and 0.0625 light) is 53%, which is 193 in sRGB.
+        let mut graph = EditGraph::new(ImageId::new());
+        let mut layer = Layer::exposure(-4.0);
+        layer.opacity = 0.5;
         graph.add_layer(layer);
-
-        let mut img = RgbaImage::from_pixel(1, 1, Rgba([100, 100, 100, 255]));
-        let original = img.clone();
-        apply_edit_graph(&mut img, &graph);
-
-        assert_eq!(img, original); // Disabled layer = no change
+        assert_eq!(rendered(&graph), 193);
     }
 
     #[test]
-    fn test_exposure_half_stop() {
-        let mut img = RgbaImage::from_pixel(1, 1, Rgba([100, 100, 100, 255]));
+    fn test_unsupported_edits_are_reported() {
+        let mut masked = Layer::exposure(1.0);
+        masked.mask = Some(Mask::new(vec![]));
+        let mut blended = Layer::exposure(1.0);
+        blended.blend_mode = BlendMode::Multiply;
 
-        apply_exposure(&mut img, 0.5); // 2^0.5 ≈ 1.414
+        for layer in [masked, blended] {
+            let mut graph = EditGraph::new(ImageId::new());
+            graph.base.exposure = -1.0;
+            graph.add_layer(layer);
 
-        let pixel = img.get_pixel(0, 0);
-        // 100 * 1.414 ≈ 141
-        assert!((pixel[0] as i32 - 141).abs() <= 1);
+            let mut img = RgbaImage::from_pixel(1, 1, Rgba([255, 255, 255, 255]));
+            let result = apply_edit_graph(&mut img, &graph);
+            assert!(matches!(result, Err(ImageError::UnsupportedEdit(_))));
+            assert_eq!(img.get_pixel(0, 0)[0], 255);
+        }
     }
 }
