@@ -4,6 +4,7 @@ mod app;
 mod canvas;
 mod histogram;
 mod preview;
+mod icon;
 mod theme;
 
 use std::sync::Arc;
@@ -44,7 +45,9 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 800.0])
             .with_min_inner_size([800.0, 600.0])
-            .with_title("Apertune"),
+            .with_title("Apertune")
+            .with_app_id(icon::APP_ID)
+            .with_icon(icon::load()),
         ..Default::default()
     };
 

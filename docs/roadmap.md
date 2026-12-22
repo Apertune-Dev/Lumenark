@@ -40,6 +40,8 @@ but not yet assigned to a milestone. See the v1.0 criteria in
 | Panels are fixed, not dockable (`egui_dock` is not used yet) | Unassigned |
 | Only the dark theme exists, with no settings, and the design fonts are not bundled | Unassigned |
 | Decoding, export and CPU rendering block the UI thread (ADR-006 is not applied yet) | Unassigned |
+| macOS has no `.app` bundle, so Finder shows no app icon. Only the Fedora RPM installs a Linux menu entry | Unassigned |
+| Decoding, rendering and export block the UI thread (ADR-006 is not applied yet) | Unassigned |
 | `file_hash` is a placeholder, not a content hash | With duplicate detection |
 | Export asks the OS dialog about overwriting, with no rename or skip choice | Unassigned |
 | Export protection does not detect hard links, or originals imported through a different symlink | Unassigned |

@@ -43,6 +43,7 @@ Run the app with `cargo run -p apertune-app`. Set `RUST_LOG=debug` for more logs
 | `openspec/changes/archive/` | Finished changes (history, do not edit) |
 | `mockups/` | HTML UI mockups, open `index.html` in a browser. Detailed screens for every module are in `mockups/v2/` (see its README) |
 | `assets/logo/` | Logo mark, SVG |
+| `assets/icons/` | App icons for each platform and their SVG masters (see its README) |
 
 ### Where code goes
 

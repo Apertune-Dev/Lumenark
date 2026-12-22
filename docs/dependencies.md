@@ -86,6 +86,7 @@ wrappers but are flagged below.
 | UUID | `uuid` | MIT OR Apache-2.0 | Image IDs, job IDs |
 | Date/time | `chrono` | MIT OR Apache-2.0 | EXIF dates, catalog timestamps |
 | Temporary files (tests only) | `tempfile` | MIT OR Apache-2.0 | Dev-dependency |
+| Windows executable icon (build only) | `winresource` | MIT | Build dependency. Embeds `assets/icons/windows/apertune.ico`; does nothing on other targets |
 | Cancellation | `tokio-util` | MIT | CancellationToken for async ops |
 
 ## Licensing Notes
