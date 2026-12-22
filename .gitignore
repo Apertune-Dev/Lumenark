@@ -65,7 +65,9 @@ output/
 # === Test Fixtures ===
 # Large binary test files should NOT be committed.
 # Small test images for unit tests go in crates/*/tests/fixtures/
-# and are explicitly allowed below.
+# and are explicitly allowlisted at the bottom of this section.
+
+# RAW formats
 *.cr2
 *.cr3
 *.nef
@@ -77,16 +79,11 @@ output/
 *.rw2
 *.pef
 *.dng
+
+# Other image formats
 *.tiff
 *.tif
 *.psd
-
-# But allow small test fixtures
-!crates/*/tests/fixtures/**
-!tests/fixtures/**
-
-# Test images (JPEG/PNG for tests — allow small ones in fixtures)
-# Large photos should not be committed
 *.jpeg
 *.jpg
 *.png
@@ -95,10 +92,9 @@ output/
 *.heic
 *.heif
 
-# Allow test fixtures
+# Allow small test fixtures (overrides the ignore rules above)
 !crates/*/tests/fixtures/**
 !tests/fixtures/**
-!mockups/**
 
 # === Build Artifacts ===
 *.profraw
