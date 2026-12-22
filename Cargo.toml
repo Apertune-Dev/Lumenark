@@ -12,7 +12,7 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/Apertune-Dev/apertune"
+repository = "https://github.com/Apertune-Dev/Lumenark"
 
 [workspace.dependencies]
 # Serialization
@@ -39,7 +39,7 @@ eframe = { version = "0.38", features = ["wgpu"] }
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
-rfd = "0.15"
+rfd = "0.18"
 
 # Utilities
 directories = "6"

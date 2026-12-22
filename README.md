@@ -1,7 +1,7 @@
 # Lumenark
 
-[![CI](https://github.com/Apertune-Dev/apertune/actions/workflows/ci.yml/badge.svg)](https://github.com/Apertune-Dev/apertune/actions/workflows/ci.yml)
-[![Release](https://github.com/Apertune-Dev/apertune/actions/workflows/release.yml/badge.svg)](https://github.com/Apertune-Dev/apertune/actions/workflows/release.yml)
+[![CI](https://github.com/Apertune-Dev/Lumenark/actions/workflows/ci.yml/badge.svg)](https://github.com/Apertune-Dev/Lumenark/actions/workflows/ci.yml)
+[![Release](https://github.com/Apertune-Dev/Lumenark/actions/workflows/release.yml/badge.svg)](https://github.com/Apertune-Dev/Lumenark/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024%20edition-orange.svg)](https://www.rust-lang.org/)
 
@@ -13,8 +13,7 @@ non-destructive editing, tethered capture) and **Adobe Lightroom Classic**
 extensible architecture featuring local-first AI and an MCP server for
 automation.
 
-Lumenark was called Apertune until December 2026. The repository keeps its old
-address for now.
+Lumenark was called Apertune until December 2026.
 
 > **Status:** Early development. The features below are the v1.0 goal, and most
 > are not built yet. See the [roadmap](docs/roadmap.md) for what works today.
