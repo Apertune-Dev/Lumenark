@@ -7,10 +7,9 @@ use std::path::{Path, PathBuf};
 
 use apertune_catalog::Catalog;
 use apertune_core::BaseAdjustments;
-use apertune_image::GpuRenderer;
 use apertune_services::{ImageSession, Renderer, export_image, open_image};
 use eframe::{egui, egui_wgpu};
-use tracing::{error, info, warn};
+use tracing::error;
 
 use crate::canvas::ImageCanvas;
 use crate::preview::PreviewTexture;
@@ -56,7 +55,7 @@ impl ApertuneApp {
             session: None,
             unsaved_edits: false,
             module: Module::Develop,
-            renderer: create_renderer(cc.wgpu_render_state.as_ref()),
+            renderer: create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref()),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
             canvas: ImageCanvas::default(),
             status_message: "Ready".to_string(),
@@ -124,15 +123,39 @@ impl ApertuneApp {
     }
 
     /// Write pending edits to the catalog. A failure is reported once, not retried.
-    fn save_edits(&mut self) {
+    ///
+    /// Returns `false` if there are edits that could not be saved.
+    fn save_edits(&mut self) -> bool {
         if !std::mem::take(&mut self.unsaved_edits) {
-            return;
+            return true;
         }
         if let (Some(catalog), Some(session)) = (&self.catalog, &self.session)
             && let Err(e) = session.save(catalog)
         {
             self.show_error("Failed to save edits", &e);
+            return false;
         }
+        self.catalog.is_some()
+    }
+
+    /// Save edits, tell the user, and exit, because the window cannot be drawn.
+    fn exit_after_device_loss(&mut self) -> ! {
+        let saved = if self.save_edits() {
+            "Your edits are saved."
+        } else {
+            "Your latest edits could not be saved."
+        };
+        // Drawn by the system, so it works without the graphics device.
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Apertune")
+            .set_description(format!(
+                "The graphics card stopped responding, and Apertune must close. \
+                 {saved} Please start Apertune again."
+            ))
+            .show();
+        // A normal exit would draw another frame first, which can crash.
+        std::process::exit(1)
     }
 
     /// Ask for a destination and export the image with edits applied.
@@ -289,26 +312,25 @@ impl ApertuneApp {
     }
 }
 
-/// Render on the GPU that draws the window, unless it is only emulated.
-fn create_renderer(state: Option<&egui_wgpu::RenderState>) -> Renderer {
+/// Render on the GPU that draws the window.
+fn create_renderer(ctx: &egui::Context, state: Option<&egui_wgpu::RenderState>) -> Renderer {
     let Some(state) = state else {
         return Renderer::cpu();
     };
-    let adapter = state.adapter.get_info();
-    if adapter.device_type == wgpu::DeviceType::Cpu {
-        warn!(adapter = adapter.name, "No GPU found, rendering on the CPU");
-        return Renderer::cpu();
-    }
-    match GpuRenderer::new(state.device.clone(), state.queue.clone()) {
-        Ok(gpu) => {
-            info!(adapter = adapter.name, "Rendering on the GPU");
-            Renderer::gpu(gpu)
-        }
-        Err(e) => {
-            warn!(error = %e, "Cannot use the GPU, rendering on the CPU");
-            Renderer::cpu()
-        }
-    }
+    // The default is to panic. After a device loss, that would happen before the
+    // app can save edits and inform the user.
+    state
+        .device
+        .on_uncaptured_error(Box::new(|e| error!(error = %e, "Graphics error")));
+
+    let ctx = ctx.clone();
+    Renderer::for_window(
+        &state.adapter.get_info(),
+        state.device.clone(),
+        state.queue.clone(),
+        // Run `update` soon, which handles the loss.
+        move || ctx.request_repaint(),
+    )
 }
 
 /// Show a module that is designed but not built yet.
@@ -326,6 +348,15 @@ fn catalog_path() -> PathBuf {
 
 impl eframe::App for ApertuneApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(debug_assertions)]
+        {
+            if self.renderer.reload_changed_shaders() {
+                self.preview.invalidate();
+            }
+            // Check again even without user input.
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+
         // Toolbar at top
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
             ui.add_space(4.0);
@@ -357,6 +388,13 @@ impl eframe::App for ApertuneApp {
             self.ui_canvas(ui);
         });
 
+        if self.renderer.is_device_lost() {
+            self.exit_after_device_loss();
+        }
+        if let Some(notice) = self.renderer.take_notice() {
+            self.status_message = format!("{} — {notice}", self.status_message);
+        }
+
         // Save when the user lets go, not on every step of a drag.
         if !ctx.input(|i| i.pointer.any_down()) {
             self.save_edits();
@@ -364,6 +402,13 @@ impl eframe::App for ApertuneApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_edits();
+    }
+}
+
+impl Drop for ApertuneApp {
+    /// Save edits even if the app ends because of a panic.
+    fn drop(&mut self) {
         self.save_edits();
     }
 }

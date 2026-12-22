@@ -107,7 +107,8 @@ A mask without shapes selects nothing, or everything if inverted.
 
 Render tiles of up to 2048×2048 px at full resolution, read each back and assemble the
 image for the existing encoder. Operations in M2 look only at their own pixel, so
-tiles need no overlap. The tile interface has a margin setting for later filters.
+tiles need no overlap. The first filter that reads neighboring pixels must add a margin.
+Photos without edits are copied, not rendered, so that every pixel stays the same.
 
 `export_image` and its protection of originals do not change.
 
@@ -118,11 +119,14 @@ tiles need no overlap. The tile interface has a margin setting for later filters
 | Only a software adapter is found | Use the CPU renderer and tell the user once |
 | Shader or memory error while rendering | Render that frame on the CPU and tell the user |
 | Export fails on the GPU | Restart the whole export on the CPU |
-| GPU device is lost | Keep edits, show an error, ask to restart |
+| GPU device is lost | Save edits, show a system dialog, exit |
 
 The current spec says a lost device must fall back to the CPU. `eframe` draws the
 window with the same device, so the interface is lost as well. Edits are saved each
 time a slider is released, and the app saves pending edits when it detects the loss.
+`egui` can panic when it draws with a lost device, so the message is a system dialog
+and the app then exits. If the panic comes first, pending edits are saved while the app
+shuts down, but there is no dialog.
 
 The CPU renderer uses several threads and loops the compiler can vectorize, not
 hand-written SIMD. It renders previews at screen size too, which matters more.

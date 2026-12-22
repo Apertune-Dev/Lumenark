@@ -42,10 +42,10 @@ The other rows are from slider change to finished frame in the app, without vsyn
 
 ## Phase 4: Export and fallback
 
-- [ ] Tiled export, with a test against an untiled render
-- [ ] CPU fallback for software adapters, render errors and exports
-- [ ] Save edits and inform the user when the device is lost
-- [ ] Reload shaders from disk in debug builds
+- [x] Tiled export, with a test against an untiled render
+- [x] CPU fallback for software adapters, render errors and exports
+- [x] Save edits and inform the user when the device is lost
+- [x] Reload shaders from disk in debug builds
 
 ## Phase 5: Histogram
 

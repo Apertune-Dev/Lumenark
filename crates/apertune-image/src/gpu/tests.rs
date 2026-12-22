@@ -7,6 +7,7 @@ use image::Rgba;
 
 use super::*;
 use crate::cpu::render_view;
+use crate::renderer::{Preview, Renderer};
 use crate::source::Source;
 use crate::test_support::{complex_graph, graph, photo};
 
@@ -242,7 +243,7 @@ fn test_tiled_photo_matches_whole_photo() {
         let tiled = GpuSource::upload_tiles(
             &renderer.device,
             &renderer.queue,
-            &renderer.pipelines,
+            &renderer.pipelines(),
             &image,
             [16, 16],
         );
@@ -278,5 +279,129 @@ fn test_errors_are_returned_and_do_not_break_the_renderer() {
         ));
         assert!(matches!(render([1_000_000, 8]), Err(ImageError::Gpu(_))));
         assert!(render([8, 8]).is_ok());
+    }
+}
+
+#[test]
+fn test_export_in_tiles_matches_whole_render() {
+    let image = photo(97, 64);
+    let graph = complex_graph();
+    let mut expected_on_cpu = image.clone();
+    crate::cpu::apply_edit_graph(&mut expected_on_cpu, &graph).unwrap();
+    for (name, renderer) in RENDERERS.iter() {
+        let source = renderer.upload(&image).unwrap();
+        let view = View::full([97, 64]);
+        let whole = renderer.render_to_image(&source, &graph, view).unwrap();
+        // Tiles that divide the size evenly, that do not, and one larger tile.
+        for tile_size in [32, 50, 2048] {
+            let tiled = renderer.render_tiles(&source, &graph, tile_size).unwrap();
+            assert_eq!(tiled, whole, "{name} with tiles of {tile_size}");
+        }
+        assert_close(name, "export", &whole, &expected_on_cpu, 1);
+    }
+}
+
+/// A device of its own for each adapter, for tests that break it.
+fn fresh_renderers() -> Vec<GpuRenderer> {
+    wgpu::Instance::default()
+        .enumerate_adapters(wgpu::Backends::PRIMARY)
+        .iter()
+        .map(|adapter| GpuRenderer::from_adapter(adapter).unwrap())
+        .collect()
+}
+
+#[test]
+fn test_cpu_takes_over_when_a_gpu_render_fails() {
+    for gpu in fresh_renderers() {
+        let renderer = Renderer::gpu(gpu);
+        let photo = renderer.prepare(photo(8, 8));
+        let graph = complex_graph();
+        // Wider than any texture can be.
+        let too_wide = View {
+            output: [100_000, 2],
+            ..View::full([8, 8])
+        };
+        for expect_notice in [true, false] {
+            let preview = renderer.preview(&photo, &graph, too_wide).unwrap();
+            assert!(matches!(preview, Preview::Image(_)));
+            assert_eq!(renderer.take_notice().is_some(), expect_notice);
+        }
+        // The next render works on the GPU again.
+        let preview = renderer.preview(&photo, &graph, View::full([8, 8]));
+        assert!(matches!(preview, Ok(Preview::Texture(_))));
+        assert!(!renderer.is_device_lost());
+    }
+}
+
+#[test]
+fn test_cpu_takes_over_when_the_device_is_lost() {
+    let original = photo(40, 30);
+    let graph = complex_graph();
+    let mut expected = original.clone();
+    crate::cpu::apply_edit_graph(&mut expected, &graph).unwrap();
+    for gpu in fresh_renderers() {
+        let device = gpu.device.clone();
+        let renderer = Renderer::gpu(gpu);
+        let photo = renderer.prepare(original.clone());
+        device.destroy();
+
+        assert_eq!(renderer.render_full(&photo, &graph).unwrap(), expected);
+        assert!(renderer.take_notice().is_some());
+        assert!(renderer.is_device_lost());
+        let preview = renderer.preview(&photo, &graph, View::full([40, 30]));
+        assert!(matches!(preview, Ok(Preview::Image(_))));
+        // Opening another photo must not fail either.
+        renderer.prepare(original.clone());
+    }
+}
+
+#[test]
+fn test_unedited_export_keeps_every_pixel() {
+    let original = photo(40, 30);
+    for gpu in fresh_renderers() {
+        let renderer = Renderer::gpu(gpu);
+        let photo = renderer.prepare(original.clone());
+        let result = renderer.render_full(&photo, &graph(vec![])).unwrap();
+        assert_eq!(result, original);
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn test_shader_reload() {
+    let folder = tempfile::tempdir().unwrap();
+    let shaders = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gpu/shaders");
+    for file in std::fs::read_dir(shaders).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), folder.path().join(file.file_name())).unwrap();
+    }
+    let combine = folder.path().join("combine.wgsl");
+    let code = std::fs::read_to_string(&combine).unwrap();
+    let black = code.replace("* params.gain", "* 0.0");
+    assert_ne!(black, code);
+
+    let image = photo(4, 4);
+    for renderer in fresh_renderers() {
+        let source = renderer.upload(&image).unwrap();
+        let first_pixel_sum = || {
+            let view = View::full([4, 4]);
+            let result = renderer.render_to_image(&source, &graph(vec![]), view);
+            let pixels = result.unwrap();
+            pixels.get_pixel(3, 3).0[..3]
+                .iter()
+                .map(|v| u32::from(*v))
+                .sum::<u32>()
+        };
+        std::fs::write(&combine, &code).unwrap();
+        assert!(!renderer.reload_shaders(folder.path()), "nothing changed");
+        assert_ne!(first_pixel_sum(), 0);
+
+        std::fs::write(&combine, &black).unwrap();
+        assert!(renderer.reload_shaders(folder.path()));
+        assert_eq!(first_pixel_sum(), 0);
+
+        std::fs::write(&combine, "not a shader").unwrap();
+        assert!(!renderer.reload_shaders(folder.path()));
+        assert_eq!(first_pixel_sum(), 0, "the previous shader must stay");
     }
 }

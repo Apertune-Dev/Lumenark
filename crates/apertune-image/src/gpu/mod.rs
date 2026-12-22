@@ -5,14 +5,18 @@
 
 mod params;
 mod pipelines;
+mod shaders;
 mod source;
 #[cfg(test)]
 mod tests;
 
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use apertune_core::EditGraph;
 use image::RgbaImage;
+use tracing::error;
 use wgpu::util::DeviceExt;
 
 use crate::error::ImageError;
@@ -20,14 +24,19 @@ use crate::plan::{Combine, Operation, Plan, Step};
 use crate::view::View;
 use params::{CombineParams, SampleParams, ShapeParams};
 use pipelines::{Pipelines, WORKING_FORMAT};
+use shaders::ShaderSources;
 
 pub use source::GpuSource;
+
+/// Largest width and height of the pieces that exports are rendered in.
+const EXPORT_TILE_SIZE: u32 = 2048;
 
 /// Renders edit graphs with compute shaders.
 pub struct GpuRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipelines: Pipelines,
+    shaders: Mutex<Shaders>,
+    is_lost: Arc<AtomicBool>,
     /// Working textures kept for the next render.
     ///
     /// The lock is held during all GPU work, because error scopes belong to the
@@ -35,14 +44,43 @@ pub struct GpuRenderer {
     pool: Mutex<Vec<wgpu::Texture>>,
 }
 
+struct Shaders {
+    pipelines: Arc<Pipelines>,
+    /// What was compiled last, whether it worked or not.
+    #[cfg_attr(not(debug_assertions), expect(dead_code))]
+    sources: ShaderSources,
+}
+
 impl GpuRenderer {
     /// Use an existing device, for example the one that draws the window.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Result<Self, ImageError> {
-        let pipelines = catch_errors(&device, || Pipelines::new(&device))?;
+        Self::with_lost_callback(device, queue, || {})
+    }
+
+    /// Like `new`, and call `on_lost` from any thread when the device stops working.
+    pub fn with_lost_callback(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        on_lost: impl Fn() + Send + 'static,
+    ) -> Result<Self, ImageError> {
+        let is_lost = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&is_lost);
+        device.set_device_lost_callback(move |reason, message| {
+            error!(?reason, message, "Graphics device lost");
+            flag.store(true, Ordering::Release);
+            on_lost();
+        });
+
+        let sources = ShaderSources::embedded();
+        let pipelines = catch_errors(&device, &is_lost, || Pipelines::new(&device, &sources))?;
         Ok(Self {
             device,
             queue,
-            pipelines,
+            shaders: Mutex::new(Shaders {
+                pipelines: Arc::new(pipelines),
+                sources,
+            }),
+            is_lost,
             pool: Mutex::default(),
         })
     }
@@ -69,13 +107,61 @@ impl GpuRenderer {
         Self::new(device, queue)
     }
 
+    /// Whether the device stopped working. It cannot be used again.
+    pub fn is_device_lost(&self) -> bool {
+        self.is_lost.load(Ordering::Acquire)
+    }
+
+    /// Use shaders that changed on disk since the build or the last call.
+    ///
+    /// Returns whether new shaders are in use. If they do not compile, the
+    /// previous ones stay.
+    #[cfg(debug_assertions)]
+    pub fn reload_changed_shaders(&self) -> bool {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/gpu/shaders");
+        self.reload_shaders(folder.as_ref())
+    }
+
+    #[cfg(debug_assertions)]
+    fn reload_shaders(&self, folder: &std::path::Path) -> bool {
+        // Fails while an editor replaces a file. The next call tries again.
+        let Ok(sources) = ShaderSources::read(folder) else {
+            return false;
+        };
+        let _guard = self.lock();
+        let mut shaders = self.shaders.lock().unwrap_or_else(PoisonError::into_inner);
+        if shaders.sources == sources {
+            return false;
+        }
+        let result = self.catch_errors(|| Pipelines::new(&self.device, &sources));
+        shaders.sources = sources;
+        match result {
+            Ok(pipelines) => {
+                tracing::info!("Reloaded shaders");
+                shaders.pipelines = Arc::new(pipelines);
+                true
+            }
+            Err(e) => {
+                error!(error = %e, "Cannot reload shaders, keeping the previous ones");
+                false
+            }
+        }
+    }
+
+    fn pipelines(&self) -> Arc<Pipelines> {
+        let shaders = self.shaders.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&shaders.pipelines)
+    }
+
+    fn catch_errors<T>(&self, work: impl FnOnce() -> T) -> Result<T, ImageError> {
+        catch_errors(&self.device, &self.is_lost, work)
+    }
+
     /// Copy a photo to GPU memory. Needed once per photo.
     pub fn upload(&self, image: &RgbaImage) -> Result<GpuSource, ImageError> {
         check_size([image.width(), image.height()])?;
         let _guard = self.lock();
-        catch_errors(&self.device, || {
-            GpuSource::upload(&self.device, &self.queue, &self.pipelines, image)
-        })
+        self.catch_errors(|| GpuSource::upload(&self.device, &self.queue, &self.pipelines(), image))
     }
 
     /// Render part of a photo to a texture in linear light.
@@ -90,7 +176,12 @@ impl GpuRenderer {
         check_size(view.output)?;
         let plan = Plan::new(graph)?;
         let mut pool = self.lock();
-        catch_errors(&self.device, || self.run(&plan, source, view, &mut pool))
+        let result = self.catch_errors(|| self.run(&plan, source, view, &mut pool));
+        if result.is_err() {
+            // Textures that could not be created must not be used again.
+            pool.clear();
+        }
+        result
     }
 
     /// Render part of a photo to a texture that `egui` can draw.
@@ -102,13 +193,13 @@ impl GpuRenderer {
     ) -> Result<wgpu::Texture, ImageError> {
         let linear = self.render(source, graph, view)?;
         let mut pool = self.lock();
-        let shown = catch_errors(&self.device, || {
+        let shown = self.catch_errors(|| {
             let output = working_texture(&self.device, view.output);
             let mut encoder = self.device.create_command_encoder(&Default::default());
             dispatch(
                 &self.device,
                 &mut encoder,
-                &self.pipelines.display,
+                &self.pipelines().display,
                 &[
                     wgpu::BindingResource::TextureView(&linear.create_view(&Default::default())),
                     wgpu::BindingResource::TextureView(&output.create_view(&Default::default())),
@@ -131,10 +222,45 @@ impl GpuRenderer {
     ) -> Result<RgbaImage, ImageError> {
         let linear = self.render(source, graph, view)?;
         let mut pool = self.lock();
-        let (buffer, bytes_per_row) = catch_errors(&self.device, || self.encode(&linear))?;
+        let (buffer, bytes_per_row) = self.catch_errors(|| self.encode(&linear))?;
         let image = self.read_back(&buffer, bytes_per_row, view.output)?;
         pool.push(linear);
         Ok(image)
+    }
+
+    /// Render the whole photo at full resolution as an sRGB image.
+    ///
+    /// Works in tiles, so the result may be larger than a texture can be.
+    pub fn render_full(
+        &self,
+        source: &GpuSource,
+        graph: &EditGraph,
+    ) -> Result<RgbaImage, ImageError> {
+        self.render_tiles(source, graph, EXPORT_TILE_SIZE)
+    }
+
+    fn render_tiles(
+        &self,
+        source: &GpuSource,
+        graph: &EditGraph,
+        tile_size: u32,
+    ) -> Result<RgbaImage, ImageError> {
+        let [width, height] = source.size;
+        // All tiles have the same size, so that they can share textures. Tiles
+        // at the right and bottom reach beyond the photo and are cut off.
+        let tile = source.size.map(|side| side.min(tile_size));
+        let mut result = RgbaImage::new(width, height);
+        for y in (0..height).step_by(tile[1] as usize) {
+            for x in (0..width).step_by(tile[0] as usize) {
+                let view = View {
+                    origin: [x as f32, y as f32],
+                    ..View::full(tile)
+                };
+                let rendered = self.render_to_image(source, graph, view)?;
+                copy_tile(&rendered, &mut result, [x, y]);
+            }
+        }
+        Ok(result)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<wgpu::Texture>> {
@@ -152,6 +278,7 @@ impl GpuRenderer {
         pool.retain(|texture| [texture.width(), texture.height()] == view.output);
         let mut frame = Frame {
             renderer: self,
+            pipelines: self.pipelines(),
             encoder: self.device.create_command_encoder(&Default::default()),
             view,
             image_size: source.size.map(|side| side as f32),
@@ -224,7 +351,7 @@ impl GpuRenderer {
         dispatch(
             &self.device,
             &mut encoder,
-            &self.pipelines.encode,
+            &self.pipelines().encode,
             &[
                 wgpu::BindingResource::TextureView(&linear.create_view(&Default::default())),
                 wgpu::BindingResource::TextureView(&encoded.create_view(&Default::default())),
@@ -256,11 +383,13 @@ impl GpuRenderer {
     ) -> Result<RgbaImage, ImageError> {
         let (sender, receiver) = mpsc::channel();
         let slice = buffer.slice(..);
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            // Sending fails only if the receiver is gone, and then nobody is waiting.
-            let _ = sender.send(result);
-        });
-        self.device.poll(wgpu::Maintain::Wait);
+        self.catch_errors(|| {
+            slice.map_async(wgpu::MapMode::Read, move |result| {
+                // Sending fails only if the receiver is gone, and then nobody is waiting.
+                let _ = sender.send(result);
+            });
+            self.device.poll(wgpu::Maintain::Wait);
+        })?;
         receiver
             .recv()
             .map_err(|e| ImageError::Gpu(e.to_string()))?
@@ -278,6 +407,7 @@ impl GpuRenderer {
 /// Commands and textures of one render.
 struct Frame<'a> {
     renderer: &'a GpuRenderer,
+    pipelines: Arc<Pipelines>,
     encoder: wgpu::CommandEncoder,
     view: View,
     image_size: [f32; 2],
@@ -306,9 +436,8 @@ impl Frame<'_> {
         });
 
         let output = self.working_texture();
-        let pipeline = &self.renderer.pipelines.sample;
         self.dispatch(
-            pipeline,
+            |pipelines| &pipelines.sample,
             &[
                 params.as_entire_binding(),
                 wgpu::BindingResource::TextureView(&tiles),
@@ -335,9 +464,8 @@ impl Frame<'_> {
         let output = self.working_texture();
         let [below, adjusted, original, target] =
             [below, adjusted, original, &output].map(|t| t.create_view(&Default::default()));
-        let pipeline = &self.renderer.pipelines.combine;
         self.dispatch(
-            pipeline,
+            |pipelines| &pipelines.combine,
             &[
                 params.as_entire_binding(),
                 shapes.as_entire_binding(),
@@ -352,9 +480,10 @@ impl Frame<'_> {
 
     fn dispatch(
         &mut self,
-        pipeline: &wgpu::ComputePipeline,
+        pipeline: impl FnOnce(&Pipelines) -> &wgpu::ComputePipeline,
         bindings: &[wgpu::BindingResource<'_>],
     ) {
+        let pipeline = pipeline(&self.pipelines);
         let device = &self.renderer.device;
         dispatch(
             device,
@@ -428,6 +557,18 @@ fn dispatch(
     pass.dispatch_workgroups(columns, rows, 1);
 }
 
+/// Copy a tile into `target` at `[x, y]`, without the part that does not fit.
+fn copy_tile(tile: &RgbaImage, target: &mut RgbaImage, [x, y]: [u32; 2]) {
+    let target_stride = target.width() as usize * 4;
+    let start = x as usize * 4;
+    let length = (tile.width().min(target.width() - x) * 4) as usize;
+    let tile_rows = tile.chunks_exact(tile.width() as usize * 4);
+    let target_rows = target.chunks_exact_mut(target_stride).skip(y as usize);
+    for (from, to) in tile_rows.zip(target_rows) {
+        to[start..start + length].copy_from_slice(&from[..length]);
+    }
+}
+
 fn check_size([width, height]: [u32; 2]) -> Result<(), ImageError> {
     if width == 0 || height == 0 {
         return Err(ImageError::InvalidDimensions { width, height });
@@ -436,15 +577,36 @@ fn check_size([width, height]: [u32; 2]) -> Result<(), ImageError> {
 }
 
 /// Run GPU calls and return their errors, which would otherwise end the app.
-fn catch_errors<T>(device: &wgpu::Device, work: impl FnOnce() -> T) -> Result<T, ImageError> {
+///
+/// `wgpu` reports most errors to error scopes, but panics in some calls when the
+/// device is lost. Both are returned as errors, so that the CPU can take over.
+fn catch_errors<T>(
+    device: &wgpu::Device,
+    is_lost: &AtomicBool,
+    work: impl FnOnce() -> T,
+) -> Result<T, ImageError> {
+    let check_device = || {
+        if is_lost.load(Ordering::Acquire) {
+            return Err(ImageError::Gpu("graphics device lost".to_string()));
+        }
+        Ok(())
+    };
+    check_device()?;
+
     device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let result = work();
-    let errors = [device.pop_error_scope(), device.pop_error_scope()];
-    for error in errors {
-        if let Some(error) = pollster::block_on(error) {
-            return Err(ImageError::Gpu(error.to_string()));
-        }
+    let result = catch_unwind(AssertUnwindSafe(work));
+    let errors = [device.pop_error_scope(), device.pop_error_scope()].map(pollster::block_on);
+
+    let result = match errors.into_iter().flatten().next() {
+        Some(error) => Err(ImageError::Gpu(error.to_string())),
+        None => result.map_err(|_| ImageError::Gpu("graphics driver call failed".to_string())),
+    };
+    if result.is_err() {
+        // The device may have been lost without calling the callback yet. That
+        // happens once earlier work is done. Waiting can panic on a lost device.
+        let _ = catch_unwind(AssertUnwindSafe(|| device.poll(wgpu::Maintain::Wait)));
     }
-    Ok(result)
+    check_device()?;
+    result
 }

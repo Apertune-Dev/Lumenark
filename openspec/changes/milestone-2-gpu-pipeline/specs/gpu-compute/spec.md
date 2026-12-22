@@ -41,4 +41,4 @@ fall back to CPU-based processing on multiple threads.
 #### Scenario: GPU device lost
 - **WHEN** the GPU device is lost while the application is running
 - **THEN** all edits SHALL be saved to the catalog
-- **THEN** the user SHALL be asked to restart, if the window can still be drawn
+- **THEN** the user SHALL be asked to restart, if the system can still show a dialog
