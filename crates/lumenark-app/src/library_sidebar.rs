@@ -314,11 +314,22 @@ impl LumenarkApp {
             .ok()
             .flatten()
             .unwrap_or_default();
+        // Parse the stored watermark JSON into editable fields.
+        let watermark = settings
+            .watermark
+            .as_deref()
+            .and_then(|json| serde_json::from_str::<lumenark_core::WatermarkConfig>(json).ok());
+        let watermark = watermark.unwrap_or_default();
         self.library.project_settings_dialog = Some(ProjectSettingsDialog {
             folder_id: id,
             develop_preset: settings.default_develop_preset.unwrap_or_default(),
             export_preset: settings.export_preset.unwrap_or_default(),
-            watermark: settings.watermark.unwrap_or_default(),
+            watermark_enabled: !watermark.is_empty(),
+            watermark_text: watermark.text,
+            watermark_position: watermark.position,
+            watermark_scale: watermark.scale,
+            watermark_opacity: watermark.opacity,
+            watermark_color: watermark.color,
         });
     }
 
@@ -370,9 +381,53 @@ impl LumenarkApp {
                         &export_presets,
                     )
                     .on_hover_text("Preselected in the mass export dialog");
-                    ui.label("Watermark");
-                    ui.text_edit_singleline(&mut dialog.watermark)
-                        .on_hover_text("Stored per project, not yet rendered on export");
+
+                    ui.separator();
+                    ui.checkbox(&mut dialog.watermark_enabled, "Watermark on export");
+                    if dialog.watermark_enabled {
+                        ui.horizontal(|ui| {
+                            ui.label("Text");
+                            ui.text_edit_singleline(&mut dialog.watermark_text);
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Position");
+                            egui::ComboBox::from_id_salt("watermark_position")
+                                .selected_text(dialog.watermark_position.name())
+                                .show_ui(ui, |ui| {
+                                    for position in lumenark_core::WatermarkPosition::ALL {
+                                        ui.selectable_value(
+                                            &mut dialog.watermark_position,
+                                            position,
+                                            position.name(),
+                                        );
+                                    }
+                                });
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Size");
+                            ui.add(
+                                egui::Slider::new(&mut dialog.watermark_scale, 0.01..=0.15)
+                                    .suffix(" of width"),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Opacity");
+                            ui.add(egui::Slider::new(&mut dialog.watermark_opacity, 0.0..=1.0));
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Color");
+                            for color in [
+                                lumenark_core::WatermarkColor::White,
+                                lumenark_core::WatermarkColor::Black,
+                            ] {
+                                ui.selectable_value(
+                                    &mut dialog.watermark_color,
+                                    color,
+                                    color.name(),
+                                );
+                            }
+                        });
+                    }
 
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
@@ -390,11 +445,25 @@ impl LumenarkApp {
             let Some(dialog) = self.library.project_settings_dialog.take() else {
                 return;
             };
+            // Serialize the watermark to JSON when enabled with text.
+            let watermark = if dialog.watermark_enabled && !dialog.watermark_text.trim().is_empty()
+            {
+                let config = lumenark_core::WatermarkConfig {
+                    text: dialog.watermark_text,
+                    position: dialog.watermark_position,
+                    scale: dialog.watermark_scale,
+                    opacity: dialog.watermark_opacity,
+                    color: dialog.watermark_color,
+                };
+                serde_json::to_string(&config).ok()
+            } else {
+                None
+            };
             let cleaned = lumenark_core::ProjectSettings {
                 default_develop_preset: (!dialog.develop_preset.is_empty())
                     .then_some(dialog.develop_preset),
                 export_preset: (!dialog.export_preset.is_empty()).then_some(dialog.export_preset),
-                watermark: (!dialog.watermark.is_empty()).then_some(dialog.watermark),
+                watermark,
             };
             self.change_library(|library, catalog| {
                 library.set_project_settings(catalog, dialog.folder_id, &cleaned)

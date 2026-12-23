@@ -41,6 +41,6 @@
 
 ## Deferred (Phase 4+)
 
-- [ ] Watermark rendering on export (needs a watermark engine: text/image overlay, position, opacity, scale)
+- [x] ~~Watermark rendering on export~~ — implemented in the `text-watermark` change (text watermarks, bundled Roboto font)
 - [ ] Project-scoped filter facets (no dynamic facets exist in the filter bar yet; when added they must scope to the selected project)
 - [ ] Project templates

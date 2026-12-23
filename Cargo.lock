@@ -2565,6 +2565,7 @@ dependencies = [
 name = "lumenark-image"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "bytemuck",
  "chrono",
  "flashraw",

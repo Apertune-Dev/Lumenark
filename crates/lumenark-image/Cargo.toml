@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 lumenark-core = { path = "../lumenark-core" }
+ab_glyph = { workspace = true }
 flashraw = { workspace = true }
 flate2 = { workspace = true }
 half = { workspace = true }

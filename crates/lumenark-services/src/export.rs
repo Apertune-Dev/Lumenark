@@ -5,9 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lumenark_catalog::Catalog;
-use lumenark_core::{EditGraph, ImageFormat, ImageId, OutputSharpening, ResizeTarget};
+use lumenark_core::{
+    EditGraph, ImageFormat, ImageId, OutputSharpening, ResizeTarget, WatermarkConfig,
+};
 use lumenark_image::{
-    EncodeOptions, Metadata, Photo, Renderer, encode_image, resize_image, sharpen_for_export,
+    EncodeOptions, Metadata, Photo, Renderer, apply_watermark, encode_image, resize_image,
+    sharpen_for_export,
 };
 use same_file::Handle;
 use serde::{Deserialize, Serialize};
@@ -92,6 +95,8 @@ pub struct ExportJob {
     resize: Option<ResizeTarget>,
     /// Optional output sharpening applied after resizing, before encoding.
     output_sharpening: Option<OutputSharpening>,
+    /// Optional text watermark applied after sharpening, before encoding.
+    watermark: Option<WatermarkConfig>,
     policy: OverwritePolicy,
 }
 
@@ -132,6 +137,7 @@ impl ExportJob {
             options,
             resize,
             output_sharpening: None,
+            watermark: None,
             policy,
         })
     }
@@ -139,6 +145,12 @@ impl ExportJob {
     /// Set output sharpening to apply after resizing, before encoding.
     pub fn with_output_sharpening(mut self, sharpening: Option<OutputSharpening>) -> Self {
         self.output_sharpening = sharpening;
+        self
+    }
+
+    /// Set a text watermark to apply after sharpening, before encoding.
+    pub fn with_watermark(mut self, watermark: Option<WatermarkConfig>) -> Self {
+        self.watermark = watermark;
         self
     }
 
@@ -168,6 +180,9 @@ impl ExportJob {
         }
         if let Some(sharpening) = self.output_sharpening {
             sharpen_for_export(&mut image, &sharpening);
+        }
+        if let Some(watermark) = &self.watermark {
+            apply_watermark(&mut image, watermark)?;
         }
         encode_image(&image, &self.metadata, &path, self.options)?;
         info!(path = %path.display(), "Exported image");
@@ -246,6 +261,7 @@ pub fn export_photos(
     destination_folder: &Path,
     preset: &crate::export_preset::ExportPreset,
     policy: OverwritePolicy,
+    watermark: Option<WatermarkConfig>,
 ) -> Result<BatchExportReport, ServiceError> {
     use lumenark_image::EncodeOptions;
 
@@ -265,6 +281,7 @@ pub fn export_photos(
             preset,
             options,
             policy,
+            watermark.as_ref(),
         );
         let (filename, outcome) = match result {
             Ok((filename, outcome)) => (filename, Ok(outcome)),
@@ -294,6 +311,7 @@ fn export_one_photo(
     preset: &crate::export_preset::ExportPreset,
     options: EncodeOptions,
     policy: OverwritePolicy,
+    watermark: Option<&WatermarkConfig>,
 ) -> Result<(String, ExportOutcome), ServiceError> {
     use crate::import::open_loaded;
 
@@ -319,7 +337,8 @@ fn export_one_photo(
         preset.resize,
         policy,
     )?
-    .with_output_sharpening(preset.output_sharpening);
+    .with_output_sharpening(preset.output_sharpening)
+    .with_watermark(watermark.cloned());
     let outcome = job.run(renderer)?;
     Ok((filename, outcome))
 }

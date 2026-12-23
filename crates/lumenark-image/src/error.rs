@@ -34,6 +34,9 @@ pub enum ImageError {
     #[error("Failed to read the lens database: {0}")]
     LensDatabase(String),
 
+    #[error("Failed to render the watermark: {0}")]
+    Watermark(String),
+
     #[error("GPU error: {0}")]
     Gpu(String),
 
