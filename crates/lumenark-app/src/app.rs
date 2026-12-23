@@ -112,6 +112,8 @@ pub struct LumenarkApp {
     pub(crate) module: Module,
     /// Renders previews and exports.
     pub(crate) renderer: Arc<Renderer>,
+    /// Registry of AI providers for routing capabilities.
+    pub(crate) ai_registry: lumenark_ai::ProviderRegistry,
     /// The rendered preview of the session.
     pub(crate) preview: PreviewTexture,
     /// The unedited preview, for before/after comparison.
@@ -215,6 +217,7 @@ impl LumenarkApp {
             image_count: 0,
             module: Module::Library,
             renderer: Arc::new(create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref())),
+            ai_registry: create_ai_registry(),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
             preview_before: PreviewTexture::new(cc.wgpu_render_state.clone()),
             loupe: Loupe::new(cc.wgpu_render_state.clone()),
@@ -759,6 +762,13 @@ impl LumenarkApp {
                     ui.strong("Soft Proof");
                     if self.settings.ui_soft_proof(ui) {
                         self.apply_soft_proof();
+                        self.save_settings();
+                    }
+
+                    ui.separator();
+                    ui.strong("AI");
+                    let providers = self.ai_registry.list();
+                    if self.settings.ui_ai(ui, &providers) {
                         self.save_settings();
                     }
 
@@ -1656,6 +1666,19 @@ fn create_renderer(ctx: &egui::Context, state: Option<&egui_wgpu::RenderState>) 
         // Run `ui` soon, which handles the loss.
         move || ctx.request_repaint(),
     )
+}
+
+/// Create the AI provider registry with built-in providers.
+///
+/// Real providers (Ollama, Mistral, candle) are added in follow-up changes.
+/// For now, a stub provider demonstrates the routing and settings UI.
+fn create_ai_registry() -> lumenark_ai::ProviderRegistry {
+    let registry = lumenark_ai::ProviderRegistry::new();
+    registry.register(lumenark_ai::StubProvider::new(
+        "stub-local",
+        &lumenark_ai::AiCapability::ALL,
+    ));
+    registry
 }
 
 /// Open the default catalog. The app was called Apertune before, so edits saved
