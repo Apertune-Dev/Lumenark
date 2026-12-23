@@ -13,4 +13,4 @@
 ## 3. Review
 
 - [x] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`
-- [ ] Manual check on a real photo with known EXIF: the Info tab shows the ISO and shutter speed the camera recorded
+- [x] Manual check on a real photo with known EXIF: the Info tab shows the ISO and shutter speed the camera recorded (verified with CR3 files)
