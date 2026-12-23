@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
 use lumenark_ai::ProviderConfig;
-use lumenark_core::{ColorSpace, OutputSharpening, SharpenPreset};
+use lumenark_core::{
+    ColorSpace, OutputSharpening, SharpenPreset, WatermarkColor, WatermarkConfig, WatermarkPosition,
+};
 use lumenark_image::{Display, ImageError, Profile};
 use lumenark_services::{BackupSettings, BitDepth, EncodeOptions};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -43,6 +45,7 @@ pub struct Settings {
     pub export_overwrite_policy: lumenark_services::OverwritePolicy,
     pub screen: Screen,
     pub soft_proof: SoftProofSettings,
+    pub watermark: WatermarkSettings,
     pub ai: AiSettings,
     pub import: ImportSettings,
     pub backup: BackupSettings,
@@ -100,6 +103,31 @@ pub struct SoftProofSettings {
     pub gamut_warning: bool,
 }
 
+/// Global watermark applied on export when no project watermark overrides it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WatermarkSettings {
+    /// Whether the global watermark is applied on export.
+    pub enabled: bool,
+    /// The watermark text and appearance.
+    pub config: WatermarkConfig,
+}
+
+/// Resolve which watermark applies on export: the project's when it has one,
+/// otherwise the global one when enabled with text.
+pub(crate) fn resolve_watermark(
+    project: Option<WatermarkConfig>,
+    global: &WatermarkSettings,
+) -> Option<WatermarkConfig> {
+    if let Some(project) = project {
+        return Some(project);
+    }
+    if global.enabled && !global.config.is_empty() {
+        return Some(global.config.clone());
+    }
+    None
+}
+
 /// AI integration settings: provider routing and configuration.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -150,6 +178,7 @@ impl Default for Settings {
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
             screen: Screen::default(),
             soft_proof: SoftProofSettings::default(),
+            watermark: WatermarkSettings::default(),
             ai: AiSettings::default(),
             import: ImportSettings::default(),
             backup: BackupSettings::default(),
@@ -303,6 +332,17 @@ impl Settings {
         self.soft_proof != before
     }
 
+    /// Controls for the global watermark. Returns whether the user changed them.
+    pub fn ui_watermark(&mut self, ui: &mut egui::Ui) -> bool {
+        let before = self.watermark.clone();
+        ui.checkbox(&mut self.watermark.enabled, "Watermark on export")
+            .on_hover_text("Applied to every export. A project watermark overrides this.");
+        if self.watermark.enabled {
+            ui_watermark_fields(ui, "global_watermark", &mut self.watermark.config);
+        }
+        self.watermark != before
+    }
+
     /// Controls for AI provider routing. Returns whether the user changed them.
     ///
     /// `providers` is the list of registered providers from the registry.
@@ -432,6 +472,39 @@ impl Settings {
     }
 }
 
+/// The editable fields of a text watermark, shared by the Settings window and
+/// the project settings dialog. `id` keeps the widget ids unique per location.
+pub(crate) fn ui_watermark_fields(ui: &mut egui::Ui, id: &str, config: &mut WatermarkConfig) {
+    ui.horizontal(|ui| {
+        ui.label("Text");
+        ui.text_edit_singleline(&mut config.text);
+    });
+    ui.horizontal(|ui| {
+        ui.label("Position");
+        egui::ComboBox::from_id_salt((id, "position"))
+            .selected_text(config.position.name())
+            .show_ui(ui, |ui| {
+                for position in WatermarkPosition::ALL {
+                    ui.selectable_value(&mut config.position, position, position.name());
+                }
+            });
+    });
+    ui.horizontal(|ui| {
+        ui.label("Size");
+        ui.add(egui::Slider::new(&mut config.scale, 0.01..=0.15).suffix(" of width"));
+    });
+    ui.horizontal(|ui| {
+        ui.label("Opacity");
+        ui.add(egui::Slider::new(&mut config.opacity, 0.0..=1.0));
+    });
+    ui.horizontal(|ui| {
+        ui.label("Color");
+        for color in [WatermarkColor::White, WatermarkColor::Black] {
+            ui.selectable_value(&mut config.color, color, color.name());
+        }
+    });
+}
+
 /// Layers above the settings of the selected one.
 pub fn default_dock() -> DockState<Tab> {
     let mut dock = DockState::new(vec![Tab::Layers]);
@@ -544,6 +617,16 @@ mod tests {
         settings.export_sharpen_amount = 45.0;
         settings.screen = Screen::Profile("screen.icc".into());
         settings.dock = DockState::new(vec![Tab::Layers, Tab::Tools]);
+        settings.watermark = WatermarkSettings {
+            enabled: true,
+            config: WatermarkConfig {
+                text: "© 2025 Name".into(),
+                position: WatermarkPosition::BottomRight,
+                scale: 0.05,
+                opacity: 0.6,
+                color: WatermarkColor::Black,
+            },
+        };
         file.save(&settings).unwrap();
 
         let (_, restored) = SettingsFile::load(path);
@@ -558,8 +641,66 @@ mod tests {
         );
         assert_eq!(restored.export_sharpen_amount, 45.0);
         assert_eq!(restored.screen, settings.screen);
+        assert_eq!(restored.watermark, settings.watermark);
         let tabs: Vec<_> = restored.dock.iter_all_tabs().map(|(_, tab)| *tab).collect();
         assert_eq!(tabs, [Tab::Layers, Tab::Tools]);
+    }
+
+    #[test]
+    fn test_resolve_watermark_project_overrides_global() {
+        let project = WatermarkConfig {
+            text: "Project".into(),
+            ..WatermarkConfig::default()
+        };
+        let global = WatermarkSettings {
+            enabled: true,
+            config: WatermarkConfig {
+                text: "Global".into(),
+                ..WatermarkConfig::default()
+            },
+        };
+        // The project watermark wins.
+        assert_eq!(
+            resolve_watermark(Some(project.clone()), &global),
+            Some(project)
+        );
+    }
+
+    #[test]
+    fn test_resolve_watermark_global_fallback() {
+        let global = WatermarkSettings {
+            enabled: true,
+            config: WatermarkConfig {
+                text: "Global".into(),
+                ..WatermarkConfig::default()
+            },
+        };
+        // No project watermark: the global one applies.
+        assert_eq!(
+            resolve_watermark(None, &global).map(|c| c.text),
+            Some("Global".to_string())
+        );
+    }
+
+    #[test]
+    fn test_resolve_watermark_none() {
+        // Global disabled.
+        let disabled = WatermarkSettings {
+            enabled: false,
+            config: WatermarkConfig {
+                text: "Global".into(),
+                ..WatermarkConfig::default()
+            },
+        };
+        assert_eq!(resolve_watermark(None, &disabled), None);
+        // Global enabled but empty text.
+        let empty = WatermarkSettings {
+            enabled: true,
+            config: WatermarkConfig::default(),
+        };
+        assert_eq!(resolve_watermark(None, &empty), None);
+        // Neither project nor global.
+        assert_eq!(resolve_watermark(None, &WatermarkSettings::default()), None);
     }
 
     #[test]

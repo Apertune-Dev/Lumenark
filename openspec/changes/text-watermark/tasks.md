@@ -17,6 +17,6 @@
 - [ ] Image watermarks (logo overlay)
 - [ ] Custom offset beyond the 9-grid
 - [ ] Font selection (system fonts via fontdb)
-- [ ] Global (non-project) watermark in application settings
+- [x] ~~Global (non-project) watermark~~ — implemented in the `global-watermark` change
 - [ ] Watermark preview in the Develop canvas
 - [ ] Multi-line text

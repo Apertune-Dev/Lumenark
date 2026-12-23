@@ -325,11 +325,7 @@ impl LumenarkApp {
             develop_preset: settings.default_develop_preset.unwrap_or_default(),
             export_preset: settings.export_preset.unwrap_or_default(),
             watermark_enabled: !watermark.is_empty(),
-            watermark_text: watermark.text,
-            watermark_position: watermark.position,
-            watermark_scale: watermark.scale,
-            watermark_opacity: watermark.opacity,
-            watermark_color: watermark.color,
+            watermark,
         });
     }
 
@@ -385,48 +381,11 @@ impl LumenarkApp {
                     ui.separator();
                     ui.checkbox(&mut dialog.watermark_enabled, "Watermark on export");
                     if dialog.watermark_enabled {
-                        ui.horizontal(|ui| {
-                            ui.label("Text");
-                            ui.text_edit_singleline(&mut dialog.watermark_text);
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label("Position");
-                            egui::ComboBox::from_id_salt("watermark_position")
-                                .selected_text(dialog.watermark_position.name())
-                                .show_ui(ui, |ui| {
-                                    for position in lumenark_core::WatermarkPosition::ALL {
-                                        ui.selectable_value(
-                                            &mut dialog.watermark_position,
-                                            position,
-                                            position.name(),
-                                        );
-                                    }
-                                });
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label("Size");
-                            ui.add(
-                                egui::Slider::new(&mut dialog.watermark_scale, 0.01..=0.15)
-                                    .suffix(" of width"),
-                            );
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label("Opacity");
-                            ui.add(egui::Slider::new(&mut dialog.watermark_opacity, 0.0..=1.0));
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label("Color");
-                            for color in [
-                                lumenark_core::WatermarkColor::White,
-                                lumenark_core::WatermarkColor::Black,
-                            ] {
-                                ui.selectable_value(
-                                    &mut dialog.watermark_color,
-                                    color,
-                                    color.name(),
-                                );
-                            }
-                        });
+                        crate::settings::ui_watermark_fields(
+                            ui,
+                            "project_watermark",
+                            &mut dialog.watermark,
+                        );
                     }
 
                     ui.add_space(12.0);
@@ -446,16 +405,8 @@ impl LumenarkApp {
                 return;
             };
             // Serialize the watermark to JSON when enabled with text.
-            let watermark = if dialog.watermark_enabled && !dialog.watermark_text.trim().is_empty()
-            {
-                let config = lumenark_core::WatermarkConfig {
-                    text: dialog.watermark_text,
-                    position: dialog.watermark_position,
-                    scale: dialog.watermark_scale,
-                    opacity: dialog.watermark_opacity,
-                    color: dialog.watermark_color,
-                };
-                serde_json::to_string(&config).ok()
+            let watermark = if dialog.watermark_enabled && !dialog.watermark.is_empty() {
+                serde_json::to_string(&dialog.watermark).ok()
             } else {
                 None
             };
