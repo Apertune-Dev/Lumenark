@@ -139,6 +139,35 @@ impl LinearImage {
         self.encode_8(Encoder::srgb())
     }
 
+    /// Raw linear light as 32-bit floats, for resampling.
+    ///
+    /// Values are in linear ProPhoto RGB, which can hold negative and
+    /// greater-than-one values. Alpha is linear 0.0–1.0.
+    pub fn to_rgba32f(&self) -> image::Rgba32FImage {
+        let mut result = image::Rgba32FImage::new(self.width, self.height);
+        let (pixels, _) = result.as_chunks_mut::<4>();
+        for_each_row(pixels, self.width, |y, row, _: &mut ()| {
+            let source = &self.pixels[y as usize * self.width as usize..];
+            for (result, pixel) in row.iter_mut().zip(source) {
+                *result = pixel.map(f16::to_f32);
+            }
+        });
+        result
+    }
+
+    /// From raw linear light 32-bit floats, as produced by [`Self::to_rgba32f`].
+    pub fn from_rgba32f(image: image::Rgba32FImage) -> Self {
+        let (width, height) = image.dimensions();
+        let mut result = Self::new(width, height);
+        let (pixels, _) = image.as_raw().as_chunks::<4>();
+        result.for_each_row(|y, row, _: &mut ()| {
+            for (pixel, numbers) in row.iter_mut().zip(&pixels[y as usize * width as usize..]) {
+                *pixel = numbers.map(f16::from_f32);
+            }
+        });
+        result
+    }
+
     pub(crate) fn encode_8(&self, encoder: &Encoder) -> RgbaImage {
         self.convert(encoder, |value| (value * 255.0).round() as u8)
     }

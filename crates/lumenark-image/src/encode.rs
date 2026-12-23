@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
+use image::codecs::webp::WebPEncoder;
 use image::error::EncodingError;
 use image::{ImageEncoder, RgbImage};
 use lumenark_core::{ColorSpace, ImageFormat};
@@ -41,10 +42,12 @@ pub struct EncodeOptions {
 
 /// Encode an image to a file.
 ///
-/// The format is determined from the file extension. JPEG, PNG, and
-/// TIFF are supported. The image is written to a temporary file in the same folder, which
-/// replaces `path` only once it is complete. If anything fails, a file that was
-/// already at `path` stays as it was.
+/// The format is determined from the file extension. JPEG, PNG, TIFF, and
+/// WebP (lossless) are supported. DNG export is handled separately in
+/// `lumenark-services` as a file copy, not an encode. The image is written
+/// to a temporary file in the same folder, which replaces `path` only once
+/// it is complete. If anything fails, a file that was already at `path`
+/// stays as it was.
 ///
 /// # Arguments
 /// * `image` - The image to encode
@@ -62,6 +65,13 @@ pub fn encode_image(
     let format = detect_format(path)?;
     if !format.is_exportable() {
         return Err(ImageError::UnsupportedFormat(format.to_string()));
+    }
+    // DNG is a RAW container; exporting to DNG means copying the original
+    // file, not encoding pixels. This is handled in lumenark-services.
+    if format == ImageFormat::Dng {
+        return Err(ImageError::UnsupportedFormat(
+            "DNG export copies the original file; use export_image_with_policy".to_string(),
+        ));
     }
 
     let mut temporary = TemporaryFile::next_to(path)?;
@@ -98,6 +108,14 @@ fn write_image(
             let mut jpeg = JpegEncoder::new_with_quality(writer, options.jpeg_quality);
             add_metadata(&mut jpeg, metadata.jpeg_exif(), profile)?;
             rgb.write_with_encoder(jpeg)
+        }
+        ImageFormat::Webp => {
+            // The image crate's WebP encoder is lossless-only (VP8L).
+            // Lossy WebP would need libwebp bindings; tracked as a future enhancement.
+            let rgba = image.encode_8(&encoder);
+            let mut webp = WebPEncoder::new_lossless(writer);
+            add_metadata(&mut webp, metadata.exif(), profile)?;
+            rgba.write_with_encoder(webp)
         }
         ImageFormat::Tiff => tiff_file::write(
             image,
@@ -205,7 +223,6 @@ mod tests {
     fn test_encode_jpeg() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("output.jpg");
-
         let img = RgbaImage::from_pixel(100, 100, Rgba([255, 0, 0, 255]));
         encode_image(
             &img.clone().into(),
@@ -239,6 +256,45 @@ mod tests {
         assert!(path.exists());
         let decoded = image::open(&path).unwrap();
         assert_eq!(decoded.width(), 50);
+    }
+
+    #[test]
+    fn test_encode_webp() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("output.webp");
+
+        let img = RgbaImage::from_pixel(50, 50, Rgba([0, 0, 255, 255]));
+        encode_image(
+            &img.clone().into(),
+            &Metadata::default(),
+            &path,
+            with_quality(90),
+        )
+        .unwrap();
+
+        assert!(path.exists());
+        let decoded = image::open(&path).unwrap();
+        assert_eq!(decoded.width(), 50);
+        assert_eq!(decoded.height(), 50);
+        // WebP is lossless, so the pixel color should be preserved.
+        let rgba = decoded.to_rgba8();
+        let pixel = rgba.get_pixel(0, 0);
+        assert_eq!(pixel[2], 255, "blue channel should be preserved");
+    }
+
+    #[test]
+    fn test_encode_dng_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("output.dng");
+
+        let img = RgbaImage::from_pixel(10, 10, Rgba([0, 0, 0, 255]));
+        let result = encode_image(
+            &img.clone().into(),
+            &Metadata::default(),
+            &path,
+            with_quality(90),
+        );
+        assert!(result.is_err(), "DNG encode should be rejected");
     }
 
     #[test]

@@ -25,6 +25,7 @@ mod plan;
 mod profile;
 mod raw;
 mod renderer;
+mod resize;
 mod source;
 mod subject;
 #[cfg(test)]
@@ -44,4 +45,5 @@ pub use look::Look;
 pub use metadata::Metadata;
 pub use profile::Profile;
 pub use renderer::{HistogramTask, Photo, Preview, Renderer};
+pub use resize::resize_image;
 pub use view::View;

@@ -150,6 +150,8 @@ pub struct LumenarkApp {
     pub(crate) crop_tool: CropTool,
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
+    /// Mass export dialog for selected library photos.
+    pub(crate) mass_export: crate::mass_export::MassExportDialog,
     /// Whether to show the photo without edits.
     pub(crate) show_before: bool,
 }
@@ -197,6 +199,7 @@ impl LumenarkApp {
             mask_tools: MaskTools::default(),
             crop_tool: CropTool::default(),
             lens_panel: LensPanel::default(),
+            mass_export: crate::mass_export::MassExportDialog::new(),
             show_before: false,
         };
 
@@ -297,6 +300,22 @@ impl LumenarkApp {
                     }
                 }),
                 TaskResult::Exported(Err(e)) => self.show_error("Export failed", e.as_ref()),
+                TaskResult::MassExported(Ok(report)) => {
+                    let written = report.written();
+                    let skipped = report.skipped();
+                    let failed = report.failed();
+                    let mut parts = vec![format!("{written} exported")];
+                    if skipped > 0 {
+                        parts.push(format!("{skipped} skipped"));
+                    }
+                    if failed > 0 {
+                        parts.push(format!("{failed} failed"));
+                    }
+                    self.show_status(format!("Mass export: {}", parts.join(", ")));
+                }
+                TaskResult::MassExported(Err(e)) => {
+                    self.show_error("Mass export failed", e.as_ref());
+                }
                 TaskResult::Imported(result) => self.finish_import(result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
@@ -491,6 +510,8 @@ impl LumenarkApp {
             .add_filter("JPEG", &["jpg", "jpeg"])
             .add_filter("PNG", &["png"])
             .add_filter("TIFF", &["tif", "tiff"])
+            .add_filter("WebP", &["webp"])
+            .add_filter("DNG (copy original)", &["dng"])
             .set_file_name(format!("{stem}_edited.jpg"))
             .save_file();
         let Some(path) = file else { return };

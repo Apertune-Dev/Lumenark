@@ -17,6 +17,7 @@ mod library_filter;
 mod library_sidebar;
 mod library_view;
 mod mask_tools;
+mod mass_export;
 mod preview;
 mod screen_map;
 mod settings;
