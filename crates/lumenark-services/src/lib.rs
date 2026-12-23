@@ -4,6 +4,7 @@
 //! behavior and safety checks are the same everywhere. It has no UI
 //! dependencies. See ADR-011.
 
+mod develop_preset;
 mod error;
 mod export;
 mod export_preset;
@@ -16,6 +17,7 @@ mod session;
 mod thumbnails;
 mod usb_camera;
 
+pub use develop_preset::{CopiedAdjustments, DevelopPreset, PresetStore};
 pub use error::ServiceError;
 pub use export::{
     BatchExportEntry, BatchExportReport, ExportJob, ExportOutcome, OverwritePolicy, export_image,
