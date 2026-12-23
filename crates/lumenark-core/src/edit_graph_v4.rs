@@ -4,20 +4,19 @@
 
 use serde_json::{Value, json};
 
-use crate::edit_graph::EditGraph as CurrentGraph;
 use crate::error::CoreError;
 use crate::lens::LensCorrection;
 
-/// Convert to the current format.
-pub fn upgrade(mut graph: Value) -> Result<CurrentGraph, CoreError> {
+/// Convert to version 5.
+pub fn upgrade(mut graph: Value) -> Result<Value, CoreError> {
     graph["lens"] = serde_json::to_value(LensCorrection::default())?;
-    graph["version"] = json!(CurrentGraph::CURRENT_VERSION);
-    Ok(serde_json::from_value(graph)?)
+    graph["version"] = json!(5);
+    Ok(graph)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::edit_graph::EditGraph as CurrentGraph;
 
     #[test]
     fn test_upgrade_from_saved_json() {

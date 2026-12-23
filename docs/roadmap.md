@@ -21,6 +21,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Adjustments:** white balance, light, curves, and color, for the whole photo or
   separately in every layer
 - **Crop:** aspect ratios, straighten, turn, and flip
+- **Detail:** sharpening and noise reduction, for the whole photo or in layers
 - **Lens:** correct distortion, color fringes, and dark corners with a profile or by hand
 - **Layers:** groups, opacity, blend modes, undo and redo
 - **Masks:** gradients, brush, brightness range, and subject by color, edited on the photo
@@ -52,6 +53,7 @@ fallback. There is no release yet.
 | Color management | Profiles for photos, exports, and screens, TIFF export, light above white in curves and blend modes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-management/)) |
 | Develop workspace | Layers in Develop, tool bar, crop and straighten, filmstrip, subject selection, all adjustments per layer | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/develop-workspace/)) |
 | Develop tabs and lens correction | Tabs for Light, Color, Mask, Lens, Crop, and Info. Lens profiles from Lensfun | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/develop-tabs-lens/)) |
+| Sharpening and noise reduction | Detail tab with a 100% view. Both for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/detail-sharpening-noise/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -80,6 +82,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The before view replaces the photo. There is no slider to compare both. The history, presets, and soft proof of the mockups are missing | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
 | Purple and green fringes at bright edges cannot be removed. Own lens profiles cannot be imported | Unassigned |
+| New RAW photos start without sharpening and noise reduction. Single hot pixels stay | Unassigned |
+| Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
 | Layers have no thumbnails | Unassigned |
 | White balance has no Kelvin values or presets. RAW files start with the value of the camera | Unassigned |

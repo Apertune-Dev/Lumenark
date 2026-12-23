@@ -9,6 +9,8 @@ pub const WORKING_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float
 pub struct Pipelines {
     pub sample: wgpu::ComputePipeline,
     pub combine: wgpu::ComputePipeline,
+    pub denoise: wgpu::ComputePipeline,
+    pub sharpen: wgpu::ComputePipeline,
     pub display: wgpu::ComputePipeline,
     pub histogram: wgpu::ComputePipeline,
     pub halve: wgpu::RenderPipeline,
@@ -19,6 +21,8 @@ impl Pipelines {
         Self {
             sample: compute(device, sources, "sample"),
             combine: compute(device, sources, "combine"),
+            denoise: compute(device, sources, "denoise"),
+            sharpen: compute(device, sources, "sharpen"),
             display: compute(device, sources, "display"),
             histogram: compute(device, sources, "histogram"),
             halve: halve(device, sources),

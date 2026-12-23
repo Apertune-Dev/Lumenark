@@ -11,6 +11,7 @@ mod edit_graph_v1;
 mod edit_graph_v2;
 mod edit_graph_v3;
 mod edit_graph_v4;
+mod edit_graph_v5;
 mod error;
 mod geometry;
 mod image_ref;
@@ -20,8 +21,8 @@ mod mask;
 mod mask_image;
 
 pub use adjustments::{
-    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, ToneCurve, ToneCurves,
-    WhiteBalance,
+    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, NoiseReduction,
+    STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, WhiteBalance,
 };
 pub use color_space::ColorSpace;
 pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};

@@ -31,6 +31,7 @@ pub enum Icon {
     Undo,
     Redo,
     Color,
+    Detail,
     Lens,
     Info,
     History,
@@ -357,6 +358,12 @@ impl Icon {
                     painter.circle_stroke(at(x, y), 4.5, Stroke::new(1.0_f32, color));
                 }
             }
+            Self::Detail => {
+                // A triangle that is blurred on the left and sharp on the right.
+                line(&[(9.0, 2.5), (16.0, 15.0), (2.0, 15.0), (9.0, 2.5)]);
+                let right = [(9.0, 2.5), (16.0, 15.0), (9.0, 15.0)].map(|(x, y)| at(x, y));
+                painter.add(Shape::convex_polygon(right.into(), color, Stroke::NONE));
+            }
             Self::Lens => {
                 painter.circle_stroke(at(9.0, 9.0), 7.5, stroke);
                 painter.circle_stroke(at(9.0, 9.0), 4.5, stroke);
@@ -368,10 +375,9 @@ impl Icon {
                 line(&[(9.0, 8.2), (9.0, 13.0)]);
             }
             Self::History => {
-                // A clock: a circle with two hands.
+                // A clock: a circle with two hands, drawn as one polyline.
                 painter.circle_stroke(at(9.0, 9.0), 7.5, stroke);
-                line(&[(9.0, 9.0), (9.0, 4.5)]);
-                line(&[(9.0, 9.0), (12.5, 10.5)]);
+                line(&[(9.0, 4.5), (9.0, 9.0), (12.5, 10.5)]);
             }
             Self::Undo => {
                 // Curved arrow pointing left.

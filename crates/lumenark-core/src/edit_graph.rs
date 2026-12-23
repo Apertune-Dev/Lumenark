@@ -13,7 +13,7 @@ use crate::geometry::Geometry;
 use crate::image_ref::ImageId;
 use crate::lens::LensCorrection;
 use crate::mask::Mask;
-use crate::{edit_graph_v1, edit_graph_v2, edit_graph_v3, edit_graph_v4};
+use crate::{edit_graph_v1, edit_graph_v2, edit_graph_v3, edit_graph_v4, edit_graph_v5};
 
 /// Unique identifier for a layer within an edit graph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -166,7 +166,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 5;
+    pub const CURRENT_VERSION: u32 = 6;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -254,12 +254,19 @@ impl EditGraph {
         let Header { version } = serde_json::from_str(json)?;
         match version {
             1 => Ok(serde_json::from_str::<edit_graph_v1::EditGraph>(json)?.upgrade()),
-            2 => {
-                let graph = edit_graph_v2::upgrade(serde_json::from_str(json)?)?;
-                edit_graph_v4::upgrade(edit_graph_v3::upgrade(graph)?)
+            2..Self::CURRENT_VERSION => {
+                let mut graph = serde_json::from_str(json)?;
+                if version <= 2 {
+                    graph = edit_graph_v2::upgrade(graph)?;
+                }
+                if version <= 3 {
+                    graph = edit_graph_v3::upgrade(graph)?;
+                }
+                if version <= 4 {
+                    graph = edit_graph_v4::upgrade(graph)?;
+                }
+                edit_graph_v5::upgrade(graph)
             }
-            3 => edit_graph_v4::upgrade(edit_graph_v3::upgrade(serde_json::from_str(json)?)?),
-            4 => edit_graph_v4::upgrade(serde_json::from_str(json)?),
             Self::CURRENT_VERSION => Ok(serde_json::from_str(json)?),
             found => Err(CoreError::UnsupportedEditVersion {
                 found,
@@ -288,6 +295,8 @@ mod tests {
         graph.geometry.angle = 1.5;
         graph.base.light.exposure = 0.35;
         graph.base.light.shadows = 20.0;
+        graph.base.noise_reduction.color = 30.0;
+        graph.base.sharpening.radius = 1.5;
         graph.base.curves.red.add([0.5, 0.6]).unwrap();
 
         let mut sky = Layer::exposure(-0.7);

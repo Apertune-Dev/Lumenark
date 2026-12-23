@@ -275,3 +275,88 @@ fn test_sharp_sampling_keeps_values() {
         }
     }
 }
+
+/// A grey edge with noise of up to `noise` on both sides.
+fn noisy_edge(noise: i32) -> RgbaImage {
+    let mut seed = 1_u32;
+    RgbaImage::from_fn(200, 120, |x, _| {
+        let middle = if x < 100 { 90 } else { 170 };
+        Rgba(std::array::from_fn(|i| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let offset = (seed >> 16) as i32 % (2 * noise + 1) - noise;
+            if i == 3 { 255 } else { (middle + offset) as u8 }
+        }))
+    })
+}
+
+/// Standard deviation of green in the middle of the left side.
+fn noise_of(image: &RgbaImage) -> f32 {
+    let values: Vec<f32> = (20..80)
+        .flat_map(|x| (20..100).map(move |y| (x, y)))
+        .map(|(x, y)| f32::from(image.get_pixel(x, y)[1]))
+        .collect();
+    let mean = values.iter().sum::<f32>() / values.len() as f32;
+    let squares: f32 = values.iter().map(|value| (value - mean).powi(2)).sum();
+    (squares / values.len() as f32).sqrt()
+}
+
+/// Average of green in a column.
+fn column(image: &RgbaImage, x: u32) -> f32 {
+    let sum: f32 = (20..100).map(|y| f32::from(image.get_pixel(x, y)[1])).sum();
+    sum / 80.0
+}
+
+#[test]
+fn test_noise_reduction_keeps_edges() {
+    let mut photo = noisy_edge(15);
+    let before = photo.clone();
+    let mut graph = graph(vec![]);
+    graph.base.noise_reduction.luminance = 50.0;
+    graph.base.noise_reduction.color = 50.0;
+    apply_edit_graph(&mut photo, &graph).unwrap();
+
+    assert!(noise_of(&photo) < noise_of(&before) / 4.0);
+    // Not blurred.
+    assert!((column(&photo, 98) - 90.0).abs() < 5.0);
+    assert!((column(&photo, 101) - 170.0).abs() < 5.0);
+}
+
+#[test]
+fn test_sharpening_makes_edges_steeper_but_not_noise() {
+    let mut photo = noisy_edge(2);
+    let before = photo.clone();
+    let mut graph = graph(vec![]);
+    graph.base.sharpening.amount = 60.0;
+    graph.base.sharpening.threshold = 50.0;
+    apply_edit_graph(&mut photo, &graph).unwrap();
+    assert!(column(&photo, 99) < column(&before, 99) - 5.0);
+    assert!(column(&photo, 100) > column(&before, 100) + 5.0);
+    assert_eq!(noise_of(&photo), noise_of(&before));
+
+    // Without a threshold, noise gets stronger as well.
+    let mut photo = before.clone();
+    graph.base.sharpening.threshold = 0.0;
+    apply_edit_graph(&mut photo, &graph).unwrap();
+    assert!(noise_of(&photo) > noise_of(&before) * 1.3);
+}
+
+#[test]
+fn test_view_with_filters_equals_that_part_of_the_photo() {
+    let photo = noisy_edge(15);
+    let mut graph = graph(vec![]);
+    graph.base.noise_reduction.luminance = 50.0;
+    graph.base.sharpening.amount = 50.0;
+    let mut whole = photo.clone();
+    apply_edit_graph(&mut whole, &graph).unwrap();
+
+    let view = View {
+        origin: [80.0, 30.0],
+        size: [40.0, 50.0],
+        output: [40, 50],
+        full_detail: false,
+    };
+    let part = render_view(&Source::new(photo), &graph, view).unwrap();
+    for (x, y, pixel) in part.enumerate_pixels() {
+        assert_eq!(pixel, whole.get_pixel(x + 80, y + 30));
+    }
+}

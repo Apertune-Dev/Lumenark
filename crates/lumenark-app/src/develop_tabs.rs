@@ -18,6 +18,7 @@ pub enum DevelopTab {
     #[default]
     Light,
     Color,
+    Detail,
     Mask,
     Lens,
     /// Not stored. It is shown while the user crops.
@@ -27,9 +28,10 @@ pub enum DevelopTab {
 }
 
 impl DevelopTab {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Light,
         Self::Color,
+        Self::Detail,
         Self::Mask,
         Self::Lens,
         Self::Crop,
@@ -41,6 +43,7 @@ impl DevelopTab {
         match self {
             Self::Light => "Light",
             Self::Color => "Color",
+            Self::Detail => "Detail",
             Self::Mask => "Mask",
             Self::Lens => "Lens",
             Self::Crop => "Crop",
@@ -53,6 +56,7 @@ impl DevelopTab {
         match self {
             Self::Light => Icon::Brightness,
             Self::Color => Icon::Color,
+            Self::Detail => Icon::Detail,
             Self::Mask => Icon::Mask,
             Self::Lens => Icon::Lens,
             Self::Crop => Icon::Crop,
@@ -65,6 +69,7 @@ impl DevelopTab {
         match self {
             Self::Light => "Exposure, contrast, and curves",
             Self::Color => "White balance, vibrance, and saturation",
+            Self::Detail => "Sharpening and noise reduction",
             Self::Mask => "Opacity, blend mode, and area of the selected layer",
             Self::Lens => "Correct distortion, color fringes, and dark corners",
             Self::Crop => "Crop, straighten, turn, or flip the photo",
@@ -75,7 +80,7 @@ impl DevelopTab {
 
     /// Whether the tools change the selected layer, and not always the whole photo.
     pub fn is_for_layers(self) -> bool {
-        matches!(self, Self::Light | Self::Color | Self::Mask)
+        matches!(self, Self::Light | Self::Color | Self::Detail | Self::Mask)
     }
 
     /// The adjustments that belong here.
@@ -83,6 +88,7 @@ impl DevelopTab {
         match self {
             Self::Light => &[AdjustmentKind::Light, AdjustmentKind::Curves],
             Self::Color => &[AdjustmentKind::WhiteBalance, AdjustmentKind::Color],
+            Self::Detail => &[AdjustmentKind::Sharpening, AdjustmentKind::NoiseReduction],
             Self::Mask | Self::Lens | Self::Crop | Self::Info | Self::History => &[],
         }
     }
@@ -156,6 +162,9 @@ impl LumenarkApp {
             DevelopTab::Color => {
                 adjustments.white_balance != neutral.white_balance
                     || adjustments.color != neutral.color
+            }
+            DevelopTab::Detail => {
+                !adjustments.sharpening.is_neutral() || !adjustments.noise_reduction.is_neutral()
             }
             DevelopTab::Mask => layer.is_some_and(|layer| layer.mask.is_some()),
             DevelopTab::Lens => !graph.lens.is_neutral(),
