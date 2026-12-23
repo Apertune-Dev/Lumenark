@@ -51,6 +51,9 @@ impl Changes {
     }
 
     /// Take all connected pixels with a similar direction.
+    #[allow(clippy::needless_range_loop)]
+    // Neighbor indices are computed from the current position in a flood-fill;
+    // iterator-based loops cannot express this graph traversal.
     fn take(&mut self, seed: usize, least: f32) -> Vec<(usize, f32)> {
         /// The cosine of the largest difference: 22.5 degrees.
         const SIMILAR: f32 = 0.924;

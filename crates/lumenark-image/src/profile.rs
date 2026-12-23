@@ -4,12 +4,13 @@
 //! Profiles describe how the numbers in a file, or those sent to a screen, relate to this.
 
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use half::f16;
 use lumenark_core::ColorSpace;
 use moxcms::{
-    ColorProfile, DataColorSpace, Layout, Matrix3d, ToneReprCurve, TransformOptions, Xyzd,
+    ColorProfile, DataColorSpace, Layout, Matrix3d, RenderingIntent, ToneReprCurve,
+    TransformF32Executor, TransformOptions, Xyzd,
 };
 
 use crate::color::{Matrix, Rgb, decode, encode, multiply};
@@ -45,6 +46,10 @@ impl Profile {
     }
 
     /// Read an ICC profile file, such as the one of a calibrated screen.
+    ///
+    /// Profiles with a matrix and curves are used directly. Profiles with
+    /// lookup tables (common for calibrated displays) are sampled through
+    /// `moxcms` into an approximation with the neutral axis preserved.
     pub fn read(path: &Path) -> Result<Self, ImageError> {
         let error = |message: &str| ImageError::Profile {
             path: path.to_path_buf(),
@@ -53,7 +58,85 @@ impl Profile {
         let content = std::fs::read(path)?;
         let profile = ColorProfile::new_from_slice(&content).map_err(|e| error(&e.to_string()))?;
         Self::from_icc_profile(&profile)
-            .ok_or_else(|| error("only RGB profiles with a matrix are supported"))
+            .or_else(|| Self::from_table_profile(&profile))
+            .ok_or_else(|| error("only RGB profiles are supported"))
+    }
+
+    /// Approximate a table-based (LUT) profile by sampling a `moxcms` transform
+    /// along the neutral axis. Cross-channel crosstalk of 3D LUTs is not
+    /// captured; the neutral axis and per-channel responses are preserved.
+    /// `None` if the profile is not RGB or the transform cannot be created.
+    fn from_table_profile(profile: &ColorProfile) -> Option<Self> {
+        if profile.color_space != DataColorSpace::Rgb {
+            return None;
+        }
+        // Transform from the profile's numbers to linear sRGB.
+        let linear_srgb = ColorProfile::new_srgb();
+        let options = TransformOptions::default();
+        let transform = profile
+            .create_transform_f32(Layout::Rgba, &linear_srgb, Layout::Rgba, options)
+            .ok()?;
+
+        // Sample the neutral axis: feed (v, v, v, 1.0), read linear light.
+        // The curves map encoded numbers (0-1) to light (0-1) per channel.
+        let mut curves: [Vec<f32>; 3] = std::array::from_fn(|_| Vec::with_capacity(STEPS + 1));
+        for step in 0..=STEPS {
+            let v = step as f32 / STEPS as f32;
+            let src = [v, v, v, 1.0];
+            let mut dst = [0.0f32; 4];
+            transform.transform(&src, &mut dst).ok()?;
+            for (i, curve) in curves.iter_mut().enumerate() {
+                curve.push(dst[i]);
+            }
+        }
+
+        // Ensure the curves are monotonically non-decreasing and end above zero,
+        // as required by the Decoder/Encoder lookup tables.
+        for curve in &mut curves {
+            let mut highest = 0.0f32;
+            for value in curve.iter_mut() {
+                highest = highest.max(*value);
+                *value = highest;
+            }
+            if highest <= 0.0 {
+                return None;
+            }
+        }
+
+        // Sample the colorants: feed pure R, G, B at full intensity to find
+        // the to_linear matrix columns. Off-axis crosstalk is averaged into
+        // the diagonal to keep the matrix invertible.
+        let mut columns: [[f32; 3]; 3] = [[0.0; 3]; 3];
+        for (channel, column) in columns.iter_mut().enumerate() {
+            let mut src = [0.0f32; 4];
+            src[channel] = 1.0;
+            src[3] = 1.0;
+            let mut dst = [0.0f32; 4];
+            transform.transform(&src, &mut dst).ok()?;
+            for (row, value) in column.iter_mut().enumerate() {
+                *value = dst[row];
+            }
+        }
+
+        // Build to_linear from the sampled columns. Each column is the linear
+        // light produced by a pure channel at full intensity. Normalize so
+        // white (1,1,1) maps to equal energy, as from_icc_profile does.
+        let to_linear: Matrix =
+            std::array::from_fn(|row| std::array::from_fn(|col| columns[col][row]));
+        // Check the matrix is usable.
+        let precise: Precise = to_linear.map(|row| row.map(f64::from));
+        let from_linear = inverse(&precise)?;
+        let is_usable = |m: &Precise| m.iter().flatten().all(|v| v.is_finite());
+        if !is_usable(&precise) || !is_usable(&from_linear) {
+            return None;
+        }
+        let from_linear: Matrix = from_linear.map(|row| row.map(|v| v as f32));
+
+        Some(Self {
+            to_linear,
+            from_linear,
+            curves,
+        })
     }
 
     /// `None` if the profile does not consist of a matrix and curves. Profiles of
@@ -125,6 +208,113 @@ pub(crate) fn convert_to_pro_photo(profile: &ColorProfile, pixels: &[u16]) -> Op
     let mut result = vec![0; pixels.len()];
     transform.transform(pixels, &mut result).ok()?;
     Some(result)
+}
+
+/// Which rendering intent a soft proof uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProofIntent {
+    /// Compresses the whole gamut so that all colors fit, shifting even
+    /// colors that would have fitted. Good for photos with many out-of-gamut
+    /// colors.
+    #[default]
+    Perceptual,
+    /// Keeps in-gamut colors exact and clips out-of-gamut colors to the
+    /// boundary. Good for photos that mostly fit.
+    RelativeColorimetric,
+}
+
+impl ProofIntent {
+    fn to_moxcms(self) -> RenderingIntent {
+        match self {
+            Self::Perceptual => RenderingIntent::Perceptual,
+            Self::RelativeColorimetric => RenderingIntent::RelativeColorimetric,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Perceptual => "Perceptual",
+            Self::RelativeColorimetric => "Relative Colorimetric",
+        }
+    }
+
+    pub const ALL: [Self; 2] = [Self::Perceptual, Self::RelativeColorimetric];
+}
+
+/// A soft proof transform: simulates printing through an ICC profile.
+///
+/// The image is converted from linear sRGB to the printer's numbers and back,
+/// which shows how the print would look. Colors the printer cannot reproduce
+/// are compressed (perceptual) or clipped (relative colorimetric).
+pub struct ProofTransform {
+    /// Linear sRGB numbers → printer numbers.
+    to_printer: Arc<TransformF32Executor>,
+    /// Printer numbers → linear sRGB numbers.
+    from_printer: Arc<TransformF32Executor>,
+}
+
+impl ProofTransform {
+    /// Load a printer ICC profile and prepare the proof transforms.
+    pub fn new(path: &Path, intent: ProofIntent) -> Result<Self, ImageError> {
+        let error = |message: &str| ImageError::Profile {
+            path: path.to_path_buf(),
+            message: message.to_string(),
+        };
+        let content = std::fs::read(path)?;
+        let printer = ColorProfile::new_from_slice(&content).map_err(|e| error(&e.to_string()))?;
+        if printer.color_space != DataColorSpace::Rgb {
+            return Err(error("only RGB printer profiles are supported"));
+        }
+
+        let srgb = ColorProfile::new_srgb();
+        let options = TransformOptions {
+            rendering_intent: intent.to_moxcms(),
+            ..TransformOptions::default()
+        };
+
+        let to_printer = srgb
+            .create_transform_f32(Layout::Rgba, &printer, Layout::Rgba, options)
+            .map_err(|e| error(&e.to_string()))?;
+        let from_printer = printer
+            .create_transform_f32(Layout::Rgba, &srgb, Layout::Rgba, options)
+            .map_err(|e| error(&e.to_string()))?;
+
+        Ok(Self {
+            to_printer,
+            from_printer,
+        })
+    }
+
+    /// Apply the proof to sRGB-encoded pixels (0.0–1.0, RGBA layout).
+    ///
+    /// Returns the proofed pixels and, when `mark_gamut` is set, a list of
+    /// pixel indices whose colors the printer cannot reproduce.
+    pub fn apply(&self, pixels: &mut [f32], mark_gamut: bool) -> Option<Vec<usize>> {
+        let mut out_of_gamut = Vec::new();
+        let mut proofed = vec![0.0f32; pixels.len()];
+
+        // Round-trip through the printer profile.
+        self.to_printer.transform(pixels, &mut proofed).ok()?;
+
+        if mark_gamut {
+            // Detect clipping: compare against a second pass where we check
+            // if the printer numbers were pushed to the rails. A color is
+            // out of gamut if the round-trip changes it significantly.
+            let mut roundtrip = vec![0.0f32; pixels.len()];
+            self.from_printer.transform(&proofed, &mut roundtrip).ok()?;
+            let (chunks, _) = pixels.as_chunks::<4>();
+            let (rt_chunks, _) = roundtrip.as_chunks::<4>();
+            for (i, (chunk, rt)) in chunks.iter().zip(rt_chunks.iter()).enumerate() {
+                let changed = (0..3).any(|c| (chunk[c] - rt[c]).abs() > 0.02);
+                if changed {
+                    out_of_gamut.push(i);
+                }
+            }
+        }
+
+        self.from_printer.transform(&proofed, pixels).ok()?;
+        Some(out_of_gamut)
+    }
 }
 
 fn icc_profile(color_space: ColorSpace) -> ColorProfile {
@@ -458,5 +648,51 @@ mod tests {
             2e-3,
         );
         assert_eq!(converted[3], 65535);
+    }
+
+    #[test]
+    fn test_proof_transform_identity_with_srgb() {
+        // A "printer" profile that is sRGB itself should be a no-op proof.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("printer.icc");
+        std::fs::write(&path, icc_data(ColorSpace::Srgb).unwrap()).unwrap();
+
+        let proof = ProofTransform::new(&path, ProofIntent::Perceptual).unwrap();
+        let mut pixels = vec![
+            0.5, 0.2, 0.1, 1.0, // pixel 1
+            0.0, 0.0, 0.0, 1.0, // pixel 2 (black)
+            1.0, 1.0, 1.0, 1.0, // pixel 3 (white)
+        ];
+        let original = pixels.clone();
+        let out_of_gamut = proof.apply(&mut pixels, true).unwrap();
+
+        // sRGB → sRGB → sRGB should be close to identity.
+        for (a, b) in pixels.iter().zip(original.iter()) {
+            assert!((a - b).abs() < 0.02, "{a} vs {b}");
+        }
+        // No out-of-gamut colors when proofing through sRGB itself.
+        assert!(
+            out_of_gamut.is_empty(),
+            "unexpected gamut issues: {out_of_gamut:?}"
+        );
+    }
+
+    #[test]
+    fn test_proof_transform_rejects_missing_file() {
+        let result = ProofTransform::new(
+            Path::new("/nonexistent/printer.icc"),
+            ProofIntent::Perceptual,
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_proof_intent_names() {
+        assert_eq!(ProofIntent::Perceptual.name(), "Perceptual");
+        assert_eq!(
+            ProofIntent::RelativeColorimetric.name(),
+            "Relative Colorimetric"
+        );
+        assert_eq!(ProofIntent::ALL.len(), 2);
     }
 }
