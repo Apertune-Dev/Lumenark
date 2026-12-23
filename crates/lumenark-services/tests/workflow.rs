@@ -8,6 +8,7 @@ use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
 use lumenark_core::{
     Adjustments, ColorSpace, EditGraph, Layer, Mask, MaskCombine, MaskComponent, MaskShape,
+    MixerColor,
 };
 use lumenark_services::{
     BitDepth, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer, ServiceError,
@@ -393,4 +394,56 @@ fn sharpening_in_a_masked_layer_is_saved_and_exported() {
     assert_eq!(exported.get_pixel(10, 20)[0], 90, "away from edges");
     assert_eq!(exported.get_pixel(59, 20)[0], 90, "outside the mask");
     assert_eq!(exported.get_pixel(60, 20)[0], 160, "outside the mask");
+}
+
+#[test]
+fn colors_picked_and_graded_are_saved_and_exported() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("colors.png");
+    let (blue, red, grey) = ([40, 80, 200], [200, 40, 30], [128, 128, 128]);
+    RgbaImage::from_fn(30, 10, |x, _| {
+        let [r, g, b] = [blue, red, grey][x as usize / 10];
+        Rgba([r, g, b, 255])
+    })
+    .save(&source)
+    .unwrap();
+    let catalog = Catalog::in_memory().unwrap();
+    let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+
+    assert_eq!(
+        session.mixer_color_at([0.5, 0.5], None),
+        Some(MixerColor::Red)
+    );
+    assert_eq!(session.mixer_color_at([0.85, 0.5], None), None);
+    let color = session.mixer_color_at([0.15, 0.5], None).unwrap();
+    assert_eq!(color, MixerColor::Blue);
+
+    let mut adjustments = Adjustments::default();
+    adjustments.mixer.get_mut(color).saturation = -100.0;
+    session.set_adjustments(adjustments);
+    let mut warm = Adjustments::default();
+    (warm.grading.midtones.hue, warm.grading.midtones.saturation) = (55.0, 50.0);
+    let mut layer = Layer::adjustments("Warm", warm);
+    // Only the grey part.
+    layer.mask = Some(Mask::new(vec![MaskComponent {
+        combine: MaskCombine::Add,
+        shape: MaskShape::LinearGradient {
+            start: [0.68, 0.5],
+            end: [0.66, 0.5],
+        },
+    }]));
+    add_layer(&mut session, layer);
+    session.finish_step();
+    session.save(&catalog).unwrap();
+    let session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+
+    let output = dir.path().join("out.png");
+    export_image(None, &Renderer::cpu(), &session, &output, OPTIONS).unwrap();
+    let exported = image::open(&output).unwrap().to_rgba8();
+    let [r, g, b, _] = exported.get_pixel(5, 5).0;
+    assert!(r.abs_diff(g) < 8 && g.abs_diff(b) < 8, "{r} {g} {b}");
+    let unchanged = exported.get_pixel(15, 5).0;
+    assert!((0..3).all(|i| unchanged[i].abs_diff(red[i]) <= 1));
+    let [r, _, b, _] = exported.get_pixel(25, 5).0;
+    assert!(r > 135 && b < 120, "{r} {b}");
 }

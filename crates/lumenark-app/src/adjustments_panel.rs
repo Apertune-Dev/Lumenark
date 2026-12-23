@@ -8,6 +8,7 @@ use lumenark_core::{
     STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, WhiteBalance,
 };
 
+use crate::color_tools::ColorTools;
 use crate::mask_tools::CanvasTool;
 
 const LABEL_WIDTH: f32 = 76.0;
@@ -24,6 +25,7 @@ pub struct AdjustmentTools {
     point: Option<usize>,
     /// The layer whose curve is shown. `None` for the background.
     layer: Option<LayerId>,
+    pub color: ColorTools,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -104,6 +106,8 @@ impl AdjustmentTools {
                     }
                     AdjustmentKind::Light => light(ui, &mut adjustments.light),
                     AdjustmentKind::Curves => self.curves(ui, &mut adjustments.curves),
+                    AdjustmentKind::Mixer => self.color.mixer(ui, &mut adjustments.mixer, tool),
+                    AdjustmentKind::Grading => self.color.grading(ui, &mut adjustments.grading),
                     AdjustmentKind::Color => color(ui, &mut adjustments.color),
                 };
             });
@@ -116,6 +120,8 @@ impl AdjustmentTools {
                     AdjustmentKind::WhiteBalance => adjustments.white_balance = Default::default(),
                     AdjustmentKind::Light => adjustments.light = Default::default(),
                     AdjustmentKind::Curves => adjustments.curves = Default::default(),
+                    AdjustmentKind::Mixer => adjustments.mixer = Default::default(),
+                    AdjustmentKind::Grading => adjustments.grading = Default::default(),
                     AdjustmentKind::Color => adjustments.color = Default::default(),
                 }
                 changed = true;
@@ -245,7 +251,7 @@ fn noise_reduction(ui: &mut egui::Ui, values: &mut NoiseReduction) -> bool {
 }
 
 /// A slider for a value that cannot be negative.
-fn strength(ui: &mut egui::Ui, name: &str, value: &mut f32, default: f32) -> bool {
+pub fn strength(ui: &mut egui::Ui, name: &str, value: &mut f32, default: f32) -> bool {
     slider(ui, name, value, (STRENGTH_RANGE, default), 1.0, |value| {
         format!("{value:.0}")
     })

@@ -233,6 +233,7 @@ impl LumenarkApp {
                 CanvasTool::DrawRadial => "Drag from the center to the edge",
                 CanvasTool::PickLuminance => "Click on the brightness to select",
                 CanvasTool::DrawSubject => "Drag a box around the whole subject",
+                CanvasTool::PickMixerColor => "Click on the color to change",
                 CanvasTool::PickGrey => "Click on something that should be grey",
             }
         };

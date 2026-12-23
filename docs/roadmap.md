@@ -18,8 +18,8 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 
 - **Library:** import from folders, memory cards, and USB cameras, thumbnails, virtual
   folders, smart folders, keywords, ratings, color labels, flags, and a filter
-- **Adjustments:** white balance, light, curves, and color, for the whole photo or
-  separately in every layer
+- **Adjustments:** white balance, light, curves, color, color mixer, and color grading with
+  wheels, for the whole photo or separately in every layer
 - **Crop:** aspect ratios, straighten, turn, and flip
 - **Detail:** sharpening and noise reduction, for the whole photo or in layers
 - **Lens:** correct distortion, color fringes, and dark corners with a profile or by hand
@@ -56,6 +56,7 @@ fallback. There is no release yet.
 | Develop workspace | Layers in Develop, tool bar, crop and straighten, filmstrip, subject selection, all adjustments per layer | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/develop-workspace/)) |
 | Develop tabs and lens correction | Tabs for Light, Color, Mask, Lens, Crop, and Info. Lens profiles from Lensfun | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/develop-tabs-lens/)) |
 | Sharpening and noise reduction | Detail tab with a 100% view. Both for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/detail-sharpening-noise/)) |
+| Color mixer and color grading | 8 colors with hue, saturation, and luminance. Color wheels for shadows, midtones, and highlights | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-mixer-grading/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in

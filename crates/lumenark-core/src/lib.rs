@@ -5,6 +5,7 @@
 //! It has zero I/O dependencies — pure types only.
 
 mod adjustments;
+mod color_grade;
 mod color_space;
 mod edit_graph;
 mod edit_graph_v1;
@@ -12,6 +13,7 @@ mod edit_graph_v2;
 mod edit_graph_v3;
 mod edit_graph_v4;
 mod edit_graph_v5;
+mod edit_graph_v6;
 mod error;
 mod geometry;
 mod image_ref;
@@ -24,6 +26,7 @@ pub use adjustments::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, NoiseReduction,
     STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, WhiteBalance,
 };
+pub use color_grade::{ColorChange, ColorGrading, ColorMixer, MixerColor, ToneTint};
 pub use color_space::ColorSpace;
 pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use error::CoreError;

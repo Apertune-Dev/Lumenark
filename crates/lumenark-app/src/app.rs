@@ -1163,9 +1163,13 @@ impl LumenarkApp {
     fn ui_canvas_tools(&mut self, ui: &mut egui::Ui, area: egui::Rect, map: &ScreenMap) {
         if self.mask_tools.tool.draws_area() {
             self.ui_draw_area(ui, area, map);
-        } else if self.mask_tools.tool == CanvasTool::PickGrey {
+        } else if self.mask_tools.tool.is_for_color() {
             if let Some(position) = picked_position(ui, area, map) {
-                self.pick_white_balance(position);
+                if self.mask_tools.tool == CanvasTool::PickGrey {
+                    self.pick_white_balance(position);
+                } else {
+                    self.pick_mixer_color(position);
+                }
                 ui.ctx().request_repaint();
             }
         } else if let Some((session, layer)) = self.session.as_mut().zip(self.selection.primary()) {
@@ -1194,6 +1198,18 @@ impl LumenarkApp {
         } else {
             self.show_status("Too dark to see a color there. Click on a brighter grey");
         }
+    }
+
+    /// Choose the color at a position in the color mixer.
+    fn pick_mixer_color(&mut self, position: [f32; 2]) {
+        let Some(session) = &self.session else { return };
+        let Some(color) = session.mixer_color_at(position, self.selection.primary()) else {
+            self.show_status("There is no color to change. Click on something less grey");
+            return;
+        };
+        self.adjustment_tools.color.mixer_color = color;
+        self.mask_tools.tool = CanvasTool::None;
+        self.show_status(format!("{} chosen in the color mixer", color.name()));
     }
 
     /// Render the photo with the panels for editing it.

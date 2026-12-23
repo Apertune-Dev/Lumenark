@@ -8,6 +8,7 @@
 use lumenark_core::{ADJUSTMENT_RANGE, Adjustments, Light, ToneCurve, ToneCurves};
 
 use crate::color::{Rgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode, encode, multiply, wide_luminance};
+use crate::grade::{self, Grading, Mixer};
 
 /// Table entries for a range of 1.
 const STEPS: usize = 256;
@@ -30,9 +31,11 @@ pub struct Adjust {
     /// Encoded values of each channel after the tone settings, for evenly spaced
     /// values before them. Empty if they change nothing.
     pub table: Vec<Rgb>,
+    pub mixer: Option<Mixer>,
     /// From -1 to 1.
     pub vibrance: f32,
     pub saturation: f32,
+    pub grading: Option<Grading>,
 }
 
 impl Adjust {
@@ -45,8 +48,10 @@ impl Adjust {
         Self {
             gain: white_balance.map(|gain| gain * exposure),
             table: tone_table(&adjustments.light, &adjustments.curves),
+            mixer: Mixer::new(&adjustments.mixer),
             vibrance: adjustments.color.vibrance / 100.0,
             saturation: adjustments.color.saturation / 100.0,
+            grading: Grading::new(&adjustments.grading),
         }
     }
 
@@ -57,15 +62,31 @@ impl Adjust {
         multiply(&SRGB_FROM_WIDE, self.change_tone(light))
     }
 
+    /// Whether this only multiplies light.
+    pub fn is_gain(&self) -> bool {
+        self.table.is_empty()
+            && self.mixer.is_none()
+            && self.vibrance == 0.0
+            && self.saturation == 0.0
+            && self.grading.is_none()
+    }
+
     fn change_tone(&self, light: Rgb) -> Rgb {
-        if self.table.is_empty() && self.vibrance == 0.0 && self.saturation == 0.0 {
+        if self.is_gain() {
             return light;
         }
         let mut color = light.map(encode);
         if !self.table.is_empty() {
             color = std::array::from_fn(|i| self.look_up(color[i], i));
         }
-        self.saturate(color).map(decode)
+        if let Some(mixer) = &self.mixer {
+            color = grade::mix_encoded(mixer, color);
+        }
+        color = self.saturate(color);
+        if let Some(grading) = &self.grading {
+            color = grading.apply(color);
+        }
+        color.map(decode)
     }
 
     fn look_up(&self, value: f32, channel: usize) -> f32 {

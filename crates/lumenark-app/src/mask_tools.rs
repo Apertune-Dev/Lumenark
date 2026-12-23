@@ -46,9 +46,16 @@ pub enum CanvasTool {
     DrawSubject,
     /// Choose something that should be grey, for the white balance.
     PickGrey,
+    /// Choose the color to change in the color mixer.
+    PickMixerColor,
 }
 
 impl CanvasTool {
+    /// Whether this belongs to the settings for color.
+    pub fn is_for_color(self) -> bool {
+        matches!(self, Self::PickGrey | Self::PickMixerColor)
+    }
+
     /// Whether the whole photo is shown, with the crop on top.
     pub fn is_for_masks(self) -> bool {
         matches!(
