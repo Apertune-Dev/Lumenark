@@ -89,6 +89,8 @@ impl Metadata {
             lens: text(exif::Tag::LensModel).or_else(|| self.maker_note_lens()),
             focal_length,
             aperture: number(exif::Tag::FNumber),
+            iso: number(exif::Tag::PhotographicSensitivity),
+            shutter_speed: number(exif::Tag::ExposureTime),
             crop_factor: equivalent.zip(focal_length).map(|(e, focal)| e / focal),
         }
     }
@@ -371,5 +373,30 @@ mod tests {
         assert!(with_size(MAX_JPEG_EXIF).jpeg_exif().is_some());
         assert!(with_size(MAX_JPEG_EXIF + 1).jpeg_exif().is_none());
         assert!(with_size(MAX_JPEG_EXIF + 1).exif().is_some());
+    }
+
+    #[test]
+    fn test_shot_iso_and_shutter_speed() {
+        // A TIFF header, an IFD0 with the EXIF pointer, and an EXIF sub-IFD
+        // with ExposureTime (1/250 s, rational at offset 56) and
+        // PhotographicSensitivity (400, short inline).
+        let mut exif = b"MM\0\x2a\0\0\0\x08".to_vec();
+        exif.extend([0, 1]); // One entry in IFD0.
+        exif.extend([0x87, 0x69, 0, 4, 0, 0, 0, 1, 0, 0, 0, 26]); // Sub-IFD at 26.
+        exif.extend([0, 0, 0, 0]); // No next IFD.
+        exif.extend([0, 2]); // Two entries in the sub-IFD.
+        exif.extend([0x82, 0x9a, 0, 5, 0, 0, 0, 1, 0, 0, 0, 56]); // ExposureTime.
+        exif.extend([0x88, 0x27, 0, 3, 0, 0, 0, 1, 0x01, 0x90, 0, 0]); // ISO 400.
+        exif.extend([0, 0, 0, 0]); // No next IFD.
+        exif.extend([0, 0, 0, 1, 0, 0, 0, 250]); // 1/250 s at offset 56.
+
+        let shot = Metadata { exif: Some(exif) }.shot();
+        assert_eq!(shot.iso, Some(400.0));
+        assert!((shot.shutter_speed.unwrap() - 1.0 / 250.0).abs() < 1e-6);
+
+        // Without the tags, the values are missing.
+        let shot = Metadata { exif: None }.shot();
+        assert_eq!(shot.iso, None);
+        assert_eq!(shot.shutter_speed, None);
     }
 }

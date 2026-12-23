@@ -206,6 +206,8 @@ impl LumenarkApp {
                 shot.focal_length.map(|value| format!("{value} mm")),
             ),
             ("Aperture", shot.aperture.map(|value| format!("f/{value}"))),
+            ("ISO", shot.iso.map(|value| format!("{value:.0}"))),
+            ("Shutter", shot.shutter_speed.map(format_shutter_speed)),
         ];
         egui::Grid::new("info").num_columns(2).show(ui, |ui| {
             for (name, value) in rows {
@@ -371,4 +373,31 @@ fn tab_button(
         color,
     );
     response
+}
+
+/// Shutter speed as cameras display it: a reciprocal below one second,
+/// plain seconds at and above one second.
+fn format_shutter_speed(seconds: f32) -> String {
+    if seconds < 1.0 {
+        format!("1/{} s", (1.0 / seconds).round() as u32)
+    } else if seconds.fract() == 0.0 {
+        format!("{} s", seconds as u32)
+    } else {
+        format!("{seconds:.1} s")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_format_shutter_speed() {
+        assert_eq!(format_shutter_speed(1.0 / 250.0), "1/250 s");
+        assert_eq!(format_shutter_speed(0.5), "1/2 s");
+        assert_eq!(format_shutter_speed(1.0), "1 s");
+        assert_eq!(format_shutter_speed(2.0), "2 s");
+        assert_eq!(format_shutter_speed(2.5), "2.5 s");
+        assert_eq!(format_shutter_speed(30.0), "30 s");
+    }
 }

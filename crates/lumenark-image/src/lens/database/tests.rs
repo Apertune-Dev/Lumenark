@@ -10,6 +10,8 @@ fn shot(maker: &str, camera: &str, lens: &str, focal_length: f32, aperture: f32)
         lens: Some(lens.into()),
         focal_length: Some(focal_length),
         aperture: Some(aperture),
+        iso: None,
+        shutter_speed: None,
         crop_factor: None,
     }
 }
