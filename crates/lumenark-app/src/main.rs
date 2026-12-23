@@ -4,6 +4,7 @@ mod adjustments_panel;
 mod ai_tasks;
 mod app;
 mod area_tools;
+mod backup_window;
 mod canvas;
 mod color_tools;
 mod crop_tool;

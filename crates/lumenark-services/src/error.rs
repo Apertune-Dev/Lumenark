@@ -18,6 +18,12 @@ pub enum ServiceError {
     #[error(transparent)]
     Io(#[from] std::io::Error),
 
+    #[error("The backup disappeared: {0}")]
+    BackupMissing(PathBuf),
+
+    #[error("This file is the catalog itself. Choose a backup")]
+    RestoreFromItself,
+
     #[error("Refusing to overwrite an original image: {0}")]
     WouldOverwriteOriginal(PathBuf),
 

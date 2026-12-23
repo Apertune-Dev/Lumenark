@@ -4,6 +4,7 @@
 //! behavior and safety checks are the same everywhere. It has no UI
 //! dependencies. See ADR-011.
 
+mod backup;
 mod builtin_denoise;
 mod develop_preset;
 mod error;
@@ -22,6 +23,7 @@ mod thumbnails;
 mod upright;
 mod usb_camera;
 
+pub use backup::{BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport};
 pub use builtin_denoise::BuiltinDenoiseProvider;
 pub use develop_preset::{CopiedAdjustments, DevelopPreset, PresetStore};
 pub use error::ServiceError;

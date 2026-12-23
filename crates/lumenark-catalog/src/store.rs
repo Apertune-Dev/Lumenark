@@ -5,11 +5,10 @@ use std::time::Duration;
 
 use lumenark_core::{ColorLabel, EditGraph, Flag, ImageFormat, ImageId, ImageRef};
 use rusqlite::types::Type;
-use rusqlite::{
-    Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior, params,
-};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use tracing::{debug, info};
 
+use crate::backup::copy_catalog;
 use crate::error::CatalogError;
 use crate::schema;
 use crate::tree::{FOLDERS, KEYWORDS};
@@ -86,7 +85,7 @@ impl Catalog {
     /// the next start tries again.
     pub fn open_or_copy(path: &Path, previous: &Path) -> Result<Self, CatalogError> {
         if !path.exists() && previous.exists() {
-            copy_database(previous, path)?;
+            copy_catalog(previous, path)?;
             info!(from = %previous.display(), to = %path.display(), "Copied previous catalog");
         }
         Self::open_or_create(path)
@@ -407,22 +406,6 @@ pub(crate) fn invalid_text(
     source: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
 ) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(0, Type::Text, source.into())
-}
-
-/// Copy a database that may have been left open. The target appears only when complete.
-fn copy_database(from: &Path, to: &Path) -> Result<(), CatalogError> {
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let partial = to.with_extension("partial");
-    if partial.exists() {
-        std::fs::remove_file(&partial)?;
-    }
-
-    let source = Connection::open_with_flags(from, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    source.execute("VACUUM INTO ?1", params![partial.to_string_lossy()])?;
-    std::fs::rename(&partial, to)?;
-    Ok(())
 }
 
 fn open_connection(path: &Path) -> Result<Connection, CatalogError> {

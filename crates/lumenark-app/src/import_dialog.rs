@@ -75,6 +75,10 @@ struct Running {
 }
 
 impl Import {
+    pub fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
     /// Stop a running import. Imported photos stay.
     pub fn cancel(&self) {
         if let Some(running) = &self.running {
