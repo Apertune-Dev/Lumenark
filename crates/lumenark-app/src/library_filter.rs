@@ -70,6 +70,8 @@ impl LumenarkApp {
                 filter.to = ui_date(ui, to);
             });
             ui_last_days(ui, &mut filter.last_days);
+            ui.separator();
+            ui_match_mode(ui, &mut filter.match_any);
             let is_active = filter.is_active() || view.dates.iter().any(|text| !text.is_empty());
             let clear = egui::Button::new("Clear filter");
             if ui.add_enabled(is_active, clear).clicked() {
@@ -261,6 +263,24 @@ fn ui_last_days(ui: &mut egui::Ui, days: &mut Option<u32>) {
                 ui.selectable_value(days, choice, name(choice));
             }
         });
+}
+
+/// Render the match mode toggle: AND (all conditions) or OR (any condition).
+fn ui_match_mode(ui: &mut egui::Ui, match_any: &mut bool) {
+    if ui
+        .selectable_label(!*match_any, "All")
+        .on_hover_text("All conditions must be met (AND)")
+        .clicked()
+    {
+        *match_any = false;
+    }
+    if ui
+        .selectable_label(*match_any, "Any")
+        .on_hover_text("Any condition can be met (OR)")
+        .clicked()
+    {
+        *match_any = true;
+    }
 }
 
 /// Render five stars. Returns the new rating after a click, which is 0 when the
