@@ -371,6 +371,21 @@ impl LumenarkApp {
                 TaskResult::CompareLoaded { id, result } => {
                     self.finish_compare_loading(ctx, id, result);
                 }
+                TaskResult::DustDetected(Ok(spots)) => {
+                    if spots.is_empty() {
+                        self.show_status("No dust spots found");
+                    } else {
+                        let count = self.apply_dust_spots(&spots);
+                        self.mark_edits_dirty();
+                        self.show_status(format!(
+                            "Removed {count} dust spot{}",
+                            if count == 1 { "" } else { "s" }
+                        ));
+                    }
+                }
+                TaskResult::DustDetected(Err(e)) => {
+                    self.show_error("Dust detection failed", e.as_ref());
+                }
                 TaskResult::Exported(Ok(outcome)) => self.show_status(match outcome {
                     ExportOutcome::Written(path) => format!("Exported: {}", path.display()),
                     ExportOutcome::Skipped(path) => {
@@ -1004,6 +1019,8 @@ impl LumenarkApp {
         }
         let kinds = self.develop_tab().adjustments();
         let mut adjustments = session.graph().base.clone();
+        let repair_count = session.graph().repairs.len();
+        let is_detail = self.develop_tab() == DevelopTab::Detail;
         ui.strong("Background");
         ui.weak("Changes the whole photo. Add a layer to change a part of it.");
         if self.develop_tab() == DevelopTab::Mask {
@@ -1018,6 +1035,36 @@ impl LumenarkApp {
         {
             session.set_adjustments(adjustments);
             self.mark_edits_dirty();
+        }
+
+        // Dust removal, only in the Detail tab.
+        if is_detail {
+            self.ui_dust_removal(ui, repair_count);
+        }
+    }
+
+    /// Render the dust removal section of the Detail tab.
+    fn ui_dust_removal(&mut self, ui: &mut egui::Ui, repair_count: usize) {
+        ui.add_space(12.0);
+        ui.separator();
+        ui.add_space(8.0);
+        ui.strong("Dust removal");
+        ui.add_space(4.0);
+        if ui
+            .button("Remove dust automatically")
+            .on_hover_text(
+                "Detect dust spots and heal them. Runs on the unedited photo; \
+                 finds spots in uniform areas like sky. Existing repairs are kept.",
+            )
+            .clicked()
+        {
+            self.start_dust_detection(ui.ctx());
+        }
+        if repair_count > 0 {
+            ui.weak(format!(
+                "{repair_count} repair{}",
+                if repair_count == 1 { "" } else { "s" }
+            ));
         }
     }
 
@@ -1041,6 +1088,41 @@ impl LumenarkApp {
         self.show_before = false;
         self.invalidate_previews();
         self.histogram.invalidate();
+    }
+
+    /// Start automatic dust detection on the current photo.
+    ///
+    /// Detection runs on a background thread. When it finishes, the
+    /// detected spots are turned into heal repairs on the main thread.
+    pub(crate) fn start_dust_detection(&mut self, ctx: &egui::Context) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let photo = session.photo().clone();
+        self.show_status("Looking for dust spots…");
+        self.tasks.run(
+            ctx,
+            move || {
+                Ok(lumenark_image::detect_dust(
+                    photo.source_image(),
+                    lumenark_image::DEFAULT_DUST_THRESHOLD,
+                ))
+            },
+            TaskResult::DustDetected,
+        );
+    }
+
+    /// Create heal repairs for detected dust spots. Runs on the main thread.
+    fn apply_dust_spots(&mut self, spots: &[lumenark_image::DustSpot]) -> usize {
+        let Some(session) = &mut self.session else {
+            return 0;
+        };
+        let count = lumenark_services::apply_dust_spots(session, spots);
+        if count > 0 {
+            session.finish_step();
+            self.repair_tool.select(None);
+        }
+        count
     }
 
     /// Render the Export panel.

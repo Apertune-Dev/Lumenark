@@ -108,6 +108,14 @@ impl ImageSession {
         self.photo.size()
     }
 
+    /// The prepared photo, for analysis like dust detection.
+    ///
+    /// Cloning the `Arc` is cheap; move it to a background thread for
+    /// expensive operations.
+    pub fn photo(&self) -> &Arc<Photo> {
+        &self.photo
+    }
+
     /// Crop, straighten, turn, or flip the photo. A crop that reaches beyond the photo is
     /// reduced.
     pub fn set_geometry(&mut self, geometry: Geometry) {

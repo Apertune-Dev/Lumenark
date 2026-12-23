@@ -27,6 +27,8 @@ pub enum TaskResult {
         id: ImageId,
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
+    /// Automatic dust detection finished. Returns detected spot positions.
+    DustDetected(Result<Vec<lumenark_image::DustSpot>, TaskError>),
     Exported(Result<ExportOutcome, TaskError>),
     /// A batch export of multiple photos finished.
     MassExported(Result<BatchExportReport, TaskError>),

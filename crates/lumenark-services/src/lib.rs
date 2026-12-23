@@ -42,8 +42,9 @@ pub use photo_import::{
     find_devices, is_on_camera,
 };
 pub use repairs::{
-    RepairPlace, RepairSettings, add_repair, clear_repairs, find_other_source, middle_of,
-    move_repair, move_repair_source, remove_repair, set_repair_settings,
+    RepairPlace, RepairSettings, add_repair, apply_dust_spots, clear_repairs, detect_dust_spots,
+    find_other_source, middle_of, move_repair, move_repair_source, remove_repair,
+    set_repair_settings,
 };
 pub use session::{ImageSession, Shown, SubjectSearch};
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};
