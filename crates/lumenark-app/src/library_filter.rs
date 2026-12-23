@@ -20,6 +20,8 @@ impl LumenarkApp {
     pub(crate) fn ui_filter(&mut self, ui: &mut egui::Ui) {
         let view = &mut self.library;
         let mut is_saving = false;
+        let mut toggle_loupe = false;
+        let loupe_active = self.loupe_active;
         let mut filter = view.filter.clone();
         ui.horizontal_wrapped(|ui| {
             ui.add(
@@ -107,9 +109,25 @@ impl LumenarkApp {
                 is_saving = create.clicked();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let slider = egui::Slider::new(&mut view.cell_width, 110.0..=380.0);
-                ui.add(slider.show_value(false))
-                    .on_hover_text("Size of the photos");
+                if !loupe_active {
+                    let slider = egui::Slider::new(&mut view.cell_width, 110.0..=380.0);
+                    ui.add(slider.show_value(false))
+                        .on_hover_text("Size of the photos");
+                    ui.separator();
+                }
+                let loupe_label = if loupe_active { "Grid" } else { "Loupe" };
+                let hint = if loupe_active {
+                    "Back to the thumbnail grid (Esc)"
+                } else {
+                    "Show the selected photo large for culling (L)"
+                };
+                if ui
+                    .selectable_label(loupe_active, loupe_label)
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    toggle_loupe = true;
+                }
             });
         });
         if filter != view.filter {
@@ -118,6 +136,16 @@ impl LumenarkApp {
         }
         if is_saving {
             self.apply_rule_action(RuleAction::Create);
+        }
+        if toggle_loupe {
+            self.loupe_active = !self.loupe_active;
+            if self.loupe_active
+                && let Some(id) = self.library.selection.current
+                && let Some(image) = self.library.library.image(id)
+            {
+                let path = image.path.clone();
+                self.open(ui.ctx(), path, Some(id));
+            }
         }
         self.ui_rule(ui);
     }

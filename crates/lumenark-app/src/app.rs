@@ -111,7 +111,7 @@ pub struct LumenarkApp {
     /// Renders previews and exports.
     pub(crate) renderer: Arc<Renderer>,
     /// The rendered preview of the session.
-    preview: PreviewTexture,
+    pub(crate) preview: PreviewTexture,
     /// The unedited preview, for before/after comparison.
     preview_before: PreviewTexture,
     /// A part of the photo at 100%.
@@ -169,6 +169,8 @@ pub struct LumenarkApp {
     preset_save_open: bool,
     /// Whether to show the photo without edits.
     pub(crate) show_before: bool,
+    /// Whether the Library module shows a large loupe view instead of the grid.
+    pub(crate) loupe_active: bool,
     /// The name typed for a new snapshot in the history panel.
     pub(crate) snapshot_name: String,
 }
@@ -225,6 +227,7 @@ impl LumenarkApp {
             preset_name_input: String::new(),
             preset_save_open: false,
             show_before: false,
+            loupe_active: false,
             snapshot_name: String::new(),
         };
 
@@ -288,7 +291,9 @@ impl LumenarkApp {
             // Forget another photo that is still loading.
             self.opening = None;
             self.is_outdated_load = self.is_loading;
-            self.set_module(Module::Develop);
+            if !self.loupe_active {
+                self.set_module(Module::Develop);
+            }
             return;
         }
         self.opening = variant;
@@ -380,7 +385,7 @@ impl LumenarkApp {
                     info.filename, info.width, info.height
                 ));
                 self.show_session(session);
-                if self.module == Module::Library {
+                if self.module == Module::Library && !self.loupe_active {
                     self.set_module(Module::Develop);
                 }
             }
