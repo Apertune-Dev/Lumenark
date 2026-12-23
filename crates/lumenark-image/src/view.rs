@@ -42,14 +42,30 @@ impl View {
         let frame: Frame = plan.geometry.frame(photo);
         let step = self.pixel_step();
         let warp = Warp::new(&plan.lens, photo);
-        let is_moved = plan.geometry.angle != 0.0 || warp.is_some_and(|warp| warp.moves());
+        let geometry = &plan.geometry;
+        let is_moved = geometry.angle != 0.0
+            || !geometry.perspective.is_neutral()
+            || warp.is_some_and(|warp| warp.moves());
         Sampling {
             warp,
             // When reducing, mipmaps contain more than single pixels.
             is_sharp: is_moved && step.iter().all(|step| *step < 1.001),
-            origin: frame.to_photo(self.origin),
-            across: frame.across.map(|value| value * step[0]),
-            down: frame.down.map(|value| value * step[1]),
+            frame: Frame {
+                origin: [0, 1].map(|axis| {
+                    let [x, y] = self.origin;
+                    frame.origin[axis] + x * frame.across[axis] + y * frame.down[axis]
+                }),
+                across: frame.across.map(|value| value * step[0]),
+                down: frame.down.map(|value| value * step[1]),
+                weight: {
+                    let [start, across, down] = frame.weight;
+                    [
+                        start + self.origin[0] * across + self.origin[1] * down,
+                        across * step[0],
+                        down * step[1],
+                    ]
+                },
+            },
         }
     }
 
@@ -108,12 +124,8 @@ impl View {
 /// Positions in the photo for the pixels of a view.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Sampling {
-    /// The corner of the first pixel.
-    pub origin: [f32; 2],
-    /// Step for one pixel to the right.
-    pub across: [f32; 2],
-    /// Step for one pixel down.
-    pub down: [f32; 2],
+    /// Maps corners of pixels to the photo.
+    pub frame: Frame,
     /// Correction of the lens after that. Masks use the positions before it.
     pub warp: Option<Warp>,
     /// Whether to read 4 x 4 pixels for each one instead of 2 x 2. Positions between
@@ -124,8 +136,7 @@ pub(crate) struct Sampling {
 impl Sampling {
     /// The center of a pixel. Must match `combine.wgsl` and `sample.wgsl`.
     pub fn position(&self, x: u32, y: u32) -> [f32; 2] {
-        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
-        [0, 1].map(|axis| self.origin[axis] + x * self.across[axis] + y * self.down[axis])
+        self.frame.to_photo([x, y].map(|at| at as f32 + 0.5))
     }
 }
 

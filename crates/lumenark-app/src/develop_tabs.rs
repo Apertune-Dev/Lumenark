@@ -72,7 +72,7 @@ impl DevelopTab {
             Self::Detail => "Sharpening and noise reduction",
             Self::Mask => "Opacity, blend mode, and area of the selected layer",
             Self::Lens => "Correct distortion, color fringes, and dark corners",
-            Self::Crop => "Crop, straighten, turn, or flip the photo",
+            Self::Crop => "Crop, straighten, correct perspective, turn, or flip the photo",
             Self::Info => "File and camera",
             Self::History => "Snapshots and edit steps",
         }

@@ -3,12 +3,13 @@
 use eframe::egui::{
     self, Color32, CursorIcon, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2,
 };
-use lumenark_core::Geometry;
+use lumenark_core::{Geometry, Guide, ImageId, Perspective, Upright};
 
 use crate::adjustments_panel::slider;
 use crate::app::LumenarkApp;
 use crate::mask_tools::{CanvasTool, draw_line_with_shadow};
 use crate::screen_map::{ScreenMap, rect_within};
+use crate::tasks::{TaskError, TaskResult};
 
 /// Size of the area at a corner or side that reacts to the pointer.
 const REACH: f32 = 22.0;
@@ -79,6 +80,10 @@ pub struct CropTool {
     /// What was set last, to notice changes from elsewhere, for example by undo.
     last: Option<Geometry>,
     drag: Option<Drag>,
+    /// Lines that the user drew along what should be vertical or horizontal.
+    pub guides: Vec<Guide>,
+    /// Whether lines are being searched.
+    is_searching: bool,
 }
 
 /// A side, a corner, or the whole crop being dragged.
@@ -98,6 +103,8 @@ impl CropTool {
         let [width, height] = geometry.output_size(photo);
         *self = Self {
             is_upright: height > width,
+            // The search goes on.
+            is_searching: self.is_searching,
             ..Self::default()
         };
     }
@@ -148,6 +155,13 @@ impl CropTool {
         changed
     }
 
+    /// The crop that the user chose, before it was reduced to fit.
+    fn wanted_for(&self, current: &Geometry, photo: [u32; 2]) -> Geometry {
+        self.wanted
+            .filter(|_| self.last == Some(*current))
+            .unwrap_or_else(|| wanted_by(current, photo))
+    }
+
     /// Show the settings. Returns the new geometry if the user changed it.
     fn ui_settings(
         &mut self,
@@ -156,8 +170,12 @@ impl CropTool {
         photo: [u32; 2],
     ) -> Option<Geometry> {
         // Something else changed the crop.
-        if self.last.replace(*geometry) != Some(*geometry) {
-            self.wanted = Some(*geometry);
+        let last = self.last.replace(*geometry);
+        if last != Some(*geometry) {
+            self.wanted = Some(wanted_by(geometry, photo));
+            if last.is_some_and(|last| !has_same_lines(&last, geometry)) {
+                self.guides.clear();
+            }
         }
         let mut wanted = self.wanted.unwrap_or(*geometry);
         let before = wanted;
@@ -198,6 +216,15 @@ impl CropTool {
             |angle| format!("{angle:.1}°"),
         );
 
+        let percent = |value: f64| format!("{value:.0}");
+        let range = (Perspective::RANGE, 0.0);
+        let Perspective {
+            vertical,
+            horizontal,
+        } = &mut wanted.perspective;
+        slider(ui, "Vertical", vertical, range.clone(), 1.0, percent);
+        slider(ui, "Horizontal", horizontal, range, 1.0, percent);
+
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             for (name, help, clockwise) in [
@@ -218,7 +245,7 @@ impl CropTool {
             }
             if ui
                 .button("Reset")
-                .on_hover_text("Show the whole photo")
+                .on_hover_text("Show the whole photo as it was taken")
                 .clicked()
             {
                 wanted = Geometry::default();
@@ -228,8 +255,53 @@ impl CropTool {
 
         (wanted != before).then(|| {
             self.wanted = Some(wanted);
-            wanted.fitted(photo)
+            fit(&wanted, photo)
         })
+    }
+}
+
+/// Whether lines have the same directions, so that only the crop differs. Otherwise, lines that
+/// the user drew no longer describe the photo.
+fn has_same_lines(a: &Geometry, b: &Geometry) -> bool {
+    let whole = Geometry::default();
+    let without_crop = |geometry: &Geometry| Geometry {
+        center: whole.center,
+        size: whole.size,
+        ..*geometry
+    };
+    without_crop(a) == without_crop(b)
+}
+
+/// Reduce the crop until it is inside the photo. If the user wants all of it, use the largest
+/// crop there is. With a corrected perspective, its center is elsewhere.
+fn fit(wanted: &Geometry, photo: [u32; 2]) -> Geometry {
+    if is_whole(wanted) && !wanted.perspective.is_neutral() {
+        wanted.largest(photo)
+    } else {
+        wanted.fitted(photo)
+    }
+}
+
+fn is_whole(geometry: &Geometry) -> bool {
+    let whole = Geometry::default();
+    geometry.center == whole.center && geometry.size == whole.size
+}
+
+/// The crop that the user wanted when this is what they got.
+fn wanted_by(geometry: &Geometry, photo: [u32; 2]) -> Geometry {
+    const CLOSE: f32 = 1e-3;
+
+    let whole = Geometry {
+        center: [0.5; 2],
+        size: [1.0; 2],
+        ..*geometry
+    };
+    let largest = fit(&whole, photo);
+    let is_close = |a: [f32; 2], b: [f32; 2]| (0..2).all(|i| (a[i] - b[i]).abs() < CLOSE);
+    if is_close(largest.center, geometry.center) && is_close(largest.size, geometry.size) {
+        whole
+    } else {
+        *geometry
     }
 }
 
@@ -368,41 +440,76 @@ fn draw_crop(ui: &egui::Ui, shown: Rect, crop: Rect) {
     }
 }
 
-/// Cover the corners that a rotated photo leaves empty.
+/// Cover what is not part of a photo that is no longer a rectangle.
 pub fn hide_empty_corners(ui: &egui::Ui, shown: Rect, map: &ScreenMap) {
     let corners = map.corners();
+    let center = map.to_screen([0.5; 2]);
     let color = ui.visuals().extreme_bg_color;
+    // The edges of the photo would shine through otherwise.
+    let shown = shown.expand(1.0);
     for (index, from) in corners.iter().enumerate() {
         let to = corners[(index + 1) % 4];
-        // Of the two ways around, the outer one.
-        let outer = [pos2(from.x, to.y), pos2(to.x, from.y)];
-        let outer = outer.into_iter().max_by(|a, b| {
-            let distance = |corner: &Pos2| corner.distance_sq(shown.center());
-            distance(a).total_cmp(&distance(b))
-        });
-        if let Some(outer) = outer {
-            let triangle = vec![*from, to, outer];
+        let outside = beyond(shown, [*from, to], center);
+        if outside.len() > 2 {
             ui.painter()
-                .add(Shape::convex_polygon(triangle, color, Stroke::NONE));
+                .add(Shape::convex_polygon(outside, color, Stroke::NONE));
         }
     }
 }
 
-/// The new angle so that a line on the screen becomes horizontal or vertical, whichever
-/// is closer. `None` if the line is too short.
-fn level(angle: f32, line: Vec2) -> Option<f32> {
-    if line.length() < 10.0 {
-        return None;
+/// The part of a rectangle on the other side of a line than `inside`.
+fn beyond(rect: Rect, [from, to]: [Pos2; 2], inside: Pos2) -> Vec<Pos2> {
+    let across = (to - from).rot90().normalized();
+    let across = if across.dot(inside - from) > 0.0 {
+        -across
+    } else {
+        across
+    };
+    let distance = |point: Pos2| across.dot(point - from);
+    let corners = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+    ];
+    let mut result = Vec::new();
+    for (index, corner) in corners.iter().enumerate() {
+        let next = corners[(index + 1) % 4];
+        let (here, there) = (distance(*corner), distance(next));
+        if here > 0.0 {
+            result.push(*corner);
+        }
+        if (here > 0.0) != (there > 0.0) {
+            result.push(corner.lerp(next, here / (here - there)));
+        }
     }
-    let slope = line.angle().to_degrees();
-    let off = slope - (slope / 90.0).round() * 90.0;
-    let range = Geometry::ANGLE_RANGE;
-    // The slider has one decimal place.
-    let angle = ((angle - off) * 10.0).round() / 10.0;
-    Some(angle.clamp(*range.start(), *range.end()))
+    result
+}
+
+/// The guide for a line on the screen, vertical or horizontal, whichever is closer. `None` if
+/// the line is too short.
+fn guide(map: &ScreenMap, [from, to]: [Pos2; 2]) -> Option<Guide> {
+    let line = to - from;
+    (line.length() >= 20.0).then(|| Guide {
+        ends: [map.to_photo(from), map.to_photo(to)],
+        is_vertical: line.y.abs() > line.x.abs(),
+    })
 }
 
 impl LumenarkApp {
+    /// Straighten the photo by one more line.
+    fn add_guide(&mut self, guide: Guide, geometry: &Geometry, photo: [u32; 2]) {
+        let mut guides = self.crop_tool.guides.clone();
+        guides.push(guide);
+        let upright = Upright::for_guides(&guides);
+        if let Some(aligned) = geometry.aligned(&guides, upright, photo) {
+            self.straighten(&aligned);
+            self.crop_tool.guides = guides;
+        } else {
+            self.show_status("This line would need a correction that is too strong");
+        }
+    }
+
     /// The geometry to show, and whether the user is changing it.
     pub(crate) fn shown_geometry(&self) -> (Geometry, bool) {
         let Some(session) = &self.session else {
@@ -419,8 +526,13 @@ impl LumenarkApp {
 
     fn set_geometry(&mut self, geometry: Geometry) {
         if let Some(session) = &mut self.session {
+            let before = session.graph().geometry;
             session.set_geometry(geometry);
-            self.crop_tool.last = Some(session.graph().geometry);
+            let after = session.graph().geometry;
+            self.crop_tool.last = Some(after);
+            if !has_same_lines(&before, &after) {
+                self.crop_tool.guides.clear();
+            }
             self.mark_edits_dirty();
         }
     }
@@ -433,6 +545,7 @@ impl LumenarkApp {
         if let Some(geometry) = self.crop_tool.ui_settings(ui, &geometry, photo) {
             self.set_geometry(geometry);
         }
+        self.ui_upright(ui);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui
@@ -447,7 +560,104 @@ impl LumenarkApp {
         });
     }
 
-    /// Let the user change the crop on the photo, or draw a line that should be level.
+    /// Render the ways to correct converging lines.
+    fn ui_upright(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(8.0);
+        ui.strong("Straighten by lines");
+        ui.add_space(4.0);
+        let mut chosen = None;
+        ui.add_enabled_ui(!self.crop_tool.is_searching, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (upright, name, help) in [
+                    (Upright::Level, "Level", "Only rotate the photo"),
+                    (
+                        Upright::Vertical,
+                        "Vertical",
+                        "Make walls and other vertical lines parallel",
+                    ),
+                    (
+                        Upright::Full,
+                        "Full",
+                        "Make vertical and horizontal lines parallel",
+                    ),
+                ] {
+                    let help = format!("{help}, by lines that are found in it");
+                    if ui.button(name).on_hover_text(help).clicked() {
+                        chosen = Some(upright);
+                    }
+                }
+            });
+        });
+        if let Some(upright) = chosen {
+            self.search_upright(ui.ctx(), upright);
+        }
+        ui.horizontal_wrapped(|ui| {
+            let is_drawing = self.mask_tools.tool == CanvasTool::Guides;
+            let draw = ui.selectable_label(is_drawing, "Draw lines").on_hover_text(
+                "Draw along edges that should be vertical or horizontal. One line rotates the \
+                 photo. Two of a kind also correct the perspective",
+            );
+            if draw.clicked() {
+                self.mask_tools.tool = if is_drawing {
+                    CanvasTool::Crop
+                } else {
+                    CanvasTool::Guides
+                };
+            }
+            let has_lines = !self.crop_tool.guides.is_empty();
+            let remove = ui
+                .add_enabled(has_lines, egui::Button::new("Remove lines"))
+                .on_hover_text("The photo stays as it is");
+            if remove.clicked() {
+                self.crop_tool.guides.clear();
+            }
+        });
+    }
+
+    fn search_upright(&mut self, ctx: &egui::Context, upright: Upright) {
+        let Some(session) = &self.session else { return };
+        let search = session.upright_search(upright);
+        let id = session.image_ref().id;
+        self.crop_tool.is_searching = true;
+        self.show_status("Looking for lines…");
+        self.tasks.run(
+            ctx,
+            move || search.run(),
+            move |result| TaskResult::Upright { id, result },
+        );
+    }
+
+    /// Straighten the photo as found, unless the user opened another one.
+    pub(crate) fn finish_upright(&mut self, id: ImageId, result: Result<Geometry, TaskError>) {
+        self.crop_tool.is_searching = false;
+        let Some(session) = &self.session else { return };
+        if session.image_ref().id != id {
+            return;
+        }
+        match result {
+            Ok(found) => {
+                self.straighten(&found);
+                self.show_status("Photo straightened");
+            }
+            Err(e) => self.show_error("Nothing changed", e.as_ref()),
+        }
+    }
+
+    /// Use the angle and perspective of `found`, and keep the crop as well as possible.
+    fn straighten(&mut self, found: &Geometry) {
+        let Some(session) = &self.session else { return };
+        let photo = session.photo_size();
+        let current = session.graph().geometry;
+        let wanted = Geometry {
+            angle: found.angle,
+            perspective: found.perspective,
+            ..self.crop_tool.wanted_for(&current, photo)
+        };
+        self.set_geometry(fit(&wanted, photo));
+        self.crop_tool.wanted = Some(wanted);
+    }
+
+    /// Let the user change the crop on the photo, or draw lines that should be straight.
     pub(crate) fn ui_crop(&mut self, ui: &mut egui::Ui, area: Rect, shown: Rect, map: &ScreenMap) {
         let Some(session) = &self.session else { return };
         let geometry = session.graph().geometry;
@@ -456,20 +666,18 @@ impl LumenarkApp {
         ui.set_clip_rect(area);
         hide_empty_corners(&ui, shown, map);
 
-        if self.mask_tools.tool == CanvasTool::Level {
+        if self.mask_tools.tool == CanvasTool::Guides {
             draw_crop(&ui, shown, rect_within(shown, geometry.rect(photo)));
+            for guide in &self.crop_tool.guides {
+                let [from, to] = guide.ends.map(|end| map.to_screen(end));
+                draw_line_with_shadow(&ui, from, to);
+            }
             if let Some(line) = self.mask_tools.drag_line(&ui, area) {
                 draw_line_with_shadow(&ui, line.from, line.to);
                 if line.is_finished
-                    && let Some(angle) = level(geometry.angle, line.to - line.from)
+                    && let Some(guide) = guide(map, [line.from, line.to])
                 {
-                    let wanted = Geometry {
-                        angle,
-                        ..self.crop_tool.wanted.unwrap_or(geometry)
-                    };
-                    self.set_geometry(wanted);
-                    self.crop_tool.wanted = Some(wanted);
-                    self.mask_tools.tool = CanvasTool::Crop;
+                    self.add_guide(guide, &geometry, photo);
                     ui.ctx().request_repaint();
                 }
             }
@@ -529,12 +737,51 @@ mod tests {
     }
 
     #[test]
-    fn test_level() {
-        // It goes down to the right, so the photo must turn to the left.
-        let line = vec2(100.0, 100.0 * 5.0_f32.to_radians().tan());
-        assert_eq!(level(0.0, line), Some(-5.0));
-        assert_eq!(level(2.0, -line), Some(-3.0));
-        assert_eq!(level(0.0, line.rot90()), Some(-5.0));
-        assert_eq!(level(0.0, vec2(3.0, 0.0)), None);
+    fn test_guides() {
+        let map = ScreenMap::new(SHOWN, &Geometry::default(), [600, 400]);
+        let steep = guide(&map, [pos2(60.0, 20.0), pos2(75.0, 180.0)]).unwrap();
+        assert!(steep.is_vertical);
+        assert_eq!(steep.ends, [[0.2, 0.1], [0.25, 0.9]]);
+        assert_eq!(guide(&map, [pos2(5.0, 5.0), pos2(9.0, 5.0)]), None);
+    }
+
+    #[test]
+    fn test_whole_photo_grows_again() {
+        let photo = [600, 400];
+        let mut wanted = Geometry::default();
+        wanted.perspective.vertical = 40.0;
+        let fitted = fit(&wanted, photo);
+        assert!(!is_whole(&fitted));
+        // Opening the tool again still knows that the user wants all of it.
+        assert_eq!(wanted_by(&fitted, photo), wanted);
+        let smaller = Geometry {
+            size: [0.4, 0.4],
+            ..fitted
+        };
+        assert_eq!(wanted_by(&smaller, photo), smaller);
+    }
+
+    #[test]
+    fn test_only_the_crop_keeps_drawn_lines() {
+        let geometry = Geometry::default();
+        let mut other = geometry;
+        other.size = [0.5; 2];
+        assert!(has_same_lines(&geometry, &other));
+        other.turn(true);
+        assert!(!has_same_lines(&geometry, &other));
+    }
+
+    #[test]
+    fn test_covering_what_is_outside() {
+        let line = [pos2(0.0, 50.0), pos2(300.0, 50.0)];
+        let above = beyond(SHOWN, line, pos2(150.0, 100.0));
+        assert_eq!(
+            Rect::from_points(&above),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(300.0, 50.0))
+        );
+        let below = beyond(SHOWN, line, pos2(150.0, 0.0));
+        assert_eq!(Rect::from_points(&below).top(), 50.0);
+        let far = [pos2(-9.0, 0.0), pos2(-9.0, 200.0)];
+        assert_eq!(beyond(SHOWN, far, pos2(150.0, 100.0)), []);
     }
 }
