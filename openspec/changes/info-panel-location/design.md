@@ -93,26 +93,23 @@ Three layers, answering where each obligation is discharged:
    the embedded map whenever the map is shown. The HTTP client sends an
    identifying User-Agent, as the policy also requires.
 2. **Place-name dataset (CC BY 4.0 if GeoNames-derived, ODbL if
-   OSM-derived; decided with the crate choice).** A credit line in the
-   Info tab next to the place name, e.g. "Place data © GeoNames,
-   CC BY 4.0" with a link — GeoNames explicitly accepts a credit line
-   accessible within one click. Repo level, following the
-   `assets/lensfun/README.md` precedent for the CC BY-SA lens database:
-   a README next to any bundled data file (license, credit, changes,
-   version) with the license text alongside, plus an entry in
+   OSM-derived; decided with the crate choice).** An entry in the About
+   dialog of the application (see the `about-dialog` change), which
+   centralizes the credits of all bundled data. Repo level, following
+   the `assets/lensfun/README.md` precedent for the CC BY-SA lens
+   database: a README next to any bundled data file (license, credit,
+   changes, version) with the license text alongside, plus an entry in
    `docs/dependencies.md`.
 3. **Crates (MIT/Apache-2.0/BSD).** License texts in distributions,
    as ADR-007 already requires; registered in `docs/dependencies.md`.
 
-The app has no About or credits dialog today. The agreed direction is to
-address credits centrally in the UI in a future change — for example an
-About dialog that lists all bundled data and their licenses. It would
-also give the lensfun database an in-app credit, which currently exists
-only in the repo (tracked in the known-gaps table of `docs/roadmap.md`).
-Until then, this change keeps the credit lines in the Info tab. The OSM
-credit stays on the map regardless, because the tile policy requires it
-there; a future change that centralizes credits would modify the "Data
-source credits" scenario of the Info Panel Location requirement.
+History: this change first specified credit lines in the Info tab as
+the interim placement, and recorded central in-app credits as the
+agreed future direction. The `about-dialog` change now implements that
+direction, so the place-name credit moved to the About dialog and the
+"Data source credits" scenario was removed from the delta. The OSM
+credit stays on the map regardless, because the tile policy requires
+it there.
 
 ## Testing
 
