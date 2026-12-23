@@ -112,6 +112,8 @@ pub struct LumenarkApp {
     pub(crate) renderer: Arc<Renderer>,
     /// The rendered preview of the session.
     preview: PreviewTexture,
+    /// The unedited preview, for before/after comparison.
+    preview_before: PreviewTexture,
     /// A part of the photo at 100%.
     pub(crate) loupe: Loupe,
     /// Histogram of the session.
@@ -192,6 +194,7 @@ impl LumenarkApp {
             module: Module::Library,
             renderer: Arc::new(create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref())),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
+            preview_before: PreviewTexture::new(cc.wgpu_render_state.clone()),
             loupe: Loupe::new(cc.wgpu_render_state.clone()),
             histogram: HistogramView::default(),
             canvas: ImageCanvas::default(),
@@ -404,6 +407,7 @@ impl LumenarkApp {
     /// Render everything that shows the photo again.
     fn invalidate_previews(&mut self) {
         self.preview.invalidate();
+        self.preview_before.invalidate();
         self.loupe.texture.invalidate();
     }
 
@@ -1043,6 +1047,11 @@ impl LumenarkApp {
             self.mask_tools.brush.change_size(0.01);
         } else if shortcuts.consume(ShortcutAction::ShowBefore, ctx) && self.session.is_some() {
             self.show_before = !self.show_before;
+            if self.show_before {
+                self.canvas.compare_position = None;
+            }
+        } else if shortcuts.consume(ShortcutAction::ToggleCompare, ctx) && self.session.is_some() {
+            self.toggle_compare();
         } else if shortcuts.consume(ShortcutAction::ToggleMaskOverlay, ctx) {
             self.mask_tools.show_mask = !self.mask_tools.show_mask;
         } else if shortcuts.consume(ShortcutAction::ToggleFilmstrip, ctx) {
@@ -1058,6 +1067,20 @@ impl LumenarkApp {
         {
             self.choose_tool(CanvasTool::None);
         }
+    }
+
+    /// Toggle the before/after comparison slider on the canvas.
+    pub(crate) fn toggle_compare(&mut self) {
+        self.canvas.compare_position = match self.canvas.compare_position {
+            Some(_) => None,
+            None => Some(0.5),
+        };
+        self.show_before = false;
+        self.show_status(if self.canvas.compare_position.is_some() {
+            "Before/after compare on — drag the divider"
+        } else {
+            "Before/after compare off"
+        });
     }
 
     /// Copy the current photo's non-neutral base adjustments to the clipboard.
@@ -1120,10 +1143,18 @@ impl LumenarkApp {
     /// Render the canvas with the visible part of the image, and the tools on top.
     fn ui_canvas(&mut self, ui: &mut egui::Ui) {
         let (geometry, is_cropping) = self.shown_geometry();
+        let comparing = self.canvas.compare_position.is_some()
+            && !is_cropping
+            && self.module == Module::Develop
+            && !self.show_before;
         let shown = Shown {
             geometry,
             mask: self.shown_mask(),
             is_unedited: self.show_before,
+        };
+        let shown_before = Shown {
+            is_unedited: true,
+            ..shown
         };
         let Some(session) = &self.session else {
             if ImageCanvas::ui_empty(ui) {
@@ -1137,21 +1168,49 @@ impl LumenarkApp {
         let image_size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
-        let clicked = self.canvas.ui(ui, image_size, |view| {
-            result = self
-                .preview
-                .update(&ctx, &self.renderer, session, view, shown);
-            self.preview.texture()
-        });
+        let mut result_before = Ok(());
+
+        let clicked = if comparing {
+            self.canvas.ui_compare(
+                ui,
+                image_size,
+                |view| {
+                    result = self
+                        .preview
+                        .update(&ctx, &self.renderer, session, view, shown);
+                    self.preview.texture()
+                },
+                |view| {
+                    result_before = self.preview_before.update(
+                        &ctx,
+                        &self.renderer,
+                        session,
+                        view,
+                        shown_before,
+                    );
+                    self.preview_before.texture()
+                },
+            )
+        } else {
+            self.canvas.ui(ui, image_size, |view| {
+                result = self
+                    .preview
+                    .update(&ctx, &self.renderer, session, view, shown);
+                self.preview.texture()
+            })
+        };
         if let Err(e) = result {
             self.show_error("Failed to update preview", &e);
+        }
+        if let Err(e) = result_before {
+            self.show_error("Failed to update before preview", &e);
         }
 
         let drawn = self.canvas.image_rect(area, image_size);
         let map = ScreenMap::new(drawn, &geometry, photo_size);
         if is_cropping {
             self.ui_crop(ui, area, drawn, &map);
-        } else if self.module == Module::Develop && !self.show_before {
+        } else if self.module == Module::Develop && !self.show_before && !comparing {
             self.ui_canvas_tools(ui, area, &map);
         }
         self.ui_loupe_on_canvas(ui, area, drawn, clicked);

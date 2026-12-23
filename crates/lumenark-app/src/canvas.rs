@@ -13,18 +13,24 @@ const ZOOM_STEP: f32 = 1.25;
 pub struct ImageCanvas {
     /// Zoom factor (1.0 = fit to view).
     zoom: f32,
+    /// Divider position for before/after compare, as a fraction of the image
+    /// width (0.0 = left edge, 1.0 = right edge). `None` when compare is off.
+    pub compare_position: Option<f32>,
 }
 
 impl Default for ImageCanvas {
     fn default() -> Self {
-        Self { zoom: 1.0 }
+        Self {
+            zoom: 1.0,
+            compare_position: None,
+        }
     }
 }
 
 impl ImageCanvas {
     /// Fit the image to the canvas.
     pub fn reset_view(&mut self) {
-        *self = Self::default();
+        self.zoom = 1.0;
     }
 
     /// Show the canvas without an image. Returns whether the user wants to choose one.
@@ -67,6 +73,113 @@ impl ImageCanvas {
             painter.image(texture, visible, whole_texture, Color32::WHITE);
         }
         clicked
+    }
+
+    /// Show an image with a before/after comparison divider.
+    ///
+    /// The left side of the divider shows the unedited photo (`render_before`),
+    /// the right side shows the edited photo (`render_after`). The divider can
+    /// be dragged horizontally. `self.compare_position` stores the divider
+    /// position as a fraction of the image width; it must be `Some` for this
+    /// method to draw the comparison.
+    pub fn ui_compare(
+        &mut self,
+        ui: &mut egui::Ui,
+        image_size: [u32; 2],
+        render_after: impl FnOnce(View) -> Option<TextureId>,
+        render_before: impl FnOnce(View) -> Option<TextureId>,
+    ) -> Option<Pos2> {
+        let area = ui.available_rect_before_wrap();
+        let clicked = self.handle_input(ui, area);
+
+        let painter = ui.painter_at(area);
+        painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+
+        let pixels_per_point = ui.ctx().pixels_per_point();
+        let image_rect = self.image_rect(area, image_size);
+        let Some(position) = self.compare_position else {
+            return clicked;
+        };
+
+        if let Some((visible, view)) = visible_part(area, image_rect, image_size, pixels_per_point)
+        {
+            let whole_texture = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            let divider_x = image_rect.left() + image_rect.width() * position;
+
+            // Edited photo on the right of the divider.
+            if let Some(texture) = render_after(view) {
+                let clip = Rect::from_min_max(pos2(divider_x, visible.min.y), visible.max);
+                let painter = painter.with_clip_rect(clip.intersect(area));
+                painter.image(texture, visible, whole_texture, Color32::WHITE);
+            }
+
+            // Unedited photo on the left of the divider.
+            if let Some(texture) = render_before(view) {
+                let clip = Rect::from_min_max(visible.min, pos2(divider_x, visible.max.y));
+                let painter = painter.with_clip_rect(clip.intersect(area));
+                painter.image(texture, visible, whole_texture, Color32::WHITE);
+            }
+        }
+
+        self.ui_compare_divider(ui, area, image_rect, position);
+        clicked
+    }
+
+    /// Draw the draggable divider line and handle for before/after compare.
+    fn ui_compare_divider(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: Rect,
+        image_rect: Rect,
+        position: f32,
+    ) {
+        let divider_x = image_rect.left() + image_rect.width() * position;
+        let top = image_rect.top().max(area.top());
+        let bottom = image_rect.bottom().min(area.bottom());
+        if top >= bottom {
+            return;
+        }
+
+        let painter = ui.painter_at(area);
+        let line_color = ui.visuals().text_color();
+
+        // The vertical divider line.
+        painter.line_segment(
+            [pos2(divider_x, top), pos2(divider_x, bottom)],
+            egui::Stroke::new(2.0, line_color),
+        );
+
+        // A round handle in the middle, with left/right arrows.
+        let center = pos2(divider_x, (top + bottom) / 2.0);
+        let handle_radius = 14.0;
+        painter.circle_filled(center, handle_radius, ui.visuals().window_fill());
+        painter.circle_stroke(center, handle_radius, egui::Stroke::new(2.0, line_color));
+        let arrow = egui::Stroke::new(2.0, line_color);
+        // Left arrow.
+        painter.line_segment([center + vec2(-3.0, -5.0), center + vec2(-8.0, 0.0)], arrow);
+        painter.line_segment([center + vec2(-8.0, 0.0), center + vec2(-3.0, 5.0)], arrow);
+        // Right arrow.
+        painter.line_segment([center + vec2(3.0, -5.0), center + vec2(8.0, 0.0)], arrow);
+        painter.line_segment([center + vec2(8.0, 0.0), center + vec2(3.0, 5.0)], arrow);
+
+        // Drag handling: detect drags near the divider line.
+        let handle_rect = Rect::from_center_size(center, vec2(handle_radius * 4.0, bottom - top));
+        let response = ui.interact(
+            handle_rect,
+            ui.scope_id().with("compare_divider"),
+            egui::Sense::drag(),
+        );
+        if response.dragged()
+            && let Some(pointer) = response.interact_pointer_pos()
+            && image_rect.width() > 0.0
+        {
+            let new_position =
+                ((pointer.x - image_rect.left()) / image_rect.width()).clamp(0.0, 1.0);
+            self.compare_position = Some(new_position);
+        }
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
     }
 
     /// Show the zoom and buttons to change it in a corner of the canvas. Call this

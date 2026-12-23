@@ -30,6 +30,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Export:** single and mass export with presets, WebP and DNG formats, resize on export
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
+- **Compare:** before/after slider (Y key) with draggable divider on the canvas
 
 Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
 fallback. There is no release yet.
@@ -81,7 +82,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
 | Color range and AI masks can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings | Unassigned |
 | Perspective correction is missing. | Unassigned |
-| The before view replaces the photo. There is no slider to compare both. The soft proof of the mockups are missing | Unassigned |
+| The soft proof of the mockups is missing | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
 | Purple and green fringes at bright edges cannot be removed. Own lens profiles cannot be imported | Unassigned |
 | New RAW photos start without sharpening and noise reduction. Single hot pixels stay | Unassigned |
