@@ -509,28 +509,6 @@ impl LumenarkApp {
         ui.horizontal(|ui| {
             ui.heading("Lumenark")
                 .on_hover_text(concat!("Version ", env!("CARGO_PKG_VERSION")));
-            ui.separator();
-
-            let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
-            // In the library, the user would not see what changes.
-            let session = self.session.as_ref();
-            let session = session.filter(|_| self.module != Module::Library);
-            let can_undo = session.is_some_and(ImageSession::can_undo);
-            let can_redo = session.is_some_and(ImageSession::can_redo);
-            if ui
-                .add_enabled(can_undo, egui::Button::new("Undo"))
-                .on_hover_text(format!("{command}+Z"))
-                .clicked()
-            {
-                self.travel(ImageSession::undo);
-            }
-            if ui
-                .add_enabled(can_redo, egui::Button::new("Redo"))
-                .on_hover_text(format!("{command}+Shift+Z"))
-                .clicked()
-            {
-                self.travel(ImageSession::redo);
-            }
 
             // Right to left, so the last module comes first.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -754,7 +732,7 @@ impl LumenarkApp {
     }
 
     /// Undo or redo. `step` returns whether it changed anything.
-    fn travel(&mut self, step: impl FnOnce(&mut ImageSession) -> bool) {
+    pub(crate) fn travel(&mut self, step: impl FnOnce(&mut ImageSession) -> bool) {
         if let Some(session) = &mut self.session
             && step(session)
         {

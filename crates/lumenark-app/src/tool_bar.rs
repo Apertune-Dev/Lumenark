@@ -7,6 +7,7 @@ use eframe::egui::{
 
 use crate::app::LumenarkApp;
 use crate::mask_tools::CanvasTool;
+use lumenark_services::ImageSession;
 
 const HEIGHT: f32 = 28.0;
 const ICON: f32 = 18.0;
@@ -26,6 +27,8 @@ enum Icon {
     Before,
     Mask,
     Filmstrip,
+    Undo,
+    Redo,
 }
 
 impl LumenarkApp {
@@ -116,6 +119,29 @@ impl LumenarkApp {
                 self.choose_tool(next);
             }
         }
+
+        // Undo and redo, separated from the tools.
+        ui.separator();
+        let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
+        let session = self.session.as_ref();
+        let can_undo = session.is_some_and(ImageSession::can_undo);
+        let can_redo = session.is_some_and(ImageSession::can_redo);
+        ui.add_enabled_ui(can_undo, |ui| {
+            if tool_button(ui, (Icon::Undo, "Undo"), false, has_names)
+                .on_hover_text(format!("Undo ({command}+Z)"))
+                .clicked()
+            {
+                self.travel(ImageSession::undo);
+            }
+        });
+        ui.add_enabled_ui(can_redo, |ui| {
+            if tool_button(ui, (Icon::Redo, "Redo"), false, has_names)
+                .on_hover_text(format!("Redo ({command}+Shift+Z)"))
+                .clicked()
+            {
+                self.travel(ImageSession::redo);
+            }
+        });
     }
 
     /// From right to left.
@@ -279,6 +305,40 @@ impl Icon {
                     let photo = Rect::from_min_size(at(x, 11.0), vec2(2.5, 2.5));
                     painter.rect_filled(photo, 0.0, color);
                 }
+            }
+            Self::Undo => {
+                // Curved arrow pointing left.
+                painter.add(Shape::line(
+                    vec![
+                        at(15.0, 5.0),
+                        at(10.0, 3.0),
+                        at(5.0, 5.0),
+                        at(3.0, 9.0),
+                        at(5.0, 13.0),
+                        at(10.0, 15.0),
+                        at(15.0, 13.0),
+                    ],
+                    stroke,
+                ));
+                line(&[(3.0, 9.0), (7.0, 6.0)]);
+                line(&[(3.0, 9.0), (7.0, 12.0)]);
+            }
+            Self::Redo => {
+                // Curved arrow pointing right.
+                painter.add(Shape::line(
+                    vec![
+                        at(3.0, 5.0),
+                        at(8.0, 3.0),
+                        at(13.0, 5.0),
+                        at(15.0, 9.0),
+                        at(13.0, 13.0),
+                        at(8.0, 15.0),
+                        at(3.0, 13.0),
+                    ],
+                    stroke,
+                ));
+                line(&[(15.0, 9.0), (11.0, 6.0)]);
+                line(&[(15.0, 9.0), (11.0, 12.0)]);
             }
         }
     }
