@@ -7,10 +7,11 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::edit_graph_v1;
+use crate::adjustments::{AdjustmentKind, Adjustments, LayerAdjustments};
 use crate::error::CoreError;
 use crate::image_ref::ImageId;
 use crate::mask::Mask;
+use crate::{edit_graph_v1, edit_graph_v2};
 
 /// Unique identifier for a layer within an edit graph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -26,18 +27,6 @@ impl Default for LayerId {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Settings of the permanent background: adjustments to the whole image.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct BaseAdjustments {
-    /// Exposure in EV (stops). See [`EXPOSURE_RANGE`](Self::EXPOSURE_RANGE).
-    pub exposure: f32,
-}
-
-impl BaseAdjustments {
-    /// Exposure range offered to users, in EV.
-    pub const EXPOSURE_RANGE: std::ops::RangeInclusive<f32> = -4.0..=4.0;
 }
 
 /// A layer or group above the background.
@@ -75,9 +64,19 @@ impl Layer {
         }
     }
 
-    /// Create a new exposure adjustment layer.
+    /// Create a layer with one neutral adjustment. More can be added to it.
+    pub fn adjustment(kind: AdjustmentKind) -> Self {
+        Self::adjustments(kind.name(), LayerAdjustments::new(kind))
+    }
+
+    /// Create a layer that adjusts what is below it.
+    pub fn adjustments(name: &str, adjustments: LayerAdjustments) -> Self {
+        Self::new(name, LayerType::Adjustments(adjustments))
+    }
+
+    /// Create a layer that changes only the exposure.
     pub fn exposure(ev: f32) -> Self {
-        Self::new("Exposure", LayerType::Exposure { ev })
+        Self::adjustments("Exposure", LayerAdjustments::with_exposure(ev))
     }
 
     /// Create a group containing `layers`, bottom layer first.
@@ -89,7 +88,7 @@ impl Layer {
     pub fn children(&self) -> &[Layer] {
         match &self.layer_type {
             LayerType::Group { layers } => layers,
-            LayerType::Exposure { .. } => &[],
+            LayerType::Adjustments(_) => &[],
         }
     }
 
@@ -106,8 +105,8 @@ impl Layer {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LayerType {
-    /// Exposure adjustment in EV (stops).
-    Exposure { ev: f32 },
+    /// Adjusts what is below, with one or more adjustments of its own.
+    Adjustments(LayerAdjustments),
     /// A folder of layers, blended as one. Index 0 is the bottom layer.
     Group { layers: Vec<Layer> },
 }
@@ -155,7 +154,7 @@ pub struct EditGraph {
     /// Format version, always [`CURRENT_VERSION`](Self::CURRENT_VERSION) in memory.
     pub version: u32,
     /// The permanent background below all layers.
-    pub base: BaseAdjustments,
+    pub base: Adjustments,
     /// Ordered list of layers. Index 0 is the bottom layer.
     pub layers: Vec<Layer>,
 }
@@ -166,14 +165,14 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 2;
+    pub const CURRENT_VERSION: u32 = 3;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
         Self {
             image_id,
             version: Self::CURRENT_VERSION,
-            base: BaseAdjustments::default(),
+            base: Adjustments::default(),
             layers: Vec::new(),
         }
     }
@@ -208,7 +207,7 @@ impl EditGraph {
                 .iter_mut()
                 .find_map(|layer| match &mut layer.layer_type {
                     LayerType::Group { layers } => find(layers, id),
-                    LayerType::Exposure { .. } => None,
+                    LayerType::Adjustments(_) => None,
                 })
         }
         find(&mut self.layers, id)
@@ -252,6 +251,7 @@ impl EditGraph {
         let Header { version } = serde_json::from_str(json)?;
         match version {
             1 => Ok(serde_json::from_str::<edit_graph_v1::EditGraph>(json)?.upgrade()),
+            2 => edit_graph_v2::upgrade(serde_json::from_str(json)?),
             Self::CURRENT_VERSION => Ok(serde_json::from_str(json)?),
             found => Err(CoreError::UnsupportedEditVersion {
                 found,
@@ -269,14 +269,16 @@ mod tests {
     #[test]
     fn test_new_graph_has_no_edits() {
         let graph = EditGraph::new(ImageId::new());
-        assert_eq!(graph.base, BaseAdjustments::default());
+        assert_eq!(graph.base, Adjustments::default());
         assert!(graph.layers.is_empty());
     }
 
     #[test]
     fn test_json_roundtrip() {
         let mut graph = EditGraph::new(ImageId::new());
-        graph.base.exposure = 0.35;
+        graph.base.light.exposure = 0.35;
+        graph.base.light.shadows = 20.0;
+        graph.base.curves.red.add([0.5, 0.6]).unwrap();
 
         let mut sky = Layer::exposure(-0.7);
         sky.blend_mode = BlendMode::SoftLight;

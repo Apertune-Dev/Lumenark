@@ -27,7 +27,6 @@ pub struct CombineParams {
     origin: [f32; 2],
     pixel_step: [f32; 2],
     image_size: [f32; 2],
-    gain: f32,
     opacity: f32,
     blend_mode: u32,
     has_mask: u32,
@@ -35,25 +34,38 @@ pub struct CombineParams {
     component_count: u32,
     feather: f32,
     density: f32,
-    padding: [u32; 2],
-    /// Added after multiplying with `gain`.
-    tint: [f32; 3],
+    /// Whether to use the table, vibrance, and saturation.
+    has_tone: u32,
+    vibrance: f32,
+    saturation: f32,
+    gain: [f32; 3],
     /// Brighter light is reduced to this before multiplying.
     limit: f32,
+    /// Added after multiplying with `gain`.
+    tint: [f32; 3],
+    /// Whether the table has values.
+    has_table: u32,
 }
 
 impl CombineParams {
-    pub fn new(view: View, image_size: [f32; 2], operation: Operation, combine: &Combine) -> Self {
+    pub fn new(view: View, image_size: [f32; 2], operation: &Operation, combine: &Combine) -> Self {
         let mask = combine.mask.as_ref();
         let (gain, tint, limit) = match operation {
-            Operation::Gain(gain) => (gain, [0.0; 3], f32::MAX),
-            Operation::Tint(tint) => (0.5, tint.map(|c| c * 0.5), 1.0),
+            Operation::Gain(gain) => ([*gain; 3], [0.0; 3], f32::MAX),
+            Operation::Adjust(adjust) => (adjust.gain, [0.0; 3], f32::MAX),
+            Operation::Tint(tint) => ([0.5; 3], tint.map(|c| c * 0.5), 1.0),
         };
+        let (has_table, vibrance, saturation) = match operation {
+            Operation::Adjust(adjust) => {
+                (!adjust.table.is_empty(), adjust.vibrance, adjust.saturation)
+            }
+            Operation::Gain(_) | Operation::Tint(_) => (false, 0.0, 0.0),
+        };
+        let has_tone = has_table || vibrance != 0.0 || saturation != 0.0;
         Self {
             origin: view.origin,
             pixel_step: view.pixel_step(),
             image_size,
-            gain,
             opacity: combine.opacity,
             blend_mode: blend_mode_code(combine.blend_mode),
             has_mask: mask.is_some().into(),
@@ -61,10 +73,26 @@ impl CombineParams {
             component_count: mask.map_or(0, |m| m.components.len() as u32),
             feather: mask.map_or(0.0, |m| m.feather + m.edge_smoothness),
             density: mask.map_or(1.0, |m| m.density),
-            padding: [0; 2],
-            tint,
+            has_tone: has_tone.into(),
+            vibrance,
+            saturation,
+            gain,
             limit,
+            tint,
+            has_table: has_table.into(),
         }
+    }
+}
+
+/// `table` in `combine.wgsl`. Never empty, like the shapes.
+pub fn table_params(operation: &Operation) -> Vec<[f32; 4]> {
+    match operation {
+        Operation::Adjust(adjust) if !adjust.table.is_empty() => adjust
+            .table
+            .iter()
+            .map(|[red, green, blue]| [*red, *green, *blue, 0.0])
+            .collect(),
+        _ => vec![[0.0; 4]],
     }
 }
 

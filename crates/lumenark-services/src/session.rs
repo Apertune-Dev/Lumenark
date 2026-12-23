@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 use lumenark_catalog::Catalog;
-use lumenark_core::{EditGraph, ImageRef, LayerId};
+use lumenark_core::{Adjustments, EditGraph, ImageRef, LayerId};
 use lumenark_image::{Histogram, HistogramTask, Metadata, Photo, Preview, Renderer, View};
 
 use crate::error::ServiceError;
@@ -123,12 +123,25 @@ impl ImageSession {
         Ok(renderer.finish_histogram(&self.photo, &self.graph, task)?)
     }
 
-    /// Set the exposure of the whole image, in EV.
+    /// Set the adjustments of the whole image.
     ///
     /// Call [`finish_step`](Self::finish_step) and [`save`](Self::save) once the
     /// user is done, not for every slider step.
-    pub fn set_exposure(&mut self, ev: f32) {
-        self.graph.base.exposure = ev;
+    pub fn set_adjustments(&mut self, adjustments: Adjustments) {
+        self.graph.base = adjustments;
+    }
+
+    /// Set the white balance of the whole image so that the color at a position,
+    /// given as fractions of its size, becomes grey.
+    ///
+    /// Returns `false` if the photo is too dark there.
+    pub fn pick_white_balance(&mut self, position: [f32; 2]) -> bool {
+        let Some([temperature, tint]) = self.photo.neutral_white_balance(position) else {
+            return false;
+        };
+        self.graph.base.white_balance.temperature = temperature;
+        self.graph.base.white_balance.tint = tint;
+        true
     }
 
     /// Combine all changes since the last call into one step that can be undone.

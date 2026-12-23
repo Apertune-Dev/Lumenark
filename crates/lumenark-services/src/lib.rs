@@ -18,8 +18,8 @@ pub use import::{LoadedPhoto, load_photo, open_image, open_loaded};
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,
     extend_brush_stroke, group_layers, move_layer_to, remove_layer, remove_mask_component,
-    rename_layer, reorder_layer, set_layer_blend_mode, set_layer_color_tag, set_layer_enabled,
-    set_layer_exposure, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
+    rename_layer, reorder_layer, set_layer_adjustments, set_layer_blend_mode, set_layer_color_tag,
+    set_layer_enabled, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
     set_mask_density, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
 pub use lumenark_image::Renderer;

@@ -1,5 +1,8 @@
 use image::{Rgba, RgbaImage};
-use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef};
+use lumenark_core::{
+    AdjustmentKind, Adjustments, EditGraph, ImageFormat, ImageId, ImageRef, LayerAdjustments,
+    WhiteBalance,
+};
 use lumenark_image::{Metadata, Renderer};
 
 use super::*;
@@ -28,7 +31,7 @@ fn outline(session: &ImageSession) -> String {
     fn describe(layers: &[Layer]) -> String {
         let names = layers.iter().map(|layer| match &layer.layer_type {
             LayerType::Group { layers } => format!("{}[{}]", layer.name, describe(layers)),
-            LayerType::Exposure { .. } => layer.name.clone(),
+            LayerType::Adjustments(_) => layer.name.clone(),
         });
         names.collect::<Vec<_>>().join(" ")
     }
@@ -94,7 +97,7 @@ fn properties_can_be_changed_inside_groups() {
     set_layer_opacity(&mut session, b, 1.5).unwrap();
     set_layer_blend_mode(&mut session, b, BlendMode::Multiply).unwrap();
     set_layer_color_tag(&mut session, b, Some(ColorTag::Blue)).unwrap();
-    set_layer_exposure(&mut session, b, -1.0).unwrap();
+    set_layer_adjustments(&mut session, b, LayerAdjustments::with_exposure(-1.0)).unwrap();
     rename_layer(&mut session, b, "sky").unwrap();
 
     let sky = layer(&session, "sky");
@@ -102,7 +105,10 @@ fn properties_can_be_changed_inside_groups() {
     assert_eq!(sky.opacity, 1.0);
     assert_eq!(sky.blend_mode, BlendMode::Multiply);
     assert_eq!(sky.color_tag, Some(ColorTag::Blue));
-    assert_eq!(sky.layer_type, LayerType::Exposure { ev: -1.0 });
+    assert_eq!(
+        sky.layer_type,
+        LayerType::Adjustments(LayerAdjustments::with_exposure(-1.0))
+    );
 }
 
 #[test]
@@ -160,9 +166,12 @@ fn duplicates_have_ids_of_their_own() {
 
     let copied_b = session.graph().layer(copy).unwrap().children()[0].id;
     assert_ne!(copied_b, b);
-    set_layer_exposure(&mut session, copied_b, 2.0).unwrap();
+    set_layer_adjustments(&mut session, copied_b, LayerAdjustments::with_exposure(2.0)).unwrap();
     let original = session.graph().layer(b).unwrap();
-    assert_eq!(original.layer_type, LayerType::Exposure { ev: 0.0 });
+    assert_eq!(
+        original.layer_type,
+        LayerType::Adjustments(LayerAdjustments::with_exposure(0.0))
+    );
 
     duplicate_layer(&mut session, b).unwrap();
     assert_eq!(outline(&session), "a G[b b copy c] G copy[b c] d");
@@ -275,7 +284,7 @@ fn brush_strokes_go_to_the_chosen_component() {
 fn a_painted_mask_limits_the_layer() {
     let mut session = session(&["a"]);
     let a = id(&session, "a");
-    set_layer_exposure(&mut session, a, -2.0).unwrap();
+    set_layer_adjustments(&mut session, a, LayerAdjustments::with_exposure(-2.0)).unwrap();
     let shape = MaskShape::Brush {
         strokes: vec![stroke(vec![[0.0, 0.0], [0.0, 1.0]])],
     };
@@ -305,22 +314,46 @@ fn deleting_a_masked_layer_is_undone_in_one_step() {
 fn a_drag_is_one_step_and_a_new_edit_drops_undone_ones() {
     let mut session = session(&[]);
     for ev in [0.1, 0.2, 0.3] {
-        session.set_exposure(ev);
+        session.set_adjustments(Adjustments::with_exposure(ev));
     }
     session.finish_step();
     session.finish_step(); // nothing changed
-    session.set_exposure(1.0); // not finished yet, still undone on its own
+    session.set_adjustments(Adjustments::with_exposure(1.0)); // not finished yet, still undone on its own
 
     assert!(session.can_undo());
     assert!(session.undo());
-    assert_eq!(session.graph().base.exposure, 0.3);
+    assert_eq!(session.graph().base.light.exposure, 0.3);
     assert!(session.undo());
-    assert_eq!(session.graph().base.exposure, 0.0);
+    assert_eq!(session.graph().base.light.exposure, 0.0);
     assert!(!session.undo());
 
     assert!(session.can_redo());
-    session.set_exposure(-1.0);
+    session.set_adjustments(Adjustments::with_exposure(-1.0));
     assert!(!session.can_redo());
     assert!(!session.redo());
-    assert_eq!(session.graph().base.exposure, -1.0);
+    assert_eq!(session.graph().base.light.exposure, -1.0);
+}
+
+#[test]
+fn test_layers_combine_adjustments_independently() {
+    let mut session = session(&["warm", "dark"]);
+    let (a, b) = (id(&session, "warm"), id(&session, "dark"));
+    session.set_adjustments(Adjustments::with_exposure(0.5));
+
+    let mut warm = LayerAdjustments::new(AdjustmentKind::WhiteBalance);
+    warm.add(AdjustmentKind::Curves);
+    warm.white_balance = Some(WhiteBalance {
+        temperature: 40.0,
+        tint: 0.0,
+    });
+    set_layer_adjustments(&mut session, a, warm.clone()).unwrap();
+    set_layer_adjustments(&mut session, b, LayerAdjustments::with_exposure(-1.0)).unwrap();
+
+    let adjustments = |id| match &session.graph().layer(id).unwrap().layer_type {
+        LayerType::Adjustments(adjustments) => adjustments.clone(),
+        LayerType::Group { .. } => panic!("not a group"),
+    };
+    assert_eq!(adjustments(a), warm);
+    assert_eq!(adjustments(b), LayerAdjustments::with_exposure(-1.0));
+    assert_eq!(session.graph().base, Adjustments::with_exposure(0.5));
 }

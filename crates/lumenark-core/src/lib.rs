@@ -4,13 +4,19 @@
 //! the application: image references, edit graphs, and layer definitions.
 //! It has zero I/O dependencies — pure types only.
 
+mod adjustments;
 mod edit_graph;
 mod edit_graph_v1;
+mod edit_graph_v2;
 mod error;
 mod image_ref;
 mod mask;
 
-pub use edit_graph::{BaseAdjustments, BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
+pub use adjustments::{
+    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, LayerAdjustments, Light,
+    ToneCurve, ToneCurves, WhiteBalance,
+};
+pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use error::CoreError;
 pub use image_ref::{ImageFormat, ImageId, ImageRef, compute_file_hash};
 pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};

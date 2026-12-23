@@ -3,7 +3,10 @@
 use std::sync::LazyLock;
 
 use image::Rgba;
-use lumenark_core::{BlendMode, BrushStroke, Layer, Mask, MaskCombine, MaskComponent, MaskShape};
+use lumenark_core::{
+    Adjustments, BlendMode, BrushStroke, ColorStrength, Layer, LayerAdjustments, Light, Mask,
+    MaskCombine, MaskComponent, MaskShape, WhiteBalance,
+};
 
 use super::*;
 use crate::cpu::render_view;
@@ -76,7 +79,7 @@ fn compare_whole(case: &str, graph: &EditGraph) {
 fn test_known_exposure_values() {
     let white = RgbaImage::from_pixel(1, 1, Rgba([255, 255, 255, 128]));
     let mut graph = graph(vec![]);
-    graph.base.exposure = -1.0;
+    graph.base.light.exposure = -1.0;
     for (name, renderer) in RENDERERS.iter() {
         let source = renderer.upload(&white).unwrap();
         let view = View::full([1, 1]);
@@ -142,6 +145,72 @@ fn test_every_blend_mode() {
     }
 }
 
+#[test]
+fn test_every_adjustment() {
+    type Setting = fn(&mut Adjustments) -> &mut f32;
+    let settings: [(&str, Setting); 10] = [
+        ("temperature", |a| &mut a.white_balance.temperature),
+        ("tint", |a| &mut a.white_balance.tint),
+        ("brightness", |a| &mut a.light.brightness),
+        ("contrast", |a| &mut a.light.contrast),
+        ("highlights", |a| &mut a.light.highlights),
+        ("shadows", |a| &mut a.light.shadows),
+        ("whites", |a| &mut a.light.whites),
+        ("blacks", |a| &mut a.light.blacks),
+        ("vibrance", |a| &mut a.color.vibrance),
+        ("saturation", |a| &mut a.color.saturation),
+    ];
+    for (name, setting) in settings {
+        for value in [-100.0, 60.0] {
+            let mut graph = graph(vec![]);
+            *setting(&mut graph.base) = value;
+            compare_whole(&format!("{name} at {value}"), &graph);
+        }
+    }
+}
+
+#[test]
+fn test_adjustments_together_and_through_a_mask() {
+    let mut adjustments = Adjustments {
+        white_balance: WhiteBalance {
+            temperature: 30.0,
+            tint: -15.0,
+        },
+        light: Light {
+            exposure: 1.5,
+            contrast: 25.0,
+            highlights: -80.0,
+            shadows: 40.0,
+            ..Default::default()
+        },
+        color: ColorStrength {
+            vibrance: 30.0,
+            saturation: -20.0,
+        },
+        ..Default::default()
+    };
+    adjustments.curves.rgb.add([0.4, 0.3]).unwrap();
+    adjustments.curves.blue.add([0.6, 0.7]).unwrap();
+
+    let mut graph = complex_graph();
+    graph.base = adjustments.clone();
+    let mut layer = Layer::adjustments(
+        "Warm shadows",
+        LayerAdjustments {
+            white_balance: Some(adjustments.white_balance),
+            curves: Some(adjustments.curves),
+            ..Default::default()
+        },
+    );
+    layer.opacity = 0.6;
+    layer.mask = Some(Mask::new(vec![MaskComponent {
+        combine: MaskCombine::Add,
+        shape: brush(),
+    }]));
+    graph.add_layer(layer);
+    compare_whole("all adjustments", &graph);
+}
+
 /// A stroke of several pieces, an erased dot, and a weaker stroke.
 fn brush() -> MaskShape {
     let stroke = |points, strength, erase| BrushStroke {
@@ -172,7 +241,7 @@ fn test_shown_mask() {
         shape: brush(),
     }]);
     let mut graph = complex_graph();
-    graph.base.exposure = 3.0; // Overexposed areas are tinted as well.
+    graph.base.light.exposure = 3.0; // Overexposed areas are tinted as well.
     let mut plan = Plan::new(&graph).unwrap();
     plan.show_mask(&mask);
     let view = View::full([61, 47]);

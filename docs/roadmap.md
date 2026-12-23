@@ -5,14 +5,15 @@ instead of repeating it. Update it when a milestone starts or finishes.
 
 ## Current status
 
-Milestones 1 to 3 are done. Milestones 4 to 6 are implemented, but nobody has
+Milestones 1 to 3 are done. Milestones 4 to 7 are implemented, but nobody has
 checked them by hand with a graphics card, on Windows, or on macOS. A review found
-that parts of them did not work. Those are fixed in
+that parts of milestones 4 to 6 did not work. Those are fixed in
 [fix-review-findings](../openspec/changes/fix-review-findings/).
 
 The desktop app can open a JPEG or PNG, edit it, and export it with its metadata:
 
-- **Adjustments:** exposure is the only one, for the whole photo or per layer
+- **Adjustments:** white balance, light, curves, and color, for the whole photo or
+  in any combination per layer
 - **Layers:** groups, opacity, blend modes, undo and redo
 - **Masks:** gradients, brush, and luminance range, edited on the photo
 - **Catalog:** edits are saved automatically, with virtual copies
@@ -33,6 +34,8 @@ fallback. There is no release yet.
 | M5: Canvas Mask Editing | Gradient handles and brush on the photo, keyboard shortcuts | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-5-canvas-mask-editing/)) |
 | M6: Polish & Mask Overlay | Mask overlay, drag and drop, selecting several layers, brightness picker | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-6-polish/)) |
 | Fix review findings | Data safety, broken layer functions, reliability, releases | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/fix-review-findings/)) |
+| Visible controls | Buttons for functions that needed a key or gesture | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/visible-controls/)) |
+| M7: Adjustments | White balance, light, curves, color, several adjustments per layer | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-7-adjustments/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -54,7 +57,9 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Images with 16 bits per channel are reduced to 8 bits when opened | With RAW support |
 | Colors are treated as sRGB when editing and displaying. Exports keep the profile of the photo, but wide-gamut photos look too pale in the app | With color management |
 | Color range and AI masks can be stored but not created or rendered | Unassigned |
-| Layers have no thumbnails, and exposure is the only adjustment | Unassigned |
+| Layers have no thumbnails | Unassigned |
+| White balance has no Kelvin values or presets | With RAW support |
+| The strength of the adjustment sliders has not been compared with real photos | Before the first release |
 | Undo steps are lost when another photo or virtual copy is opened | With the history stack |
 | Exports to an existing file ask in the system's file dialog. The choices "rename" and "skip" exist in `lumenark-services` but not in the app | With export presets |
 | The BLAKE3 hash of each photo is stored, but duplicates are not detected | With the Library screen |

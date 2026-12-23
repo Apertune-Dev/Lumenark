@@ -3,8 +3,11 @@
 //! Every renderer runs the same plan, so layer order, grouping, and the check
 //! for unsupported edits exist only here.
 
-use lumenark_core::{BlendMode, EditGraph, Layer, LayerType, Mask};
+use std::sync::Arc;
 
+use lumenark_core::{Adjustments, BlendMode, EditGraph, Layer, LayerType, Mask};
+
+use crate::adjust::Adjust;
 use crate::brush::{self, Piece};
 use crate::color::Rgb;
 use crate::error::ImageError;
@@ -25,14 +28,27 @@ pub enum Step {
     EndGroup(Combine),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Operation {
     /// Multiply linear light by a factor.
     Gain(f32),
+    /// Change color and tone.
+    Adjust(Arc<Adjust>),
     /// Mix the visible color with the same amount of another one, in linear
     /// light. Colors brighter than white count as white, so that overexposed
     /// areas get the same tint as others.
     Tint(Rgb),
+}
+
+impl From<&Adjustments> for Operation {
+    fn from(adjustments: &Adjustments) -> Self {
+        // Much faster, and steps like this can be combined.
+        if adjustments.is_only_exposure() {
+            Self::Gain(adjustments.light.exposure.exp2())
+        } else {
+            Self::Adjust(Arc::new(Adjust::new(adjustments)))
+        }
+    }
 }
 
 /// How an adjusted color is combined with the color below it.
@@ -71,7 +87,7 @@ impl Combine {
 impl Plan {
     /// Build the plan for a graph. Fails if it contains an unsupported edit.
     pub fn new(graph: &EditGraph) -> Result<Self, ImageError> {
-        let base = Operation::Gain(graph.base.exposure.exp2());
+        let base = Operation::from(&graph.base);
         let mut steps = vec![Step::Apply(base, Combine::REPLACE)];
         add_layers(&mut steps, &graph.layers)?;
         Ok(Self { steps })
@@ -117,8 +133,9 @@ fn add_layers(steps: &mut Vec<Step>, layers: &[Layer]) -> Result<(), ImageError>
 
         let combine = Combine::new(layer.blend_mode, layer.opacity.min(1.0), layer.mask.clone());
         match &layer.layer_type {
-            LayerType::Exposure { ev } => {
-                steps.push(Step::Apply(Operation::Gain(ev.exp2()), combine));
+            LayerType::Adjustments(adjustments) => {
+                let operation = Operation::from(&adjustments.to_adjustments());
+                steps.push(Step::Apply(operation, combine));
             }
             LayerType::Group { layers } => {
                 steps.push(Step::BeginGroup);
@@ -172,7 +189,7 @@ mod tests {
         let mut group = Layer::group("Group", vec![Layer::exposure(2.0)]);
         group.opacity = 0.5;
         let mut graph = graph(vec![group]);
-        graph.base.exposure = 1.0;
+        graph.base.light.exposure = 1.0;
         // Base 2x, the group turns that into 8x, half of each is 5x.
         assert_eq!(Plan::new(&graph).unwrap().uniform_gain(), Some(5.0));
 
@@ -195,7 +212,7 @@ mod tests {
     #[test]
     fn test_shown_mask_is_visible_on_overexposed_areas() {
         let mut graph = graph(vec![]);
-        graph.base.exposure = 4.0;
+        graph.base.light.exposure = 4.0;
         let mut plan = Plan::new(&graph).unwrap();
         let mut everything = Mask::new(vec![]);
         everything.inverted = true;

@@ -1,5 +1,6 @@
 //! Lumenark desktop application (egui frontend).
 
+mod adjustments_panel;
 mod app;
 mod canvas;
 mod histogram;
