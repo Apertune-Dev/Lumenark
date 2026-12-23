@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
-use lumenark_core::ColorSpace;
+use lumenark_core::{ColorSpace, OutputSharpening, SharpenPreset};
 use lumenark_image::{Display, ImageError, Profile};
 use lumenark_services::{BitDepth, EncodeOptions};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -33,6 +33,10 @@ pub struct Settings {
     /// Whether PNG and TIFF exports have 16 bits per channel instead of 8.
     pub export_16_bits: bool,
     pub export_color_space: ColorSpace,
+    /// Output sharpening preset for exports; None turns it off.
+    pub export_sharpen_preset: Option<SharpenPreset>,
+    /// Strength of output sharpening, from 0 to 100.
+    pub export_sharpen_amount: f32,
     /// What to do when the export destination already exists.
     pub export_overwrite_policy: lumenark_services::OverwritePolicy,
     pub screen: Screen,
@@ -80,6 +84,8 @@ impl Default for Settings {
             export_quality: 90,
             export_16_bits: true,
             export_color_space: ColorSpace::Srgb,
+            export_sharpen_preset: None,
+            export_sharpen_amount: 30.0,
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
             screen: Screen::default(),
             import: ImportSettings::default(),
@@ -123,6 +129,35 @@ impl Settings {
                 .on_hover_text("For editing in another app. Large files.");
             ui.radio_value(&mut self.export_16_bits, false, "8 bits")
                 .on_hover_text("For sharing. Smaller files.");
+        });
+        ui.horizontal(|ui| {
+            ui.label("Output sharpening");
+            let mut preset = self.export_sharpen_preset;
+            egui::ComboBox::from_id_salt(("export sharpening", place))
+                .selected_text(preset.map_or("Off", SharpenPreset::name))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut preset, None, "Off");
+                    for option in [
+                        SharpenPreset::Screen,
+                        SharpenPreset::PrintGlossy,
+                        SharpenPreset::PrintMatte,
+                    ] {
+                        ui.selectable_value(&mut preset, Some(option), option.name());
+                    }
+                })
+                .response
+                .on_hover_text(
+                    "Sharpens the exported image for its output medium, after resizing. \
+                     Screen is for viewing at 100% zoom, the print presets for paper.",
+                );
+            self.export_sharpen_preset = preset;
+        });
+        ui.horizontal(|ui| {
+            ui.label("Sharpening amount");
+            ui.add_enabled(
+                self.export_sharpen_preset.is_some(),
+                egui::Slider::new(&mut self.export_sharpen_amount, 0.0..=100.0),
+            );
         });
         ui.horizontal(|ui| {
             ui.label("If the file exists");
@@ -212,6 +247,14 @@ impl Settings {
                 BitDepth::Eight
             },
         }
+    }
+
+    /// Output sharpening for an export, or None when it is off.
+    pub fn output_sharpening(&self) -> Option<OutputSharpening> {
+        self.export_sharpen_preset.map(|preset| OutputSharpening {
+            preset,
+            amount: self.export_sharpen_amount,
+        })
     }
 }
 
@@ -323,6 +366,8 @@ mod tests {
         settings.show_filmstrip = false;
         settings.develop_tab = DevelopTab::Lens;
         settings.export_color_space = ColorSpace::AdobeRgb;
+        settings.export_sharpen_preset = Some(SharpenPreset::PrintMatte);
+        settings.export_sharpen_amount = 45.0;
         settings.screen = Screen::Profile("screen.icc".into());
         settings.dock = DockState::new(vec![Tab::Layers, Tab::Tools]);
         file.save(&settings).unwrap();
@@ -333,9 +378,28 @@ mod tests {
         assert!(!restored.show_filmstrip);
         assert_eq!(restored.develop_tab, DevelopTab::Lens);
         assert_eq!(restored.export_color_space, ColorSpace::AdobeRgb);
+        assert_eq!(
+            restored.export_sharpen_preset,
+            Some(SharpenPreset::PrintMatte)
+        );
+        assert_eq!(restored.export_sharpen_amount, 45.0);
         assert_eq!(restored.screen, settings.screen);
         let tabs: Vec<_> = restored.dock.iter_all_tabs().map(|(_, tab)| *tab).collect();
         assert_eq!(tabs, [Tab::Layers, Tab::Tools]);
+    }
+
+    #[test]
+    fn test_output_sharpening_settings() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.output_sharpening(), None);
+        settings.export_sharpen_preset = Some(SharpenPreset::Screen);
+        assert_eq!(
+            settings.output_sharpening(),
+            Some(OutputSharpening {
+                preset: SharpenPreset::Screen,
+                amount: 30.0,
+            })
+        );
     }
 
     #[test]

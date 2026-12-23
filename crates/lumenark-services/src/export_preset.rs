@@ -1,12 +1,12 @@
 //! Export presets — named combinations of format, quality, size, and color space.
 
-use lumenark_core::{ColorSpace, ImageFormat, ResizeTarget};
+use lumenark_core::{ColorSpace, ImageFormat, OutputSharpening, ResizeTarget, SharpenPreset};
 use lumenark_image::BitDepth;
 
 use crate::export::OverwritePolicy;
 
 /// A named export configuration for common use cases.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ExportPreset {
     /// Display name, e.g. "Instagram".
     pub name: &'static str,
@@ -22,6 +22,8 @@ pub struct ExportPreset {
     pub color_space: ColorSpace,
     /// Optional resize applied before encoding.
     pub resize: Option<ResizeTarget>,
+    /// Optional output sharpening applied after resizing, before encoding.
+    pub output_sharpening: Option<OutputSharpening>,
     /// Default policy when the destination file exists.
     pub overwrite_policy: OverwritePolicy,
 }
@@ -44,6 +46,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             bit_depth: BitDepth::Sixteen,
             color_space: ColorSpace::ProPhotoRgb,
             resize: None,
+            output_sharpening: None,
             overwrite_policy: OverwritePolicy::Rename,
         },
         ExportPreset {
@@ -54,6 +57,10 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             bit_depth: BitDepth::Eight,
             color_space: ColorSpace::Srgb,
             resize: Some(ResizeTarget::LongEdge(1080)),
+            output_sharpening: Some(OutputSharpening {
+                preset: SharpenPreset::Screen,
+                amount: 25.0,
+            }),
             overwrite_policy: OverwritePolicy::Rename,
         },
         ExportPreset {
@@ -64,6 +71,10 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             bit_depth: BitDepth::Eight,
             color_space: ColorSpace::Srgb,
             resize: Some(ResizeTarget::LongEdge(2048)),
+            output_sharpening: Some(OutputSharpening {
+                preset: SharpenPreset::Screen,
+                amount: 30.0,
+            }),
             overwrite_policy: OverwritePolicy::Rename,
         },
         ExportPreset {
@@ -74,6 +85,10 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             bit_depth: BitDepth::Eight,
             color_space: ColorSpace::Srgb,
             resize: Some(ResizeTarget::LongEdge(2048)),
+            output_sharpening: Some(OutputSharpening {
+                preset: SharpenPreset::Screen,
+                amount: 30.0,
+            }),
             overwrite_policy: OverwritePolicy::Rename,
         },
         ExportPreset {
@@ -84,6 +99,10 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             bit_depth: BitDepth::Sixteen,
             color_space: ColorSpace::AdobeRgb,
             resize: None,
+            output_sharpening: Some(OutputSharpening {
+                preset: SharpenPreset::PrintGlossy,
+                amount: 40.0,
+            }),
             overwrite_policy: OverwritePolicy::Rename,
         },
         ExportPreset {
@@ -94,6 +113,10 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             bit_depth: BitDepth::Eight,
             color_space: ColorSpace::AdobeRgb,
             resize: None,
+            output_sharpening: Some(OutputSharpening {
+                preset: SharpenPreset::PrintGlossy,
+                amount: 40.0,
+            }),
             overwrite_policy: OverwritePolicy::Rename,
         },
         ExportPreset {
@@ -104,6 +127,10 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             bit_depth: BitDepth::Eight,
             color_space: ColorSpace::Srgb,
             resize: Some(ResizeTarget::LongEdge(1024)),
+            output_sharpening: Some(OutputSharpening {
+                preset: SharpenPreset::Screen,
+                amount: 25.0,
+            }),
             overwrite_policy: OverwritePolicy::Rename,
         },
         ExportPreset {
@@ -114,6 +141,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             bit_depth: BitDepth::Sixteen,
             color_space: ColorSpace::ProPhotoRgb,
             resize: None,
+            output_sharpening: None,
             overwrite_policy: OverwritePolicy::Rename,
         },
     ]
@@ -166,5 +194,50 @@ mod tests {
                 preset.format
             );
         }
+    }
+
+    #[test]
+    fn test_output_sharpening_presets() {
+        let presets = builtin_presets();
+        let sharpening = |name: &str| {
+            presets
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap()
+                .output_sharpening
+        };
+        // Full-resolution and RAW-copy exports are not sharpened.
+        assert_eq!(sharpening("Original"), None);
+        assert_eq!(sharpening("DNG (Archive)"), None);
+        // Resized for screen presets sharpen for screen.
+        assert_eq!(
+            sharpening("Instagram"),
+            Some(OutputSharpening {
+                preset: SharpenPreset::Screen,
+                amount: 25.0,
+            })
+        );
+        assert_eq!(
+            sharpening("Web"),
+            Some(OutputSharpening {
+                preset: SharpenPreset::Screen,
+                amount: 30.0,
+            })
+        );
+        // Print presets sharpen for glossy paper.
+        assert_eq!(
+            sharpening("Print"),
+            Some(OutputSharpening {
+                preset: SharpenPreset::PrintGlossy,
+                amount: 40.0,
+            })
+        );
+        assert_eq!(
+            sharpening("Print (JPEG)"),
+            Some(OutputSharpening {
+                preset: SharpenPreset::PrintGlossy,
+                amount: 40.0,
+            })
+        );
     }
 }

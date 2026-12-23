@@ -3,7 +3,7 @@
 //! Colors are linear light while rendering (ADR-012).
 
 mod blend;
-mod filter;
+pub(crate) mod filter;
 mod mask;
 
 use half::f16;
