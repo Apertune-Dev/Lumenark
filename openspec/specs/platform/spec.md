@@ -64,6 +64,45 @@ platform-appropriate locations using the `directories` crate conventions.
   (Linux: `~/.config/lumenark/`, macOS: `~/Library/Application Support/lumenark/`,
   Windows: `%APPDATA%\lumenark\`)
 
+### Requirement: Application Settings Profiles
+
+The system SHALL support saving the complete application configuration as
+named, switchable settings profiles. A profile SHALL capture all
+application-level settings across all modules.
+
+#### Scenario: Save settings profile
+- **WHEN** a user saves the current configuration as profile "Retouching Studio"
+- **THEN** the profile SHALL capture: theme, panel/dock layout, keyboard
+  shortcuts, default module, import defaults (destination, mode, organize by
+  date), export defaults (format, quality, destination), and all other
+  application-level settings
+- **THEN** the profile SHALL appear in the settings profile selector
+
+#### Scenario: Switch settings profile
+- **WHEN** a user switches from profile "Retouching Studio" to "Culling"
+- **THEN** all application settings SHALL update immediately to match the
+  new profile
+- **THEN** open images and their edit graphs SHALL NOT be affected
+- **THEN** the catalog SHALL NOT be changed
+
+#### Scenario: Export settings profile
+- **WHEN** a user exports a settings profile as a `.lumprofile` file
+- **THEN** another user SHALL be able to import it
+- **THEN** compatible settings SHALL be applied; incompatible ones SHALL be
+  reported (e.g. file paths that don't exist on the target machine)
+
+#### Scenario: Default profile on startup
+- **WHEN** a user sets a profile as the default
+- **THEN** the application SHALL start with that profile's settings
+- **THEN** the default profile SHALL persist across restarts
+
+#### Scenario: Profile-scoped vs. catalog-scoped settings
+- **WHEN** a settings profile is applied
+- **THEN** application-level settings (UI, defaults, shortcuts) SHALL change
+- **THEN** catalog-level data (images, edits, collections, keywords) SHALL
+  NOT change
+- **THEN** image-level data (ratings, labels, edit graphs) SHALL NOT change
+
 ### Requirement: Frontend-Independent Application Logic
 
 Import, edit, and export workflows SHALL be implemented in a crate without UI
