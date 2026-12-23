@@ -12,7 +12,9 @@ that parts of milestones 4 to 6 did not work. Those are fixed in
 [fix-review-findings](../openspec/changes/fix-review-findings/).
 
 The desktop app can organize RAW, JPEG, and PNG photos, edit them, and export them as
-JPEG, PNG, or TIFF with their metadata, with 16 bits per channel from start to end:
+JPEG, PNG, TIFF, or WebP with their metadata, with 16 bits per channel from start to end.
+DNG export copies the original RAW file. Mass export from the Library supports presets
+(Instagram, Web, Print, Email, DNG Archive) with resize and overwrite policies:
 
 - **Library:** import from folders, memory cards, and USB cameras, thumbnails, virtual
   folders, smart folders, keywords, ratings, color labels, flags, and a filter
@@ -24,6 +26,7 @@ JPEG, PNG, or TIFF with their metadata, with 16 bits per channel from start to e
 - **Masks:** gradients, brush, brightness range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies
+- **Export:** single and mass export with presets, WebP and DNG formats, resize on export
 
 Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
 fallback. There is no release yet.
@@ -82,7 +85,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | White balance has no Kelvin values or presets. RAW files start with the value of the camera | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |
 | Undo steps are lost when another photo or virtual copy is opened | With the history stack |
-| Exports to an existing file ask in the system's file dialog. The choices "rename" and "skip" exist in `lumenark-services` but not in the app | With export presets |
+| Exports to an existing file ask in the system's file dialog. The choices "rename" and "skip" exist in `lumenark-services` but not in the single-export dialog (mass export has them) | With export presets |
 | Importing by USB was tested with a simulated camera only | Before the first release (needs hardware) |
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
 | Photos on a USB camera cannot be selected or previewed before the import. All of them are imported, and downloaded again to find duplicates | Unassigned |

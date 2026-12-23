@@ -6,7 +6,9 @@ use std::error::Error;
 
 use eframe::egui;
 use lumenark_core::{ImageId, MaskShape};
-use lumenark_services::{ExportOutcome, ImportReport, ImportSource, LoadedPhoto, ServiceError};
+use lumenark_services::{
+    BatchExportReport, ExportOutcome, ImportReport, ImportSource, LoadedPhoto, ServiceError,
+};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
@@ -21,6 +23,8 @@ pub enum TaskResult {
     /// A photo is ready to be shown, or could not be opened.
     Loaded(Result<Box<LoadedPhoto>, TaskError>),
     Exported(Result<ExportOutcome, TaskError>),
+    /// A batch export of multiple photos finished.
+    MassExported(Result<BatchExportReport, TaskError>),
     Imported(Result<ImportReport, TaskError>),
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),

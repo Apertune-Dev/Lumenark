@@ -27,7 +27,7 @@ pub use color_space::ColorSpace;
 pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use error::CoreError;
 pub use geometry::{Frame, Geometry};
-pub use image_ref::{ImageFormat, ImageId, ImageRef, compute_file_hash};
+pub use image_ref::{ImageFormat, ImageId, ImageRef, ResizeTarget, compute_file_hash};
 pub use lens::{Fringes, LensCorrection, LensProfile, ManualLens};
 pub use library::{
     ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place,

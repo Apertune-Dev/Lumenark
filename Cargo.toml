@@ -37,7 +37,7 @@ flate2 = "1"
 half = { version = "2.7", features = ["bytemuck"] }
 moxcms = "0.8"
 tiff = { version = "0.11", default-features = false }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp"] }
 
 # UI
 egui = { version = "0.38", features = ["serde"] }
