@@ -164,3 +164,29 @@ folder structure of the source as virtual folders in it.
 - **WHEN** a user imports photos into the virtual folder "Italy"
 - **THEN** all of them SHALL be in "Italy", wherever their files are stored
 - **THEN** photos that were in the library already SHALL be added to it as well
+
+### Requirement: AF Point Metadata Extraction
+
+The system SHALL extract camera autofocus point data from EXIF/maker notes
+during import and store it in the catalog for later display.
+
+#### Scenario: Extract AF point data
+- **WHEN** an image with AF point EXIF data is imported
+- **THEN** the AF point position(s), selected AF area mode, and focus distance
+  SHALL be extracted and stored in the catalog
+- **THEN** the data SHALL be available for the AF point overlay in the
+  develop module
+
+#### Scenario: Manufacturer-specific AF data
+- **WHEN** importing RAW files from Canon, Nikon, Sony, Fujifilm, or other
+  supported manufacturers
+- **THEN** manufacturer-specific AF point data (from maker notes) SHALL be
+  parsed where possible
+- **THEN** unparseable or unknown AF data SHALL be silently skipped without
+  failing the import
+
+#### Scenario: No AF data in file
+- **WHEN** an image has no AF point metadata (e.g. manual focus, scanned
+  film, smartphone photo)
+- **THEN** the import SHALL succeed normally
+- **THEN** the catalog entry SHALL record that no AF data is available
