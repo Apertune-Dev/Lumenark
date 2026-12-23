@@ -9,8 +9,8 @@ the catalog, and allow the user to create named snapshots and revert to any
 previous state. Every finished edit step SHALL be appended to the history when
 the edits are saved. The history SHALL survive closing and reopening the photo,
 and undo and redo SHALL work across sessions. Named snapshots SHALL NOT be
-pruned; plain steps beyond the retention cap SHALL be discarded, oldest first.
-Reverting to an entry SHALL append the reverted state as a new entry and SHALL
+pruned; plain steps SHALL be discarded, oldest first, when the unnamed history
+of an image exceeds its byte budget or its step cap. Reverting to an entry SHALL append the reverted state as a new entry and SHALL
 NOT remove later entries. Each virtual copy SHALL have its own history.
 
 #### Scenario: Revert to snapshot
@@ -26,7 +26,7 @@ NOT remove later entries. Each virtual copy SHALL have its own history.
 - **THEN** redo SHALL reapply the undone edit
 
 #### Scenario: Snapshot survives pruning
-- **WHEN** more plain steps accumulate than the retention cap allows
+- **WHEN** the plain steps of an image exceed its byte budget or step cap
 - **THEN** the oldest plain steps SHALL be discarded and named snapshots SHALL be kept
 
 #### Scenario: Revert keeps later steps

@@ -5,10 +5,10 @@
 - [ ] Migration step 5: `history_entries` table and `images.history_position`, appended to `MIGRATIONS`
 - [ ] Migration creates entry 0 with the current edit graph for every existing image
 - [ ] `Catalog::append_history`, `list_history`, `set_history_position`
-- [ ] Pruning of unnamed entries beyond the cap, oldest first, in the same transaction as the insert
+- [ ] Pruning of unnamed entries beyond the byte budget (10 MB) and the step cap (100), oldest first, in the same transaction as the insert
 - [ ] Named snapshots are never pruned; the current entry is never pruned
 - [ ] Deleting an image deletes its history entries (cascade)
-- [ ] Tests: upgrade keeps images and starts their history; failed upgrade rolls back; cap pruning; snapshot exemption; cascade delete; positions with gaps after pruning
+- [ ] Tests: upgrade keeps images and starts their history; failed upgrade rolls back; byte-budget and step-cap pruning; snapshot exemption; cascade delete; positions with gaps after pruning
 
 ## 2. Session
 
@@ -28,5 +28,5 @@
 
 ## 4. Review
 
-- [ ] Decide the open questions in `design.md` (cap value, abandoned entries in the UI, renaming snapshots) before implementing
+- [ ] Decide the open questions in `design.md` (abandoned entries in the UI, renaming snapshots) before implementing
 - [ ] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`

@@ -46,10 +46,36 @@ ALTER TABLE images ADD COLUMN history_position INTEGER NOT NULL DEFAULT 0;
 - `set_history_position(image_id, position)` — moves the current marker;
   the caller writes the matching graph to `images.edit_graph` in the same
   transaction (undo, redo, revert).
-- Pruning: after an insert, unnamed entries beyond the cap
-  (`HISTORY_STEP_CAP`, proposed 100, matching `MAX_UNDO_STEPS`) are deleted,
-  oldest first. Named snapshots are never deleted. Pruning never removes the
-  entry at `history_position`.
+- Pruning: after an insert, unnamed entries are deleted, oldest first, until
+  the unnamed history of the image fits both bounds: a byte budget
+  (`HISTORY_BYTE_BUDGET`, proposed 10 MB) and a step cap (`HISTORY_STEP_CAP`,
+  proposed 100, matching `MAX_UNDO_STEPS`). Named snapshots are never deleted.
+  Pruning never removes the entry at `history_position`.
+
+## Retention
+
+Entry sizes were measured by serializing real graphs (`EditGraph::to_json`):
+
+| Graph content | JSON size |
+|---|---|
+| Empty graph | 0.5 KB |
+| Typical edit (7 layers, curves, gradient + luminance mask) | 4.8 KB |
+| Heavy brush mask (50 strokes x 200 points) | 153 KB |
+| Subject mask, realistic, 512x512 | 146 KB |
+| Subject mask, realistic, 1024x1024 | 551 KB |
+| Subject mask, realistic, 2048x2048 | 2.0 MB |
+| Subject mask, incompressible noise, 1024x1024 | 5.1 MB |
+
+The variance comes from `MaskImage` (subject and AI masks), which is
+run-length encoded inside the graph JSON. A count cap alone therefore cannot
+bound growth: 100 typical steps are 0.5 MB, but 100 steps with 1024x1024
+subject masks are 55 MB. The byte budget is the primary bound; the step cap
+bounds the row count and the length of the history list in the UI. 10 MB is
+about 2,000 typical steps or 20 subject-mask steps per image.
+
+A content-hash-keyed graph store could deduplicate identical entries (undo and
+redo revisit the same states, variants fork from the same graph), but that is
+left out of this change; revisit it if catalogs grow large in practice.
 
 ## Session (lumenark-services)
 
@@ -88,9 +114,6 @@ connection and never touches history. No new locking is needed.
 
 ## Open questions
 
-- **Cap value:** 100 unnamed steps is proposed to match `MAX_UNDO_STEPS`.
-  Lightroom keeps everything; a smaller cap bounds catalog growth. Decide
-  before implementation.
 - **Abandoned entries in the UI:** shown dimmed (proposed) or hidden. Hidden
   would make the log look linear again but conceals revertable states.
 - **Snapshot of a snapshot:** naming an entry that already has a name renames
