@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 lumenark-core = { path = "../lumenark-core" }
+flashraw = { workspace = true }
 image = { workspace = true }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use eframe::{egui, egui_wgpu};
 use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::{Catalog, CatalogError};
-use lumenark_core::{AdjustmentKind, ImageId, ImageRef};
+use lumenark_core::{AdjustmentKind, ImageFormat, ImageId, ImageRef};
 use lumenark_services::{
     ExportJob, ExportOutcome, ImageSession, OverwritePolicy, Place, Renderer, ServiceError,
     Thumbnails, load_photo, open_loaded,
@@ -195,8 +195,12 @@ impl LumenarkApp {
 
     /// Ask for an image file and open it.
     fn open_with_dialog(&mut self, ctx: &egui::Context) {
+        // Some systems tell upper and lower case apart. Cameras use upper case.
+        let lower = ImageFormat::SUPPORTED_EXTENSIONS.map(String::from);
+        let upper = lower.clone().map(|extension| extension.to_uppercase());
+        let extensions = [lower, upper].concat();
         let file = rfd::FileDialog::new()
-            .add_filter("Images", &["jpg", "jpeg", "png"])
+            .add_filter("Photos", &extensions)
             .pick_file();
 
         if let Some(path) = file {

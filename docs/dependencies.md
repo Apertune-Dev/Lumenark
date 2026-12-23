@@ -25,8 +25,7 @@ wrappers but are flagged below.
 | Shader parameters | `bytemuck` | Zlib OR Apache-2.0 OR MIT | Typed data to GPU buffers |
 | Waiting for GPU setup | `pollster` | Apache-2.0 OR MIT | Runs `wgpu` async calls without a runtime |
 | Image types & basic ops | `image` | MIT OR Apache-2.0 | Decode/encode JPEG, PNG, WebP, TIFF, AVIF, etc. |
-| RAW decoding (pure Rust) | `rawloader` | MIT OR Apache-2.0 | Broad camera support, no C deps |
-| RAW decoding (fallback) | `rawlib` or `rsraw` | MIT (bindings) | LibRaw bindings — wider camera support, C++ dep ⚠️ |
+| RAW decoding | `flashraw` (`rayon`, `simd`) | MIT OR Apache-2.0 | Decodes and develops RAW files. Pure Rust (ADR-016) |
 | Color science | `palette` | MIT OR Apache-2.0 | Color spaces, conversions, LAB/LCH |
 | ICC profiles | `lcms2` bindings | MIT (lcms2 itself) | Soft proofing, color management ⚠️ (C dep) |
 | Lens corrections | `lensfun` bindings | LGPLv3 (lensfun) ⚠️ | Distortion/CA/vignetting — check license compatibility |
@@ -94,9 +93,9 @@ wrappers but are flagged below.
 
 Items marked **⚠️** require license review before inclusion:
 
-- **LibRaw** (via `rawlib`/`rsraw`): LibRaw is LGPLv2.1 or commercial. Dynamic
-  linking preserves Apache-2.0 for the rest of the app. `rawloader` (pure
-  Rust, MIT/Apache-2.0) is preferred where camera support overlaps.
+- **RAW decoders:** LibRaw, `rawloader`, `rawler`, and `quickraw` are under the LGPL.
+  An earlier version of this file listed `rawloader` as MIT/Apache-2.0, which was wrong.
+  They are not used (ADR-016).
 - **libgphoto2**: LGPLv2.1. Dynamic linking is standard practice and compatible
   with Apache-2.0 distribution. Required for camera import and tethered
   capture — no pure-Rust alternative exists yet.

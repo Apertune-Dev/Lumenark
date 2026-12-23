@@ -15,6 +15,7 @@ mod gpu;
 mod histogram;
 mod metadata;
 mod plan;
+mod raw;
 mod renderer;
 mod source;
 #[cfg(test)]
@@ -22,7 +23,7 @@ mod test_support;
 mod view;
 
 pub use cpu::{apply_edit_graph, render_view};
-pub use decode::{DecodedImage, PhotoInfo, decode_image, photo_info};
+pub use decode::{DecodedImage, PhotoInfo, decode_image, decode_reduced, photo_info};
 pub use encode::encode_image;
 pub use error::ImageError;
 pub use gpu::{GpuRenderer, GpuSource};

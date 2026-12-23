@@ -97,7 +97,7 @@ Workflow: **propose → apply → archive**. See [`openspec/project.md`](openspe
   (Vulkan / Metal / DirectX 12 / OpenGL ES) — see
   [`openspec/specs/gpu-compute/`](openspec/specs/gpu-compute/spec.md)
 - **Catalog:** SQLite (`rusqlite`)
-- **RAW:** `rawloader` (primary) + LibRaw bindings (fallback)
+- **RAW:** `flashraw`
 - **Camera:** `gphoto2` (libgphoto2)
 - **AI:** `candle` + `ort` (local), `reqwest` (hosted)
 - **MCP:** `rmcp` (official Rust SDK)

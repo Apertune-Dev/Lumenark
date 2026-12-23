@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
 use lumenark_core::{Adjustments, EditGraph, ImageId, ImageRef};
-use lumenark_image::{Metadata, Renderer, decode_image, encode_image};
+use lumenark_image::{Metadata, Renderer, decode_image, decode_reduced, encode_image};
 use tracing::warn;
 
 use crate::error::ServiceError;
@@ -72,7 +72,7 @@ fn key(image: &ImageRef, graph: &EditGraph) -> Result<String, ServiceError> {
 }
 
 fn create(renderer: &Renderer, path: &Path, graph: &EditGraph) -> Result<RgbaImage, ServiceError> {
-    let photo = decode_image(path)?.image;
+    let photo = decode_reduced(path)?;
     let (width, height) = photo.dimensions();
     let scale = (f64::from(THUMBNAIL_SIZE) / f64::from(width.max(height))).min(1.0);
     let scaled = |length: u32| ((f64::from(length) * scale).round() as u32).max(1);

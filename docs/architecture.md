@@ -48,8 +48,8 @@ MCP server, CLI, future web frontend) to share the same core.
 │                  Infrastructure Layer                       │
 │  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
 │  │ RAW decoders   │  │ Image ops    │  │ Camera I/O      │ │
-│  │ rawloader/     │  │ (GPU via     │  │ libgphoto2      │ │
-│  │ LibRaw         │  │  wgpu)       │  │ (gphoto2-rs)    │ │
+│  │ flashraw       │  │ (GPU via     │  │ libgphoto2      │ │
+│  │                │  │  wgpu)       │  │ (gphoto2-rs)    │ │
 │  └────────────────┘  └──────────────┘  └─────────────────┘ │
 │  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
 │  │ Codecs         │  │ AI runtimes  │  │ File system     │ │
@@ -68,11 +68,10 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | Crate | Responsibility | Status |
 |---|---|---|
 | `lumenark-core` | Domain types and edit graph. No I/O | Exists |
-| `lumenark-image` | Decode, render on the GPU (`wgpu`) or CPU, encode | Exists |
+| `lumenark-image` | Decode photos and RAW files, render on the GPU (`wgpu`) or CPU, encode | Exists |
 | `lumenark-catalog` | SQLite schema, migrations, queries | Exists |
 | `lumenark-services` | Workflows shared by all frontends (ADR-011) | Exists |
 | `lumenark-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
-| `lumenark-raw` | RAW decoding (rawloader/LibRaw) | Planned |
 | `lumenark-metadata` | EXIF/IPTC/XMP read and write | Planned |
 | `lumenark-import` | Import from USB cameras, watch folders. Folders and memory cards are in `lumenark-services` | Planned |
 | `lumenark-tether` | Tethered capture (libgphoto2) | Planned |

@@ -48,19 +48,23 @@ pub enum ImageFormat {
     Png,
     Tiff,
     Webp,
-    // RAW formats (future milestones)
     Cr2,
     Cr3,
     Nef,
     Arw,
     Dng,
     Raf,
+    Nrw,
+    Srw,
+    Orf,
+    Rw2,
+    Pef,
 }
 
 impl ImageFormat {
     /// Every format, for exhaustive tests.
     #[cfg(test)]
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 15] = [
         Self::Jpeg,
         Self::Png,
         Self::Tiff,
@@ -71,6 +75,17 @@ impl ImageFormat {
         Self::Arw,
         Self::Dng,
         Self::Raf,
+        Self::Nrw,
+        Self::Srw,
+        Self::Orf,
+        Self::Rw2,
+        Self::Pef,
+    ];
+
+    /// Extensions of all files that can be opened, in lower case.
+    pub const SUPPORTED_EXTENSIONS: [&str; 14] = [
+        "jpg", "jpeg", "png", "cr2", "cr3", "nef", "nrw", "arw", "srw", "dng", "raf", "orf", "rw2",
+        "pef",
     ];
 
     /// Detect format from a file extension or a name produced by [`Self::as_str`].
@@ -89,6 +104,11 @@ impl ImageFormat {
             "arw" => Some(Self::Arw),
             "dng" => Some(Self::Dng),
             "raf" => Some(Self::Raf),
+            "nrw" => Some(Self::Nrw),
+            "srw" => Some(Self::Srw),
+            "orf" => Some(Self::Orf),
+            "rw2" => Some(Self::Rw2),
+            "pef" => Some(Self::Pef),
             _ => None,
         }
     }
@@ -106,12 +126,27 @@ impl ImageFormat {
             Self::Arw => "arw",
             Self::Dng => "dng",
             Self::Raf => "raf",
+            Self::Nrw => "nrw",
+            Self::Srw => "srw",
+            Self::Orf => "orf",
+            Self::Rw2 => "rw2",
+            Self::Pef => "pef",
         }
     }
 
-    /// Whether this format is supported in the current milestone.
+    /// Whether photos in this format can be opened.
     pub fn is_supported(&self) -> bool {
+        self.is_exportable() || self.is_raw()
+    }
+
+    /// Whether photos can be exported to this format.
+    pub fn is_exportable(&self) -> bool {
         matches!(self, Self::Jpeg | Self::Png)
+    }
+
+    /// Whether this is unprocessed data from the sensor of a camera.
+    pub fn is_raw(&self) -> bool {
+        !matches!(self, Self::Jpeg | Self::Png | Self::Tiff | Self::Webp)
     }
 }
 
@@ -217,7 +252,13 @@ mod tests {
     fn test_image_format_supported() {
         assert!(ImageFormat::Jpeg.is_supported());
         assert!(ImageFormat::Png.is_supported());
-        assert!(!ImageFormat::Cr3.is_supported()); // RAW not yet in M1
+        assert!(ImageFormat::Cr3.is_supported());
+        assert!(!ImageFormat::Cr3.is_exportable());
+        assert!(!ImageFormat::Tiff.is_supported());
+        for format in ImageFormat::ALL {
+            let is_listed = ImageFormat::SUPPORTED_EXTENSIONS.contains(&format.as_str());
+            assert_eq!(is_listed, format.is_supported(), "{format}");
+        }
     }
 
     #[test]
