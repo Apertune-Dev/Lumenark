@@ -155,6 +155,14 @@ pub struct LumenarkApp {
     pub(crate) lens_panel: LensPanel,
     /// Mass export dialog for selected library photos.
     pub(crate) mass_export: crate::mass_export::MassExportDialog,
+    /// Adjustments copied from a photo, ready to paste.
+    pub(crate) copied_adjustments: Option<lumenark_services::CopiedAdjustments>,
+    /// Saved develop presets.
+    pub(crate) preset_store: lumenark_services::PresetStore,
+    /// Name typed for a new preset.
+    preset_name_input: String,
+    /// Whether the preset name input is shown.
+    preset_save_open: bool,
     /// Whether to show the photo without edits.
     pub(crate) show_before: bool,
     /// The name typed for a new snapshot in the history panel.
@@ -206,6 +214,10 @@ impl LumenarkApp {
             crop_tool: CropTool::default(),
             lens_panel: LensPanel::default(),
             mass_export: crate::mass_export::MassExportDialog::new(),
+            copied_adjustments: None,
+            preset_store: lumenark_services::PresetStore::load(presets_path()),
+            preset_name_input: String::new(),
+            preset_save_open: false,
             show_before: false,
             snapshot_name: String::new(),
         };
@@ -1021,6 +1033,10 @@ impl LumenarkApp {
             self.duplicate_selected_layers();
         } else if shortcuts.consume(ShortcutAction::Delete, ctx) {
             self.delete_selected_layers();
+        } else if shortcuts.consume(ShortcutAction::CopyAdjustments, ctx) {
+            self.copy_adjustments();
+        } else if shortcuts.consume(ShortcutAction::PasteAdjustments, ctx) {
+            self.paste_adjustments();
         } else if shortcuts.consume(ShortcutAction::BrushSizeDown, ctx) {
             self.mask_tools.brush.change_size(-0.01);
         } else if shortcuts.consume(ShortcutAction::BrushSizeUp, ctx) {
@@ -1042,6 +1058,47 @@ impl LumenarkApp {
         {
             self.choose_tool(CanvasTool::None);
         }
+    }
+
+    /// Copy the current photo's non-neutral base adjustments to the clipboard.
+    fn copy_adjustments(&mut self) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        match lumenark_services::CopiedAdjustments::from_graph(session.graph()) {
+            Some(copied) => {
+                let count = copied.categories.len();
+                self.copied_adjustments = Some(copied);
+                self.show_status(format!(
+                    "Copied {count} adjustment categor{}",
+                    if count == 1 { "y" } else { "ies" }
+                ));
+            }
+            None => self.show_status("No adjustments to copy"),
+        }
+    }
+
+    /// Paste the clipboard adjustments onto the current photo.
+    fn paste_adjustments(&mut self) {
+        let Some(copied) = self.copied_adjustments.clone() else {
+            self.show_status("Nothing to paste — copy adjustments first");
+            return;
+        };
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        copied.paste_to_graph(session.graph_mut());
+        session.finish_step();
+        self.mark_edits_dirty();
+        self.show_status(format!(
+            "Pasted {} adjustment categor{}",
+            copied.categories.len(),
+            if copied.categories.len() == 1 {
+                "y"
+            } else {
+                "ies"
+            }
+        ));
     }
 
     /// The layer whose mask is edited on the photo.
@@ -1149,6 +1206,7 @@ impl LumenarkApp {
                 ui.add_space(6.0);
                 self.ui_develop_tabs(ui);
                 self.ui_variant_selector(ui);
+                self.ui_presets(ui);
                 if self.develop_tab() == DevelopTab::Detail && self.session.is_some() {
                     self.ui_loupe(ui);
                 } else {
@@ -1174,6 +1232,87 @@ impl LumenarkApp {
         egui::CentralPanel::default().show(ui, |ui| {
             self.ui_canvas(ui);
         });
+    }
+
+    /// Render the develop presets section.
+    fn ui_presets(&mut self, ui: &mut egui::Ui) {
+        if self.session.is_none() {
+            return;
+        }
+
+        egui::CollapsingHeader::new("Presets")
+            .default_open(false)
+            .show(ui, |ui| {
+                // Save current as a new preset.
+                ui.horizontal(|ui| {
+                    if ui.button("Save current as…").clicked() {
+                        self.preset_name_input = String::new();
+                        self.preset_save_open = true;
+                    }
+                    if self.copied_adjustments.is_some() {
+                        ui.weak("📋");
+                    }
+                });
+
+                // Preset name input (shown when saving).
+                if self.preset_save_open {
+                    ui.horizontal(|ui| {
+                        ui.text_edit_singleline(&mut self.preset_name_input);
+                        if ui.button("Save").clicked() {
+                            let name = self.preset_name_input.trim().to_string();
+                            if !name.is_empty()
+                                && let Some(session) = &self.session
+                                && let Some(preset) = lumenark_services::DevelopPreset::from_graph(
+                                    name,
+                                    session.graph(),
+                                )
+                            {
+                                self.preset_store.upsert(preset);
+                                if let Err(e) = self.preset_store.save() {
+                                    self.show_error("Failed to save presets", &e);
+                                }
+                            }
+                            self.preset_save_open = false;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            self.preset_save_open = false;
+                        }
+                    });
+                }
+
+                ui.add_space(4.0);
+
+                // List saved presets.
+                let preset_names: Vec<String> = self
+                    .preset_store
+                    .presets()
+                    .iter()
+                    .map(|p| p.name.clone())
+                    .collect();
+                if preset_names.is_empty() {
+                    ui.weak("No saved presets");
+                }
+                for name in preset_names {
+                    ui.horizontal(|ui| {
+                        if ui.button(&name).clicked()
+                            && let Some(preset) = self.preset_store.find(&name).cloned()
+                            && let Some(session) = &mut self.session
+                        {
+                            preset.apply_to_graph(session.graph_mut());
+                            session.finish_step();
+                            self.mark_edits_dirty();
+                            self.show_status(format!("Applied preset: {name}"));
+                        }
+                        if ui.small_button("✕").clicked() {
+                            self.preset_store.remove(&name);
+                            if let Err(e) = self.preset_store.save() {
+                                self.show_error("Failed to save presets", &e);
+                            }
+                        }
+                    });
+                }
+            });
+        ui.add_space(4.0);
     }
 
     /// Render the tools of the chosen tab.
@@ -1300,6 +1439,13 @@ fn settings_path() -> PathBuf {
     directories::ProjectDirs::from("dev", "lumenark", "lumenark")
         .map(|dirs| dirs.config_dir().join("settings.json"))
         .unwrap_or_else(|| PathBuf::from("lumenark-settings.json"))
+}
+
+/// Location of develop presets in the user's configuration directory.
+fn presets_path() -> PathBuf {
+    directories::ProjectDirs::from("dev", "lumenark", "lumenark")
+        .map(|dirs| dirs.config_dir().join("presets.json"))
+        .unwrap_or_else(|| PathBuf::from("lumenark-presets.json"))
 }
 
 impl eframe::App for LumenarkApp {

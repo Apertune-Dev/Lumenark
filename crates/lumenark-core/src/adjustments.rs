@@ -33,10 +33,56 @@ impl Adjustments {
     pub fn is_only_exposure(&self) -> bool {
         *self == Self::with_exposure(self.light.exposure)
     }
+
+    /// Which categories have non-neutral values.
+    pub fn non_neutral_categories(&self) -> Vec<AdjustmentKind> {
+        AdjustmentKind::ALL
+            .into_iter()
+            .filter(|kind| !self.category_is_neutral(*kind))
+            .collect()
+    }
+
+    /// Whether one category is at its neutral (default) value.
+    pub fn category_is_neutral(&self, kind: AdjustmentKind) -> bool {
+        match kind {
+            AdjustmentKind::NoiseReduction => self.noise_reduction.is_neutral(),
+            AdjustmentKind::WhiteBalance => self.white_balance.is_neutral(),
+            AdjustmentKind::Light => self.light.is_neutral(),
+            AdjustmentKind::Curves => self.curves.is_neutral(),
+            AdjustmentKind::Color => self.color.is_neutral(),
+            AdjustmentKind::Sharpening => self.sharpening.is_neutral(),
+        }
+    }
+
+    /// A copy containing only the given categories. Other categories are
+    /// at their default (neutral) values.
+    pub fn selective_copy(&self, categories: &[AdjustmentKind]) -> Self {
+        let mut result = Self::default();
+        result.apply_selective(self, categories);
+        result
+    }
+
+    /// Overwrite only the given categories from `source`. Categories not
+    /// in the list are left unchanged.
+    pub fn apply_selective(&mut self, source: &Self, categories: &[AdjustmentKind]) {
+        for kind in categories {
+            match kind {
+                AdjustmentKind::NoiseReduction => {
+                    self.noise_reduction = source.noise_reduction;
+                }
+                AdjustmentKind::WhiteBalance => self.white_balance = source.white_balance,
+                AdjustmentKind::Light => self.light = source.light,
+                AdjustmentKind::Curves => self.curves = source.curves.clone(),
+                AdjustmentKind::Color => self.color = source.color,
+                AdjustmentKind::Sharpening => self.sharpening = source.sharpening,
+            }
+        }
+    }
 }
 
 /// A group of settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AdjustmentKind {
     NoiseReduction,
     WhiteBalance,
@@ -139,6 +185,13 @@ pub struct WhiteBalance {
     pub tint: f32,
 }
 
+impl WhiteBalance {
+    /// Whether this changes nothing.
+    pub fn is_neutral(&self) -> bool {
+        self.temperature == 0.0 && self.tint == 0.0
+    }
+}
+
 /// Brightness of the different tones, applied in the order of the fields.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Light {
@@ -165,6 +218,11 @@ impl Light {
             ..Self::default()
         }
     }
+
+    /// Whether this changes nothing.
+    pub fn is_neutral(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// How strong colors are.
@@ -175,6 +233,13 @@ pub struct ColorStrength {
     pub saturation: f32,
 }
 
+impl ColorStrength {
+    /// Whether this changes nothing.
+    pub fn is_neutral(&self) -> bool {
+        self.vibrance == 0.0 && self.saturation == 0.0
+    }
+}
+
 /// Curves for all channels together, applied first, and for each channel.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ToneCurves {
@@ -182,6 +247,16 @@ pub struct ToneCurves {
     pub red: ToneCurve,
     pub green: ToneCurve,
     pub blue: ToneCurve,
+}
+
+impl ToneCurves {
+    /// Whether all curves are neutral.
+    pub fn is_neutral(&self) -> bool {
+        self.rgb.is_neutral()
+            && self.red.is_neutral()
+            && self.green.is_neutral()
+            && self.blue.is_neutral()
+    }
 }
 
 /// A smooth curve through points, from the value before to the value after.
@@ -358,5 +433,63 @@ mod tests {
         assert_eq!(curve.points().len(), 3);
         curve.remove(1);
         assert_eq!(curve, ToneCurve::default());
+    }
+
+    #[test]
+    fn test_non_neutral_categories() {
+        let mut adj = Adjustments::default();
+        assert!(adj.non_neutral_categories().is_empty());
+
+        adj.light.exposure = 1.0;
+        adj.color.saturation = 50.0;
+        let categories = adj.non_neutral_categories();
+        assert_eq!(categories.len(), 2);
+        assert!(categories.contains(&AdjustmentKind::Light));
+        assert!(categories.contains(&AdjustmentKind::Color));
+    }
+
+    #[test]
+    fn test_selective_copy() {
+        let mut adj = Adjustments::default();
+        adj.light.exposure = 1.5;
+        adj.color.saturation = 50.0;
+        adj.white_balance.temperature = 10.0;
+
+        let copy = adj.selective_copy(&[AdjustmentKind::Light, AdjustmentKind::Color]);
+        assert_eq!(copy.light.exposure, 1.5);
+        assert_eq!(copy.color.saturation, 50.0);
+        assert_eq!(copy.white_balance.temperature, 0.0, "not copied");
+    }
+
+    #[test]
+    fn test_apply_selective() {
+        let mut source = Adjustments::default();
+        source.light.exposure = 2.0;
+        source.color.saturation = 80.0;
+
+        let mut target = Adjustments::default();
+        target.light.exposure = -1.0;
+        target.white_balance.temperature = 5.0;
+
+        target.apply_selective(&source, &[AdjustmentKind::Light]);
+        assert_eq!(target.light.exposure, 2.0, "light overwritten");
+        assert_eq!(target.color.saturation, 0.0, "color untouched");
+        assert_eq!(target.white_balance.temperature, 5.0, "wb untouched");
+    }
+
+    #[test]
+    fn test_selective_copy_roundtrip() {
+        let mut original = Adjustments::default();
+        original.light.exposure = 1.0;
+        original.light.contrast = 30.0;
+        original.sharpening.amount = 50.0;
+
+        let categories = original.non_neutral_categories();
+        let copy = original.selective_copy(&categories);
+
+        let mut target = Adjustments::default();
+        target.apply_selective(&copy, &categories);
+        assert_eq!(target.light, original.light);
+        assert_eq!(target.sharpening, original.sharpening);
     }
 }

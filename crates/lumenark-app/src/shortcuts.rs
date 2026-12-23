@@ -15,6 +15,8 @@ pub enum ShortcutAction {
     // Edit
     Undo,
     Redo,
+    CopyAdjustments,
+    PasteAdjustments,
     // Layers
     NewLayer,
     GroupLayers,
@@ -56,6 +58,8 @@ impl ShortcutAction {
     pub const ALL: &[Self] = &[
         Self::Undo,
         Self::Redo,
+        Self::CopyAdjustments,
+        Self::PasteAdjustments,
         Self::NewLayer,
         Self::GroupLayers,
         Self::UngroupLayers,
@@ -90,6 +94,8 @@ impl ShortcutAction {
         match self {
             Self::Undo => "Undo",
             Self::Redo => "Redo",
+            Self::CopyAdjustments => "Copy adjustments",
+            Self::PasteAdjustments => "Paste adjustments",
             Self::NewLayer => "New layer",
             Self::GroupLayers => "Group layers",
             Self::UngroupLayers => "Ungroup layers",
@@ -123,7 +129,7 @@ impl ShortcutAction {
     /// Category for grouping in the settings UI.
     pub fn category(self) -> &'static str {
         match self {
-            Self::Undo | Self::Redo => "Edit",
+            Self::Undo | Self::Redo | Self::CopyAdjustments | Self::PasteAdjustments => "Edit",
             Self::NewLayer | Self::GroupLayers | Self::UngroupLayers | Self::DuplicateLayer => {
                 "Layers"
             }
@@ -305,6 +311,8 @@ fn default_binding(action: ShortcutAction) -> KeyBinding {
     match action {
         ShortcutAction::Undo => KeyBinding::primary(Key::Z),
         ShortcutAction::Redo => KeyBinding::primary_shift(Key::Z),
+        ShortcutAction::CopyAdjustments => KeyBinding::primary(Key::C),
+        ShortcutAction::PasteAdjustments => KeyBinding::primary(Key::V),
         ShortcutAction::NewLayer => KeyBinding::primary_shift(Key::N),
         ShortcutAction::GroupLayers => KeyBinding::primary(Key::G),
         ShortcutAction::UngroupLayers => KeyBinding::primary_shift(Key::G),
