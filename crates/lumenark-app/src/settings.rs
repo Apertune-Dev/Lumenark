@@ -1,10 +1,12 @@
 //! Settings and panel layout that are kept until the next start.
 
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
+use lumenark_ai::ProviderConfig;
 use lumenark_core::{ColorSpace, OutputSharpening, SharpenPreset};
 use lumenark_image::{Display, ImageError, Profile};
 use lumenark_services::{BitDepth, EncodeOptions};
@@ -41,6 +43,7 @@ pub struct Settings {
     pub export_overwrite_policy: lumenark_services::OverwritePolicy,
     pub screen: Screen,
     pub soft_proof: SoftProofSettings,
+    pub ai: AiSettings,
     pub import: ImportSettings,
     /// Whether the Develop module shows the photos of the library.
     pub show_filmstrip: bool,
@@ -96,6 +99,20 @@ pub struct SoftProofSettings {
     pub gamut_warning: bool,
 }
 
+/// AI integration settings: provider routing and configuration.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiSettings {
+    /// Maps capability name (snake_case) → provider ID.
+    /// Empty means no provider is assigned for that capability.
+    pub routing: HashMap<String, String>,
+    /// Provider-specific configuration, keyed by provider ID.
+    /// API keys are NOT stored here — they go in the OS keychain.
+    pub providers: HashMap<String, ProviderConfig>,
+    /// Whether the user has acknowledged the cloud data warning.
+    pub cloud_warning_acknowledged: bool,
+}
+
 /// How the screen shows colors.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Screen {
@@ -132,6 +149,7 @@ impl Default for Settings {
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
             screen: Screen::default(),
             soft_proof: SoftProofSettings::default(),
+            ai: AiSettings::default(),
             import: ImportSettings::default(),
             show_filmstrip: true,
             develop_tab: DevelopTab::default(),
@@ -281,6 +299,69 @@ impl Settings {
         }
 
         self.soft_proof != before
+    }
+
+    /// Controls for AI provider routing. Returns whether the user changed them.
+    ///
+    /// `providers` is the list of registered providers from the registry.
+    pub fn ui_ai(
+        &mut self,
+        ui: &mut egui::Ui,
+        providers: &[std::sync::Arc<dyn lumenark_ai::AiProvider>],
+    ) -> bool {
+        let before = self.ai.clone();
+
+        if providers.is_empty() {
+            ui.label("No AI providers registered.");
+            ui.label("Providers are added in a future update.");
+            return false;
+        }
+
+        ui.label("Assign a provider to each AI capability:");
+        ui.add_space(4.0);
+
+        egui::Grid::new("ai_routing")
+            .num_columns(providers.len() + 1)
+            .spacing([8.0, 4.0])
+            .show(ui, |ui| {
+                // Header row: capability name + provider names.
+                ui.label("");
+                for provider in providers {
+                    let cloud = if provider.is_remote() { " ☁" } else { "" };
+                    ui.label(format!("{}{}", provider.display_name(), cloud));
+                }
+                ui.end_row();
+
+                // One row per capability.
+                for capability in lumenark_ai::AiCapability::ALL {
+                    ui.label(capability.name());
+                    let key = format!("{capability:?}").to_lowercase();
+                    for provider in providers {
+                        let selected =
+                            self.ai.routing.get(&key) == Some(&provider.id().to_string());
+                        let supports = provider.capabilities().contains(&capability);
+                        if supports {
+                            if ui.radio(selected, "").clicked() {
+                                self.ai
+                                    .routing
+                                    .insert(key.clone(), provider.id().to_string());
+                            }
+                        } else {
+                            ui.add_enabled(false, egui::Button::new("–"));
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
+
+        ui.add_space(8.0);
+        ui.checkbox(
+            &mut self.ai.cloud_warning_acknowledged,
+            "I understand that hosted providers send image data off this machine",
+        );
+
+        self.ai.routing != before.routing
+            || self.ai.cloud_warning_acknowledged != before.cloud_warning_acknowledged
     }
 
     /// Controls for how the screen shows colors. Returns whether the user changed them.

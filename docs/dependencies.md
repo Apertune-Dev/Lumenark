@@ -69,6 +69,7 @@ wrappers but are flagged below.
 | Async trait macros | `async-trait` | MIT OR Apache-2.0 | Provider trait objects |
 | Tokenizers | `tokenizers` | Apache-2.0 | For local LLM providers |
 | OS keychain | `keyring` | MIT OR Apache-2.0 | Secure API key storage |
+| Cancellation tokens | `tokio-util` | MIT | CancellationToken for AI operation cancellation |
 
 ## MCP Server
 

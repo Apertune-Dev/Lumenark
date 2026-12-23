@@ -15,6 +15,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+lumenark-ai = { path = "../lumenark-ai" }
 lumenark-catalog = { path = "../lumenark-catalog" }
 lumenark-core = { path = "../lumenark-core" }
 lumenark-image = { path = "../lumenark-image" }

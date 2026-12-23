@@ -4,6 +4,7 @@ members = [
     "crates/lumenark-core",
     "crates/lumenark-catalog",
     "crates/lumenark-image",
+    "crates/lumenark-ai",
     "crates/lumenark-services",
     "crates/lumenark-app",
 ]
@@ -61,6 +62,8 @@ mtp-rs = "0.43"
 
 # Async runtime (ADR-006)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+tokio-util = "0.7"
+async-trait = "0.1"
 
 # Build scripts
 winresource = "0.1"
