@@ -41,7 +41,15 @@ impl ScreenMap {
     pub fn to_photo(self, position: Pos2) -> [f32; 2] {
         let offset = position - self.origin;
         // Both sides are at a right angle.
-        [self.across, self.down].map(|side| offset.dot(side) / side.length_sq())
+        [self.across, self.down].map(|side| {
+            let length_sq = side.length_sq();
+            if length_sq < 1e-10 {
+                // Degenerate side (zero-size screen rect); return 0 to avoid NaN.
+                0.0
+            } else {
+                offset.dot(side) / length_sq
+            }
+        })
     }
 
     /// Width and height of the photo in points.

@@ -53,7 +53,12 @@ impl Ratio {
             Self::Free => return None,
             Self::Original => {
                 let [width, height] = geometry.turned_size(photo);
-                width.max(height) / width.min(height)
+                let min = width.min(height);
+                if min <= 0.0 {
+                    // Degenerate photo dimensions; fall back to no ratio constraint.
+                    return None;
+                }
+                width.max(height) / min
             }
             Self::Fixed(long, short) => f32::from(long) / f32::from(short),
         };
