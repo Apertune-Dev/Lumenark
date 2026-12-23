@@ -200,7 +200,42 @@ fn section(ui: &mut egui::Ui, kind: AdjustmentKind, content: impl FnOnce(&mut eg
 }
 
 fn white_balance(ui: &mut egui::Ui, values: &mut WhiteBalance) -> bool {
-    percentage(ui, "Temperature", &mut values.temperature)
+    let mut changed = false;
+
+    // Kelvin input with preset buttons.
+    ui.horizontal(|ui| {
+        let size = vec2(LABEL_WIDTH, ui.spacing().interact_size.y);
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(size, layout, |ui| {
+            ui.set_min_width(LABEL_WIDTH);
+            ui.label("Kelvin");
+        });
+        let mut kelvin = values.kelvin();
+        let response = ui.add(
+            egui::DragValue::new(&mut kelvin)
+                .range(1000.0..=50000.0)
+                .speed(50.0)
+                .suffix(" K"),
+        );
+        if response.changed() {
+            values.set_kelvin(kelvin);
+            changed = true;
+        }
+    });
+
+    // Preset buttons.
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Presets:");
+        for (index, (name, _, _)) in WhiteBalance::PRESETS.iter().enumerate() {
+            if ui.small_button(*name).clicked() {
+                values.apply_preset(index);
+                changed = true;
+            }
+        }
+    });
+
+    changed
+        | percentage(ui, "Temperature", &mut values.temperature)
         | percentage(ui, "Tint", &mut values.tint)
 }
 
