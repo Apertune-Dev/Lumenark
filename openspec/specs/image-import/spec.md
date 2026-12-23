@@ -13,12 +13,13 @@ and folder trees (recursive) into the catalog.
 #### Scenario: Import single file
 - **WHEN** a user selects one or more image files and chooses Import
 - **THEN** each file SHALL be added to the catalog with metadata extracted
-- **THEN** a thumbnail SHALL be generated and cached
+- **THEN** a thumbnail SHALL be generated in the background and cached, at the latest
+  when the photo is shown
 
 #### Scenario: Import folder tree
 - **WHEN** a user imports a folder with recursion enabled
 - **THEN** all supported image files in the tree SHALL be imported
-- **THEN** the folder structure SHALL be preserved as catalog folders
+- **THEN** the user SHALL be able to recreate the folder structure as virtual folders
 
 ### Requirement: Supported Input Formats
 
@@ -40,8 +41,12 @@ The system SHALL support importing the following formats:
 
 ### Requirement: Import from Camera
 
-The system SHALL import images directly from connected cameras via USB/PTP
-using libgphoto2.
+The system SHALL import images from cameras and memory cards. Cameras SHALL be
+accessed directly via USB/PTP using libgphoto2. Memory cards, and cameras that appear
+as a drive, SHALL be recognized by their `DCIM` folder.
+
+The files SHALL always be transferred to a folder on disk that the user gives for the
+import. A catalog entry SHALL NOT refer to a file on a camera or memory card.
 
 #### Scenario: Camera detected
 - **WHEN** a camera is connected via USB
@@ -49,10 +54,17 @@ using libgphoto2.
 - **THEN** the user SHALL be able to browse thumbnails on the camera
 
 #### Scenario: Import from camera
-- **WHEN** a user selects images on a connected camera and imports
-- **THEN** the files SHALL be transferred to a user-specified destination folder
-- **THEN** the files SHALL be added to the catalog
+- **WHEN** a user imports images from a camera or memory card
+- **THEN** the user SHALL give the path of the destination folder before the import
+  starts. The last or default one SHALL be suggested
+- **THEN** the files SHALL be transferred to this folder and added to the catalog
 - **THEN** the transfer SHALL run in a background job with progress reporting
+
+#### Scenario: Remove photos from the camera
+- **WHEN** the user has chosen to remove photos from the camera after the transfer
+- **THEN** each file SHALL be removed only after its copy was compared with it
+  successfully
+- **THEN** files that were not imported SHALL stay on the camera
 
 ### Requirement: Watch Folder (Auto-Import)
 
@@ -100,40 +112,55 @@ cancellation support, and persistence across application restarts.
 
 ### Requirement: Non-Destructive Guarantee
 
-Import SHALL NEVER modify, move, or delete original image files. Files SHALL
-be referenced in-place or copied to a user-specified destination only with
-explicit user consent.
+Import SHALL NEVER modify the content of image files. Files SHALL be referenced
+in-place or transferred to a destination folder that the user has given. A transfer
+SHALL leave the source file in place, unless the user has explicitly chosen
+to remove it after its copy was verified.
 
 #### Scenario: In-place import
-- **WHEN** a user imports files without choosing "copy to destination"
+- **WHEN** a user imports files without choosing a destination folder
 - **THEN** the original files SHALL remain untouched at their original paths
 - **THEN** the catalog SHALL reference the original paths
 
-### Requirement: Default Import Destination in Settings
+#### Scenario: Copy is damaged
+- **WHEN** the content of a copy differs from its source
+- **THEN** the copy SHALL be deleted and the source SHALL be kept
+- **THEN** the import report SHALL list the file as failed
 
-The application settings SHALL include a configurable default import
-destination folder and import mode. These settings SHALL apply to all
-import sources (disk, camera, watch folder) unless overridden per-import.
+#### Scenario: File name is taken
+- **WHEN** another file with the same name exists in the destination folder
+- **THEN** the existing file SHALL NOT be changed
+- **THEN** the imported file SHALL get a number after its name
 
-#### Scenario: Configure default destination
-- **WHEN** a user sets a default import destination folder in settings
-- **THEN** all subsequent imports SHALL copy files to that folder by default
-- **THEN** the import dialog SHALL show the destination with an option to
-  change it for that import only
+### Requirement: Import Mode and Destination
 
-#### Scenario: Import mode — reference vs. copy
-- **WHEN** the import mode is set to "reference" (default)
+Each import SHALL either leave files where they are ("reference") or copy them to a
+destination folder ("copy"). The mode alone SHALL decide this. The
+application SHALL remember the last mode and destination and suggest them for the next
+import. Imports from a camera or memory card SHALL always use "copy".
+
+#### Scenario: Import mode — reference
+- **WHEN** the import mode is "reference" (default for files on disk)
 - **THEN** files SHALL be cataloged in-place without copying
-- **THEN** the original files SHALL NOT be modified
 
 #### Scenario: Import mode — copy
-- **WHEN** the import mode is set to "copy"
+- **WHEN** the import mode is "copy"
 - **THEN** files SHALL be copied to the destination folder before cataloging
 - **THEN** the catalog SHALL reference the copied files
-- **THEN** the original files SHALL remain untouched
 
 #### Scenario: Organize by date
-- **WHEN** "organize by date" is enabled in import settings
+- **WHEN** "organize by date" is enabled for a copy
 - **THEN** copied files SHALL be placed in a `YYYY/MM/DD` subfolder hierarchy
   under the destination
-- **THEN** the date SHALL be derived from EXIF capture time
+- **THEN** the date SHALL be derived from EXIF capture time, or from the modification
+  time of the file if there is none
+
+### Requirement: Virtual Folders on Import
+
+An import SHALL be able to add its photos to a virtual folder, and to recreate the
+folder structure of the source as virtual folders in it.
+
+#### Scenario: Import into a virtual folder
+- **WHEN** a user imports photos into the virtual folder "Italy"
+- **THEN** all of them SHALL be in "Italy", wherever their files are stored
+- **THEN** photos that were in the library already SHALL be added to it as well

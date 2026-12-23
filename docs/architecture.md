@@ -74,7 +74,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
 | `lumenark-raw` | RAW decoding (rawloader/LibRaw) | Planned |
 | `lumenark-metadata` | EXIF/IPTC/XMP read and write | Planned |
-| `lumenark-import` | Camera import, watch folders | Planned |
+| `lumenark-import` | Import from USB cameras, watch folders. Folders and memory cards are in `lumenark-services` | Planned |
 | `lumenark-tether` | Tethered capture (libgphoto2) | Planned |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |
@@ -83,7 +83,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 
 **Dependency rule:** frontends → services → capability crates → core. A crate
 never depends on one to its left. The services in the diagram above are modules
-in `lumenark-services`. Only opening, editing and exporting exist so far.
+in `lumenark-services`. Only importing, the library, editing and exporting exist so far.
 
 ## Key Architectural Decisions
 
@@ -166,7 +166,7 @@ The `lumenark-mcp` crate embeds an MCP server (via `rmcp`) inside the desktop
 app and also supports a standalone headless mode. It exposes:
 
 - **Tools:** search library, get image info, apply preset, export image,
-  run AI operation, create collection, add tags, etc.
+  run AI operation, create folder, add tags, etc.
 - **Resources:** catalog schema, image thumbnails, edit graphs
 - **Prompts:** pre-built prompts for common workflows ("cull this shoot",
   "export web gallery")

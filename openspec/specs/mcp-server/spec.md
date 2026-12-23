@@ -34,8 +34,8 @@ The MCP server SHALL expose the following library operations as tools:
 - `library_search` — full-text search with filters (rating, keywords, labels,
   date range, camera, lens)
 - `library_get_image` — get metadata and edit graph summary for an image
-- `library_list_collections` — list all collections
-- `library_create_collection` — create a manual or smart collection
+- `library_list_folders` — list all virtual and smart folders
+- `library_create_folder` — create a virtual or smart folder
 - `library_add_tags` — add keywords to one or more images
 - `library_set_rating` — set star rating on images
 - `library_set_label` — set color label on images

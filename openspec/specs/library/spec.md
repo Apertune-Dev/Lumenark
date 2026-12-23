@@ -1,6 +1,6 @@
 # Library Spec
 
-Catalog-based digital asset management: tagging, rating, collections, search,
+Catalog-based digital asset management: tagging, rating, virtual folders, search,
 and metadata — the Lightroom Classic paradigm.
 
 ## Requirements
@@ -8,7 +8,7 @@ and metadata — the Lightroom Classic paradigm.
 ### Requirement: Catalog Database
 
 The system SHALL maintain a catalog stored as a single SQLite database file
-containing all image references, metadata, edit graphs, collections, and
+containing all image references, metadata, edit graphs, virtual folders, and
 application state.
 
 #### Scenario: Create new catalog
@@ -18,7 +18,7 @@ application state.
 
 #### Scenario: Open existing catalog
 - **WHEN** a user opens an existing catalog file
-- **THEN** all images, edits, collections, and metadata SHALL be loaded
+- **THEN** all images, edits, virtual folders, and metadata SHALL be loaded
 - **THEN** missing image files SHALL be flagged with their last known path
 
 ### Requirement: Catalogs from Before the Rename
@@ -91,20 +91,47 @@ France > Paris`) with add, rename, merge, and delete operations.
 - **THEN** all images tagged with the old keyword SHALL be updated
 - **THEN** child keywords SHALL retain their parent relationship
 
-### Requirement: Collections and Smart Collections
+### Requirement: Virtual Folders
 
-The system SHALL support user-curated collections (manual image groups) and
-smart collections (saved searches that update dynamically).
+The library SHALL organize photos in virtual folders. A virtual folder exists only
+in the catalog. It SHALL be independent of where files are stored, and SHALL
+be nestable to any depth. A photo SHALL be able to be in any number of virtual
+folders at the same time, or in none. Virtual folders take the place of
+collections in other applications.
 
-#### Scenario: Manual collection
-- **WHEN** a user creates a collection "Best of 2025" and adds 20 images
-- **THEN** the collection SHALL persist and be accessible from the library panel
+Adding photos to virtual folders, removing them, and changing the folders
+SHALL NEVER move, copy, rename, or delete a file.
 
-#### Scenario: Smart collection
-- **WHEN** a user creates a smart collection with rule
+#### Scenario: Photo in several folders
+- **WHEN** a user adds a photo that is in "Italy" to "Best of 2025" as well
+- **THEN** the photo SHALL be shown in both folders
+- **THEN** ratings and edits made in one folder SHALL be visible in the other
+- **THEN** the file SHALL stay where it is
+
+#### Scenario: Nested folders
+- **WHEN** a user selects a folder that has subfolders
+- **THEN** the grid SHALL show the photos of the folder and of all its subfolders,
+  each photo once
+
+#### Scenario: Remove from a folder
+- **WHEN** a user removes a photo from a virtual folder
+- **THEN** it SHALL stay in its other folders and in "All photos"
+
+#### Scenario: Delete a folder
+- **WHEN** a user deletes a virtual folder
+- **THEN** its subfolders SHALL be deleted as well, after a confirmation
+- **THEN** all of its photos SHALL stay in the library
+
+### Requirement: Smart Folders
+
+The system SHALL support smart folders: saved searches that are shown like virtual
+folders and update dynamically.
+
+#### Scenario: Smart folder
+- **WHEN** a user creates a smart folder with rule
   "rating >= 4 AND keyword contains 'landscape' AND captured within last 30 days"
-- **THEN** the collection SHALL automatically include all matching images
-- **THEN** the membership SHALL update as images are added or edited
+- **THEN** the folder SHALL automatically include all matching photos
+- **THEN** the membership SHALL update as photos are added or edited
 
 ### Requirement: Full-Text Search
 
@@ -203,46 +230,44 @@ default module in settings.
   in the grid view
 - **THEN** the most recently used filter and sort order SHALL be restored
 
-### Requirement: Drag-and-Drop Tag and Collection Assignment
+### Requirement: Assign Photos to Folders and Keywords
 
-The system SHALL support dragging photos from the grid view onto keywords
-and collections in the sidebar to assign them.
+The system SHALL support assigning one or more selected photos to virtual folders and
+keywords, by dragging them from the grid to the sidebar and with a menu.
 
-#### Scenario: Drag photo to keyword
-- **WHEN** a user drags one or more photos from the grid onto a keyword
-  in the keyword tree
-- **THEN** the keyword SHALL be added to all dragged photos
+#### Scenario: Drag photos to a virtual folder
+- **WHEN** a user drags one or more selected photos from the grid onto a folder
+- **THEN** all of them SHALL be added to this folder
+- **THEN** they SHALL stay in the folders they were in before
 - **THEN** a visual indication SHALL confirm the assignment
 
-#### Scenario: Drag photo to collection
-- **WHEN** a user drags one or more photos from the grid onto a collection
-  in the collections panel
-- **THEN** the photos SHALL be added to the collection
-- **THEN** dragging onto a smart collection SHALL NOT be allowed (membership
-  is rule-based)
+#### Scenario: Choose several folders
+- **WHEN** a user opens the folder menu for the selected photos
+- **THEN** it SHALL show for each folder whether all, some, or none of them are in it
+- **THEN** the user SHALL be able to change several folders without closing the menu
 
-#### Scenario: Drag photo to folder
-- **WHEN** a user drags one or more photos from the grid onto a folder
-  in the folder tree
-- **THEN** the photos SHALL be moved to that folder on disk (with user
-  confirmation)
-- **THEN** the catalog SHALL update the file paths
+#### Scenario: Drag photos to a smart folder
+- **WHEN** a user drags photos onto a smart folder
+- **THEN** this SHALL NOT be allowed (membership is rule-based)
+
+#### Scenario: Drag photos to a keyword
+- **WHEN** a user drags one or more photos from the grid onto a keyword
+- **THEN** the keyword SHALL be added to all dragged photos
 
 ### Requirement: Projects
 
-The system SHALL support projects as a top-level organizational unit above
-collections. A project SHALL group related collections, folders, and settings
-for a body of work (e.g. a client engagement or personal series).
+A project SHALL be a virtual folder at the top level with settings of its own, for a
+body of work (e.g. a client engagement or personal series). Everything that applies
+to virtual folders SHALL apply to projects: a photo can be in several of them.
 
 #### Scenario: Create project
 - **WHEN** a user creates a project "Wedding — Smith 2025"
-- **THEN** the project SHALL appear in the sidebar above collections
-- **THEN** collections and smart collections SHALL be assignable to the project
+- **THEN** the project SHALL appear in the sidebar above other folders
+- **THEN** it SHALL be able to contain virtual folders and smart folders
 
 #### Scenario: Project-scoped view
 - **WHEN** a user selects a project in the sidebar
-- **THEN** the grid SHALL show only photos belonging to that project's
-  collections and folders
+- **THEN** the grid SHALL show only photos in the project and its folders
 - **THEN** the filter bar SHALL scope its facets to the project
 
 #### Scenario: Project settings
@@ -281,20 +306,28 @@ controls for the most common filters.
 
 ### Requirement: Folder Tree Panel
 
-The library SHALL provide a navigable folder tree panel in the sidebar
-showing the filesystem folder structure of imported photos.
+The library SHALL provide a panel in the sidebar with the tree of virtual folders.
 
 #### Scenario: Browse by folder
 - **WHEN** a user clicks a folder in the folder tree
-- **THEN** the grid SHALL show only photos in that folder
+- **THEN** the grid SHALL show only photos in that folder and its subfolders
 - **THEN** subfolders SHALL be expandable and collapsible
-
-#### Scenario: Missing folder
-- **WHEN** a folder in the tree no longer exists on disk
-- **THEN** it SHALL be displayed with a missing indicator
-- **THEN** clicking it SHALL offer to relocate the folder
 
 #### Scenario: Folder context menu
 - **WHEN** a user right-clicks a folder in the tree
-- **THEN** options SHALL include: import into folder, export folder,
-  find missing photos, remove from catalog
+- **THEN** options SHALL include: import into folder, new subfolder, rename, and delete
+
+### Requirement: File Locations
+
+The library SHALL show where the file of a photo is stored, separate from virtual
+folders. The application SHALL NOT move files after the import.
+
+#### Scenario: Show the location
+- **WHEN** a user points at a photo in the grid
+- **THEN** the path of its file SHALL be shown
+
+#### Scenario: Missing file
+- **WHEN** the file of a photo no longer exists at its path
+- **THEN** the photo SHALL be displayed with a missing indicator
+- **THEN** the user SHALL be able to choose the new location of the file, or of the disk
+  folder for all photos in it

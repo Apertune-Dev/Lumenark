@@ -28,7 +28,7 @@ Lumenark was called Apertune until December 2026.
 - **Layer-based editing** — Capture One-style stackable, maskable adjustment
   layers as the core editing paradigm, not an afterthought
 - **Catalog DAM** — Lightroom-style library with ratings, color labels,
-  hierarchical keywords, collections, smart collections, and full-text search
+  hierarchical keywords, virtual folders, smart folders, and full-text search
 - **Tethered capture** — control your camera from the app, with live view and
   auto-import
 - **Local-first AI** — denoise, sharpen, super-resolution, subject masking, and
