@@ -1,12 +1,11 @@
 // Runs one step of a render plan: adjusts a color, blends it with the color below,
 // and mixes the result in by opacity and mask.
-// Must match cpu/mod.rs, cpu/blend.rs and cpu/mask.rs.
+// Must match adjust.rs, cpu/mod.rs, cpu/blend.rs and cpu/mask.rs.
 
 struct Params {
     origin: vec2f,
     pixel_step: vec2f,
     image_size: vec2f,
-    gain: f32,
     opacity: f32,
     blend_mode: u32,
     has_mask: u32,
@@ -14,9 +13,14 @@ struct Params {
     component_count: u32,
     feather: f32,
     density: f32,
+    has_tone: u32,
+    vibrance: f32,
+    saturation: f32,
     // Brighter light is reduced to `limit` before `gain` and `tint`.
-    tint: vec3f,
+    gain: vec3f,
     limit: f32,
+    tint: vec3f,
+    has_table: u32,
 }
 
 struct Component {
@@ -49,6 +53,11 @@ struct Piece {
 @group(0) @binding(5) var output: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(6) var<storage, read> pieces: array<Piece>;
 @group(0) @binding(7) var<storage, read> points: array<vec2f>;
+// Encoded values after the tone settings, for evenly spaced values before them.
+@group(0) @binding(8) var<storage, read> table: array<vec4f>;
+
+// Table entries for a range of 1.
+const TABLE_STEPS = 256.0;
 
 // Largest value of a half float. Clipping avoids infinity, and NaN after it.
 const MAX_LIGHT = 65504.0;
@@ -60,7 +69,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     let below = textureLoad(below_texture, id.xy, 0);
     let input = min(textureLoad(adjusted_texture, id.xy, 0).rgb, vec3f(params.limit));
-    let adjusted = input * params.gain + params.tint;
+    let adjusted = adjust(input * params.gain + params.tint);
 
     var amount = params.opacity;
     if params.has_mask != 0u {
@@ -73,6 +82,37 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         color += (blend(below.rgb, adjusted) - below.rgb) * amount;
     }
     textureStore(output, id.xy, vec4f(min(color, vec3f(MAX_LIGHT)), below.a));
+}
+
+// ---- Adjustments ----
+
+fn adjust(light: vec3f) -> vec3f {
+    if params.has_tone == 0u {
+        return light;
+    }
+    var color = encode(light);
+    if params.has_table != 0u {
+        color = vec3f(look_up(color.r).r, look_up(color.g).g, look_up(color.b).b);
+    }
+    return decode(saturate_color(color));
+}
+
+fn look_up(value: f32) -> vec3f {
+    let last = arrayLength(&table) - 1u;
+    let position = clamp(value * TABLE_STEPS, 0.0, f32(last));
+    let index = min(u32(position), last - 1u);
+    return mix(table[index].rgb, table[index + 1u].rgb, position - f32(index));
+}
+
+fn saturate_color(color: vec3f) -> vec3f {
+    let brightest = highest(color);
+    if brightest <= 0.0 {
+        return color;
+    }
+    let muted = lowest(color) / brightest;
+    let factor = (1.0 + params.saturation) * (1.0 + params.vibrance * muted);
+    let grey = luminance(color);
+    return max(grey + (color - grey) * factor, vec3f(0.0));
 }
 
 // ---- Masks ----

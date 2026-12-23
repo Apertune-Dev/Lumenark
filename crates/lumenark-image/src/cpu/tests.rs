@@ -14,7 +14,7 @@ fn render_grey(value: u8, graph: &EditGraph) -> u8 {
 
 fn exposed(value: u8, ev: f32) -> u8 {
     let mut graph = graph(vec![]);
-    graph.base.exposure = ev;
+    graph.base.light.exposure = ev;
     render_grey(value, &graph)
 }
 
@@ -100,7 +100,7 @@ fn test_range_masks_ignore_edits_below() {
         },
     }]));
     let mut graph = graph(vec![layer]);
-    graph.base.exposure = -1.0;
+    graph.base.light.exposure = -1.0;
     // White stays selected although the base already darkened it.
     assert_eq!(render_grey(255, &graph), 137);
 }

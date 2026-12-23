@@ -9,17 +9,18 @@ use std::sync::Arc;
 use eframe::{egui, egui_wgpu};
 use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::{Catalog, CatalogError};
-use lumenark_core::{BaseAdjustments, ImageRef};
+use lumenark_core::{AdjustmentKind, ImageRef};
 use lumenark_services::{
     ExportJob, ExportOutcome, ImageSession, OverwritePolicy, Renderer, ServiceError, load_photo,
     open_loaded,
 };
 use tracing::{error, warn};
 
+use crate::adjustments_panel::AdjustmentTools;
 use crate::canvas::ImageCanvas;
 use crate::histogram::HistogramView;
 use crate::layers_panel::LayerSelection;
-use crate::mask_tools::MaskTools;
+use crate::mask_tools::{MaskTools, picked_position};
 use crate::preview::PreviewTexture;
 use crate::settings::{Settings, SettingsFile, Tab, default_dock};
 use crate::tasks::{TaskResult, Tasks};
@@ -120,6 +121,8 @@ pub struct LumenarkApp {
     latest_request: u64,
     /// Selected layers in the layer stack.
     pub(crate) selection: LayerSelection,
+    /// Controls for adjustments.
+    pub(crate) adjustment_tools: AdjustmentTools,
     /// Tools for editing masks on the canvas.
     pub(crate) mask_tools: MaskTools,
     /// Whether to show the mask overlay on the canvas (hold `\`).
@@ -151,6 +154,7 @@ impl LumenarkApp {
             tasks: Tasks::new()?,
             latest_request: 0,
             selection: LayerSelection::default(),
+            adjustment_tools: AdjustmentTools::default(),
             mask_tools: MaskTools::default(),
             show_mask_overlay: false,
         };
@@ -275,6 +279,7 @@ impl LumenarkApp {
     /// Switch to another module and bring the panel it is about to the front.
     pub(crate) fn set_module(&mut self, module: Module) {
         self.module = module;
+        self.adjustment_tools.picks_grey = false;
         let tab = match module {
             Module::Layers => Tab::Layers,
             Module::Develop | Module::Export => Tab::Tools,
@@ -283,15 +288,6 @@ impl LumenarkApp {
             // Fails only for a tab that does not exist.
             let _ = self.settings.dock.set_active_tab(path);
         }
-    }
-
-    /// Apply a new exposure value and refresh the preview.
-    fn set_exposure(&mut self, ev: f32) {
-        let Some(session) = &mut self.session else {
-            return;
-        };
-        session.set_exposure(ev);
-        self.mark_edits_dirty();
     }
 
     /// Write pending edits to the catalog. On failure they stay pending.
@@ -633,38 +629,13 @@ impl LumenarkApp {
 
         self.ui_histogram(ui);
 
-        let mut ev = self
-            .session
-            .as_ref()
-            .map_or(0.0, |session| session.graph().base.exposure);
-
-        ui.add_enabled_ui(self.session.is_some(), |ui| {
-            let mut reset = false;
-            ui.horizontal(|ui| {
-                ui.strong("Exposure");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    reset |= ui.small_button("Reset").clicked();
-                });
-            });
-
-            ui.horizontal(|ui| {
-                reset |= ui
-                    .add(egui::Label::new("Exposure").sense(egui::Sense::click()))
-                    .on_hover_text("Double-click to reset")
-                    .double_clicked();
-
-                let slider = egui::Slider::new(&mut ev, BaseAdjustments::EXPOSURE_RANGE)
-                    .step_by(0.05)
-                    .custom_formatter(|value, _| format!("{value:+.2}"));
-                if ui.add(slider).changed() {
-                    self.set_exposure(ev);
-                }
-            });
-
-            if reset {
-                self.set_exposure(0.0);
+        if let Some(session) = &mut self.session {
+            let mut adjustments = session.graph().base.clone();
+            if self.adjustment_tools.ui_background(ui, &mut adjustments) {
+                session.set_adjustments(adjustments);
+                self.mark_edits_dirty();
             }
-        });
+        }
 
         if let Some(session) = &self.session {
             let image_ref = session.image_ref();
@@ -730,7 +701,7 @@ impl LumenarkApp {
         } else if pressed(command, egui::Key::Z) {
             self.travel(ImageSession::undo);
         } else if pressed(shift, egui::Key::N) {
-            self.add_exposure_layer();
+            self.add_adjustment_layer(AdjustmentKind::Light);
         }
 
         // Elsewhere, the selected layers may not be visible.
@@ -799,7 +770,27 @@ impl LumenarkApp {
                 Err(e) => self.show_error("Failed to edit mask", &e),
             }
         }
+        if self.module == Module::Develop
+            && self.adjustment_tools.picks_grey
+            && let Some(position) = picked_position(ui, area, photo)
+        {
+            self.pick_white_balance(position);
+            ctx.request_repaint();
+        }
         self.canvas.ui_zoom(ui, area, image_size);
+    }
+
+    fn pick_white_balance(&mut self, position: [f32; 2]) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if session.pick_white_balance(position) {
+            self.adjustment_tools.picks_grey = false;
+            self.mark_edits_dirty();
+            self.show_status("White balance set");
+        } else {
+            self.show_status("Too dark to see a color there. Click on a brighter grey");
+        }
     }
 
     /// Render the status bar.

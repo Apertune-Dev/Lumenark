@@ -51,6 +51,6 @@ pub fn complex_graph() -> EditGraph {
     contrast.opacity = 0.7;
 
     let mut graph = graph(vec![Layer::group("Group", vec![sky, contrast])]);
-    graph.base.exposure = 0.3;
+    graph.base.light.exposure = 0.3;
     graph
 }

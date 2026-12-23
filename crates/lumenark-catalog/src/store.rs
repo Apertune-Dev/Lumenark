@@ -455,7 +455,7 @@ mod tests {
 
         // Update with an exposure layer
         let mut graph = EditGraph::new(image_id);
-        graph.base.exposure = 0.5;
+        graph.base.light.exposure = 0.5;
         graph.add_layer(Layer::exposure(0.25));
         catalog.update_edit_graph(image_id, &graph).unwrap();
 
@@ -525,7 +525,7 @@ mod tests {
         let catalog = Catalog::in_memory().unwrap();
         let image = make_test_image("a.jpg");
         let mut graph = EditGraph::new(image.id);
-        graph.base.exposure = 1.0;
+        graph.base.light.exposure = 1.0;
         catalog.insert_image_with_graph(&image, &graph).unwrap();
 
         let copy = catalog.create_variant(image.id).unwrap();
@@ -534,11 +534,14 @@ mod tests {
 
         let (_, mut copy_graph) = catalog.get_image(copy.id).unwrap();
         assert_eq!(copy_graph.image_id, copy.id);
-        assert_eq!(copy_graph.base.exposure, 1.0);
-        copy_graph.base.exposure = -1.0;
+        assert_eq!(copy_graph.base.light.exposure, 1.0);
+        copy_graph.base.light.exposure = -1.0;
         catalog.update_edit_graph(copy.id, &copy_graph).unwrap();
 
-        assert_eq!(catalog.get_image(image.id).unwrap().1.base.exposure, 1.0);
+        assert_eq!(
+            catalog.get_image(image.id).unwrap().1.base.light.exposure,
+            1.0
+        );
         let found = catalog.find_by_path(&image.path).unwrap().unwrap();
         assert_eq!(found.id, image.id);
     }
@@ -556,7 +559,7 @@ mod tests {
             catalog.insert_image(&image).unwrap();
 
             let mut graph = EditGraph::new(image_id);
-            graph.base.exposure = 1.0;
+            graph.base.light.exposure = 1.0;
             catalog.update_edit_graph(image_id, &graph).unwrap();
         }
 
@@ -567,7 +570,7 @@ mod tests {
 
             let (retrieved, graph) = catalog.get_image(image_id).unwrap();
             assert_eq!(retrieved.filename, "persist.jpg");
-            assert_eq!(graph.base.exposure, 1.0);
+            assert_eq!(graph.base.light.exposure, 1.0);
         }
     }
 

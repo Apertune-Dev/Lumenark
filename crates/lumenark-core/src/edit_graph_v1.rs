@@ -31,7 +31,7 @@ impl EditGraph {
     /// layers, and the app only ever created one. That sum becomes the base exposure.
     pub fn upgrade(self) -> CurrentGraph {
         let mut graph = CurrentGraph::new(self.image_id);
-        graph.base.exposure = self
+        graph.base.light.exposure = self
             .layers
             .iter()
             .filter(|layer| layer.enabled)
@@ -62,7 +62,7 @@ mod tests {
 
         let graph = CurrentGraph::from_json(json).unwrap();
         assert_eq!(graph.version, CurrentGraph::CURRENT_VERSION);
-        assert_eq!(graph.base.exposure, 1.5);
+        assert_eq!(graph.base.light.exposure, 1.5);
         assert!(graph.layers.is_empty());
     }
 }

@@ -4,13 +4,13 @@ use std::collections::HashSet;
 
 use eframe::egui::{self, Color32};
 use lumenark_core::{
-    BaseAdjustments, BlendMode, ColorTag, Layer, LayerId, LayerType, Mask, MaskCombine, MaskShape,
+    AdjustmentKind, BlendMode, ColorTag, Layer, LayerId, LayerType, Mask, MaskCombine, MaskShape,
 };
 use lumenark_services::{
     ImageSession, ServiceError, add_layer, add_mask_component, clear_brush_strokes,
     duplicate_layer, group_layers, move_layer_to, remove_layer, remove_mask_component,
-    rename_layer, reorder_layer, set_layer_blend_mode, set_layer_color_tag, set_layer_enabled,
-    set_layer_exposure, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
+    rename_layer, reorder_layer, set_layer_adjustments, set_layer_blend_mode, set_layer_color_tag,
+    set_layer_enabled, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
     set_mask_density, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
 
@@ -112,6 +112,15 @@ fn shown_order(layers: &[Layer], collapsed: &HashSet<LayerId>) -> Vec<LayerId> {
     .collect()
 }
 
+/// Exposure for the layer list. Empty if there is none.
+fn exposure_label(ev: f32) -> String {
+    if ev == 0.0 {
+        String::new()
+    } else {
+        format!("{ev:+.2} EV")
+    }
+}
+
 fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
@@ -144,14 +153,14 @@ impl LumenarkApp {
             .unwrap_or_default()
     }
 
-    pub(crate) fn add_exposure_layer(&mut self) {
+    pub(crate) fn add_adjustment_layer(&mut self, kind: AdjustmentKind) {
         let added = self.edit("Failed to add layer", |session| {
-            Ok(add_layer(session, Layer::exposure(0.0)))
+            Ok(add_layer(session, Layer::adjustment(kind)))
         });
         if let Some(id) = added {
             self.set_module(Module::Layers);
             self.select_layers(vec![id]);
-            self.show_status("Added exposure layer");
+            self.show_status(format!("Added layer: {}", kind.name()));
         }
     }
 
@@ -245,7 +254,7 @@ impl LumenarkApp {
 
         // Clone layer data to avoid borrow conflicts during rendering.
         let layers = session.graph().layers.clone();
-        let base_exposure = session.graph().base.exposure;
+        let base_exposure = session.graph().base.light.exposure;
 
         egui::ScrollArea::vertical()
             .auto_shrink(false)
@@ -260,7 +269,7 @@ impl LumenarkApp {
                     ui.label("🔒");
                     ui.strong("Background");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(format!("{base_exposure:+.2} EV"));
+                        ui.label(exposure_label(base_exposure));
                     });
                 });
             });
@@ -270,12 +279,17 @@ impl LumenarkApp {
         let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
         ui.horizontal_wrapped(|ui| {
             ui.menu_button("+ Layer", |ui| {
-                if ui.button("Exposure").clicked() {
-                    self.add_exposure_layer();
+                for kind in AdjustmentKind::ALL {
+                    if ui.button(kind.name()).clicked() {
+                        self.add_adjustment_layer(kind);
+                    }
                 }
             })
             .response
-            .on_hover_text(format!("Add a layer ({command}+Shift+N)"));
+            .on_hover_text(format!(
+                "Add a layer. More adjustments can be added to it later.\n\
+                 {command}+Shift+N adds one with Light."
+            ));
 
             let has_selection = !self.selection.layers.is_empty();
             let button = |ui: &mut egui::Ui, name: &str, help: String| {
@@ -446,7 +460,9 @@ impl LumenarkApp {
         }
 
         ui.label(match &layer.layer_type {
-            LayerType::Exposure { ev } => format!("{ev:+.2}"),
+            LayerType::Adjustments(adjustments) => {
+                exposure_label(adjustments.light.unwrap_or_default().exposure)
+            }
             LayerType::Group { layers } => format!("({})", layers.len()),
         });
         if layer.opacity < 1.0 {
@@ -579,19 +595,14 @@ impl LumenarkApp {
         });
 
         match &layer.layer_type {
-            LayerType::Exposure { ev } => {
-                let mut ev = *ev;
-                ui.horizontal(|ui| {
-                    ui.label("Exposure");
-                    let slider = egui::Slider::new(&mut ev, BaseAdjustments::EXPOSURE_RANGE)
-                        .step_by(0.05)
-                        .custom_formatter(|v, _| format!("{v:+.2}"));
-                    if ui.add(slider).changed() {
-                        self.edit("Failed to set exposure", |session| {
-                            set_layer_exposure(session, id, ev)
-                        });
-                    }
-                });
+            LayerType::Adjustments(adjustments) => {
+                let mut adjustments = adjustments.clone();
+                ui.separator();
+                if self.adjustment_tools.ui_layer(ui, id, &mut adjustments) {
+                    self.edit("Failed to change adjustments", |session| {
+                        set_layer_adjustments(session, id, adjustments)
+                    });
+                }
             }
             LayerType::Group { layers } => {
                 let count = layers.len();

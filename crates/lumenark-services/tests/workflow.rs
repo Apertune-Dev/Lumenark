@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
-use lumenark_core::EditGraph;
+use lumenark_core::{Adjustments, EditGraph};
 use lumenark_services::{
     ExportJob, ExportOutcome, OverwritePolicy, Renderer, ServiceError, export_image,
     export_image_with_policy, open_image,
@@ -28,11 +28,11 @@ fn edits_are_restored_and_exported_without_touching_the_original() {
     let catalog = Catalog::in_memory().unwrap();
 
     let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
-    session.set_exposure(-1.0);
+    session.set_adjustments(Adjustments::with_exposure(-1.0));
     session.save(&catalog).unwrap();
 
     let reopened = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
-    assert_eq!(reopened.graph().base.exposure, -1.0);
+    assert_eq!(reopened.graph().base.light.exposure, -1.0);
     assert_eq!(catalog.count().unwrap(), 1);
 
     let output = dir.path().join("out.png");
@@ -55,7 +55,7 @@ fn export_refuses_to_overwrite_originals() {
 
     open_image(Some(&catalog), &Renderer::cpu(), &b).unwrap();
     let mut session = open_image(Some(&catalog), &Renderer::cpu(), &a).unwrap();
-    session.set_exposure(-1.0);
+    session.set_adjustments(Adjustments::with_exposure(-1.0));
     session.save(&catalog).unwrap();
 
     std::fs::create_dir(dir.path().join("sub")).unwrap();
@@ -192,7 +192,7 @@ fn unreadable_edits_fail_instead_of_opening_a_partial_session() {
 
     // A NaN exposure serializes to null, which cannot be loaded back.
     let mut graph = EditGraph::new(id);
-    graph.base.exposure = f32::NAN;
+    graph.base.light.exposure = f32::NAN;
     catalog.update_edit_graph(id, &graph).unwrap();
 
     let result = open_image(Some(&catalog), &Renderer::cpu(), &source);
@@ -214,9 +214,9 @@ fn a_background_export_does_not_see_later_edits() {
     let output = dir.path().join("b.png");
     let mut session = open_image(None, &Renderer::cpu(), &source).unwrap();
 
-    session.set_exposure(-1.0);
+    session.set_adjustments(Adjustments::with_exposure(-1.0));
     let job = ExportJob::new(None, &session, &output, 90, OverwritePolicy::Error).unwrap();
-    session.set_exposure(0.0);
+    session.set_adjustments(Adjustments::with_exposure(0.0));
     let thread = std::thread::spawn(move || job.run(&Renderer::cpu()));
     let outcome = thread.join().unwrap().unwrap();
 
@@ -232,7 +232,7 @@ fn edits_that_could_not_be_saved_can_be_saved_later() {
     let path = dir.path().join("test.lumcat");
     let catalog = Catalog::open_or_create(&path).unwrap();
     let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
-    session.set_exposure(1.5);
+    session.set_adjustments(Adjustments::with_exposure(1.5));
 
     let other_program = rusqlite::Connection::open(&path).unwrap();
     other_program.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -241,5 +241,24 @@ fn edits_that_could_not_be_saved_can_be_saved_later() {
     session.save(&catalog).unwrap();
 
     let reopened = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
-    assert_eq!(reopened.graph().base.exposure, 1.5);
+    assert_eq!(reopened.graph().base.light.exposure, 1.5);
+}
+
+#[test]
+fn picked_white_balance_is_saved_and_exported_as_grey() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("warm.png");
+    RgbaImage::from_pixel(8, 8, Rgba([170, 140, 110, 255]))
+        .save(&source)
+        .unwrap();
+    let catalog = Catalog::in_memory().unwrap();
+    let renderer = Renderer::cpu();
+
+    let mut session = open_image(Some(&catalog), &renderer, &source).unwrap();
+    assert!(session.pick_white_balance([0.5, 0.5]));
+    session.save(&catalog).unwrap();
+
+    let reopened = open_image(Some(&catalog), &renderer, &source).unwrap();
+    let [red, green, blue, _] = reopened.render_full(&renderer).unwrap().get_pixel(4, 4).0;
+    assert!(red.abs_diff(green) <= 1 && green.abs_diff(blue) <= 1);
 }

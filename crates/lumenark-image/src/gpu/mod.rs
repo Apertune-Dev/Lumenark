@@ -23,7 +23,7 @@ use crate::error::ImageError;
 use crate::histogram::{Histogram, sample_view};
 use crate::plan::{Combine, Operation, Plan, Step};
 use crate::view::View;
-use params::{CombineParams, PieceParams, SampleParams, ShapeParams};
+use params::{CombineParams, PieceParams, SampleParams, ShapeParams, table_params};
 use pipelines::{Pipelines, WORKING_FORMAT};
 use shaders::ShaderSources;
 
@@ -368,12 +368,12 @@ impl GpuRenderer {
                     backdrops.push(current.clone());
                     continue;
                 }
-                Step::Apply(operation, combine) => (current.clone(), *operation, combine),
+                Step::Apply(operation, combine) => (current.clone(), operation, combine),
                 Step::EndGroup(combine) => {
                     let Some(below) = backdrops.pop() else {
                         continue;
                     };
-                    (below, Operation::Gain(1.0), combine)
+                    (below, &Operation::Gain(1.0), combine)
                 }
             };
             let result = frame.combine(&below, &current, &original, operation, combine);
@@ -562,7 +562,7 @@ impl Frame<'_> {
         below: &wgpu::Texture,
         adjusted: &wgpu::Texture,
         original: &wgpu::Texture,
-        operation: Operation,
+        operation: &Operation,
         combine: &Combine,
     ) -> wgpu::Texture {
         let params = CombineParams::new(self.view, self.image_size, operation, combine);
@@ -572,6 +572,9 @@ impl Frame<'_> {
         let (pieces, points) = PieceParams::for_brushes(&combine.brushes, self.image_size);
         let pieces = self.buffer(&pieces, wgpu::BufferUsages::STORAGE);
         let points = self.buffer(&points, wgpu::BufferUsages::STORAGE);
+
+        let table = table_params(operation);
+        let table = self.buffer(&table, wgpu::BufferUsages::STORAGE);
 
         let output = self.working_texture();
         let [below, adjusted, original, target] =
@@ -587,6 +590,7 @@ impl Frame<'_> {
                 wgpu::BindingResource::TextureView(&target),
                 pieces.as_entire_binding(),
                 points.as_entire_binding(),
+                table.as_entire_binding(),
             ],
         );
         output

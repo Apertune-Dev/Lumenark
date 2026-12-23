@@ -6,8 +6,8 @@
 //! frontends.
 
 use lumenark_core::{
-    BlendMode, BrushStroke, ColorTag, Layer, LayerId, LayerType, Mask, MaskCombine, MaskComponent,
-    MaskShape,
+    BlendMode, BrushStroke, ColorTag, Layer, LayerAdjustments, LayerId, LayerType, Mask,
+    MaskCombine, MaskComponent, MaskShape,
 };
 
 use crate::error::ServiceError;
@@ -150,19 +150,19 @@ pub fn set_layer_color_tag(
     Ok(())
 }
 
-/// Set the exposure EV of an exposure layer.
-pub fn set_layer_exposure(
+/// Set the adjustments of a layer. Fails for groups.
+pub fn set_layer_adjustments(
     session: &mut ImageSession,
     id: LayerId,
-    ev: f32,
+    adjustments: LayerAdjustments,
 ) -> Result<(), ServiceError> {
     let layer = find_layer_mut(session, id)?;
     match &mut layer.layer_type {
-        LayerType::Exposure { ev: current } => {
-            *current = ev;
+        LayerType::Adjustments(current) => {
+            *current = adjustments;
             Ok(())
         }
-        _ => Err(ServiceError::LayerNotFound(id)),
+        LayerType::Group { .. } => Err(ServiceError::LayerNotFound(id)),
     }
 }
 

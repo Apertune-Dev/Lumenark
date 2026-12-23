@@ -256,16 +256,10 @@ impl MaskTools {
         layer: LayerId,
         smoothness: f32,
     ) -> Result<Outcome, ServiceError> {
-        let response = ui
-            .interact(area, ui.scope_id().with("picker"), Sense::click())
-            .on_hover_cursor(CursorIcon::Crosshair);
-        let picked = response
-            .interact_pointer_pos()
-            .filter(|pointer| response.clicked() && photo.contains(*pointer));
-        let Some(pointer) = picked else {
+        let Some(position) = picked_position(ui, area, photo) else {
             return Ok(Outcome::default());
         };
-        let luminance = session.luminance_at(to_photo(photo, pointer));
+        let luminance = session.luminance_at(position);
         let shape = MaskShape::LuminanceRange {
             min: (luminance - PICKED_RANGE).max(0.0),
             max: (luminance + PICKED_RANGE).min(1.0),
@@ -405,6 +399,17 @@ fn draw_gradient(ui: &egui::Ui, photo: Rect, shape: &MaskShape) {
             Stroke::new(2.0_f32, Color32::WHITE),
         );
     }
+}
+
+/// Let the user click on the photo. Returns the clicked position.
+pub fn picked_position(ui: &egui::Ui, area: Rect, photo: Rect) -> Option<[f32; 2]> {
+    let response = ui
+        .interact(area, ui.scope_id().with("picker"), Sense::click())
+        .on_hover_cursor(CursorIcon::Crosshair);
+    response
+        .interact_pointer_pos()
+        .filter(|pointer| response.clicked() && photo.contains(*pointer))
+        .map(|pointer| to_photo(photo, pointer))
 }
 
 /// Position on the photo as fractions of its size. Outside, they are below 0 or

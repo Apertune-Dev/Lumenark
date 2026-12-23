@@ -97,6 +97,7 @@ fn run(plan: &Plan, input: MaskInput, backdrops: &mut Vec<Rgb>) -> Rgb {
             Step::Apply(operation, how) => {
                 let adjusted = match operation {
                     Operation::Gain(gain) => color.map(|c| c * gain),
+                    Operation::Adjust(adjust) => adjust.apply(color),
                     Operation::Tint(tint) => {
                         std::array::from_fn(|i| color[i].min(1.0) * 0.5 + tint[i] * 0.5)
                     }

@@ -6,6 +6,7 @@ use image::RgbaImage;
 use lumenark_core::{EditGraph, Mask};
 use tracing::{info, warn};
 
+use crate::adjust;
 use crate::color::{decode_u8, encode, luminance};
 use crate::cpu;
 use crate::error::ImageError;
@@ -263,6 +264,31 @@ impl Photo {
     /// Width and height in pixels.
     pub fn size(&self) -> [u32; 2] {
         self.source.image().dimensions().into()
+    }
+
+    /// Temperature and tint that make the unedited photo grey at a position given
+    /// as fractions of its size. `None` if it is too dark there.
+    pub fn neutral_white_balance(&self, [x, y]: [f32; 2]) -> Option<[f32; 2]> {
+        /// Averages the noise of single pixels.
+        const RADIUS: u32 = 2;
+
+        let image = self.source.image();
+        let range = |position: f32, side: u32| {
+            let center = ((position * side as f32) as u32).min(side - 1);
+            center.saturating_sub(RADIUS)..=(center + RADIUS).min(side - 1)
+        };
+        let mut sum = [0.0; 3];
+        let mut count = 0.0;
+        for y in range(y, image.height()) {
+            for x in range(x, image.width()) {
+                let [red, green, blue, _] = image.get_pixel(x, y).0;
+                for (sum, value) in sum.iter_mut().zip([red, green, blue]) {
+                    *sum += decode_u8(value);
+                }
+                count += 1.0;
+            }
+        }
+        adjust::neutralize(sum.map(|sum| sum / count))
     }
 
     /// Brightness of the unedited photo at a position given as fractions of its
