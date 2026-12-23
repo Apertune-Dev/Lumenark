@@ -96,7 +96,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
-| White balance has no Kelvin values or presets. RAW files start with the value of the camera | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |
 | Importing by USB was tested with a simulated camera only | Before the first release (needs hardware) |
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
