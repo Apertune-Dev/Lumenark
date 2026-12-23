@@ -3,7 +3,7 @@
 //! Hues are those of Oklab (Björn Ottosson, 2020), where colors with the same hue look alike,
 //! no matter how bright or strong they are. All of this must match `grade.wgsl`.
 
-use lumenark_core::{ColorGrading, ColorMixer, MixerColor, ToneTint};
+use lumenark_core::{BlackWhite, ColorGrading, ColorMixer, MixerColor, ToneTint};
 
 use crate::color::{
     Matrix, Rgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode, encode, multiply, wide_luminance,
@@ -134,6 +134,16 @@ pub struct Mixer {
 }
 
 impl Mixer {
+    /// Black and white, which is the only thing that is left of the color mixer then.
+    pub fn black_white(settings: &BlackWhite) -> Option<Self> {
+        settings.enabled.then(|| Self {
+            colors: MixerColor::ALL.map(|color| {
+                let stops = MOST_STOPS * settings.get(color) / 100.0;
+                [HUES[color as usize], 0.0, -1.0, stops]
+            }),
+        })
+    }
+
     /// `None` if it changes nothing.
     pub fn new(mixer: &ColorMixer) -> Option<Self> {
         let colors = MixerColor::ALL.map(|color| {
@@ -341,6 +351,26 @@ mod tests {
             let before = if color == dark { 0.2 } else { 0.85 };
             assert!((wide_luminance(color) - before).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn test_black_and_white() {
+        let grey_of = |settings: &BlackWhite, color: Rgb| {
+            let result = Mixer::black_white(settings).unwrap().apply(color);
+            let [low, high] = [f32::min, f32::max].map(|f| result.into_iter().reduce(f).unwrap());
+            assert!(high - low < 1e-4, "{result:?} is not grey");
+            result[0]
+        };
+        let mut settings = BlackWhite::default();
+        assert_eq!(Mixer::black_white(&settings), None);
+        settings.enabled = true;
+        let (red, blue) = ([0.4, 0.05, 0.05], [0.05, 0.1, 0.5]);
+        let before = [red, blue].map(|color| grey_of(&settings, color));
+        assert!((grey_of(&settings, [0.3; 3]) - 0.3).abs() < 1e-3);
+        settings.set_filter(3);
+        let after = [red, blue].map(|color| grey_of(&settings, color));
+        assert!(after[0] > 1.2 * before[0] && after[1] < 0.6 * before[1]);
+        assert!((grey_of(&settings, [0.3; 3]) - 0.3).abs() < 1e-3);
     }
 
     #[test]

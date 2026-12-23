@@ -9,11 +9,21 @@ mod mask;
 use half::f16;
 
 use crate::color::Rgb;
+use crate::effects::Place;
 use crate::linear_image::{LinearImage, Pixel};
 use crate::plan::{Combine, Operation, Plan, Step};
 use crate::source::Source;
 use crate::view::{Sampling, View};
 use mask::MaskInput;
+
+/// What a pixel needs besides its color.
+#[derive(Clone, Copy)]
+struct Input<'a> {
+    mask: MaskInput,
+    place: &'a Place,
+    /// The pixel in the view.
+    pixel: [u32; 2],
+}
 
 /// Render everything the crop contains at full resolution.
 pub fn render_full(source: &Source, plan: &Plan) -> LinearImage {
@@ -35,16 +45,21 @@ pub fn render_full(source: &Source, plan: &Plan) -> LinearImage {
     }
 
     let image_size = [image.width() as f32, image.height() as f32];
+    let place = View::full(size).sampling(plan, size).place;
     let mut result = LinearImage::new(image.width(), image.height());
     result.for_each_row(|y, row, backdrops| {
         for (x, pixel) in (0..).zip(row) {
             let [r, g, b, alpha] = image.get(x, y);
-            let input = MaskInput {
-                position: [x as f32 + 0.5, y as f32 + 0.5],
-                image_size,
-                original: [r, g, b],
+            let input = Input {
+                mask: MaskInput {
+                    position: [x as f32 + 0.5, y as f32 + 0.5],
+                    image_size,
+                    original: [r, g, b],
+                },
+                place: &place,
+                pixel: [x, y],
             };
-            *pixel = to_pixel(run(&plan.steps, input, input.original, backdrops), alpha);
+            *pixel = to_pixel(run(&plan.steps, input, [r, g, b], backdrops), alpha);
         }
     });
     result
@@ -103,10 +118,14 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
     let original = render_pixels(source, &unedited, view);
     let input = |x, y| {
         let [r, g, b, _] = original.get(x, y);
-        MaskInput {
-            position: sampling.position(x, y),
-            image_size,
-            original: [r, g, b],
+        Input {
+            mask: MaskInput {
+                position: sampling.position(x, y),
+                image_size,
+                original: [r, g, b],
+            },
+            place: &sampling.place,
+            pixel: [x, y],
         }
     };
     let mut current = original.clone();
@@ -164,12 +183,16 @@ fn render_pixels(source: &Source, plan: &Plan, view: View) -> LinearImage {
         for (x, pixel) in (0..).zip(row) {
             let position = sampling.position(x, y);
             let [r, g, b, alpha] = corrected(level, level_scale, &sampling, position);
-            let input = MaskInput {
-                position,
-                image_size,
-                original: [r, g, b],
+            let input = Input {
+                mask: MaskInput {
+                    position,
+                    image_size,
+                    original: [r, g, b],
+                },
+                place: &sampling.place,
+                pixel: [x, y],
             };
-            *pixel = to_pixel(run(&plan.steps, input, input.original, backdrops), alpha);
+            *pixel = to_pixel(run(&plan.steps, input, [r, g, b], backdrops), alpha);
         }
     });
     output
@@ -184,13 +207,18 @@ fn to_pixel(color: Rgb, alpha: f32) -> Pixel {
 }
 
 /// Change the color of one pixel. `backdrops` is empty scratch space.
-fn run(steps: &[Step], input: MaskInput, mut color: Rgb, backdrops: &mut Vec<Rgb>) -> Rgb {
+fn run(steps: &[Step], input: Input, mut color: Rgb, backdrops: &mut Vec<Rgb>) -> Rgb {
     for step in steps {
         match step {
             Step::Apply(operation, how) => {
                 let adjusted = match operation {
                     Operation::Gain(gain) => color.map(|c| c * gain),
                     Operation::Adjust(adjust) => adjust.apply(color),
+                    Operation::Effects(effects) => {
+                        let [x, y] = input.pixel;
+                        let position = input.place.position(x, y);
+                        effects.at(input.place).apply(color, position)
+                    }
                     Operation::Look(look) => look.apply(color),
                     Operation::Tint(tint) => {
                         std::array::from_fn(|i| color[i].min(1.0) * 0.5 + tint[i] * 0.5)
@@ -211,11 +239,11 @@ fn run(steps: &[Step], input: MaskInput, mut color: Rgb, backdrops: &mut Vec<Rgb
     color
 }
 
-fn combine(how: &Combine, input: MaskInput, below: Rgb, adjusted: Rgb) -> Rgb {
+fn combine(how: &Combine, input: Input, below: Rgb, adjusted: Rgb) -> Rgb {
     let mask = how
         .mask
         .as_ref()
-        .map_or(1.0, |m| mask::strength(m, &how.prepared, input));
+        .map_or(1.0, |m| mask::strength(m, &how.prepared, input.mask));
     let amount = how.opacity * mask;
     if amount <= 0.0 {
         return below;

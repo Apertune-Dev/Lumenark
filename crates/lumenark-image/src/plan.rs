@@ -13,6 +13,7 @@ use crate::adjust::Adjust;
 use crate::brush::{self, Prepared};
 use crate::color::Rgb;
 use crate::detail::{Denoise, Filter, Sharpen};
+use crate::effects::Effects;
 use crate::error::ImageError;
 use crate::look::Look;
 
@@ -44,6 +45,8 @@ pub enum Operation {
     Gain(f32),
     /// Change color and tone.
     Adjust(Arc<Adjust>),
+    /// Add a vignette and grain.
+    Effects(Effects),
     /// Apply the curve of a RAW photo, after which light is for a display.
     Look(Arc<Look>),
     /// Mix the visible color with the same amount of another one, in linear
@@ -53,11 +56,13 @@ pub enum Operation {
 }
 
 impl From<&Adjustments> for Operation {
-    /// Everything except the filters.
+    /// Everything except the filters and effects.
     fn from(adjustments: &Adjustments) -> Self {
         let adjustments = &Adjustments {
             noise_reduction: Default::default(),
             sharpening: Default::default(),
+            vignette: Default::default(),
+            grain: Default::default(),
             ..adjustments.clone()
         };
         // Much faster, and steps like this can be combined.
@@ -179,14 +184,23 @@ impl Plan {
 }
 
 /// Noise is reduced before the other adjustments, which could make it stronger. Sharpening
-/// comes last, since they could change its strength.
+/// comes after them, since they could change its strength. Grain must not be sharpened.
 fn add_adjustments(steps: &mut Vec<Step>, adjustments: &Adjustments, combine: Combine) {
     let denoise = Denoise::new(&adjustments.noise_reduction).map(Filter::Denoise);
     let sharpen = Sharpen::new(&adjustments.sharpening).map(Filter::Sharpen);
+    let effects = Effects::new(adjustments).map(Operation::Effects);
     let operation = Operation::from(adjustments);
     if denoise.is_none() && sharpen.is_none() {
-        steps.push(Step::Apply(operation, combine));
-        return;
+        // A single operation needs no group.
+        let single = match effects {
+            None => Some(operation.clone()),
+            Some(_) if operation == Operation::Gain(1.0) => effects.clone(),
+            Some(_) => None,
+        };
+        if let Some(operation) = single {
+            steps.push(Step::Apply(operation, combine));
+            return;
+        }
     }
     // A group combines the result of all steps with what is below.
     let is_group = combine != Combine::REPLACE;
@@ -198,6 +212,7 @@ fn add_adjustments(steps: &mut Vec<Step>, adjustments: &Adjustments, combine: Co
         steps.push(Step::Apply(operation, Combine::REPLACE));
     }
     steps.extend(sharpen.map(Step::Filter));
+    steps.extend(effects.map(|effects| Step::Apply(effects, Combine::REPLACE)));
     if is_group {
         steps.push(Step::EndGroup(combine));
     }
@@ -244,6 +259,32 @@ mod tests {
 
         let plan = Plan::new(&graph(vec![disabled, transparent]), None).unwrap();
         assert_eq!(plan.steps.len(), 1); // only the base
+    }
+
+    #[test]
+    fn test_effects_are_combined_with_other_adjustments() {
+        let mut layer = Layer::exposure(0.0);
+        if let LayerType::Adjustments(adjustments) = &mut layer.layer_type {
+            adjustments.grain.amount = 20.0;
+        }
+        let steps = |layer: &Layer| Plan::new(&graph(vec![layer.clone()]), None).unwrap().steps;
+        assert!(matches!(
+            steps(&layer)[1..],
+            [Step::Apply(Operation::Effects(_), _)]
+        ));
+        if let LayerType::Adjustments(adjustments) = &mut layer.layer_type {
+            adjustments.light.exposure = 1.0;
+        }
+        layer.opacity = 0.5;
+        assert!(matches!(
+            steps(&layer)[1..],
+            [
+                Step::BeginGroup,
+                Step::Apply(Operation::Gain(2.0), _),
+                Step::Apply(Operation::Effects(_), _),
+                Step::EndGroup(_),
+            ]
+        ));
     }
 
     #[test]

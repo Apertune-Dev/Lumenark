@@ -4,20 +4,20 @@
 
 use serde_json::{Value, json};
 
-use crate::edit_graph::EditGraph as CurrentGraph;
 use crate::error::CoreError;
 use crate::perspective::Perspective;
 
-/// Convert to the current format.
-pub fn upgrade(mut graph: Value) -> Result<CurrentGraph, CoreError> {
+/// Convert to version 9.
+pub fn upgrade(mut graph: Value) -> Result<Value, CoreError> {
     graph["geometry"]["perspective"] = serde_json::to_value(Perspective::default())?;
-    graph["version"] = json!(CurrentGraph::CURRENT_VERSION);
-    Ok(serde_json::from_value(graph)?)
+    graph["version"] = json!(9);
+    Ok(graph)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::edit_graph::EditGraph as CurrentGraph;
     use crate::image_ref::ImageId;
 
     #[test]

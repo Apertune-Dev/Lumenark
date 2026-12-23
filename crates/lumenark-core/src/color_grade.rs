@@ -80,6 +80,63 @@ impl ColorMixer {
     }
 }
 
+/// Shows the photo without color. This replaces the color mixer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlackWhite {
+    pub enabled: bool,
+    /// How bright each color gets, in the order of [`MixerColor::ALL`]. See
+    /// [`ADJUSTMENT_RANGE`](crate::ADJUSTMENT_RANGE).
+    brightness: [f32; 8],
+}
+
+impl BlackWhite {
+    /// Settings that look like photos taken through a colored filter.
+    pub const FILTERS: [(&'static str, [f32; 8]); 6] = [
+        ("None", [0.0; 8]),
+        (
+            "Yellow",
+            [10.0, 20.0, 25.0, 10.0, -20.0, -40.0, -30.0, -5.0],
+        ),
+        (
+            "Orange",
+            [30.0, 40.0, 25.0, -10.0, -45.0, -70.0, -45.0, 5.0],
+        ),
+        ("Red", [60.0, 45.0, 15.0, -35.0, -75.0, -100.0, -50.0, 30.0]),
+        (
+            "Green",
+            [-45.0, -15.0, 20.0, 45.0, 10.0, -35.0, -50.0, -50.0],
+        ),
+        ("Blue", [-60.0, -55.0, -40.0, -20.0, 30.0, 60.0, 45.0, 0.0]),
+    ];
+
+    pub fn get(&self, color: MixerColor) -> f32 {
+        self.brightness[color as usize]
+    }
+
+    pub fn get_mut(&mut self, color: MixerColor) -> &mut f32 {
+        &mut self.brightness[color as usize]
+    }
+
+    /// Choose a filter by its index in [`FILTERS`](Self::FILTERS).
+    pub fn set_filter(&mut self, index: usize) {
+        if let Some((_, brightness)) = Self::FILTERS.get(index) {
+            self.brightness = *brightness;
+        }
+    }
+
+    /// The name of the filter with these settings, if there is one.
+    pub fn filter_name(&self) -> Option<&'static str> {
+        let mut filters = Self::FILTERS.iter();
+        let filter = filters.find(|(_, brightness)| *brightness == self.brightness);
+        filter.map(|(name, _)| *name)
+    }
+
+    /// Whether this changes nothing.
+    pub fn is_neutral(&self) -> bool {
+        !self.enabled
+    }
+}
+
 /// Color added to a range of tones.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct ToneTint {
@@ -145,6 +202,17 @@ mod tests {
         assert_eq!(neighbors, [MixerColor::Magenta, MixerColor::Orange]);
         let neighbors = MixerColor::Magenta.neighbors();
         assert_eq!(neighbors, [MixerColor::Purple, MixerColor::Red]);
+    }
+
+    #[test]
+    fn test_filters_for_black_and_white() {
+        let mut settings = BlackWhite::default();
+        assert_eq!(settings.filter_name(), Some("None"));
+        settings.set_filter(3);
+        assert_eq!(settings.filter_name(), Some("Red"));
+        assert!(settings.get(MixerColor::Red) > 0.0 && settings.get(MixerColor::Blue) < 0.0);
+        *settings.get_mut(MixerColor::Green) = 7.0;
+        assert_eq!(settings.filter_name(), None);
     }
 
     #[test]

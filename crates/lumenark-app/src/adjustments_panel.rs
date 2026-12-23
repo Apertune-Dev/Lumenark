@@ -4,11 +4,11 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use lumenark_core::{
-    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, LayerId, Light, NoiseReduction,
-    STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, WhiteBalance,
+    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Grain, LayerId, Light,
+    NoiseReduction, STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, Vignette, WhiteBalance,
 };
 
-use crate::color_tools::ColorTools;
+use crate::color_tools::{ColorTools, black_white};
 use crate::mask_tools::CanvasTool;
 
 const LABEL_WIDTH: f32 = 76.0;
@@ -106,7 +106,14 @@ impl AdjustmentTools {
                     }
                     AdjustmentKind::Light => light(ui, &mut adjustments.light),
                     AdjustmentKind::Curves => self.curves(ui, &mut adjustments.curves),
+                    AdjustmentKind::Mixer if adjustments.black_white.enabled => {
+                        ui.weak("Not used in black and white");
+                        false
+                    }
                     AdjustmentKind::Mixer => self.color.mixer(ui, &mut adjustments.mixer, tool),
+                    AdjustmentKind::BlackWhite => black_white(ui, &mut adjustments.black_white),
+                    AdjustmentKind::Vignette => vignette(ui, &mut adjustments.vignette),
+                    AdjustmentKind::Grain => grain(ui, &mut adjustments.grain),
                     AdjustmentKind::Grading => self.color.grading(ui, &mut adjustments.grading),
                     AdjustmentKind::Color => color(ui, &mut adjustments.color),
                 };
@@ -121,6 +128,9 @@ impl AdjustmentTools {
                     AdjustmentKind::Light => adjustments.light = Default::default(),
                     AdjustmentKind::Curves => adjustments.curves = Default::default(),
                     AdjustmentKind::Mixer => adjustments.mixer = Default::default(),
+                    AdjustmentKind::BlackWhite => adjustments.black_white = Default::default(),
+                    AdjustmentKind::Vignette => adjustments.vignette = Default::default(),
+                    AdjustmentKind::Grain => adjustments.grain = Default::default(),
                     AdjustmentKind::Grading => adjustments.grading = Default::default(),
                     AdjustmentKind::Color => adjustments.color = Default::default(),
                 }
@@ -283,6 +293,34 @@ fn noise_reduction(ui: &mut egui::Ui, values: &mut NoiseReduction) -> bool {
         changed |= strength(ui, "Keep detail", &mut values.detail, default.detail);
     });
     changed | strength(ui, "Color", &mut values.color, default.color)
+}
+
+fn vignette(ui: &mut egui::Ui, values: &mut Vignette) -> bool {
+    let default = Vignette::default();
+    let mut changed = percentage(ui, "Amount", &mut values.amount);
+    ui.add_enabled_ui(!values.is_neutral(), |ui| {
+        changed |= strength(ui, "Midpoint", &mut values.midpoint, default.midpoint);
+        changed |= percentage(ui, "Roundness", &mut values.roundness);
+        changed |= strength(ui, "Feather", &mut values.feather, default.feather);
+    })
+    .response
+    .on_hover_text(
+        "Midpoint: distance from the center. Roundness: left is a rectangle, right a circle. \
+         Feather: how soft the edge is.",
+    );
+    changed
+}
+
+fn grain(ui: &mut egui::Ui, values: &mut Grain) -> bool {
+    let default = Grain::default();
+    let mut changed = strength(ui, "Amount", &mut values.amount, default.amount);
+    ui.add_enabled_ui(!values.is_neutral(), |ui| {
+        changed |= strength(ui, "Size", &mut values.size, default.size);
+        changed |= strength(ui, "Roughness", &mut values.roughness, default.roughness);
+    })
+    .response
+    .on_hover_text("Zoom to 100% to judge it. Small pictures show less of it.");
+    changed
 }
 
 /// A slider for a value that cannot be negative.

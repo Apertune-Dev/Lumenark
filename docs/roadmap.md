@@ -21,6 +21,8 @@ DNG export copies the original RAW file. Mass export from the Library supports p
   view (L key) for culling, and a compare view (C key) with synchronized zoom
 - **Adjustments:** white balance, light, curves, color, color mixer, and color grading with
   wheels, for the whole photo or separately in every layer
+- **Black and white:** brightness of each color, with presets like colored filters
+- **Effects:** vignette that follows the crop, and film grain, for the whole photo or in layers
 - **Crop:** aspect ratios, straighten, turn, and flip. Correct perspective by hand, by lines that
   are found, or by lines drawn on the photo
 - **Detail:** sharpening and noise reduction, for the whole photo or in layers
@@ -64,6 +66,7 @@ fallback. There is no release yet.
 | Color mixer and color grading | 8 colors with hue, saturation, and luminance. Color wheels for shadows, midtones, and highlights | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-mixer-grading/)) |
 | Spot removal | Heal and clone spots and painted lines, below all layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/spot-removal/)) |
 | Perspective correction | Vertical and horizontal, automatic or by drawn lines, in the Crop tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/perspective/)) |
+| Black and white, vignette, and grain | In the Color and Detail tabs, for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/black-white-effects/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -98,6 +101,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
 | AVIF exports are 8-bit only and cannot embed an ICC profile; viewers assume sRGB | Accepted limitation of the `image` crate's encoder |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
+| While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |
 | Importing by USB was tested with a simulated camera only | Before the first release (needs hardware) |
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |

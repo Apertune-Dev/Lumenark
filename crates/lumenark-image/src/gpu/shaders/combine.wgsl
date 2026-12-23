@@ -16,7 +16,7 @@ struct Params {
     feather: f32,
     density: f32,
     // 0: only `gain` and `tint`, 1: only `gain` with the primaries of Rec. 2020,
-    // 2: the look of a RAW photo, 3: like 1, with tone and color.
+    // 2: the look of a RAW photo, 3: like 1, with tone and color, 4: vignette and grain.
     kind: u32,
     vibrance: f32,
     saturation: f32,
@@ -34,6 +34,16 @@ struct Params {
     // Positions are divided by this: its value at the first pixel, and steps like those above.
     // It is 1 everywhere if the perspective is not corrected. See `Frame::to_photo`.
     weight: vec3f,
+    // The rest is for effects.wgsl. Lengths are in photo pixels, seen from the corner of the crop.
+    grain: f32,
+    // Position of the first pixel, and the distance between pixels.
+    place_origin: vec2f,
+    place_step: vec2f,
+    vignette: vec4f,
+    vignette_axes: vec2f,
+    crop_center: vec2f,
+    grain_cell: f32,
+    grain_roughness: f32,
 }
 
 struct Component {
@@ -84,11 +94,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     let below = textureLoad(below_texture, id.xy, 0);
     let input = min(textureLoad(adjusted_texture, id.xy, 0).rgb, vec3f(params.limit));
-    let adjusted = adjust(input);
+    let pixel = vec2f(id.xy) + 0.5;
+    let adjusted = adjust(input, pixel);
 
     var amount = params.opacity;
     if params.has_mask != 0u {
-        let pixel = vec2f(id.xy) + 0.5;
         let position = params.origin + pixel.x * params.across + pixel.y * params.down;
         let weight = max(dot(params.weight, vec3f(1.0, pixel)), LEAST_WEIGHT);
         amount *= mask_strength(position / weight, textureLoad(original_texture, id.xy, 0).rgb);
@@ -103,12 +113,15 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
 // ---- Adjustments ----
 
-fn adjust(light: vec3f) -> vec3f {
+fn adjust(light: vec3f, pixel: vec2f) -> vec3f {
     if params.kind == 0u {
         return light * params.gain + params.tint;
     }
     if params.kind == 2u {
         return apply_look(light);
+    }
+    if params.kind == 4u {
+        return apply_effects(light, pixel);
     }
     let wide = to_wide(light) * params.gain;
     if params.kind == 1u {

@@ -5,9 +5,9 @@ use std::sync::LazyLock;
 use image::{Rgba, RgbaImage};
 use lumenark_core::{
     Adjustments, BlendMode, BrushStroke, ColorChange, ColorGrading, ColorSpace, ColorStrength,
-    EditGraph, Fringes, Geometry, Layer, LensCorrection, LensProfile, Light, ManualLens, Mask,
-    MaskCombine, MaskComponent, MaskImage, MaskShape, MixerColor, NoiseReduction, Perspective,
-    Sharpening, ToneTint, WhiteBalance,
+    EditGraph, Fringes, Geometry, Grain, Layer, LensCorrection, LensProfile, Light, ManualLens,
+    Mask, MaskCombine, MaskComponent, MaskImage, MaskShape, MixerColor, NoiseReduction,
+    Perspective, Sharpening, ToneTint, Vignette, WhiteBalance,
 };
 
 use super::*;
@@ -245,6 +245,56 @@ fn test_mixer_and_grading() {
     layer.opacity = 0.7;
     graph.add_layer(layer.clone());
     compare_whole("grading", &graph);
+}
+
+#[test]
+fn test_black_and_white_and_effects() {
+    let mut black_white = graph(vec![]);
+    black_white.base.black_white.enabled = true;
+    black_white.base.black_white.set_filter(3);
+    compare_whole("black and white", &black_white);
+
+    let mut graph = graph(vec![]);
+    graph.base.vignette = Vignette {
+        amount: -70.0,
+        midpoint: 30.0,
+        roundness: 40.0,
+        feather: 60.0,
+    };
+    compare_whole("vignette", &graph);
+    graph.base.vignette.roundness = -60.0;
+    graph.base.vignette.amount = 50.0;
+    graph.base.grain = Grain {
+        amount: 80.0,
+        size: 100.0,
+        roughness: 70.0,
+    };
+    compare_whole("vignette and grain", &graph);
+    // Together with other steps, in a part of a turned and cropped photo.
+    graph.base.sharpening.amount = 40.0;
+    graph.base.light.contrast = 20.0;
+    graph.geometry.turn(true);
+    graph.geometry.size = [0.8, 0.7];
+    let mut layer = Layer::exposure(0.3);
+    if let lumenark_core::LayerType::Adjustments(adjustments) = &mut layer.layer_type {
+        adjustments.grain.amount = 50.0;
+    }
+    layer.opacity = 0.6;
+    graph.add_layer(layer);
+    let image = muted_photo(300, 200);
+    for (origin, size, output) in [
+        ([0.0, 0.0], [140.0, 240.0], [70, 120]),
+        ([20.5, 30.0], [40.0, 50.0], [120, 150]),
+        ([20.0, 100.0], [100.0, 80.0], [100, 80]),
+    ] {
+        let view = View {
+            origin,
+            size,
+            output,
+            full_detail: false,
+        };
+        compare_within(2, "view with effects", &image, &graph, view);
+    }
 }
 
 #[test]

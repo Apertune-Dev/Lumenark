@@ -68,8 +68,10 @@ impl DevelopTab {
     fn help(self) -> &'static str {
         match self {
             Self::Light => "Exposure, contrast, and curves",
-            Self::Color => "White balance, saturation, single colors, and color grading",
-            Self::Detail => "Sharpening and noise reduction",
+            Self::Color => {
+                "White balance, saturation, black and white, single colors, and color grading"
+            }
+            Self::Detail => "Sharpening, noise reduction, vignette, and grain",
             Self::Mask => "Opacity, blend mode, and area of the selected layer",
             Self::Lens => "Correct distortion, color fringes, and dark corners",
             Self::Crop => "Crop, straighten, correct perspective, turn, or flip the photo",
@@ -90,10 +92,16 @@ impl DevelopTab {
             Self::Color => &[
                 AdjustmentKind::WhiteBalance,
                 AdjustmentKind::Color,
+                AdjustmentKind::BlackWhite,
                 AdjustmentKind::Mixer,
                 AdjustmentKind::Grading,
             ],
-            Self::Detail => &[AdjustmentKind::Sharpening, AdjustmentKind::NoiseReduction],
+            Self::Detail => &[
+                AdjustmentKind::Sharpening,
+                AdjustmentKind::NoiseReduction,
+                AdjustmentKind::Vignette,
+                AdjustmentKind::Grain,
+            ],
             Self::Mask | Self::Lens | Self::Crop | Self::Info | Self::History => &[],
         }
     }
@@ -171,10 +179,14 @@ impl LumenarkApp {
                 adjustments.white_balance != neutral.white_balance
                     || adjustments.color != neutral.color
                     || !adjustments.mixer.is_neutral()
+                    || !adjustments.black_white.is_neutral()
                     || !adjustments.grading.is_neutral()
             }
             DevelopTab::Detail => {
-                !adjustments.sharpening.is_neutral() || !adjustments.noise_reduction.is_neutral()
+                !adjustments.sharpening.is_neutral()
+                    || !adjustments.noise_reduction.is_neutral()
+                    || !adjustments.vignette.is_neutral()
+                    || !adjustments.grain.is_neutral()
             }
             DevelopTab::Mask => layer.is_some_and(|layer| layer.mask.is_some()),
             DevelopTab::Lens => !graph.lens.is_neutral(),
