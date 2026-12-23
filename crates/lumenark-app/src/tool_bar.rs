@@ -19,7 +19,6 @@ const WIDTH_WITH_NAMES: f32 = 1040.0;
 pub enum Icon {
     Move,
     Crop,
-    Level,
     Brush,
     Linear,
     Radial,
@@ -58,27 +57,13 @@ impl LumenarkApp {
 
         let shortcuts = self.settings.shortcuts.clone();
         // (tool, icon, name, help, optional shortcut action)
-        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 8] = [
+        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 6] = [
             (
                 CanvasTool::None,
                 Icon::Move,
                 "Cursor",
                 "Select layers and drag mask handles",
                 Some(ShortcutAction::ToolCursor),
-            ),
-            (
-                CanvasTool::Crop,
-                Icon::Crop,
-                "Crop",
-                "Crop, straighten, turn, or flip the photo",
-                Some(ShortcutAction::ToolCrop),
-            ),
-            (
-                CanvasTool::Level,
-                Icon::Level,
-                "Straighten",
-                "Draw a line along the horizon or a wall to level the photo",
-                None,
             ),
             (
                 CanvasTool::Brush,
@@ -118,14 +103,14 @@ impl LumenarkApp {
         ];
         for (index, (tool, icon, name, help, action)) in tools.into_iter().enumerate() {
             // Tools for the whole photo, then those for layers.
-            if index == 3 {
+            if index == 1 {
                 ui.separator();
             }
             let mut help = help.to_string();
             if let Some(action) = action {
                 help += &format!(" ({})", shortcuts.get(action).format());
             }
-            if index >= 3 {
+            if index >= 1 {
                 help += &format!(
                     ".\nAdds to the mask of the selected layer. If the background is \
                      selected, it creates a layer ({command}+Z removes it)."
@@ -283,15 +268,6 @@ impl Icon {
             Self::Crop => {
                 line(&[(4.5, 1.0), (4.5, 13.5), (17.0, 13.5)]);
                 line(&[(1.0, 4.5), (13.5, 4.5), (13.5, 17.0)]);
-            }
-            Self::Level => {
-                line(&[(1.0, 12.5), (17.0, 5.5)]);
-                painter.add(Shape::dashed_line(
-                    &[at(1.0, 9.0), at(17.0, 9.0)],
-                    stroke,
-                    2.0,
-                    2.0,
-                ));
             }
             Self::Brush => {
                 line(&[(16.0, 2.0), (8.0, 10.0)]);
