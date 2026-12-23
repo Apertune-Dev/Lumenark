@@ -1,0 +1,87 @@
+# Design: Unified Export Module
+
+## Current state
+
+- **Export module** (`Module::Export` → `ui_export` in `app.rs`): a right
+  panel (`ui_export_panel`) rendering `settings.ui_export` (color space,
+  JPEG quality, PNG/TIFF bit depth, output sharpening preset + amount,
+  existing-file policy) and an "Export…" button that calls
+  `export_with_dialog`, which opens the system save dialog (rfd) and
+  runs an `ExportJob` for the open photo. The center shows the canvas.
+- **Mass export dialog** (`mass_export.rs`): an `egui::Window` with the
+  builtin presets as radio buttons, a destination folder picker, and an
+  existing-file policy; runs `export_photos` on a background task.
+  Opened from the Library.
+- **Settings window**: an "Export" section rendering the same
+  `settings.ui_export` controls.
+
+## Target layout (per `mockups/v2/export.html`, parity scope)
+
+- **Left panel — Presets:** the builtin presets as a list; selecting one
+  applies its settings to the right panel (format, quality, bit depth,
+  color space, resize, output sharpening). The mockup's "save as
+  preset" button is a follow-up (user-saved presets are spec'd but
+  unimplemented).
+- **Center — photos:** a preview of the first queued photo and a
+  filmstrip of all queued photos with a count ("N photos"), replacing
+  today's canvas in this module. The mockup's persistent Queue section
+  (progress bars, cancel, retry, survives restart) is a follow-up; today
+  exports run as background tasks with status-bar reporting, which stays.
+- **Right panel — settings**, in sections like the mockup and Capture
+  One's exporter:
+  - **File:** format (JPEG, TIFF, PNG, WebP, AVIF, DNG copy — today the
+    single export picks the format by file extension in the save dialog,
+    so an explicit format control is new UI over existing capability),
+    JPEG quality slider, PNG/TIFF bit depth radio, color space combo.
+  - **Size:** resize (none + long-edge choices; today resize exists only
+    through presets), output sharpening preset + amount.
+  - **Save to:** destination folder picker (single photos get their
+    file name + extension inside the folder, like mass export today),
+    existing-file policy radio (rename/skip/overwrite; "ask" stays
+    available as today's settings offer).
+  - **Export button:** runs `ExportJob` (one photo) or `export_photos`
+    (batch) on a background task, exactly like today; originals
+    protection and overwrite semantics are unchanged.
+
+## Handoff
+
+- Develop: the "Export…" button in the export panel (and any shortcut)
+  switches to the Export module and queues the open photo instead of
+  opening the system save dialog.
+- Library: an export action for the selection switches to the Export
+  module and queues the selected photos, replacing the mass export
+  dialog.
+- The module keeps the queued photo IDs as UI state; re-opening the
+  module keeps the last queue until a new handoff replaces it.
+
+## Settings
+
+- The export values keep living in the `Settings` struct (persisted as
+  today), but their controls move from the Settings window into the
+  Export module's right panel. The Settings window's Export section is
+  removed; `settings.ui_export` is rendered by the module only.
+- Preset application writes through to the same settings values, so a
+  preset chosen in the module is what the next export uses.
+
+## Deleted code
+
+- `export_with_dialog` (rfd save dialog path) and `MassExportDialog`
+  (`mass_export.rs`) are removed; `ExportJob`, `export_photos`,
+  `builtin_presets`, and the services layer are reused unchanged.
+
+## Follow-ups (not in this change)
+
+Watermarking, metadata control, user-saved presets, resampling algorithm
+choice, size estimates, and the persistent queue with progress,
+cancellation, and retry — all mandated by `openspec/specs/export/spec.md`
+and designed in the v2 mockup, none implemented yet.
+
+## Testing
+
+- Services tests are unchanged and must keep passing.
+- App: manual check that Develop → export queues the open photo, Library
+  → export queues the selection, presets apply, single and batch exports
+  produce the same files as before, and existing-file policies behave as
+  today.
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets
+  -- -D warnings`, `cargo test --workspace --all-targets`.
