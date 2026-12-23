@@ -5,42 +5,44 @@
 use serde_json::{Value, json};
 
 use crate::adjustments::{NoiseReduction, Sharpening};
-use crate::edit_graph::EditGraph as CurrentGraph;
 use crate::error::CoreError;
 
-/// Convert to the current format.
-pub fn upgrade(mut graph: Value) -> Result<CurrentGraph, CoreError> {
+/// Convert to version 6.
+pub fn upgrade(mut graph: Value) -> Result<Value, CoreError> {
     let noise_reduction = serde_json::to_value(NoiseReduction::default())?;
     let sharpening = serde_json::to_value(Sharpening::default())?;
-    let add = |adjustments: &mut Value| {
+    for_all_adjustments(&mut graph, &|adjustments| {
         adjustments["noise_reduction"] = noise_reduction.clone();
         adjustments["sharpening"] = sharpening.clone();
-    };
-    // Anything else is damaged, which is reported when reading the result.
-    if graph["base"].is_object() {
-        add(&mut graph["base"]);
-    }
-    upgrade_layers(&mut graph["layers"], &add);
-    graph["version"] = json!(CurrentGraph::CURRENT_VERSION);
-    Ok(serde_json::from_value(graph)?)
+    });
+    graph["version"] = json!(6);
+    Ok(graph)
 }
 
-fn upgrade_layers(layers: &mut Value, add: &impl Fn(&mut Value)) {
+/// Change the adjustments of the background and of every layer.
+pub fn for_all_adjustments(graph: &mut Value, change: &impl Fn(&mut Value)) {
+    // Anything else is damaged, which is reported when reading the result.
+    if graph["base"].is_object() {
+        change(&mut graph["base"]);
+    }
+    change_layers(&mut graph["layers"], change);
+}
+
+fn change_layers(layers: &mut Value, change: &impl Fn(&mut Value)) {
     for layer in layers.as_array_mut().into_iter().flatten() {
         let layer_type = &mut layer["layer_type"];
         if layer_type["type"] == "adjustments" {
-            add(layer_type);
+            change(layer_type);
         } else {
-            upgrade_layers(&mut layer_type["layers"], add);
+            change_layers(&mut layer_type["layers"], change);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::adjustments::Adjustments;
-    use crate::edit_graph::LayerType;
+    use crate::edit_graph::{EditGraph as CurrentGraph, LayerType};
 
     #[test]
     fn test_upgrade_from_saved_json() {

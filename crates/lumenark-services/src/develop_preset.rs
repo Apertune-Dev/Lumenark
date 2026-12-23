@@ -174,7 +174,7 @@ impl PresetStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumenark_core::ImageId;
+    use lumenark_core::{ImageId, MixerColor};
 
     fn graph_with_edits() -> EditGraph {
         let mut graph = EditGraph::new(ImageId::new());
@@ -182,6 +182,38 @@ mod tests {
         graph.base.color.saturation = 40.0;
         graph.base.white_balance.temperature = 10.0;
         graph
+    }
+
+    #[test]
+    fn test_presets_without_newer_settings_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("presets.json");
+        let preset = DevelopPreset::from_graph("Old".into(), &graph_with_edits()).unwrap();
+        let mut saved = serde_json::to_value([&preset]).unwrap();
+        let adjustments = saved[0]["adjustments"].as_object_mut().unwrap();
+        // Added after presets.
+        for name in ["mixer", "grading"] {
+            assert!(adjustments.remove(name).is_some());
+        }
+        std::fs::write(&path, saved.to_string()).unwrap();
+        assert_eq!(PresetStore::load(path).presets(), [preset]);
+    }
+
+    #[test]
+    fn test_copy_mixer_and_grading() {
+        let mut source = EditGraph::new(ImageId::new());
+        source.base.mixer.get_mut(MixerColor::Blue).luminance = -30.0;
+        source.base.grading.shadows.saturation = 20.0;
+        let copied = CopiedAdjustments::from_graph(&source).unwrap();
+        assert_eq!(
+            copied.categories,
+            [AdjustmentKind::Mixer, AdjustmentKind::Grading]
+        );
+        let mut target = graph_with_edits();
+        copied.paste_to_graph(&mut target);
+        assert_eq!(target.base.mixer, source.base.mixer);
+        assert_eq!(target.base.grading, source.base.grading);
+        assert_eq!(target.base.color.saturation, 40.0);
     }
 
     #[test]

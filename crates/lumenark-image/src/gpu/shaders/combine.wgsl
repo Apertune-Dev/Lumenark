@@ -25,6 +25,12 @@ struct Params {
     limit: f32,
     tint: vec3f,
     has_table: u32,
+    has_mixer: u32,
+    has_grading: u32,
+    transition: f32,
+    exponent: f32,
+    mixer: array<vec4f, 8>,
+    tones: array<vec4f, 3>,
 }
 
 struct Component {
@@ -107,7 +113,14 @@ fn adjust(light: vec3f) -> vec3f {
     if params.has_table != 0u {
         color = vec3f(look_up(color.r).r, look_up(color.g).g, look_up(color.b).b);
     }
-    return from_wide(decode(saturate_color(color)));
+    if params.has_mixer != 0u {
+        color = encode(mix_colors(decode(color)));
+    }
+    color = saturate_color(color);
+    if params.has_grading != 0u {
+        color = grade_tones(color);
+    }
+    return from_wide(decode(color));
 }
 
 // The brightest and darkest channel follow the curve, and the one between them keeps

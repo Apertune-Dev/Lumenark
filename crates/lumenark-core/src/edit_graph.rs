@@ -13,7 +13,9 @@ use crate::geometry::Geometry;
 use crate::image_ref::ImageId;
 use crate::lens::LensCorrection;
 use crate::mask::Mask;
-use crate::{edit_graph_v1, edit_graph_v2, edit_graph_v3, edit_graph_v4, edit_graph_v5};
+use crate::{
+    edit_graph_v1, edit_graph_v2, edit_graph_v3, edit_graph_v4, edit_graph_v5, edit_graph_v6,
+};
 
 /// Unique identifier for a layer within an edit graph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -101,6 +103,10 @@ impl Layer {
 /// What a layer does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "photos have few layers, and groups are rare"
+)]
 pub enum LayerType {
     /// Adjusts what is below, with adjustments of its own.
     Adjustments(Adjustments),
@@ -166,7 +172,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 6;
+    pub const CURRENT_VERSION: u32 = 7;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -265,7 +271,10 @@ impl EditGraph {
                 if version <= 4 {
                     graph = edit_graph_v4::upgrade(graph)?;
                 }
-                edit_graph_v5::upgrade(graph)
+                if version <= 5 {
+                    graph = edit_graph_v5::upgrade(graph)?;
+                }
+                edit_graph_v6::upgrade(graph)
             }
             Self::CURRENT_VERSION => Ok(serde_json::from_str(json)?),
             found => Err(CoreError::UnsupportedEditVersion {

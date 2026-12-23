@@ -6,10 +6,11 @@ macro_rules! shaders {
     };
 }
 
-const EMBEDDED: [(&str, &str); 8] = shaders!(
+const EMBEDDED: [(&str, &str); 9] = shaders!(
     "common",
     "sample",
     "combine",
+    "grade",
     "denoise",
     "sharpen",
     "display",
@@ -43,7 +44,12 @@ impl ShaderSources {
     pub fn code(&self, name: &str) -> String {
         self.0
             .iter()
-            .filter(|(other, _)| *other == "common" || *other == name)
+            .filter(|(other, _)| {
+                *other == "common"
+                    || *other == name
+                    // A part of it in its own file.
+                    || (*other == "grade" && name == "combine")
+            })
             .map(|(_, code)| code.as_str())
             .collect::<Vec<_>>()
             .join("\n")

@@ -4,6 +4,7 @@ mod adjustments_panel;
 mod app;
 mod area_tools;
 mod canvas;
+mod color_tools;
 mod crop_tool;
 mod develop_tabs;
 mod filmstrip;

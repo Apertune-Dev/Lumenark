@@ -4,9 +4,10 @@ use std::sync::LazyLock;
 
 use image::{Rgba, RgbaImage};
 use lumenark_core::{
-    Adjustments, BlendMode, BrushStroke, ColorSpace, ColorStrength, EditGraph, Fringes, Geometry,
-    Layer, LensCorrection, LensProfile, Light, ManualLens, Mask, MaskCombine, MaskComponent,
-    MaskImage, MaskShape, NoiseReduction, Sharpening, WhiteBalance,
+    Adjustments, BlendMode, BrushStroke, ColorChange, ColorGrading, ColorSpace, ColorStrength,
+    EditGraph, Fringes, Geometry, Layer, LensCorrection, LensProfile, Light, ManualLens, Mask,
+    MaskCombine, MaskComponent, MaskImage, MaskShape, MixerColor, NoiseReduction, Sharpening,
+    ToneTint, WhiteBalance,
 };
 
 use super::*;
@@ -210,6 +211,40 @@ fn test_every_adjustment() {
             compare_whole(&format!("{name} at {value}"), &graph);
         }
     }
+}
+
+#[test]
+fn test_mixer_and_grading() {
+    let mut graph = graph(vec![]);
+    for (index, color) in MixerColor::ALL.into_iter().enumerate() {
+        let sign = if index % 2 == 0 { 1.0 } else { -1.0 };
+        *graph.base.mixer.get_mut(color) = ColorChange {
+            hue: 60.0 * sign,
+            saturation: -40.0 * sign,
+            luminance: 50.0 - 12.0 * index as f32,
+        };
+    }
+    compare_whole("mixer", &graph);
+
+    let mut layer = Layer::adjustments("Teal and orange", Adjustments::default());
+    if let lumenark_core::LayerType::Adjustments(adjustments) = &mut layer.layer_type {
+        let tint = |hue, saturation, luminance| ToneTint {
+            hue,
+            saturation,
+            luminance,
+        };
+        adjustments.grading = ColorGrading {
+            shadows: tint(195.0, 60.0, 30.0),
+            midtones: tint(320.0, 10.0, -20.0),
+            highlights: tint(55.0, 45.0, 0.0),
+            blending: 70.0,
+            balance: -30.0,
+        };
+    }
+    graph.base.mixer = Default::default();
+    layer.opacity = 0.7;
+    graph.add_layer(layer.clone());
+    compare_whole("grading", &graph);
 }
 
 #[test]

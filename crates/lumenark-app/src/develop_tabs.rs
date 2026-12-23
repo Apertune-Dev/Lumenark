@@ -68,7 +68,7 @@ impl DevelopTab {
     fn help(self) -> &'static str {
         match self {
             Self::Light => "Exposure, contrast, and curves",
-            Self::Color => "White balance, vibrance, and saturation",
+            Self::Color => "White balance, saturation, single colors, and color grading",
             Self::Detail => "Sharpening and noise reduction",
             Self::Mask => "Opacity, blend mode, and area of the selected layer",
             Self::Lens => "Correct distortion, color fringes, and dark corners",
@@ -87,7 +87,12 @@ impl DevelopTab {
     pub fn adjustments(self) -> &'static [AdjustmentKind] {
         match self {
             Self::Light => &[AdjustmentKind::Light, AdjustmentKind::Curves],
-            Self::Color => &[AdjustmentKind::WhiteBalance, AdjustmentKind::Color],
+            Self::Color => &[
+                AdjustmentKind::WhiteBalance,
+                AdjustmentKind::Color,
+                AdjustmentKind::Mixer,
+                AdjustmentKind::Grading,
+            ],
             Self::Detail => &[AdjustmentKind::Sharpening, AdjustmentKind::NoiseReduction],
             Self::Mask | Self::Lens | Self::Crop | Self::Info | Self::History => &[],
         }
@@ -111,7 +116,7 @@ impl LumenarkApp {
         }
         self.settings.develop_tab = tab;
         // These have their settings in the tab that closes.
-        if self.mask_tools.tool.is_crop() || self.mask_tools.tool == CanvasTool::PickGrey {
+        if self.mask_tools.tool.is_crop() || self.mask_tools.tool.is_for_color() {
             self.choose_tool(CanvasTool::None);
         }
     }
@@ -162,6 +167,8 @@ impl LumenarkApp {
             DevelopTab::Color => {
                 adjustments.white_balance != neutral.white_balance
                     || adjustments.color != neutral.color
+                    || !adjustments.mixer.is_neutral()
+                    || !adjustments.grading.is_neutral()
             }
             DevelopTab::Detail => {
                 !adjustments.sharpening.is_neutral() || !adjustments.noise_reduction.is_neutral()

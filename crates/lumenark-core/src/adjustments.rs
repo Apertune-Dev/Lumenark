@@ -2,6 +2,7 @@
 
 use std::ops::RangeInclusive;
 
+use crate::color_grade::{ColorGrading, ColorMixer};
 use serde::{Deserialize, Serialize};
 
 /// Range of most values. They are neutral at 0.
@@ -16,7 +17,12 @@ pub struct Adjustments {
     pub white_balance: WhiteBalance,
     pub light: Light,
     pub curves: ToneCurves,
+    /// Like `grading`, missing in presets that were saved before these existed.
+    #[serde(default)]
+    pub mixer: ColorMixer,
     pub color: ColorStrength,
+    #[serde(default)]
+    pub grading: ColorGrading,
     pub sharpening: Sharpening,
 }
 
@@ -49,7 +55,9 @@ impl Adjustments {
             AdjustmentKind::WhiteBalance => self.white_balance.is_neutral(),
             AdjustmentKind::Light => self.light.is_neutral(),
             AdjustmentKind::Curves => self.curves.is_neutral(),
+            AdjustmentKind::Mixer => self.mixer.is_neutral(),
             AdjustmentKind::Color => self.color.is_neutral(),
+            AdjustmentKind::Grading => self.grading.is_neutral(),
             AdjustmentKind::Sharpening => self.sharpening.is_neutral(),
         }
     }
@@ -73,7 +81,9 @@ impl Adjustments {
                 AdjustmentKind::WhiteBalance => self.white_balance = source.white_balance,
                 AdjustmentKind::Light => self.light = source.light,
                 AdjustmentKind::Curves => self.curves = source.curves.clone(),
+                AdjustmentKind::Mixer => self.mixer = source.mixer,
                 AdjustmentKind::Color => self.color = source.color,
+                AdjustmentKind::Grading => self.grading = source.grading,
                 AdjustmentKind::Sharpening => self.sharpening = source.sharpening,
             }
         }
@@ -88,18 +98,22 @@ pub enum AdjustmentKind {
     WhiteBalance,
     Light,
     Curves,
+    Mixer,
     Color,
+    Grading,
     Sharpening,
 }
 
 impl AdjustmentKind {
     /// In the order in which they are applied.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::NoiseReduction,
         Self::WhiteBalance,
         Self::Light,
         Self::Curves,
+        Self::Mixer,
         Self::Color,
+        Self::Grading,
         Self::Sharpening,
     ];
 
@@ -109,7 +123,9 @@ impl AdjustmentKind {
             Self::WhiteBalance => "White Balance",
             Self::Light => "Light",
             Self::Curves => "Curves",
+            Self::Mixer => "Color Mixer",
             Self::Color => "Color",
+            Self::Grading => "Color Grading",
             Self::Sharpening => "Sharpening",
         }
     }

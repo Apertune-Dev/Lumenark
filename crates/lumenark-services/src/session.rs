@@ -5,7 +5,7 @@ use std::sync::Arc;
 use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{
     ADJUSTMENT_RANGE, Adjustments, EditGraph, Geometry, ImageRef, LayerId, LayerType,
-    LensCorrection, MaskShape, WhiteBalance,
+    LensCorrection, MaskShape, MixerColor, WhiteBalance,
 };
 use lumenark_image::{
     Histogram, HistogramTask, LensDatabase, LinearImage, Metadata, Photo, Preview, Renderer, Shot,
@@ -261,6 +261,21 @@ impl ImageSession {
             self.graph.base.white_balance = WhiteBalance { temperature, tint };
         }
         true
+    }
+
+    /// The color to choose in the mixer of a layer, or of the background, to change what is
+    /// at a position. `None` if the photo is grey there.
+    ///
+    /// The position is given as fractions of the size. Other layers are not considered.
+    pub fn mixer_color_at(&self, position: [f32; 2], layer: Option<LayerId>) -> Option<MixerColor> {
+        let (photo, graph) = (&self.photo, &self.graph);
+        match layer.and_then(|id| graph.layer(id)).map(|l| &l.layer_type) {
+            Some(LayerType::Adjustments(adjustments)) => {
+                photo.mixer_color_at(position, &graph.lens, Some(&graph.base), adjustments)
+            }
+            Some(LayerType::Group { .. }) => None,
+            None => photo.mixer_color_at(position, &graph.lens, None, &graph.base),
+        }
     }
 
     /// Combine all changes since the last call into one step that can be undone.

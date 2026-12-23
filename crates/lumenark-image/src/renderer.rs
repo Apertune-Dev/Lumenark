@@ -3,15 +3,16 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use image::RgbaImage;
-use lumenark_core::{EditGraph, LensCorrection, Mask, MaskImage};
+use lumenark_core::{Adjustments, EditGraph, LensCorrection, Mask, MaskImage, MixerColor};
 use tracing::{info, warn};
 
-use crate::adjust;
+use crate::adjust::{self, Adjust};
 use crate::color::{encode, luminance};
 use crate::cpu;
 use crate::display::Display;
 use crate::error::ImageError;
 use crate::gpu::{GpuHistogram, GpuRenderer, GpuSource};
+use crate::grade;
 use crate::histogram::Histogram;
 use crate::lens::Warp;
 use crate::linear_image::LinearImage;
@@ -319,6 +320,34 @@ impl Photo {
         position: [f32; 2],
         lens: &LensCorrection,
     ) -> Option<[f32; 2]> {
+        adjust::neutralize(self.average_color(position, lens))
+    }
+
+    /// The range of colors that the mixer in `adjustments` changes at a position given as
+    /// fractions of the size. `before` is applied first. `None` if the photo is grey there.
+    pub fn mixer_color_at(
+        &self,
+        position: [f32; 2],
+        lens: &LensCorrection,
+        before: Option<&Adjustments>,
+        adjustments: &Adjustments,
+    ) -> Option<MixerColor> {
+        let mut color = self.average_color(position, lens);
+        if let Some(before) = before {
+            color = Adjust::new(before).apply(color);
+        }
+        let adjustments = Adjustments {
+            mixer: Default::default(),
+            color: Default::default(),
+            grading: Default::default(),
+            ..adjustments.clone()
+        };
+        color = Adjust::new(&adjustments).apply(color);
+        grade::mixer_color(color)
+    }
+
+    /// The color of the unedited photo around a position, in linear light.
+    fn average_color(&self, position: [f32; 2], lens: &LensCorrection) -> [f32; 3] {
         /// Averages the noise of single pixels.
         const RADIUS: u32 = 2;
 
@@ -339,7 +368,7 @@ impl Photo {
                 count += 1.0;
             }
         }
-        adjust::neutralize(sum.map(|sum| sum / count))
+        sum.map(|sum| sum / count)
     }
 
     /// Brightness of the photo with a corrected lens, but without other edits, at a

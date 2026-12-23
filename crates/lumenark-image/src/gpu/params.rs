@@ -89,6 +89,14 @@ pub struct CombineParams {
     tint: [f32; 3],
     /// Whether the table has values.
     has_table: u32,
+    has_mixer: u32,
+    has_grading: u32,
+    transition: f32,
+    exponent: f32,
+    /// See `Mixer::colors`.
+    mixer: [[f32; 4]; 8],
+    /// See `Grading::tones`.
+    tones: [[f32; 4]; 3],
 }
 
 impl CombineParams {
@@ -113,9 +121,13 @@ impl CombineParams {
         };
         let kind = match operation {
             Operation::Look(_) => 2,
-            Operation::Adjust(_) if has_table || vibrance != 0.0 || saturation != 0.0 => 3,
-            Operation::Adjust(_) => 1,
+            Operation::Adjust(adjust) if adjust.is_gain() => 1,
+            Operation::Adjust(_) => 3,
             Operation::Gain(_) | Operation::Tint(_) => 0,
+        };
+        let (mixer, grading) = match operation {
+            Operation::Adjust(adjust) => (adjust.mixer.as_ref(), adjust.grading.as_ref()),
+            Operation::Gain(_) | Operation::Look(_) | Operation::Tint(_) => (None, None),
         };
         Self {
             origin: sampling.origin,
@@ -137,6 +149,12 @@ impl CombineParams {
             limit,
             tint,
             has_table: has_table.into(),
+            has_mixer: mixer.is_some().into(),
+            has_grading: grading.is_some().into(),
+            transition: grading.map_or(0.0, |grading| grading.transition),
+            exponent: grading.map_or(0.0, |grading| grading.exponent),
+            mixer: mixer.map_or([[0.0; 4]; 8], |mixer| mixer.colors),
+            tones: grading.map_or([[0.0; 4]; 3], |grading| grading.tones),
         }
     }
 }
