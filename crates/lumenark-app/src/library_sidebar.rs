@@ -10,7 +10,7 @@ use lumenark_core::{FolderId, ImageId, KeywordId, Place};
 use lumenark_services::Library;
 
 use crate::app::LumenarkApp;
-use crate::library_view::{DraggedPhotos, LibraryView, photo_count};
+use crate::library_view::{DraggedPhotos, LibraryView, ProjectSettingsDialog, photo_count};
 
 /// A folder or a keyword.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -314,55 +314,90 @@ impl LumenarkApp {
             .ok()
             .flatten()
             .unwrap_or_default();
-        self.library.project_settings_dialog = Some((id, settings));
+        self.library.project_settings_dialog = Some(ProjectSettingsDialog {
+            folder_id: id,
+            develop_preset: settings.default_develop_preset.unwrap_or_default(),
+            export_preset: settings.export_preset.unwrap_or_default(),
+            watermark: settings.watermark.unwrap_or_default(),
+        });
     }
 
     /// Render the project settings dialog.
     pub(crate) fn ui_project_settings_dialog(&mut self, ctx: &egui::Context) {
-        let Some((id, settings)) = &mut self.library.project_settings_dialog else {
+        if self.library.project_settings_dialog.is_none() {
             return;
-        };
-        let folder_id = *id;
+        }
+        // Collect the choices before borrowing the dialog state.
+        let develop_presets: Vec<String> = self
+            .preset_store
+            .presets()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        let export_presets: Vec<&'static str> = lumenark_services::builtin_presets()
+            .iter()
+            .map(|p| p.name)
+            .collect();
+
         let mut open = true;
         let mut save = false;
         let mut cancel = false;
 
-        // Local editable copies; empty string means "not set".
-        let mut develop = settings.default_develop_preset.clone().unwrap_or_default();
-        let mut export = settings.export_preset.clone().unwrap_or_default();
-        let mut watermark = settings.watermark.clone().unwrap_or_default();
+        {
+            let Some(dialog) = &mut self.library.project_settings_dialog else {
+                return;
+            };
+            egui::Window::new("Project settings")
+                .collapsible(false)
+                .resizable(false)
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.label("Default develop preset");
+                    ui_optional_choice(
+                        ui,
+                        "develop_preset",
+                        &mut dialog.develop_preset,
+                        &develop_presets,
+                    )
+                    .on_hover_text(
+                        "Applied when a photo without edits is opened within this project",
+                    );
+                    ui.label("Export preset");
+                    ui_optional_choice(
+                        ui,
+                        "export_preset",
+                        &mut dialog.export_preset,
+                        &export_presets,
+                    )
+                    .on_hover_text("Preselected in the mass export dialog");
+                    ui.label("Watermark");
+                    ui.text_edit_singleline(&mut dialog.watermark)
+                        .on_hover_text("Stored per project, not yet rendered on export");
 
-        egui::Window::new("Project settings")
-            .collapsible(false)
-            .resizable(false)
-            .open(&mut open)
-            .show(ctx, |ui| {
-                ui.label("Default develop preset:");
-                ui.text_edit_singleline(&mut develop);
-                ui.label("Export preset:");
-                ui.text_edit_singleline(&mut export);
-                ui.label("Watermark (JSON):");
-                ui.text_edit_singleline(&mut watermark);
-
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Save").clicked() {
-                        save = true;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        cancel = true;
-                    }
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Save").clicked() {
+                            save = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            cancel = true;
+                        }
+                    });
                 });
-            });
+        }
 
         if save {
+            let Some(dialog) = self.library.project_settings_dialog.take() else {
+                return;
+            };
             let cleaned = lumenark_core::ProjectSettings {
-                default_develop_preset: (!develop.is_empty()).then_some(develop),
-                export_preset: (!export.is_empty()).then_some(export),
-                watermark: (!watermark.is_empty()).then_some(watermark),
+                default_develop_preset: (!dialog.develop_preset.is_empty())
+                    .then_some(dialog.develop_preset),
+                export_preset: (!dialog.export_preset.is_empty()).then_some(dialog.export_preset),
+                watermark: (!dialog.watermark.is_empty()).then_some(dialog.watermark),
             };
             self.change_library(|library, catalog| {
-                library.set_project_settings(catalog, folder_id, &cleaned)
+                library.set_project_settings(catalog, dialog.folder_id, &cleaned)
             });
         }
         if !open || save || cancel {
@@ -668,6 +703,30 @@ fn paint_target(ui: &egui::Ui, rect: Rect) {
     let stroke = egui::Stroke::new(2.0, ui.visuals().selection.bg_fill);
     let inside = egui::StrokeKind::Inside;
     ui.painter().rect_stroke(rect, 3.0, stroke, inside);
+}
+
+/// A dropdown with a "none" choice (empty string) and one entry per name.
+fn ui_optional_choice(
+    ui: &mut egui::Ui,
+    id: &str,
+    value: &mut String,
+    choices: &[impl AsRef<str>],
+) -> egui::Response {
+    let text = if value.is_empty() {
+        "— none —".to_string()
+    } else {
+        value.clone()
+    };
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(text)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(value, String::new(), "— none —");
+            for choice in choices {
+                let name = choice.as_ref();
+                ui.selectable_value(value, name.to_string(), name);
+            }
+        })
+        .response
 }
 
 fn ui_node_menu(ui: &mut egui::Ui, tree: &NodeTree, entry: &Entry, action: &mut Option<Action>) {

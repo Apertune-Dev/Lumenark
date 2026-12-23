@@ -116,6 +116,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
 | Keywords are not written to exports or read from files | With metadata support |
 | Credits for bundled data (the lensfun database, and place names once implemented) exist only in repo documentation; a central credits UI such as an About dialog is missing | Unassigned |
-| Project settings (default develop preset, export preset, watermark) can be stored and edited per project, but are not yet applied when working within a project. Project-scoped filter facets are missing | Unassigned |
+| Project watermarks are stored per project but not yet rendered on export (no watermark engine). Project-scoped filter facets and project templates are missing. Default develop preset and export preset are applied | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |

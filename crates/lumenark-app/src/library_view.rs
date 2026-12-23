@@ -55,8 +55,8 @@ pub(crate) struct LibraryView {
     photos_to_remove: Vec<ImageId>,
     /// The smart folder whose rule is shown in the filter bar.
     pub edited_rule: Option<FolderId>,
-    /// The project whose settings dialog is open, with the edited values.
-    pub project_settings_dialog: Option<(FolderId, lumenark_core::ProjectSettings)>,
+    /// The project whose settings dialog is open.
+    pub project_settings_dialog: Option<ProjectSettingsDialog>,
     pub keyword_editor: KeywordEditor,
 }
 
@@ -70,6 +70,15 @@ pub(crate) struct Counts {
 
 /// Photos that are dragged from the grid.
 pub(crate) struct DraggedPhotos(pub Vec<ImageId>);
+
+/// Editable state of the project settings dialog. Empty strings mean "not set".
+/// Kept in the view so that edits survive between frames.
+pub(crate) struct ProjectSettingsDialog {
+    pub folder_id: FolderId,
+    pub develop_preset: String,
+    pub export_preset: String,
+    pub watermark: String,
+}
 
 /// Selected photos in the grid.
 #[derive(Default)]
@@ -997,7 +1006,10 @@ impl LumenarkApp {
             }
             PhotoAction::PasteRepairs => self.paste_repairs_to(ctx, &ids),
             PhotoAction::Export => {
-                self.mass_export.open(ids);
+                let preset_name = self
+                    .current_project_settings()
+                    .and_then(|s| s.export_preset);
+                self.mass_export.open(ids, preset_name.as_deref());
             }
             PhotoAction::AutoTag => {
                 self.start_auto_tag(ctx, &ids);
