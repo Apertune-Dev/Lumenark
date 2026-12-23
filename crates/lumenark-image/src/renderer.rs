@@ -436,6 +436,11 @@ impl Photo {
         self.source.image().dimensions().into()
     }
 
+    /// The unedited photo pixels, for analysis like dust detection.
+    pub fn source_image(&self) -> &LinearImage {
+        self.source.image()
+    }
+
     /// Temperature and tint that make the unedited photo grey at a position given
     /// as fractions of its size. `None` if it is too dark there.
     pub fn neutral_white_balance(

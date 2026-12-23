@@ -11,6 +11,7 @@ mod cpu;
 mod decode;
 mod detail;
 mod display;
+mod dust;
 mod encode;
 mod error;
 mod gpu;
@@ -38,6 +39,7 @@ mod view;
 
 pub use decode::{DecodedImage, PhotoInfo, decode_image, decode_reduced, photo_info};
 pub use display::Display;
+pub use dust::{DEFAULT_DUST_THRESHOLD, DustSpot, detect_dust};
 pub use encode::{BitDepth, EncodeOptions, encode_image};
 pub use error::ImageError;
 pub use gpu::GpuRenderer;

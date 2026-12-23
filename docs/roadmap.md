@@ -22,7 +22,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Adjustments:** white balance, light, curves, color, color mixer, and color grading with
   wheels, for the whole photo or separately in every layer
 - **Crop:** aspect ratios, straighten, turn, and flip
-- **Detail:** sharpening and noise reduction, for the whole photo or in layers
+- **Detail:** sharpening and noise reduction, for the whole photo or in layers; automatic dust detection and removal
 - **Repair:** remove dust, blemishes, and thin lines by healing or cloning
 - **Lens:** correct distortion, color fringes, and dark corners with a profile or by hand
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails
