@@ -115,6 +115,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
 | Keywords are not written to exports or read from files | With metadata support |
 | Credits for bundled data (the lensfun database, and place names once implemented) exist only in repo documentation; a central credits UI such as an About dialog is missing | Unassigned |
-| Project watermarks are rendered on export (text only, bundled Roboto font, 9-grid position). Image watermarks, custom offsets, font selection, and a global (non-project) watermark are missing. Project-scoped filter facets and project templates are missing | Unassigned |
+| Watermarks are rendered on export (text only, bundled Roboto font, 9-grid position), both globally and per project (project overrides global). Image watermarks, custom offsets, font selection, and a canvas preview are missing. Project-scoped filter facets and project templates are missing | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |
