@@ -58,9 +58,9 @@ impl RepairTool {
         let mut action = self.paint(ui, area, map);
         let mut is_over_repair = false;
         let handle = |path: &[[f32; 2]], radius: f32| {
-            let center = path.get(middle_of(path)).map(|point| map.to_screen(*point));
-            let reach = (radius * map.size().x).max(LEAST_REACH);
-            center.map(|center| {
+            path.get(middle_of(path)).map(|point| {
+                let center = map.to_screen(*point);
+                let reach = map.radius_at(*point, radius).max(LEAST_REACH);
                 (
                     center,
                     Rect::from_center_size(center, Vec2::splat(2.0 * reach)),
@@ -103,7 +103,11 @@ impl RepairTool {
         }
 
         for (index, (place, radius)) in places.iter().zip(radii).enumerate() {
-            let radius = radius * map.size().x;
+            let radius_of = |path: &[[f32; 2]]| {
+                let middle = path.get(middle_of(path));
+                middle.map_or(0.0, |point| map.radius_at(*point, *radius))
+            };
+            let radius = radius_of(&place.area);
             let on_screen =
                 |path: &[[f32; 2]]| path.iter().map(|p| map.to_screen(*p)).collect::<Vec<_>>();
             let (path, source) = (on_screen(&place.area), on_screen(&place.source));
@@ -115,18 +119,20 @@ impl RepairTool {
             if let (Some(from), Some(to)) = (source.get(middle), path.get(middle)) {
                 draw_arrow(ui, *from, *to, radius);
             }
-            draw_outline(ui, &source, radius, Color32::WHITE);
+            draw_outline(ui, &source, radius_of(&place.source), Color32::WHITE);
             draw_outline(ui, &path, radius, SELECTED);
         }
 
-        let radius = self.settings.radius * map.size().x;
+        let radius = |at: Pos2| map.radius_at(map.to_photo(at), self.settings.radius);
         let painted: Vec<_> = self.painted.iter().map(|p| map.to_screen(*p)).collect();
-        draw_outline(ui, &painted, radius, SELECTED);
+        if let Some(last) = painted.last() {
+            draw_outline(ui, &painted, radius(*last), SELECTED);
+        }
         let pointer = ui.input(|i| i.pointer.hover_pos());
         if let Some(pointer) = pointer.filter(|pointer| area.contains(*pointer))
             && !is_over_repair
         {
-            draw_outline(ui, &[pointer], radius, Color32::WHITE);
+            draw_outline(ui, &[pointer], radius(pointer), Color32::WHITE);
         }
         action
     }

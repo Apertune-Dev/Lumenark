@@ -227,7 +227,9 @@ impl LumenarkApp {
         } else {
             match self.mask_tools.tool {
                 CanvasTool::None | CanvasTool::Crop => return,
-                CanvasTool::Level => "Draw a line along something that should be level",
+                CanvasTool::Guides => {
+                    "Draw lines along edges that should be vertical or horizontal"
+                }
                 CanvasTool::Repair => "Click on a spot, or paint over it",
                 CanvasTool::Brush => "Paint. Alt erases",
                 CanvasTool::DrawLinear => "Drag from the full effect to where it ends",
@@ -252,11 +254,10 @@ impl LumenarkApp {
 fn gradient(tool: CanvasTool, line: &DragLine, map: &ScreenMap) -> MaskShape {
     let [start, end] = [line.from, line.to].map(|position| map.to_photo(position));
     if tool == CanvasTool::DrawRadial {
-        let distance = line.from.distance(line.to);
-        let radius = vec2(distance, distance) / map.size();
+        let radius = map.radius_between(start, end);
         MaskShape::RadialGradient {
             center: start,
-            radius: [radius.x.max(MIN_RADIUS), radius.y.max(MIN_RADIUS)],
+            radius: radius.map(|side| side.max(MIN_RADIUS)),
             rotation_degrees: 0.0,
         }
     } else {

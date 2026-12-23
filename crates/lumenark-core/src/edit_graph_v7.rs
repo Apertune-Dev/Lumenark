@@ -4,19 +4,16 @@
 
 use serde_json::{Value, json};
 
-use crate::edit_graph::EditGraph as CurrentGraph;
-use crate::error::CoreError;
-
-/// Convert to the current format.
-pub fn upgrade(mut graph: Value) -> Result<CurrentGraph, CoreError> {
+/// Convert to version 8.
+pub fn upgrade(mut graph: Value) -> Value {
     graph["repairs"] = json!([]);
-    graph["version"] = json!(CurrentGraph::CURRENT_VERSION);
-    Ok(serde_json::from_value(graph)?)
+    graph
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::edit_graph::EditGraph as CurrentGraph;
     use crate::image_ref::ImageId;
     use crate::repair::{Repair, RepairKind};
 
@@ -27,6 +24,11 @@ mod tests {
         let mut saved = serde_json::to_value(&expected).unwrap();
         // Everything else is the same as in version 7.
         saved.as_object_mut().unwrap().remove("repairs").unwrap();
+        saved["geometry"]
+            .as_object_mut()
+            .unwrap()
+            .remove("perspective")
+            .unwrap();
         saved["version"] = json!(7);
         let graph = CurrentGraph::from_json(&saved.to_string()).unwrap();
         assert_eq!(graph, expected);

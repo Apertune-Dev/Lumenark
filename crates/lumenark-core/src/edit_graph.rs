@@ -16,7 +16,7 @@ use crate::mask::Mask;
 use crate::repair::Repair;
 use crate::{
     edit_graph_v1, edit_graph_v2, edit_graph_v3, edit_graph_v4, edit_graph_v5, edit_graph_v6,
-    edit_graph_v7,
+    edit_graph_v7, edit_graph_v8,
 };
 
 /// Unique identifier for a layer within an edit graph.
@@ -168,7 +168,7 @@ pub struct EditGraph {
     pub repairs: Vec<Repair>,
     /// Correction of the lens, before the edits below. Masks belong to the corrected photo.
     pub lens: LensCorrection,
-    /// Crop and rotation of the result. Masks stay where they are on the photo.
+    /// Crop, rotation, and perspective of the result. Masks stay where they are on the photo.
     pub geometry: Geometry,
     /// The permanent background below all layers.
     pub base: Adjustments,
@@ -182,7 +182,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 8;
+    pub const CURRENT_VERSION: u32 = 9;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -288,7 +288,10 @@ impl EditGraph {
                 if version <= 6 {
                     graph = edit_graph_v6::upgrade(graph)?;
                 }
-                edit_graph_v7::upgrade(graph)
+                if version <= 7 {
+                    graph = edit_graph_v7::upgrade(graph);
+                }
+                edit_graph_v8::upgrade(graph)
             }
             Self::CURRENT_VERSION => Ok(serde_json::from_str(json)?),
             found => Err(CoreError::UnsupportedEditVersion {

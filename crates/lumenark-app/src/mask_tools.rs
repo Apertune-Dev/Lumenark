@@ -8,7 +8,7 @@ use lumenark_services::{
     ImageSession, ServiceError, add_brush_stroke, extend_brush_stroke, set_mask_component_shape,
 };
 
-use crate::screen_map::ScreenMap;
+use crate::screen_map::{ScreenMap, ellipse_axes};
 
 const HANDLE_RADIUS: f32 = 6.0;
 /// Size of the area that reacts to the pointer, larger than what is drawn.
@@ -32,8 +32,8 @@ pub enum CanvasTool {
     None,
     /// Change which part of the photo is shown.
     Crop,
-    /// Draw a line that should be horizontal or vertical.
-    Level,
+    /// Draw lines that should be horizontal or vertical.
+    Guides,
     /// Replace blemishes with other parts of the photo.
     Repair,
     /// Paint on a brush mask.
@@ -71,7 +71,7 @@ impl CanvasTool {
     }
 
     pub fn is_crop(self) -> bool {
-        matches!(self, Self::Crop | Self::Level)
+        matches!(self, Self::Crop | Self::Guides)
     }
 
     /// Whether the user draws the area of a layer with a single drag.
@@ -286,12 +286,20 @@ impl MaskTools {
         self.is_painting &= ui.input(|i| i.pointer.primary_down());
 
         if let Some(pointer) = response.hover_pos().or(response.interact_pointer_pos()) {
-            let radius = self.brush.size * map.size().x;
-            let painter = ui.painter();
+            let center = map.to_photo(pointer);
+            let edge = map.moved(
+                center,
+                Vec2::X * map.step_between([0.0; 2], [self.brush.size, 0.0]).x,
+            );
+            let radius = map.radius_between(center, edge);
+            let circle = |part: f32, stroke: Stroke| {
+                let outline = map.ellipse(center, radius.map(|side| side * part), 0.0);
+                ui.painter().add(egui::Shape::closed_line(outline, stroke));
+            };
             let inner = Stroke::new(1.0_f32, Color32::from_white_alpha(120));
-            painter.circle_stroke(pointer, radius * self.brush.hardness, inner);
-            painter.circle_stroke(pointer, radius, Stroke::new(1.5_f32, Color32::WHITE));
-            painter.circle_stroke(pointer, radius + 1.0, Stroke::new(1.0_f32, Color32::BLACK));
+            circle(self.brush.hardness, inner);
+            circle(1.0, Stroke::new(3.0_f32, Color32::from_black_alpha(160)));
+            circle(1.0, Stroke::new(1.5_f32, Color32::WHITE));
         }
         Ok(outcome)
     }
@@ -385,33 +393,30 @@ fn handles(map: &ScreenMap, shape: &MaskShape) -> Vec<(Handle, Pos2, Color32)> {
             radius,
             rotation_degrees,
         } => {
+            let [right, bottom, top] = ellipse_points(map, *center, *radius, *rotation_degrees);
             let center = map.to_screen(*center);
-            let (across, down) = axes(map, *rotation_degrees);
-            let half_height = radius[1] * map.size().y;
+            let up = (top - center).normalized();
             vec![
                 (Handle::Center, center, START_COLOR),
                 (
                     Handle::Rotation,
-                    center - down * (half_height + ROTATION_DISTANCE),
+                    top + up * ROTATION_DISTANCE,
                     ROTATION_COLOR,
                 ),
-                (Handle::RadiusDown, center + down * half_height, END_COLOR),
-                (
-                    Handle::RadiusAcross,
-                    center + across * radius[0] * map.size().x,
-                    END_COLOR,
-                ),
+                (Handle::RadiusDown, bottom, END_COLOR),
+                (Handle::RadiusAcross, right, END_COLOR),
             ]
         }
         _ => Vec::new(),
     }
 }
 
-/// Directions of an ellipse's two axes on the screen, for a clockwise rotation.
-fn axes(map: &ScreenMap, rotation_degrees: f32) -> (Vec2, Vec2) {
-    let (sin, cos) = rotation_degrees.to_radians().sin_cos();
-    let [right, down] = map.directions();
-    (right * cos + down * sin, down * cos - right * sin)
+/// The ends of an ellipse on the screen: at the right, bottom, and top if it is not rotated.
+fn ellipse_points(map: &ScreenMap, center: [f32; 2], radius: [f32; 2], degrees: f32) -> [Pos2; 3] {
+    let [across, down] = ellipse_axes(degrees);
+    let radius = map.step_between([0.0; 2], radius);
+    [across * radius.x, down * radius.y, -down * radius.y]
+        .map(|step| map.to_screen(map.moved(center, step)))
 }
 
 /// The gradient after dragging one of its handles to `target`.
@@ -427,19 +432,20 @@ fn move_handle(map: &ScreenMap, shape: &MaskShape, handle: Handle, target: Pos2)
             radius,
             rotation_degrees,
         } => {
-            let from_center = target - map.to_screen(*center);
-            let (across, down) = axes(map, *rotation_degrees);
+            // In pixels of the photo, like the size of it.
+            let from_center = map.step_between(*center, map.to_photo(target));
+            let size = map.step_between([0.0; 2], [1.0; 2]);
+            let [across, down] = ellipse_axes(*rotation_degrees);
             match handle {
                 Handle::RadiusAcross => {
-                    radius[0] = (from_center.dot(across) / map.size().x).max(MIN_RADIUS);
+                    radius[0] = (from_center.dot(across) / size.x).max(MIN_RADIUS);
                 }
                 Handle::RadiusDown => {
-                    radius[1] = (from_center.dot(down) / map.size().y).max(MIN_RADIUS);
+                    radius[1] = (from_center.dot(down) / size.y).max(MIN_RADIUS);
                 }
                 // The handle is above the ellipse if it is not rotated.
                 Handle::Rotation => {
-                    let [x, y] = map.directions().map(|side| from_center.dot(side));
-                    *rotation_degrees = x.atan2(-y).to_degrees();
+                    *rotation_degrees = from_center.x.atan2(-from_center.y).to_degrees();
                 }
                 _ => *center = map.to_photo(target),
             }
@@ -454,12 +460,13 @@ fn draw_gradient(ui: &egui::Ui, map: &ScreenMap, shape: &MaskShape) {
     let line = Stroke::new(1.5_f32, Color32::WHITE);
     match shape {
         MaskShape::LinearGradient { start, end } => {
-            let [start, end] = [start, end].map(|point| map.to_screen(*point));
-            painter.line_segment([start, end], line);
+            painter.line_segment([map.to_screen(*start), map.to_screen(*end)], line);
             // Where the effect starts to fade, and where it ends.
-            let side = (end - start).normalized().rot90() * 40.0;
-            for point in [start, end] {
-                painter.line_segment([point - side, point + side], line);
+            let side = map.step_between(*start, *end).normalized().rot90();
+            for point in [*start, *end] {
+                let middle = map.to_screen(point);
+                let direction = (map.to_screen(map.moved(point, side)) - middle).normalized();
+                painter.line_segment([middle - direction * 40.0, middle + direction * 40.0], line);
             }
         }
         MaskShape::RadialGradient {
@@ -467,17 +474,11 @@ fn draw_gradient(ui: &egui::Ui, map: &ScreenMap, shape: &MaskShape) {
             radius,
             rotation_degrees,
         } => {
-            let center = map.to_screen(*center);
-            let (across, down) = axes(map, *rotation_degrees);
-            let half_width = across * radius[0] * map.size().x;
-            let half_height = down * radius[1] * map.size().y;
-            let outline = (0..64).map(|step| {
-                let (sin, cos) = (step as f32 / 64.0 * std::f32::consts::TAU).sin_cos();
-                center + half_width * cos + half_height * sin
-            });
-            painter.add(egui::Shape::closed_line(outline.collect(), line));
-            let top = center - half_height;
-            painter.line_segment([top, top - down * ROTATION_DISTANCE], line);
+            let outline = map.ellipse(*center, *radius, *rotation_degrees);
+            painter.add(egui::Shape::closed_line(outline, line));
+            let [.., top] = ellipse_points(map, *center, *radius, *rotation_degrees);
+            let up = (top - map.to_screen(*center)).normalized();
+            painter.line_segment([top, top + up * ROTATION_DISTANCE], line);
         }
         _ => {}
     }

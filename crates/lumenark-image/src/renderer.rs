@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use image::RgbaImage;
 use lumenark_core::{
-    Adjustments, EditGraph, LensCorrection, Mask, MaskImage, MixerColor, Repair, RepairKind,
+    Adjustments, EditGraph, Geometry, LensCorrection, Mask, MaskImage, MixerColor, Repair,
+    RepairKind, Upright,
 };
 use tracing::{info, warn};
 
@@ -25,6 +26,7 @@ use crate::profile::ProofTransform;
 use crate::repair::{self, Area, Patch, PatchCache, Patched, changed_areas};
 use crate::source::Source;
 use crate::subject;
+use crate::upright;
 use crate::view::View;
 
 /// Renders photos on the GPU if possible, and otherwise on the CPU.
@@ -510,6 +512,18 @@ impl Photo {
             offset: [0.0, 0.0],
         });
         self.find_sources(&new.collect::<Vec<_>>(), repairs)
+    }
+
+    /// Change angle and perspective of the crop so that lines in the photo become vertical or
+    /// horizontal. `None` if there are not enough clear lines. This is slow.
+    pub fn find_upright(&self, graph: &EditGraph, upright: Upright) -> Option<Geometry> {
+        let size = self.size();
+        let longest = size[0].max(size[1]) as f32;
+        let scale = (upright::SIDE as f32 / longest).min(1.0);
+        let mut view = View::full(size);
+        view.output = view.size.map(|side| (side * scale).round().max(1.0) as u32);
+        let image = self.unedited(&graph.lens, &graph.repairs, view);
+        upright::find(&image, &graph.geometry, upright, size)
     }
 
     /// Render the photo with nothing but the lens correction and repairs.

@@ -3,7 +3,10 @@
 //! Both work on encoded values, where noise is about equally strong in all tones. Lengths
 //! are given in photo pixels, and converted to the pixels of a view here.
 
-use lumenark_core::{NoiseReduction, Sharpening};
+use lumenark_core::{NoiseReduction, OutputSharpening, Sharpening};
+
+use crate::cpu;
+use crate::linear_image::LinearImage;
 
 /// Number of sizes that noise is removed at. Each one is twice as large as the one before.
 const LEVELS: usize = 5;
@@ -24,6 +27,22 @@ const HIGHEST_THRESHOLD: f32 = 0.1;
 pub const MAX_BLUR: usize = 9;
 /// Size of the area on each side that decides whether a pixel is sharpened.
 pub const ACTIVITY_REACH: u32 = 2;
+
+/// Sharpen an image for its output medium, after resizing and before encoding.
+///
+/// The preset's radius is in output pixels, so the filter runs at step 1.
+/// Does nothing when the amount is 0.
+pub fn sharpen_for_export(image: &mut LinearImage, settings: &OutputSharpening) {
+    let sharpening = Sharpening {
+        amount: settings.amount,
+        radius: settings.preset.radius(),
+        threshold: settings.preset.threshold(),
+    };
+    let Some(sharpen) = Sharpen::new(&sharpening) else {
+        return;
+    };
+    cpu::filter::apply(image, &Filter::Sharpen(sharpen), 1.0);
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Filter {
@@ -182,5 +201,72 @@ mod tests {
         let weights = sharpen.weights(1.0).unwrap();
         let sum = weights[0] + 2.0 * weights[1..].iter().sum::<f32>();
         assert!((sum - 1.0).abs() < 1e-5);
+    }
+
+    use lumenark_core::SharpenPreset;
+
+    /// Two stripes in linear light, with an edge between them.
+    fn edge_image() -> LinearImage {
+        let image = image::Rgba32FImage::from_fn(16, 8, |x, _| {
+            let value = if x < 8 { 0.1 } else { 0.6 };
+            image::Rgba([value, value, value, 1.0])
+        });
+        LinearImage::from_rgba32f(image)
+    }
+
+    fn sharpen(image: &mut LinearImage, amount: f32) {
+        sharpen_for_export(
+            image,
+            &OutputSharpening {
+                preset: SharpenPreset::Screen,
+                amount,
+            },
+        );
+    }
+
+    #[test]
+    fn test_output_sharpening_amount_zero_changes_nothing() {
+        let mut image = edge_image();
+        let before = image.clone();
+        sharpen(&mut image, 0.0);
+        for y in 0..image.height() {
+            for x in 0..image.width() {
+                assert_eq!(image.get(x, y), before.get(x, y));
+            }
+        }
+    }
+
+    #[test]
+    fn test_output_sharpening_leaves_flat_areas_alone() {
+        let flat = LinearImage::from_rgba32f(image::Rgba32FImage::from_pixel(
+            8,
+            8,
+            image::Rgba([0.3, 0.3, 0.3, 1.0]),
+        ));
+        let mut image = flat.clone();
+        sharpen(&mut image, 100.0);
+        for y in 0..image.height() {
+            for x in 0..image.width() {
+                let after = image.get(x, y);
+                let before = flat.get(x, y);
+                for i in 0..4 {
+                    assert!((after[i] - before[i]).abs() < 1e-3, "pixel {x},{y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_output_sharpening_steepens_edges() {
+        let mut image = edge_image();
+        let before = image.clone();
+        sharpen(&mut image, 50.0);
+        // The dark side of the edge gets darker, the bright side brighter.
+        assert!(image.get(7, 4)[0] < before.get(7, 4)[0]);
+        assert!(image.get(8, 4)[0] > before.get(8, 4)[0]);
+        // Far from the edge nothing changes.
+        for x in 0..4 {
+            assert!((image.get(x, 4)[0] - before.get(x, 4)[0]).abs() < 1e-3);
+        }
     }
 }

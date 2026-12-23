@@ -170,6 +170,8 @@ impl Frame<'_> {
             columns: 1,
             is_sharp: 0,
             lens: LensParams::new(None),
+            weight: [1.0, 0.0, 0.0],
+            padding: 0,
         };
         self.sample_texture(params, rendered)
     }

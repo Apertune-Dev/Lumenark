@@ -21,7 +21,8 @@ DNG export copies the original RAW file. Mass export from the Library supports p
   view (L key) for culling, and a compare view (C key) with synchronized zoom
 - **Adjustments:** white balance, light, curves, color, color mixer, and color grading with
   wheels, for the whole photo or separately in every layer
-- **Crop:** aspect ratios, straighten, turn, and flip
+- **Crop:** aspect ratios, straighten, turn, and flip. Correct perspective by hand, by lines that
+  are found, or by lines drawn on the photo
 - **Detail:** sharpening and noise reduction, for the whole photo or in layers
 - **Repair:** remove dust, blemishes, and thin lines by healing or cloning. Find dust
   automatically, and copy repairs to other photos
@@ -30,7 +31,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Masks:** gradients, brush, brightness range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies
-- **Export:** single and mass export with presets, WebP, AVIF, and DNG formats, resize on export
+- **Export:** single and mass export with presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
 - **Compare:** before/after slider (Y key) with draggable divider on the canvas
@@ -62,6 +63,7 @@ fallback. There is no release yet.
 | Sharpening and noise reduction | Detail tab with a 100% view. Both for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/detail-sharpening-noise/)) |
 | Color mixer and color grading | 8 colors with hue, saturation, and luminance. Color wheels for shadows, midtones, and highlights | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-mixer-grading/)) |
 | Spot removal | Heal and clone spots and painted lines, below all layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/spot-removal/)) |
+| Perspective correction | Vertical and horizontal, automatic or by drawn lines, in the Crop tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/perspective/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -86,7 +88,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
 | Color range and AI masks can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings | Unassigned |
-| Perspective correction is missing. | Unassigned |
+| Perspective is corrected as for a common wide-angle lens, not the one of the photo, so proportions can be off by about a percent, and more for strong corrections. Finding lines was tested with few photos | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
 | Purple and green fringes at bright edges cannot be removed. Own lens profiles cannot be imported | Unassigned |
 | New RAW photos start without sharpening and noise reduction. Single hot pixels stay, unless the user repairs them by hand | Unassigned |

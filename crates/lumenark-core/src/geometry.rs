@@ -2,15 +2,18 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::perspective::{Perspective, Tilt};
+
 /// Smallest side of a crop, as a fraction of the photo.
 const MIN_SIDE: f32 = 0.02;
 /// Allows for rounded numbers when checking whether a crop fits, in fractions.
 const TOLERANCE: f64 = 1e-6;
 
-/// Crop, straightening, turns, and flips.
+/// Crop, straightening, perspective, turns, and flips.
 ///
-/// The photo is flipped first, then turned, then rotated by `angle` around the center of
-/// the crop. `center` and `size` are fractions of the turned photo.
+/// The photo is flipped first, then turned. Then its perspective is corrected, and it is rotated
+/// by `angle` around the center of the crop. `center` and `size` are fractions of the turned
+/// photo. A corrected perspective stretches the photo beyond that size at some sides.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Geometry {
     /// Whether left and right are swapped.
@@ -19,6 +22,7 @@ pub struct Geometry {
     pub quarter_turns: u8,
     /// Clockwise rotation in degrees, see [`ANGLE_RANGE`](Self::ANGLE_RANGE).
     pub angle: f32,
+    pub perspective: Perspective,
     /// Center of the crop.
     pub center: [f32; 2],
     /// Width and height of the crop.
@@ -31,6 +35,7 @@ impl Default for Geometry {
             flipped: false,
             quarter_turns: 0,
             angle: 0.0,
+            perspective: Perspective::default(),
             center: [0.5; 2],
             size: [1.0; 2],
         }
@@ -65,38 +70,78 @@ impl Geometry {
     pub fn frame(&self, photo: [u32; 2]) -> Frame {
         let turned = self.turned_size(photo).map(f64::from);
         let output = self.output_size(photo).map(f64::from);
-        let (sin, cos) = f64::from(self.angle).to_radians().sin_cos();
-        let rotated = |[x, y]: [f64; 2]| [x * cos + y * sin, y * cos - x * sin];
+        let rotated = |step| self.unrotated(step);
 
         let corner = rotated([-output[0] / 2.0, -output[1] / 2.0]);
         let mut origin =
             [0, 1].map(|axis| f64::from(self.center[axis]) * turned[axis] + corner[axis]);
-        if self.angle == 0.0 {
+        if self.angle == 0.0 && self.perspective.is_neutral() {
             // Whole pixels keep the photo as sharp as it is.
             origin = origin.map(f64::round);
         }
 
+        // Positions in the original perspective, multiplied by a weight.
+        let tilt = Tilt::new(&self.perspective, turned);
+        let original = |position: [f64; 2], weight: f64| {
+            let [x, y, change] = tilt.original(position);
+            let weight = weight + change;
+            [
+                x + weight * turned[0] / 2.0,
+                y + weight * turned[1] / 2.0,
+                weight,
+            ]
+        };
+        let from_center = [0, 1].map(|axis| origin[axis] - turned[axis] / 2.0);
+        let mut steps = [
+            original(from_center, 1.0),
+            original(rotated([1.0, 0.0]), 0.0),
+            original(rotated([0.0, 1.0]), 0.0),
+        ];
+
         // Undo the turns and the flip.
         let mut size = turned;
-        let mut across = rotated([1.0, 0.0]);
-        let mut down = rotated([0.0, 1.0]);
         for _ in 0..self.quarter_turns {
-            origin = [origin[1], size[0] - origin[0]];
-            across = [across[1], -across[0]];
-            down = [down[1], -down[0]];
+            steps = steps.map(|[x, y, weight]| [y, size[0] * weight - x, weight]);
             size = [size[1], size[0]];
         }
         if self.flipped {
-            origin[0] = size[0] - origin[0];
-            across[0] = -across[0];
-            down[0] = -down[0];
+            steps = steps.map(|[x, y, weight]| [size[0] * weight - x, y, weight]);
         }
-        let single = |[x, y]: [f64; 2]| [x as f32, y as f32];
+        let [origin, across, down] = steps.map(|[x, y, _]| [x as f32, y as f32]);
         Frame {
-            origin: single(origin),
-            across: single(across),
-            down: single(down),
+            origin,
+            across,
+            down,
+            weight: steps.map(|[.., weight]| weight as f32),
         }
+    }
+
+    /// Where a position in the photo, as fractions of its size, is after turning, correcting
+    /// the perspective, and rotating. In pixels, seen from the center.
+    pub(crate) fn straightened(&self, position: [f32; 2], photo: [u32; 2]) -> [f64; 2] {
+        let mut size = photo.map(f64::from);
+        let mut position = [0, 1].map(|axis| f64::from(position[axis]) * size[axis]);
+        if self.flipped {
+            position[0] = size[0] - position[0];
+        }
+        for _ in 0..self.quarter_turns {
+            position = [size[1] - position[1], position[0]];
+            size = [size[1], size[0]];
+        }
+        let from_center = [0, 1].map(|axis| position[axis] - size[axis] / 2.0);
+        self.rotated(Tilt::new(&self.perspective, size).corrected(from_center))
+    }
+
+    /// Rotate by the angle.
+    fn rotated(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let (sin, cos) = f64::from(self.angle).to_radians().sin_cos();
+        [x * cos - y * sin, y * cos + x * sin]
+    }
+
+    /// Rotate back.
+    fn unrotated(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let (sin, cos) = f64::from(self.angle).to_radians().sin_cos();
+        [x * cos + y * sin, y * cos - x * sin]
     }
 
     /// Turn what is shown by a quarter.
@@ -108,6 +153,13 @@ impl Geometry {
             [y, 1.0 - x]
         };
         self.size.swap(0, 1);
+        let Perspective {
+            vertical,
+            horizontal,
+        } = &mut self.perspective;
+        std::mem::swap(vertical, horizontal);
+        let reversed = if clockwise { horizontal } else { vertical };
+        *reversed = 0.0 - *reversed;
         self.quarter_turns = (self.quarter_turns + if clockwise { 1 } else { 3 }) % 4;
     }
 
@@ -116,42 +168,52 @@ impl Geometry {
         self.flipped = !self.flipped;
         self.quarter_turns = (4 - self.quarter_turns) % 4;
         self.angle = -self.angle;
+        self.perspective.horizontal = 0.0 - self.perspective.horizontal;
         self.center[0] = 1.0 - self.center[0];
     }
 
-    /// The same turns and angle, but showing the whole photo, with empty corners around
-    /// it if it is rotated.
+    /// The same turns, angle, and perspective, but showing the whole photo, with empty areas
+    /// around it if it is no longer a rectangle.
     #[must_use]
     pub fn uncropped(&self, photo: [u32; 2]) -> Self {
         debug_assert!(
             photo[0] > 0 && photo[1] > 0,
             "uncropped requires positive photo dimensions: {photo:?}"
         );
-        let [width, height] = self.turned_size(photo);
-        let (sin, cos) = self.angle.to_radians().sin_cos();
-        let (sin, cos) = (sin.abs(), cos.abs());
+        let turned = self.turned_size(photo).map(f64::from);
+        let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+            .map(|corner| self.straightened(corner, photo));
+        let limits = [0, 1].map(|axis| {
+            let values = corners.iter().map(|corner| corner[axis]);
+            [
+                values.clone().fold(f64::MAX, f64::min),
+                values.fold(f64::MIN, f64::max),
+            ]
+        });
+        let center = self.unrotated(limits.map(|[from, to]| (from + to) / 2.0));
         Self {
-            center: [0.5; 2],
-            size: [
-                (width * cos + height * sin) / width,
-                (width * sin + height * cos) / height,
-            ],
+            center: [0, 1].map(|axis| (center[axis] / turned[axis] + 0.5) as f32),
+            size: [0, 1].map(|axis| ((limits[axis][1] - limits[axis][0]) / turned[axis]) as f32),
             ..*self
         }
+    }
+
+    /// The center of the crop after rotating. In pixels, seen from the center of the photo.
+    fn rotated_center(&self, turned: [f64; 2]) -> [f64; 2] {
+        self.rotated([0, 1].map(|axis| (f64::from(self.center[axis]) - 0.5) * turned[axis]))
     }
 
     /// The crop inside the result of [`uncropped`](Self::uncropped), as the top left and
     /// bottom right corner in fractions.
     pub fn rect(&self, photo: [u32; 2]) -> [[f32; 2]; 2] {
-        let turned = self.turned_size(photo);
-        let whole = self.uncropped(photo).size;
-        let (sin, cos) = self.angle.to_radians().sin_cos();
-        let [x, y] = [0, 1].map(|axis| (self.center[axis] - 0.5) * turned[axis]);
-        let center = [x * cos - y * sin, y * cos + x * sin];
+        let turned = self.turned_size(photo).map(f64::from);
+        let whole = self.uncropped(photo);
+        let (center, middle) = (self.rotated_center(turned), whole.rotated_center(turned));
         [-0.5, 0.5].map(|side| {
             [0, 1].map(|axis| {
-                let corner = center[axis] / turned[axis] + side * self.size[axis];
-                corner / whole[axis] + 0.5
+                let corner = (center[axis] - middle[axis]) / turned[axis]
+                    + side * f64::from(self.size[axis]);
+                (corner / f64::from(whole.size[axis]) + 0.5) as f32
             })
         })
     }
@@ -167,15 +229,16 @@ impl Geometry {
             photo[0] > 0 && photo[1] > 0,
             "with_rect requires positive photo dimensions: {photo:?}"
         );
-        let turned = self.turned_size(photo);
-        let whole = self.uncropped(photo).size;
-        let (sin, cos) = self.angle.to_radians().sin_cos();
-        let [x, y] =
-            [0, 1].map(|axis| ((from[axis] + to[axis]) / 2.0 - 0.5) * whole[axis] * turned[axis]);
-        let center = [x * cos + y * sin, y * cos - x * sin];
+        let turned = self.turned_size(photo).map(f64::from);
+        let whole = self.uncropped(photo);
+        let middle = whole.rotated_center(turned);
+        let center = self.unrotated([0, 1].map(|axis| {
+            let part = f64::from(from[axis] + to[axis]) / 2.0 - 0.5;
+            middle[axis] + part * f64::from(whole.size[axis]) * turned[axis]
+        }));
         Self {
-            center: [0, 1].map(|axis| center[axis] / turned[axis] + 0.5),
-            size: [0, 1].map(|axis| (to[axis] - from[axis]) * whole[axis]),
+            center: [0, 1].map(|axis| (center[axis] / turned[axis] + 0.5) as f32),
+            size: [0, 1].map(|axis| (to[axis] - from[axis]) * whole.size[axis]),
             ..*self
         }
     }
@@ -183,11 +246,29 @@ impl Geometry {
     /// Reduce the crop around its center until it does not reach beyond the photo.
     #[must_use]
     pub fn fitted(&self, photo: [u32; 2]) -> Self {
-        let mut center = self.center.map(|value| value.clamp(0.0, 1.0));
-        for axis in [0, 1] {
-            // Room for the smallest crop.
-            center[axis] = center[axis].clamp(MIN_SIDE, 1.0 - MIN_SIDE);
-        }
+        // Room for the smallest crop.
+        let inside = |value: f64| value.clamp(f64::from(MIN_SIDE), 1.0 - f64::from(MIN_SIDE));
+        let center = if self.perspective.is_neutral() {
+            self.center
+                .map(|value| value.clamp(MIN_SIDE, 1.0 - MIN_SIDE))
+        } else {
+            let turned = self.turned_size(photo).map(f64::from);
+            let tilt = Tilt::new(&self.perspective, turned);
+            let from_center =
+                [0, 1].map(|axis| (f64::from(self.center[axis]) - 0.5) * turned[axis]);
+            let [x, y, change] = tilt.original(from_center);
+            // Behind the camera, nothing can be seen.
+            let weight = (1.0 + change).max(1e-3);
+            let original = [x / weight, y / weight];
+            let limited = [0, 1]
+                .map(|axis| (inside(original[axis] / turned[axis] + 0.5) - 0.5) * turned[axis]);
+            if limited == original {
+                self.center
+            } else {
+                let center = tilt.corrected(limited);
+                [0, 1].map(|axis| (center[axis] / turned[axis] + 0.5) as f32)
+            }
+        };
         let point = Self {
             center,
             size: [0.0; 2],
@@ -215,15 +296,10 @@ impl Geometry {
     /// The angle and the turns must be the same.
     #[must_use]
     pub fn toward(&self, target: &Self, photo: [u32; 2]) -> Self {
-        let from = self.corners(photo);
-        let to = target.corners(photo);
         let mut part = 1.0_f64;
-        for (from, to) in from.iter().flatten().zip(to.iter().flatten()) {
-            let change = to - from;
-            if *to > 1.0 + TOLERANCE {
-                part = part.min(((1.0 - from) / change).max(0.0));
-            } else if *to < -TOLERANCE {
-                part = part.min((-from / change).max(0.0));
+        for (from, to) in self.room(photo).into_iter().zip(target.room(photo)) {
+            if to < -TOLERANCE {
+                part = part.min((from / (from - to)).max(0.0));
             }
         }
         let part = part as f32;
@@ -237,25 +313,86 @@ impl Geometry {
         }
     }
 
-    /// Corners of the crop as fractions of the turned photo.
-    fn corners(&self, photo: [u32; 2]) -> [[f64; 2]; 4] {
-        let [width, height] = self.turned_size(photo).map(f64::from);
-        let (sin, cos) = f64::from(self.angle).to_radians().sin_cos();
-        let half = [
-            f64::from(self.size[0]) * width / 2.0,
-            f64::from(self.size[1]) * height / 2.0,
-        ];
-        [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|[right, bottom]| {
-            let (x, y) = (right * half[0], bottom * half[1]);
+    /// The largest crop with the ratio of the photo and this angle and perspective, anywhere
+    /// inside it.
+    #[must_use]
+    pub fn largest(&self, photo: [u32; 2]) -> Self {
+        /// Each step leaves two thirds of the range.
+        const STEPS: usize = 32;
+
+        // The best position along a line has no other best ones beside it.
+        fn best(from: f32, to: f32, value: &dyn Fn(f32) -> f64) -> f32 {
+            let (mut from, mut to) = (from, to);
+            for _ in 0..STEPS {
+                let third = (to - from) / 3.0;
+                if value(from + third) < value(to - third) {
+                    from += third;
+                } else {
+                    to -= third;
+                }
+            }
+            (from + to) / 2.0
+        }
+
+        let full = Self {
+            size: [1.0; 2],
+            ..*self
+        };
+        // How much of the full size fits around a center.
+        let part = |center: [f32; 2]| {
+            let whole = Self { center, ..full };
+            let point = Self {
+                size: [0.0; 2],
+                ..whole
+            };
+            let room = point.room(photo).into_iter().zip(whole.room(photo));
+            room.filter(|(point, corner)| corner < point)
+                .map(|(point, corner)| point / (point - corner))
+                .fold(f64::MAX, f64::min)
+        };
+        let whole = self.uncropped(photo);
+        let limits = [0, 1].map(|axis| {
+            let reach = whole.size[0].max(whole.size[1]);
+            (whole.center[axis] - reach, whole.center[axis] + reach)
+        });
+        let y_for = |x: f32| best(limits[1].0, limits[1].1, &|y| part([x, y]));
+        let x = best(limits[0].0, limits[0].1, &|x| part([x, y_for(x)]));
+        let center = [x, y_for(x)];
+        Self {
+            center,
+            size: [part(center).max(0.0) as f32; 2],
+            ..full
+        }
+    }
+
+    /// How far the corners of the crop are from each side of the photo. Below 0, they are
+    /// outside. The values change evenly while a corner moves.
+    fn room(&self, photo: [u32; 2]) -> [f64; 16] {
+        let turned = self.turned_size(photo).map(f64::from);
+        let tilt = Tilt::new(&self.perspective, turned);
+        let half = [0, 1].map(|axis| f64::from(self.size[axis]) * turned[axis] / 2.0);
+        let corners = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|side| {
+            let offset = self.unrotated([side[0] * half[0], side[1] * half[1]]);
+            let position = [0, 1]
+                .map(|axis| (f64::from(self.center[axis]) - 0.5) * turned[axis] + offset[axis]);
+            let [x, y, change] = tilt.original(position);
+            let weight = 1.0 + change;
+            let [x, y] = [x / turned[0], y / turned[1]];
             [
-                f64::from(self.center[0]) + (x * cos + y * sin) / width,
-                f64::from(self.center[1]) + (y * cos - x * sin) / height,
+                weight / 2.0 + x,
+                weight / 2.0 - x,
+                weight / 2.0 + y,
+                weight / 2.0 - y,
             ]
-        })
+        });
+        std::array::from_fn(|i| corners[i / 4][i % 4])
     }
 }
 
 /// Maps positions in the result to positions in the photo. All are in pixels.
+///
+/// Positions and steps have to be divided by the weight. It is 1 everywhere if the perspective is
+/// not corrected.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Frame {
     /// Where the top left corner of the result is in the photo.
@@ -264,18 +401,35 @@ pub struct Frame {
     pub across: [f32; 2],
     /// Step in the photo for one pixel down.
     pub down: [f32; 2],
+    /// Weight of the top left corner, and its change for one pixel to the right and down.
+    pub weight: [f32; 3],
 }
 
 impl Frame {
+    /// Weights must be above 0. Smaller ones are far outside the photo.
+    pub const LEAST_WEIGHT: f32 = 1e-3;
+
+    /// Must match the shaders `combine.wgsl` and `sample.wgsl`.
     pub fn to_photo(self, [x, y]: [f32; 2]) -> [f32; 2] {
-        [0, 1].map(|axis| self.origin[axis] + x * self.across[axis] + y * self.down[axis])
+        let [start, across, down] = self.weight;
+        let weight = (start + x * across + y * down).max(Self::LEAST_WEIGHT);
+        [0, 1]
+            .map(|axis| (self.origin[axis] + x * self.across[axis] + y * self.down[axis]) / weight)
     }
 
     /// The opposite of [`to_photo`](Self::to_photo).
     pub fn from_photo(&self, position: [f32; 2]) -> [f32; 2] {
-        let offset = [0, 1].map(|axis| position[axis] - self.origin[axis]);
-        // Both steps have a length of 1 and are at a right angle.
-        [self.across, self.down].map(|step| offset[0] * step[0] + offset[1] * step[1])
+        let [start, across, down] = self.weight;
+        let part = |axis: usize| {
+            (
+                self.across[axis] - position[axis] * across,
+                self.down[axis] - position[axis] * down,
+                position[axis] * start - self.origin[axis],
+            )
+        };
+        let ((a, b, x), (c, d, y)) = (part(0), part(1));
+        let determinant = a * d - b * c;
+        [(x * d - b * y) / determinant, (a * y - x * c) / determinant]
     }
 }
 
@@ -362,13 +516,88 @@ mod tests {
             for center in [[0.5, 0.5], [0.1, 0.9], [2.0, 0.5]] {
                 let fitted = Geometry { center, ..geometry }.fitted(PHOTO);
                 assert!(fitted.size.iter().all(|side| *side > 0.0));
-                let is_inside = |value: &f64| (-1e-4..=1.0 + 1e-4).contains(value);
-                assert!(fitted.corners(PHOTO).iter().flatten().all(is_inside));
+                let is_inside = |value: &f64| *value >= -1e-4;
+                assert!(fitted.room(PHOTO).iter().all(is_inside));
             }
             let square = geometry.with_ratio(1.0, PHOTO).output_size(PHOTO);
             assert!(square[0].abs_diff(square[1]) <= 1, "{square:?}");
         }
         assert_eq!(Geometry::default().fitted(PHOTO), Geometry::default());
+    }
+
+    #[test]
+    fn test_perspective() {
+        let mut geometry = Geometry {
+            angle: 5.0,
+            perspective: Perspective {
+                vertical: 60.0,
+                horizontal: -30.0,
+            },
+            center: [0.45, 0.5],
+            size: [0.4, 0.5],
+            ..Geometry::default()
+        };
+        // The same place of the photo stays at the same place of the crop.
+        let corner = |geometry: &Geometry| geometry.frame(PHOTO).to_photo([30.0, 20.0]);
+        let mut all = vec![corner(&geometry)];
+        for _ in 0..3 {
+            geometry.turn(true);
+            all.push(corner(&geometry));
+            let frame = geometry.frame(PHOTO);
+            let position = [70.0, 90.0];
+            assert_close(frame.from_photo(frame.to_photo(position)), position);
+        }
+        geometry.turn(true);
+        assert_close(corner(&geometry), all[0]);
+        geometry.flip();
+        let [width, _] = geometry.output_size(PHOTO);
+        let mirrored = [width as f32 - 30.0, 20.0];
+        assert_close(geometry.frame(PHOTO).to_photo(mirrored), all[0]);
+        geometry.flip();
+        // One turn to the right puts the bottom left corner to the top left.
+        geometry.turn(true);
+        let [width, _] = geometry.output_size(PHOTO);
+        let turned = [width as f32 - 20.0, 30.0];
+        assert_close(geometry.frame(PHOTO).to_photo(turned), all[0]);
+    }
+
+    #[test]
+    fn test_crop_with_a_corrected_perspective() {
+        for (angle, vertical, horizontal) in
+            [(0.0, 60.0, 0.0), (10.0, -100.0, 100.0), (-3.0, 0.0, -40.0)]
+        {
+            let geometry = Geometry {
+                angle,
+                perspective: Perspective {
+                    vertical,
+                    horizontal,
+                },
+                ..Geometry::default()
+            };
+            let is_inside = |geometry: &Geometry| geometry.room(PHOTO).iter().all(|v| *v > -1e-4);
+            assert!(!is_inside(&geometry));
+            let fitted = geometry.fitted(PHOTO);
+            let largest = geometry.largest(PHOTO);
+            assert!(is_inside(&fitted) && is_inside(&largest), "{largest:?}");
+            assert!(largest.size[0] >= fitted.size[0] && fitted.size[0] > 0.2);
+            let far = Geometry {
+                center: [3.0, -2.0],
+                ..geometry
+            };
+            assert!(is_inside(&far.fitted(PHOTO)));
+
+            // The whole photo is inside of what is shown without a crop.
+            let whole = geometry.uncropped(PHOTO);
+            let size = whole.output_size(PHOTO).map(|side| side as f32);
+            let frame = whole.frame(PHOTO);
+            for corner in [[0.0, 0.0], [600.0, 0.0], [600.0, 400.0], [0.0, 400.0]] {
+                let shown = frame.from_photo(corner);
+                assert!((0..2).all(|i| (-1.0..=size[i] + 1.0).contains(&shown[i])));
+            }
+            let restored = largest.with_rect(largest.rect(PHOTO), PHOTO);
+            assert_close(restored.center, largest.center);
+            assert_close(restored.size, largest.size);
+        }
     }
 
     #[test]

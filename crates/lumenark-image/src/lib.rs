@@ -5,6 +5,7 @@
 //! the GPU results are tested against.
 
 mod adjust;
+mod brightness;
 mod brush;
 mod color;
 mod cpu;
@@ -20,6 +21,7 @@ mod highlights;
 mod histogram;
 mod lens;
 mod linear_image;
+mod lines;
 mod look;
 mod max_flow;
 mod metadata;
@@ -35,9 +37,11 @@ mod subject;
 #[cfg(test)]
 mod test_support;
 mod tiff_file;
+mod upright;
 mod view;
 
 pub use decode::{DecodedImage, PhotoInfo, decode_image, decode_reduced, photo_info};
+pub use detail::sharpen_for_export;
 pub use display::Display;
 pub use encode::{BitDepth, EncodeOptions, encode_image};
 pub use error::ImageError;

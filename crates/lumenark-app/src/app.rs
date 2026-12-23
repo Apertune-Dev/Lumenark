@@ -426,6 +426,7 @@ impl LumenarkApp {
                 TaskResult::Imported(result) => self.finish_import(result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
+                TaskResult::Upright { id, result } => self.finish_upright(id, result),
                 TaskResult::Repairs { id, result } => self.finish_repair_search(id, result),
                 TaskResult::RepairsCopied(result) => self.finish_repair_copies(result),
                 TaskResult::Thumbnail { id, result } => {
@@ -530,6 +531,7 @@ impl LumenarkApp {
         self.show_before = false;
         self.lens_panel.reset();
         self.repair_tool.select(None);
+        self.crop_tool.guides.clear();
         self.select_layers(Vec::new());
         // Reading the whole library again takes long if it is large.
         let is_known = |id| self.library.library.image(id).is_some();
@@ -667,7 +669,8 @@ impl LumenarkApp {
             &path,
             self.settings.encode_options(),
             self.settings.export_overwrite_policy,
-        );
+        )
+        .map(|job| job.with_output_sharpening(self.settings.output_sharpening()));
         match job {
             Ok(job) => {
                 self.show_status(format!("Exporting {}…", path.display()));

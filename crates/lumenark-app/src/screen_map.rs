@@ -1,71 +1,99 @@
 //! Where a photo lies on the screen, which can be turned, rotated, and mirrored.
 
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
-use lumenark_core::Geometry;
+use lumenark_core::{Frame, Geometry};
 
 /// Maps positions on a photo, as fractions of its size, to the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScreenMap {
-    /// The top left corner of the photo before turning.
+    frame: Frame,
+    /// Where the top left corner of the result is.
     origin: Pos2,
-    /// From there to the top right corner.
-    across: Vec2,
-    /// From there to the bottom left corner.
-    down: Vec2,
+    /// Points for a pixel of the result.
+    scale: Vec2,
+    /// Width and height of the photo in pixels.
+    photo: Vec2,
 }
 
 impl ScreenMap {
     /// `shown` is where the result of `geometry` is drawn.
     pub fn new(shown: Rect, geometry: &Geometry, photo: [u32; 2]) -> Self {
-        let frame = geometry.frame(photo);
         let output = geometry.output_size(photo);
-        let scale = vec2(
-            shown.width() / output[0] as f32,
-            shown.height() / output[1] as f32,
-        );
-        let to_screen = |position| shown.min + Vec2::from(frame.from_photo(position)) * scale;
-        let [width, height] = photo.map(|side| side as f32);
-        let origin = to_screen([0.0, 0.0]);
         Self {
-            origin,
-            across: to_screen([width, 0.0]) - origin,
-            down: to_screen([0.0, height]) - origin,
+            frame: geometry.frame(photo),
+            origin: shown.min,
+            // Never 0, even if the window is tiny.
+            scale: vec2(
+                (shown.width() / output[0] as f32).max(1e-6),
+                (shown.height() / output[1] as f32).max(1e-6),
+            ),
+            photo: photo.map(|side| side as f32).into(),
         }
     }
 
     pub fn to_screen(self, [x, y]: [f32; 2]) -> Pos2 {
-        self.origin + self.across * x + self.down * y
+        let pixel = [x * self.photo.x, y * self.photo.y];
+        self.origin + Vec2::from(self.frame.from_photo(pixel)) * self.scale
     }
 
     /// Outside the photo, the values are below 0 or above 1, which is valid for masks.
     pub fn to_photo(self, position: Pos2) -> [f32; 2] {
-        let offset = position - self.origin;
-        // Both sides are at a right angle.
-        [self.across, self.down].map(|side| {
-            let length_sq = side.length_sq();
-            if length_sq < 1e-10 {
-                // Degenerate side (zero-size screen rect); return 0 to avoid NaN.
-                0.0
-            } else {
-                offset.dot(side) / length_sq
-            }
-        })
+        let pixel = (position - self.origin) / self.scale;
+        (Vec2::from(self.frame.to_photo(pixel.into())) / self.photo).into()
     }
 
-    /// Width and height of the photo in points.
-    pub fn size(&self) -> Vec2 {
-        vec2(self.across.length(), self.down.length())
+    /// The step between two positions on the photo, in its pixels.
+    pub fn step_between(&self, from: [f32; 2], to: [f32; 2]) -> Vec2 {
+        (Vec2::from(to) - Vec2::from(from)) * self.photo
     }
 
-    /// Directions to the right and down on the photo.
-    pub fn directions(&self) -> [Vec2; 2] {
-        [self.across.normalized(), self.down.normalized()]
+    /// The radius of a circle with this center and a point on it, as fractions of width and
+    /// height.
+    pub fn radius_between(&self, center: [f32; 2], edge: [f32; 2]) -> [f32; 2] {
+        (Vec2::splat(self.step_between(center, edge).length()) / self.photo).into()
+    }
+
+    /// Add a step in pixels of the photo to a position.
+    pub fn moved(&self, position: [f32; 2], step: Vec2) -> [f32; 2] {
+        (Vec2::from(position) + step / self.photo).into()
+    }
+
+    /// The outline of an ellipse on the photo. The radii are fractions of width and height, and
+    /// it is rotated clockwise.
+    pub fn ellipse(&self, center: [f32; 2], radius: [f32; 2], degrees: f32) -> Vec<Pos2> {
+        const PARTS: u8 = 64;
+
+        let [across, down] = ellipse_axes(degrees);
+        let radius = Vec2::from(radius) * self.photo;
+        let point = |part: u8| {
+            let angle = f32::from(part) / f32::from(PARTS) * std::f32::consts::TAU;
+            let step = across * radius.x * angle.cos() + down * radius.y * angle.sin();
+            self.to_screen(self.moved(center, step))
+        };
+        (0..PARTS).map(point).collect()
+    }
+
+    /// The radius on the screen of a small circle on the photo. It is a fraction of the width.
+    pub fn radius_at(&self, center: [f32; 2], radius: f32) -> f32 {
+        /// In pixels of the photo.
+        const STEP: f32 = 1.0;
+
+        let step = |step| self.to_screen(self.moved(center, step)) - self.to_screen(center);
+        let (across, down) = (step(vec2(STEP, 0.0)), step(vec2(0.0, STEP)));
+        let area = across.x * down.y - across.y * down.x;
+        area.abs().sqrt() / STEP * radius * self.photo.x
     }
 
     /// The corners of the photo, in order around it.
     pub fn corners(&self) -> [Pos2; 4] {
         [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|corner| self.to_screen(corner))
     }
+}
+
+/// Directions of the two axes of an ellipse on the photo, for a clockwise rotation.
+pub fn ellipse_axes(degrees: f32) -> [Vec2; 2] {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    [vec2(cos, sin), vec2(-sin, cos)]
 }
 
 /// The rectangle between two positions, given as fractions of `whole`.
@@ -93,12 +121,14 @@ mod tests {
         assert_eq!(map.to_screen([0.0, 0.0]), shown.right_top());
         assert_eq!(map.to_screen([1.0, 0.0]), shown.right_bottom());
         assert_eq!(map.to_photo(shown.center()), [0.5, 0.5]);
-        assert_eq!(map.size(), vec2(400.0, 200.0));
-        assert_eq!(map.directions(), [vec2(0.0, 1.0), vec2(-1.0, 0.0)]);
+        assert!((map.radius_at([0.3, 0.4], 0.5) - 200.0).abs() < 0.1);
 
         geometry.angle = 9.0;
+        geometry.perspective.vertical = 50.0;
         let map = ScreenMap::new(shown, &geometry, [800, 400]);
         let [x, y] = map.to_photo(map.to_screen([0.2, 0.7]));
         assert!((x - 0.2).abs() < 1e-3 && (y - 0.7).abs() < 1e-3);
+        // The top is wider. It is at the left of the original photo.
+        assert!(map.radius_at([0.1, 0.5], 0.1) > 1.2 * map.radius_at([0.9, 0.5], 0.1));
     }
 }
