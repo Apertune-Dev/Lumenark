@@ -23,7 +23,7 @@ use crate::histogram::{Histogram, sample_view};
 use crate::linear_image::{LinearImage, Pixel};
 use crate::plan::{Combine, Operation, Plan, Step};
 use crate::view::{Sampling, View};
-use params::{CombineParams, PieceParams, SampleParams, ShapeParams, table_params};
+use params::{CombineParams, LensParams, PieceParams, SampleParams, ShapeParams, table_params};
 use pipelines::{Pipelines, WORKING_FORMAT};
 use shaders::ShaderSources;
 
@@ -368,7 +368,7 @@ impl GpuRenderer {
             pipelines: self.pipelines(),
             encoder: self.device.create_command_encoder(&Default::default()),
             view,
-            sampling: view.sampling(&plan.geometry.frame(source.size)),
+            sampling: view.sampling(plan, source.size),
             image_size: source.size.map(|side| side as f32),
             pool,
         };
@@ -540,6 +540,8 @@ impl Frame<'_> {
             tile_size: source.tile_size.map(at_level),
             level,
             columns: source.size[0].div_ceil(source.tile_size[0]),
+            is_sharp: self.sampling.is_sharp.into(),
+            lens: LensParams::new(self.sampling.warp.as_ref()),
         };
         let params = self.buffer(&[params], wgpu::BufferUsages::UNIFORM);
         let tiles = source.texture.create_view(&wgpu::TextureViewDescriptor {

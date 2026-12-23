@@ -11,8 +11,9 @@ use crate::adjustments::Adjustments;
 use crate::error::CoreError;
 use crate::geometry::Geometry;
 use crate::image_ref::ImageId;
+use crate::lens::LensCorrection;
 use crate::mask::Mask;
-use crate::{edit_graph_v1, edit_graph_v2, edit_graph_v3};
+use crate::{edit_graph_v1, edit_graph_v2, edit_graph_v3, edit_graph_v4};
 
 /// Unique identifier for a layer within an edit graph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -149,6 +150,8 @@ pub struct EditGraph {
     pub image_id: ImageId,
     /// Format version, always [`CURRENT_VERSION`](Self::CURRENT_VERSION) in memory.
     pub version: u32,
+    /// Correction of the lens, before all other edits. Masks belong to the corrected photo.
+    pub lens: LensCorrection,
     /// Crop and rotation of the result. Masks stay where they are on the photo.
     pub geometry: Geometry,
     /// The permanent background below all layers.
@@ -163,13 +166,14 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 4;
+    pub const CURRENT_VERSION: u32 = 5;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
         Self {
             image_id,
             version: Self::CURRENT_VERSION,
+            lens: LensCorrection::default(),
             geometry: Geometry::default(),
             base: Adjustments::default(),
             layers: Vec::new(),
@@ -250,8 +254,12 @@ impl EditGraph {
         let Header { version } = serde_json::from_str(json)?;
         match version {
             1 => Ok(serde_json::from_str::<edit_graph_v1::EditGraph>(json)?.upgrade()),
-            2 => edit_graph_v3::upgrade(edit_graph_v2::upgrade(serde_json::from_str(json)?)?),
-            3 => edit_graph_v3::upgrade(serde_json::from_str(json)?),
+            2 => {
+                let graph = edit_graph_v2::upgrade(serde_json::from_str(json)?)?;
+                edit_graph_v4::upgrade(edit_graph_v3::upgrade(graph)?)
+            }
+            3 => edit_graph_v4::upgrade(edit_graph_v3::upgrade(serde_json::from_str(json)?)?),
+            4 => edit_graph_v4::upgrade(serde_json::from_str(json)?),
             Self::CURRENT_VERSION => Ok(serde_json::from_str(json)?),
             found => Err(CoreError::UnsupportedEditVersion {
                 found,

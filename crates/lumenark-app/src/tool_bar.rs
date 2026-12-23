@@ -12,10 +12,11 @@ use lumenark_services::ImageSession;
 const HEIGHT: f32 = 28.0;
 const ICON: f32 = 18.0;
 /// The bar shows names next to the icons if it is at least this wide.
-const WIDTH_WITH_NAMES: f32 = 860.0;
+const WIDTH_WITH_NAMES: f32 = 1040.0;
 
+/// Also used for the tabs beside the photo.
 #[derive(Clone, Copy)]
-enum Icon {
+pub enum Icon {
     Move,
     Crop,
     Level,
@@ -29,6 +30,9 @@ enum Icon {
     Filmstrip,
     Undo,
     Redo,
+    Color,
+    Lens,
+    Info,
 }
 
 impl LumenarkApp {
@@ -252,7 +256,7 @@ fn tool_button(
 
 impl Icon {
     /// Paint with lines on a grid of 18 points.
-    fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
+    pub fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
         let stroke = Stroke::new(1.5_f32, color);
         let at = |x: f32, y: f32| rect.min + vec2(x, y) * (rect.width() / 18.0);
         let line = |points: &[(f32, f32)]| {
@@ -345,6 +349,22 @@ impl Icon {
                     let photo = Rect::from_min_size(at(x, 11.0), vec2(2.5, 2.5));
                     painter.rect_filled(photo, 0.0, color);
                 }
+            }
+            Self::Color => {
+                for (x, y, alpha) in [(9.0, 6.0, 0.9), (5.8, 11.5, 0.55), (12.2, 11.5, 0.3)] {
+                    painter.circle_filled(at(x, y), 4.5, color.gamma_multiply(alpha));
+                    painter.circle_stroke(at(x, y), 4.5, Stroke::new(1.0_f32, color));
+                }
+            }
+            Self::Lens => {
+                painter.circle_stroke(at(9.0, 9.0), 7.5, stroke);
+                painter.circle_stroke(at(9.0, 9.0), 4.5, stroke);
+                painter.circle_filled(at(7.5, 7.5), 1.3, color);
+            }
+            Self::Info => {
+                painter.circle_stroke(at(9.0, 9.0), 7.5, stroke);
+                painter.circle_filled(at(9.0, 5.5), 1.2, color);
+                line(&[(9.0, 8.2), (9.0, 13.0)]);
             }
             Self::Undo => {
                 // Curved arrow pointing left.

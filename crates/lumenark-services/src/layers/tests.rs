@@ -16,6 +16,7 @@ fn session(names: &[&str]) -> ImageSession {
         graph,
         Renderer::cpu().prepare(image, None),
         Metadata::default(),
+        None,
     );
     for name in names {
         let mut layer = Layer::exposure(0.0);

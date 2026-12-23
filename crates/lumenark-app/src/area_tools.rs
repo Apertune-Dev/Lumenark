@@ -7,6 +7,7 @@ use lumenark_core::{
 use lumenark_services::{add_layer, add_mask_component, set_mask_component_shape};
 
 use crate::app::{LumenarkApp, Module};
+use crate::develop_tabs::DevelopTab;
 use crate::layers_panel::shape_name;
 use crate::mask_tools::{CanvasTool, DragLine, MIN_RADIUS};
 use crate::screen_map::ScreenMap;
@@ -56,6 +57,12 @@ impl LumenarkApp {
             _ => {}
         }
         self.mask_tools.tool = tool;
+        if tool == CanvasTool::Brush {
+            // It has settings there.
+            self.settings.develop_tab = DevelopTab::Mask;
+        } else if tool.is_for_masks() && !self.settings.develop_tab.is_for_layers() {
+            self.settings.develop_tab = DevelopTab::Light;
+        }
     }
 
     /// Edit the part of the selected layer's mask that has the same kind as `shape`. Add

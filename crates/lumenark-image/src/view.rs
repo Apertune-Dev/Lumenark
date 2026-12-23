@@ -2,6 +2,9 @@
 
 use lumenark_core::Frame;
 
+use crate::lens::Warp;
+use crate::plan::Plan;
+
 /// The part of an edited photo to render, and the size to render it at.
 ///
 /// Positions count from the top left corner of the crop, if there is one.
@@ -35,9 +38,15 @@ impl View {
     }
 
     /// Where the pixels of the view are in the photo.
-    pub(crate) fn sampling(&self, frame: &Frame) -> Sampling {
+    pub(crate) fn sampling(&self, plan: &Plan, photo: [u32; 2]) -> Sampling {
+        let frame: Frame = plan.geometry.frame(photo);
         let step = self.pixel_step();
+        let warp = Warp::new(&plan.lens, photo);
+        let is_moved = plan.geometry.angle != 0.0 || warp.is_some_and(|warp| warp.moves());
         Sampling {
+            warp,
+            // When reducing, mipmaps contain more than single pixels.
+            is_sharp: is_moved && step.iter().all(|step| *step < 1.001),
             origin: frame.to_photo(self.origin),
             across: frame.across.map(|value| value * step[0]),
             down: frame.down.map(|value| value * step[1]),
@@ -64,6 +73,11 @@ pub(crate) struct Sampling {
     pub across: [f32; 2],
     /// Step for one pixel down.
     pub down: [f32; 2],
+    /// Correction of the lens after that. Masks use the positions before it.
+    pub warp: Option<Warp>,
+    /// Whether to read 4 x 4 pixels for each one instead of 2 x 2. Positions between
+    /// pixels would make the photo softer otherwise.
+    pub is_sharp: bool,
 }
 
 impl Sampling {

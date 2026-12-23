@@ -9,8 +9,7 @@ use std::sync::LazyLock;
 use half::f16;
 use lumenark_core::ColorSpace;
 use moxcms::{
-    ColorDateTime, ColorProfile, DataColorSpace, Layout, Matrix3d, ToneReprCurve, TransformOptions,
-    Xyzd,
+    ColorProfile, DataColorSpace, Layout, Matrix3d, ToneReprCurve, TransformOptions, Xyzd,
 };
 
 use crate::color::{Matrix, Rgb, decode, encode, multiply};
@@ -139,17 +138,15 @@ fn icc_profile(color_space: ColorSpace) -> ColorProfile {
 
 /// The ICC profile to store in files. `None` if it could not be written.
 pub(crate) fn icc_data(color_space: ColorSpace) -> Option<Vec<u8>> {
-    let mut profile = icc_profile(color_space);
-    // The library uses the current time, which would make equal exports differ.
-    profile.creation_date_time = ColorDateTime {
-        year: 2024,
-        month: 1,
-        day_of_the_month: 1,
-        hours: 0,
-        minutes: 0,
-        seconds: 0,
-    };
-    profile.encode().ok()
+    /// Year, month, day, hours, minutes, and seconds in the header.
+    const CREATION_DATE: std::ops::Range<usize> = 24..36;
+
+    let mut data = icc_profile(color_space).encode().ok()?;
+    // The library always writes the current time, which would make equal exports differ.
+    let date = [2024u16, 1, 1, 0, 0, 0].map(u16::to_be_bytes);
+    data.get_mut(CREATION_DATE)?
+        .copy_from_slice(date.as_flattened());
+    Some(data)
 }
 
 /// Converts the numbers of a file to linear light.
@@ -364,6 +361,13 @@ mod tests {
     fn assert_close(actual: Rgb, expected: Rgb, tolerance: f32) {
         let is_close = (0..3).all(|i| (actual[i] - expected[i]).abs() <= tolerance);
         assert!(is_close, "{actual:?} instead of {expected:?}");
+    }
+
+    #[test]
+    fn test_profiles_do_not_contain_the_current_time() {
+        let data = icc_data(ColorSpace::ProPhotoRgb).unwrap();
+        assert_eq!(&data[24..36], &[7, 232, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(&data[36..40], b"acsp");
     }
 
     #[test]

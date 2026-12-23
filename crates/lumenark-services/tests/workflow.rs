@@ -315,3 +315,41 @@ fn tiff_export_can_be_reopened() {
     let reopened_pixels = reopened.render_full(&renderer).unwrap();
     assert_eq!(original_pixels.dimensions(), reopened_pixels.dimensions());
 }
+
+#[test]
+fn a_corrected_lens_is_saved_undone_and_exported() {
+    const LENS: &str = "Canon EF 24-70mm f/2.8L II USM";
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("grey.png");
+    RgbaImage::from_pixel(60, 40, Rgba([100, 100, 100, 255]))
+        .save(&source)
+        .unwrap();
+    let catalog = Catalog::in_memory().unwrap();
+    let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+    // The file does not tell which lens it was.
+    assert_eq!(session.detected_lens(), None);
+    assert!(session.search_lenses("24-70 2.8L II").contains(&LENS));
+    assert!(!session.set_lens_profile(Some("Unknown"), None, None));
+    assert!(session.graph().lens.is_neutral());
+
+    assert!(session.set_lens_profile(Some(LENS), Some(24.0), Some(2.8)));
+    session.finish_step();
+    session.save(&catalog).unwrap();
+    let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+    let profile = session.graph().lens.profile.clone().unwrap();
+    assert_eq!((profile.lens.as_str(), profile.aperture), (LENS, Some(2.8)));
+
+    // This lens darkens corners, so they are brighter afterwards.
+    let output = dir.path().join("out.png");
+    export_image(None, &Renderer::cpu(), &session, &output, OPTIONS).unwrap();
+    let exported = image::open(&output).unwrap().to_rgba8();
+    assert_eq!(exported.dimensions(), (60, 40));
+    assert_eq!(exported.get_pixel(30, 20)[0], 100);
+    assert!(exported.get_pixel(0, 0)[0] > 130);
+
+    assert!(session.set_lens_profile(None, None, None));
+    assert!(session.graph().lens.is_neutral());
+    assert!(session.undo());
+    assert!(session.graph().lens.profile.is_some());
+}

@@ -1,7 +1,12 @@
 use super::*;
 use crate::test_support::{apply_edit_graph, complex_graph, graph, photo, render_view};
 use image::{Rgba, RgbaImage};
-use lumenark_core::{BlendMode, EditGraph, Layer, Mask, MaskCombine, MaskComponent, MaskShape};
+use lumenark_core::{
+    BlendMode, EditGraph, Layer, LensCorrection, ManualLens, Mask, MaskCombine, MaskComponent,
+    MaskShape,
+};
+
+use crate::lens::Warp;
 
 /// Render one grey pixel and return its value.
 fn render_grey(value: u8, graph: &EditGraph) -> u8 {
@@ -208,4 +213,65 @@ fn test_turning_and_cropping_moves_whole_pixels() {
         cropped.get_pixel(0, 0),
         image.get_pixel(corner[0], corner[1])
     );
+}
+
+/// Straight lines that a lens bent become straight again, and stay sharp.
+#[test]
+fn test_correcting_a_lens() {
+    const SIZE: u32 = 200;
+    let lens = LensCorrection {
+        manual: ManualLens {
+            distortion: 60.0,
+            ..ManualLens::default()
+        },
+        ..LensCorrection::default()
+    };
+    let warp = Warp::new(&lens, [SIZE; 2]).unwrap();
+    // A vertical edge at `EDGE` in the corrected photo.
+    const EDGE: f32 = 170.0;
+    let mut bent = RgbaImage::from_pixel(SIZE, SIZE, Rgba([0, 0, 0, 255]));
+    for y in 0..=SIZE * 4 {
+        for x in (EDGE as u32 * 4)..=SIZE * 5 {
+            let ([_, [x, y], _], _) = warp.source([x as f32 / 4.0, y as f32 / 4.0]);
+            if x >= 0.0 && y >= 0.0 && (x as u32) < SIZE && (y as u32) < SIZE {
+                bent.put_pixel(x as u32, y as u32, Rgba([255; 4]));
+            }
+        }
+    }
+    let edge = |image: &RgbaImage, y: u32| (0..SIZE).find(|x| image.get_pixel(*x, y)[0] > 127);
+    assert_ne!(edge(&bent, 5), edge(&bent, 100));
+
+    let mut graph = graph(vec![]);
+    graph.lens = lens;
+    let mut straight = bent.clone();
+    apply_edit_graph(&mut straight, &graph).unwrap();
+    assert_eq!(straight.dimensions(), bent.dimensions());
+    for y in (0..SIZE).step_by(10) {
+        let found = edge(&straight, y).unwrap() as f32;
+        assert!((found - EDGE).abs() <= 1.5, "{found} at {y}");
+    }
+
+    graph.lens.is_enabled = false;
+    let mut same = bent.clone();
+    apply_edit_graph(&mut same, &graph).unwrap();
+    assert_eq!(same, bent);
+}
+
+#[test]
+fn test_sharp_sampling_keeps_values() {
+    let sample =
+        |image: &LinearImage, x, y| sample_sharp(image, x, y, |pixel| pixel.map(f16::to_f32));
+    let image: LinearImage = photo(20, 20).into();
+    // Exactly on a pixel.
+    for (actual, expected) in sample(&image, 5.5, 8.5).iter().zip(image.get(5, 8)) {
+        assert!((actual - expected).abs() < 1e-4);
+    }
+    // Between equal pixels.
+    let grey: LinearImage = RgbaImage::from_pixel(9, 9, Rgba([90, 90, 90, 255])).into();
+    let expected = grey.get(0, 0);
+    for position in [0.0, 0.2, 4.3, 8.9, 12.0] {
+        for (actual, expected) in sample(&grey, position, 3.7).iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-3);
+        }
+    }
 }

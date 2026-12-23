@@ -6,17 +6,16 @@
 use serde_json::{Value, json};
 
 use crate::adjustments::Adjustments;
-use crate::edit_graph::EditGraph as CurrentGraph;
 use crate::error::CoreError;
 use crate::geometry::Geometry;
 
-/// Convert to the current format.
-pub fn upgrade(mut graph: Value) -> Result<CurrentGraph, CoreError> {
+/// Convert to version 4.
+pub fn upgrade(mut graph: Value) -> Result<Value, CoreError> {
     graph["geometry"] = serde_json::to_value(Geometry::default())?;
-    graph["version"] = json!(CurrentGraph::CURRENT_VERSION);
+    graph["version"] = json!(4);
     let neutral = serde_json::to_value(Adjustments::default())?;
     upgrade_layers(&mut graph["layers"], &neutral);
-    Ok(serde_json::from_value(graph)?)
+    Ok(graph)
 }
 
 fn upgrade_layers(layers: &mut Value, neutral: &Value) {
@@ -38,7 +37,7 @@ fn upgrade_layers(layers: &mut Value, neutral: &Value) {
 mod tests {
     use super::*;
     use crate::adjustments::Light;
-    use crate::edit_graph::LayerType;
+    use crate::edit_graph::{EditGraph as CurrentGraph, LayerType};
 
     #[test]
     fn test_upgrade_from_saved_json() {

@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use lumenark_catalog::Catalog;
 use lumenark_core::{
-    ADJUSTMENT_RANGE, Adjustments, EditGraph, Geometry, ImageRef, LayerId, LayerType, MaskShape,
-    WhiteBalance,
+    ADJUSTMENT_RANGE, Adjustments, EditGraph, Geometry, ImageRef, LayerId, LayerType,
+    LensCorrection, MaskShape, WhiteBalance,
 };
 use lumenark_image::{
-    Histogram, HistogramTask, LinearImage, Metadata, Photo, Preview, Renderer, View,
+    Histogram, HistogramTask, LensDatabase, LinearImage, Metadata, Photo, Preview, Renderer, Shot,
+    View,
 };
 
 use crate::error::ServiceError;
@@ -26,6 +27,10 @@ pub struct ImageSession {
     pub(crate) photo: Arc<Photo>,
     /// Metadata of the file, for exports.
     pub(crate) metadata: Arc<Metadata>,
+    /// The camera and lens that the photo was taken with.
+    shot: Shot,
+    /// The lens in the database, if it is known for sure.
+    detected_lens: Option<String>,
     history: History,
 }
 
@@ -43,12 +48,13 @@ pub struct Shown {
 pub struct SubjectSearch {
     photo: Arc<Photo>,
     area: [[f32; 2]; 2],
+    lens: LensCorrection,
 }
 
 impl SubjectSearch {
     /// The mask of the subject. This is slow.
     pub fn run(self) -> Result<MaskShape, ServiceError> {
-        let image = self.photo.find_subject(self.area);
+        let image = self.photo.find_subject(self.area, &self.lens);
         Ok(MaskShape::Subject {
             area: self.area,
             image: image.ok_or(ServiceError::NoSubject)?.into(),
@@ -80,8 +86,11 @@ impl ImageSession {
         graph: EditGraph,
         photo: Photo,
         metadata: Metadata,
+        detected_lens: Option<String>,
     ) -> Self {
         Self {
+            shot: metadata.shot(),
+            detected_lens,
             history: History::new(&graph),
             image_ref,
             graph,
@@ -124,6 +133,57 @@ impl ImageSession {
         self.graph.geometry = geometry.fitted(self.photo_size());
     }
 
+    /// The camera and lens that the photo was taken with, as far as the camera stored them.
+    pub fn shot(&self) -> &Shot {
+        &self.shot
+    }
+
+    /// The name of the lens in the lens database. `None` if it is not known for sure.
+    pub fn detected_lens(&self) -> Option<&str> {
+        self.detected_lens.as_deref()
+    }
+
+    /// Correct what the lens did to the photo.
+    ///
+    /// Call [`finish_step`](Self::finish_step) and [`save`](Self::save) once the
+    /// user is done, not for every slider step.
+    pub fn set_lens(&mut self, lens: LensCorrection) {
+        self.graph.lens = lens;
+    }
+
+    /// Use the measured properties of a lens in the database, or none.
+    ///
+    /// `focal_length` and `aperture` replace missing or wrong values of the camera.
+    /// Returns `false` if there is no usable lens with this name.
+    pub fn set_lens_profile(
+        &mut self,
+        lens: Option<&str>,
+        focal_length: Option<f32>,
+        aperture: Option<f32>,
+    ) -> bool {
+        let Some(name) = lens else {
+            self.graph.lens.profile = None;
+            return true;
+        };
+        let shot = Shot {
+            focal_length: focal_length.or(self.shot.focal_length),
+            aperture: aperture.or(self.shot.aperture),
+            ..self.shot.clone()
+        };
+        let database = LensDatabase::shared();
+        let Some(lens) = database.named(name, &shot) else {
+            return false;
+        };
+        self.graph.lens.profile = Some(database.profile(lens, &shot));
+        true
+    }
+
+    /// Names of lenses that contain all words of `query`, the most likely ones first.
+    pub fn search_lenses(&self, query: &str) -> Vec<&'static str> {
+        let lenses = LensDatabase::shared().search(query, &self.shot);
+        lenses.into_iter().map(|lens| lens.name.as_str()).collect()
+    }
+
     /// Render the visible part of the image.
     ///
     /// `geometry` can differ from the saved one, to show more than the crop. The mask of the layer `shown_mask`, if it has one, is colored red. Fails if
@@ -157,13 +217,14 @@ impl ImageSession {
         SubjectSearch {
             photo: Arc::clone(&self.photo),
             area,
+            lens: self.graph.lens.clone(),
         }
     }
 
     /// Brightness of the unedited photo at a position given as fractions of its
     /// size, for setting up luminance range masks.
     pub fn luminance_at(&self, position: [f32; 2]) -> f32 {
-        self.photo.luminance_at(position)
+        self.photo.luminance_at(position, &self.graph.lens)
     }
 
     /// Render the whole image at full resolution with all edits applied.
@@ -200,7 +261,8 @@ impl ImageSession {
     ///
     /// `layer` gets what is missing after the white balance of the background.
     pub fn pick_white_balance(&mut self, position: [f32; 2], layer: Option<LayerId>) -> bool {
-        let Some([temperature, tint]) = self.photo.neutral_white_balance(position) else {
+        let white_balance = self.photo.neutral_white_balance(position, &self.graph.lens);
+        let Some([temperature, tint]) = white_balance else {
             return false;
         };
         let base = self.graph.base.white_balance;

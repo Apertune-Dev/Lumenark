@@ -10,6 +10,7 @@ use eframe::{egui, egui_wgpu};
 use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
+use lumenark_image::LensDatabase;
 use lumenark_services::{
     ExportJob, ExportOutcome, ImageSession, LoadedPhoto, OverwritePolicy, Place, Renderer,
     ServiceError, Shown, Thumbnails, load_photo, open_loaded,
@@ -19,10 +20,12 @@ use tracing::{error, warn};
 use crate::adjustments_panel::AdjustmentTools;
 use crate::canvas::ImageCanvas;
 use crate::crop_tool::CropTool;
+use crate::develop_tabs::DevelopTab;
 use crate::filmstrip;
 use crate::histogram::HistogramView;
 use crate::import_dialog::Import;
 use crate::layers_panel::LayerSelection;
+use crate::lens_panel::LensPanel;
 use crate::library_view::LibraryView;
 use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::preview::PreviewTexture;
@@ -61,7 +64,7 @@ impl TabViewer for AppTabViewer<'_> {
 
     fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
         match tab {
-            Tab::Tools => "Adjustments".into(),
+            Tab::Tools => self.app.develop_tab().name().into(),
             Tab::Layers => "Layers".into(),
         }
     }
@@ -145,6 +148,8 @@ pub struct LumenarkApp {
     pub(crate) mask_tools: MaskTools,
     /// Crop and rotation of the photo.
     pub(crate) crop_tool: CropTool,
+    /// Choosing the lens.
+    pub(crate) lens_panel: LensPanel,
     /// Whether to show the photo without edits.
     pub(crate) show_before: bool,
 }
@@ -191,6 +196,7 @@ impl LumenarkApp {
             adjustment_tools: AdjustmentTools::default(),
             mask_tools: MaskTools::default(),
             crop_tool: CropTool::default(),
+            lens_panel: LensPanel::default(),
             show_before: false,
         };
 
@@ -362,6 +368,7 @@ impl LumenarkApp {
         self.preview.invalidate();
         self.histogram.invalidate();
         self.show_before = false;
+        self.lens_panel.reset();
         self.select_layers(Vec::new());
         // Reading the whole library again takes long if it is large.
         let is_known = |id| self.library.library.image(id).is_some();
@@ -592,6 +599,14 @@ impl LumenarkApp {
 
                     ui.separator();
                     ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.weak("Lens data:");
+                        ui.hyperlink_to("Lensfun", "https://lensfun.github.io/");
+                        let license = "https://creativecommons.org/licenses/by-sa/3.0/";
+                        ui.hyperlink_to("CC BY-SA 3.0", license);
+                        ui.weak(format!("({})", LensDatabase::shared().date));
+                    });
                 });
             });
         self.settings_open = open;
@@ -846,25 +861,22 @@ impl LumenarkApp {
             self.ui_layer_settings(ui);
             return;
         }
+        let kinds = self.develop_tab().adjustments();
         let mut adjustments = session.graph().base.clone();
         ui.strong("Background");
         ui.weak("Changes the whole photo. Add a layer to change a part of it.");
+        if self.develop_tab() == DevelopTab::Mask {
+            return;
+        }
         ui.add_space(4.0);
         let tool = &mut self.mask_tools.tool;
-        if self.adjustment_tools.ui(ui, None, &mut adjustments, tool)
+        if self
+            .adjustment_tools
+            .ui(ui, None, kinds, &mut adjustments, tool)
             && let Some(session) = &mut self.session
         {
             session.set_adjustments(adjustments);
             self.mark_edits_dirty();
-        }
-
-        if let Some(session) = &self.session {
-            let image_ref = session.image_ref();
-            ui.separator();
-            ui.strong("Info");
-            ui.label(format!("File: {}", image_ref.filename));
-            ui.label(format!("Size: {}×{}", image_ref.width, image_ref.height));
-            ui.label(format!("Format: {}", image_ref.format));
         }
     }
 
@@ -1091,17 +1103,14 @@ impl LumenarkApp {
             .resizable(true)
             .show(ui, |ui| {
                 ui.add_space(6.0);
+                self.ui_develop_tabs(ui);
                 self.ui_variant_selector(ui);
                 self.ui_histogram(ui);
-                self.ui_dock(ui);
+                self.ui_develop_tab(ui);
             });
         egui::Panel::top("tool_bar").show(ui, |ui| {
             ui.add_space(3.0);
             self.ui_tool_bar(ui);
-            if self.mask_tools.tool.is_crop() {
-                ui.separator();
-                self.ui_crop_settings(ui);
-            }
             ui.add_space(3.0);
         });
         if self.settings.show_filmstrip {
@@ -1117,6 +1126,27 @@ impl LumenarkApp {
         egui::CentralPanel::default().show(ui, |ui| {
             self.ui_canvas(ui);
         });
+    }
+
+    /// Render the tools of the chosen tab.
+    fn ui_develop_tab(&mut self, ui: &mut egui::Ui) {
+        let tab = self.develop_tab();
+        if tab.is_for_layers() {
+            self.ui_dock(ui);
+            return;
+        }
+        if self.session.is_none() {
+            ui.weak("No photo is open");
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt(tab.name())
+            .auto_shrink(false)
+            .show(ui, |ui| match tab {
+                DevelopTab::Lens => self.ui_lens(ui),
+                DevelopTab::Crop => self.ui_crop_settings(ui),
+                _ => self.ui_info(ui),
+            });
     }
 
     /// Render the panels that the user can arrange.

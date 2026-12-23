@@ -6,7 +6,7 @@ use chrono::{DateTime, Local, NaiveDateTime};
 use lumenark_catalog::Catalog;
 use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash};
 use lumenark_image::{
-    DecodedImage, ImageError, Metadata, Photo, Renderer, decode_image, photo_info,
+    DecodedImage, ImageError, LensDatabase, Metadata, Photo, Renderer, decode_image, photo_info,
 };
 use tracing::info;
 
@@ -21,6 +21,7 @@ pub struct LoadedPhoto {
     captured_at: Option<NaiveDateTime>,
     photo: Photo,
     metadata: Metadata,
+    lens: Option<String>,
 }
 
 /// Open an image, adding it to the catalog or restoring its saved edits.
@@ -46,7 +47,10 @@ pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, Servi
         look,
         metadata,
     } = decode_image(path)?;
+    // Here, because reading the database takes a moment the first time.
+    let lens = LensDatabase::shared().find(&metadata.shot());
     Ok(LoadedPhoto {
+        lens: lens.map(|lens| lens.name.clone()),
         path: path.to_path_buf(),
         format,
         file_hash: compute_file_hash(path)?,
@@ -99,6 +103,7 @@ pub fn open_loaded(
         graph,
         loaded.photo,
         loaded.metadata,
+        loaded.lens,
     ))
 }
 

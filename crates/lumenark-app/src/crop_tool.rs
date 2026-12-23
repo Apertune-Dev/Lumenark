@@ -5,6 +5,7 @@ use eframe::egui::{
 };
 use lumenark_core::Geometry;
 
+use crate::adjustments_panel::slider;
 use crate::app::LumenarkApp;
 use crate::mask_tools::{CanvasTool, draw_line_with_shadow};
 use crate::screen_map::{ScreenMap, rect_within};
@@ -162,67 +163,68 @@ impl CropTool {
         let before = wanted;
 
         let previous = (self.ratio, self.is_upright);
-        ui.label("Ratio");
-        egui::ComboBox::from_id_salt("crop ratio")
-            .width(76.0)
-            .selected_text(self.ratio.name(self.is_upright))
-            .show_ui(ui, |ui| {
-                for ratio in Ratio::ALL {
-                    let name = ratio.name(self.is_upright);
-                    ui.selectable_value(&mut self.ratio, ratio, name);
-                }
-            });
-        if ui
-            .add_enabled(self.ratio != Ratio::Free, egui::Button::new("Swap"))
-            .on_hover_text("Swap width and height")
-            .clicked()
-        {
-            self.is_upright = !self.is_upright;
-        }
+        ui.horizontal(|ui| {
+            ui.label("Ratio");
+            egui::ComboBox::from_id_salt("crop ratio")
+                .width(84.0)
+                .selected_text(self.ratio.name(self.is_upright))
+                .show_ui(ui, |ui| {
+                    for ratio in Ratio::ALL {
+                        let name = ratio.name(self.is_upright);
+                        ui.selectable_value(&mut self.ratio, ratio, name);
+                    }
+                });
+            if ui
+                .add_enabled(self.ratio != Ratio::Free, egui::Button::new("Swap"))
+                .on_hover_text("Swap width and height")
+                .clicked()
+            {
+                self.is_upright = !self.is_upright;
+            }
+        });
         if previous != (self.ratio, self.is_upright)
             && let Some(ratio) = self.ratio.value(self.is_upright, geometry, photo)
         {
             wanted = wanted.with_ratio(ratio, photo);
         }
 
-        ui.separator();
-        let label = ui
-            .add(egui::Label::new("Straighten").sense(Sense::click()))
-            .on_hover_text("Double-click to reset");
-        let slider = egui::Slider::new(&mut wanted.angle, Geometry::ANGLE_RANGE)
-            .step_by(0.1)
-            .fixed_decimals(1)
-            .suffix("°");
-        ui.add(slider);
-        if label.double_clicked() {
-            wanted.angle = 0.0;
-        }
+        ui.add_space(4.0);
+        slider(
+            ui,
+            "Straighten",
+            &mut wanted.angle,
+            (Geometry::ANGLE_RANGE, 0.0),
+            0.1,
+            |angle| format!("{angle:.1}°"),
+        );
 
-        ui.separator();
-        for (name, help, clockwise) in [
-            ("⟲ Left", "Turn by 90° counterclockwise", false),
-            ("⟳ Right", "Turn by 90° clockwise", true),
-        ] {
-            if ui.button(name).on_hover_text(help).clicked() {
-                wanted.turn(clockwise);
-                self.is_upright = !self.is_upright;
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            for (name, help, clockwise) in [
+                ("⟲ Left", "Turn by 90° counterclockwise", false),
+                ("⟳ Right", "Turn by 90° clockwise", true),
+            ] {
+                if ui.button(name).on_hover_text(help).clicked() {
+                    wanted.turn(clockwise);
+                    self.is_upright = !self.is_upright;
+                }
             }
-        }
-        if ui
-            .button("Flip")
-            .on_hover_text("Swap left and right")
-            .clicked()
-        {
-            wanted.flip();
-        }
-        if ui
-            .button("Reset")
-            .on_hover_text("Show the whole photo")
-            .clicked()
-        {
-            wanted = Geometry::default();
-            self.start(&wanted, photo);
-        }
+            if ui
+                .button("Flip")
+                .on_hover_text("Swap left and right")
+                .clicked()
+            {
+                wanted.flip();
+            }
+            if ui
+                .button("Reset")
+                .on_hover_text("Show the whole photo")
+                .clicked()
+            {
+                wanted = Geometry::default();
+                self.start(&wanted, photo);
+            }
+        });
 
         (wanted != before).then(|| {
             self.wanted = Some(wanted);
@@ -428,10 +430,11 @@ impl LumenarkApp {
         let Some(session) = &self.session else { return };
         let geometry = session.graph().geometry;
         let photo = session.photo_size();
-        ui.horizontal_wrapped(|ui| {
-            if let Some(geometry) = self.crop_tool.ui_settings(ui, &geometry, photo) {
-                self.set_geometry(geometry);
-            }
+        if let Some(geometry) = self.crop_tool.ui_settings(ui, &geometry, photo) {
+            self.set_geometry(geometry);
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
             if ui
                 .button("Done")
                 .on_hover_text("Close the crop tool (Enter)")

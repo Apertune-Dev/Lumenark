@@ -1,5 +1,5 @@
 // Copies the visible part of the photo at output size, in linear light.
-// Must match `sample` in cpu/mod.rs.
+// Must match `corrected`, `sample`, and `sample_sharp` in cpu/mod.rs, and `Warp::source`.
 
 struct Params {
     // Position of the first pixel in the photo, and steps for one pixel to the right and down.
@@ -15,7 +15,25 @@ struct Params {
     level: u32,
     // Number of tiles in each row of tiles.
     columns: u32,
+    // Whether to read 4 x 4 pixels for each one instead of 2 x 2.
+    is_sharp: u32,
+
+    // Correction of the lens. See `Warp` in lens/warp.rs.
+    has_lens: u32,
+    distortion: vec4f,
+    red: vec3f,
+    has_fringes: u32,
+    blue: vec3f,
+    radius: f32,
+    vignetting: vec3f,
+    vignetting_amount: f32,
+    center: vec2f,
+    scale: f32,
+    corners: f32,
 }
+
+// Limits how much corners are brightened.
+const LEAST_LIGHT = 0.1;
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var tiles: texture_2d_array<f32>;
@@ -35,12 +53,69 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     let pixel = vec2f(id.xy) + 0.5;
     let position = params.origin + pixel.x * params.across + pixel.y * params.down;
+    textureStore(output, id.xy, corrected(position));
+}
+
+// Read the color of a position after correcting the lens.
+fn corrected(position: vec2f) -> vec4f {
+    if params.has_lens == 0u {
+        return sample(position);
+    }
+    let offset = (position - params.center) * params.scale;
+    var r = length(offset) / params.radius;
+    let d = params.distortion;
+    let bend = 1.0 + r * (d.x + r * (d.y + r * (d.z + r * d.w)));
+    let green = offset * bend;
+    // From here on, distances are those in the original photo.
+    r *= bend;
+
+    var color = sample(params.center + green);
+    if params.has_fringes != 0u {
+        let powers = vec3f(1.0, r, r * r);
+        color.r = sample(params.center + green * dot(params.red, powers)).r;
+        color.b = sample(params.center + green * dot(params.blue, powers)).b;
+    }
+
+    let square = r * r;
+    let v = params.vignetting;
+    let light = 1.0 + square * (v.x + square * (v.y + square * v.z));
+    let gain = 1.0 + params.vignetting_amount * (1.0 / max(light, LEAST_LIGHT) - 1.0);
+    return vec4f(color.rgb * gain * exp2(params.corners * square), color.a);
+}
+
+fn sample(position: vec2f) -> vec4f {
     let texel = position * params.level_scale - 0.5;
     let first = floor(texel);
     let weight = texel - first;
     let corner = vec2i(first);
+    if params.is_sharp != 0u {
+        return sample_sharp(corner, weight);
+    }
 
     let top = mix(load(corner), load(corner + vec2i(1, 0)), weight.x);
     let bottom = mix(load(corner + vec2i(0, 1)), load(corner + vec2i(1, 1)), weight.x);
-    textureStore(output, id.xy, mix(top, bottom, weight.y));
+    return mix(top, bottom, weight.y);
+}
+
+// Keeps details (Catmull-Rom).
+fn sample_sharp(corner: vec2i, weight: vec2f) -> vec4f {
+    let columns = cubic(weight.x);
+    let rows = cubic(weight.y);
+    var total = vec4f(0.0);
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            total += load(corner + vec2i(x - 1, y - 1)) * columns[x] * rows[y];
+        }
+    }
+    // The weights at the sides are negative.
+    return vec4f(max(total.rgb, vec3f(0.0)), clamp(total.a, 0.0, 1.0));
+}
+
+fn cubic(t: f32) -> vec4f {
+    return vec4f(
+        t * (-0.5 + t * (1.0 - 0.5 * t)),
+        1.0 + t * t * (-2.5 + 1.5 * t),
+        t * (0.5 + t * (2.0 - 1.5 * t)),
+        t * t * (-0.5 + 0.5 * t),
+    );
 }

@@ -4,8 +4,9 @@ use std::sync::LazyLock;
 
 use image::{Rgba, RgbaImage};
 use lumenark_core::{
-    Adjustments, BlendMode, BrushStroke, ColorSpace, ColorStrength, EditGraph, Geometry, Layer,
-    Light, Mask, MaskCombine, MaskComponent, MaskImage, MaskShape, WhiteBalance,
+    Adjustments, BlendMode, BrushStroke, ColorSpace, ColorStrength, EditGraph, Fringes, Geometry,
+    Layer, LensCorrection, LensProfile, Light, ManualLens, Mask, MaskCombine, MaskComponent,
+    MaskImage, MaskShape, WhiteBalance,
 };
 
 use super::*;
@@ -786,5 +787,47 @@ fn test_geometry_and_pictures() {
         graph.geometry = geometry.fitted([97, 64]);
         let view = View::full(graph.geometry.output_size([97, 64]));
         compare(&format!("{:?}", graph.geometry), &image, &graph, view);
+    }
+}
+
+/// A corrected lens must look the same everywhere, also between tiles and mipmaps.
+#[test]
+fn test_lens_correction() {
+    let image = photo(97, 64);
+    let mut graph = complex_graph();
+    let profile = LensProfile {
+        lens: "Test".into(),
+        focal_length: 24.0,
+        aperture: Some(2.8),
+        distortion: Some([0.02, -0.15, 0.03, 0.01]),
+        fringes: Some(Fringes {
+            red: [1.01, 0.0, 0.005],
+            blue: [0.995, -0.004, 0.0],
+        }),
+        vignetting: Some([-0.6, 0.3, -0.1]),
+    };
+    for (distortion, corners, fringes, angle) in [
+        (0.0, 0.0, true, 0.0),
+        (80.0, -40.0, false, 0.0),
+        (-60.0, 30.0, true, 4.0),
+    ] {
+        graph.lens = LensCorrection {
+            profile: Some(profile.clone()),
+            corrects_fringes: fringes,
+            manual: ManualLens {
+                distortion,
+                corners,
+                ..ManualLens::default()
+            },
+            ..LensCorrection::default()
+        };
+        graph.geometry.angle = angle;
+        graph.geometry = graph.geometry.fitted([97, 64]);
+        let size = graph.geometry.output_size([97, 64]);
+        let case = format!("{distortion} {corners} {fringes} {angle}");
+        compare(&case, &image, &graph, View::full(size));
+        let mut small = View::full(size);
+        small.output = [30, 20];
+        compare(&format!("{case} small"), &image, &graph, small);
     }
 }

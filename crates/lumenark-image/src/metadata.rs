@@ -1,9 +1,15 @@
 //! Metadata that is copied from a photo to its exports.
 
+use std::fs::File;
+use std::io::{BufReader, Read, Seek};
+use std::path::Path;
+
 use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
 use image::metadata::Orientation;
 use lumenark_core::ColorSpace;
+
+use crate::lens::Shot;
 
 /// The largest EXIF block that fits into a JPEG segment with its headers.
 const MAX_JPEG_EXIF: usize = 65535 - 2 - 6;
@@ -17,17 +23,8 @@ pub struct Metadata {
 }
 
 impl Metadata {
-    /// Read the metadata that `decoder` found. Damaged parts are left out,
-    /// because they must not prevent opening the photo.
-    pub(crate) fn read(decoder: &mut impl ImageDecoder) -> Self {
-        let exif = decoder.exif_metadata().ok().flatten();
-        Self {
-            exif: exif.map(without_pixel_data),
-        }
-    }
-
-    /// Metadata of a RAW file.
-    pub(crate) fn of_raw(exif: Option<Vec<u8>>) -> Self {
+    /// Metadata of a file. The parts that describe its pixels are left out.
+    pub(crate) fn new(exif: Option<Vec<u8>>) -> Self {
         Self {
             exif: exif.map(without_pixel_data),
         }
@@ -62,6 +59,84 @@ impl Metadata {
         result
     }
 
+    /// The camera and the lens.
+    pub fn shot(&self) -> Shot {
+        let fields = self.fields();
+        let find = |tag| fields.iter().find(|field| field.tag == tag);
+        let text = |tag| {
+            let exif::Value::Ascii(texts) = &find(tag)?.value else {
+                return None;
+            };
+            let text = String::from_utf8_lossy(texts.first()?);
+            let text = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+            // Cameras write dashes for a lens they do not know.
+            let is_name = text.contains(|c: char| c.is_alphanumeric());
+            is_name.then(|| text.to_string())
+        };
+        // Zero stands for an unknown value.
+        let number = |tag| {
+            let value = match &find(tag)?.value {
+                exif::Value::Rational(values) => values.first()?.to_f32(),
+                value => value.get_uint(0)? as f32,
+            };
+            (value.is_finite() && value > 0.0).then_some(value)
+        };
+        let focal_length = number(exif::Tag::FocalLength);
+        let equivalent = number(exif::Tag::FocalLengthIn35mmFilm);
+        Shot {
+            camera_maker: text(exif::Tag::Make),
+            camera: text(exif::Tag::Model),
+            lens: text(exif::Tag::LensModel).or_else(|| self.maker_note_lens()),
+            focal_length,
+            aperture: number(exif::Tag::FNumber),
+            crop_factor: equivalent.zip(focal_length).map(|(e, focal)| e / focal),
+        }
+    }
+
+    /// The lens in the internal data of Canon and Nikon, whose older cameras store it only
+    /// there. `None` if there is none, or if it is damaged.
+    fn maker_note_lens(&self) -> Option<String> {
+        const CANON_LENS: u16 = 0x95;
+        const NIKON_LENS: u16 = 0x84;
+        const NIKON_HEADER: usize = 10;
+
+        let exif = self.exif.as_ref()?;
+        let details = number(exif, entry(exif, number(exif, 4, 4)?, 0x8769)? + 8, 4)?;
+        let note = entry(exif, details, exif::Tag::MakerNote.number())?;
+        let start = number(exif, note + 8, 4)?;
+        if exif.get(start..)?.starts_with(b"Nikon\0") {
+            // Contains a complete block of its own. The lens has four fractions: shortest
+            // and longest focal length, and the aperture at both.
+            let block = exif.get(start + NIKON_HEADER..)?;
+            let lens = entry(block, number(block, 4, 4)?, NIKON_LENS)?;
+            let values = number(block, lens + 8, 4)?;
+            let value = |index: usize| {
+                let above = number(block, values + index * 8, 4)? as f32;
+                let below = number(block, values + index * 8 + 4, 4)? as f32;
+                let value = above / below;
+                (value.is_finite() && value > 0.0).then_some(value)
+            };
+            let [short, long, first, second] = [value(0)?, value(1)?, value(2)?, value(3)?];
+            let range = |from: f32, to: f32| {
+                if from == to {
+                    from.to_string()
+                } else {
+                    format!("{from}-{to}")
+                }
+            };
+            let (focal, aperture) = (range(short, long), range(first, second));
+            return Some(format!("{focal} mm f/{aperture}"));
+        }
+        let lens = entry(exif, start, CANON_LENS)?;
+        let length = number(exif, lens + 4, 4)?;
+        let text = number(exif, lens + 8, 4)?;
+        let text = exif.get(text..text.checked_add(length)?)?;
+        let text = String::from_utf8_lossy(text.split(|byte| *byte == 0).next()?);
+        let text = text.trim();
+        // Other manufacturers can use the same number for something else.
+        text.contains("mm").then(|| text.to_string())
+    }
+
     /// EXIF data as separate values. Empty if there is none, or if it is damaged.
     pub(crate) fn fields(&self) -> Vec<exif::Field> {
         self.exif
@@ -70,6 +145,44 @@ impl Metadata {
             .map(|exif| exif.fields().cloned().collect())
             .unwrap_or_default()
     }
+}
+
+/// Read EXIF data of the file at `path`, which `decoder` has opened. Damaged data counts as
+/// missing, because it must not prevent opening the photo.
+pub(crate) fn read_exif(decoder: &mut impl ImageDecoder, path: &Path) -> Option<Vec<u8>> {
+    let exif = decoder.exif_metadata().ok().flatten();
+    exif.or_else(|| tiff_exif(path))
+}
+
+/// EXIF data of a TIFF file, which the decoder does not return. `None` for other files.
+///
+/// It is spread over the file, so it is written again. This would damage the maker note.
+fn tiff_exif(path: &Path) -> Option<Vec<u8>> {
+    const DESCRIPTIONS: [exif::Tag; 7] = [
+        exif::Tag::ImageDescription,
+        exif::Tag::Make,
+        exif::Tag::Model,
+        exif::Tag::Software,
+        exif::Tag::DateTime,
+        exif::Tag::Artist,
+        exif::Tag::Copyright,
+    ];
+
+    let mut file = File::open(path).ok()?;
+    let mut start = [0; 4];
+    file.read_exact(&mut start).ok()?;
+    if !matches!(&start, b"II\x2a\0" | b"MM\0\x2a") {
+        return None;
+    }
+    file.rewind().ok()?;
+    let mut file = BufReader::new(file);
+    let exif = exif::Reader::new().read_from_container(&mut file).ok()?;
+    rewrite(&exif, |tag| match tag.context() {
+        // The other fields describe how the pixels are stored.
+        exif::Context::Tiff => DESCRIPTIONS.contains(&tag),
+        exif::Context::Exif => tag != exif::Tag::MakerNote,
+        context => context == exif::Context::Gps,
+    })
 }
 
 /// Remove what describes the stored pixels instead of the upright photo.
@@ -83,9 +196,14 @@ fn without_pixel_data(mut exif: Vec<u8>) -> Vec<u8> {
 /// Write EXIF data again without the maker note, which can be larger than all the rest.
 fn without_maker_note(exif: &[u8]) -> Option<Vec<u8>> {
     let exif = exif::Reader::new().read_raw(exif.to_vec()).ok()?;
+    rewrite(&exif, |tag| tag != exif::Tag::MakerNote)
+}
+
+/// Write the fields of the main image again that `is_kept` selects.
+fn rewrite(exif: &exif::Exif, is_kept: impl Fn(exif::Tag) -> bool) -> Option<Vec<u8>> {
     let mut writer = exif::experimental::Writer::new();
     for field in exif.fields() {
-        if field.tag != exif::Tag::MakerNote && field.ifd_num == exif::In::PRIMARY {
+        if is_kept(field.tag) && field.ifd_num == exif::In::PRIMARY {
             writer.push_field(field);
         }
     }
@@ -134,15 +252,17 @@ fn remove_thumbnail(exif: &mut [u8]) -> Option<()> {
     Some(())
 }
 
+/// Position of the entry with a tag in a directory.
+fn entry(exif: &[u8], directory: usize, tag: u16) -> Option<usize> {
+    let entries = number(exif, directory, 2)?;
+    (0..entries)
+        .map(|index| directory + 2 + index * 12)
+        .find(|entry| number(exif, *entry, 2) == Some(tag.into()))
+}
+
 /// Replace the value that tells whether the colors are sRGB. `None` if there is none.
 fn replace_color_space(exif: &mut [u8], value: u16) -> Option<()> {
-    let value_of = |exif: &[u8], directory: usize, tag: u16| {
-        let entries = number(exif, directory, 2)?;
-        (0..entries)
-            .map(|index| directory + 2 + index * 12)
-            .find(|entry| number(exif, *entry, 2) == Some(tag.into()))
-            .map(|entry| entry + 8)
-    };
+    let value_of = |exif: &[u8], directory, tag| Some(entry(exif, directory, tag)? + 8);
     let pointer = value_of(exif, number(exif, 4, 4)?, 0x8769)?;
     let position = value_of(
         exif,
@@ -177,6 +297,40 @@ mod tests {
         expected[25] = 0;
         remove_thumbnail(&mut exif).unwrap();
         assert_eq!(exif, expected);
+    }
+
+    /// A block with a directory that has one entry, followed by other data.
+    fn block(tag: u16, count: u32, value: u32, rest: &[u8]) -> Vec<u8> {
+        let mut block = b"MM\0\x2a\0\0\0\x08\0\x01".to_vec();
+        block.extend(tag.to_be_bytes());
+        block.extend([0, 7]);
+        block.extend(count.to_be_bytes());
+        block.extend(value.to_be_bytes());
+        block.extend([0; 4]);
+        block.extend(rest);
+        block
+    }
+
+    #[test]
+    fn test_lens_in_maker_note() {
+        let lens_of = |note: &[u8]| {
+            // The details follow the first directory, and the note follows them.
+            let details = block(exif::Tag::MakerNote.number(), 1, 44, &[]);
+            let exif = block(0x8769, 1, 26, &[&details[8..], note].concat());
+            Metadata { exif: Some(exif) }.maker_note_lens()
+        };
+        let canon = block(0x95, 20, 62, b"EF50mm f/1.2L USM\0ye");
+        let lens = lens_of(&canon[8..]);
+        assert_eq!(lens.as_deref(), Some("EF50mm f/1.2L USM"));
+
+        let values = [240, 10, 700, 10, 28, 10, 28, 10u32];
+        let nikon = block(0x84, 4, 26, &values.map(u32::to_be_bytes).concat());
+        let lens = lens_of(&[b"Nikon\0\x02\x10\0\0".as_slice(), &nikon].concat());
+        assert_eq!(lens.as_deref(), Some("24-70 mm f/2.8"));
+
+        for damaged in [&b""[..], b"Nikon\0", b"Nikon\0\x02\x10\0\0MM", &[255; 40]] {
+            assert_eq!(lens_of(damaged), None);
+        }
     }
 
     #[test]
