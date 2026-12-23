@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Documentation & Roadmap"
+    url: "https://github.com/Apertune-Dev/Lumenark/blob/main/docs/roadmap.md"
+    about: "Check what's already planned or implemented before opening an issue"
+  - name: "Specifications (OpenSpec)"
+    url: "https://github.com/Apertune-Dev/Lumenark/tree/main/openspec/specs"
+    about: "Browse the source-of-truth requirements for each feature area"
+  - name: "Discussions"
+    url: "https://github.com/Apertune-Dev/Lumenark/discussions"
+    about: "Ask questions, share workflows, and discuss ideas with the community"
