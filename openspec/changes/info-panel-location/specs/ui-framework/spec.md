@@ -18,8 +18,8 @@ The map SHALL display OpenStreetMap tiles with visible attribution, and
 SHALL cache fetched tiles locally so that previously viewed areas remain
 available without a network connection.
 
-The panel SHALL show credit lines naming the sources of the map tiles and
-of the place-name data, with their licenses, next to what they describe.
+The attribution of the place-name data SHALL be given in the About dialog
+of the application, not in this panel.
 
 #### Scenario: Photo with GPS coordinates
 - **WHEN** a user opens the Info tab of a photo whose metadata contains GPS coordinates
@@ -37,7 +37,3 @@ of the place-name data, with their licenses, next to what they describe.
 - **WHEN** the panel shows the map
 - **THEN** the map SHALL show OpenStreetMap attribution
 - **AND** tiles the application has fetched before SHALL be shown without a network connection
-
-#### Scenario: Data source credits
-- **WHEN** the panel shows a place name or a map
-- **THEN** the panel SHALL show a credit line naming the data source and its license

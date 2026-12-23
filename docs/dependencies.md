@@ -65,7 +65,8 @@ wrappers but are flagged below.
 | Local inference (pure Rust) | `candle` | MIT OR Apache-2.0 | Hugging Face's Rust ML framework — local models |
 | ONNX Runtime | `ort` | MIT (bindings) | Broader model zoo, C++ runtime ⚠️ |
 | LLM client (Ollama) | `ollama-rs` | MIT | Local LLM server client |
-| HTTP client (hosted APIs) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible |
+| HTTP client (hosted APIs) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible. Also used for Ollama (localhost). rustls-tls, no OpenSSL |
+| Base64 encoding | `base64` | MIT OR Apache-2.0 | Image encoding for vision model requests |
 | Async trait macros | `async-trait` | MIT OR Apache-2.0 | Provider trait objects |
 | Tokenizers | `tokenizers` | Apache-2.0 | For local LLM providers |
 | OS keychain | `keyring` | MIT OR Apache-2.0 | Secure API key storage |
