@@ -770,7 +770,8 @@ impl LumenarkApp {
             Module::Layers => self.selection.primary(),
             Module::Develop | Module::Export => None,
         };
-        let shown_mask = edited_layer.filter(|_| self.show_mask_overlay);
+        let shown_mask =
+            edited_layer.filter(|_| self.show_mask_overlay || self.mask_tools.show_mask);
 
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
@@ -785,20 +786,20 @@ impl LumenarkApp {
         }
 
         let photo = self.canvas.image_rect(area, image_size);
-        let Some((session, layer)) = self.session.as_mut().zip(edited_layer) else {
-            return;
-        };
-        match self.mask_tools.ui(ui, area, photo, session, layer) {
-            Ok(outcome) => {
-                self.canvas.pan_by(outcome.pan);
-                if outcome.changed {
-                    self.mark_edits_dirty();
-                    // The photo was drawn before the change.
-                    ctx.request_repaint();
+        if let Some((session, layer)) = self.session.as_mut().zip(edited_layer) {
+            match self.mask_tools.ui(ui, area, photo, session, layer) {
+                Ok(outcome) => {
+                    self.canvas.pan_by(outcome.pan);
+                    if outcome.changed {
+                        self.mark_edits_dirty();
+                        // The photo was drawn before the change.
+                        ctx.request_repaint();
+                    }
                 }
+                Err(e) => self.show_error("Failed to edit mask", &e),
             }
-            Err(e) => self.show_error("Failed to edit mask", &e),
         }
+        self.canvas.ui_zoom(ui, area, image_size);
     }
 
     /// Render the status bar.

@@ -5,6 +5,9 @@ use lumenark_image::View;
 
 /// Part of the canvas an image fills when fitted.
 const FIT_MARGIN: f32 = 0.95;
+const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.1..=10.0;
+/// Factor by which the zoom buttons change the size.
+const ZOOM_STEP: f32 = 1.25;
 
 /// Zoom and pan of the central canvas.
 pub struct ImageCanvas {
@@ -67,15 +70,52 @@ impl ImageCanvas {
             let whole_texture = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             painter.image(texture, visible, whole_texture, Color32::WHITE);
         }
+    }
 
-        let scale = image_rect.width() * pixels_per_point / image_size[0] as f32;
-        painter.text(
-            area.right_bottom() - vec2(60.0, 20.0),
-            egui::Align2::CENTER_CENTER,
-            zoom_label(scale, self.zoom == 1.0),
-            egui::FontId::monospace(12.0),
-            ui.visuals().weak_text_color(),
-        );
+    /// Show the zoom and buttons to change it in a corner of the canvas. Call this
+    /// last, so that nothing on the canvas takes the clicks.
+    pub fn ui_zoom(&mut self, ui: &mut egui::Ui, area: Rect, image_size: [u32; 2]) {
+        let pixels = self.image_rect(area, image_size).width() * ui.ctx().pixels_per_point();
+        let label = zoom_label(pixels / image_size[0] as f32, self.zoom == 1.0);
+
+        let corner = Rect::from_min_max(area.right_bottom() - vec2(180.0, 32.0), area.max);
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        let builder = egui::UiBuilder::new()
+            .max_rect(corner.shrink(6.0))
+            .layout(layout);
+        ui.scope_builder(builder, |ui| {
+            let (min, max) = (*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+            let button = |text| egui::Button::new(text).min_size(vec2(22.0, 0.0));
+            if ui
+                .add_enabled(self.zoom < max, button("+"))
+                .on_hover_text("Zoom in (scroll wheel)")
+                .clicked()
+            {
+                self.zoom_by(ZOOM_STEP);
+            }
+            let text = egui::RichText::new(label).monospace();
+            if ui
+                .button(text)
+                .on_hover_text("Fit to window (double-click the photo)")
+                .clicked()
+            {
+                self.reset_view();
+            }
+            if ui
+                .add_enabled(self.zoom > min, button("−"))
+                .on_hover_text("Zoom out (scroll wheel)")
+                .clicked()
+            {
+                self.zoom_by(1.0 / ZOOM_STEP);
+            }
+        });
+    }
+
+    /// Change the size and keep what is in the center of the canvas there.
+    fn zoom_by(&mut self, factor: f32) {
+        let zoom = (self.zoom * factor).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+        self.pan *= zoom / self.zoom;
+        self.zoom = zoom;
     }
 
     /// Zoom with the scroll wheel, pan by dragging, reset with a double-click.
@@ -88,7 +128,8 @@ impl ImageCanvas {
         // Not `hovered`, which is false below the handles and tools for masks.
         if ui.rect_contains_pointer(area) {
             let scroll = scrolled_points(ui, area);
-            self.zoom = (self.zoom * (scroll * 0.001).exp()).clamp(0.1, 10.0);
+            self.zoom =
+                (self.zoom * (scroll * 0.001).exp()).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
         }
         if response.dragged() {
             self.pan += response.drag_delta();
@@ -214,6 +255,22 @@ mod tests {
         }]);
         assert!((zoomed - 0.1_f32.exp()).abs() < 1e-4);
         assert_eq!(frame(vec![]), zoomed, "nothing follows later");
+    }
+
+    #[test]
+    fn test_zoom_buttons_keep_the_center() {
+        let mut canvas = ImageCanvas::default();
+        canvas.pan_by(vec2(80.0, -30.0));
+        let center_on_image = |canvas: &ImageCanvas| {
+            let rect = canvas.image_rect(AREA, IMAGE);
+            ((AREA.center() - rect.min) / rect.size()).into()
+        };
+        let before: [f32; 2] = center_on_image(&canvas);
+        for factor in [ZOOM_STEP, ZOOM_STEP, 1.0 / ZOOM_STEP, 1000.0] {
+            canvas.zoom_by(factor);
+            assert_close(center_on_image(&canvas), before);
+        }
+        assert_eq!(canvas.zoom, 10.0);
     }
 
     #[test]
