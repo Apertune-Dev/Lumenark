@@ -10,7 +10,6 @@ use eframe::{egui, egui_wgpu};
 use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
-use lumenark_image::LensDatabase;
 use lumenark_services::{
     AppFiles, ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, Place, Renderer,
     ServiceError, Shown, Thumbnails, load_photo, open_loaded,
@@ -134,6 +133,10 @@ pub struct LumenarkApp {
     settings_file: SettingsFile,
     /// Whether the settings panel is open.
     settings_open: bool,
+    /// Whether the About dialog is open.
+    about_open: bool,
+    /// The hamburger icon of the app menu, loaded on first use.
+    menu_icon: Option<egui::TextureHandle>,
     /// The shortcut currently being rebound in settings, if any.
     rebinding_shortcut: Option<crate::shortcuts::ShortcutAction>,
     /// Loads and exports photos in the background (ADR-006).
@@ -231,6 +234,8 @@ impl LumenarkApp {
             settings,
             settings_file,
             settings_open: false,
+            about_open: false,
+            menu_icon: None,
             rebinding_shortcut: None,
             tasks: Tasks::new()?,
             is_loading: false,
@@ -782,9 +787,37 @@ impl LumenarkApp {
 
             // Right to left, so the last module comes first.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("⚙").on_hover_text("Settings").clicked() {
-                    self.settings_open = !self.settings_open;
-                }
+                let icon = self.menu_icon.get_or_insert_with(|| {
+                    ui.ctx().load_texture(
+                        "menu-icon",
+                        crate::tool_bar::menu_icon_image(),
+                        egui::TextureOptions::LINEAR,
+                    )
+                });
+                let image = egui::Image::from_texture(egui::load::SizedTexture::new(
+                    icon.id(),
+                    egui::vec2(18.0, 18.0),
+                ))
+                .tint(ui.visuals().text_color());
+                ui.menu_image_button(image, |ui| {
+                    if ui.button("Settings…").clicked() {
+                        self.settings_open = true;
+                    }
+                    if ui.button("Catalog backup…").clicked() {
+                        self.open_backups();
+                    }
+                    if ui.button("About…").clicked() {
+                        self.about_open = true;
+                    }
+                    ui.separator();
+                    if ui.button("Exit").clicked() {
+                        // The normal window close, so on_exit saves settings
+                        // and edits like the close button does.
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                })
+                .response
+                .on_hover_text("Menu");
                 for (module, name) in [
                     (Module::Export, "Export"),
                     (Module::Develop, "Develop"),
@@ -892,12 +925,6 @@ impl LumenarkApp {
                     }
 
                     ui.separator();
-                    ui.strong("Catalog");
-                    if ui.button("Backups…").clicked() {
-                        self.open_backups();
-                    }
-
-                    ui.separator();
                     ui.strong("Panels");
                     if ui.button("Restore layout").clicked() {
                         self.settings.dock = default_dock();
@@ -906,23 +933,48 @@ impl LumenarkApp {
                     ui.separator();
                     ui.strong("Keyboard Shortcuts");
                     self.ui_shortcuts(ui);
-
-                    ui.separator();
-                    ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.weak("Lens data:");
-                        ui.hyperlink_to("Lensfun", "https://lensfun.github.io/");
-                        let license = "https://creativecommons.org/licenses/by-sa/3.0/";
-                        ui.hyperlink_to("CC BY-SA 3.0", license);
-                        ui.weak(format!("({})", LensDatabase::shared().date));
-                    });
                 });
             });
         self.settings_open = open;
         if !open {
             self.rebinding_shortcut = None;
         }
+    }
+
+    /// Render the About dialog as an overlay window.
+    fn ui_about(&mut self, ctx: &egui::Context) {
+        if !self.about_open {
+            return;
+        }
+
+        let mut open = self.about_open;
+        egui::Window::new("About Lumenark")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.strong("Credits");
+                    for credit in crate::credits::credits() {
+                        ui.horizontal(|ui| {
+                            ui.strong(credit.name);
+                            if !credit.version.is_empty() {
+                                ui.weak(credit.version.as_str());
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.weak("License:");
+                            ui.hyperlink_to(credit.license, credit.license_url);
+                            if let Some(url) = credit.url {
+                                ui.hyperlink_to("Home page", url);
+                            }
+                        });
+                        ui.add_space(6.0);
+                    }
+                });
+            });
+        self.about_open = open;
     }
 
     /// Render the keyboard shortcuts list with rebind interaction.
@@ -1899,6 +1951,7 @@ impl eframe::App for LumenarkApp {
 
         // Settings overlay window
         self.ui_settings(ctx);
+        self.ui_about(ctx);
 
         if self.renderer.is_device_lost() {
             self.exit_after_device_loss();
