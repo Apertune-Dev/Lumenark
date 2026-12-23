@@ -592,9 +592,9 @@ impl Frame<'_> {
         let at_level = |side: u32| (side >> level).max(1);
         let level_size = source.size.map(at_level);
         let params = SampleParams {
-            origin: self.sampling.origin,
-            across: self.sampling.across,
-            down: self.sampling.down,
+            origin: self.sampling.frame.origin,
+            across: self.sampling.frame.across,
+            down: self.sampling.frame.down,
             level_scale: [0, 1].map(|axis| level_size[axis] as f32 / self.image_size[axis]),
             level_size,
             tile_size: source.tile_size.map(at_level),
@@ -602,6 +602,8 @@ impl Frame<'_> {
             columns: source.size[0].div_ceil(source.tile_size[0]),
             is_sharp: self.sampling.is_sharp.into(),
             lens: LensParams::new(self.sampling.warp.as_ref()),
+            weight: self.sampling.frame.weight,
+            padding: 0,
         };
         self.sample_texture(params, &source.texture)
     }

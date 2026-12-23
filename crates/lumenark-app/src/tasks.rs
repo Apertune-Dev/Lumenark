@@ -5,7 +5,7 @@
 use std::error::Error;
 
 use eframe::egui;
-use lumenark_core::{ImageId, MaskShape};
+use lumenark_core::{Geometry, ImageId, MaskShape};
 use lumenark_services::{
     BatchExportReport, ExportOutcome, FoundRepairs, ImportReport, ImportSource, LoadedPhoto,
     RepairCopyReport, ServiceError,
@@ -38,6 +38,11 @@ pub enum TaskResult {
     Subject {
         target: SubjectTarget,
         result: Result<MaskShape, TaskError>,
+    },
+    /// A new angle and perspective for the open photo.
+    Upright {
+        id: ImageId,
+        result: Result<Geometry, TaskError>,
     },
     /// Repairs for the open photo.
     Repairs {

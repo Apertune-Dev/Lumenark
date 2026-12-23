@@ -22,6 +22,8 @@ pub struct SampleParams {
     pub columns: u32,
     pub is_sharp: u32,
     pub lens: LensParams,
+    pub weight: [f32; 3],
+    pub padding: u32,
 }
 
 /// The lens correction in `Params` in `sample.wgsl`.
@@ -97,6 +99,8 @@ pub struct CombineParams {
     mixer: [[f32; 4]; 8],
     /// See `Grading::tones`.
     tones: [[f32; 4]; 3],
+    weight: [f32; 3],
+    padding_after: u32,
 }
 
 impl CombineParams {
@@ -130,9 +134,9 @@ impl CombineParams {
             Operation::Gain(_) | Operation::Look(_) | Operation::Tint(_) => (None, None),
         };
         Self {
-            origin: sampling.origin,
-            across: sampling.across,
-            down: sampling.down,
+            origin: sampling.frame.origin,
+            across: sampling.frame.across,
+            down: sampling.frame.down,
             image_size,
             opacity: combine.opacity,
             blend_mode: blend_mode_code(combine.blend_mode),
@@ -155,6 +159,8 @@ impl CombineParams {
             exponent: grading.map_or(0.0, |grading| grading.exponent),
             mixer: mixer.map_or([[0.0; 4]; 8], |mixer| mixer.colors),
             tones: grading.map_or([[0.0; 4]; 3], |grading| grading.tones),
+            weight: sampling.frame.weight,
+            padding_after: 0,
         }
     }
 }

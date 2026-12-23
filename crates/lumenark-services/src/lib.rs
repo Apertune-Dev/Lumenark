@@ -17,6 +17,7 @@ mod repair_search;
 mod repairs;
 mod session;
 mod thumbnails;
+mod upright;
 mod usb_camera;
 
 pub use develop_preset::{CopiedAdjustments, DevelopPreset, PresetStore};
@@ -52,4 +53,5 @@ pub use repairs::{
 };
 pub use session::{ImageSession, Shown, SubjectSearch};
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};
+pub use upright::UprightSearch;
 pub use usb_camera::UsbCamera;

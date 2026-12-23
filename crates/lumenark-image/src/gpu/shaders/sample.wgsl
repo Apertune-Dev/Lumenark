@@ -30,10 +30,14 @@ struct Params {
     center: vec2f,
     scale: f32,
     corners: f32,
+    // Positions are divided by this: its value at the first pixel, and steps like those above.
+    // It is 1 everywhere if the perspective is not corrected. See `Frame::to_photo`.
+    weight: vec3f,
 }
 
 // Limits how much corners are brightened.
 const LEAST_LIGHT = 0.1;
+const LEAST_WEIGHT = 1e-3;
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var tiles: texture_2d_array<f32>;
@@ -52,8 +56,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let pixel = vec2f(id.xy) + 0.5;
+    let weight = max(dot(params.weight, vec3f(1.0, pixel)), LEAST_WEIGHT);
     let position = params.origin + pixel.x * params.across + pixel.y * params.down;
-    textureStore(output, id.xy, corrected(position));
+    textureStore(output, id.xy, corrected(position / weight));
 }
 
 // Read the color of a position after correcting the lens.

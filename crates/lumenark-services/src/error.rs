@@ -75,6 +75,9 @@ pub enum ServiceError {
     #[error("No subject stands out there. Draw the box closer around it, or use the brush")]
     NoSubject,
 
+    #[error("There are not enough clear lines. Draw some along walls or edges")]
+    NoLines,
+
     #[error("No layers to group")]
     NothingToGroup,
 

@@ -31,6 +31,9 @@ struct Params {
     exponent: f32,
     mixer: array<vec4f, 8>,
     tones: array<vec4f, 3>,
+    // Positions are divided by this: its value at the first pixel, and steps like those above.
+    // It is 1 everywhere if the perspective is not corrected. See `Frame::to_photo`.
+    weight: vec3f,
 }
 
 struct Component {
@@ -69,6 +72,7 @@ struct Piece {
 
 // Table entries for a range of 1.
 const TABLE_STEPS = 256.0;
+const LEAST_WEIGHT = 1e-3;
 
 // Largest value of a half float. Clipping avoids infinity, and NaN after it.
 const MAX_LIGHT = 65504.0;
@@ -86,7 +90,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if params.has_mask != 0u {
         let pixel = vec2f(id.xy) + 0.5;
         let position = params.origin + pixel.x * params.across + pixel.y * params.down;
-        amount *= mask_strength(position, textureLoad(original_texture, id.xy, 0).rgb);
+        let weight = max(dot(params.weight, vec3f(1.0, pixel)), LEAST_WEIGHT);
+        amount *= mask_strength(position / weight, textureLoad(original_texture, id.xy, 0).rgb);
     }
 
     var color = below.rgb;

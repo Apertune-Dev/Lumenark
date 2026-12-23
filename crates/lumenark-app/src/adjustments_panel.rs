@@ -321,10 +321,17 @@ pub fn slider(
             })
             .inner
             .on_hover_text("Double-click to reset");
-        let slider = egui::Slider::new(value, range)
+        // The slider rounds what it shows, even if the user does not touch it. That must not
+        // change exact values, such as an angle that was calculated.
+        let mut shown = *value;
+        let slider = egui::Slider::new(&mut shown, range)
             .step_by(step)
             .custom_formatter(|value, _| format(value));
-        let mut changed = ui.add(slider).changed();
+        ui.add(slider);
+        let mut changed = f64::from((shown - *value).abs()) > step * 0.51;
+        if changed {
+            *value = shown;
+        }
         if label.double_clicked() {
             *value = default;
             changed = true;
@@ -419,4 +426,20 @@ fn to_curve(area: Rect, position: Pos2) -> [f32; 2] {
         ((position.x - area.left()) / area.width()).clamp(0.0, 1.0),
         ((area.bottom() - position.y) / area.height()).clamp(0.0, 1.0),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_showing_a_slider_keeps_the_exact_value() {
+        let mut value = 1.9606;
+        egui::__run_test_ui(|ui| {
+            let format = |value: f64| value.to_string();
+            let range = (-45.0..=45.0, 0.0);
+            assert!(!slider(ui, "Angle", &mut value, range, 0.1, format));
+        });
+        assert_eq!(value, 1.9606);
+    }
 }

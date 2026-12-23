@@ -6,8 +6,8 @@ use image::{Rgba, RgbaImage};
 use lumenark_core::{
     Adjustments, BlendMode, BrushStroke, ColorChange, ColorGrading, ColorSpace, ColorStrength,
     EditGraph, Fringes, Geometry, Layer, LensCorrection, LensProfile, Light, ManualLens, Mask,
-    MaskCombine, MaskComponent, MaskImage, MaskShape, MixerColor, NoiseReduction, Sharpening,
-    ToneTint, WhiteBalance,
+    MaskCombine, MaskComponent, MaskImage, MaskShape, MixerColor, NoiseReduction, Perspective,
+    Sharpening, ToneTint, WhiteBalance,
 };
 
 use super::*;
@@ -810,16 +810,22 @@ fn test_geometry_and_pictures() {
     compare_whole("picture", &graph);
 
     let image = photo(97, 64);
-    for (angle, turns, flipped) in [
-        (0.0, 1, false),
-        (0.0, 2, true),
-        (7.5, 0, false),
-        (-20.0, 3, true),
+    for (angle, turns, flipped, vertical, horizontal) in [
+        (0.0, 1, false, 0.0, 0.0),
+        (0.0, 2, true, 0.0, 0.0),
+        (7.5, 0, false, 0.0, 0.0),
+        (-20.0, 3, true, 0.0, 0.0),
+        (0.0, 0, false, 80.0, 0.0),
+        (3.0, 3, true, -30.0, 60.0),
     ] {
         let geometry = Geometry {
             flipped,
             quarter_turns: turns,
             angle,
+            perspective: Perspective {
+                vertical,
+                horizontal,
+            },
             center: [0.45, 0.55],
             size: [0.8, 0.7],
         };

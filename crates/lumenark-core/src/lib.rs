@@ -15,6 +15,7 @@ mod edit_graph_v4;
 mod edit_graph_v5;
 mod edit_graph_v6;
 mod edit_graph_v7;
+mod edit_graph_v8;
 mod error;
 mod geometry;
 mod image_ref;
@@ -22,6 +23,7 @@ mod lens;
 mod library;
 mod mask;
 mod mask_image;
+mod perspective;
 mod repair;
 
 pub use adjustments::{
@@ -44,4 +46,5 @@ pub use library::{
 };
 pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};
 pub use mask_image::MaskImage;
+pub use perspective::{Guide, Perspective, Upright};
 pub use repair::{Repair, RepairKind};
