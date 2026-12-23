@@ -17,8 +17,8 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 (Instagram, Web, Print, Email, DNG Archive) with resize and overwrite policies:
 
 - **Library:** import from folders, memory cards, and USB cameras, thumbnails, virtual
-  folders, smart folders, keywords, ratings, color labels, flags, a filter, and a loupe
-  view (L key) for culling
+  folders, smart folders, keywords, ratings, color labels, flags, a filter, a loupe
+  view (L key) for culling, and a compare view (C key) with synchronized zoom
 - **Adjustments:** white balance, light, curves, color, color mixer, and color grading with
   wheels, for the whole photo or separately in every layer
 - **Crop:** aspect ratios, straighten, turn, and flip
@@ -103,6 +103,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Removing photos from the library cannot be undone | Unassigned |
 | Rules of smart folders combine all conditions with AND, and contain one place only | Unassigned |
 | Keywords are not written to exports or read from files | With metadata support |
-| Projects and the compare view are missing. The loupe view exists | Unassigned |
+| Projects are missing. The loupe and compare views exist | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |

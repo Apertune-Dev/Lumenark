@@ -232,7 +232,9 @@ impl LumenarkApp {
             self.ui_filter(ui);
             ui.add_space(4.0);
         });
-        if self.loupe_active {
+        if self.compare_active {
+            egui::CentralPanel::default().show(ui, |ui| self.ui_library_compare(ui));
+        } else if self.loupe_active {
             egui::CentralPanel::default().show(ui, |ui| self.ui_library_loupe(ui));
         } else {
             egui::CentralPanel::default().show(ui, |ui| self.ui_grid(ui));
@@ -240,6 +242,249 @@ impl LumenarkApp {
         self.ui_delete_node(ui.ctx());
         self.ui_remove_photos(ui.ctx());
         self.ui_mass_export(ui.ctx());
+    }
+
+    /// Render the compare view: two photos side by side with synchronized zoom.
+    fn ui_library_compare(&mut self, ui: &mut egui::Ui) {
+        // Load the selected photo as the reference (left side) if needed.
+        if self.session.is_none()
+            && let Some(id) = self.library.selection.current
+        {
+            self.open_from_library(ui.ctx(), id);
+        }
+
+        // Load the candidate (right side) if needed.
+        if self.compare_session.is_none()
+            && let Some(id) = self.compare_photo_id
+        {
+            self.compare_open(ui.ctx(), id);
+        }
+
+        let area = ui.available_rect_before_wrap();
+        let bar_height = 36.0;
+        let photo_area = egui::Rect::from_min_max(
+            area.min,
+            egui::pos2(area.right(), area.bottom() - bar_height),
+        );
+        let half_width = photo_area.width() / 2.0;
+        let left_area = egui::Rect::from_min_max(
+            photo_area.min,
+            egui::pos2(photo_area.left() + half_width, photo_area.bottom()),
+        );
+        let right_area = egui::Rect::from_min_max(
+            egui::pos2(photo_area.left() + half_width, photo_area.top()),
+            photo_area.max,
+        );
+
+        // Render left side (reference).
+        self.ui_compare_side(ui, left_area, true);
+
+        // Render right side (candidate).
+        self.ui_compare_side(ui, right_area, false);
+
+        // Synchronize zoom between the two canvases.
+        self.sync_compare_zoom();
+
+        // Divider line between the two photos.
+        ui.painter().line_segment(
+            [
+                egui::pos2(photo_area.left() + half_width, photo_area.top()),
+                egui::pos2(photo_area.left() + half_width, photo_area.bottom()),
+            ],
+            egui::Stroke::new(1.0, ui.visuals().weak_text_color()),
+        );
+
+        // Bottom navigation bar.
+        self.ui_compare_bar(ui, area, bar_height);
+    }
+
+    /// Render one side of the compare view.
+    ///
+    /// `is_left` selects the reference (main session) or candidate (compare session).
+    fn ui_compare_side(&mut self, ui: &mut egui::Ui, area: egui::Rect, is_left: bool) {
+        use lumenark_services::Shown;
+
+        let (geometry, _) = self.shown_geometry();
+        let shown = Shown {
+            geometry,
+            mask: None,
+            is_unedited: false,
+        };
+        let ctx = ui.ctx().clone();
+        let renderer = Arc::clone(&self.renderer);
+        let mut result = Ok(());
+
+        if is_left {
+            let Some(session) = self.session.as_ref() else {
+                self.ui_compare_placeholder(ui, area, "No reference photo");
+                return;
+            };
+            let photo_size = session.photo_size();
+            let image_size = geometry.output_size(photo_size);
+            let preview = &mut self.preview;
+            let canvas = &mut self.canvas;
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                let _clicked = canvas.ui(ui, image_size, |view| {
+                    result = preview.update(&ctx, &renderer, session, view, shown);
+                    preview.texture()
+                });
+            });
+        } else {
+            let Some(session) = self.compare_session.as_ref() else {
+                self.ui_compare_placeholder(ui, area, "Loading…");
+                return;
+            };
+            let photo_size = session.photo_size();
+            let image_size = geometry.output_size(photo_size);
+            let preview = &mut self.compare_preview;
+            let canvas = &mut self.compare_canvas;
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                let _clicked = canvas.ui(ui, image_size, |view| {
+                    result = preview.update(&ctx, &renderer, session, view, shown);
+                    preview.texture()
+                });
+            });
+        }
+        if let Err(e) = result {
+            self.show_error("Failed to update compare preview", &e);
+        }
+
+        // Label at the top.
+        let label = if is_left { "Reference" } else { "Candidate" };
+        ui.painter().text(
+            egui::pos2(area.left() + 8.0, area.top() + 8.0),
+            egui::Align2::LEFT_TOP,
+            label,
+            egui::FontId::proportional(12.0),
+            ui.visuals().weak_text_color(),
+        );
+    }
+
+    /// Render a placeholder for an empty compare side.
+    fn ui_compare_placeholder(&self, ui: &mut egui::Ui, area: egui::Rect, text: &str) {
+        ui.painter()
+            .rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(area.height() * 0.4);
+                ui.label(text);
+            });
+        });
+    }
+
+    /// Synchronize zoom between the left and right compare canvases.
+    ///
+    /// Detects which canvas changed zoom since the last frame and copies
+    /// it to the other. Pan is always centered, so only zoom needs syncing.
+    fn sync_compare_zoom(&mut self) {
+        let left_zoom = self.canvas.zoom();
+        let right_zoom = self.compare_canvas.zoom();
+        const EPSILON: f32 = 0.001;
+
+        if (left_zoom - self.compare_last_left_zoom).abs() > EPSILON {
+            // Left changed — sync to right.
+            self.compare_canvas.set_zoom(left_zoom);
+        } else if (right_zoom - self.compare_last_right_zoom).abs() > EPSILON {
+            // Right changed — sync to left.
+            self.canvas.set_zoom(right_zoom);
+        }
+        self.compare_last_left_zoom = self.canvas.zoom();
+        self.compare_last_right_zoom = self.compare_canvas.zoom();
+    }
+
+    /// Render the bottom navigation bar for the compare view.
+    fn ui_compare_bar(&mut self, ui: &mut egui::Ui, area: egui::Rect, bar_height: f32) {
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(area.left(), area.bottom() - bar_height),
+            area.right_bottom(),
+        );
+        ui.painter()
+            .rect_filled(bar, 0.0, ui.visuals().window_fill().gamma_multiply(0.85));
+
+        ui.scope_builder(egui::UiBuilder::new().max_rect(bar.shrink(4.0)), |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .button("✕ Grid")
+                    .on_hover_text("Back to grid (Esc)")
+                    .clicked()
+                {
+                    self.compare_active = false;
+                }
+                ui.separator();
+                if ui
+                    .button("← Prev")
+                    .on_hover_text("Previous candidate (Left)")
+                    .clicked()
+                {
+                    self.compare_step(ui.ctx(), -1);
+                }
+                if ui
+                    .button("Next →")
+                    .on_hover_text("Next candidate (Right)")
+                    .clicked()
+                {
+                    self.compare_step(ui.ctx(), 1);
+                }
+                ui.separator();
+
+                // Position indicator for the candidate.
+                if let Some(current) = self.compare_photo_id
+                    && let Some(pos) = self.library.visible.iter().position(|id| *id == current)
+                {
+                    ui.label(format!("{} / {}", pos + 1, self.library.visible.len()));
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let flag = self
+                        .compare_photo_id
+                        .and_then(|id| self.library.library.image(id))
+                        .map(|img| img.flag)
+                        .unwrap_or_default();
+                    if ui
+                        .selectable_label(flag == lumenark_core::Flag::Pick, "⚑ Pick")
+                        .on_hover_text("Flag candidate as pick (P)")
+                        .clicked()
+                    {
+                        self.set_compare_flag(ui.ctx(), lumenark_core::Flag::Pick);
+                    }
+                    if ui
+                        .selectable_label(flag == lumenark_core::Flag::Reject, "✗ Reject")
+                        .on_hover_text("Flag candidate as reject (X)")
+                        .clicked()
+                    {
+                        self.set_compare_flag(ui.ctx(), lumenark_core::Flag::Reject);
+                    }
+                });
+            });
+        });
+    }
+
+    /// Move the candidate photo in compare view.
+    fn compare_step(&mut self, ctx: &egui::Context, direction: isize) {
+        let visible = &self.library.visible;
+        if visible.is_empty() {
+            return;
+        }
+        let current = self.compare_photo_id;
+        let pos = current
+            .and_then(|id| visible.iter().position(|v| *v == id))
+            .unwrap_or(0);
+        let new_pos = if direction >= 0 {
+            (pos + direction as usize).min(visible.len() - 1)
+        } else {
+            pos.saturating_sub(direction.unsigned_abs())
+        };
+        if let Some(&id) = visible.get(new_pos) {
+            self.compare_open(ctx, id);
+        }
+    }
+
+    /// Set the pick/reject flag on the compare candidate photo.
+    fn set_compare_flag(&mut self, _ctx: &egui::Context, flag: lumenark_core::Flag) {
+        let Some(id) = self.compare_photo_id else {
+            return;
+        };
+        self.change_library(|library, catalog| library.set_flag(catalog, &[id], flag));
     }
 
     /// Render the loupe view: a single photo shown large for culling.
@@ -397,6 +642,38 @@ impl LumenarkApp {
         self.change_library(|library, catalog| library.set_flag(catalog, &[id], flag));
     }
 
+    /// Toggle the compare view. When entering, the selected photo becomes
+    /// the reference (left) and the next photo becomes the candidate (right).
+    pub(crate) fn toggle_library_compare(&mut self, ctx: &egui::Context, reference_id: ImageId) {
+        if self.compare_active {
+            self.compare_active = false;
+            self.compare_session = None;
+            self.compare_photo_id = None;
+            return;
+        }
+
+        self.compare_active = true;
+        self.loupe_active = false;
+
+        // Load the reference photo into the main session.
+        self.open_from_library(ctx, reference_id);
+
+        // Load the next photo as the candidate.
+        let visible = &self.library.visible;
+        if let Some(pos) = visible.iter().position(|id| *id == reference_id) {
+            let next_pos = (pos + 1).min(visible.len() - 1);
+            if let Some(&candidate_id) = visible.get(next_pos)
+                && candidate_id != reference_id
+            {
+                self.compare_open(ctx, candidate_id);
+            }
+        }
+
+        // Reset zoom sync state.
+        self.compare_last_left_zoom = self.canvas.zoom();
+        self.compare_last_right_zoom = self.compare_canvas.zoom();
+    }
+
     /// Render the mass export dialog and start the export when confirmed.
     fn ui_mass_export(&mut self, ctx: &egui::Context) {
         let Some((ids, preset, folder, policy)) = self.mass_export.ui(ctx) else {
@@ -453,6 +730,29 @@ impl LumenarkApp {
         let none = egui::Modifiers::NONE;
         let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
 
+        // Compare view has its own navigation.
+        if self.compare_active {
+            if pressed(none, egui::Key::Escape) {
+                self.compare_active = false;
+                self.compare_session = None;
+                self.compare_photo_id = None;
+                return;
+            }
+            if pressed(none, egui::Key::ArrowLeft) {
+                self.compare_step(ctx, -1);
+                return;
+            }
+            if pressed(none, egui::Key::ArrowRight) {
+                self.compare_step(ctx, 1);
+                return;
+            }
+            // Pick/reject flags work on the candidate.
+            if let Some(id) = self.compare_photo_id {
+                self.handle_mark_shortcuts(ctx, &[id]);
+            }
+            return;
+        }
+
         // Loupe view has its own navigation.
         if self.loupe_active {
             if pressed(none, egui::Key::Escape) {
@@ -480,6 +780,14 @@ impl LumenarkApp {
         {
             self.loupe_active = true;
             self.open_from_library(ctx, id);
+            return;
+        }
+
+        // Enter compare mode with C on a selected photo.
+        if pressed(none, egui::Key::C)
+            && let Some(id) = self.library.selection.current
+        {
+            self.toggle_library_compare(ctx, id);
             return;
         }
 

@@ -21,7 +21,9 @@ impl LumenarkApp {
         let view = &mut self.library;
         let mut is_saving = false;
         let mut toggle_loupe = false;
+        let mut toggle_compare = false;
         let loupe_active = self.loupe_active;
+        let compare_active = self.compare_active;
         let mut filter = view.filter.clone();
         ui.horizontal_wrapped(|ui| {
             ui.add(
@@ -109,7 +111,7 @@ impl LumenarkApp {
                 is_saving = create.clicked();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if !loupe_active {
+                if !loupe_active && !compare_active {
                     let slider = egui::Slider::new(&mut view.cell_width, 110.0..=380.0);
                     ui.add(slider.show_value(false))
                         .on_hover_text("Size of the photos");
@@ -127,6 +129,20 @@ impl LumenarkApp {
                     .clicked()
                 {
                     toggle_loupe = true;
+                }
+                ui.separator();
+                let compare_label = if compare_active { "Grid" } else { "Compare" };
+                let hint = if compare_active {
+                    "Back to the thumbnail grid (Esc)"
+                } else {
+                    "Compare two photos side by side (C)"
+                };
+                if ui
+                    .selectable_label(compare_active, compare_label)
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    toggle_compare = true;
                 }
             });
         });
@@ -146,6 +162,9 @@ impl LumenarkApp {
                 let path = image.path.clone();
                 self.open(ui.ctx(), path, Some(id));
             }
+        }
+        if toggle_compare && let Some(id) = self.library.selection.current {
+            self.toggle_library_compare(ui.ctx(), id);
         }
         self.ui_rule(ui);
     }

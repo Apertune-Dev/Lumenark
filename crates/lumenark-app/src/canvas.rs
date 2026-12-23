@@ -33,6 +33,16 @@ impl ImageCanvas {
         self.zoom = 1.0;
     }
 
+    /// The current zoom factor (1.0 = fit to view).
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// Set the zoom factor, for synchronizing with another canvas.
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom = zoom.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+    }
+
     /// Show the canvas without an image. Returns whether the user wants to choose one.
     pub fn ui_empty(ui: &mut egui::Ui) -> bool {
         let area = ui.available_rect_before_wrap();
