@@ -15,15 +15,24 @@ use tracing::{info, warn};
 
 use crate::error::ServiceError;
 use crate::import::{capture_time, supported_format};
+use crate::usb_camera::{CameraConnection, CameraFile, StagingFolder, UsbCamera, find_usb_cameras};
 
 /// Name of the folder with photos on every camera and memory card.
-const CAMERA_FOLDER: &str = "DCIM";
+pub(crate) const CAMERA_FOLDER: &str = "DCIM";
+
+/// Where photos come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImportSource {
+    /// A folder on disk or on a memory card.
+    Folder(PathBuf),
+    Camera(UsbCamera),
+}
 
 /// What to import, and where to.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct ImportOptions {
-    /// A folder with photos.
-    pub source: PathBuf,
+    pub source: ImportSource,
+    /// Only for folders. A camera is always searched completely.
     pub include_subfolders: bool,
     /// Where to copy the files to. `None` leaves them where they are, which is not
     /// possible for photos on a camera.
@@ -92,10 +101,24 @@ pub struct ImportReport {
     pub is_cancelled: bool,
 }
 
+impl ImportReport {
+    fn add_failed(&mut self, path: PathBuf, error: &dyn std::error::Error) {
+        warn!(path = %path.display(), %error, "Failed to import");
+        let reason = error.to_string();
+        self.failed.push(FailedFile { path, reason });
+    }
+
+    fn add_not_removed(&mut self, path: PathBuf, error: &dyn std::error::Error) {
+        warn!(path = %path.display(), %error, "Failed to remove source");
+        let reason = error.to_string();
+        self.not_removed.push(FailedFile { path, reason });
+    }
+}
+
 /// Memory cards, and cameras that appear as a drive, that are connected now.
 ///
 /// Can take a while if a drive reacts slowly.
-pub fn find_memory_cards() -> Vec<PathBuf> {
+fn find_memory_cards() -> Vec<PathBuf> {
     let drives: Vec<PathBuf> = if cfg!(target_os = "windows") {
         ('D'..='Z').map(|c| format!("{c}:\\").into()).collect()
     } else if cfg!(target_os = "macos") {
@@ -116,6 +139,15 @@ pub fn find_memory_cards() -> Vec<PathBuf> {
         .collect();
     cards.sort();
     cards
+}
+
+/// Everything that is connected now and has photos: memory cards, cameras, and phones.
+///
+/// Can take a while.
+pub fn find_devices() -> Vec<ImportSource> {
+    let cards = find_memory_cards().into_iter().map(ImportSource::Folder);
+    let cameras = find_usb_cameras().into_iter().map(ImportSource::Camera);
+    cards.chain(cameras).collect()
 }
 
 fn subfolders(path: &Path) -> Vec<PathBuf> {
@@ -143,7 +175,10 @@ impl ImportJob {
     /// Check the options. This is fast.
     pub fn new(catalog: &Catalog, options: ImportOptions) -> Result<Self, ServiceError> {
         match &options.destination {
-            None if is_on_camera(&options.source) => return Err(ServiceError::DestinationRequired),
+            None => match &options.source {
+                ImportSource::Folder(path) if !is_on_camera(path) => {}
+                _ => return Err(ServiceError::DestinationRequired),
+            },
             Some(destination) if !destination.path.is_absolute() => {
                 return Err(ServiceError::RelativeDestination);
             }
@@ -159,28 +194,16 @@ impl ImportJob {
 
     /// Import the photos one after the other. A file that fails does not stop it.
     ///
-    /// Fails only if the source folder cannot be read.
+    /// Fails only if the source folder or the camera cannot be read.
     pub fn run(self, progress: &ImportProgress) -> Result<ImportReport, ServiceError> {
         let mut report = ImportReport::default();
-        let mut files = Vec::new();
-        self.find_photos(&self.options.source, progress, &mut files, &mut report)?;
-        files.sort();
-        progress.total.store(files.len(), Ordering::Relaxed);
-
-        for path in files {
-            if progress.is_cancelled() {
-                break;
-            }
-            match self.import_file(&path, progress, &mut report) {
-                Ok(()) => {}
-                Err(ServiceError::Cancelled) => break,
-                Err(e) => {
-                    warn!(path = %path.display(), error = %e, "Failed to import");
-                    let reason = e.to_string();
-                    report.failed.push(FailedFile { path, reason });
-                }
-            }
-            progress.done.fetch_add(1, Ordering::Relaxed);
+        let result = match &self.options.source {
+            ImportSource::Folder(folder) => self.import_folder(folder, progress, &mut report),
+            ImportSource::Camera(camera) => self.import_camera(camera, progress, &mut report),
+        };
+        match result {
+            Err(e) if !progress.is_cancelled() => return Err(e),
+            _ => {}
         }
         report.is_cancelled = progress.is_cancelled();
         info!(
@@ -190,6 +213,123 @@ impl ImportJob {
             "Import finished"
         );
         Ok(report)
+    }
+
+    fn import_folder(
+        &self,
+        folder: &Path,
+        progress: &ImportProgress,
+        report: &mut ImportReport,
+    ) -> Result<(), ServiceError> {
+        let mut files = Vec::new();
+        self.find_photos(folder, progress, &mut files, report)?;
+        files.sort();
+        progress.total.store(files.len(), Ordering::Relaxed);
+
+        for path in files {
+            if progress.is_cancelled() {
+                break;
+            }
+            let folders = source_folders(folder, &path);
+            match self.import_file(&path, folders, progress, report) {
+                Ok(Some(stored)) if self.removes_source() => {
+                    if let Err(e) = remove_source(&path, &stored) {
+                        report.add_not_removed(path, &e);
+                    }
+                }
+                Ok(_) => {}
+                Err(ServiceError::Cancelled) => break,
+                Err(e) => report.add_failed(path, &e),
+            }
+            progress.done.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    /// Import all photos of a camera. Each one is downloaded to a temporary folder first.
+    fn import_camera(
+        &self,
+        camera: &UsbCamera,
+        progress: &ImportProgress,
+        report: &mut ImportReport,
+    ) -> Result<(), ServiceError> {
+        let destination = self.options.destination.as_ref();
+        let destination = destination.ok_or(ServiceError::DestinationRequired)?;
+        let connection = CameraConnection::open(camera)?;
+        let (mut files, unreadable) = connection.find_files(progress)?;
+        let found = files.len();
+        files.retain(|file| supported_format(Path::new(file.name())).is_ok());
+        report.unsupported = found - files.len();
+        if unreadable > 0 {
+            let path = PathBuf::from(&camera.name);
+            let reason = format!("The camera could not describe {unreadable} files or folders");
+            report.failed.push(FailedFile { path, reason });
+        }
+        progress.total.store(files.len(), Ordering::Relaxed);
+
+        let staging = StagingFolder::create_in(&destination.path)?;
+        for (index, file) in files.iter().enumerate() {
+            if progress.is_cancelled() {
+                break;
+            }
+            let path = file.display_path(camera);
+            match self.import_from_camera(&connection, file, &staging.0, progress, report) {
+                Ok(()) => {}
+                Err(ServiceError::Cancelled) => break,
+                Err(e @ ServiceError::CameraDisconnected) => {
+                    let count = files.len() - index;
+                    let reason = format!("{e}. {count} photos were not imported");
+                    report.failed.push(FailedFile { path, reason });
+                    break;
+                }
+                Err(e) => report.add_failed(path, &e),
+            }
+            progress.done.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    fn import_from_camera(
+        &self,
+        connection: &CameraConnection,
+        file: &CameraFile,
+        staging: &Path,
+        progress: &ImportProgress,
+        report: &mut ImportReport,
+    ) -> Result<(), ServiceError> {
+        let download = connection.download(file, staging, progress);
+        let result = download
+            .and_then(|path| self.import_file(&path, file.folders.clone(), progress, report));
+        // The name must be free for the next photo, which can have the same one.
+        for entry in std::fs::read_dir(staging)? {
+            std::fs::remove_file(entry?.path())?;
+        }
+        let Some(stored) = result? else {
+            return Ok(());
+        };
+        if self.removes_source() {
+            // The photo is safe already, so a problem now is not a failed import.
+            let is_same = connection
+                .hash(file, progress)
+                .and_then(|hash| Ok(hash == compute_file_hash(&stored)?));
+            let result = match is_same {
+                Ok(true) => connection.delete(file),
+                Ok(false) => Err(ServiceError::DamagedCopy),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = result {
+                let ImportSource::Camera(camera) = &self.options.source else {
+                    return Err(e);
+                };
+                report.add_not_removed(file.display_path(camera), &e);
+            }
+        }
+        Ok(())
+    }
+
+    fn removes_source(&self) -> bool {
+        let destination = self.options.destination.as_ref();
+        destination.is_some_and(|destination| destination.remove_source)
     }
 
     fn find_photos(
@@ -228,16 +368,20 @@ impl ImportJob {
         Ok(())
     }
 
+    /// Import one file, which was in `folders` at the source.
+    ///
+    /// Returns where it is stored, or `None` if the library had it already.
     fn import_file(
         &self,
         source: &Path,
+        folders: Vec<String>,
         progress: &ImportProgress,
         report: &mut ImportReport,
-    ) -> Result<(), ServiceError> {
+    ) -> Result<Option<PathBuf>, ServiceError> {
         if let Some(existing) = self.catalog.find_by_path(source)? {
-            self.add_to_library(existing, source)?;
+            self.add_to_library(existing, folders)?;
             report.duplicates += 1;
-            return Ok(());
+            return Ok(None);
         }
 
         let format = supported_format(source)?;
@@ -247,9 +391,9 @@ impl ImportJob {
 
         let same = self.catalog.find_by_hash(&file_hash)?;
         if let Some(existing) = same.iter().find(|image| image.path.exists()) {
-            self.add_to_library(existing.clone(), source)?;
+            self.add_to_library(existing.clone(), folders)?;
             report.duplicates += 1;
-            return Ok(());
+            return Ok(None);
         }
 
         let stored = self.store_file(source, &file_hash, captured_at, progress)?;
@@ -263,7 +407,7 @@ impl ImportJob {
                 let path = stored.path.clone();
                 let mut image = ImageRef::new(path, width, height, format, file_hash);
                 image.captured_at = captured_at;
-                self.add_to_library(image, source)
+                self.add_to_library(image, folders.clone())
             }
         };
         if let Err(e) = result {
@@ -275,7 +419,7 @@ impl ImportJob {
         }
         if let Some(mut found_again) = same.first().cloned() {
             found_again.path.clone_from(&stored.path);
-            self.add_to_library(found_again, source)?;
+            self.add_to_library(found_again, folders)?;
         }
         if same.is_empty() {
             report.added += 1;
@@ -283,46 +427,20 @@ impl ImportJob {
             report.found_again += 1;
         }
 
-        let removes_source = |d: &Destination| d.remove_source;
-        if self
-            .options
-            .destination
-            .as_ref()
-            .is_some_and(removes_source)
-            && let Err(e) = remove_source(source, &stored.path)
-        {
-            warn!(path = %source.display(), error = %e, "Failed to remove source");
-            report.not_removed.push(FailedFile {
-                path: source.to_path_buf(),
-                reason: e.to_string(),
-            });
-        }
-        Ok(())
+        Ok(Some(stored.path))
     }
 
     /// Show a photo in the virtual folders chosen for the import. Adds it to the
     /// catalog if necessary.
-    fn add_to_library(&self, image: ImageRef, source: &Path) -> Result<(), ServiceError> {
+    fn add_to_library(&self, image: ImageRef, folders: Vec<String>) -> Result<(), ServiceError> {
         let subfolders = if self.options.recreate_folders {
-            self.source_folders(source)
+            folders
         } else {
             Vec::new()
         };
         let photo = NewPhoto { image, subfolders };
         self.catalog.add_photos(&[photo], self.options.folder)?;
         Ok(())
-    }
-
-    /// Names of the folders that contain a file, starting with the source folder.
-    fn source_folders(&self, file: &Path) -> Vec<String> {
-        let root = &self.options.source;
-        let inside = file.strip_prefix(root).ok().and_then(Path::parent);
-        let names = inside.into_iter().flat_map(Path::components);
-        root.file_name()
-            .into_iter()
-            .chain(names.map(Component::as_os_str))
-            .map(|name| name.to_string_lossy().into_owned())
-            .collect()
     }
 
     /// Bring a file to where it will stay.
@@ -385,6 +503,17 @@ impl ImportJob {
             number += 1;
         }
     }
+}
+
+/// Names of the folders that contain a file, starting with the source folder.
+fn source_folders(root: &Path, file: &Path) -> Vec<String> {
+    let inside = file.strip_prefix(root).ok().and_then(Path::parent);
+    let names = inside.into_iter().flat_map(Path::components);
+    root.file_name()
+        .into_iter()
+        .chain(names.map(Component::as_os_str))
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// Where a photo is stored after the import.
@@ -484,9 +613,11 @@ mod tests {
 
         fn options(&self, source: &str) -> ImportOptions {
             ImportOptions {
-                source: self.path(source),
+                source: ImportSource::Folder(self.path(source)),
                 include_subfolders: true,
-                ..Default::default()
+                destination: None,
+                folder: None,
+                recreate_folders: false,
             }
         }
 
@@ -721,7 +852,7 @@ mod tests {
         progress.cancel();
         let job = ImportJob::new(&setup.catalog, setup.options_to("card", true)).unwrap();
         assert!(matches!(
-            job.import_file(&source, &progress, &mut ImportReport::default()),
+            job.import_file(&source, Vec::new(), &progress, &mut ImportReport::default()),
             Err(ServiceError::Cancelled)
         ));
         assert!(source.exists());
@@ -751,5 +882,112 @@ mod tests {
             assert!(is_on_camera(&setup.path(path)), "{path}");
         }
         assert!(!is_on_camera(&setup.path("photos")));
+    }
+
+    /// Connect a simulated camera whose storage is a folder of the setup.
+    fn connect_camera(setup: &Setup, folder: &str) -> UsbCamera {
+        use mtp_rs::virtual_device::{
+            VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device,
+        };
+        let model = format!("Camera {}", lumenark_core::ImageId::new());
+        let device = register_virtual_device(&VirtualDeviceConfig {
+            serial: model.clone(),
+            model: model.clone(),
+            storages: vec![VirtualStorageConfig {
+                description: "Card".into(),
+                capacity: 1 << 30,
+                backing_dir: setup.path(folder),
+                read_only: false,
+            }],
+            watch_backing_dirs: false,
+            android: false,
+            ..Default::default()
+        });
+        // Not found by searching, because this fails on systems without USB.
+        UsbCamera {
+            name: model,
+            location: device.location_id,
+        }
+    }
+
+    #[test]
+    fn test_import_from_a_usb_camera() {
+        let setup = Setup::new();
+        let first = setup.photo("camera/DCIM/100/a.png", 1);
+        let second = setup.photo("camera/DCIM/101/a.png", 2);
+        let copy = setup.photo("camera/DCIM/101/copy.png", 1);
+        setup.photo("camera/Music/cover.png", 3);
+        let movie = setup.path("camera/DCIM/100/movie.mp4");
+        std::fs::write(&movie, "").unwrap();
+        let broken = setup.path("camera/DCIM/100/broken.jpg");
+        std::fs::write(&broken, "no image").unwrap();
+        let contents = [&first, &second].map(|path| std::fs::read(path).unwrap());
+        let camera = connect_camera(&setup, "camera");
+
+        let mut options = setup.options_to("", false);
+        options.source = ImportSource::Camera(camera);
+        options.recreate_folders = true;
+        let without_destination = ImportOptions {
+            destination: None,
+            ..options.clone()
+        };
+        let result = ImportJob::new(&setup.catalog, without_destination);
+        assert!(matches!(result, Err(ServiceError::DestinationRequired)));
+
+        let report = setup.import(options.clone());
+        assert_eq!((report.added, report.duplicates), (2, 1), "{report:?}");
+        assert_eq!((report.unsupported, report.failed.len()), (1, 1));
+        assert!(report.failed[0].path.ends_with("DCIM/100/broken.jpg"));
+        assert!(first.exists());
+        let stored = ["library/a.png", "library/a_1.png"].map(|path| setup.path(path));
+        assert_eq!(setup.catalog_paths(), stored);
+        for (path, content) in stored.iter().zip(&contents) {
+            assert_eq!(&std::fs::read(path).unwrap(), content);
+        }
+        let folders = setup.catalog.folders().unwrap();
+        let names: Vec<_> = folders.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["100", "101", "DCIM"]);
+
+        // Photos that the library has already stay on the camera.
+        setup.photo("camera/DCIM/101/new.png", 4);
+        options.destination.as_mut().unwrap().remove_source = true;
+        let report = setup.import(options);
+        assert_eq!((report.added, report.duplicates), (1, 3), "{report:?}");
+        assert_eq!(report.not_removed, []);
+        assert!(!setup.path("camera/DCIM/101/new.png").exists());
+        assert!(first.exists() && second.exists() && copy.exists());
+        assert!(movie.exists() && broken.exists());
+
+        // The temporary folder is gone.
+        assert_eq!(std::fs::read_dir(setup.path("library")).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn test_disconnected_camera() {
+        let setup = Setup::new();
+        setup.photo("camera/a.png", 1);
+        let camera = connect_camera(&setup, "camera");
+        let mut options = setup.options_to("", false);
+        options.source = ImportSource::Camera(camera.clone());
+        // Without a DCIM folder, everything is imported.
+        assert_eq!(setup.import(options.clone()).added, 1);
+
+        mtp_rs::virtual_device::unregister_virtual_device(camera.location);
+        let job = ImportJob::new(&setup.catalog, options).unwrap();
+        assert!(job.run(&ImportProgress::default()).is_err());
+    }
+
+    #[test]
+    fn test_cancelled_import_from_a_camera() {
+        let setup = Setup::new();
+        let source = setup.photo("camera/DCIM/a.png", 1);
+        let mut options = setup.options_to("", true);
+        options.source = ImportSource::Camera(connect_camera(&setup, "camera"));
+        let progress = ImportProgress::default();
+        progress.cancel();
+        let job = ImportJob::new(&setup.catalog, options).unwrap();
+        assert!(job.run(&progress).unwrap().is_cancelled);
+        assert!(source.exists());
+        assert!(setup.catalog_paths().is_empty());
     }
 }

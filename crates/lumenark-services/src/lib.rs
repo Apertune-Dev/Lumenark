@@ -12,6 +12,7 @@ mod library;
 mod photo_import;
 mod session;
 mod thumbnails;
+mod usb_camera;
 
 pub use error::ServiceError;
 pub use export::{
@@ -29,8 +30,9 @@ pub use library::Library;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_image::Renderer;
 pub use photo_import::{
-    Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport,
-    find_memory_cards, is_on_camera,
+    Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
+    find_devices, is_on_camera,
 };
 pub use session::ImageSession;
 pub use thumbnails::{THUMBNAIL_SIZE, Thumbnails};
+pub use usb_camera::UsbCamera;

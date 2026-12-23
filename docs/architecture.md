@@ -70,10 +70,10 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-core` | Domain types and edit graph. No I/O | Exists |
 | `lumenark-image` | Decode photos and RAW files, render on the GPU (`wgpu`) or CPU, encode | Exists |
 | `lumenark-catalog` | SQLite schema, migrations, queries | Exists |
-| `lumenark-services` | Workflows shared by all frontends (ADR-011) | Exists |
+| `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, memory cards, and USB cameras | Exists |
 | `lumenark-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
 | `lumenark-metadata` | EXIF/IPTC/XMP read and write | Planned |
-| `lumenark-import` | Import from USB cameras, watch folders. Folders and memory cards are in `lumenark-services` | Planned |
+| `lumenark-import` | Watch folders | Planned |
 | `lumenark-tether` | Tethered capture (libgphoto2) | Planned |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |

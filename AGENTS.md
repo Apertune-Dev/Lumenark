@@ -107,6 +107,7 @@ Key ADRs:
 - **ADR-014:** Fixed order of adjustments. Tone and color work on encoded values
 - **ADR-015:** Folders in the app are virtual. Only the import puts files on disk
 - **ADR-016:** RAW files are decoded with `flashraw`, not with LGPL libraries
+- **ADR-017:** Imports from USB cameras use `mtp-rs`
 
 ## Key Constraints
 

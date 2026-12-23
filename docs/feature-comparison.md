@@ -10,7 +10,7 @@ from RawTherapee, and **[AP]** are proposed as Lumenark differentiators.
 | Feature | C1 | Lr | dt | RT | Notes |
 |---|---|---|---|---|---|
 | Import from disk (file/folder) | ✅ | ✅ | ✅ | ✅ | Table stakes |
-| Import from camera (USB/PTP) | ✅ | ✅ | ✅ | ❌ | Via libgphoto2 |
+| Import from camera (USB/PTP) | ✅ | ✅ | ✅ | ❌ | Via `mtp-rs` |
 | Import from card reader | ✅ | ✅ | ✅ | ✅ | Appears as USB mass storage |
 | Tethered capture (wired) | ✅ | ✅ | ❌ | ❌ | C1 is best-in-class |
 | Tethered capture (wireless) | ✅ | ❌ | ❌ | ❌ | C1 2nd-gen wireless |

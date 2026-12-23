@@ -19,8 +19,8 @@ This file provides project-level context for OpenSpec tooling and AI agents.
   `docs/ui-framework-decision.md`
 - **GPU compute:** `wgpu`
 - **Catalog DB:** SQLite (`rusqlite`)
-- **RAW decoding:** `rawloader` (primary), LibRaw bindings (fallback)
-- **Camera I/O:** `gphoto2` (libgphoto2 bindings)
+- **RAW decoding:** `flashraw`
+- **Camera I/O:** `mtp-rs` (import), `gphoto2` (tethering, planned)
 - **AI runtime:** `candle` + `ort` (local), `reqwest` (hosted APIs)
 - **MCP:** `rmcp` (official Rust MCP SDK)
 - **Async:** `tokio`

@@ -5,16 +5,17 @@ instead of repeating it. Update it when a milestone starts or finishes.
 
 ## Current status
 
-Milestones 1 to 3 are done. Milestones 4 to 8 are implemented, but nobody has
+Milestones 1 to 3 are done. Milestones 4 to 8 and the first known gaps after them are
+implemented, but nobody has
 checked them by hand with a graphics card, on Windows, or on macOS. A review found
 that parts of milestones 4 to 6 did not work. Those are fixed in
 [fix-review-findings](../openspec/changes/fix-review-findings/).
 
-The desktop app can organize JPEG and PNG photos, edit them, and export them with
-their metadata:
+The desktop app can organize RAW, JPEG, and PNG photos, edit them, and export them as
+JPEG or PNG with their metadata:
 
-- **Library:** import from folders and memory cards, thumbnails, virtual folders,
-  ratings, color labels, flags, and a filter
+- **Library:** import from folders, memory cards, and USB cameras, thumbnails, virtual
+  folders, smart folders, keywords, ratings, color labels, flags, and a filter
 - **Adjustments:** white balance, light, curves, and color, for the whole photo or
   in any combination per layer
 - **Layers:** groups, opacity, blend modes, undo and redo
@@ -40,6 +41,7 @@ fallback. There is no release yet.
 | Visible controls | Buttons for functions that needed a key or gesture | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/visible-controls/)) |
 | M7: Adjustments | White balance, light, curves, color, several adjustments per layer | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-7-adjustments/)) |
 | M8: Library | Import, photo grid, virtual folders, ratings, labels, flags, filter | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-8-library/)) |
+| Known gaps | RAW files, USB cameras, keywords, smart folders, moving folders, removing photos | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/known-gaps/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -58,20 +60,24 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Downloads for Windows and macOS are not signed, so both systems warn before the first start | Before the first release |
 | 10 layers at 3840×2560 took about 76 ms on an integrated GPU, above the 50 ms target. Since M3, plain exposure layers are combined into one step. Layers with a mask, a blend mode, or in groups are as slow as before | Unassigned |
 | Without a graphics card, previews and the histogram are calculated on the UI thread. The histogram uses fewer samples since M3, but both can block the window for a moment | Unassigned |
-| Images with 16 bits per channel are reduced to 8 bits when opened | With RAW support |
+| Photos are edited with 8 bits per channel, also RAW files and images with 16 bits. Highlights beyond white cannot be recovered | Next, together with color management |
+| RAW files were tested with four photos from Canon and Nikon only. Other cameras, and phones, need checking with real files | Before the first release |
 | Colors are treated as sRGB when editing and displaying. Exports keep the profile of the photo, but wide-gamut photos look too pale in the app | With color management |
 | Color range and AI masks can be stored but not created or rendered | Unassigned |
 | Layers have no thumbnails | Unassigned |
-| White balance has no Kelvin values or presets | With RAW support |
+| White balance has no Kelvin values or presets. RAW files start with the value of the camera | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |
 | Undo steps are lost when another photo or virtual copy is opened | With the history stack |
 | Exports to an existing file ask in the system's file dialog. The choices "rename" and "skip" exist in `lumenark-services` but not in the app | With export presets |
-| Cameras that do not appear as a drive cannot be imported from. Their memory card can | With camera support |
-| Imports skip RAW files, because they cannot be opened yet | With RAW support |
+| Importing by USB was tested with a simulated camera only | Before the first release (needs hardware) |
+| macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
+| Photos on a USB camera cannot be selected or previewed before the import. All of them are imported, and downloaded again to find duplicates | Unassigned |
 | Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files are found again only by importing their new folder | Unassigned |
-| Photos cannot be removed from the library, and virtual folders cannot be moved into another one | Unassigned |
-| Keywords, smart folders, projects, and the loupe and compare views are missing | Unassigned |
+| Removing photos from the library cannot be undone | Unassigned |
+| Rules of smart folders combine all conditions with AND, and contain one place only | Unassigned |
+| Keywords are not written to exports or read from files | With metadata support |
+| Projects and the loupe and compare views are missing | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |

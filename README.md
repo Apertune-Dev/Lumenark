@@ -98,7 +98,7 @@ Workflow: **propose → apply → archive**. See [`openspec/project.md`](openspe
   [`openspec/specs/gpu-compute/`](openspec/specs/gpu-compute/spec.md)
 - **Catalog:** SQLite (`rusqlite`)
 - **RAW:** `flashraw`
-- **Camera:** `gphoto2` (libgphoto2)
+- **Camera:** `mtp-rs`
 - **AI:** `candle` + `ort` (local), `reqwest` (hosted)
 - **MCP:** `rmcp` (official Rust SDK)
 

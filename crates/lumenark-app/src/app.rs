@@ -272,7 +272,7 @@ impl LumenarkApp {
                 }),
                 TaskResult::Exported(Err(e)) => self.show_error("Export failed", e.as_ref()),
                 TaskResult::Imported(result) => self.finish_import(result),
-                TaskResult::MemoryCards(result) => self.show_memory_cards(result),
+                TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Thumbnail { id, result } => {
                     self.library.thumbnails.finish(ctx, id, result);
                 }
