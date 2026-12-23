@@ -136,12 +136,12 @@ impl ImageFormat {
 
     /// Whether photos in this format can be opened.
     pub fn is_supported(&self) -> bool {
-        self.is_exportable() || self.is_raw()
+        matches!(self, Self::Jpeg | Self::Png) || self.is_raw()
     }
 
     /// Whether photos can be exported to this format.
     pub fn is_exportable(&self) -> bool {
-        matches!(self, Self::Jpeg | Self::Png)
+        matches!(self, Self::Jpeg | Self::Png | Self::Tiff)
     }
 
     /// Whether this is unprocessed data from the sensor of a camera.
@@ -255,6 +255,7 @@ mod tests {
         assert!(ImageFormat::Cr3.is_supported());
         assert!(!ImageFormat::Cr3.is_exportable());
         assert!(!ImageFormat::Tiff.is_supported());
+        assert!(ImageFormat::Tiff.is_exportable());
         for format in ImageFormat::ALL {
             let is_listed = ImageFormat::SUPPORTED_EXTENSIONS.contains(&format.as_str());
             assert_eq!(is_listed, format.is_supported(), "{format}");

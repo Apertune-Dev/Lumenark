@@ -6,9 +6,7 @@
 
 use flashraw::{ColorMatrices, FrameInfo, SensorLayout};
 
-use crate::color::Rgb;
-
-type Matrix = [Rgb; 3];
+use crate::color::{Matrix, Rgb, multiply};
 
 /// Linear sRGB to CIE XYZ (IEC 61966-2-1).
 const XYZ_FROM_SRGB: Matrix = [
@@ -141,10 +139,6 @@ fn inverse(matrix: &Matrix) -> Option<Matrix> {
     Some(std::array::from_fn(|row| {
         std::array::from_fn(|column| columns[column][row] / determinant)
     }))
-}
-
-fn multiply(matrix: &Matrix, color: Rgb) -> Rgb {
-    matrix.map(|row| row[0] * color[0] + row[1] * color[1] + row[2] * color[2])
 }
 
 fn highest([red, green, blue]: Rgb) -> f32 {

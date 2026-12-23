@@ -1,12 +1,13 @@
 //! Prepares adjustments for rendering.
 //!
 //! White balance and exposure multiply linear light. Everything after them works
-//! on sRGB-encoded values (ADR-014). All tone settings and curves are combined
+//! on encoded values (ADR-014). All of this uses the primaries of Rec. 2020, so that
+//! saturated colors are not cut off (ADR-019). All tone settings and curves are combined
 //! into one table, so both renderers only look values up.
 
 use lumenark_core::{ADJUSTMENT_RANGE, Adjustments, Light, ToneCurve, ToneCurves};
 
-use crate::color::{Rgb, decode, encode, luminance};
+use crate::color::{Rgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode, encode, multiply, wide_luminance};
 
 /// Table entries for a range of 1.
 const STEPS: usize = 256;
@@ -51,7 +52,12 @@ impl Adjust {
 
     /// Adjust linear light. Must match `adjust` in `combine.wgsl`.
     pub fn apply(&self, light: Rgb) -> Rgb {
+        let light = multiply(&WIDE_FROM_SRGB, light);
         let light: Rgb = std::array::from_fn(|i| light[i] * self.gain[i]);
+        multiply(&SRGB_FROM_WIDE, self.change_tone(light))
+    }
+
+    fn change_tone(&self, light: Rgb) -> Rgb {
         if self.table.is_empty() && self.vibrance == 0.0 && self.saturation == 0.0 {
             return light;
         }
@@ -78,7 +84,7 @@ impl Adjust {
         }
         let muted = lowest / highest;
         let factor = (1.0 + self.saturation) * (1.0 + self.vibrance * muted);
-        let grey = luminance(color);
+        let grey = wide_luminance(color);
         color.map(|value| (grey + (value - grey) * factor).max(0.0))
     }
 }
@@ -88,7 +94,7 @@ fn white_balance_gain(temperature: f32, tint: f32) -> Rgb {
     let mut stops = TEMPERATURE_STOPS.map(|stops| stops * temperature / 100.0);
     stops[1] += TINT_STOPS * tint / 100.0;
     let gain = stops.map(f32::exp2);
-    let brightness = luminance(gain);
+    let brightness = wide_luminance(gain);
     gain.map(|gain| gain / brightness)
 }
 
@@ -98,6 +104,7 @@ pub fn neutralize(color: Rgb) -> Option<[f32; 2]> {
     /// About 8 of 255 when encoded.
     const TOO_DARK: f32 = 0.0025;
 
+    let color = multiply(&WIDE_FROM_SRGB, color);
     if color.iter().any(|light| *light < TOO_DARK) {
         return None;
     }
@@ -175,13 +182,18 @@ impl SampledCurve {
         Self((!curve.is_neutral()).then(|| curve.samples(4 * STEPS + 1)))
     }
 
-    /// Values above 1 count as white.
+    /// Above white, the curve continues in the direction that it has there, so that
+    /// light is only cut off where the curve is flat.
     fn apply(&self, value: f32) -> f32 {
         let Some(samples) = &self.0 else {
             return value;
         };
         let last = samples.len() - 1;
-        let position = value.clamp(0.0, 1.0) * last as f32;
+        if value > 1.0 {
+            let slope = (samples[last] - samples[last - 1]) * last as f32;
+            return (samples[last] + (value - 1.0) * slope).max(0.0);
+        }
+        let position = value.max(0.0) * last as f32;
         let index = (position as usize).min(last - 1);
         let (low, high) = (samples[index], samples[index + 1]);
         low + (high - low) * (position - index as f32)
@@ -192,13 +204,16 @@ impl SampledCurve {
 mod tests {
     use super::*;
 
-    /// Apply to an encoded color.
+    fn linear(wide: Rgb) -> Rgb {
+        multiply(&SRGB_FROM_WIDE, wide.map(decode))
+    }
+
+    /// Apply to an encoded color with the primaries of Rec. 2020.
     fn adjust(change: impl FnOnce(&mut Adjustments), color: Rgb) -> Rgb {
         let mut adjustments = Adjustments::default();
         change(&mut adjustments);
-        Adjust::new(&adjustments)
-            .apply(color.map(decode))
-            .map(encode)
+        let result = Adjust::new(&adjustments).apply(linear(color));
+        multiply(&WIDE_FROM_SRGB, result).map(encode)
     }
 
     fn adjust_grey(change: impl FnOnce(&mut Adjustments), grey: f32) -> f32 {
@@ -305,13 +320,13 @@ mod tests {
         assert!(red > 0.5 && green < 0.5);
 
         let gain = white_balance_gain(-70.0, 40.0);
-        assert!((luminance(gain) - 1.0).abs() < 1e-5);
+        assert!((wide_luminance(gain) - 1.0).abs() < 1e-5);
     }
 
     #[test]
     fn test_picked_color_becomes_grey() {
         let cast = [0.6, 0.5, 0.42];
-        let [temperature, tint] = neutralize(cast.map(decode)).unwrap();
+        let [temperature, tint] = neutralize(linear(cast)).unwrap();
         assert!(temperature < 0.0);
         let change = |a: &mut Adjustments| {
             (a.white_balance.temperature, a.white_balance.tint) = (temperature, tint)
@@ -319,7 +334,31 @@ mod tests {
         let [red, green, blue] = adjust(change, cast);
         assert!((red - green).abs() < 1e-3 && (green - blue).abs() < 1e-3);
 
-        assert_eq!(neutralize([0.0, 0.5, 0.5]), None);
-        assert_eq!(neutralize([1.0, 1.0, 0.003]).unwrap()[0], -100.0);
+        assert_eq!(neutralize([0.001; 3]), None);
+        assert_eq!(neutralize(linear([1.0, 1.0, 0.04])).unwrap()[0], -100.0);
+    }
+
+    #[test]
+    fn test_curves_keep_light_above_white() {
+        let mut curves = ToneCurves::default();
+        curves.rgb.add([0.5, 0.6]);
+        let table = tone_table(&Light::default(), &curves);
+        let at = |value: f32| table[(value * STEPS as f32) as usize][0];
+        assert!((at(1.0) - 1.0).abs() < 1e-4);
+        // The curve has a slope of 0.8 at white.
+        assert!((at(1.5) - 1.4).abs() < 0.01, "{}", at(1.5));
+
+        // Flat at white, because the user moved the white point.
+        curves.rgb.move_point(2, [0.8, 1.0]);
+        assert_eq!(table_at_two(&curves), 1.0);
+        // Falling curves end at black.
+        let mut curves = ToneCurves::default();
+        curves.red.move_point(0, [0.0, 1.0]);
+        curves.red.move_point(1, [1.0, 0.0]);
+        assert_eq!(table_at_two(&curves), 0.0);
+    }
+
+    fn table_at_two(curves: &ToneCurves) -> f32 {
+        tone_table(&Light::default(), curves)[2 * STEPS][0]
     }
 }

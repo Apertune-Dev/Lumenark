@@ -64,7 +64,9 @@ impl CombineParams {
         };
         let kind = match operation {
             Operation::Look(_) => 2,
-            _ => (has_table || vibrance != 0.0 || saturation != 0.0).into(),
+            Operation::Adjust(_) if has_table || vibrance != 0.0 || saturation != 0.0 => 3,
+            Operation::Adjust(_) => 1,
+            Operation::Gain(_) | Operation::Tint(_) => 0,
         };
         Self {
             origin: view.origin,

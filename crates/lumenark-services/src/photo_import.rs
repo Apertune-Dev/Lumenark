@@ -599,7 +599,8 @@ mod tests {
         }
 
         fn path(&self, path: &str) -> PathBuf {
-            self.dir.path().join(path)
+            // With the separators of the system, like the paths in the catalog.
+            self.dir.path().join(path.split('/').collect::<PathBuf>())
         }
 
         /// Create a photo. Photos of the same shade have the same content.
@@ -823,6 +824,9 @@ mod tests {
     #[test]
     fn test_library_is_used_during_an_import() {
         let setup = Setup::new();
+        // These tiny photos keep the catalog busy all the time, unlike real ones. On a slow
+        // disk, the short wait of the window would not be enough.
+        setup.catalog.set_patient().unwrap();
         for shade in 0..120 {
             setup.photo(&format!("photos/{shade}.png"), shade);
         }

@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use tracing::error;
 use wgpu::util::DeviceExt;
 
+use crate::display::Display;
 use crate::error::ImageError;
 use crate::histogram::{Histogram, sample_view};
 use crate::linear_image::{LinearImage, Pixel};
@@ -193,11 +194,15 @@ impl GpuRenderer {
         source: &GpuSource,
         plan: &Plan,
         view: View,
+        display: &Display,
     ) -> Result<wgpu::Texture, ImageError> {
         let linear = self.render(source, plan, view)?;
         let mut pool = self.lock();
         let shown = self.catch_errors(|| {
             let output = working_texture(&self.device, view.output);
+            let matrix = display.matrix().map(|[r, g, b]| [r, g, b, 0.0]);
+            let matrix = self.buffer(&matrix, wgpu::BufferUsages::UNIFORM);
+            let table = self.buffer(display.table(), wgpu::BufferUsages::STORAGE);
             let mut encoder = self.device.create_command_encoder(&Default::default());
             dispatch(
                 &self.device,
@@ -206,6 +211,8 @@ impl GpuRenderer {
                 &[
                     wgpu::BindingResource::TextureView(&linear.create_view(&Default::default())),
                     wgpu::BindingResource::TextureView(&output.create_view(&Default::default())),
+                    matrix.as_entire_binding(),
+                    table.as_entire_binding(),
                 ],
                 view.output,
             );
@@ -214,6 +221,15 @@ impl GpuRenderer {
         })?;
         pool.textures.push(linear);
         Ok(shown)
+    }
+
+    fn buffer<T: bytemuck::Pod>(&self, data: &[T], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+        let descriptor = wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: bytemuck::cast_slice(data),
+            usage,
+        };
+        self.device.create_buffer_init(&descriptor)
     }
 
     /// Render part of a photo and copy the result back.
@@ -593,12 +609,7 @@ impl Frame<'_> {
     }
 
     fn buffer<T: bytemuck::Pod>(&self, data: &[T], usage: wgpu::BufferUsages) -> wgpu::Buffer {
-        let descriptor = wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::cast_slice(data),
-            usage,
-        };
-        self.renderer.device.create_buffer_init(&descriptor)
+        self.renderer.buffer(data, usage)
     }
 
     fn working_texture(&mut self) -> wgpu::Texture {

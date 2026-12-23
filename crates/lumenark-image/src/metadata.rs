@@ -3,6 +3,7 @@
 use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
 use image::metadata::Orientation;
+use lumenark_core::ColorSpace;
 
 /// The largest EXIF block that fits into a JPEG segment with its headers.
 const MAX_JPEG_EXIF: usize = 65535 - 2 - 6;
@@ -13,8 +14,6 @@ pub struct Metadata {
     /// Camera, lens, date, position, and more. Describes an upright photo
     /// without a preview image.
     exif: Option<Vec<u8>>,
-    /// What the colors of the photo mean, if it is not sRGB.
-    icc_profile: Option<Vec<u8>>,
 }
 
 impl Metadata {
@@ -22,19 +21,15 @@ impl Metadata {
     /// because they must not prevent opening the photo.
     pub(crate) fn read(decoder: &mut impl ImageDecoder) -> Self {
         let exif = decoder.exif_metadata().ok().flatten();
-        let icc_profile = decoder.icc_profile().ok().flatten();
         Self {
             exif: exif.map(without_pixel_data),
-            // Photos are decoded to RGB, so other profiles do not apply any more.
-            icc_profile: icc_profile.filter(|profile| profile.get(16..20) == Some(b"RGB ")),
         }
     }
 
-    /// Metadata of a RAW file, which is developed to sRGB.
+    /// Metadata of a RAW file.
     pub(crate) fn of_raw(exif: Option<Vec<u8>>) -> Self {
         Self {
             exif: exif.map(without_pixel_data),
-            icc_profile: None,
         }
     }
 
@@ -52,8 +47,28 @@ impl Metadata {
         self.exif.clone()
     }
 
-    pub(crate) fn icc_profile(&self) -> Option<Vec<u8>> {
-        self.icc_profile.clone()
+    /// State whether the colors are sRGB. Anything else is only described by a profile.
+    pub(crate) fn with_color_space(&self, color_space: ColorSpace) -> Self {
+        let mut result = self.clone();
+        if let Some(exif) = &mut result.exif {
+            let value = if color_space == ColorSpace::Srgb {
+                1
+            } else {
+                u16::MAX
+            };
+            // The value is missing in many files, and optional.
+            let _ = replace_color_space(exif, value);
+        }
+        result
+    }
+
+    /// EXIF data as separate values. Empty if there is none, or if it is damaged.
+    pub(crate) fn fields(&self) -> Vec<exif::Field> {
+        self.exif
+            .as_ref()
+            .and_then(|exif| exif::Reader::new().read_raw(exif.clone()).ok())
+            .map(|exif| exif.fields().cloned().collect())
+            .unwrap_or_default()
     }
 }
 
@@ -96,24 +111,51 @@ pub(crate) fn capture_time(exif: Vec<u8>) -> Option<NaiveDateTime> {
     read(exif::Tag::DateTimeOriginal).or_else(|| read(exif::Tag::DateTime))
 }
 
+/// Read a number that is stored in the byte order of `exif`.
+fn number(exif: &[u8], start: usize, length: usize) -> Option<usize> {
+    let bytes = exif.get(start..start.checked_add(length)?)?;
+    let value = |sum: usize, byte: &u8| (sum << 8) | usize::from(*byte);
+    Some(if exif.starts_with(b"II") {
+        bytes.iter().rev().fold(0, value)
+    } else {
+        bytes.iter().fold(0, value)
+    })
+}
+
 /// Unlink the second directory, which describes the preview image. Its data stays,
 /// since moving the rest would break references inside of it.
 ///
 /// Returns `None` if the data is damaged.
 fn remove_thumbnail(exif: &mut [u8]) -> Option<()> {
-    let is_little_endian = exif.starts_with(b"II");
-    let number = |bytes: &[u8]| -> usize {
-        let value = |sum: usize, byte: &u8| (sum << 8) | usize::from(*byte);
-        if is_little_endian {
-            bytes.iter().rev().fold(0, value)
-        } else {
-            bytes.iter().fold(0, value)
-        }
-    };
-    let directory = number(exif.get(4..8)?);
-    let entries = number(exif.get(directory..directory.checked_add(2)?)?);
+    let directory = number(exif, 4, 4)?;
+    let entries = number(exif, directory, 2)?;
     let next_directory = directory + 2 + entries * 12;
     exif.get_mut(next_directory..next_directory + 4)?.fill(0);
+    Some(())
+}
+
+/// Replace the value that tells whether the colors are sRGB. `None` if there is none.
+fn replace_color_space(exif: &mut [u8], value: u16) -> Option<()> {
+    let value_of = |exif: &[u8], directory: usize, tag: u16| {
+        let entries = number(exif, directory, 2)?;
+        (0..entries)
+            .map(|index| directory + 2 + index * 12)
+            .find(|entry| number(exif, *entry, 2) == Some(tag.into()))
+            .map(|entry| entry + 8)
+    };
+    let pointer = value_of(exif, number(exif, 4, 4)?, 0x8769)?;
+    let position = value_of(
+        exif,
+        number(exif, pointer, 4)?,
+        exif::Tag::ColorSpace.number(),
+    )?;
+    let bytes = if exif.starts_with(b"II") {
+        value.to_le_bytes()
+    } else {
+        value.to_be_bytes()
+    };
+    exif.get_mut(position..position + 2)?
+        .copy_from_slice(&bytes);
     Some(())
 }
 
@@ -171,7 +213,6 @@ mod tests {
     fn test_exif_that_does_not_fit_into_jpeg() {
         let with_size = |size| Metadata {
             exif: Some(vec![0; size]),
-            icc_profile: None,
         };
         assert!(with_size(MAX_JPEG_EXIF).jpeg_exif().is_some());
         assert!(with_size(MAX_JPEG_EXIF + 1).jpeg_exif().is_none());

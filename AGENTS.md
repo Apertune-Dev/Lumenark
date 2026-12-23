@@ -110,6 +110,8 @@ Key ADRs:
 - **ADR-017:** Imports from USB cameras use `mtp-rs`
 - **ADR-018:** Photos are 16-bit floating point in linear light. The look of RAW photos
   comes after all edits
+- **ADR-019:** Pixels are linear sRGB without limits, tone and blend modes use Rec. 2020.
+  Profiles are applied when opening, exporting, and displaying
 
 ## Key Constraints
 

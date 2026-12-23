@@ -14,6 +14,7 @@ use crate::error::ImageError;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::metadata::{Metadata, capture_time};
+use crate::profile::{FileProfile, Profile};
 use crate::raw::{decode_raw, raw_info};
 
 /// A decoded image file.
@@ -42,14 +43,15 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     let mut decoder = open_decoder(path)?;
     let orientation = read_orientation(&mut decoder);
     let metadata = Metadata::read(&mut decoder);
+    let profile = read_profile(&mut decoder);
     let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     img.apply_orientation(orientation);
 
-    let image: LinearImage = if img.color().bytes_per_pixel() > img.color().channel_count() {
-        img.into_rgba16().into()
-    } else {
-        img.into_rgba8().into()
-    };
+    let image = match profile {
+        Some(profile) => LinearImage::from_file(img, &profile),
+        None => LinearImage::from_file(img, &FileProfile::Simple(Profile::srgb())),
+    }
+    .ok_or_else(|| ImageError::UnsupportedFormat("color profile".to_string()))?;
     debug!(
         width = image.width(),
         height = image.height(),
@@ -109,6 +111,11 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
         size,
         captured_at: exif.and_then(capture_time),
     })
+}
+
+/// `None` for sRGB, which is also assumed if the profile is damaged.
+fn read_profile(decoder: &mut impl ImageDecoder) -> Option<FileProfile> {
+    FileProfile::parse(&decoder.icc_profile().ok().flatten()?)
 }
 
 fn open_decoder(path: &Path) -> Result<impl ImageDecoder + use<>, ImageError> {

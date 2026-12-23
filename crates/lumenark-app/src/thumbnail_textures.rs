@@ -150,6 +150,7 @@ impl LumenarkApp {
                     is_missing: !image.path.exists(),
                     image: result
                         .inspect_err(|e| tracing::warn!(error = %e, "No thumbnail"))
+                        .map(|image| renderer.display().convert_srgb(image))
                         .ok(),
                 })
             };

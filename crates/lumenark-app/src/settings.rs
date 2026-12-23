@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
+use lumenark_core::ColorSpace;
+use lumenark_image::{Display, ImageError, Profile};
 use lumenark_services::{BitDepth, EncodeOptions};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
@@ -27,12 +29,38 @@ pub struct Settings {
     /// JPEG quality of exports, from 1 to 100.
     #[serde(deserialize_with = "quality")]
     pub export_quality: u8,
-    /// Whether PNG exports have 16 bits per channel instead of 8.
+    /// Whether PNG and TIFF exports have 16 bits per channel instead of 8.
     pub export_16_bits: bool,
+    pub export_color_space: ColorSpace,
+    pub screen: Screen,
     pub import: ImportSettings,
     /// Layout of the side panels.
     #[serde(deserialize_with = "dock_or_default")]
     pub dock: DockState<Tab>,
+}
+
+/// How the screen shows colors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Screen {
+    Standard(ColorSpace),
+    /// ICC profile file.
+    Profile(PathBuf),
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Self::Standard(ColorSpace::Srgb)
+    }
+}
+
+impl Screen {
+    pub fn display(&self) -> Result<Display, ImageError> {
+        Ok(match self {
+            Self::Standard(ColorSpace::Srgb) => Display::default(),
+            Self::Standard(color_space) => Display::new(&Profile::of(*color_space)),
+            Self::Profile(path) => Display::new(&Profile::read(path)?),
+        })
+    }
 }
 
 impl Default for Settings {
@@ -41,6 +69,8 @@ impl Default for Settings {
             theme: ThemePreset::default(),
             export_quality: 90,
             export_16_bits: true,
+            export_color_space: ColorSpace::Srgb,
+            screen: Screen::default(),
             import: ImportSettings::default(),
             dock: default_dock(),
         }
@@ -48,14 +78,33 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Controls for the format of exports.
-    pub fn ui_export(&mut self, ui: &mut egui::Ui) {
+    /// Controls for the format of exports. `place` tells apart the panels that show them.
+    pub fn ui_export(&mut self, ui: &mut egui::Ui, place: &str) {
+        ui.horizontal(|ui| {
+            ui.label("Color space");
+            egui::ComboBox::from_id_salt(("export color space", place))
+                .selected_text(self.export_color_space.name())
+                .show_ui(ui, |ui| {
+                    for color_space in ColorSpace::ALL {
+                        ui.selectable_value(
+                            &mut self.export_color_space,
+                            color_space,
+                            color_space.name(),
+                        );
+                    }
+                })
+                .response
+                .on_hover_text(
+                    "sRGB looks right everywhere. The others contain more colors, for \
+                     printing or editing. Use 16 bits for ProPhoto RGB.",
+                );
+        });
         ui.horizontal(|ui| {
             ui.label("JPEG quality");
             ui.add(egui::Slider::new(&mut self.export_quality, 1..=100));
         });
         ui.horizontal(|ui| {
-            ui.label("PNG");
+            ui.label("PNG and TIFF");
             ui.radio_value(&mut self.export_16_bits, true, "16 bits")
                 .on_hover_text("For editing in another app. Large files.");
             ui.radio_value(&mut self.export_16_bits, false, "8 bits")
@@ -63,10 +112,56 @@ impl Settings {
         });
     }
 
+    /// Controls for how the screen shows colors. Returns whether the user changed them.
+    pub fn ui_screen(&mut self, ui: &mut egui::Ui) -> bool {
+        let before = self.screen.clone();
+        let name = match &self.screen {
+            Screen::Standard(color_space) => color_space.name().to_string(),
+            Screen::Profile(path) => path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        };
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("screen")
+                .selected_text(name)
+                .show_ui(ui, |ui| {
+                    // No screen can show ProPhoto RGB.
+                    let color_spaces = ColorSpace::ALL
+                        .into_iter()
+                        .filter(|color_space| *color_space != ColorSpace::ProPhotoRgb);
+                    for color_space in color_spaces {
+                        let screen = Screen::Standard(color_space);
+                        ui.selectable_value(&mut self.screen, screen, color_space.name());
+                    }
+                })
+                .response
+                .on_hover_text(
+                    "The colors your screen can show. The screens of most new Macs have \
+                     Display P3.",
+                );
+            if ui
+                .button("Profile…")
+                .on_hover_text("Use the profile of a calibrated screen (ICC file).")
+                .clicked()
+            {
+                let file = rfd::FileDialog::new()
+                    .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
+                    .pick_file();
+                if let Some(path) = file {
+                    self.screen = Screen::Profile(path);
+                }
+            }
+        });
+        self.screen != before
+    }
+
     pub fn encode_options(&self) -> EncodeOptions {
         EncodeOptions {
             jpeg_quality: self.export_quality,
-            png_depth: if self.export_16_bits {
+            color_space: self.export_color_space,
+            bit_depth: if self.export_16_bits {
                 BitDepth::Sixteen
             } else {
                 BitDepth::Eight
@@ -174,12 +269,16 @@ mod tests {
         let (mut file, mut settings) = SettingsFile::load(path.clone());
         settings.theme = ThemePreset::Light;
         settings.export_quality = 75;
+        settings.export_color_space = ColorSpace::AdobeRgb;
+        settings.screen = Screen::Profile("screen.icc".into());
         settings.dock = DockState::new(vec![Tab::Layers, Tab::Tools]);
         file.save(&settings).unwrap();
 
         let (_, restored) = SettingsFile::load(path);
         assert_eq!(restored.theme, ThemePreset::Light);
         assert_eq!(restored.export_quality, 75);
+        assert_eq!(restored.export_color_space, ColorSpace::AdobeRgb);
+        assert_eq!(restored.screen, settings.screen);
         let tabs: Vec<_> = restored.dock.iter_all_tabs().map(|(_, tab)| *tab).collect();
         assert_eq!(tabs, [Tab::Layers, Tab::Tools]);
     }

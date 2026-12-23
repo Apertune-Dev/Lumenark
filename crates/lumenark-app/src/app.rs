@@ -24,7 +24,7 @@ use crate::layers_panel::LayerSelection;
 use crate::library_view::LibraryView;
 use crate::mask_tools::{MaskTools, picked_position};
 use crate::preview::PreviewTexture;
-use crate::settings::{Settings, SettingsFile, Tab, default_dock};
+use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
 use crate::tasks::{TaskResult, Tasks};
 use crate::theme::{self, ThemePreset};
 use crate::thumbnail_textures::ThumbnailTextures;
@@ -178,7 +178,20 @@ impl LumenarkApp {
             Err(e) => app.show_error("Catalog unavailable, edits will not be saved", &e),
         }
         app.refresh_catalog_info();
+        app.apply_screen();
         Ok(app)
+    }
+
+    /// Show photos with the colors of the screen that the user chose.
+    fn apply_screen(&mut self) {
+        let display = self.settings.screen.display().unwrap_or_else(|e| {
+            self.show_error("Colors are shown as sRGB", &e);
+            self.settings.screen = Screen::default();
+            Default::default()
+        });
+        self.renderer.set_display(display);
+        self.preview.invalidate();
+        self.library.thumbnails.invalidate_all();
     }
 
     pub(crate) fn show_status(&mut self, message: impl Into<String>) {
@@ -422,6 +435,7 @@ impl LumenarkApp {
         let file = rfd::FileDialog::new()
             .add_filter("JPEG", &["jpg", "jpeg"])
             .add_filter("PNG", &["png"])
+            .add_filter("TIFF", &["tif", "tiff"])
             .set_file_name(format!("{stem}_edited.jpg"))
             .save_file();
         let Some(path) = file else { return };
@@ -530,7 +544,13 @@ impl LumenarkApp {
 
                 ui.separator();
                 ui.strong("Export");
-                self.settings.ui_export(ui);
+                self.settings.ui_export(ui, "settings");
+
+                ui.separator();
+                ui.strong("Screen");
+                if self.settings.ui_screen(ui) {
+                    self.apply_screen();
+                }
 
                 ui.separator();
                 ui.strong("Panels");
@@ -712,7 +732,7 @@ impl LumenarkApp {
     fn ui_export_panel(&mut self, ui: &mut egui::Ui) {
         ui.strong("File");
         ui.add_enabled_ui(self.session.is_some(), |ui| {
-            self.settings.ui_export(ui);
+            self.settings.ui_export(ui, "panel");
             ui.add_space(8.0);
             if ui.button("Export…").clicked() {
                 self.export_with_dialog(ui.ctx());

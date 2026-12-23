@@ -1,6 +1,8 @@
-//! Conversion between sRGB-encoded values and linear light (IEC 61966-2-1).
-
-use std::sync::LazyLock;
+//! Conversion between encoded values and linear light (IEC 61966-2-1), and between the
+//! primaries of sRGB and Rec. 2020 (ADR-019).
+//!
+//! Pixels are stored with the primaries of sRGB, where more saturated colors have
+//! negative values. Calculations that need positive ones use Rec. 2020 instead.
 
 /// A color without alpha. Whether it is linear or encoded depends on context.
 pub type Rgb = [f32; 3];
@@ -23,21 +25,24 @@ pub fn encode(light: f32) -> f32 {
     }
 }
 
-/// Decode an 8-bit sRGB value to linear light.
-pub fn decode_u8(value: u8) -> f32 {
-    static TABLE: LazyLock<[f32; 256]> =
-        LazyLock::new(|| std::array::from_fn(|value| decode(value as f32 / 255.0)));
-    TABLE[usize::from(value)]
-}
+/// Red, green, and blue of the result for each channel.
+pub type Matrix = [Rgb; 3];
 
-/// Clip linear light to 0-1 and encode it as 8-bit sRGB.
-pub fn encode_u8(light: f32) -> u8 {
-    static TABLE: LazyLock<Vec<u8>> = LazyLock::new(|| {
-        (0..=u16::MAX)
-            .map(|step| (encode(f32::from(step) / 65535.0) * 255.0).round() as u8)
-            .collect()
-    });
-    TABLE[(light.clamp(0.0, 1.0) * 65535.0).round() as usize]
+/// Linear sRGB to Rec. 2020 (ITU-R BT.2087). Must match `common.wgsl`.
+pub const WIDE_FROM_SRGB: Matrix = [
+    [0.627_403_9, 0.329_283_04, 0.043_313_07],
+    [0.069_097_29, 0.919_540_4, 0.011_362_32],
+    [0.016_391_44, 0.088_013_31, 0.895_595_25],
+];
+
+pub const SRGB_FROM_WIDE: Matrix = [
+    [1.660_491, -0.587_641_1, -0.072_849_86],
+    [-0.124_550_47, 1.132_899_9, -0.008_349_42],
+    [-0.018_150_76, -0.100_578_9, 1.118_729_7],
+];
+
+pub fn multiply(matrix: &Matrix, color: Rgb) -> Rgb {
+    matrix.map(|row| row[0] * color[0] + row[1] * color[1] + row[2] * color[2])
 }
 
 /// Perceived brightness of a color in linear light (Rec. 709).
@@ -45,21 +50,29 @@ pub fn luminance([red, green, blue]: Rgb) -> f32 {
     0.2126 * red + 0.7152 * green + 0.0722 * blue
 }
 
+/// The same for a color with the primaries of Rec. 2020.
+pub fn wide_luminance([red, green, blue]: Rgb) -> f32 {
+    0.2627 * red + 0.6780 * green + 0.0593 * blue
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn test_8_bit_roundtrip() {
-        for value in 0..=255 {
-            assert_eq!(encode_u8(decode_u8(value)), value);
+    fn test_known_values() {
+        for (light, encoded) in [(0.0, 0.0), (0.5, 0.7354), (0.25, 0.5371), (1.0, 1.0)] {
+            assert!((encode(light) - encoded).abs() < 1e-3);
+            assert!((decode(encoded) - light).abs() < 1e-3);
         }
     }
 
     #[test]
-    fn test_known_values() {
-        assert_eq!(encode_u8(0.5), 188);
-        assert_eq!(encode_u8(0.25), 137);
-        assert_eq!(encode_u8(2.0), 255);
+    fn test_wide_colors() {
+        let color = [0.9, 0.2, 0.05];
+        let wide = multiply(&WIDE_FROM_SRGB, color);
+        assert!((wide_luminance(wide) - luminance(color)).abs() < 1e-3);
+        let back = multiply(&SRGB_FROM_WIDE, wide);
+        assert!((0..3).all(|i| (back[i] - color[i]).abs() < 1e-5));
     }
 }

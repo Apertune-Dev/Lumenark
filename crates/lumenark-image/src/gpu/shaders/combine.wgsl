@@ -13,7 +13,8 @@ struct Params {
     component_count: u32,
     feather: f32,
     density: f32,
-    // 0: only `gain` and `tint`, 1: also tone and color, 2: the look of a RAW photo.
+    // 0: only `gain` and `tint`, 1: only `gain` with the primaries of Rec. 2020,
+    // 2: the look of a RAW photo, 3: like 1, with tone and color.
     kind: u32,
     vibrance: f32,
     saturation: f32,
@@ -71,7 +72,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     let below = textureLoad(below_texture, id.xy, 0);
     let input = min(textureLoad(adjusted_texture, id.xy, 0).rgb, vec3f(params.limit));
-    let adjusted = adjust(input * params.gain + params.tint);
+    let adjusted = adjust(input);
 
     var amount = params.opacity;
     if params.has_mask != 0u {
@@ -90,16 +91,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
 fn adjust(light: vec3f) -> vec3f {
     if params.kind == 0u {
-        return light;
+        return light * params.gain + params.tint;
     }
     if params.kind == 2u {
         return apply_look(light);
     }
-    var color = encode(light);
+    let wide = to_wide(light) * params.gain;
+    if params.kind == 1u {
+        return from_wide(wide);
+    }
+    var color = encode(wide);
     if params.has_table != 0u {
         color = vec3f(look_up(color.r).r, look_up(color.g).g, look_up(color.b).b);
     }
-    return decode(saturate_color(color));
+    return from_wide(decode(saturate_color(color)));
 }
 
 // The brightest and darkest channel follow the curve, and the one between them keeps
@@ -143,7 +148,7 @@ fn saturate_color(color: vec3f) -> vec3f {
     }
     let muted = lowest(color) / brightest;
     let factor = (1.0 + params.saturation) * (1.0 + params.vibrance * muted);
-    let grey = luminance(color);
+    let grey = wide_luminance(color);
     return max(grey + (color - grey) * factor, vec3f(0.0));
 }
 
@@ -272,26 +277,30 @@ fn blend(below_light: vec3f, above_light: vec3f) -> vec3f {
     if params.blend_mode == 0u {
         return above_light;
     }
-    let below = encode(clip(below_light));
-    let above = encode(clip(above_light));
-    return decode(clip(blend_encoded(below, above)));
+    let below = encode(max(to_wide(below_light), vec3f(0.0)));
+    let above = encode(max(to_wide(above_light), vec3f(0.0)));
+    return from_wide(decode(max(blend_encoded(below, above), vec3f(0.0))));
 }
 
 // Numbers are assigned in `blend_mode_code` in gpu/params.rs.
 fn blend_encoded(below: vec3f, above: vec3f) -> vec3f {
+    // The brightest result of modes that keep the luminosity.
+    let limit = max(1.0, max(highest(below), highest(above)));
     switch params.blend_mode {
         case 1u: { return below * above; }
         case 2u: { return screen(below, above); }
         case 3u: { return hard_light(above, below); } // overlay
         case 4u: { return soft_light(below, above); }
         case 5u: { return hard_light(below, above); }
-        case 6u: { return set_luminosity(above, luminosity(below)); } // color
-        case 7u: { return set_luminosity(below, luminosity(above)); } // luminosity
+        case 6u: { return set_luminosity(above, luminosity(below), limit); } // color
+        case 7u: { return set_luminosity(below, luminosity(above), limit); } // luminosity
         case 8u: { // hue
-            return set_luminosity(set_saturation(above, saturation(below)), luminosity(below));
+            let color = set_saturation(above, saturation(below));
+            return set_luminosity(color, luminosity(below), limit);
         }
         case 9u: { // saturation
-            return set_luminosity(set_saturation(below, saturation(above)), luminosity(below));
+            let color = set_saturation(below, saturation(above));
+            return set_luminosity(color, luminosity(below), limit);
         }
         case 10u: { return abs(below - above); }
         case 11u: { return select(below, above, luminosity(above) > luminosity(below)); }
@@ -300,15 +309,20 @@ fn blend_encoded(below: vec3f, above: vec3f) -> vec3f {
     }
 }
 
+// Above white, the brighter value. The formula would get darker again.
 fn screen(below: vec3f, above: vec3f) -> vec3f {
-    return below + above - below * above;
+    let brighter = max(below, above);
+    return select(below + above - below * above, brighter, brighter >= vec3f(1.0));
 }
 
 fn hard_light(below: vec3f, above: vec3f) -> vec3f {
-    return select(screen(below, 2.0 * above - 1.0), below * 2.0 * above, above <= vec3f(0.5));
+    // The same at white, but not steeper above it.
+    let lighter = screen(below, min(2.0 * above - 1.0, above));
+    return select(lighter, below * 2.0 * above, above <= vec3f(0.5));
 }
 
-fn soft_light(below: vec3f, above: vec3f) -> vec3f {
+fn soft_light(below: vec3f, any_above: vec3f) -> vec3f {
+    let above = min(any_above, vec3f(1.0));
     let darker = below - (1.0 - 2.0 * above) * below * (1.0 - below);
     let curve = select(
         sqrt(below),
@@ -316,7 +330,9 @@ fn soft_light(below: vec3f, above: vec3f) -> vec3f {
         below <= vec3f(0.25),
     );
     let lighter = below + (2.0 * above - 1.0) * (curve - below);
-    return select(lighter, darker, above <= vec3f(0.5));
+    let result = select(lighter, darker, above <= vec3f(0.5));
+    // White does not change, and neither does brighter light.
+    return select(result, below, below >= vec3f(1.0));
 }
 
 fn luminosity(color: vec3f) -> f32 {
@@ -344,15 +360,15 @@ fn set_saturation(color: vec3f, wanted: f32) -> vec3f {
     return (color - low) * wanted / (high - low);
 }
 
-fn set_luminosity(color: vec3f, wanted: f32) -> vec3f {
+fn set_luminosity(color: vec3f, wanted: f32, limit: f32) -> vec3f {
     let moved = color + (wanted - luminosity(color));
     let low = lowest(moved);
     let high = highest(moved);
     if low < 0.0 {
         return wanted + (moved - wanted) * wanted / (wanted - low);
     }
-    if high > 1.0 {
-        return wanted + (moved - wanted) * (1.0 - wanted) / (high - wanted);
+    if high > limit {
+        return wanted + (moved - wanted) * (limit - wanted) / (high - wanted);
     }
     return moved;
 }

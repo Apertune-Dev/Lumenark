@@ -1,12 +1,11 @@
 //! Pixels in linear light, with enough precision for editing (ADR-018).
 
-use std::sync::LazyLock;
-
 use half::f16;
-use image::{ImageBuffer, Rgba, RgbaImage};
+use image::{DynamicImage, ImageBuffer, Rgba, RgbaImage};
+use lumenark_core::ColorSpace;
 
-use crate::color::{decode, encode};
-use crate::parallel::for_each_row;
+use crate::parallel::{for_each_part, for_each_row};
+use crate::profile::{Decoder, Encoder, FileProfile, Profile, convert_to_pro_photo};
 
 /// An image with 16 bits per channel.
 pub type Rgba16Image = ImageBuffer<Rgba<u16>, Vec<u16>>;
@@ -112,18 +111,71 @@ impl LinearImage {
         result
     }
 
-    /// Encode as sRGB with 8 bits per channel. Clips to the range from black to white.
-    pub fn to_rgba8(&self) -> RgbaImage {
-        static TABLE: LazyLock<Table<u8>> =
-            LazyLock::new(|| Table::new(|value| (value * 255.0).round() as u8));
-        TABLE.convert(self)
+    /// From the numbers in a file.
+    pub(crate) fn from_file(image: DynamicImage, profile: &FileProfile) -> Option<Self> {
+        let is_16_bit = image.color().bytes_per_pixel() > image.color().channel_count();
+        Some(match profile {
+            FileProfile::Simple(profile) if is_16_bit => {
+                from_integers(&image.into_rgba16(), &Decoder::new(profile, u16::MAX))
+            }
+            FileProfile::Simple(profile) => {
+                from_integers(&image.into_rgba8(), &Decoder::new(profile, u8::MAX.into()))
+            }
+            FileProfile::Tables(profile) => {
+                let image = image.into_rgba16();
+                let (width, height) = image.dimensions();
+                let pixels = convert_to_pro_photo(profile, &image)?;
+                let profile = Profile::of(ColorSpace::ProPhotoRgb);
+                from_integers(
+                    &Rgba16Image::from_raw(width, height, pixels)?,
+                    &Decoder::new(&profile, u16::MAX),
+                )
+            }
+        })
     }
 
-    /// Like [`Self::to_rgba8`], with 16 bits per channel.
-    pub fn to_rgba16(&self) -> Rgba16Image {
-        static TABLE: LazyLock<Table<u16>> =
-            LazyLock::new(|| Table::new(|value| (value * 65535.0).round() as u16));
-        TABLE.convert(self)
+    /// Encode as sRGB with 8 bits per channel. Clips other colors.
+    pub fn to_rgba8(&self) -> RgbaImage {
+        self.encode_8(Encoder::srgb())
+    }
+
+    pub(crate) fn encode_8(&self, encoder: &Encoder) -> RgbaImage {
+        self.convert(encoder, |value| (value * 255.0).round() as u8)
+    }
+
+    pub(crate) fn encode_16(&self, encoder: &Encoder) -> Rgba16Image {
+        self.convert(encoder, |value| (value * 65535.0).round() as u16)
+    }
+
+    /// `quantize` gets values from 0 to 1.
+    fn convert<T>(
+        &self,
+        encoder: &Encoder,
+        quantize: impl Fn(f32) -> T + Sync,
+    ) -> ImageBuffer<Rgba<T>, Vec<T>>
+    where
+        T: Send,
+        Rgba<T>: image::Pixel<Subpixel = T>,
+    {
+        let mut result = ImageBuffer::new(self.width, self.height);
+        let (pixels, _) = result.as_chunks_mut::<4>();
+        for_each_row(pixels, self.width, |y, row, _: &mut ()| {
+            let source = &self.pixels[y as usize * self.width as usize..];
+            for (result, pixel) in row.iter_mut().zip(source) {
+                let [r, g, b, a] = pixel.map(f16::to_f32);
+                let [r, g, b] = encoder.apply([r, g, b]);
+                *result = [r, g, b, a.clamp(0.0, 1.0)].map(&quantize);
+            }
+        });
+        result
+    }
+
+    pub(crate) fn is_opaque(&self) -> bool {
+        for_each_part(&self.pixels, |part| {
+            part.iter().all(|pixel| pixel[3] >= f16::ONE)
+        })
+        .into_iter()
+        .all(|is_opaque| is_opaque)
     }
 }
 
@@ -133,94 +185,37 @@ impl std::fmt::Debug for LinearImage {
     }
 }
 
+/// From sRGB.
 impl From<RgbaImage> for LinearImage {
     fn from(image: RgbaImage) -> Self {
-        let table: Vec<f16> = (0..=u8::MAX)
-            .map(|value| f16::from_f32(decode(f32::from(value) / 255.0)))
-            .collect();
-        let alpha = |value: u8| f16::from_f32(f32::from(value) / 255.0);
-        from_integers(
-            image.dimensions(),
-            &image,
-            |value| table[usize::from(value)],
-            alpha,
-        )
+        from_integers(&image, &Decoder::srgb(u8::MAX.into()))
     }
 }
 
+/// From sRGB.
 impl From<Rgba16Image> for LinearImage {
     fn from(image: Rgba16Image) -> Self {
-        let table: Vec<f16> = (0..=u16::MAX)
-            .map(|value| f16::from_f32(decode(f32::from(value) / 65535.0)))
-            .collect();
-        let alpha = |value: u16| f16::from_f32(f32::from(value) / 65535.0);
-        from_integers(
-            image.dimensions(),
-            &image,
-            |value| table[usize::from(value)],
-            alpha,
-        )
+        from_integers(&image, &Decoder::srgb(u16::MAX))
     }
 }
 
-fn from_integers<T: Copy + Sync>(
-    (width, height): (u32, u32),
-    pixels: &[T],
-    color: impl Fn(T) -> f16 + Sync,
-    alpha: impl Fn(T) -> f16 + Sync,
-) -> LinearImage {
+fn from_integers<T>(image: &ImageBuffer<Rgba<T>, Vec<T>>, decoder: &Decoder) -> LinearImage
+where
+    T: image::Primitive + Into<u16> + Sync,
+    Rgba<T>: image::Pixel<Subpixel = T>,
+{
+    let (width, height) = image.dimensions();
+    let highest: u16 = T::DEFAULT_MAX_VALUE.into();
     let mut result = LinearImage::new(width, height);
-    let (pixels, _) = pixels.as_chunks::<4>();
+    let (pixels, _) = image.as_raw().as_chunks::<4>();
     result.for_each_row(|y, row, _: &mut ()| {
-        for (pixel, [r, g, b, a]) in row.iter_mut().zip(&pixels[y as usize * width as usize..]) {
-            *pixel = [color(*r), color(*g), color(*b), alpha(*a)];
+        for (pixel, numbers) in row.iter_mut().zip(&pixels[y as usize * width as usize..]) {
+            let [r, g, b, a]: [u16; 4] = numbers.map(Into::into);
+            let [r, g, b] = decoder.apply([r, g, b].map(usize::from));
+            *pixel = [r, g, b, f32::from(a) / f32::from(highest)].map(f16::from_f32);
         }
     });
     result
-}
-
-/// Results for all possible 16-bit floating point numbers.
-struct Table<T> {
-    color: Vec<T>,
-    alpha: Vec<T>,
-}
-
-impl<T> Table<T>
-where
-    T: Copy + Send + Sync,
-    Rgba<T>: image::Pixel<Subpixel = T>,
-{
-    /// `quantize` gets values from 0 to 1.
-    fn new(quantize: impl Fn(f32) -> T) -> Self {
-        let values = || {
-            (0..=u16::MAX).map(|bits| {
-                let value = f16::from_bits(bits).to_f32();
-                if value.is_nan() {
-                    0.0
-                } else {
-                    value.clamp(0.0, 1.0)
-                }
-            })
-        };
-        Self {
-            color: values().map(|light| quantize(encode(light))).collect(),
-            alpha: values().map(quantize).collect(),
-        }
-    }
-
-    fn convert(&self, image: &LinearImage) -> ImageBuffer<Rgba<T>, Vec<T>> {
-        let (width, height) = image.dimensions();
-        let mut result = ImageBuffer::new(width, height);
-        let (pixels, _) = result.as_chunks_mut::<4>();
-        for_each_row(pixels, width, |y, row, _: &mut ()| {
-            let source = &image.pixels[y as usize * width as usize..];
-            for (result, pixel) in row.iter_mut().zip(source) {
-                let [r, g, b, a] = pixel.map(|value| usize::from(value.to_bits()));
-                *result = [self.color[r], self.color[g], self.color[b], self.alpha[a]];
-            }
-        });
-        result
-    }
 }
 
 #[cfg(test)]
@@ -247,7 +242,7 @@ mod tests {
             let value = (x * 8) as u16;
             Rgba([value, value, value, u16::MAX])
         });
-        let result = LinearImage::from(image.clone()).to_rgba16();
+        let result = LinearImage::from(image.clone()).encode_16(Encoder::srgb());
         let errors = image.iter().zip(result.iter()).map(|(a, b)| a.abs_diff(*b));
         // Much finer than a step of an 8-bit image, which is 257.
         assert!(errors.max().unwrap() <= 16);
@@ -259,7 +254,10 @@ mod tests {
         let image = LinearImage::from_pixels(1, 1, vec![pixel]).unwrap();
         assert_eq!(image.get(0, 0)[0], 2.0);
         assert_eq!(image.to_rgba8().as_raw(), &[255, 0, 0, 255]);
-        assert_eq!(image.to_rgba16().as_raw(), &[65535, 0, 0, 65535]);
+        assert_eq!(
+            image.encode_16(Encoder::srgb()).as_raw(),
+            &[65535, 0, 0, 65535]
+        );
         assert!(LinearImage::from_pixels(2, 1, vec![pixel]).is_none());
     }
 

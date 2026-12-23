@@ -28,7 +28,8 @@ wrappers but are flagged below.
 | 16-bit floating point | `half` | MIT OR Apache-2.0 | Pixels of photos (ADR-018). Also used by `wgpu` |
 | RAW decoding | `flashraw` (`rayon`, `simd`) | MIT OR Apache-2.0 | Decodes and develops RAW files. Pure Rust (ADR-016) |
 | Color science | `palette` | MIT OR Apache-2.0 | Color spaces, conversions, LAB/LCH |
-| ICC profiles | `lcms2` bindings | MIT (lcms2 itself) | Soft proofing, color management ⚠️ (C dep) |
+| ICC profiles | `moxcms` | BSD-3-Clause OR Apache-2.0 | Color management in pure Rust (ADR-019). Also used by `image` |
+| TIFF export | `tiff` (no features) | MIT | `image` cannot write EXIF data to TIFF files |
 | Lens corrections | `lensfun` bindings | LGPLv3 (lensfun) ⚠️ | Distortion/CA/vignetting — check license compatibility |
 | Fast resize | `fast_image_resize` | MIT OR Apache-2.0 | SIMD-optimized resizing |
 | Blur / convolution | `imgproc` / custom wgpu | MIT OR Apache-2.0 | GPU-accelerated preferred |

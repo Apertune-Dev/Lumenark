@@ -186,8 +186,9 @@ pub struct ToneCurves {
 
 /// A smooth curve through points, from the value before to the value after.
 ///
-/// Values are sRGB-encoded, from 0 (black) to 1 (white). Before the first and
-/// after the last point, the curve is flat.
+/// Values are encoded like in sRGB, from 0 (black) to 1 (white). Before the first and
+/// after the last point, the curve is flat. Light above white continues in the
+/// direction that the curve has at white.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToneCurve {
     /// `[before, after]`, sorted by the first value. At least two.

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
-use lumenark_core::{Adjustments, EditGraph};
+use lumenark_core::{Adjustments, ColorSpace, EditGraph};
 use lumenark_services::{
     BitDepth, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer, ServiceError,
     export_image, export_image_with_policy, open_image,
@@ -14,7 +14,8 @@ use lumenark_services::{
 
 const OPTIONS: EncodeOptions = EncodeOptions {
     jpeg_quality: 90,
-    png_depth: BitDepth::Sixteen,
+    color_space: ColorSpace::Srgb,
+    bit_depth: BitDepth::Sixteen,
 };
 
 fn write_png(dir: &Path, name: &str) -> PathBuf {
