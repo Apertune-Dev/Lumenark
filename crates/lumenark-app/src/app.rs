@@ -727,6 +727,12 @@ impl LumenarkApp {
                     if ui.button("About…").clicked() {
                         self.about_open = true;
                     }
+                    ui.separator();
+                    if ui.button("Exit").clicked() {
+                        // The normal window close, so on_exit saves settings
+                        // and edits like the close button does.
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
                 })
                 .response
                 .on_hover_text("Menu");

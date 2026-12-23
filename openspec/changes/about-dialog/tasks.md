@@ -11,7 +11,8 @@
 - [x] Each entry opens its window: the Settings window, the existing backup window of the `catalog-backup` change, and the About dialog
 - [x] An "About Lumenark" `egui::Window` following the Settings window pattern, showing the version, the Apache-2.0 license with a link, and the credits list; it opens from the menu
 - [x] The Settings window's bottom credits block (version, Lensfun links) and its "Backups…" button are removed so windows are not reachable from two places
-- [ ] Manual check: all three windows open from the menu, the dialog shows the correct version, and the license links open in the browser
+- [x] An "Exit" entry below a separator closes the application like the window's close button (settings and edits are saved by the existing `on_exit` handler)
+- [ ] Manual check: all three windows open from the menu, the dialog shows the correct version, the license links open in the browser, and Exit closes the app with edits saved
 
 ## 3. Roadmap
 

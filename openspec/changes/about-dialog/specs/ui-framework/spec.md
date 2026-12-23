@@ -14,7 +14,9 @@ source the application adds, such as map tiles and place-name data.
 The application SHALL provide a menu button with a hamburger icon in
 the main window's toolbar, in place of a dedicated settings button.
 The menu SHALL contain entries for the settings, the catalog backups,
-and the About dialog, each opening its window.
+the About dialog, and exiting the application. The first three open
+their windows; the exit entry closes the application like the
+window's close button.
 
 #### Scenario: Open the About dialog
 - **WHEN** a user opens the About dialog
@@ -26,7 +28,11 @@ and the About dialog, each opening its window.
 
 #### Scenario: Application menu entries
 - **WHEN** a user opens the hamburger menu
-- **THEN** it SHALL show entries for the settings, the catalog backups, and the About dialog
+- **THEN** it SHALL show entries for the settings, the catalog backups, the About dialog, and exit
+
+#### Scenario: Exit from the application menu
+- **WHEN** a user chooses Exit in the hamburger menu
+- **THEN** the application SHALL close like the window's close button, saving settings and edits
 
 #### Scenario: Lens data credit
 - **WHEN** a user opens the About dialog

@@ -31,6 +31,10 @@
     backups, and restore. The menu item is only the entry point; this
     change adds no backup code.
   - "About…" — the About dialog.
+  - "Exit" — below a separator, closes the application through the
+    normal window close (`ViewportCommand::Close`), so the existing
+    `on_exit` handler saves settings and edits exactly like the
+    window's close button.
 
   The Settings window itself is unchanged apart from losing its bottom
   credits block (see below). Its "Backups…" button in the Catalog
@@ -41,8 +45,8 @@
 
 History: the menu was first specified next to the logo in the top-left
 corner with two entries (Settings, About). It moved to a hamburger
-button replacing the gear button and gained the catalog backup entry
-once that feature landed.
+button replacing the gear button, gained the catalog backup entry once
+that feature landed, and gained Exit at the bottom.
 
 ## Credits as data
 
