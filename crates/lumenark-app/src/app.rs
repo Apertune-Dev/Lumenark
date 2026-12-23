@@ -135,6 +135,8 @@ pub struct LumenarkApp {
     settings_open: bool,
     /// Whether the About dialog is open.
     about_open: bool,
+    /// The hamburger icon of the app menu, loaded on first use.
+    menu_icon: Option<egui::TextureHandle>,
     /// The shortcut currently being rebound in settings, if any.
     rebinding_shortcut: Option<crate::shortcuts::ShortcutAction>,
     /// Loads and exports photos in the background (ADR-006).
@@ -233,6 +235,7 @@ impl LumenarkApp {
             settings_file,
             settings_open: false,
             about_open: false,
+            menu_icon: None,
             rebinding_shortcut: None,
             tasks: Tasks::new()?,
             is_loading: false,
@@ -717,7 +720,19 @@ impl LumenarkApp {
 
             // Right to left, so the last module comes first.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.menu_button("☰", |ui| {
+                let icon = self.menu_icon.get_or_insert_with(|| {
+                    ui.ctx().load_texture(
+                        "menu-icon",
+                        crate::tool_bar::menu_icon_image(),
+                        egui::TextureOptions::LINEAR,
+                    )
+                });
+                let image = egui::Image::from_texture(egui::load::SizedTexture::new(
+                    icon.id(),
+                    egui::vec2(18.0, 18.0),
+                ))
+                .tint(ui.visuals().text_color());
+                ui.menu_image_button(image, |ui| {
                     if ui.button("Settings…").clicked() {
                         self.settings_open = true;
                     }

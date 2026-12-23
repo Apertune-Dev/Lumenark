@@ -457,3 +457,46 @@ impl Icon {
         }
     }
 }
+
+/// The hamburger icon of the app menu: three bars on the same 18-point
+/// grid as the painted icons, at twice the size so that it stays sharp
+/// on high-DPI screens. White, tinted where it is drawn.
+pub(crate) fn menu_icon_image() -> egui::ColorImage {
+    const SIZE: usize = 36;
+    let mut pixels = vec![egui::Color32::TRANSPARENT; SIZE * SIZE];
+    for center_y in [9_usize, 18, 27] {
+        for y in center_y - 1..center_y + 2 {
+            for x in 5..31 {
+                pixels[y * SIZE + x] = egui::Color32::WHITE;
+            }
+        }
+    }
+    egui::ColorImage::new([SIZE, SIZE], pixels)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_icon_has_three_bars() {
+        let image = menu_icon_image();
+        assert_eq!(image.width(), 36);
+        assert_eq!(image.height(), 36);
+        let rgba = image.as_raw();
+        let white = |x: usize, y: usize| {
+            let at = (y * 36 + x) * 4;
+            rgba[at..at + 4] == [255, 255, 255, 255]
+        };
+        // The middle of each bar is white, the gaps between are not.
+        for y in [9, 18, 27] {
+            assert!(white(18, y), "bar at y={y}");
+        }
+        for y in [13, 22] {
+            assert!(!white(18, y), "gap at y={y}");
+        }
+        // And nothing outside the bars horizontally.
+        assert!(!white(2, 9));
+        assert!(!white(33, 9));
+    }
+}
