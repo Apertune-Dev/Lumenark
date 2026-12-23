@@ -1,0 +1,754 @@
+//! Adding many photos to the library, from folders, cameras, and memory cards.
+//!
+//! This is the only place that puts photos into folders on disk (ADR-015).
+
+use std::fs::{File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use chrono::NaiveDateTime;
+use lumenark_catalog::{Catalog, NewPhoto};
+use lumenark_core::{FolderId, ImageRef, compute_file_hash};
+use lumenark_image::photo_info;
+use tracing::{info, warn};
+
+use crate::error::ServiceError;
+use crate::import::{capture_time, supported_format};
+
+/// Name of the folder with photos on every camera and memory card.
+const CAMERA_FOLDER: &str = "DCIM";
+
+/// What to import, and where to.
+#[derive(Debug, Clone, Default)]
+pub struct ImportOptions {
+    /// A folder with photos.
+    pub source: PathBuf,
+    pub include_subfolders: bool,
+    /// Where to copy the files to. `None` leaves them where they are, which is not
+    /// possible for photos on a camera.
+    pub destination: Option<Destination>,
+    /// Virtual folder to add the photos to.
+    pub folder: Option<FolderId>,
+    /// Create virtual folders like the folders of the source.
+    pub recreate_folders: bool,
+}
+
+/// A folder on disk that photos are copied to.
+#[derive(Debug, Clone, Default)]
+pub struct Destination {
+    pub path: PathBuf,
+    /// Use subfolders for year, month, and day.
+    pub by_date: bool,
+    /// Delete each source file once its copy is verified and in the catalog.
+    pub remove_source: bool,
+}
+
+/// State of an import, which another thread can read and cancel.
+#[derive(Debug, Default)]
+pub struct ImportProgress {
+    done: AtomicUsize,
+    total: AtomicUsize,
+    is_cancelled: AtomicBool,
+}
+
+impl ImportProgress {
+    /// Number of finished files and of all files. Both are 0 while searching.
+    pub fn files(&self) -> (usize, usize) {
+        let total = self.total.load(Ordering::Relaxed);
+        (self.done.load(Ordering::Relaxed), total)
+    }
+
+    /// Stop soon. Photos that are imported already stay in the library.
+    pub fn cancel(&self) {
+        self.is_cancelled.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.is_cancelled.load(Ordering::Relaxed)
+    }
+}
+
+/// A file that could not be imported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedFile {
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+/// What an import did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportReport {
+    pub added: usize,
+    /// Files whose content is in the library already. They were not copied.
+    pub duplicates: usize,
+    /// Photos whose file was missing. They use the imported file now.
+    pub found_again: usize,
+    /// Files in formats that are not supported.
+    pub unsupported: usize,
+    pub failed: Vec<FailedFile>,
+    /// Files that were imported but could not be deleted from the source.
+    pub not_removed: Vec<FailedFile>,
+    pub is_cancelled: bool,
+}
+
+/// Memory cards, and cameras that appear as a drive, that are connected now.
+///
+/// Can take a while if a drive reacts slowly.
+pub fn find_memory_cards() -> Vec<PathBuf> {
+    let drives: Vec<PathBuf> = if cfg!(target_os = "windows") {
+        ('D'..='Z').map(|c| format!("{c}:\\").into()).collect()
+    } else if cfg!(target_os = "macos") {
+        subfolders(Path::new("/Volumes"))
+    } else {
+        // Named after the user, except on some systems.
+        let mut drives = subfolders(Path::new("/media"));
+        drives.extend(subfolders(Path::new("/run/media")));
+        let nested: Vec<_> = drives.iter().flat_map(|path| subfolders(path)).collect();
+        drives.extend(nested);
+        drives.extend(subfolders(Path::new("/mnt")));
+        drives
+    };
+    let mut cards: Vec<_> = drives
+        .into_iter()
+        .map(|drive| drive.join(CAMERA_FOLDER))
+        .filter(|folder| folder.is_dir())
+        .collect();
+    cards.sort();
+    cards
+}
+
+fn subfolders(path: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(path).into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+/// Whether a folder is part of a camera or memory card, or is the whole card.
+pub fn is_on_camera(path: &Path) -> bool {
+    let is_camera_folder = |component: Component<'_>| matches!(component, Component::Normal(name) if name.eq_ignore_ascii_case(CAMERA_FOLDER));
+    path.components().any(is_camera_folder) || path.join(CAMERA_FOLDER).is_dir()
+}
+
+/// An import that can run on another thread.
+pub struct ImportJob {
+    options: ImportOptions,
+    /// A connection of its own, so that the app can use the catalog meanwhile.
+    catalog: Catalog,
+}
+
+impl ImportJob {
+    /// Check the options. This is fast.
+    pub fn new(catalog: &Catalog, options: ImportOptions) -> Result<Self, ServiceError> {
+        match &options.destination {
+            None if is_on_camera(&options.source) => return Err(ServiceError::DestinationRequired),
+            Some(destination) if !destination.path.is_absolute() => {
+                return Err(ServiceError::RelativeDestination);
+            }
+            Some(destination) if is_on_camera(&destination.path) => {
+                return Err(ServiceError::DestinationOnCamera);
+            }
+            _ => {}
+        }
+        let catalog = Catalog::open(catalog.path())?;
+        catalog.set_patient()?;
+        Ok(Self { options, catalog })
+    }
+
+    /// Import the photos one after the other. A file that fails does not stop it.
+    ///
+    /// Fails only if the source folder cannot be read.
+    pub fn run(self, progress: &ImportProgress) -> Result<ImportReport, ServiceError> {
+        let mut report = ImportReport::default();
+        let mut files = Vec::new();
+        self.find_photos(&self.options.source, progress, &mut files, &mut report)?;
+        files.sort();
+        progress.total.store(files.len(), Ordering::Relaxed);
+
+        for path in files {
+            if progress.is_cancelled() {
+                break;
+            }
+            match self.import_file(&path, progress, &mut report) {
+                Ok(()) => {}
+                Err(ServiceError::Cancelled) => break,
+                Err(e) => {
+                    warn!(path = %path.display(), error = %e, "Failed to import");
+                    let reason = e.to_string();
+                    report.failed.push(FailedFile { path, reason });
+                }
+            }
+            progress.done.fetch_add(1, Ordering::Relaxed);
+        }
+        report.is_cancelled = progress.is_cancelled();
+        info!(
+            added = report.added,
+            duplicates = report.duplicates,
+            failed = report.failed.len(),
+            "Import finished"
+        );
+        Ok(report)
+    }
+
+    fn find_photos(
+        &self,
+        folder: &Path,
+        progress: &ImportProgress,
+        files: &mut Vec<PathBuf>,
+        report: &mut ImportReport,
+    ) -> Result<(), ServiceError> {
+        for entry in std::fs::read_dir(folder)? {
+            if progress.is_cancelled() {
+                break;
+            }
+            let entry = entry?;
+            // Hidden files are not photos. macOS creates some that look like them.
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            // Does not follow links to folders, which could lead in circles.
+            if entry.file_type()?.is_dir() {
+                if self.options.include_subfolders
+                    && let Err(e) = self.find_photos(&path, progress, files, report)
+                {
+                    let reason = e.to_string();
+                    report.failed.push(FailedFile { path, reason });
+                }
+            } else if path.is_file() {
+                if supported_format(&path).is_ok() {
+                    files.push(path);
+                } else {
+                    report.unsupported += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn import_file(
+        &self,
+        source: &Path,
+        progress: &ImportProgress,
+        report: &mut ImportReport,
+    ) -> Result<(), ServiceError> {
+        if let Some(existing) = self.catalog.find_by_path(source)? {
+            self.add_to_library(existing, source)?;
+            report.duplicates += 1;
+            return Ok(());
+        }
+
+        let format = supported_format(source)?;
+        let info = photo_info(source)?;
+        let captured_at = capture_time(source, info.captured_at);
+        let file_hash = compute_file_hash(source)?;
+
+        let same = self.catalog.find_by_hash(&file_hash)?;
+        if let Some(existing) = same.iter().find(|image| image.path.exists()) {
+            self.add_to_library(existing.clone(), source)?;
+            report.duplicates += 1;
+            return Ok(());
+        }
+
+        let stored = self.store_file(source, &file_hash, captured_at, progress)?;
+        let result = match same.first() {
+            Some(missing) => self
+                .catalog
+                .update_path(&missing.path, &stored.path)
+                .map_err(ServiceError::from),
+            None => {
+                let (width, height) = info.size;
+                let path = stored.path.clone();
+                let mut image = ImageRef::new(path, width, height, format, file_hash);
+                image.captured_at = captured_at;
+                self.add_to_library(image, source)
+            }
+        };
+        if let Err(e) = result {
+            // Nothing refers to the copy.
+            if stored.is_new {
+                let _ = std::fs::remove_file(&stored.path);
+            }
+            return Err(e);
+        }
+        if let Some(mut found_again) = same.first().cloned() {
+            found_again.path.clone_from(&stored.path);
+            self.add_to_library(found_again, source)?;
+        }
+        if same.is_empty() {
+            report.added += 1;
+        } else {
+            report.found_again += 1;
+        }
+
+        let removes_source = |d: &Destination| d.remove_source;
+        if self
+            .options
+            .destination
+            .as_ref()
+            .is_some_and(removes_source)
+            && let Err(e) = remove_source(source, &stored.path)
+        {
+            warn!(path = %source.display(), error = %e, "Failed to remove source");
+            report.not_removed.push(FailedFile {
+                path: source.to_path_buf(),
+                reason: e.to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Show a photo in the virtual folders chosen for the import. Adds it to the
+    /// catalog if necessary.
+    fn add_to_library(&self, image: ImageRef, source: &Path) -> Result<(), ServiceError> {
+        let subfolders = if self.options.recreate_folders {
+            self.source_folders(source)
+        } else {
+            Vec::new()
+        };
+        let photo = NewPhoto { image, subfolders };
+        self.catalog.add_photos(&[photo], self.options.folder)?;
+        Ok(())
+    }
+
+    /// Names of the folders that contain a file, starting with the source folder.
+    fn source_folders(&self, file: &Path) -> Vec<String> {
+        let root = &self.options.source;
+        let inside = file.strip_prefix(root).ok().and_then(Path::parent);
+        let names = inside.into_iter().flat_map(Path::components);
+        root.file_name()
+            .into_iter()
+            .chain(names.map(Component::as_os_str))
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// Bring a file to where it will stay.
+    fn store_file(
+        &self,
+        source: &Path,
+        hash: &str,
+        captured_at: Option<NaiveDateTime>,
+        progress: &ImportProgress,
+    ) -> Result<StoredFile, ServiceError> {
+        let in_place = StoredFile {
+            path: source.to_path_buf(),
+            is_new: false,
+        };
+        let Some(destination) = &self.options.destination else {
+            return Ok(in_place);
+        };
+        let mut folder = destination.path.clone();
+        if destination.by_date
+            && let Some(time) = captured_at
+        {
+            for part in ["%Y", "%m", "%d"] {
+                folder.push(time.format(part).to_string());
+            }
+        }
+        std::fs::create_dir_all(&folder)?;
+        if let Some(parent) = source.parent()
+            && same_file::is_same_file(parent, &folder)?
+        {
+            return Ok(in_place);
+        }
+
+        let name = Path::new(source.file_name().unwrap_or_default());
+        let mut path = folder.join(name);
+        let mut number = 1;
+        loop {
+            // Fails if the file exists, so nothing can be overwritten.
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => {
+                    copy_verified(source, file, &path, hash, progress)?;
+                    return Ok(StoredFile { path, is_new: true });
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                    // Left over from an import that was interrupted.
+                    if path.is_file()
+                        && self.catalog.find_by_path(&path)?.is_none()
+                        && compute_file_hash(&path)? == hash
+                    {
+                        return Ok(StoredFile {
+                            path,
+                            is_new: false,
+                        });
+                    }
+                }
+                Err(e) => return Err(e.into()),
+            }
+            let stem = name.file_stem().unwrap_or_default().to_string_lossy();
+            let extension = name.extension().unwrap_or_default().to_string_lossy();
+            path = folder.join(format!("{stem}_{number}.{extension}"));
+            number += 1;
+        }
+    }
+}
+
+/// Where a photo is stored after the import.
+struct StoredFile {
+    path: PathBuf,
+    /// Whether the import created the file.
+    is_new: bool,
+}
+
+/// Copy a file and compare the result. Deletes the copy if anything goes wrong.
+fn copy_verified(
+    source: &Path,
+    copy: File,
+    path: &Path,
+    hash: &str,
+    progress: &ImportProgress,
+) -> Result<(), ServiceError> {
+    let result = copy_content(source, copy, progress).and_then(|()| {
+        if compute_file_hash(path)? == hash {
+            Ok(())
+        } else {
+            Err(ServiceError::DamagedCopy)
+        }
+    });
+    if result.is_err() {
+        // The caller learns about the first error, which is more useful.
+        let _ = std::fs::remove_file(path);
+    }
+    result
+}
+
+fn copy_content(
+    source: &Path,
+    mut copy: File,
+    progress: &ImportProgress,
+) -> Result<(), ServiceError> {
+    let mut original = File::open(source)?;
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        if progress.is_cancelled() {
+            return Err(ServiceError::Cancelled);
+        }
+        match original.read(&mut buffer)? {
+            0 => break,
+            length => copy.write_all(&buffer[..length])?,
+        }
+    }
+    // Not every drive can store it.
+    if let Ok(time) = original.metadata()?.modified() {
+        let _ = copy.set_modified(time);
+    }
+    copy.sync_all()?;
+    Ok(())
+}
+
+/// Delete a source file, unless it is the file that the library uses.
+fn remove_source(source: &Path, stored: &Path) -> std::io::Result<()> {
+    if same_file::is_same_file(source, stored)? {
+        return Ok(());
+    }
+    std::fs::remove_file(source)
+}
+
+#[cfg(test)]
+mod tests {
+    use image::{Rgb, RgbImage};
+    use lumenark_core::Folder;
+
+    use super::*;
+    use crate::library::{Library, PhotoFilter, Place};
+
+    struct Setup {
+        dir: tempfile::TempDir,
+        catalog: Catalog,
+    }
+
+    impl Setup {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let catalog = Catalog::create(&dir.path().join("test.lumcat")).unwrap();
+            Self { dir, catalog }
+        }
+
+        fn path(&self, path: &str) -> PathBuf {
+            self.dir.path().join(path)
+        }
+
+        /// Create a photo. Photos of the same shade have the same content.
+        fn photo(&self, path: &str, shade: u8) -> PathBuf {
+            let path = self.path(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let image = RgbImage::from_pixel(6, 4, Rgb([shade; 3]));
+            image.save(&path).unwrap();
+            path
+        }
+
+        fn options(&self, source: &str) -> ImportOptions {
+            ImportOptions {
+                source: self.path(source),
+                include_subfolders: true,
+                ..Default::default()
+            }
+        }
+
+        fn options_to(&self, source: &str, remove_source: bool) -> ImportOptions {
+            let destination = Destination {
+                path: self.path("library"),
+                by_date: false,
+                remove_source,
+            };
+            ImportOptions {
+                destination: Some(destination),
+                ..self.options(source)
+            }
+        }
+
+        fn import(&self, options: ImportOptions) -> ImportReport {
+            let job = ImportJob::new(&self.catalog, options).unwrap();
+            job.run(&ImportProgress::default()).unwrap()
+        }
+
+        fn catalog_paths(&self) -> Vec<PathBuf> {
+            let images = self.catalog.list_images().unwrap();
+            let mut paths: Vec<_> = images.into_iter().map(|image| image.path).collect();
+            paths.sort();
+            paths
+        }
+    }
+
+    #[test]
+    fn test_import_leaves_files_in_place() {
+        let setup = Setup::new();
+        let first = setup.photo("photos/a.png", 1);
+        let second = setup.photo("photos/trip/b.png", 2);
+        setup.photo("photos/trip/.hidden.png", 3);
+        std::fs::write(setup.path("photos/movie.mp4"), "").unwrap();
+        std::fs::write(setup.path("photos/broken.jpg"), "no image").unwrap();
+
+        let report = setup.import(setup.options("photos"));
+        assert_eq!((report.added, report.unsupported), (2, 1));
+        assert_eq!(report.failed.len(), 1);
+        assert_eq!(report.failed[0].path, setup.path("photos/broken.jpg"));
+        assert_eq!(setup.catalog_paths(), [first, second]);
+        let images = setup.catalog.list_images().unwrap();
+        assert!(images.iter().all(|image| image.captured_at.is_some()));
+        assert_eq!((images[0].width, images[0].height), (6, 4));
+
+        let again = setup.import(setup.options("photos"));
+        assert_eq!((again.added, again.duplicates), (0, 2));
+
+        let mut only_top = setup.options("photos/trip/..");
+        only_top.include_subfolders = false;
+        assert_eq!(setup.import(only_top).duplicates, 1);
+    }
+
+    #[test]
+    fn test_photos_are_moved_from_a_camera() {
+        let setup = Setup::new();
+        let source = setup.photo("card/DCIM/100/a.png", 1);
+        let movie = setup.path("card/DCIM/100/movie.mp4");
+        std::fs::write(&movie, "").unwrap();
+        let content = std::fs::read(&source).unwrap();
+
+        let in_place = ImportJob::new(&setup.catalog, setup.options("card"));
+        assert!(matches!(in_place, Err(ServiceError::DestinationRequired)));
+
+        let report = setup.import(setup.options_to("card", true));
+        assert_eq!((report.added, report.not_removed.len()), (1, 0));
+        let stored = setup.path("library/a.png");
+        assert_eq!(std::fs::read(&stored).unwrap(), content);
+        assert_eq!(setup.catalog_paths(), [stored]);
+        assert!(!source.exists());
+        assert!(movie.exists());
+    }
+
+    #[test]
+    fn test_source_is_kept_by_default_and_for_duplicates() {
+        let setup = Setup::new();
+        let source = setup.photo("card/DCIM/a.png", 1);
+        assert_eq!(setup.import(setup.options_to("card", false)).added, 1);
+        assert!(source.exists());
+        let report = setup.import(setup.options_to("card", true));
+        assert_eq!((report.added, report.duplicates), (0, 1));
+        assert!(source.exists());
+    }
+
+    #[test]
+    fn test_unsafe_destinations_are_refused() {
+        let setup = Setup::new();
+        setup.photo("card/DCIM/a.png", 1);
+        let result_for = |path: PathBuf| {
+            let mut options = setup.options_to("card", false);
+            options.destination.as_mut().unwrap().path = path;
+            ImportJob::new(&setup.catalog, options).err()
+        };
+        let on_camera = result_for(setup.path("card/DCIM/library"));
+        assert!(matches!(on_camera, Some(ServiceError::DestinationOnCamera)));
+        let relative = result_for("library".into());
+        assert!(matches!(relative, Some(ServiceError::RelativeDestination)));
+        let empty = result_for(PathBuf::new());
+        assert!(matches!(empty, Some(ServiceError::RelativeDestination)));
+    }
+
+    #[test]
+    fn test_existing_files_are_not_overwritten() {
+        let setup = Setup::new();
+        setup.photo("card/1/a.png", 1);
+        setup.photo("card/2/a.png", 2);
+        let other = setup.photo("library/a.png", 3);
+        let other_content = std::fs::read(&other).unwrap();
+
+        assert_eq!(setup.import(setup.options_to("card", true)).added, 2);
+        assert_eq!(std::fs::read(&other).unwrap(), other_content);
+        let expected = ["library/a_1.png", "library/a_2.png"].map(|path| setup.path(path));
+        assert_eq!(setup.catalog_paths(), expected);
+    }
+
+    #[test]
+    fn test_continues_an_interrupted_import() {
+        let setup = Setup::new();
+        let source = setup.photo("card/a.png", 1);
+        let copied = setup.photo("library/a.png", 1);
+        assert_eq!(setup.import(setup.options_to("card", true)).added, 1);
+        assert_eq!(setup.catalog_paths(), [copied]);
+        assert!(!source.exists());
+    }
+
+    #[test]
+    fn test_never_removes_the_only_file() {
+        let setup = Setup::new();
+        let photo = setup.photo("library/a.png", 1);
+        assert_eq!(setup.import(setup.options_to("library", true)).added, 1);
+        assert_eq!(setup.catalog_paths(), std::slice::from_ref(&photo));
+        assert!(photo.exists());
+    }
+
+    #[test]
+    fn test_folders_by_date() {
+        let setup = Setup::new();
+        let source = setup.photo("card/a.png", 1);
+        let time = chrono::NaiveDate::from_ymd_opt(2025, 3, 9)
+            .and_then(|day| day.and_hms_opt(12, 0, 0))
+            .and_then(|time| time.and_local_timezone(chrono::Local).single())
+            .unwrap();
+        let file = File::options().write(true).open(&source).unwrap();
+        file.set_modified(time.into()).unwrap();
+
+        let mut options = setup.options_to("card", false);
+        options.destination.as_mut().unwrap().by_date = true;
+        setup.import(options);
+        let stored = setup.path("library/2025/03/09/a.png");
+        assert_eq!(setup.catalog_paths(), std::slice::from_ref(&stored));
+        let modified = std::fs::metadata(stored).unwrap().modified().unwrap();
+        assert_eq!(modified, time.into());
+    }
+
+    #[test]
+    fn test_virtual_folders() {
+        let setup = Setup::new();
+        setup.photo("Italy/a.png", 1);
+        setup.photo("Italy/Rome/b.png", 2);
+        let trips = setup.catalog.create_folder(None, "Trips").unwrap();
+        let options = ImportOptions {
+            folder: Some(trips),
+            recreate_folders: true,
+            ..setup.options("Italy")
+        };
+        // The second time, the photos are only added to the folders again.
+        for _ in 0..2 {
+            setup.import(options.clone());
+            let folders = setup.catalog.folders().unwrap();
+            let names: Vec<_> = folders.iter().map(|f| f.name.as_str()).collect();
+            assert_eq!(names, ["Italy", "Rome", "Trips"]);
+            let id = |name| {
+                folders
+                    .iter()
+                    .find(|f: &&Folder| f.name == name)
+                    .unwrap()
+                    .id
+            };
+            assert_eq!(folders[1].parent, Some(id("Italy")));
+            let contents = setup.catalog.folder_contents().unwrap();
+            assert_eq!(contents[&id("Italy")].len(), 1);
+            assert_eq!(contents[&id("Rome")].len(), 1);
+        }
+    }
+
+    #[test]
+    fn test_moved_files_are_found_again() {
+        let setup = Setup::new();
+        let old = setup.photo("old/a.png", 1);
+        setup.import(setup.options("old"));
+        let id = setup.catalog.find_by_path(&old).unwrap().unwrap().id;
+        setup.catalog.create_variant(id).unwrap();
+        std::fs::rename(setup.path("old"), setup.path("new")).unwrap();
+
+        let report = setup.import(setup.options("new"));
+        assert_eq!((report.added, report.found_again), (0, 1));
+        let new = setup.path("new/a.png");
+        assert_eq!(setup.catalog_paths(), [new.clone(), new.clone()]);
+        assert_eq!(setup.catalog.find_by_path(&new).unwrap().unwrap().id, id);
+    }
+
+    #[test]
+    fn test_library_is_used_during_an_import() {
+        let setup = Setup::new();
+        for shade in 0..120 {
+            setup.photo(&format!("photos/{shade}.png"), shade);
+        }
+        let folder = setup.catalog.create_folder(None, "Trips").unwrap();
+        let options = ImportOptions {
+            folder: Some(folder),
+            ..setup.options("photos")
+        };
+        let job = ImportJob::new(&setup.catalog, options).unwrap();
+        let import = std::thread::spawn(move || job.run(&ImportProgress::default()).unwrap());
+        while !import.is_finished() {
+            let mut library = Library::load(&setup.catalog).unwrap();
+            // Every photo is added together with its folder.
+            assert_eq!(library.count(Place::Unsorted), 0);
+            let ids = library.photos(Place::AllPhotos, &PhotoFilter::default());
+            library.set_rating(&setup.catalog, &ids, 3).unwrap();
+        }
+        let report = import.join().unwrap();
+        assert_eq!((report.added, report.failed), (120, Vec::new()));
+    }
+
+    #[test]
+    fn test_cancelled_copy_leaves_nothing_behind() {
+        let setup = Setup::new();
+        let source = setup.photo("card/a.png", 1);
+        let progress = ImportProgress::default();
+        progress.cancel();
+        let job = ImportJob::new(&setup.catalog, setup.options_to("card", true)).unwrap();
+        assert!(matches!(
+            job.import_file(&source, &progress, &mut ImportReport::default()),
+            Err(ServiceError::Cancelled)
+        ));
+        assert!(source.exists());
+        assert!(!setup.path("library/a.png").exists());
+        assert!(setup.catalog_paths().is_empty());
+
+        assert!(job.run(&progress).unwrap().is_cancelled);
+    }
+
+    #[test]
+    fn test_damaged_copy_is_deleted() {
+        let setup = Setup::new();
+        let source = setup.photo("a.png", 1);
+        let path = setup.path("copy.png");
+        let copy = File::create_new(&path).unwrap();
+        let progress = ImportProgress::default();
+        let result = copy_verified(&source, copy, &path, "other hash", &progress);
+        assert!(matches!(result, Err(ServiceError::DamagedCopy)));
+        assert!(source.exists() && !path.exists());
+    }
+
+    #[test]
+    fn test_camera_folders() {
+        let setup = Setup::new();
+        setup.photo("card/DCIM/100/a.png", 1);
+        for path in ["card", "card/DCIM", "card/DCIM/100"] {
+            assert!(is_on_camera(&setup.path(path)), "{path}");
+        }
+        assert!(!is_on_camera(&setup.path("photos")));
+    }
+}

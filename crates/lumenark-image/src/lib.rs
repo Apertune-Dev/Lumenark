@@ -22,7 +22,7 @@ mod test_support;
 mod view;
 
 pub use cpu::{apply_edit_graph, render_view};
-pub use decode::{DecodedImage, decode_image, image_dimensions};
+pub use decode::{DecodedImage, PhotoInfo, decode_image, photo_info};
 pub use encode::encode_image;
 pub use error::ImageError;
 pub use gpu::{GpuRenderer, GpuSource};

@@ -52,7 +52,7 @@ compromise on image quality, workflow speed, or user freedom.
 ## Success Criteria (v1.0)
 
 - Import RAW + JPEG from disk and directly from cameras (USB / PTP)
-- Catalog with tags, ratings, color labels, collections, and full-text search
+- Catalog with tags, ratings, color labels, virtual folders, and full-text search
 - Non-destructive develop module with layers and masking
 - GPU-accelerated preview and export
 - Export to JPEG, TIFF, PNG, WebP, AVIF, and DNG

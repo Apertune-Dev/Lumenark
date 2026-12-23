@@ -8,7 +8,10 @@ mod error;
 mod export;
 mod import;
 mod layers;
+mod library;
+mod photo_import;
 mod session;
+mod thumbnails;
 
 pub use error::ServiceError;
 pub use export::{
@@ -22,5 +25,11 @@ pub use layers::{
     set_layer_enabled, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
     set_mask_density, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
+pub use library::{Library, PhotoFilter, Place};
 pub use lumenark_image::Renderer;
+pub use photo_import::{
+    Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport,
+    find_memory_cards, is_on_camera,
+};
 pub use session::ImageSession;
+pub use thumbnails::{THUMBNAIL_SIZE, Thumbnails};

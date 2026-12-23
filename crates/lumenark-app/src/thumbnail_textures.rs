@@ -1,0 +1,156 @@
+//! Thumbnails on the graphics card, loaded when they are needed.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use eframe::egui;
+use image::RgbaImage;
+use lumenark_core::ImageId;
+use lumenark_services::Thumbnails;
+
+use crate::app::LumenarkApp;
+use crate::tasks::{TaskError, TaskResult};
+
+/// How many thumbnails are created at the same time. Each needs memory for a
+/// complete photo.
+const MAX_RUNNING: usize = 3;
+/// How many thumbnails are kept, which is more than fit on a screen.
+const MAX_KEPT: usize = 600;
+
+/// What the background task found out about a photo.
+pub struct LoadedThumbnail {
+    /// `None` if it could not be created.
+    pub image: Option<RgbaImage>,
+    pub is_missing: bool,
+}
+
+#[derive(Default)]
+struct Entry {
+    texture: Option<egui::TextureHandle>,
+    /// Whether the thumbnail was requested since the last change of the photo.
+    is_current: bool,
+    has_failed: bool,
+    is_missing: bool,
+    /// When it was last shown.
+    last_use: u64,
+}
+
+pub struct ThumbnailTextures {
+    storage: Thumbnails,
+    entries: HashMap<ImageId, Entry>,
+    running: usize,
+    frame: u64,
+}
+
+impl ThumbnailTextures {
+    pub fn new(storage: Thumbnails) -> Self {
+        Self {
+            storage,
+            entries: HashMap::new(),
+            running: 0,
+            frame: 0,
+        }
+    }
+
+    pub fn get(&self, id: ImageId) -> Option<&egui::TextureHandle> {
+        self.entries.get(&id)?.texture.as_ref()
+    }
+
+    /// Whether there is no thumbnail because creating it failed.
+    pub fn has_failed(&self, id: ImageId) -> bool {
+        self.entries.get(&id).is_some_and(|entry| entry.has_failed)
+    }
+
+    /// Whether the file of a photo does not exist.
+    pub fn is_missing(&self, id: ImageId) -> bool {
+        self.entries.get(&id).is_some_and(|entry| entry.is_missing)
+    }
+
+    /// Load the thumbnail again. The old one is shown until then.
+    pub fn invalidate(&mut self, id: ImageId) {
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.is_current = false;
+        }
+    }
+
+    /// Load all thumbnails again, for example because files were found again.
+    pub fn invalidate_all(&mut self) {
+        for entry in self.entries.values_mut() {
+            entry.is_current = false;
+        }
+    }
+
+    pub fn finish(
+        &mut self,
+        ctx: &egui::Context,
+        id: ImageId,
+        result: Result<LoadedThumbnail, TaskError>,
+    ) {
+        self.running -= 1;
+        let entry = self.entries.entry(id).or_default();
+        let loaded = result.unwrap_or(LoadedThumbnail {
+            image: None,
+            is_missing: false,
+        });
+        entry.is_missing = loaded.is_missing;
+        entry.has_failed = loaded.image.is_none();
+        if let Some(image) = loaded.image {
+            let size = [image.width() as usize, image.height() as usize];
+            let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &image);
+            let options = egui::TextureOptions::LINEAR;
+            entry.texture = Some(ctx.load_texture("thumbnail", pixels, options));
+        }
+    }
+
+    /// Forget the thumbnails that were not shown for the longest time.
+    fn limit(&mut self) {
+        if self.entries.len() <= MAX_KEPT {
+            return;
+        }
+        let mut uses: Vec<_> = self.entries.values().map(|entry| entry.last_use).collect();
+        uses.sort_unstable();
+        let oldest = uses[uses.len() - MAX_KEPT / 2];
+        let frame = self.frame;
+        self.entries
+            .retain(|_, entry| entry.last_use >= oldest || entry.last_use == frame);
+    }
+}
+
+impl LumenarkApp {
+    /// Load missing thumbnails for photos that are visible now.
+    pub(crate) fn request_thumbnails(&mut self, ctx: &egui::Context, visible: &[ImageId]) {
+        let Some(catalog) = &self.catalog else { return };
+        let thumbnails = &mut self.library.thumbnails;
+        thumbnails.frame += 1;
+        for &id in visible {
+            let entry = thumbnails.entries.entry(id).or_default();
+            entry.last_use = thumbnails.frame;
+            if entry.is_current || thumbnails.running >= MAX_RUNNING {
+                continue;
+            }
+            entry.is_current = true;
+            let Ok((image, graph)) = catalog.get_image(id) else {
+                entry.has_failed = true;
+                continue;
+            };
+            thumbnails.running += 1;
+            let storage = thumbnails.storage.clone();
+            let renderer = Arc::clone(&self.renderer);
+            let work = move || {
+                let result = storage.load(&renderer, &image, &graph);
+                Ok(LoadedThumbnail {
+                    is_missing: !image.path.exists(),
+                    image: result
+                        .inspect_err(|e| tracing::warn!(error = %e, "No thumbnail"))
+                        .ok(),
+                })
+            };
+            self.tasks
+                .run(ctx, work, move |result| TaskResult::Thumbnail {
+                    id,
+                    result,
+                });
+        }
+        thumbnails.limit();
+    }
+}

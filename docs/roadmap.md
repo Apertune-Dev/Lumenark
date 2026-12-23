@@ -5,13 +5,16 @@ instead of repeating it. Update it when a milestone starts or finishes.
 
 ## Current status
 
-Milestones 1 to 3 are done. Milestones 4 to 7 are implemented, but nobody has
+Milestones 1 to 3 are done. Milestones 4 to 8 are implemented, but nobody has
 checked them by hand with a graphics card, on Windows, or on macOS. A review found
 that parts of milestones 4 to 6 did not work. Those are fixed in
 [fix-review-findings](../openspec/changes/fix-review-findings/).
 
-The desktop app can open a JPEG or PNG, edit it, and export it with its metadata:
+The desktop app can organize JPEG and PNG photos, edit them, and export them with
+their metadata:
 
+- **Library:** import from folders and memory cards, thumbnails, virtual folders,
+  ratings, color labels, flags, and a filter
 - **Adjustments:** white balance, light, curves, and color, for the whole photo or
   in any combination per layer
 - **Layers:** groups, opacity, blend modes, undo and redo
@@ -36,6 +39,7 @@ fallback. There is no release yet.
 | Fix review findings | Data safety, broken layer functions, reliability, releases | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/fix-review-findings/)) |
 | Visible controls | Buttons for functions that needed a key or gesture | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/visible-controls/)) |
 | M7: Adjustments | White balance, light, curves, color, several adjustments per layer | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-7-adjustments/)) |
+| M8: Library | Import, photo grid, virtual folders, ratings, labels, flags, filter | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-8-library/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -62,6 +66,12 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |
 | Undo steps are lost when another photo or virtual copy is opened | With the history stack |
 | Exports to an existing file ask in the system's file dialog. The choices "rename" and "skip" exist in `lumenark-services` but not in the app | With export presets |
-| The BLAKE3 hash of each photo is stored, but duplicates are not detected | With the Library screen |
+| Cameras that do not appear as a drive cannot be imported from. Their memory card can | With camera support |
+| Imports skip RAW files, because they cannot be opened yet | With RAW support |
+| Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
+| Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
+| Missing files are found again only by importing their new folder | Unassigned |
+| Photos cannot be removed from the library, and virtual folders cannot be moved into another one | Unassigned |
+| Keywords, smart folders, projects, and the loupe and compare views are missing | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |

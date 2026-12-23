@@ -7,6 +7,7 @@ use egui_dock::{DockState, NodeIndex};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
+use crate::import_dialog::ImportSettings;
 use crate::theme::ThemePreset;
 
 /// Dockable panel tabs. Canvas is NOT a dock tab — it is a fixed central panel.
@@ -24,6 +25,7 @@ pub struct Settings {
     /// JPEG quality of exports, from 1 to 100.
     #[serde(deserialize_with = "quality")]
     pub export_quality: u8,
+    pub import: ImportSettings,
     /// Layout of the side panels.
     #[serde(deserialize_with = "dock_or_default")]
     pub dock: DockState<Tab>,
@@ -34,6 +36,7 @@ impl Default for Settings {
         Self {
             theme: ThemePreset::default(),
             export_quality: 90,
+            import: ImportSettings::default(),
             dock: default_dock(),
         }
     }

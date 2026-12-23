@@ -109,7 +109,7 @@ pub struct AiResponse {
 - **API:** `https://api.mistral.ai/v1/`
 - **Models:** Pixtral (vision), Mistral Large (text)
 - **Best for:** Natural-language editing, auto-tagging, culling descriptions,
-  smart collection suggestions
+  smart folder suggestions
 - **Auth:** User-supplied API key stored in OS keychain (via `keyring` crate)
 
 ### 5. Hosted — Anthropic Claude

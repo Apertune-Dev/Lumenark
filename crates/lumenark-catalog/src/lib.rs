@@ -4,8 +4,10 @@
 //! edit graphs, and metadata. Uses SQLite via `rusqlite` with bundled feature.
 
 mod error;
+mod library;
 mod schema;
 mod store;
 
 pub use error::CatalogError;
+pub use library::NewPhoto;
 pub use store::Catalog;

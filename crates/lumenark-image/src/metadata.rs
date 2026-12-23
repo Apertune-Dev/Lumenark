@@ -1,5 +1,6 @@
 //! Metadata that is copied from a photo to its exports.
 
+use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
 use image::metadata::Orientation;
 
@@ -49,6 +50,23 @@ impl Metadata {
     }
 }
 
+/// When a photo was taken, according to its EXIF data. `None` if this is missing or
+/// not a real date, as with a camera whose clock was never set.
+pub(crate) fn capture_time(exif: Vec<u8>) -> Option<NaiveDateTime> {
+    let exif = exif::Reader::new().read_raw(exif).ok()?;
+    let read =
+        |tag| {
+            let field = exif.get_field(tag, exif::In::PRIMARY)?;
+            let exif::Value::Ascii(texts) = &field.value else {
+                return None;
+            };
+            let time = exif::DateTime::from_ascii(texts.first()?).ok()?;
+            NaiveDate::from_ymd_opt(time.year.into(), time.month.into(), time.day.into())?
+                .and_hms_opt(time.hour.into(), time.minute.into(), time.second.into())
+        };
+    read(exif::Tag::DateTimeOriginal).or_else(|| read(exif::Tag::DateTime))
+}
+
 /// Unlink the second directory, which describes the preview image. Its data stays,
 /// since moving the rest would break references inside of it.
 ///
@@ -88,6 +106,22 @@ mod tests {
         expected[25] = 0;
         remove_thumbnail(&mut exif).unwrap();
         assert_eq!(exif, expected);
+    }
+
+    #[test]
+    fn test_capture_time() {
+        let with_date = |date: &[u8; 20]| {
+            // One directory with one entry: DateTime, 20 characters at offset 26.
+            let mut exif = b"MM\0\x2a\0\0\0\x08\0\x01".to_vec();
+            exif.extend([0x01, 0x32, 0, 2, 0, 0, 0, 20, 0, 0, 0, 26, 0, 0, 0, 0]);
+            exif.extend(date);
+            capture_time(exif)
+        };
+        let expected = NaiveDate::from_ymd_opt(2025, 3, 14).and_then(|d| d.and_hms_opt(19, 12, 5));
+        assert_eq!(with_date(b"2025:03:14 19:12:05\0"), expected);
+        assert_eq!(with_date(b"0000:00:00 00:00:00\0"), None);
+        assert_eq!(with_date(b"                   \0"), None);
+        assert_eq!(capture_time(Vec::new()), None);
     }
 
     #[test]

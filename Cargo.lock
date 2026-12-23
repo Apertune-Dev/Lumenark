@@ -1816,6 +1816,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kamadak-exif"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8772c92c0f41c4a672cbdee6728253e5ae8fcc1c5eb5c6c676579565684bbf68"
+dependencies = [
+ "mutate_once",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1945,10 +1954,12 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "lumenark-app"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "directories",
  "eframe",
  "egui",
  "egui_dock",
+ "image",
  "lumenark-catalog",
  "lumenark-core",
  "lumenark-image",
@@ -1995,7 +2006,9 @@ name = "lumenark-image"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "chrono",
  "image",
+ "kamadak-exif",
  "lumenark-core",
  "pollster 0.4.0",
  "tempfile",
@@ -2008,6 +2021,8 @@ dependencies = [
 name = "lumenark-services"
 version = "0.1.0"
 dependencies = [
+ "blake3",
+ "chrono",
  "image",
  "lumenark-catalog",
  "lumenark-core",
@@ -2081,6 +2096,12 @@ dependencies = [
  "num-traits",
  "pxfm",
 ]
+
+[[package]]
+name = "mutate_once"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
 
 [[package]]
 name = "naga"

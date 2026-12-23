@@ -3,9 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef};
+use lumenark_core::{ColorLabel, EditGraph, Flag, ImageFormat, ImageId, ImageRef};
 use rusqlite::types::Type;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior, params,
+};
 use tracing::{debug, info};
 
 use crate::error::CatalogError;
@@ -16,7 +18,7 @@ use crate::schema;
 /// Provides CRUD operations for image references and their edit graphs.
 /// The catalog is the single source of truth for all non-destructive edits.
 pub struct Catalog {
-    conn: Connection,
+    pub(crate) conn: Connection,
     path: PathBuf,
 }
 
@@ -35,6 +37,7 @@ impl Catalog {
 
         let conn = open_connection(path)?;
         schema::initialize(&conn)?;
+        schema::enforce_references(&conn)?;
 
         info!(path = %path.display(), "Created new catalog");
 
@@ -54,6 +57,7 @@ impl Catalog {
 
         let conn = open_connection(path)?;
         schema::migrate(&conn)?;
+        schema::enforce_references(&conn)?;
 
         info!(path = %path.display(), "Opened catalog");
 
@@ -91,6 +95,7 @@ impl Catalog {
     pub fn in_memory() -> Result<Self, CatalogError> {
         let conn = Connection::open_in_memory()?;
         schema::initialize(&conn)?;
+        schema::enforce_references(&conn)?;
 
         Ok(Self {
             conn,
@@ -101,6 +106,33 @@ impl Catalog {
     /// Get the path of this catalog file.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Wait longer while another connection uses the catalog. Not for threads that
+    /// draw a window, which would freeze.
+    pub fn set_patient(&self) -> Result<(), CatalogError> {
+        self.conn.busy_timeout(Duration::from_secs(30))?;
+        Ok(())
+    }
+
+    /// Read several things that belong together. Changes by other connections in
+    /// the meantime are not visible to `read`.
+    pub fn read_consistently<T, E: From<CatalogError>>(
+        &self,
+        read: impl FnOnce(&Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let tx = self.conn.unchecked_transaction();
+        let _tx = tx.map_err(CatalogError::from)?;
+        read(self)
+    }
+
+    /// Start a change that is made completely or not at all.
+    ///
+    /// Waits for other connections at the start. Later, SQLite would fail at once if
+    /// another connection is changing something.
+    pub(crate) fn write_transaction(&self) -> Result<Transaction<'_>, CatalogError> {
+        let behavior = TransactionBehavior::Immediate;
+        Ok(Transaction::new_unchecked(&self.conn, behavior)?)
     }
 
     /// Insert a new image into the catalog with an empty edit graph.
@@ -118,8 +150,8 @@ impl Catalog {
         let graph_json = graph.to_json()?;
 
         self.conn.execute(
-            "INSERT INTO images (id, path, variant, filename, width, height, format, file_hash, imported_at, edit_graph)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT INTO images (id, path, variant, filename, width, height, format, file_hash, imported_at, captured_at, rating, label, flag, edit_graph)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 image.id.to_string(),
                 image.path.to_string_lossy().to_string(),
@@ -130,6 +162,10 @@ impl Catalog {
                 image.format.as_str(),
                 image.file_hash,
                 image.imported_at.to_rfc3339(),
+                image.captured_at.map(|time| time.format(CAPTURE_TIME).to_string()),
+                image.rating,
+                image.label.map(ColorLabel::as_str),
+                image.flag.as_number(),
                 graph_json,
             ],
         )?;
@@ -181,16 +217,21 @@ impl Catalog {
         Ok(())
     }
 
-    /// Correct the pixel size stored for a file, including its virtual copies.
-    pub fn update_image_size(
+    /// Correct what is stored about a file, including its virtual copies.
+    pub fn update_file_info(
         &self,
         path: &Path,
-        width: u32,
-        height: u32,
+        [width, height]: [u32; 2],
+        captured_at: Option<chrono::NaiveDateTime>,
     ) -> Result<(), CatalogError> {
         self.conn.execute(
-            "UPDATE images SET width = ?1, height = ?2 WHERE path = ?3",
-            params![width, height, path.to_string_lossy()],
+            "UPDATE images SET width = ?1, height = ?2, captured_at = ?3 WHERE path = ?4",
+            params![
+                width,
+                height,
+                captured_at.map(|time| time.format(CAPTURE_TIME).to_string()),
+                path.to_string_lossy()
+            ],
         )?;
         Ok(())
     }
@@ -224,7 +265,7 @@ impl Catalog {
     ///
     /// The copy starts with the edits of `id`. The file itself is not duplicated.
     pub fn create_variant(&self, id: ImageId) -> Result<ImageRef, CatalogError> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = self.write_transaction()?;
         let (mut image, mut graph) = self.get_image(id)?;
 
         let highest: u32 = self.conn.query_row(
@@ -238,6 +279,11 @@ impl Catalog {
         graph.image_id = image.id;
 
         self.insert_image_with_graph(&image, &graph)?;
+        self.conn.execute(
+            "INSERT INTO folder_images (folder_id, image_id)
+             SELECT folder_id, ?1 FROM folder_images WHERE image_id = ?2",
+            params![image.id.to_string(), id.to_string()],
+        )?;
         tx.commit()?;
         Ok(image)
     }
@@ -257,6 +303,27 @@ impl Catalog {
         Ok(image)
     }
 
+    /// Find photos with the same content, without their virtual copies.
+    pub fn find_by_hash(&self, file_hash: &str) -> Result<Vec<ImageRef>, CatalogError> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {IMAGE_COLUMNS} FROM images WHERE file_hash = ?1 AND variant = 0"
+        ))?;
+        let images = stmt
+            .query_map(params![file_hash], image_from_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(images)
+    }
+
+    /// Record that a file was moved, for the photo and its virtual copies.
+    pub fn update_path(&self, old: &Path, new: &Path) -> Result<(), CatalogError> {
+        let filename = new.file_name().unwrap_or_default().to_string_lossy();
+        self.conn.execute(
+            "UPDATE images SET path = ?1, filename = ?2 WHERE path = ?3",
+            params![new.to_string_lossy(), filename, old.to_string_lossy()],
+        )?;
+        Ok(())
+    }
+
     /// List all variants (virtual copies) of an image, ordered by variant number.
     ///
     /// Returns an empty vector if the image is not in the catalog.
@@ -271,8 +338,11 @@ impl Catalog {
 }
 
 /// Columns needed by [`image_from_row`]. Excludes the potentially large edit graph.
-const IMAGE_COLUMNS: &str =
-    "id, path, variant, filename, width, height, format, file_hash, imported_at";
+const IMAGE_COLUMNS: &str = "id, path, variant, filename, width, height, format, file_hash, imported_at, \
+     captured_at, rating, label, flag";
+
+/// Format of capture times. They have no time zone, because cameras rarely store it.
+const CAPTURE_TIME: &str = "%Y-%m-%dT%H:%M:%S";
 
 /// Convert a database row into an [`ImageRef`].
 ///
@@ -283,9 +353,12 @@ fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
     let path: String = row.get("path")?;
     let format: String = row.get("format")?;
     let imported_at: String = row.get("imported_at")?;
+    let captured_at: Option<String> = row.get("captured_at")?;
+    let label: Option<String> = row.get("label")?;
+    let flag: i8 = row.get("flag")?;
 
     Ok(ImageRef {
-        id: ImageId(uuid::Uuid::parse_str(&id).map_err(invalid_text)?),
+        id: image_id(&id)?,
         path: PathBuf::from(path),
         variant: row.get("variant")?,
         filename: row.get("filename")?,
@@ -297,7 +370,25 @@ fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
         imported_at: chrono::DateTime::parse_from_rfc3339(&imported_at)
             .map_err(invalid_text)?
             .with_timezone(&chrono::Utc),
+        captured_at: captured_at
+            .map(|time| chrono::NaiveDateTime::parse_from_str(&time, CAPTURE_TIME))
+            .transpose()
+            .map_err(invalid_text)?,
+        rating: row.get("rating")?,
+        label: label
+            .map(|name| {
+                ColorLabel::from_name(&name)
+                    .ok_or_else(|| invalid_text(format!("Unknown color label: {name}")))
+            })
+            .transpose()?,
+        flag: Flag::from_number(flag)
+            .ok_or_else(|| invalid_text(format!("Unknown flag: {flag}")))?,
     })
+}
+
+/// Parse the ID of an image as stored in the catalog.
+pub(crate) fn image_id(text: &str) -> rusqlite::Result<ImageId> {
+    Ok(ImageId(uuid::Uuid::parse_str(text).map_err(invalid_text)?))
 }
 
 /// Report a text column whose content could not be parsed.
