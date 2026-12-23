@@ -1,6 +1,6 @@
-//! Image canvas widget — displays the current image with zoom and pan.
+//! Image canvas widget — displays the current image with zoom.
 
-use eframe::egui::{self, Color32, Rect, TextureId, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, Rect, TextureId, pos2, vec2};
 use lumenark_image::View;
 
 /// Part of the canvas an image fills when fitted.
@@ -9,20 +9,15 @@ const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.1..=10.0;
 /// Factor by which the zoom buttons change the size.
 const ZOOM_STEP: f32 = 1.25;
 
-/// Zoom and pan of the central canvas.
+/// Zoom level of the central canvas. The image is always centered.
 pub struct ImageCanvas {
     /// Zoom factor (1.0 = fit to view).
     zoom: f32,
-    /// Offset of the image center from the canvas center, in points.
-    pan: Vec2,
 }
 
 impl Default for ImageCanvas {
     fn default() -> Self {
-        Self {
-            zoom: 1.0,
-            pan: Vec2::ZERO,
-        }
+        Self { zoom: 1.0 }
     }
 }
 
@@ -111,28 +106,20 @@ impl ImageCanvas {
         });
     }
 
-    /// Change the size and keep what is in the center of the canvas there.
+    /// Change the zoom level. The image stays centered on the canvas.
     fn zoom_by(&mut self, factor: f32) {
-        let zoom = (self.zoom * factor).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
-        self.pan *= zoom / self.zoom;
-        self.zoom = zoom;
+        self.zoom = (self.zoom * factor).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
     }
 
-    /// Zoom with the scroll wheel, pan by dragging, reset with a double-click.
+    /// Zoom with the scroll wheel, reset with a double-click.
+    /// The image is always centered — it cannot be panned.
     fn handle_input(&mut self, ui: &egui::Ui, area: Rect) {
-        let response = ui.interact(
-            area,
-            ui.scope_id().with("canvas"),
-            egui::Sense::click_and_drag(),
-        );
+        let response = ui.interact(area, ui.scope_id().with("canvas"), egui::Sense::click());
         // Not `hovered`, which is false below the handles and tools for masks.
         if ui.rect_contains_pointer(area) {
             let scroll = scrolled_points(ui, area);
             self.zoom =
                 (self.zoom * (scroll * 0.001).exp()).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
-        }
-        if response.dragged() {
-            self.pan += response.drag_delta();
         }
         if response.double_clicked() {
             self.reset_view();
@@ -140,15 +127,11 @@ impl ImageCanvas {
     }
 
     /// Where the whole image lies, including parts outside the canvas.
+    /// The image is always centered on the canvas.
     pub fn image_rect(&self, area: Rect, [width, height]: [u32; 2]) -> Rect {
         let image = vec2(width as f32, height as f32);
         let fit = (area.width() / image.x).min(area.height() / image.y) * FIT_MARGIN;
-        Rect::from_center_size(area.center() + self.pan, image * fit * self.zoom)
-    }
-
-    /// Move the image on the screen.
-    pub fn pan_by(&mut self, offset: Vec2) {
-        self.pan += offset;
+        Rect::from_center_size(area.center(), image * fit * self.zoom)
     }
 }
 
@@ -258,17 +241,16 @@ mod tests {
     }
 
     #[test]
-    fn test_zoom_buttons_keep_the_center() {
+    fn test_zoom_keeps_image_centered() {
         let mut canvas = ImageCanvas::default();
-        canvas.pan_by(vec2(80.0, -30.0));
-        let center_on_image = |canvas: &ImageCanvas| {
-            let rect = canvas.image_rect(AREA, IMAGE);
-            ((AREA.center() - rect.min) / rect.size()).into()
-        };
-        let before: [f32; 2] = center_on_image(&canvas);
         for factor in [ZOOM_STEP, ZOOM_STEP, 1.0 / ZOOM_STEP, 1000.0] {
             canvas.zoom_by(factor);
-            assert_close(center_on_image(&canvas), before);
+            let rect = canvas.image_rect(AREA, IMAGE);
+            // The image center must always match the canvas center.
+            assert_close(
+                [rect.center().x, rect.center().y],
+                [AREA.center().x, AREA.center().y],
+            );
         }
         assert_eq!(canvas.zoom, 10.0);
     }
