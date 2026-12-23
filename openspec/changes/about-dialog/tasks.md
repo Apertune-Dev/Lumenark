@@ -7,10 +7,11 @@
 
 ## 2. About dialog and application menu
 
-- [ ] A small menu next to the "Lumenark" logo in the top-left of the toolbar, with "Settings…" and "About…" entries; the "⚙" toolbar button is removed
+- [ ] A menu button with a hamburger icon where the "⚙" toolbar button sits today, with "Settings…", "Catalog backup…", and "About…" entries; the "⚙" button is removed
+- [ ] Each entry opens its window: the Settings window, the existing backup window of the `catalog-backup` change, and the About dialog
 - [ ] An "About Lumenark" `egui::Window` following the Settings window pattern, showing the version, the Apache-2.0 license with a link, and the credits list; it opens from the menu
-- [ ] The Settings window's bottom credits block (version, Lensfun links) is removed so credits are not duplicated
-- [ ] Manual check: both windows open from the menu, the dialog shows the correct version, and the license links open in the browser
+- [ ] The Settings window's bottom credits block (version, Lensfun links) and its "Backups…" button are removed so windows are not reachable from two places
+- [ ] Manual check: all three windows open from the menu, the dialog shows the correct version, and the license links open in the browser
 
 ## 3. Roadmap
 

@@ -11,17 +11,22 @@ license, with a link where the license requires one. The credits SHALL
 include the lens database, and SHALL gain an entry for every data
 source the application adds, such as map tiles and place-name data.
 
-The application SHALL provide a menu next to its logo in the top-left
-corner of the main window, from which the About dialog SHALL be
-openable.
+The application SHALL provide a menu button with a hamburger icon in
+the main window's toolbar, in place of a dedicated settings button.
+The menu SHALL contain entries for the settings, the catalog backups,
+and the About dialog, each opening its window.
 
 #### Scenario: Open the About dialog
 - **WHEN** a user opens the About dialog
 - **THEN** the dialog SHALL show the version of the application, its Apache-2.0 license, and the list of credits
 
 #### Scenario: Open from the application menu
-- **WHEN** a user chooses About in the menu next to the application logo
+- **WHEN** a user chooses About in the hamburger menu
 - **THEN** the About dialog SHALL open
+
+#### Scenario: Application menu entries
+- **WHEN** a user opens the hamburger menu
+- **THEN** it SHALL show entries for the settings, the catalog backups, and the About dialog
 
 #### Scenario: Lens data credit
 - **WHEN** a user opens the About dialog
