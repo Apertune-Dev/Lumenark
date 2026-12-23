@@ -11,8 +11,9 @@ use lumenark_core::{
     MixerColor,
 };
 use lumenark_services::{
-    BitDepth, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer, ServiceError,
-    add_layer, export_image, export_image_with_policy, open_image,
+    BitDepth, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer, RepairSettings,
+    ServiceError, add_layer, add_repair, clear_repairs, export_image, export_image_with_policy,
+    move_repair_source, open_image, remove_repair,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
@@ -446,4 +447,78 @@ fn colors_picked_and_graded_are_saved_and_exported() {
     assert!((0..3).all(|i| unchanged[i].abs_diff(red[i]) <= 1));
     let [r, _, b, _] = exported.get_pixel(25, 5).0;
     assert!(r > 135 && b < 120, "{r} {b}");
+}
+
+#[test]
+fn repaired_dust_is_saved_undone_and_exported() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dust.png");
+    let clean = |x: u32| Rgba([100 + (x / 4) as u8, 120, 140, 255]);
+    let is_dust = |x: u32, y: u32| (x as f32 - 60.0).hypot(y as f32 - 40.0) < 3.0;
+    let photo = RgbaImage::from_fn(200, 100, |x, y| {
+        if is_dust(x, y) {
+            Rgba([30, 30, 30, 255])
+        } else {
+            clean(x)
+        }
+    });
+    photo.save(&path).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let catalog = Catalog::in_memory().unwrap();
+    let mut session = open_image(Some(&catalog), &Renderer::cpu(), &path).unwrap();
+    let mut lens = session.graph().lens.clone();
+    lens.manual.distortion = 40.0;
+    session.set_lens(lens);
+    session.finish_step();
+
+    // Where the dust is while the lens is corrected.
+    let [x, y] = [60.0 / 200.0, 40.0 / 100.0];
+    let mut shown = [x, y];
+    for _ in 0..20 {
+        let index = add_repair(&mut session, &[shown], RepairSettings::default());
+        let [found_x, found_y] = session.graph().repairs[index.unwrap()].points[0];
+        shown = [shown[0] + x - found_x, shown[1] + y - found_y];
+        remove_repair(&mut session, 0).unwrap();
+    }
+    let settings = RepairSettings {
+        radius: 0.03,
+        ..RepairSettings::default()
+    };
+    let index = add_repair(&mut session, &[shown], settings).unwrap();
+    let place = session.repair_places()[index].area[0];
+    assert!((place[0] - shown[0]).abs() < 1e-3 && (place[1] - shown[1]).abs() < 1e-3);
+    session.finish_step();
+
+    // It stays on the dust without the correction.
+    session.set_lens(Default::default());
+    session.finish_step();
+    session.save(&catalog).unwrap();
+    let export = |session: &lumenark_services::ImageSession, name: &str| {
+        let output = dir.path().join(name);
+        export_image(Some(&catalog), &Renderer::cpu(), session, &output, OPTIONS).unwrap();
+        image::open(&output).unwrap().to_rgba8()
+    };
+    let mut reopened = open_image(Some(&catalog), &Renderer::cpu(), &path).unwrap();
+    let result = export(&reopened, "repaired.png");
+    for (x, y, pixel) in result.enumerate_pixels() {
+        assert!(
+            (0..3).all(|i| pixel[i].abs_diff(clean(x)[i]) <= 1),
+            "{x}, {y}"
+        );
+    }
+
+    assert!(reopened.undo() && reopened.undo());
+    assert!(reopened.graph().repairs.is_empty());
+    assert!(reopened.redo());
+    move_repair_source(&mut reopened, 0, [5.0, 0.5]).unwrap();
+    let repair = &reopened.graph().repairs[0];
+    assert!(repair.points[0][0] + repair.offset[0] <= 1.0);
+    clear_repairs(&mut reopened);
+    reopened.set_lens(Default::default());
+    assert_eq!(export(&reopened, "original.png"), photo);
+    assert!(matches!(
+        remove_repair(&mut reopened, 0),
+        Err(ServiceError::RepairNotFound)
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }

@@ -14,6 +14,7 @@ mod edit_graph_v3;
 mod edit_graph_v4;
 mod edit_graph_v5;
 mod edit_graph_v6;
+mod edit_graph_v7;
 mod error;
 mod geometry;
 mod image_ref;
@@ -21,6 +22,7 @@ mod lens;
 mod library;
 mod mask;
 mod mask_image;
+mod repair;
 
 pub use adjustments::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, NoiseReduction,
@@ -39,3 +41,4 @@ pub use library::{
 };
 pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};
 pub use mask_image::MaskImage;
+pub use repair::{Repair, RepairKind};

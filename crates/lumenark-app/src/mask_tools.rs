@@ -34,6 +34,8 @@ pub enum CanvasTool {
     Crop,
     /// Draw a line that should be horizontal or vertical.
     Level,
+    /// Replace blemishes with other parts of the photo.
+    Repair,
     /// Paint on a brush mask.
     Brush,
     /// Choose the brightness of a luminance range mask.

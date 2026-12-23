@@ -23,6 +23,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
   wheels, for the whole photo or separately in every layer
 - **Crop:** aspect ratios, straighten, turn, and flip
 - **Detail:** sharpening and noise reduction, for the whole photo or in layers
+- **Repair:** remove dust, blemishes, and thin lines by healing or cloning
 - **Lens:** correct distortion, color fringes, and dark corners with a profile or by hand
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails
 - **Masks:** gradients, brush, brightness range, and subject by color, edited on the photo
@@ -59,6 +60,7 @@ fallback. There is no release yet.
 | Develop tabs and lens correction | Tabs for Light, Color, Mask, Lens, Crop, and Info. Lens profiles from Lensfun | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/develop-tabs-lens/)) |
 | Sharpening and noise reduction | Detail tab with a 100% view. Both for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/detail-sharpening-noise/)) |
 | Color mixer and color grading | 8 colors with hue, saturation, and luminance. Color wheels for shadows, midtones, and highlights | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-mixer-grading/)) |
+| Spot removal | Heal and clone spots and painted lines, below all layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/spot-removal/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -87,7 +89,10 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The soft proof of the mockups is missing | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
 | Purple and green fringes at bright edges cannot be removed. Own lens profiles cannot be imported | Unassigned |
-| New RAW photos start without sharpening and noise reduction. Single hot pixels stay | Unassigned |
+| New RAW photos start without sharpening and noise reduction. Single hot pixels stay, unless the user repairs them by hand | Unassigned |
+| Dust is not found automatically, and repairs cannot be copied to other photos | Unassigned |
+| Very large repairs take a moment to calculate, so moving them is not smooth | Unassigned |
+| Subject selection, color pickers, and layer thumbnails still see what was repaired | Unassigned |
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |

@@ -13,6 +13,7 @@ mod import;
 mod layers;
 mod library;
 mod photo_import;
+mod repairs;
 mod session;
 mod thumbnails;
 mod usb_camera;
@@ -39,6 +40,10 @@ pub use lumenark_image::{BitDepth, EncodeOptions, Renderer};
 pub use photo_import::{
     Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
     find_devices, is_on_camera,
+};
+pub use repairs::{
+    RepairPlace, RepairSettings, add_repair, clear_repairs, find_other_source, middle_of,
+    move_repair, move_repair_source, remove_repair, set_repair_settings,
 };
 pub use session::{ImageSession, Shown, SubjectSearch};
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};

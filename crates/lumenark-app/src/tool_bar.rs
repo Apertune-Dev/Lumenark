@@ -14,11 +14,25 @@ const ICON: f32 = 18.0;
 /// The bar shows names next to the icons if it is at least this wide.
 const WIDTH_WITH_NAMES: f32 = 1040.0;
 
+/// The edge of a plaster from the bottom left to the top right.
+const PLASTER: [(f32, f32); 9] = [
+    (11.5, 1.8),
+    (13.8, 1.8),
+    (16.2, 4.2),
+    (16.2, 6.5),
+    (6.5, 16.2),
+    (4.2, 16.2),
+    (1.8, 13.8),
+    (1.8, 11.5),
+    (11.5, 1.8),
+];
+
 /// Also used for the tabs beside the photo.
 #[derive(Clone, Copy)]
 pub enum Icon {
     Move,
     Crop,
+    Repair,
     Brush,
     Linear,
     Radial,
@@ -57,13 +71,20 @@ impl LumenarkApp {
 
         let shortcuts = self.settings.shortcuts.clone();
         // (tool, icon, name, help, optional shortcut action)
-        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 6] = [
+        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 7] = [
             (
                 CanvasTool::None,
                 Icon::Move,
                 "Cursor",
                 "Select layers and drag mask handles",
                 Some(ShortcutAction::ToolCursor),
+            ),
+            (
+                CanvasTool::Repair,
+                Icon::Repair,
+                "Repair",
+                "Remove dust, blemishes, and thin lines",
+                Some(ShortcutAction::ToolRepair),
             ),
             (
                 CanvasTool::Brush,
@@ -103,14 +124,14 @@ impl LumenarkApp {
         ];
         for (index, (tool, icon, name, help, action)) in tools.into_iter().enumerate() {
             // Tools for the whole photo, then those for layers.
-            if index == 1 {
+            if index == 2 {
                 ui.separator();
             }
             let mut help = help.to_string();
             if let Some(action) = action {
                 help += &format!(" ({})", shortcuts.get(action).format());
             }
-            if index >= 1 {
+            if index >= 2 {
                 help += &format!(
                     ".\nAdds to the mask of the selected layer. If the background is \
                      selected, it creates a layer ({command}+Z removes it)."
@@ -285,6 +306,12 @@ impl Icon {
             Self::Crop => {
                 line(&[(4.5, 1.0), (4.5, 13.5), (17.0, 13.5)]);
                 line(&[(1.0, 4.5), (13.5, 4.5), (13.5, 17.0)]);
+            }
+            Self::Repair => {
+                line(&PLASTER);
+                for (x, y) in [(9.0, 7.0), (11.0, 9.0), (7.0, 9.0), (9.0, 11.0)] {
+                    painter.circle_filled(at(x, y), 0.9, color);
+                }
             }
             Self::Brush => {
                 line(&[(16.0, 2.0), (8.0, 10.0)]);

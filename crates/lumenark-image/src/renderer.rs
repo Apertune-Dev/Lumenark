@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use image::RgbaImage;
-use lumenark_core::{Adjustments, EditGraph, LensCorrection, Mask, MaskImage, MixerColor};
+use lumenark_core::{Adjustments, EditGraph, LensCorrection, Mask, MaskImage, MixerColor, Repair};
 use tracing::{info, warn};
 
 use crate::adjust::{self, Adjust};
@@ -18,6 +18,7 @@ use crate::lens::Warp;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::plan::Plan;
+use crate::repair::{self, Patch, PatchCache, changed_areas};
 use crate::source::Source;
 use crate::subject;
 use crate::view::View;
@@ -39,9 +40,19 @@ struct Fallback {
     notice: Option<String>,
 }
 
+/// A photo that contains some patches.
+struct RepairedCopy {
+    patches: Vec<Arc<Patch>>,
+    source: Arc<Source>,
+}
+
 /// A decoded photo, ready to render.
 pub struct Photo {
-    source: Source,
+    source: Arc<Source>,
+    /// The parts that the latest repairs replaced.
+    patches: Mutex<PatchCache>,
+    /// A copy with patches, only made if the CPU renders repairs.
+    repaired: Mutex<Option<RepairedCopy>>,
     look: Option<Arc<Look>>,
     /// Missing without a GPU, or if the photo did not fit into its memory.
     gpu: Option<GpuSource>,
@@ -130,7 +141,9 @@ impl Renderer {
                 .ok()
         });
         Photo {
-            source: Source::new(image),
+            source: Arc::new(Source::new(image)),
+            patches: Mutex::default(),
+            repaired: Mutex::default(),
             look: look.map(Arc::new),
             gpu,
         }
@@ -151,12 +164,13 @@ impl Renderer {
             plan.show_mask(mask);
         }
         let display = self.display();
-        self.on_gpu(photo, |gpu, source| {
+        let patches = photo.patches(&graph.repairs);
+        self.on_repaired(photo, &patches, |gpu, source| {
             gpu.render_for_display(source, &plan, view, &display)
                 .map(Preview::Texture)
         })
         .unwrap_or_else(|| {
-            let image = cpu::render_plan(&photo.source, &plan, view);
+            let image = cpu::render_plan(&photo.repaired(&patches), &plan, view);
             Ok(Preview::Image(display.convert(&image)))
         })
     }
@@ -165,6 +179,8 @@ impl Renderer {
     ///
     /// Used for small thumbnails where the GPU round-trip overhead exceeds
     /// the benefit. Returns display-ready pixels.
+    ///
+    /// Leaves out repairs, which would need a second copy of the whole photo in memory.
     pub fn preview_cpu(
         &self,
         photo: &Photo,
@@ -181,12 +197,16 @@ impl Renderer {
     pub fn render_full(&self, photo: &Photo, graph: &EditGraph) -> Result<LinearImage, ImageError> {
         let plan = photo.plan(graph)?;
 
+        let patches = photo.patches(&graph.repairs);
+
         // Copying to and from the GPU takes longer than one multiplication.
-        if plan.uniform_gain().is_some() {
+        if plan.uniform_gain().is_some() && patches.is_empty() {
             return Ok(cpu::render_full(&photo.source, &plan));
         }
-        self.on_gpu(photo, |gpu, source| gpu.render_full(source, &plan))
-            .unwrap_or_else(|| Ok(cpu::render_full(&photo.source, &plan)))
+        self.on_repaired(photo, &patches, |gpu, source| {
+            gpu.render_full(source, &plan)
+        })
+        .unwrap_or_else(|| Ok(cpu::render_full(&photo.repaired(&patches), &plan)))
     }
 
     /// Start calculating the histogram of the whole photo with its edits.
@@ -198,7 +218,8 @@ impl Renderer {
         graph: &EditGraph,
     ) -> Result<HistogramTask, ImageError> {
         let plan = photo.plan(graph)?;
-        self.on_gpu(photo, |gpu, source| {
+        let patches = photo.patches(&graph.repairs);
+        self.on_repaired(photo, &patches, |gpu, source| {
             gpu.start_histogram(source, &plan).map(TaskState::Running)
         })
         .unwrap_or_else(|| cpu_histogram(photo, graph).map(TaskState::Finished))
@@ -261,6 +282,20 @@ impl Renderer {
         }
     }
 
+    /// Like [`on_gpu`](Self::on_gpu), with the patches in the photo.
+    fn on_repaired<T>(
+        &self,
+        photo: &Photo,
+        patches: &[Arc<Patch>],
+        render: impl FnOnce(&GpuRenderer, &GpuSource) -> Result<T, ImageError>,
+    ) -> Option<Result<T, ImageError>> {
+        self.on_gpu(photo, |gpu, source| {
+            // Another thread can render the same photo with other repairs.
+            let _shown = gpu.show_patches(source, photo.source.image(), patches)?;
+            render(gpu, source)
+        })
+    }
+
     /// Log a GPU problem and keep it for the user, unless it is the same as before.
     fn report_fallback(&self, error: &ImageError) {
         let reason = error.to_string();
@@ -284,13 +319,69 @@ fn cpu_histogram(photo: &Photo, graph: &EditGraph) -> Result<Box<Histogram>, Ima
     // compared to the GPU sample rate while staying visually accurate.
     let plan = photo.plan(graph)?;
     let view = crate::histogram::cpu_sample_view(plan.geometry.output_size(photo.size()));
-    let image = cpu::render_plan(&photo.source, &plan, view);
+    let source = photo.repaired(&photo.patches(&graph.repairs));
+    let image = cpu::render_plan(&source, &plan, view);
     Ok(Box::new(Histogram::of(&image.to_rgba8())))
 }
 
 impl Photo {
     fn plan(&self, graph: &EditGraph) -> Result<Plan, ImageError> {
         Plan::new(graph, self.look.as_ref())
+    }
+
+    fn patches(&self, repairs: &[Repair]) -> Vec<Arc<Patch>> {
+        let mut cache = self.patches.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.patches(self.source.image(), repairs)
+    }
+
+    /// The photo with patches, for the CPU.
+    fn repaired(&self, patches: &[Arc<Patch>]) -> Arc<Source> {
+        if patches.is_empty() {
+            return Arc::clone(&self.source);
+        }
+        let mut repaired = self.repaired.lock().unwrap_or_else(PoisonError::into_inner);
+        let RepairedCopy {
+            patches: shown,
+            mut source,
+        } = repaired.take().unwrap_or_else(|| RepairedCopy {
+            patches: Vec::new(),
+            source: Arc::new(self.source.duplicate()),
+        });
+        let areas = changed_areas(&shown, patches);
+        let original = self.source.image();
+        if let Some(source) = Arc::get_mut(&mut source) {
+            source.repair(original, patches, &areas);
+        } else if !areas.is_empty() {
+            // Another thread still renders it.
+            let mut copy = self.source.duplicate();
+            copy.repair(original, patches, &changed_areas(&[], patches));
+            source = Arc::new(copy);
+        }
+        *repaired = Some(RepairedCopy {
+            patches: patches.to_vec(),
+            source: Arc::clone(&source),
+        });
+        source
+    }
+
+    /// Find a part of the photo to replace the area of a repair with, and return its offset.
+    /// `None` if there is no room.
+    ///
+    /// It uses the result of the first `earlier` of all `repairs`. `avoid` is an offset that
+    /// does not fit.
+    pub fn find_repair_offset(
+        &self,
+        repair: &Repair,
+        repairs: &[Repair],
+        earlier: usize,
+        avoid: Option<[f32; 2]>,
+    ) -> Option<[f32; 2]> {
+        let photo = self.source.image();
+        let patches = {
+            let mut cache = self.patches.lock().unwrap_or_else(PoisonError::into_inner);
+            cache.first_patches(photo, repairs, earlier)
+        };
+        repair::find_offset(photo, &patches, repair, avoid)
     }
 
     /// Find what stands out in an area, given as its top left and bottom right corner in
@@ -314,7 +405,7 @@ impl Photo {
 
     /// Where a position in the photo with a corrected lens is in the original one. Both
     /// are fractions of its size.
-    fn original_position(&self, position: [f32; 2], lens: &LensCorrection) -> [f32; 2] {
+    pub fn original_position(&self, position: [f32; 2], lens: &LensCorrection) -> [f32; 2] {
         let size = self.size();
         let Some(warp) = Warp::new(lens, size) else {
             return position;
@@ -322,6 +413,22 @@ impl Photo {
         let pixel = [0, 1].map(|axis| position[axis] * size[axis] as f32);
         let ([_, green, _], _) = warp.source(pixel);
         [0, 1].map(|axis| green[axis] / size[axis] as f32)
+    }
+
+    /// The reverse of [`original_position`](Self::original_position).
+    pub fn corrected_position(&self, position: [f32; 2], lens: &LensCorrection) -> [f32; 2] {
+        /// Lenses change positions little, so each step removes most of the error.
+        const STEPS: usize = 12;
+
+        if lens.is_neutral() {
+            return position;
+        }
+        let mut corrected = position;
+        for _ in 0..STEPS {
+            let found = self.original_position(corrected, lens);
+            corrected = [0, 1].map(|axis| corrected[axis] + position[axis] - found[axis]);
+        }
+        corrected
     }
 
     /// Width and height of the whole photo in pixels.

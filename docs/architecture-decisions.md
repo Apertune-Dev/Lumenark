@@ -824,6 +824,41 @@ midtones, and highlights. Both need a place in the fixed order of ADR-014.
 
 ---
 
+## ADR-024: Repairs of the Photo below All Layers
+
+**Status:** Accepted
+**Date:** 2026-12
+
+### Context
+The first designs had a layer type for clone and heal. A repair copies pixels from elsewhere in
+the photo, while all other steps change each pixel on its own or with close ones.
+
+### Decision
+1. **Repairs belong to the photo, not to layers.** They come before the lens correction and
+   everything else.
+2. **Positions refer to the original photo**, so repairs stay in place when the lens correction
+   changes.
+3. **The CPU calculates patches**, and both renderers put them into their copy of the photo.
+4. **The source is chosen once and saved.**
+
+### Rationale
+- **Below everything:** Dust is in the photo itself. Copied pixels get the same adjustments as
+  their new surroundings
+- **Patches:** The same result on every device, and no cost for rendering after a repair is done
+
+### Alternatives Considered
+- **A layer:** Allows opacity and blend modes. But adjustments below it would have to be rendered
+  for the source as well, and masks by brightness would still see the dust
+- **A step on the GPU:** Smoothing over large areas needs many passes, and every preview would
+  repeat them
+
+### Consequences
+- The edit graph has version 8. Older versions of the app cannot read it
+- Without a graphics card, photos with repairs need twice as much memory
+- Subject selection, color pickers, and layer thumbnails still read the photo without repairs
+
+---
+
 ## ADR Index
 
 | ADR | Title | Status |
@@ -851,6 +886,7 @@ midtones, and highlights. Both need a place in the fixed order of ADR-014.
 | 021 | Lens Correction with the Data of Lensfun, but Not Its Library | Accepted |
 | 022 | Sharpening and Noise Reduction in Every Layer | Accepted |
 | 023 | Color Mixer and Color Grading | Accepted |
+| 024 | Repairs of the Photo below All Layers | Accepted |
 
 ## Amending ADRs
 

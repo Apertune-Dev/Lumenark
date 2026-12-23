@@ -23,12 +23,13 @@ use crate::error::ImageError;
 use crate::histogram::{Histogram, sample_view};
 use crate::linear_image::{LinearImage, Pixel};
 use crate::plan::{Combine, Operation, Plan, Step};
+use crate::repair::Patch;
 use crate::view::{Sampling, View};
 use params::{CombineParams, LensParams, PieceParams, SampleParams, ShapeParams, table_params};
 use pipelines::{Pipelines, WORKING_FORMAT};
 use shaders::ShaderSources;
 
-pub use source::GpuSource;
+pub use source::{GpuSource, ShownPatches};
 
 /// Largest width and height of the pieces that exports are rendered in.
 const EXPORT_TILE_SIZE: u32 = 2048;
@@ -168,6 +169,20 @@ impl GpuRenderer {
         check_size([image.width(), image.height()])?;
         let _guard = self.lock();
         self.catch_errors(|| GpuSource::upload(&self.device, &self.queue, &self.pipelines(), image))
+    }
+
+    /// Make a photo in GPU memory contain exactly these patches, as long as the result is
+    /// kept. `original` is the photo without them.
+    pub(crate) fn show_patches<'a>(
+        &self,
+        source: &'a GpuSource,
+        original: &LinearImage,
+        patches: &[Arc<Patch>],
+    ) -> Result<ShownPatches<'a>, ImageError> {
+        let (device, queue) = (&self.device, &self.queue);
+        self.catch_errors(|| {
+            source.show_patches(device, queue, &self.pipelines(), original, patches)
+        })
     }
 
     /// Render part of a photo to a texture in linear light.

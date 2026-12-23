@@ -974,3 +974,64 @@ fn test_filters_have_no_seams_between_tiles() {
         assert_close(name, "tiles", &tiles, &whole.to_rgba8(), 1);
     }
 }
+
+#[test]
+fn test_repairs_reach_the_texture_and_can_be_removed() {
+    use crate::repair::{Area, PatchCache, Patched};
+    use lumenark_core::{Repair, RepairKind};
+
+    let image = LinearImage::from(photo(300, 200));
+    let repair = |kind, points, offset| Repair {
+        kind,
+        points,
+        radius: 0.06,
+        softness: 0.4,
+        offset,
+    };
+    let repairs = [
+        repair(RepairKind::Heal, vec![[0.43, 0.5]], [0.2, 0.1]),
+        repair(
+            RepairKind::Clone,
+            vec![[0.1, 0.9], [0.9, 0.99]],
+            [0.0, -0.4],
+        ),
+    ];
+    let patches = PatchCache::default().patches(&image, &repairs);
+    let whole = Area::whole(image.dimensions());
+    let repaired = Patched::new(&image, &patches, &whole).copy(&whole);
+    let plan = plan(&graph(vec![]));
+    let views = [[300, 200], [75, 50], [20, 13]].map(|output| View {
+        output,
+        ..View::full([300, 200])
+    });
+    let cases = [
+        ("repaired", &patches[..], &repaired),
+        ("only the last", &patches[patches.len() - 1..], &image),
+        ("removed", &[], &image),
+    ];
+    for (name, renderer) in RENDERERS.iter() {
+        let whole = renderer.upload(&image).unwrap();
+        let tiled = GpuSource::upload_tiles(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.pipelines(),
+            &image,
+            [64, 64],
+        );
+        for (source, (case, patches, content)) in [&whole, &tiled]
+            .into_iter()
+            .flat_map(|source| cases.map(|case| (source, case)))
+        {
+            let shown = renderer.show_patches(source, &image, patches).unwrap();
+            if case == "only the last" {
+                continue;
+            }
+            for view in views {
+                let expected = crate::cpu::render_plan(&Source::new(content.clone()), &plan, view);
+                let actual = renderer.render_to_image(source, &plan, view).unwrap();
+                assert_close(name, case, &actual, &expected.to_rgba8(), 1);
+            }
+            drop(shown);
+        }
+    }
+}

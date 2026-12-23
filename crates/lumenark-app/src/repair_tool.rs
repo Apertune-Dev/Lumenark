@@ -1,0 +1,449 @@
+//! Repairing blemishes directly on the photo, and the settings for it.
+
+use eframe::egui::{
+    self, Color32, CursorIcon, Event, PointerButton, Pos2, Rect, Sense, Stroke, Vec2,
+};
+use lumenark_core::{Repair, RepairKind};
+use lumenark_services::{
+    RepairPlace, RepairSettings, add_repair, clear_repairs, find_other_source, middle_of,
+    move_repair, move_repair_source, remove_repair, set_repair_settings,
+};
+
+use crate::adjustments_panel::slider;
+use crate::app::LumenarkApp;
+use crate::mask_tools::{CanvasTool, draw_line_with_shadow};
+use crate::screen_map::ScreenMap;
+
+/// Smallest radius around a repair that reacts to the pointer, in points.
+const LEAST_REACH: f32 = 8.0;
+const SELECTED: Color32 = Color32::from_rgb(90, 170, 255);
+/// How much one key press changes the size.
+const SIZE_FACTOR: f32 = 1.15;
+
+/// Settings for new repairs, and the repair that is changed.
+#[derive(Default)]
+pub struct RepairTool {
+    settings: RepairSettings,
+    selected: Option<usize>,
+    /// The path that the user is painting, on the shown photo.
+    painted: Vec<[f32; 2]>,
+    /// Where a dragged repair is, seen from the pointer.
+    grab_offset: Vec2,
+}
+
+/// What the user did with a repair on the photo.
+enum Action {
+    Select(usize),
+    Move(usize, Pos2),
+    MoveSource(usize, Pos2),
+    Add(Vec<[f32; 2]>),
+}
+
+impl RepairTool {
+    pub fn select(&mut self, index: Option<usize>) {
+        self.selected = index;
+        self.painted.clear();
+    }
+
+    /// Show all repairs and let the user change them.
+    fn ui(
+        &mut self,
+        ui: &egui::Ui,
+        area: Rect,
+        map: &ScreenMap,
+        places: &[RepairPlace],
+        radii: &[f32],
+    ) -> Option<Action> {
+        // Repairs are added later, so they are above and get the clicks.
+        let mut action = self.paint(ui, area, map);
+        let mut is_over_repair = false;
+        let handle = |path: &[[f32; 2]], radius: f32| {
+            let center = path.get(middle_of(path)).map(|point| map.to_screen(*point));
+            let reach = (radius * map.size().x).max(LEAST_REACH);
+            center.map(|center| {
+                (
+                    center,
+                    Rect::from_center_size(center, Vec2::splat(2.0 * reach)),
+                )
+            })
+        };
+        for (index, (place, radius)) in places.iter().zip(radii).enumerate() {
+            let is_selected = self.selected == Some(index);
+            let parts = [(&place.area, false), (&place.source, true)];
+            for (path, is_source) in parts {
+                if is_source && !is_selected {
+                    continue;
+                }
+                let Some((center, reach)) = handle(path, *radius) else {
+                    continue;
+                };
+                let id = ui.scope_id().with(("repair", index, is_source));
+                let response = ui
+                    .interact(reach, id, Sense::click_and_drag())
+                    .on_hover_and_drag_cursor(CursorIcon::Grab);
+                is_over_repair |= response.contains_pointer() || response.dragged();
+                if response.drag_started_by(PointerButton::Primary)
+                    && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+                {
+                    self.grab_offset = center - origin;
+                }
+                if response.dragged_by(PointerButton::Primary)
+                    && let Some(pointer) = response.interact_pointer_pos()
+                {
+                    let target = pointer + self.grab_offset;
+                    action = Some(if is_source {
+                        Action::MoveSource(index, target)
+                    } else {
+                        Action::Move(index, target)
+                    });
+                } else if response.clicked() {
+                    action = Some(Action::Select(index));
+                }
+            }
+        }
+
+        for (index, (place, radius)) in places.iter().zip(radii).enumerate() {
+            let radius = radius * map.size().x;
+            let on_screen =
+                |path: &[[f32; 2]]| path.iter().map(|p| map.to_screen(*p)).collect::<Vec<_>>();
+            let (path, source) = (on_screen(&place.area), on_screen(&place.source));
+            if self.selected != Some(index) {
+                draw_outline(ui, &path, radius, Color32::from_white_alpha(170));
+                continue;
+            }
+            let middle = middle_of(&place.area);
+            if let (Some(from), Some(to)) = (source.get(middle), path.get(middle)) {
+                draw_arrow(ui, *from, *to, radius);
+            }
+            draw_outline(ui, &source, radius, Color32::WHITE);
+            draw_outline(ui, &path, radius, SELECTED);
+        }
+
+        let radius = self.settings.radius * map.size().x;
+        let painted: Vec<_> = self.painted.iter().map(|p| map.to_screen(*p)).collect();
+        draw_outline(ui, &painted, radius, SELECTED);
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        if let Some(pointer) = pointer.filter(|pointer| area.contains(*pointer))
+            && !is_over_repair
+        {
+            draw_outline(ui, &[pointer], radius, Color32::WHITE);
+        }
+        action
+    }
+
+    /// Let the user click or paint. Returns the path once it is complete.
+    fn paint(&mut self, ui: &egui::Ui, area: Rect, map: &ScreenMap) -> Option<Action> {
+        let response = ui
+            .interact(area, ui.scope_id().with("repair"), Sense::click_and_drag())
+            .on_hover_cursor(CursorIcon::Crosshair);
+        let is_own_press = !self.painted.is_empty()
+            || response.is_pointer_button_down_on()
+            || response.clicked()
+            || response.drag_stopped();
+        if !is_own_press {
+            return None;
+        }
+        let mut finished = None;
+        // A slow frame can contain a long part of a path, or all of it.
+        for event in ui.input(|i| i.events.clone()) {
+            match event {
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    ..
+                } => {
+                    if pressed {
+                        self.painted = vec![map.to_photo(pos)];
+                    } else if !self.painted.is_empty() {
+                        self.painted.push(map.to_photo(pos));
+                        finished = Some(Action::Add(std::mem::take(&mut self.painted)));
+                    }
+                }
+                Event::PointerMoved(pos) if !self.painted.is_empty() => {
+                    self.painted.push(map.to_photo(pos));
+                }
+                _ => {}
+            }
+        }
+        // The release is missing if the window lost the focus.
+        if !ui.input(|i| i.pointer.primary_down()) {
+            self.painted.clear();
+        }
+        finished
+    }
+}
+
+impl LumenarkApp {
+    /// Show the repairs on the photo and let the user add and move them.
+    pub(crate) fn ui_repair(&mut self, ui: &mut egui::Ui, area: Rect, map: &ScreenMap) {
+        let Some(session) = &self.session else { return };
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        ui.set_clip_rect(area);
+        let places = session.repair_places();
+        let repairs = &session.graph().repairs;
+        let radii: Vec<_> = repairs.iter().map(|repair| repair.radius).collect();
+        let action = self.repair_tool.ui(&ui, area, map, &places, &radii);
+        let Some(action) = action else { return };
+        match action {
+            Action::Select(index) => self.repair_tool.select(Some(index)),
+            Action::Move(index, target) => {
+                self.repair_tool.select(Some(index));
+                self.edit("Failed to move repair", |session| {
+                    move_repair(session, index, map.to_photo(target))
+                });
+            }
+            Action::MoveSource(index, target) => {
+                self.edit("Failed to move source", |session| {
+                    move_repair_source(session, index, map.to_photo(target))
+                });
+            }
+            Action::Add(path) => {
+                let is_on_photo =
+                    |point: &[f32; 2]| point.iter().all(|value| (0.0..=1.0).contains(value));
+                if !path.iter().any(is_on_photo) {
+                    return;
+                }
+                let settings = self.repair_tool.settings;
+                let added = self.edit("Nothing repaired", |session| {
+                    add_repair(session, &path, settings)
+                });
+                if added.is_some() {
+                    self.repair_tool.select(added);
+                }
+            }
+        }
+        // The photo was drawn before the change.
+        ui.ctx().request_repaint();
+    }
+
+    /// The selected repair, unless it is gone.
+    fn selected_repair(&self) -> Option<(usize, &Repair)> {
+        let index = self.repair_tool.selected?;
+        let repair = self.session.as_ref()?.graph().repairs.get(index)?;
+        Some((index, repair))
+    }
+
+    pub(crate) fn remove_selected_repair(&mut self) {
+        let Some((index, _)) = self.selected_repair() else {
+            return;
+        };
+        self.edit("Failed to delete repair", |session| {
+            remove_repair(session, index)
+        });
+        self.repair_tool.select(None);
+        self.show_status("Deleted repair");
+    }
+
+    pub(crate) fn change_repair_size(&mut self, is_larger: bool) {
+        let selected = self.selected_repair();
+        let mut settings =
+            selected.map_or(self.repair_tool.settings, |(_, r)| RepairSettings::of(r));
+        let range = Repair::RADIUS_RANGE;
+        let factor = if is_larger {
+            SIZE_FACTOR
+        } else {
+            1.0 / SIZE_FACTOR
+        };
+        settings.radius = (settings.radius * factor).clamp(*range.start(), *range.end());
+        self.set_repair_settings(settings);
+    }
+
+    /// Use settings for the selected repair, and for new ones.
+    fn set_repair_settings(&mut self, settings: RepairSettings) {
+        self.repair_tool.settings = settings;
+        if let Some((index, _)) = self.selected_repair() {
+            self.edit("Failed to change repair", |session| {
+                set_repair_settings(session, index, settings)
+            });
+        }
+    }
+
+    /// Render the settings beside the photo while the tool is used.
+    pub(crate) fn ui_repair_settings(&mut self, ui: &mut egui::Ui) {
+        let Some(session) = &self.session else { return };
+        let count = session.graph().repairs.len();
+        let selected = self.selected_repair();
+        let current = selected.map_or(self.repair_tool.settings, |(_, r)| RepairSettings::of(r));
+        let selected = selected.map(|(index, _)| index);
+
+        ui.strong(match selected {
+            Some(index) => format!("Repair {} of {count}", index + 1),
+            None => "New repairs".to_string(),
+        });
+        ui.add_space(4.0);
+        let settings = ui_settings(ui, current);
+        if settings != current {
+            self.set_repair_settings(settings);
+        }
+
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.add_enabled_ui(selected.is_some(), |ui| {
+                let find = ui.button("Other source").on_hover_text(
+                    "Use another part of the photo. You can also drag the white circle",
+                );
+                if let (true, Some(index)) = (find.clicked(), selected) {
+                    self.edit("Nothing changed", |session| {
+                        find_other_source(session, index)
+                    });
+                }
+                let key = self
+                    .settings
+                    .shortcuts
+                    .get(crate::shortcuts::ShortcutAction::Delete);
+                let delete = ui
+                    .button("Delete")
+                    .on_hover_text(format!("Delete this repair ({})", key.format()));
+                if delete.clicked() {
+                    self.remove_selected_repair();
+                }
+            });
+        });
+        ui.horizontal_wrapped(|ui| {
+            let clear = ui.add_enabled(count > 0, egui::Button::new("Delete all"));
+            if clear.clicked() {
+                self.edit("Failed to delete repairs", |session| {
+                    clear_repairs(session);
+                    Ok(())
+                });
+                self.repair_tool.select(None);
+                self.show_status(format!("Deleted {count} repairs"));
+            }
+            if ui.button("Done").clicked() {
+                self.choose_tool(CanvasTool::None);
+            }
+        });
+        ui.add_space(8.0);
+        ui.weak("Repairs change the photo below all layers and adjustments.");
+    }
+}
+
+/// Render the settings of a repair. Returns the new ones.
+fn ui_settings(ui: &mut egui::Ui, mut settings: RepairSettings) -> RepairSettings {
+    ui.horizontal(|ui| {
+        for (kind, name, help) in [
+            (
+                RepairKind::Heal,
+                "Heal",
+                "Use the structure of another part, with the color and brightness around the spot",
+            ),
+            (RepairKind::Clone, "Clone", "Copy another part as it is"),
+        ] {
+            ui.selectable_value(&mut settings.kind, kind, name)
+                .on_hover_text(help);
+        }
+    });
+    let percent = |value: f64| format!("{:.1}%", value * 100.0);
+    let mut size = settings.radius * 2.0;
+    let range = Repair::RADIUS_RANGE;
+    let sizes = range.start() * 2.0..=range.end() * 2.0;
+    let default = Repair::DEFAULT_RADIUS * 2.0;
+    if slider(ui, "Size", &mut size, (sizes, default), 0.001, percent) {
+        settings.radius = size / 2.0;
+    }
+    let mut softness = settings.softness * 100.0;
+    let default = Repair::DEFAULT_SOFTNESS * 100.0;
+    let whole = |value: f64| format!("{value:.0}");
+    if slider(
+        ui,
+        "Softness",
+        &mut softness,
+        (0.0..=100.0, default),
+        1.0,
+        whole,
+    ) {
+        settings.softness = softness / 100.0;
+    }
+    settings
+}
+
+/// A line from the source to the repaired area, between their circles.
+fn draw_arrow(ui: &egui::Ui, from: Pos2, to: Pos2, radius: f32) {
+    const HEAD: f32 = 7.0;
+
+    let direction = (to - from).normalized();
+    if from.distance(to) <= 2.0 * radius + 2.0 * HEAD {
+        return;
+    }
+    let (from, to) = (from + direction * radius, to - direction * radius);
+    draw_line_with_shadow(ui, from, to);
+    for side in [1.0, -1.0] {
+        let end = to - direction * HEAD + direction.rot90() * side * HEAD * 0.6;
+        draw_line_with_shadow(ui, to, end);
+    }
+}
+
+/// Draw the border of everything that is closer to a path than `radius`.
+fn draw_outline(ui: &egui::Ui, path: &[Pos2], radius: f32, color: Color32) {
+    let painter = ui.painter();
+    let shadow = Stroke::new(3.0_f32, Color32::from_black_alpha(130));
+    let stroke = Stroke::new(1.5_f32, color);
+    if let [center] = path {
+        painter.circle_stroke(*center, radius, shadow);
+        painter.circle_stroke(*center, radius, stroke);
+        return;
+    }
+    let lines = outline(path, radius);
+    for stroke in [shadow, stroke] {
+        for line in &lines {
+            painter.line_segment(*line, stroke);
+        }
+    }
+}
+
+/// Short lines that surround a path.
+fn outline(path: &[Pos2], radius: f32) -> Vec<[Pos2; 2]> {
+    const PARTS: u8 = 24;
+    /// More points are not visible, but take long.
+    const MOST_POINTS: usize = 200;
+
+    let thinning = path.len().div_ceil(MOST_POINTS).max(1);
+    let mut points: Vec<_> = path.iter().step_by(thinning).copied().collect();
+    points.extend(path.last());
+    points.dedup();
+    let mut lines = Vec::new();
+    for point in &points {
+        let on_circle = |part: u8| {
+            let angle = f32::from(part) * std::f32::consts::TAU / f32::from(PARTS);
+            *point + Vec2::angled(angle) * radius
+        };
+        lines.extend((0..PARTS).map(|part| [on_circle(part), on_circle(part + 1)]));
+    }
+    for piece in points.windows(2) {
+        let side = (piece[1] - piece[0]).normalized().rot90() * radius;
+        for side in [side, -side] {
+            lines.push([piece[0] + side, piece[1] + side]);
+        }
+    }
+    // The middle of a line on a circle is a bit closer than the radius.
+    let least = radius * 0.985;
+    let is_outside = |line: &[Pos2; 2]| {
+        let middle = line[0].lerp(line[1], 0.5);
+        points.windows(2).all(|piece| {
+            let along = piece[1] - piece[0];
+            let part = (middle - piece[0]).dot(along) / along.length_sq();
+            (piece[0] + along * part.clamp(0.0, 1.0)).distance(middle) >= least
+        })
+    };
+    lines.retain(is_outside);
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::pos2;
+
+    use super::*;
+
+    #[test]
+    fn test_outline_has_nothing_inside() {
+        let path = [pos2(0.0, 0.0), pos2(20.0, 0.0), pos2(40.0, 0.0)];
+        let lines = outline(&path, 10.0);
+        let length: f32 = lines.iter().map(|[from, to]| from.distance(*to)).sum();
+        // Two long sides and two half circles.
+        let expected = 2.0 * 40.0 + std::f32::consts::TAU * 10.0;
+        assert!((length - expected).abs() < 5.0, "{length}, {expected}");
+        assert!(outline(&[], 10.0).is_empty());
+    }
+}

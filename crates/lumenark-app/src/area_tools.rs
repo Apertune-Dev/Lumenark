@@ -228,6 +228,7 @@ impl LumenarkApp {
             match self.mask_tools.tool {
                 CanvasTool::None | CanvasTool::Crop => return,
                 CanvasTool::Level => "Draw a line along something that should be level",
+                CanvasTool::Repair => "Click on a spot, or paint over it",
                 CanvasTool::Brush => "Paint. Alt erases",
                 CanvasTool::DrawLinear => "Drag from the full effect to where it ends",
                 CanvasTool::DrawRadial => "Drag from the center to the edge",

@@ -30,6 +30,7 @@ use crate::library_view::LibraryView;
 use crate::loupe::Loupe;
 use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::preview::PreviewTexture;
+use crate::repair_tool::RepairTool;
 use crate::screen_map::ScreenMap;
 use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
 use crate::tasks::{TaskError, TaskResult, Tasks};
@@ -155,6 +156,7 @@ pub struct LumenarkApp {
     pub(crate) mask_tools: MaskTools,
     /// Crop and rotation of the photo.
     pub(crate) crop_tool: CropTool,
+    pub(crate) repair_tool: RepairTool,
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
     /// Mass export dialog for selected library photos.
@@ -234,6 +236,7 @@ impl LumenarkApp {
             adjustment_tools: AdjustmentTools::default(),
             mask_tools: MaskTools::default(),
             crop_tool: CropTool::default(),
+            repair_tool: RepairTool::default(),
             lens_panel: LensPanel::default(),
             mass_export: crate::mass_export::MassExportDialog::new(),
             copied_adjustments: None,
@@ -495,6 +498,7 @@ impl LumenarkApp {
         self.histogram.invalidate();
         self.show_before = false;
         self.lens_panel.reset();
+        self.repair_tool.select(None);
         self.select_layers(Vec::new());
         // Reading the whole library again takes long if it is large.
         let is_known = |id| self.library.library.image(id).is_some();
@@ -1023,7 +1027,8 @@ impl LumenarkApp {
             && step(session)
         {
             self.selection.retain_existing(session);
-            if !self.mask_tools.tool.is_crop() {
+            self.repair_tool.select(None);
+            if !self.mask_tools.tool.is_crop() && self.mask_tools.tool != CanvasTool::Repair {
                 // The mask it edits may be gone.
                 self.mask_tools.select(0);
             }
@@ -1114,15 +1119,19 @@ impl LumenarkApp {
         } else if shortcuts.consume(ShortcutAction::DuplicateLayer, ctx) {
             self.duplicate_selected_layers();
         } else if shortcuts.consume(ShortcutAction::Delete, ctx) {
-            self.delete_selected_layers();
+            if self.mask_tools.tool == CanvasTool::Repair {
+                self.remove_selected_repair();
+            } else {
+                self.delete_selected_layers();
+            }
         } else if shortcuts.consume(ShortcutAction::CopyAdjustments, ctx) {
             self.copy_adjustments();
         } else if shortcuts.consume(ShortcutAction::PasteAdjustments, ctx) {
             self.paste_adjustments();
         } else if shortcuts.consume(ShortcutAction::BrushSizeDown, ctx) {
-            self.mask_tools.brush.change_size(-0.01);
+            self.change_brush_size(false);
         } else if shortcuts.consume(ShortcutAction::BrushSizeUp, ctx) {
-            self.mask_tools.brush.change_size(0.01);
+            self.change_brush_size(true);
         } else if shortcuts.consume(ShortcutAction::ShowBefore, ctx) && self.session.is_some() {
             self.show_before = !self.show_before;
             if self.show_before {
@@ -1139,11 +1148,23 @@ impl LumenarkApp {
             self.choose_tool(CanvasTool::Crop);
         } else if shortcuts.consume(ShortcutAction::ToolBrush, ctx) {
             self.choose_tool(CanvasTool::Brush);
+        } else if shortcuts.consume(ShortcutAction::ToolRepair, ctx) {
+            self.choose_tool(CanvasTool::Repair);
         } else if shortcuts.consume(ShortcutAction::ToolCursor, ctx)
             || shortcuts.consume(ShortcutAction::Cancel, ctx)
             || (self.mask_tools.tool.is_crop() && shortcuts.consume(ShortcutAction::OpenPhoto, ctx))
         {
             self.choose_tool(CanvasTool::None);
+        }
+    }
+
+    /// Change the size of the tool that is used.
+    fn change_brush_size(&mut self, is_larger: bool) {
+        if self.mask_tools.tool == CanvasTool::Repair {
+            self.change_repair_size(is_larger);
+        } else {
+            let step = if is_larger { 0.01 } else { -0.01 };
+            self.mask_tools.brush.change_size(step);
         }
     }
 
@@ -1298,7 +1319,9 @@ impl LumenarkApp {
 
     /// Render and use the tools for the selected layer's mask, or for picking a color.
     fn ui_canvas_tools(&mut self, ui: &mut egui::Ui, area: egui::Rect, map: &ScreenMap) {
-        if self.mask_tools.tool.draws_area() {
+        if self.mask_tools.tool == CanvasTool::Repair {
+            self.ui_repair(ui, area, map);
+        } else if self.mask_tools.tool.draws_area() {
             self.ui_draw_area(ui, area, map);
         } else if self.mask_tools.tool.is_for_color() {
             if let Some(position) = picked_position(ui, area, map) {
@@ -1360,7 +1383,10 @@ impl LumenarkApp {
                 self.ui_develop_tabs(ui);
                 self.ui_variant_selector(ui);
                 self.ui_presets(ui);
-                if self.develop_tab() == DevelopTab::Detail && self.session.is_some() {
+                if self.develop_tab() == DevelopTab::Detail
+                    && self.mask_tools.tool != CanvasTool::Repair
+                    && self.session.is_some()
+                {
                     self.ui_loupe(ui);
                 } else {
                     self.ui_histogram(ui);
@@ -1470,6 +1496,10 @@ impl LumenarkApp {
 
     /// Render the tools of the chosen tab.
     fn ui_develop_tab(&mut self, ui: &mut egui::Ui) {
+        if self.mask_tools.tool == CanvasTool::Repair {
+            self.ui_repair_settings(ui);
+            return;
+        }
         let tab = self.develop_tab();
         if tab.is_for_layers() {
             self.ui_dock(ui);
