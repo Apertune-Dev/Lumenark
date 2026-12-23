@@ -198,6 +198,8 @@ impl ImageRef {
         format: ImageFormat,
         file_hash: String,
     ) -> Self {
+        debug_assert!(width > 0, "Image width must be positive: {path:?}");
+        debug_assert!(height > 0, "Image height must be positive: {path:?}");
         let filename = path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())

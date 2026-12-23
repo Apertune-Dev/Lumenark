@@ -123,6 +123,10 @@ impl Geometry {
     /// it if it is rotated.
     #[must_use]
     pub fn uncropped(&self, photo: [u32; 2]) -> Self {
+        debug_assert!(
+            photo[0] > 0 && photo[1] > 0,
+            "uncropped requires positive photo dimensions: {photo:?}"
+        );
         let [width, height] = self.turned_size(photo);
         let (sin, cos) = self.angle.to_radians().sin_cos();
         let (sin, cos) = (sin.abs(), cos.abs());
@@ -155,6 +159,14 @@ impl Geometry {
     /// The opposite of [`rect`](Self::rect). It can reach beyond the photo.
     #[must_use]
     pub fn with_rect(&self, [from, to]: [[f32; 2]; 2], photo: [u32; 2]) -> Self {
+        debug_assert!(
+            from[0] <= to[0] && from[1] <= to[1],
+            "with_rect requires normalized coordinates: from={from:?} to={to:?}"
+        );
+        debug_assert!(
+            photo[0] > 0 && photo[1] > 0,
+            "with_rect requires positive photo dimensions: {photo:?}"
+        );
         let turned = self.turned_size(photo);
         let whole = self.uncropped(photo).size;
         let (sin, cos) = self.angle.to_radians().sin_cos();
