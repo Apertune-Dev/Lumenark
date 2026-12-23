@@ -1678,6 +1678,7 @@ fn create_ai_registry() -> lumenark_ai::ProviderRegistry {
         "stub-local",
         &lumenark_ai::AiCapability::ALL,
     ));
+    registry.register(lumenark_services::BuiltinDenoiseProvider::new());
     registry
 }
 

@@ -10,9 +10,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+lumenark-ai = { path = "../lumenark-ai" }
 lumenark-core = { path = "../lumenark-core" }
 lumenark-catalog = { path = "../lumenark-catalog" }
 lumenark-image = { path = "../lumenark-image" }
+async-trait = { workspace = true }
 blake3 = { workspace = true }
 chrono = { workspace = true }
 image = { workspace = true }
@@ -22,6 +24,8 @@ same-file = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
