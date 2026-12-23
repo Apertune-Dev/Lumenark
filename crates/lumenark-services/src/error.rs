@@ -77,6 +77,9 @@ pub enum ServiceError {
 
     #[error("Mask component index {0} out of bounds")]
     MaskIndexOutOfBounds(usize),
+
+    #[error("DNG export requires a RAW source file: {0}")]
+    CannotExportDngFromNonRaw(PathBuf),
 }
 
 impl From<mtp_rs::Error> for ServiceError {

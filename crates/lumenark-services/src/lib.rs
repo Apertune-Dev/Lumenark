@@ -6,6 +6,7 @@
 
 mod error;
 mod export;
+mod export_preset;
 mod history;
 mod import;
 mod layers;
@@ -17,8 +18,10 @@ mod usb_camera;
 
 pub use error::ServiceError;
 pub use export::{
-    ExportJob, ExportOutcome, OverwritePolicy, export_image, export_image_with_policy,
+    BatchExportEntry, BatchExportReport, ExportJob, ExportOutcome, OverwritePolicy, export_image,
+    export_image_with_policy, export_photos,
 };
+pub use export_preset::{ExportPreset, builtin_presets};
 pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded};
 pub use layers::{

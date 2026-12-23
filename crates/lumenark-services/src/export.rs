@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lumenark_catalog::Catalog;
-use lumenark_core::EditGraph;
-use lumenark_image::{EncodeOptions, Metadata, Photo, Renderer, encode_image};
+use lumenark_core::{EditGraph, ImageFormat, ImageId, ResizeTarget};
+use lumenark_image::{EncodeOptions, Metadata, Photo, Renderer, encode_image, resize_image};
 use same_file::Handle;
 use tracing::info;
 
 use crate::error::ServiceError;
+use crate::import::load_photo;
 use crate::session::ImageSession;
 
 /// How to handle the case where the export destination already exists.
@@ -77,8 +78,14 @@ pub struct ExportJob {
     graph: EditGraph,
     /// Files that must not be overwritten.
     originals: Vec<PathBuf>,
+    /// Path of the original source file, for DNG copy export.
+    source_path: PathBuf,
+    /// Format of the original source file.
+    source_format: ImageFormat,
     destination: PathBuf,
     options: EncodeOptions,
+    /// Optional resize to apply before encoding.
+    resize: Option<ResizeTarget>,
     policy: OverwritePolicy,
 }
 
@@ -91,6 +98,18 @@ impl ExportJob {
         options: EncodeOptions,
         policy: OverwritePolicy,
     ) -> Result<Self, ServiceError> {
+        Self::with_resize(catalog, session, destination, options, None, policy)
+    }
+
+    /// Collect everything the export needs, with an optional resize.
+    pub fn with_resize(
+        catalog: Option<&Catalog>,
+        session: &ImageSession,
+        destination: &Path,
+        options: EncodeOptions,
+        resize: Option<ResizeTarget>,
+        policy: OverwritePolicy,
+    ) -> Result<Self, ServiceError> {
         let mut originals = vec![session.image_ref.path.clone()];
         if let Some(catalog) = catalog {
             let images = catalog.list_images()?;
@@ -101,8 +120,11 @@ impl ExportJob {
             metadata: Arc::clone(&session.metadata),
             graph: session.graph.clone(),
             originals,
+            source_path: session.image_ref.path.clone(),
+            source_format: session.image_ref.format,
             destination: destination.to_path_buf(),
             options,
+            resize,
             policy,
         })
     }
@@ -117,11 +139,172 @@ impl ExportJob {
             return Ok(ExportOutcome::Skipped(self.destination));
         };
 
-        let image = renderer.render_full(&self.photo, &self.graph)?;
+        // DNG export copies the original RAW file instead of encoding pixels.
+        let destination_format = ImageFormat::from_extension(
+            path.extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default(),
+        );
+        if destination_format == Some(ImageFormat::Dng) {
+            return self.copy_as_dng(&path);
+        }
+
+        let mut image = renderer.render_full(&self.photo, &self.graph)?;
+        if let Some(target) = self.resize {
+            image = resize_image(&image, target);
+        }
         encode_image(&image, &self.metadata, &path, self.options)?;
         info!(path = %path.display(), "Exported image");
         Ok(ExportOutcome::Written(path))
     }
+
+    /// Copy the original RAW file to the destination as a DNG export.
+    ///
+    /// DNG is a RAW container format; encoding processed pixels to DNG is not
+    /// possible without the original sensor data. This copies the source file
+    /// unchanged, which is the "original RAW format (copy)" the spec requires.
+    fn copy_as_dng(&self, path: &Path) -> Result<ExportOutcome, ServiceError> {
+        if !self.source_format.is_raw() {
+            return Err(ServiceError::CannotExportDngFromNonRaw(
+                self.source_path.clone(),
+            ));
+        }
+        std::fs::copy(&self.source_path, path)?;
+        info!(path = %path.display(), "Exported DNG (copied original)");
+        Ok(ExportOutcome::Written(path.to_path_buf()))
+    }
+}
+
+/// The result of exporting one photo in a batch.
+#[derive(Debug, Clone)]
+pub struct BatchExportEntry {
+    /// The photo that was exported.
+    pub image_id: ImageId,
+    /// The file name of the photo.
+    pub filename: String,
+    /// What happened to this photo.
+    pub outcome: Result<ExportOutcome, String>,
+}
+
+/// The result of a batch export.
+#[derive(Debug, Clone)]
+pub struct BatchExportReport {
+    /// One entry per photo that was processed.
+    pub entries: Vec<BatchExportEntry>,
+}
+
+impl BatchExportReport {
+    /// How many photos were written to disk.
+    pub fn written(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|e| matches!(e.outcome, Ok(ExportOutcome::Written(_))))
+            .count()
+    }
+
+    /// How many photos were skipped because the file already existed.
+    pub fn skipped(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|e| matches!(e.outcome, Ok(ExportOutcome::Skipped(_))))
+            .count()
+    }
+
+    /// How many photos failed.
+    pub fn failed(&self) -> usize {
+        self.entries.iter().filter(|e| e.outcome.is_err()).count()
+    }
+}
+
+/// Export multiple photos from the catalog to a folder using a preset.
+///
+/// Each photo is loaded, its saved edits are restored, and it is exported.
+/// This is slow for many photos; call it on a background thread.
+///
+/// Returns a report even when some photos fail; only a catalog error that
+/// prevents reading the photo list at all is returned as `Err`.
+pub fn export_photos(
+    catalog: &Catalog,
+    renderer: &Renderer,
+    image_ids: &[ImageId],
+    destination_folder: &Path,
+    preset: &crate::export_preset::ExportPreset,
+    policy: OverwritePolicy,
+) -> Result<BatchExportReport, ServiceError> {
+    use lumenark_image::EncodeOptions;
+
+    let options = EncodeOptions {
+        color_space: preset.color_space,
+        jpeg_quality: preset.jpeg_quality,
+        bit_depth: preset.bit_depth,
+    };
+
+    let mut entries = Vec::with_capacity(image_ids.len());
+    for &id in image_ids {
+        let result = export_one_photo(
+            catalog,
+            renderer,
+            id,
+            destination_folder,
+            preset,
+            options,
+            policy,
+        );
+        let (filename, outcome) = match result {
+            Ok((filename, outcome)) => (filename, Ok(outcome)),
+            Err(e) => {
+                let filename = catalog
+                    .get_image(id)
+                    .map(|(image, _)| image.filename.clone())
+                    .unwrap_or_else(|_| format!("{id}"));
+                (filename, Err(e.to_string()))
+            }
+        };
+        entries.push(BatchExportEntry {
+            image_id: id,
+            filename,
+            outcome,
+        });
+    }
+    Ok(BatchExportReport { entries })
+}
+
+/// Export a single photo by ID, loading it from disk first.
+fn export_one_photo(
+    catalog: &Catalog,
+    renderer: &Renderer,
+    id: ImageId,
+    destination_folder: &Path,
+    preset: &crate::export_preset::ExportPreset,
+    options: EncodeOptions,
+    policy: OverwritePolicy,
+) -> Result<(String, ExportOutcome), ServiceError> {
+    use crate::import::open_loaded;
+
+    let (image_ref, _graph) = catalog.get_image(id)?;
+    let filename = image_ref.filename.clone();
+
+    // Load and decode the photo, then restore its saved edits.
+    let loaded = load_photo(renderer, &image_ref.path)?;
+    let session = open_loaded(Some(catalog), loaded, Some(id))?;
+
+    // Build the destination path from the folder + filename + preset extension.
+    let stem = Path::new(&filename)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("export");
+    let destination = destination_folder.join(format!("{stem}.{}", preset.extension()));
+
+    let job = ExportJob::with_resize(
+        Some(catalog),
+        &session,
+        &destination,
+        options,
+        preset.resize,
+        policy,
+    )?;
+    let outcome = job.run(renderer)?;
+    Ok((filename, outcome))
 }
 
 /// The path to write to, or `None` if the export must be skipped.

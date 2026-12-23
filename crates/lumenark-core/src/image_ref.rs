@@ -141,7 +141,10 @@ impl ImageFormat {
 
     /// Whether photos can be exported to this format.
     pub fn is_exportable(&self) -> bool {
-        matches!(self, Self::Jpeg | Self::Png | Self::Tiff)
+        matches!(
+            self,
+            Self::Jpeg | Self::Png | Self::Tiff | Self::Webp | Self::Dng
+        )
     }
 
     /// Whether this is unprocessed data from the sensor of a camera.
@@ -220,6 +223,72 @@ impl ImageRef {
             label: None,
             flag: Flag::default(),
         }
+    }
+}
+
+/// How to resize an image on export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResizeTarget {
+    /// Scale so the longest side matches this many pixels.
+    LongEdge(u32),
+    /// Scale so the width matches this many pixels.
+    Width(u32),
+    /// Scale so the height matches this many pixels.
+    Height(u32),
+    /// Scale by a percentage, e.g. 50 means half size.
+    Percent(u8),
+}
+
+impl ResizeTarget {
+    /// Compute the target dimensions for a source of `width` × `height`.
+    ///
+    /// Returns `None` if no resize is needed (target is larger than source).
+    pub fn dimensions(&self, width: u32, height: u32) -> Option<(u32, u32)> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let (new_width, new_height) = match self {
+            Self::LongEdge(target) => {
+                let longest = width.max(height);
+                if *target >= longest {
+                    return None;
+                }
+                let scale = *target as f64 / longest as f64;
+                (
+                    (width as f64 * scale).round() as u32,
+                    (height as f64 * scale).round() as u32,
+                )
+            }
+            Self::Width(target) => {
+                if *target >= width {
+                    return None;
+                }
+                let scale = *target as f64 / width as f64;
+                (*target, (height as f64 * scale).round() as u32)
+            }
+            Self::Height(target) => {
+                if *target >= height {
+                    return None;
+                }
+                let scale = *target as f64 / height as f64;
+                ((width as f64 * scale).round() as u32, *target)
+            }
+            Self::Percent(percent) => {
+                if *percent >= 100 {
+                    return None;
+                }
+                let scale = *percent as f64 / 100.0;
+                (
+                    (width as f64 * scale).round() as u32,
+                    (height as f64 * scale).round() as u32,
+                )
+            }
+        };
+        // Guard against zero-sized results from extreme aspect ratios.
+        if new_width == 0 || new_height == 0 {
+            return None;
+        }
+        Some((new_width, new_height))
     }
 }
 
@@ -331,5 +400,45 @@ mod tests {
     fn test_compute_file_hash_nonexistent() {
         let result = compute_file_hash(Path::new("/nonexistent/file.jpg"));
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_resize_long_edge() {
+        // 4000x3000, target 2048 long edge -> 2048x1536
+        let target = ResizeTarget::LongEdge(2048);
+        assert_eq!(target.dimensions(4000, 3000), Some((2048, 1536)));
+        // Portrait: 3000x4000 -> 1536x2048
+        assert_eq!(target.dimensions(3000, 4000), Some((1536, 2048)));
+        // Already small enough -> no resize
+        assert_eq!(target.dimensions(1000, 800), None);
+    }
+
+    #[test]
+    fn test_resize_width() {
+        let target = ResizeTarget::Width(1920);
+        assert_eq!(target.dimensions(4000, 3000), Some((1920, 1440)));
+        assert_eq!(target.dimensions(1000, 800), None);
+    }
+
+    #[test]
+    fn test_resize_height() {
+        let target = ResizeTarget::Height(1080);
+        assert_eq!(target.dimensions(4000, 3000), Some((1440, 1080)));
+        assert_eq!(target.dimensions(1000, 800), None);
+    }
+
+    #[test]
+    fn test_resize_percent() {
+        let target = ResizeTarget::Percent(50);
+        assert_eq!(target.dimensions(4000, 3000), Some((2000, 1500)));
+        assert_eq!(ResizeTarget::Percent(100).dimensions(4000, 3000), None);
+        assert_eq!(ResizeTarget::Percent(0).dimensions(4000, 3000), None);
+    }
+
+    #[test]
+    fn test_resize_zero_dimensions() {
+        let target = ResizeTarget::LongEdge(2048);
+        assert_eq!(target.dimensions(0, 100), None);
+        assert_eq!(target.dimensions(100, 0), None);
     }
 }

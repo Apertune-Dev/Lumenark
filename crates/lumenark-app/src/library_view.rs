@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_catalog::Catalog;
@@ -11,6 +12,7 @@ use lumenark_services::{Library, ServiceError};
 use crate::app::LumenarkApp;
 use crate::library_details::KeywordEditor;
 use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
+use crate::tasks::TaskResult;
 use crate::thumbnail_textures::ThumbnailTextures;
 
 /// Space between photos in the grid.
@@ -112,6 +114,8 @@ pub(crate) enum PhotoAction {
     /// Add a keyword that may not exist yet.
     AddKeyword(String),
     AskToRemove,
+    /// Export the selected photos to a folder.
+    Export,
 }
 
 impl LibraryView {
@@ -231,6 +235,30 @@ impl LumenarkApp {
         egui::CentralPanel::default().show(ui, |ui| self.ui_grid(ui));
         self.ui_delete_node(ui.ctx());
         self.ui_remove_photos(ui.ctx());
+        self.ui_mass_export(ui.ctx());
+    }
+
+    /// Render the mass export dialog and start the export when confirmed.
+    fn ui_mass_export(&mut self, ctx: &egui::Context) {
+        let Some((ids, preset, folder, policy)) = self.mass_export.ui(ctx) else {
+            return;
+        };
+        let Some(catalog_path) = self.catalog.as_ref().map(|c| c.path().to_path_buf()) else {
+            self.show_error("Export failed", &ServiceError::Cancelled);
+            return;
+        };
+        let renderer = Arc::clone(&self.renderer);
+        self.show_status(format!("Exporting {} photos…", ids.len()));
+        self.tasks.run(
+            ctx,
+            move || {
+                let catalog = Catalog::open(&catalog_path)?;
+                lumenark_services::export_photos(
+                    &catalog, &renderer, &ids, &folder, &preset, policy,
+                )
+            },
+            TaskResult::MassExported,
+        );
     }
 
     /// Change the library and the catalog, and update what is shown.
@@ -460,6 +488,9 @@ impl LumenarkApp {
                     self.library.start_renaming(Node::Folder(id));
                 }
             }
+            PhotoAction::Export => {
+                self.mass_export.open(ids);
+            }
         }
     }
 }
@@ -606,6 +637,9 @@ impl LibraryView {
             let ids = self.selected();
             if ui.button("Open").clicked() {
                 *action = Some(PhotoAction::Open);
+            }
+            if ui.button("Export…").clicked() {
+                *action = Some(PhotoAction::Export);
             }
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
