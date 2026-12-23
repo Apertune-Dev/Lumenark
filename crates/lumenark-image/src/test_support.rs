@@ -1,5 +1,9 @@
 //! Images and edits shared by the renderer tests.
 
+use crate::error::ImageError;
+use crate::plan::Plan;
+use crate::source::Source;
+use crate::view::View;
 use image::{Rgba, RgbaImage};
 use lumenark_core::{
     BlendMode, EditGraph, ImageId, Layer, Mask, MaskCombine, MaskComponent, MaskShape,
@@ -9,6 +13,23 @@ pub fn graph(layers: Vec<Layer>) -> EditGraph {
     let mut graph = EditGraph::new(ImageId::new());
     graph.layers = layers;
     graph
+}
+
+/// Edit an image on the CPU.
+pub fn apply_edit_graph(image: &mut RgbaImage, graph: &EditGraph) -> Result<(), ImageError> {
+    let plan = Plan::new(graph, None)?;
+    *image = crate::cpu::render_full(&Source::new(image.clone()), &plan).to_rgba8();
+    Ok(())
+}
+
+/// Render part of a photo on the CPU.
+pub fn render_view(
+    source: &Source,
+    graph: &EditGraph,
+    view: View,
+) -> Result<RgbaImage, ImageError> {
+    let plan = Plan::new(graph, None)?;
+    Ok(crate::cpu::render_plan(source, &plan, view).to_rgba8())
 }
 
 /// A photo with different values everywhere.
@@ -58,6 +79,17 @@ pub fn complex_graph() -> EditGraph {
 /// A small DNG file with one color. `mosaic` has the values of a 2×2 block of the
 /// sensor in the order red, green, green, blue.
 pub(crate) fn sample_dng(width: u32, height: u32, orientation: u32, mosaic: [u16; 4]) -> Vec<u8> {
+    sample_dng_with_balance(width, height, orientation, mosaic, [1; 3])
+}
+
+/// Like [`sample_dng`]. Red, green, and blue are multiplied with `balance`.
+pub(crate) fn sample_dng_with_balance(
+    width: u32,
+    height: u32,
+    orientation: u32,
+    mosaic: [u16; 4],
+    [red, green, blue]: [u32; 3],
+) -> Vec<u8> {
     const SHORT: u16 = 3;
     const LONG: u16 = 4;
     let pixels: Vec<u8> = (0..height)
@@ -98,7 +130,7 @@ pub(crate) fn sample_dng(width: u32, height: u32, orientation: u32, mosaic: [u16
         (50714, LONG, 1, numbers(&[0])),
         (50717, LONG, 1, numbers(&[65535])),
         (50721, 10, 9, matrix),
-        (50728, 5, 3, numbers(&[1, 1, 1, 1, 1, 1])),
+        (50728, 5, 3, numbers(&[1, red, 1, green, 1, blue])),
         (50778, SHORT, 1, numbers(&[21])),
     ];
     let data_start = 8 + 2 + entries.len() * 12 + 4;

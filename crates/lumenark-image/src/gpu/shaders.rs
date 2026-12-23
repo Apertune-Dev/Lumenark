@@ -6,11 +6,10 @@ macro_rules! shaders {
     };
 }
 
-const EMBEDDED: [(&str, &str); 7] = shaders!(
+const EMBEDDED: [(&str, &str); 6] = shaders!(
     "common",
     "sample",
     "combine",
-    "encode",
     "display",
     "halve",
     "histogram"

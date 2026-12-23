@@ -2,35 +2,35 @@
 
 use std::sync::OnceLock;
 
-use image::{Rgba, RgbaImage};
+use half::f16;
 
-use crate::color::{decode_u8, encode_u8};
+use crate::linear_image::LinearImage;
 use crate::view::View;
 
 /// A photo with successively halved copies (mipmaps) for smooth downscaling.
 ///
 /// The copies are made on first use, so photos rendered on the GPU skip them.
 pub struct Source {
-    image: RgbaImage,
+    image: LinearImage,
     /// Each level has half the size of the one before, starting with half of `image`.
-    smaller: OnceLock<Vec<RgbaImage>>,
+    smaller: OnceLock<Vec<LinearImage>>,
 }
 
 impl Source {
-    pub fn new(image: RgbaImage) -> Self {
+    pub fn new(image: impl Into<LinearImage>) -> Self {
         Self {
-            image,
+            image: image.into(),
             smaller: OnceLock::new(),
         }
     }
 
     /// The full-size photo.
-    pub fn image(&self) -> &RgbaImage {
+    pub fn image(&self) -> &LinearImage {
         &self.image
     }
 
     /// The mipmap level to sample for a view. Level 0 is the full-size photo.
-    pub(crate) fn level_for(&self, view: View) -> &RgbaImage {
+    pub(crate) fn level_for(&self, view: View) -> &LinearImage {
         let level_count = self.image.width().max(self.image.height()).max(1).ilog2() + 1;
         match view.mip_level(level_count) {
             0 => &self.image,
@@ -38,9 +38,9 @@ impl Source {
         }
     }
 
-    fn smaller(&self) -> &[RgbaImage] {
+    fn smaller(&self) -> &[LinearImage] {
         self.smaller.get_or_init(|| {
-            let mut levels: Vec<RgbaImage> = Vec::new();
+            let mut levels: Vec<LinearImage> = Vec::new();
             loop {
                 let last = levels.last().unwrap_or(&self.image);
                 if last.width().max(last.height()) <= 1 {
@@ -53,34 +53,38 @@ impl Source {
     }
 }
 
-/// Average blocks of 2×2 pixels in linear light.
-fn halve(image: &RgbaImage) -> RgbaImage {
+/// Average blocks of 2×2 pixels. Must match `halve.wgsl`.
+fn halve(image: &LinearImage) -> LinearImage {
     let (width, height) = image.dimensions();
-    RgbaImage::from_fn((width / 2).max(1), (height / 2).max(1), |x, y| {
-        let (left, top) = (x * 2, y * 2);
-        let (right, bottom) = ((left + 1).min(width - 1), (top + 1).min(height - 1));
-        let block = [(left, top), (right, top), (left, bottom), (right, bottom)]
-            .map(|(x, y)| image.get_pixel(x, y).0);
-
-        let light = |i: usize| block.iter().map(|p| decode_u8(p[i])).sum::<f32>() / 4.0;
-        let alpha = block.iter().map(|p| u32::from(p[3])).sum::<u32>();
-        Rgba([
-            encode_u8(light(0)),
-            encode_u8(light(1)),
-            encode_u8(light(2)),
-            ((alpha + 2) / 4) as u8,
-        ])
-    })
+    let mut result = LinearImage::new((width / 2).max(1), (height / 2).max(1));
+    result.for_each_row(|y, row, _: &mut ()| {
+        let (top, bottom) = (y * 2, (y * 2 + 1).min(height - 1));
+        for (x, pixel) in (0..).zip(row) {
+            let (left, right) = (x * 2, (x * 2 + 1).min(width - 1));
+            let block = [(left, top), (right, top), (left, bottom), (right, bottom)]
+                .map(|(x, y)| image.get(x, y));
+            *pixel = std::array::from_fn(|i| {
+                f16::from_f32(block.iter().map(|values| values[i]).sum::<f32>() / 4.0)
+            });
+        }
+    });
+    result
 }
 
 #[cfg(test)]
 mod tests {
+    use image::{Rgba, RgbaImage};
+
     use super::*;
 
     #[test]
     fn test_levels_halve_down_to_one_pixel() {
-        let source = Source::new(RgbaImage::new(9, 4));
-        let sizes: Vec<_> = source.smaller().iter().map(RgbaImage::dimensions).collect();
+        let source = Source::new(LinearImage::new(9, 4));
+        let sizes: Vec<_> = source
+            .smaller()
+            .iter()
+            .map(LinearImage::dimensions)
+            .collect();
         assert_eq!(sizes, [(4, 2), (2, 1), (1, 1)]);
     }
 
@@ -90,6 +94,7 @@ mod tests {
             let value = if (x + y) % 2 == 0 { 255 } else { 0 };
             Rgba([value, value, value, 255])
         });
-        assert_eq!(halve(&checker).get_pixel(0, 0), &Rgba([188, 188, 188, 255]));
+        let halved = halve(&checker.into());
+        assert_eq!(halved.get(0, 0), [0.5, 0.5, 0.5, 1.0]);
     }
 }

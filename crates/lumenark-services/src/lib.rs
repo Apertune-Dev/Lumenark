@@ -28,7 +28,7 @@ pub use layers::{
 };
 pub use library::Library;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
-pub use lumenark_image::Renderer;
+pub use lumenark_image::{BitDepth, EncodeOptions, Renderer};
 pub use photo_import::{
     Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
     find_devices, is_on_camera,

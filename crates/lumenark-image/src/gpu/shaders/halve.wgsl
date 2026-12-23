@@ -11,17 +11,15 @@ fn vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 }
 
 fn load(position: vec2u) -> vec4f {
-    let color = textureLoad(larger, position, 0);
-    return vec4f(decode(color.rgb), color.a);
+    return textureLoad(larger, position, 0);
 }
 
 @fragment
 fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let first = vec2u(position.xy) * 2u;
     let last = min(first + 1u, textureDimensions(larger) - 1u);
-    let average = (load(first)
+    return (load(first)
         + load(vec2u(last.x, first.y))
         + load(vec2u(first.x, last.y))
         + load(last)) / 4.0;
-    return vec4f(encode(average.rgb), average.a);
 }

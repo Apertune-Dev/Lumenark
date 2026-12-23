@@ -2,17 +2,17 @@
 
 use std::sync::LazyLock;
 
-use image::Rgba;
+use image::{Rgba, RgbaImage};
 use lumenark_core::{
-    Adjustments, BlendMode, BrushStroke, ColorStrength, Layer, LayerAdjustments, Light, Mask,
-    MaskCombine, MaskComponent, MaskShape, WhiteBalance,
+    Adjustments, BlendMode, BrushStroke, ColorStrength, EditGraph, Layer, LayerAdjustments, Light,
+    Mask, MaskCombine, MaskComponent, MaskShape, WhiteBalance,
 };
 
 use super::*;
-use crate::cpu::render_view;
+use crate::look::Look;
 use crate::renderer::{Photo, Preview, Renderer};
 use crate::source::Source;
-use crate::test_support::{complex_graph, graph, photo};
+use crate::test_support::{apply_edit_graph, complex_graph, graph, photo, render_view};
 
 /// Shared by all tests and never dropped. Some Vulkan drivers crash when one
 /// thread creates or drops an instance while another thread uses one.
@@ -43,7 +43,12 @@ static RENDERERS: LazyLock<Vec<(String, GpuRenderer)>> = LazyLock::new(|| {
     renderers
 });
 
-fn assert_close(name: &str, case: &str, gpu: &RgbaImage, cpu: &RgbaImage, tolerance: u8) {
+fn plan(graph: &EditGraph) -> Plan {
+    Plan::new(graph, None).unwrap()
+}
+
+fn assert_close(name: &str, case: &str, gpu: &LinearImage, cpu: &RgbaImage, tolerance: u8) {
+    let gpu = gpu.to_rgba8();
     assert_eq!(gpu.dimensions(), cpu.dimensions());
     for (x, y, actual) in gpu.enumerate_pixels() {
         let expected = cpu.get_pixel(x, y);
@@ -57,17 +62,15 @@ fn assert_close(name: &str, case: &str, gpu: &RgbaImage, cpu: &RgbaImage, tolera
 
 /// Check that both renderers agree on `image`.
 ///
-/// Full-size results may differ by 1. Reduced views start from 8-bit mipmaps,
-/// where a tie can round either way, and an edit can amplify that to 2.
+/// Results may differ by 1, because a tie can round either way.
 fn compare(case: &str, image: &RgbaImage, graph: &EditGraph, view: View) {
     let expected = render_view(&Source::new(image.clone()), graph, view).unwrap();
-    let is_reduced = view.mip_level(u32::MAX) > 0;
-    let is_edited = !graph.layers.is_empty();
-    let tolerance = if is_reduced && is_edited { 2 } else { 1 };
     for (name, renderer) in RENDERERS.iter() {
-        let source = renderer.upload(image).unwrap();
-        let actual = renderer.render_to_image(&source, graph, view).unwrap();
-        assert_close(name, case, &actual, &expected, tolerance);
+        let source = renderer.upload(&image.clone().into()).unwrap();
+        let actual = renderer
+            .render_to_image(&source, &plan(graph), view)
+            .unwrap();
+        assert_close(name, case, &actual, &expected, 1);
     }
 }
 
@@ -81,11 +84,13 @@ fn test_known_exposure_values() {
     let mut graph = graph(vec![]);
     graph.base.light.exposure = -1.0;
     for (name, renderer) in RENDERERS.iter() {
-        let source = renderer.upload(&white).unwrap();
+        let source = renderer.upload(&white.clone().into()).unwrap();
         let view = View::full([1, 1]);
-        let result = renderer.render_to_image(&source, &graph, view).unwrap();
+        let result = renderer
+            .render_to_image(&source, &plan(&graph), view)
+            .unwrap();
         assert_eq!(
-            result.get_pixel(0, 0),
+            result.to_rgba8().get_pixel(0, 0),
             &Rgba([188, 188, 188, 128]),
             "{name}"
         );
@@ -98,14 +103,14 @@ fn test_display_multiplies_encoded_color_by_alpha() {
     let image = RgbaImage::from_pixel(1, 1, Rgba([200, 200, 200, 128]));
     let view = View::full([1, 1]);
     for (name, renderer) in RENDERERS.iter() {
-        let source = renderer.upload(&image).unwrap();
+        let source = renderer.upload(&image.clone().into()).unwrap();
         let shown = renderer
-            .render_for_display(&source, &Plan::new(&graph(vec![])).unwrap(), view)
+            .render_for_display(&source, &Plan::new(&graph(vec![]), None).unwrap(), view)
             .unwrap();
-        let (buffer, bytes_per_row) = renderer.encode(&shown);
+        let (buffer, bytes_per_row) = renderer.copy_to_buffer(&shown);
         let result = renderer.read_back(&buffer, bytes_per_row, [1, 1]).unwrap();
         assert_eq!(
-            result.get_pixel(0, 0),
+            result.to_rgba8().get_pixel(0, 0),
             &Rgba([100, 100, 100, 128]),
             "{name}"
         );
@@ -242,18 +247,18 @@ fn test_shown_mask() {
     }]);
     let mut graph = complex_graph();
     graph.base.light.exposure = 3.0; // Overexposed areas are tinted as well.
-    let mut plan = Plan::new(&graph).unwrap();
+    let mut plan = Plan::new(&graph, None).unwrap();
     plan.show_mask(&mask);
     let view = View::full([61, 47]);
-    let expected = crate::cpu::render_plan(&Source::new(image.clone()), &plan, view);
+    let expected = crate::cpu::render_plan(&Source::new(image.clone()), &plan, view).to_rgba8();
     assert_eq!(
         expected.get_pixel(0, 0),
         &expected_unmasked(&image, &graph, view)
     );
     for (name, renderer) in RENDERERS.iter() {
-        let source = renderer.upload(&image).unwrap();
+        let source = renderer.upload(&image.clone().into()).unwrap();
         let linear = renderer.render(&source, &plan, view).unwrap();
-        let (buffer, bytes_per_row) = renderer.encode(&linear);
+        let (buffer, bytes_per_row) = renderer.copy_to_buffer(&linear);
         let actual = renderer
             .read_back(&buffer, bytes_per_row, view.output)
             .unwrap();
@@ -265,6 +270,64 @@ fn test_shown_mask() {
 fn expected_unmasked(image: &RgbaImage, graph: &EditGraph, view: View) -> Rgba<u8> {
     let image = render_view(&Source::new(image.clone()), graph, view).unwrap();
     *image.get_pixel(0, 0)
+}
+
+/// Light from far below to far above white, with colors outside of sRGB.
+fn scene(width: u32, height: u32) -> LinearImage {
+    let pixels = (0..width * height).map(|i| {
+        let (x, y) = ((i % width) as f32, (i / width) as f32);
+        let light = (x / width as f32 * 12.0 - 9.0).exp2();
+        let color = [light, light * y / height as f32, light * 0.4 - 0.02, 1.0];
+        color.map(half::f16::from_f32)
+    });
+    LinearImage::from_pixels(width, height, pixels.collect()).unwrap()
+}
+
+#[test]
+fn test_raw_photos() {
+    let look = Look::new(&[
+        [0.0, 0.0],
+        [0.05, 0.02],
+        [0.18, 0.39],
+        [0.6, 0.9],
+        [1.0, 1.0],
+    ]);
+    let look = Arc::new(look.unwrap());
+    let image = scene(64, 40);
+    let mut edited = complex_graph();
+    edited.base.light.highlights = -70.0;
+    edited.base.light.exposure = -1.5;
+    let view = View::full([64, 40]);
+    for (case, graph) in [("unedited", graph(vec![])), ("edited", edited)] {
+        let plan = Plan::new(&graph, Some(&look)).unwrap();
+        let expected = crate::cpu::render_full(&Source::new(image.clone()), &plan).to_rgba8();
+        for (name, renderer) in RENDERERS.iter() {
+            let source = renderer.upload(&image).unwrap();
+            let actual = renderer.render_to_image(&source, &plan, view).unwrap();
+            assert_close(name, case, &actual, &expected, 1);
+        }
+    }
+}
+
+#[test]
+fn test_large_photo_is_uploaded_in_parts() {
+    // More than twice as much as is copied at once.
+    let mut image = LinearImage::new(4096, 4500);
+    image.for_each_row(|y, row, _: &mut ()| {
+        row[1002] = [y as f32, 1.0, 2.0, 1.0].map(half::f16::from_f32);
+    });
+    for (name, renderer) in RENDERERS.iter() {
+        let source = renderer.upload(&image).unwrap();
+        for y in [0, 2047, 2048, 4499] {
+            let view = View {
+                origin: [1000.0, y as f32],
+                ..View::full([4, 1])
+            };
+            let rendered = renderer.render_to_image(&source, &plan(&graph(vec![])), view);
+            let actual = rendered.unwrap().get(2, 0);
+            assert_eq!(actual, image.get(1002, y), "{name} in row {y}");
+        }
+    }
 }
 
 #[test]
@@ -373,12 +436,12 @@ fn test_tiled_photo_matches_whole_photo() {
     let image = photo(97, 64);
     let graph = complex_graph();
     for (name, renderer) in RENDERERS.iter() {
-        let whole = renderer.upload(&image).unwrap();
+        let whole = renderer.upload(&image.clone().into()).unwrap();
         let tiled = GpuSource::upload_tiles(
             &renderer.device,
             &renderer.queue,
             &renderer.pipelines(),
-            &image,
+            &image.clone().into(),
             [16, 16],
         );
         assert_eq!(tiled.texture.depth_or_array_layers(), 7 * 4);
@@ -387,8 +450,12 @@ fn test_tiled_photo_matches_whole_photo() {
                 output,
                 ..View::full([97, 64])
             };
-            let expected = renderer.render_to_image(&whole, &graph, view).unwrap();
-            let actual = renderer.render_to_image(&tiled, &graph, view).unwrap();
+            let expected = renderer
+                .render_to_image(&whole, &plan(&graph), view)
+                .unwrap();
+            let actual = renderer
+                .render_to_image(&tiled, &plan(&graph), view)
+                .unwrap();
             assert_eq!(actual, expected, "{name} at {output:?}");
         }
     }
@@ -399,13 +466,13 @@ fn test_errors_are_returned_and_do_not_break_the_renderer() {
     let image = photo(8, 8);
     let graph = complex_graph();
     for (_, renderer) in RENDERERS.iter() {
-        let source = renderer.upload(&image).unwrap();
+        let source = renderer.upload(&image.clone().into()).unwrap();
         let render = |output| {
             let view = View {
                 output,
                 ..View::full([8, 8])
             };
-            renderer.render_to_image(&source, &graph, view)
+            renderer.render_to_image(&source, &plan(&graph), view)
         };
         assert!(matches!(
             render([0, 8]),
@@ -421,14 +488,18 @@ fn test_export_in_tiles_matches_whole_render() {
     let image = photo(97, 64);
     let graph = complex_graph();
     let mut expected_on_cpu = image.clone();
-    crate::cpu::apply_edit_graph(&mut expected_on_cpu, &graph).unwrap();
+    apply_edit_graph(&mut expected_on_cpu, &graph).unwrap();
     for (name, renderer) in RENDERERS.iter() {
-        let source = renderer.upload(&image).unwrap();
+        let source = renderer.upload(&image.clone().into()).unwrap();
         let view = View::full([97, 64]);
-        let whole = renderer.render_to_image(&source, &graph, view).unwrap();
+        let whole = renderer
+            .render_to_image(&source, &plan(&graph), view)
+            .unwrap();
         // Tiles that divide the size evenly, that do not, and one larger tile.
         for tile_size in [32, 50, 2048] {
-            let tiled = renderer.render_tiles(&source, &graph, tile_size).unwrap();
+            let tiled = renderer
+                .render_tiles(&source, &plan(&graph), tile_size)
+                .unwrap();
             assert_eq!(tiled, whole, "{name} with tiles of {tile_size}");
         }
         assert_close(name, "export", &whole, &expected_on_cpu, 1);
@@ -447,7 +518,7 @@ fn fresh_renderers() -> Vec<GpuRenderer> {
 fn test_cpu_takes_over_when_a_gpu_render_fails() {
     for gpu in fresh_renderers() {
         let renderer = Renderer::gpu(gpu);
-        let photo = renderer.prepare(photo(8, 8));
+        let photo = renderer.prepare(photo(8, 8), None);
         let graph = complex_graph();
         // Wider than any texture can be.
         let too_wide = View {
@@ -471,20 +542,21 @@ fn test_cpu_takes_over_when_the_device_is_lost() {
     let original = photo(40, 30);
     let graph = complex_graph();
     let mut expected = original.clone();
-    crate::cpu::apply_edit_graph(&mut expected, &graph).unwrap();
+    apply_edit_graph(&mut expected, &graph).unwrap();
     for gpu in fresh_renderers() {
         let device = gpu.device.clone();
         let renderer = Renderer::gpu(gpu);
-        let photo = renderer.prepare(original.clone());
+        let photo = renderer.prepare(original.clone(), None);
         device.destroy();
 
-        assert_eq!(renderer.render_full(&photo, &graph).unwrap(), expected);
+        let result = renderer.render_full(&photo, &graph).unwrap();
+        assert_eq!(result.to_rgba8(), expected);
         assert!(renderer.take_notice().is_some());
         assert!(renderer.is_device_lost());
         let preview = renderer.preview(&photo, &graph, View::full([40, 30]), None);
         assert!(matches!(preview, Ok(Preview::Image(_))));
         // Opening another photo must not fail either.
-        renderer.prepare(original.clone());
+        renderer.prepare(original.clone(), None);
     }
 }
 
@@ -493,9 +565,9 @@ fn test_unedited_export_keeps_every_pixel() {
     let original = photo(40, 30);
     for gpu in fresh_renderers() {
         let renderer = Renderer::gpu(gpu);
-        let photo = renderer.prepare(original.clone());
+        let photo = renderer.prepare(original.clone(), None);
         let result = renderer.render_full(&photo, &graph(vec![])).unwrap();
-        assert_eq!(result, original);
+        assert_eq!(result.to_rgba8(), original);
     }
 }
 
@@ -515,11 +587,11 @@ fn test_shader_reload() {
 
     let image = photo(4, 4);
     for renderer in fresh_renderers() {
-        let source = renderer.upload(&image).unwrap();
+        let source = renderer.upload(&image.clone().into()).unwrap();
         let first_pixel_sum = || {
             let view = View::full([4, 4]);
-            let result = renderer.render_to_image(&source, &graph(vec![]), view);
-            let pixels = result.unwrap();
+            let result = renderer.render_to_image(&source, &plan(&graph(vec![])), view);
+            let pixels = result.unwrap().to_rgba8();
             pixels.get_pixel(3, 3).0[..3]
                 .iter()
                 .map(|v| u32::from(*v))
@@ -559,14 +631,14 @@ fn test_histogram_matches_cpu() {
     let image = photo(2500, 900);
     let graph = complex_graph();
     let cpu = Renderer::cpu();
-    let expected = histogram(&cpu, &cpu.prepare(image.clone()), &graph);
+    let expected = histogram(&cpu, &cpu.prepare(image.clone(), None), &graph);
     let cpu_total: u32 = expected.red.iter().sum();
     assert!(cpu_total > 0, "CPU histogram must have samples");
 
     for gpu in fresh_renderers() {
         let name = format!("{:?}", gpu.device);
         let renderer = Renderer::gpu(gpu);
-        let actual = histogram(&renderer, &renderer.prepare(image.clone()), &graph);
+        let actual = histogram(&renderer, &renderer.prepare(image.clone(), None), &graph);
         assert_eq!(renderer.take_notice(), None);
         let gpu_total: u32 = actual.red.iter().sum();
         assert!(gpu_total > 0, "GPU histogram must have samples");
@@ -613,7 +685,7 @@ fn test_histogram_keeps_small_clipped_areas_and_ignores_the_view() {
     }
     for gpu in fresh_renderers() {
         let renderer = Renderer::gpu(gpu);
-        let photo = renderer.prepare(image.clone());
+        let photo = renderer.prepare(image.clone(), None);
         let histogram = histogram(&renderer, &photo, &graph(vec![]));
         assert_eq!(histogram.clipped_highlights(), 0.5);
         assert_eq!(histogram.red[100], histogram.red[255]);
@@ -625,11 +697,11 @@ fn test_histogram_finishes_on_the_cpu_when_the_device_is_lost() {
     let image = photo(40, 30);
     let graph = complex_graph();
     let cpu = Renderer::cpu();
-    let expected = histogram(&cpu, &cpu.prepare(image.clone()), &graph);
+    let expected = histogram(&cpu, &cpu.prepare(image.clone(), None), &graph);
     for gpu in fresh_renderers() {
         let device = gpu.device.clone();
         let renderer = Renderer::gpu(gpu);
-        let photo = renderer.prepare(image.clone());
+        let photo = renderer.prepare(image.clone(), None);
         device.destroy();
         assert_eq!(histogram(&renderer, &photo, &graph), expected);
     }

@@ -1,6 +1,6 @@
 // Runs one step of a render plan: adjusts a color, blends it with the color below,
 // and mixes the result in by opacity and mask.
-// Must match adjust.rs, cpu/mod.rs, cpu/blend.rs and cpu/mask.rs.
+// Must match adjust.rs, look.rs, cpu/mod.rs, cpu/blend.rs and cpu/mask.rs.
 
 struct Params {
     origin: vec2f,
@@ -13,7 +13,8 @@ struct Params {
     component_count: u32,
     feather: f32,
     density: f32,
-    has_tone: u32,
+    // 0: only `gain` and `tint`, 1: also tone and color, 2: the look of a RAW photo.
+    kind: u32,
     vibrance: f32,
     saturation: f32,
     // Brighter light is reduced to `limit` before `gain` and `tint`.
@@ -53,7 +54,8 @@ struct Piece {
 @group(0) @binding(5) var output: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(6) var<storage, read> pieces: array<Piece>;
 @group(0) @binding(7) var<storage, read> points: array<vec2f>;
-// Encoded values after the tone settings, for evenly spaced values before them.
+// For tone: encoded values after the tone settings, for evenly spaced values before them.
+// For a look: light after it, for values before it with evenly spaced square roots.
 @group(0) @binding(8) var<storage, read> table: array<vec4f>;
 
 // Table entries for a range of 1.
@@ -87,8 +89,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 // ---- Adjustments ----
 
 fn adjust(light: vec3f) -> vec3f {
-    if params.has_tone == 0u {
+    if params.kind == 0u {
         return light;
+    }
+    if params.kind == 2u {
+        return apply_look(light);
     }
     var color = encode(light);
     if params.has_table != 0u {
@@ -97,9 +102,36 @@ fn adjust(light: vec3f) -> vec3f {
     return decode(saturate_color(color));
 }
 
+// The brightest and darkest channel follow the curve, and the one between them keeps
+// its relative position. The curve is applied to ProPhoto primaries.
+fn apply_look(light: vec3f) -> vec3f {
+    let wide = max(vec3f(0.0), vec3f(
+        dot(light, vec3f(0.5293125, 0.3301362, 0.1405513)),
+        dot(light, vec3f(0.09836175, 0.8734701, 0.02816816)),
+        dot(light, vec3f(0.016875, 0.1176715, 0.8654535)),
+    ));
+    let bright = highest(wide);
+    let dark = lowest(wide);
+    let bright_result = look_curve(bright);
+    let dark_result = look_curve(dark);
+    var factor = 0.0;
+    if bright > dark {
+        factor = (bright_result - dark_result) / (bright - dark);
+    }
+    return dark_result + (light - dark) * factor;
+}
+
+fn look_curve(value: f32) -> f32 {
+    return look_up_at(sqrt(min(value, 1.0)) * f32(arrayLength(&table) - 1u)).x;
+}
+
 fn look_up(value: f32) -> vec3f {
+    return look_up_at(value * TABLE_STEPS);
+}
+
+fn look_up_at(wanted: f32) -> vec3f {
     let last = arrayLength(&table) - 1u;
-    let position = clamp(value * TABLE_STEPS, 0.0, f32(last));
+    let position = clamp(wanted, 0.0, f32(last));
     let index = min(u32(position), last - 1u);
     return mix(table[index].rgb, table[index + 1u].rgb, position - f32(index));
 }
@@ -163,12 +195,12 @@ fn shape_strength(component: Component, position: vec2f, original: vec3f) -> f32
             return fade(1.0 - feather, 1.0 + feather, distance);
         }
         case 2u: { // luminance range: a = minimum, maximum, smoothness
-            let encoded = encode(vec3f(luminance(original))).x;
+            let encoded = encode(vec3f(luminance(clip(original)))).x;
             let soft = a.z + feather;
             return fade(-a.x, soft - a.x, -encoded) * fade(a.y, a.y + soft, encoded);
         }
         case 3u: { // color range: a = color, tolerance
-            let difference = encode(original) - a.rgb;
+            let difference = encode(clip(original)) - a.rgb;
             let distance = sqrt(dot(difference, difference) / 3.0);
             return fade(a.w, a.w + feather, distance);
         }

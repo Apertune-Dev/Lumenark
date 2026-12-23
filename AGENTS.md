@@ -108,6 +108,8 @@ Key ADRs:
 - **ADR-015:** Folders in the app are virtual. Only the import puts files on disk
 - **ADR-016:** RAW files are decoded with `flashraw`, not with LGPL libraries
 - **ADR-017:** Imports from USB cameras use `mtp-rs`
+- **ADR-018:** Photos are 16-bit floating point in linear light. The look of RAW photos
+  comes after all edits
 
 ## Key Constraints
 

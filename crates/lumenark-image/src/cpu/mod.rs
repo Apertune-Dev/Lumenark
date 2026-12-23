@@ -5,58 +5,46 @@
 mod blend;
 mod mask;
 
-use std::num::NonZero;
+use half::f16;
 
-use image::RgbaImage;
-use lumenark_core::EditGraph;
-
-use crate::color::{Rgb, decode_u8, encode_u8};
-use crate::error::ImageError;
+use crate::color::Rgb;
+use crate::linear_image::{LinearImage, Pixel};
 use crate::plan::{Combine, Operation, Plan, Step};
 use crate::source::Source;
 use crate::view::View;
 use mask::MaskInput;
 
-/// Render an edit graph onto a full-size image.
-///
-/// Fails without changing the image if the graph contains an unsupported edit.
-pub fn apply_edit_graph(image: &mut RgbaImage, graph: &EditGraph) -> Result<(), ImageError> {
-    let plan = Plan::new(graph)?;
-
+/// Render the whole photo at full resolution.
+pub fn render_full(source: &Source, plan: &Plan) -> LinearImage {
+    let image = source.image();
     if let Some(gain) = plan.uniform_gain() {
+        let mut result = image.clone();
         if gain != 1.0 {
-            apply_gain(image, gain);
+            apply_gain(&mut result, gain);
         }
-        return Ok(());
+        return result;
     }
 
     let image_size = [image.width() as f32, image.height() as f32];
-    for_each_pixel(image, |x, y, pixel, backdrops| {
-        let original = [pixel[0], pixel[1], pixel[2]].map(decode_u8);
-        let input = MaskInput {
-            position: [x as f32 + 0.5, y as f32 + 0.5],
-            image_size,
-            original,
-        };
-        let color = run(&plan, input, backdrops);
-        pixel[..3].copy_from_slice(&color.map(encode_u8));
+    let mut result = LinearImage::new(image.width(), image.height());
+    result.for_each_row(|y, row, backdrops| {
+        for (x, pixel) in (0..).zip(row) {
+            let [r, g, b, alpha] = image.get(x, y);
+            let input = MaskInput {
+                position: [x as f32 + 0.5, y as f32 + 0.5],
+                image_size,
+                original: [r, g, b],
+            };
+            *pixel = to_pixel(run(plan, input, backdrops), alpha);
+        }
     });
-    Ok(())
+    result
 }
 
 /// Render part of a photo at a given size.
 ///
 /// Areas outside the photo repeat its edge pixels.
-pub fn render_view(
-    source: &Source,
-    graph: &EditGraph,
-    view: View,
-) -> Result<RgbaImage, ImageError> {
-    Ok(render_plan(source, &Plan::new(graph)?, view))
-}
-
-/// Like [`render_view`], for a plan that is ready.
-pub fn render_plan(source: &Source, plan: &Plan, view: View) -> RgbaImage {
+pub fn render_plan(source: &Source, plan: &Plan, view: View) -> LinearImage {
     let image = source.image();
     let image_size = [image.width() as f32, image.height() as f32];
 
@@ -67,26 +55,35 @@ pub fn render_plan(source: &Source, plan: &Plan, view: View) -> RgbaImage {
         level.height() as f32 / image_size[1],
     ];
 
-    let mut output = RgbaImage::new(view.output[0], view.output[1]);
-    for_each_pixel(&mut output, |x, y, pixel, backdrops| {
-        let position = [
-            view.origin[0] + (x as f32 + 0.5) * step[0],
-            view.origin[1] + (y as f32 + 0.5) * step[1],
-        ];
-        let [r, g, b, alpha] = sample(
-            level,
-            position[0] * level_scale[0],
-            position[1] * level_scale[1],
-        );
-        let input = MaskInput {
-            position,
-            image_size,
-            original: [r, g, b],
-        };
-        let [r, g, b] = run(plan, input, backdrops).map(encode_u8);
-        *pixel = [r, g, b, (alpha * 255.0).round() as u8];
+    let mut output = LinearImage::new(view.output[0], view.output[1]);
+    output.for_each_row(|y, row, backdrops| {
+        for (x, pixel) in (0..).zip(row) {
+            let position = [
+                view.origin[0] + (x as f32 + 0.5) * step[0],
+                view.origin[1] + (y as f32 + 0.5) * step[1],
+            ];
+            let [r, g, b, alpha] = sample(
+                level,
+                position[0] * level_scale[0],
+                position[1] * level_scale[1],
+            );
+            let input = MaskInput {
+                position,
+                image_size,
+                original: [r, g, b],
+            };
+            *pixel = to_pixel(run(plan, input, backdrops), alpha);
+        }
     });
     output
+}
+
+fn to_pixel(color: Rgb, alpha: f32) -> Pixel {
+    /// Avoids infinity, and NaN after it.
+    const HIGHEST: f32 = 65504.0;
+
+    let [r, g, b] = color.map(|light| f16::from_f32(light.min(HIGHEST)));
+    [r, g, b, f16::from_f32(alpha)]
 }
 
 /// Run a plan for one pixel. `backdrops` is empty scratch space.
@@ -98,6 +95,7 @@ fn run(plan: &Plan, input: MaskInput, backdrops: &mut Vec<Rgb>) -> Rgb {
                 let adjusted = match operation {
                     Operation::Gain(gain) => color.map(|c| c * gain),
                     Operation::Adjust(adjust) => adjust.apply(color),
+                    Operation::Look(look) => look.apply(color),
                     Operation::Tint(tint) => {
                         std::array::from_fn(|i| color[i].min(1.0) * 0.5 + tint[i] * 0.5)
                     }
@@ -129,7 +127,7 @@ fn combine(how: &Combine, input: MaskInput, below: Rgb, adjusted: Rgb) -> Rgb {
 }
 
 /// Sample linear color and alpha between pixels (bilinear).
-fn sample(image: &RgbaImage, x: f32, y: f32) -> [f32; 4] {
+fn sample(image: &LinearImage, x: f32, y: f32) -> [f32; 4] {
     let (x, y) = (x - 0.5, y - 0.5);
     let (left, top) = (x.floor(), y.floor());
     let (right_weight, bottom_weight) = (x - left, y - top);
@@ -138,17 +136,10 @@ fn sample(image: &RgbaImage, x: f32, y: f32) -> [f32; 4] {
     for (row, row_weight) in [(top, 1.0 - bottom_weight), (top + 1.0, bottom_weight)] {
         for (column, column_weight) in [(left, 1.0 - right_weight), (left + 1.0, right_weight)] {
             // Casting to u32 turns negative values into 0.
-            let pixel = image.get_pixel(
+            let values = image.get(
                 (column as u32).min(image.width() - 1),
                 (row as u32).min(image.height() - 1),
             );
-            let [r, g, b, alpha] = pixel.0;
-            let values = [
-                decode_u8(r),
-                decode_u8(g),
-                decode_u8(b),
-                f32::from(alpha) / 255.0,
-            ];
             for (sum, value) in total.iter_mut().zip(values) {
                 *sum += value * row_weight * column_weight;
             }
@@ -158,40 +149,11 @@ fn sample(image: &RgbaImage, x: f32, y: f32) -> [f32; 4] {
 }
 
 /// Multiply the light of every pixel by `gain`.
-fn apply_gain(image: &mut RgbaImage, gain: f32) {
-    // Only 256 input values exist, so compute each result once.
-    let table: [u8; 256] = std::array::from_fn(|value| encode_u8(decode_u8(value as u8) * gain));
-    for_each_pixel(image, |_, _, pixel, _| {
-        for channel in &mut pixel[..3] {
-            *channel = table[usize::from(*channel)];
-        }
-    });
-}
-
-/// Call `f` with the position and value of every pixel, using all CPU cores.
-///
-/// The last argument of `f` is scratch space that is reused between pixels.
-fn for_each_pixel(image: &mut RgbaImage, f: impl Fn(u32, u32, &mut [u8; 4], &mut Vec<Rgb>) + Sync) {
-    let (width, height) = (image.width() as usize, image.height() as usize);
-    if width == 0 || height == 0 {
-        return;
-    }
-    let threads = std::thread::available_parallelism().map_or(1, NonZero::get);
-    let rows_per_thread = height.div_ceil(threads);
-    let (pixels, _) = image.as_chunks_mut::<4>();
-
-    std::thread::scope(|scope| {
-        for (index, rows) in pixels.chunks_mut(width * rows_per_thread).enumerate() {
-            let f = &f;
-            scope.spawn(move || {
-                let mut scratch = Vec::new();
-                for (row, pixels) in rows.chunks_mut(width).enumerate() {
-                    let y = (index * rows_per_thread + row) as u32;
-                    for (x, pixel) in pixels.iter_mut().enumerate() {
-                        f(x as u32, y, pixel, &mut scratch);
-                    }
-                }
-            });
+fn apply_gain(image: &mut LinearImage, gain: f32) {
+    image.for_each_row(|_, row, _: &mut ()| {
+        for pixel in row {
+            let [r, g, b, alpha] = pixel.map(f16::to_f32);
+            *pixel = to_pixel([r * gain, g * gain, b * gain], alpha);
         }
     });
 }

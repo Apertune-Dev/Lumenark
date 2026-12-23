@@ -34,8 +34,8 @@ pub struct CombineParams {
     component_count: u32,
     feather: f32,
     density: f32,
-    /// Whether to use the table, vibrance, and saturation.
-    has_tone: u32,
+    /// See `combine.wgsl`.
+    kind: u32,
     vibrance: f32,
     saturation: f32,
     gain: [f32; 3],
@@ -52,6 +52,7 @@ impl CombineParams {
         let mask = combine.mask.as_ref();
         let (gain, tint, limit) = match operation {
             Operation::Gain(gain) => ([*gain; 3], [0.0; 3], f32::MAX),
+            Operation::Look(_) => ([1.0; 3], [0.0; 3], f32::MAX),
             Operation::Adjust(adjust) => (adjust.gain, [0.0; 3], f32::MAX),
             Operation::Tint(tint) => ([0.5; 3], tint.map(|c| c * 0.5), 1.0),
         };
@@ -59,9 +60,12 @@ impl CombineParams {
             Operation::Adjust(adjust) => {
                 (!adjust.table.is_empty(), adjust.vibrance, adjust.saturation)
             }
-            Operation::Gain(_) | Operation::Tint(_) => (false, 0.0, 0.0),
+            Operation::Gain(_) | Operation::Look(_) | Operation::Tint(_) => (false, 0.0, 0.0),
         };
-        let has_tone = has_table || vibrance != 0.0 || saturation != 0.0;
+        let kind = match operation {
+            Operation::Look(_) => 2,
+            _ => (has_table || vibrance != 0.0 || saturation != 0.0).into(),
+        };
         Self {
             origin: view.origin,
             pixel_step: view.pixel_step(),
@@ -73,7 +77,7 @@ impl CombineParams {
             component_count: mask.map_or(0, |m| m.components.len() as u32),
             feather: mask.map_or(0.0, |m| m.feather + m.edge_smoothness),
             density: mask.map_or(1.0, |m| m.density),
-            has_tone: has_tone.into(),
+            kind,
             vibrance,
             saturation,
             gain,
@@ -92,6 +96,7 @@ pub fn table_params(operation: &Operation) -> Vec<[f32; 4]> {
             .iter()
             .map(|[red, green, blue]| [*red, *green, *blue, 0.0])
             .collect(),
+        Operation::Look(look) => look.table.iter().map(|v| [*v, 0.0, 0.0, 0.0]).collect(),
         _ => vec![[0.0; 4]],
     }
 }

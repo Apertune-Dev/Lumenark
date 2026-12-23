@@ -2,18 +2,13 @@
 
 use super::shaders::ShaderSources;
 
-/// Format of the uploaded photo, holding sRGB-encoded values.
-///
-/// The shaders convert to linear light themselves. The built-in conversion of
-/// sRGB formats is less exact and differs between drivers.
-pub const PHOTO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// Format of intermediate and final results, in linear light.
+/// Format of the uploaded photo and all results, in linear light. Must match
+/// [`Pixel`](crate::linear_image::Pixel).
 pub const WORKING_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 pub struct Pipelines {
     pub sample: wgpu::ComputePipeline,
     pub combine: wgpu::ComputePipeline,
-    pub encode: wgpu::ComputePipeline,
     pub display: wgpu::ComputePipeline,
     pub histogram: wgpu::ComputePipeline,
     pub halve: wgpu::RenderPipeline,
@@ -24,7 +19,6 @@ impl Pipelines {
         Self {
             sample: compute(device, sources, "sample"),
             combine: compute(device, sources, "combine"),
-            encode: compute(device, sources, "encode"),
             display: compute(device, sources, "display"),
             histogram: compute(device, sources, "histogram"),
             halve: halve(device, sources),
@@ -65,7 +59,7 @@ fn halve(device: &wgpu::Device, sources: &ShaderSources) -> wgpu::RenderPipeline
             module: &module,
             entry_point: Some("fragment"),
             compilation_options: Default::default(),
-            targets: &[Some(PHOTO_FORMAT.into())],
+            targets: &[Some(WORKING_FORMAT.into())],
         }),
         primitive: Default::default(),
         depth_stencil: None,

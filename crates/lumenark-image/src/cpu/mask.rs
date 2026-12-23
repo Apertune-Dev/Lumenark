@@ -12,7 +12,7 @@ pub struct MaskInput {
     pub position: [f32; 2],
     /// Size of the full image in pixels.
     pub image_size: [f32; 2],
-    /// Linear color in the unedited photo.
+    /// Linear color in the unedited photo. Counts as white if it is brighter.
     pub original: Rgb,
 }
 
@@ -39,6 +39,11 @@ pub fn strength(mask: &Mask, brushes: &[Vec<Piece>], input: MaskInput) -> f32 {
         selected = 1.0 - selected;
     }
     selected * mask.density
+}
+
+/// Ranges of brightness and color end at white.
+fn visible(color: Rgb) -> Rgb {
+    color.map(|light| light.clamp(0.0, 1.0))
 }
 
 fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
@@ -80,13 +85,12 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
             max,
             smoothness,
         } => {
-            let luminance = encode(luminance(input.original));
+            let luminance = encode(luminance(visible(input.original)));
             let soft = smoothness + feather;
             fade(-min, soft - min, -luminance) * fade(*max, max + soft, luminance)
         }
         MaskShape::ColorRange { color, tolerance } => {
-            let distance_squared: f32 = input
-                .original
+            let distance_squared: f32 = visible(input.original)
                 .iter()
                 .zip(color)
                 .map(|(channel, target)| (encode(*channel) - target).powi(2))

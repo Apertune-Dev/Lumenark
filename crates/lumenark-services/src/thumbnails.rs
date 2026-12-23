@@ -3,8 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
-use lumenark_core::{Adjustments, EditGraph, ImageId, ImageRef};
-use lumenark_image::{Metadata, Renderer, decode_image, decode_reduced, encode_image};
+use lumenark_core::{EditGraph, ImageId, ImageRef};
+use lumenark_image::{
+    BitDepth, DecodedImage, EncodeOptions, LinearImage, Metadata, Renderer, decode_image,
+    decode_reduced, encode_image,
+};
 use tracing::warn;
 
 use crate::error::ServiceError;
@@ -12,7 +15,13 @@ use crate::error::ServiceError;
 /// Length of the longer side in pixels.
 pub const THUMBNAIL_SIZE: u32 = 384;
 
-const JPEG_QUALITY: u8 = 85;
+const OPTIONS: EncodeOptions = EncodeOptions {
+    jpeg_quality: 85,
+    png_depth: BitDepth::Eight,
+};
+
+/// Increase this when the same edits look different than before.
+const RENDER_VERSION: u8 = 2;
 
 /// Creates thumbnails and stores them in a folder, which can be deleted anytime.
 #[derive(Clone)]
@@ -45,7 +54,7 @@ impl Thumbnails {
         let path = folder.join(format!("{}.jpg", key(image, graph)?));
         if path.exists() {
             match decode_image(&path) {
-                Ok(thumbnail) => return Ok(thumbnail.image),
+                Ok(thumbnail) => return Ok(thumbnail.image.to_rgba8()),
                 Err(e) => warn!(error = %e, "Thumbnail is damaged, creating it again"),
             }
         }
@@ -54,13 +63,14 @@ impl Thumbnails {
         if let Err(e) = store(&thumbnail, &folder, &path) {
             warn!(error = %e, "Failed to store thumbnail");
         }
-        Ok(thumbnail)
+        Ok(thumbnail.to_rgba8())
     }
 }
 
 /// Changes whenever the thumbnail has to look different.
 fn key(image: &ImageRef, graph: &EditGraph) -> Result<String, ServiceError> {
     let mut hasher = blake3::Hasher::new();
+    hasher.update(&[RENDER_VERSION]);
     hasher.update(image.file_hash.as_bytes());
     hasher.update(
         graph
@@ -71,27 +81,27 @@ fn key(image: &ImageRef, graph: &EditGraph) -> Result<String, ServiceError> {
     Ok(hasher.finalize().to_hex()[..16].to_string())
 }
 
-fn create(renderer: &Renderer, path: &Path, graph: &EditGraph) -> Result<RgbaImage, ServiceError> {
-    let photo = decode_reduced(path)?;
-    let (width, height) = photo.dimensions();
+fn create(
+    renderer: &Renderer,
+    path: &Path,
+    graph: &EditGraph,
+) -> Result<LinearImage, ServiceError> {
+    let DecodedImage { image, look, .. } = decode_reduced(path)?;
+    let (width, height) = image.dimensions();
     let scale = (f64::from(THUMBNAIL_SIZE) / f64::from(width.max(height))).min(1.0);
-    let scaled = |length: u32| ((f64::from(length) * scale).round() as u32).max(1);
-    let thumbnail = image::imageops::thumbnail(&photo, scaled(width), scaled(height));
-    drop(photo);
-
-    if graph.layers.is_empty() && graph.base == Adjustments::default() {
-        return Ok(thumbnail);
-    }
-    Ok(renderer.render_full(&renderer.prepare(thumbnail), graph)?)
+    let scaled = |length: u32| (f64::from(length) * scale).round() as u32;
+    let thumbnail = image.reduced_to(scaled(width), scaled(height));
+    drop(image);
+    Ok(renderer.render_full(&renderer.prepare(thumbnail, look), graph)?)
 }
 
 /// Store a thumbnail and delete the outdated ones of the same photo.
-fn store(thumbnail: &RgbaImage, folder: &Path, path: &Path) -> Result<(), ServiceError> {
+fn store(thumbnail: &LinearImage, folder: &Path, path: &Path) -> Result<(), ServiceError> {
     std::fs::create_dir_all(folder)?;
     for entry in std::fs::read_dir(folder)? {
         std::fs::remove_file(entry?.path())?;
     }
-    encode_image(thumbnail, &Metadata::default(), path, JPEG_QUALITY)?;
+    encode_image(thumbnail, &Metadata::default(), path, OPTIONS)?;
     Ok(())
 }
 

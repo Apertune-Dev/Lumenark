@@ -1,8 +1,8 @@
 //! A photo uploaded to the GPU.
 
-use image::RgbaImage;
+use crate::linear_image::{LinearImage, Pixel};
 
-use super::pipelines::{PHOTO_FORMAT, Pipelines};
+use super::pipelines::{Pipelines, WORKING_FORMAT};
 
 /// A photo in GPU memory with mipmaps.
 ///
@@ -18,6 +18,9 @@ pub struct GpuSource {
 /// Tile size for photos that do not fit into one texture.
 const TILE_SIZE: u32 = 4096;
 
+/// Most bytes to copy at once. Buffers have a size limit, which large photos exceed.
+const UPLOAD_SIZE: usize = 64 << 20;
+
 impl GpuSource {
     /// Width and height of the photo in pixels.
     pub fn size(&self) -> [u32; 2] {
@@ -28,7 +31,7 @@ impl GpuSource {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         pipelines: &Pipelines,
-        image: &RgbaImage,
+        image: &LinearImage,
     ) -> Self {
         let size = [image.width(), image.height()];
         let limit = device.limits().max_texture_dimension_2d;
@@ -45,7 +48,7 @@ impl GpuSource {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         pipelines: &Pipelines,
-        image: &RgbaImage,
+        image: &LinearImage,
         tile_size: [u32; 2],
     ) -> Self {
         let size = [image.width(), image.height()];
@@ -60,7 +63,7 @@ impl GpuSource {
             mip_level_count: tile_size[0].max(tile_size[1]).ilog2() + 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: PHOTO_FORMAT,
+            format: WORKING_FORMAT,
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -70,29 +73,37 @@ impl GpuSource {
         for row in 0..rows {
             for column in 0..columns {
                 let [x, y] = [column * tile_size[0], row * tile_size[1]];
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: row * columns + column,
+                let width = tile_size[0].min(size[0] - x);
+                let height = tile_size[1].min(size[1] - y);
+                let rows_at_once = (UPLOAD_SIZE / (size[0] as usize * size_of::<Pixel>())).max(1);
+                for top in (0..height).step_by(rows_at_once) {
+                    let first = (y + top) as usize * size[0] as usize + x as usize;
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d {
+                                x: 0,
+                                y: top,
+                                z: row * columns + column,
+                            },
+                            aspect: wgpu::TextureAspect::All,
                         },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    image.as_raw(),
-                    wgpu::TexelCopyBufferLayout {
-                        offset: (u64::from(y) * u64::from(size[0]) + u64::from(x)) * 4,
-                        bytes_per_row: Some(size[0] * 4),
-                        rows_per_image: None,
-                    },
-                    wgpu::Extent3d {
-                        width: tile_size[0].min(size[0] - x),
-                        height: tile_size[1].min(size[1] - y),
-                        depth_or_array_layers: 1,
-                    },
-                );
+                        bytemuck::cast_slice(&image.pixels()[first..]),
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(size[0] * size_of::<Pixel>() as u32),
+                            rows_per_image: None,
+                        },
+                        wgpu::Extent3d {
+                            width,
+                            height: (height - top).min(rows_at_once as u32),
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                    // Starts copying, so that the memory for it can be used again.
+                    queue.submit([]);
+                }
             }
         }
 
