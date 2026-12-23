@@ -4,12 +4,15 @@ use std::sync::LazyLock;
 
 use image::{Rgba, RgbaImage};
 use lumenark_core::{
-    Adjustments, BlendMode, BrushStroke, ColorStrength, EditGraph, Layer, LayerAdjustments, Light,
-    Mask, MaskCombine, MaskComponent, MaskShape, WhiteBalance,
+    Adjustments, BlendMode, BrushStroke, ColorSpace, ColorStrength, EditGraph, Layer,
+    LayerAdjustments, Light, Mask, MaskCombine, MaskComponent, MaskShape, WhiteBalance,
 };
 
 use super::*;
+use crate::color::encode;
+use crate::display::Display;
 use crate::look::Look;
+use crate::profile::Profile;
 use crate::renderer::{Photo, Preview, Renderer};
 use crate::source::Source;
 use crate::test_support::{apply_edit_graph, complex_graph, graph, photo, render_view};
@@ -52,9 +55,14 @@ fn assert_close(name: &str, case: &str, gpu: &LinearImage, cpu: &RgbaImage, tole
     assert_eq!(gpu.dimensions(), cpu.dimensions());
     for (x, y, actual) in gpu.enumerate_pixels() {
         let expected = cpu.get_pixel(x, y);
-        let difference = (0..4).map(|i| actual[i].abs_diff(expected[i])).max();
+        let is_close = (0..4).all(|i| {
+            // Textures store less precise numbers than the CPU uses between steps. This is
+            // only visible in channels that are nearly black next to a bright one.
+            let is_dark = expected[i] < 32 && expected.0[..3].iter().any(|v| *v > 128);
+            actual[i].abs_diff(expected[i]) <= if is_dark { 3 } else { tolerance }
+        });
         assert!(
-            difference <= Some(tolerance),
+            is_close,
             "{case} on {name}: {actual:?} instead of {expected:?} at {x},{y}"
         );
     }
@@ -105,7 +113,7 @@ fn test_display_multiplies_encoded_color_by_alpha() {
     for (name, renderer) in RENDERERS.iter() {
         let source = renderer.upload(&image.clone().into()).unwrap();
         let shown = renderer
-            .render_for_display(&source, &Plan::new(&graph(vec![]), None).unwrap(), view)
+            .render_for_display(&source, &plan(&graph(vec![])), view, &Display::default())
             .unwrap();
         let (buffer, bytes_per_row) = renderer.copy_to_buffer(&shown);
         let result = renderer.read_back(&buffer, bytes_per_row, [1, 1]).unwrap();
@@ -114,6 +122,31 @@ fn test_display_multiplies_encoded_color_by_alpha() {
             &Rgba([100, 100, 100, 128]),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn test_display_with_a_color_profile() {
+    let image = scene(64, 40);
+    let view = View::full([64, 40]);
+    let plan = plan(&graph(vec![]));
+    for space in ColorSpace::ALL {
+        let display = Display::new(&Profile::of(space));
+        let expected = display.convert(&image);
+        for (name, renderer) in RENDERERS.iter() {
+            let source = renderer.upload(&image).unwrap();
+            let shown = renderer.render_for_display(&source, &plan, view, &display);
+            let (buffer, bytes_per_row) = renderer.copy_to_buffer(&shown.unwrap());
+            let result = renderer.read_back(&buffer, bytes_per_row, view.output);
+            // egui encodes the values like sRGB.
+            for (value, expected) in result.unwrap().pixels().iter().zip(expected.pixels()) {
+                for i in 0..3 {
+                    let shown = encode(value[i].to_f32()) * 255.0;
+                    let difference = (shown - f32::from(expected[i])).abs();
+                    assert!(difference < 1.0, "{name}, {space:?}: {shown}, {expected:?}");
+                }
+            }
+        }
     }
 }
 

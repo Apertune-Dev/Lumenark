@@ -2210,9 +2210,11 @@ dependencies = [
  "image",
  "kamadak-exif",
  "lumenark-core",
+ "moxcms",
  "pollster 0.4.0",
  "tempfile",
  "thiserror 2.0.21",
+ "tiff",
  "tracing",
  "wgpu",
 ]

@@ -34,6 +34,8 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # Reads files into memory itself, so `mmap` is not needed.
 flashraw = { version = "0.7", default-features = false, features = ["rayon", "simd"] }
 half = { version = "2.7", features = ["bytemuck"] }
+moxcms = "0.8"
+tiff = { version = "0.11", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 # UI

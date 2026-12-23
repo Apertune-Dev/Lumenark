@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
-use lumenark_core::{EditGraph, ImageId, ImageRef};
+use lumenark_core::{ColorSpace, EditGraph, ImageId, ImageRef};
 use lumenark_image::{
     BitDepth, DecodedImage, EncodeOptions, LinearImage, Metadata, Renderer, decode_image,
     decode_reduced, encode_image,
@@ -17,11 +17,12 @@ pub const THUMBNAIL_SIZE: u32 = 384;
 
 const OPTIONS: EncodeOptions = EncodeOptions {
     jpeg_quality: 85,
-    png_depth: BitDepth::Eight,
+    color_space: ColorSpace::Srgb,
+    bit_depth: BitDepth::Eight,
 };
 
 /// Increase this when the same edits look different than before.
-const RENDER_VERSION: u8 = 2;
+const RENDER_VERSION: u8 = 3;
 
 /// Creates thumbnails and stores them in a folder, which can be deleted anytime.
 #[derive(Clone)]

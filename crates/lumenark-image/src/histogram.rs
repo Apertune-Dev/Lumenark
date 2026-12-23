@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use image::RgbaImage;
 
-use crate::color::{decode_u8, encode_u8, luminance};
+use crate::color::{decode, encode, luminance};
 use crate::view::View;
 
 /// Number of samples along the longer side of a photo for GPU histogram.
@@ -33,6 +33,7 @@ pub struct Histogram {
 impl Histogram {
     /// Count the pixels of an image.
     pub(crate) fn of(image: &RgbaImage) -> Self {
+        let light: [f32; 256] = std::array::from_fn(|value| decode(value as f32 / 255.0));
         let mut histogram = Self::zeroed();
         for pixel in image.pixels() {
             let [red, green, blue, alpha] = pixel.0;
@@ -40,7 +41,8 @@ impl Histogram {
                 continue;
             }
             let color = [red, green, blue];
-            let luminosity = encode_u8(luminance(color.map(decode_u8)));
+            let light = color.map(|value| light[usize::from(value)]);
+            let luminosity = (encode(luminance(light)) * 255.0).round() as u8;
             histogram.red[usize::from(red)] += 1;
             histogram.green[usize::from(green)] += 1;
             histogram.blue[usize::from(blue)] += 1;

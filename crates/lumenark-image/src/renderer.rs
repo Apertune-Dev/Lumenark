@@ -9,6 +9,7 @@ use tracing::{info, warn};
 use crate::adjust;
 use crate::color::{encode, luminance};
 use crate::cpu;
+use crate::display::Display;
 use crate::error::ImageError;
 use crate::gpu::{GpuHistogram, GpuRenderer, GpuSource};
 use crate::histogram::Histogram;
@@ -21,6 +22,8 @@ use crate::view::View;
 /// Renders photos on the GPU if possible, and otherwise on the CPU.
 pub struct Renderer {
     gpu: Option<GpuRenderer>,
+    /// The screen that shows previews.
+    display: Mutex<Arc<Display>>,
     fallback: Mutex<Fallback>,
 }
 
@@ -43,9 +46,9 @@ pub struct Photo {
 
 /// A rendered preview, wherever it was made.
 pub enum Preview {
-    /// Linear light, with colors multiplied by alpha while sRGB-encoded.
+    /// Colors for the screen, decoded like sRGB after multiplying them by alpha.
     Texture(wgpu::Texture),
-    /// sRGB with separate alpha.
+    /// Colors for the screen, with separate alpha.
     Image(RgbaImage),
 }
 
@@ -62,6 +65,7 @@ impl Renderer {
     pub fn cpu() -> Self {
         Self {
             gpu: None,
+            display: Mutex::default(),
             fallback: Mutex::default(),
         }
     }
@@ -70,6 +74,7 @@ impl Renderer {
     pub fn gpu(gpu: GpuRenderer) -> Self {
         Self {
             gpu: Some(gpu),
+            display: Mutex::default(),
             fallback: Mutex::default(),
         }
     }
@@ -99,6 +104,16 @@ impl Renderer {
                 renderer
             }
         }
+    }
+
+    /// Render previews for a different screen from now on.
+    pub fn set_display(&self, display: Display) {
+        *self.display.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(display);
+    }
+
+    pub fn display(&self) -> Arc<Display> {
+        let display = self.display.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&display)
     }
 
     /// Prepare a photo for rendering. Needed once per photo.
@@ -132,13 +147,14 @@ impl Renderer {
         if let Some(mask) = shown_mask {
             plan.show_mask(mask);
         }
+        let display = self.display();
         self.on_gpu(photo, |gpu, source| {
-            gpu.render_for_display(source, &plan, view)
+            gpu.render_for_display(source, &plan, view, &display)
                 .map(Preview::Texture)
         })
         .unwrap_or_else(|| {
             let image = cpu::render_plan(&photo.source, &plan, view);
-            Ok(Preview::Image(image.to_rgba8()))
+            Ok(Preview::Image(display.convert(&image)))
         })
     }
 

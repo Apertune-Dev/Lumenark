@@ -28,6 +28,9 @@ pub enum ImageError {
     #[error("Cannot render this edit yet: {0}")]
     UnsupportedEdit(String),
 
+    #[error("Failed to read color profile {path}: {message}")]
+    Profile { path: PathBuf, message: String },
+
     #[error("GPU error: {0}")]
     Gpu(String),
 

@@ -209,6 +209,7 @@ mod tests {
     use crate::encode::{BitDepth, EncodeOptions, encode_image};
     use crate::renderer::Renderer;
     use crate::test_support::{graph, sample_dng, sample_dng_with_balance};
+    use lumenark_core::ColorSpace;
 
     use super::*;
 
@@ -248,7 +249,8 @@ mod tests {
         let export = dir.path().join("export.jpg");
         let options = EncodeOptions {
             jpeg_quality: 90,
-            png_depth: BitDepth::Eight,
+            color_space: ColorSpace::Srgb,
+            bit_depth: BitDepth::Eight,
         };
         encode_image(&decoded.image, &decoded.metadata, &export, options).unwrap();
         let info = photo_info(&export).unwrap();

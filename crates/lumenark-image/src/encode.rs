@@ -1,21 +1,24 @@
 //! Image encoding to file.
 
 use std::fs::{File, OpenOptions};
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
+use image::error::EncodingError;
 use image::{ImageEncoder, RgbImage};
-use lumenark_core::ImageFormat;
+use lumenark_core::{ColorSpace, ImageFormat};
 use tracing::debug;
 
 use crate::error::ImageError;
 use crate::linear_image::LinearImage;
 use crate::metadata::Metadata;
+use crate::profile::{Encoder, icc_data};
+use crate::tiff_file;
 
-/// Bits per channel of a PNG file.
+/// Bits per channel of PNG and TIFF files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BitDepth {
     /// Small files, enough for finished photos.
@@ -28,16 +31,18 @@ pub enum BitDepth {
 /// How to write an image file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EncodeOptions {
+    /// Colors that the file does not contain are clipped.
+    pub color_space: ColorSpace,
     /// Quality of JPEG files, from 1 to 100.
     pub jpeg_quality: u8,
-    /// Bits per channel of PNG files. JPEG files always have 8.
-    pub png_depth: BitDepth,
+    /// Bits per channel of PNG and TIFF files. JPEG files always have 8.
+    pub bit_depth: BitDepth,
 }
 
-/// Encode an image to a file, in sRGB.
+/// Encode an image to a file.
 ///
-/// The format is determined from the file extension. JPEG and PNG are
-/// supported. The image is written to a temporary file in the same folder, which
+/// The format is determined from the file extension. JPEG, PNG, and
+/// TIFF are supported. The image is written to a temporary file in the same folder, which
 /// replaces `path` only once it is complete. If anything fails, a file that was
 /// already at `path` stays as it was.
 ///
@@ -45,7 +50,7 @@ pub struct EncodeOptions {
 /// * `image` - The image to encode
 /// * `metadata` - Metadata to store in the file
 /// * `path` - Destination file path (extension determines format)
-/// * `options` - Quality and precision
+/// * `options` - Colors, quality, and precision
 pub fn encode_image(
     image: &LinearImage,
     metadata: &Metadata,
@@ -80,22 +85,38 @@ fn write_image(
     metadata: &Metadata,
     format: ImageFormat,
     options: EncodeOptions,
-    writer: &mut impl Write,
+    writer: &mut (impl Write + Seek),
 ) -> image::ImageResult<()> {
+    let metadata = metadata.with_color_space(options.color_space);
+    let profile = icc_data(options.color_space);
+    let encoder = Encoder::of(options.color_space);
     match format {
         ImageFormat::Jpeg => {
             // JPEG has no alpha channel.
-            let rgb: RgbImage = image::DynamicImage::ImageRgba8(image.to_rgba8()).into_rgb8();
-            let mut encoder = JpegEncoder::new_with_quality(writer, options.jpeg_quality);
-            add_metadata(&mut encoder, metadata.jpeg_exif(), metadata.icc_profile())?;
-            rgb.write_with_encoder(encoder)
+            let rgb: RgbImage =
+                image::DynamicImage::ImageRgba8(image.encode_8(&encoder)).into_rgb8();
+            let mut jpeg = JpegEncoder::new_with_quality(writer, options.jpeg_quality);
+            add_metadata(&mut jpeg, metadata.jpeg_exif(), profile)?;
+            rgb.write_with_encoder(jpeg)
         }
+        ImageFormat::Tiff => tiff_file::write(
+            image,
+            &encoder,
+            options.bit_depth,
+            &metadata,
+            profile,
+            writer,
+        )
+        .map_err(|e| {
+            let format = image::ImageFormat::Tiff.into();
+            image::ImageError::Encoding(EncodingError::new(format, e))
+        }),
         _ => {
-            let mut encoder = PngEncoder::new(writer);
-            add_metadata(&mut encoder, metadata.exif(), metadata.icc_profile())?;
-            match options.png_depth {
-                BitDepth::Eight => image.to_rgba8().write_with_encoder(encoder),
-                BitDepth::Sixteen => image.to_rgba16().write_with_encoder(encoder),
+            let mut png = PngEncoder::new(writer);
+            add_metadata(&mut png, metadata.exif(), profile)?;
+            match options.bit_depth {
+                BitDepth::Eight => image.encode_8(&encoder).write_with_encoder(png),
+                BitDepth::Sixteen => image.encode_16(&encoder).write_with_encoder(png),
             }
         }
     }
@@ -173,7 +194,8 @@ mod tests {
     fn with_quality(jpeg_quality: u8) -> EncodeOptions {
         EncodeOptions {
             jpeg_quality,
-            png_depth: BitDepth::Eight,
+            color_space: ColorSpace::Srgb,
+            bit_depth: BitDepth::Eight,
         }
     }
     use crate::linear_image::Rgba16Image;
@@ -228,7 +250,8 @@ mod tests {
             Rgba16Image::from_fn(4, 1, |x, _| Rgba([30000 + x as u16 * 40, 0, 65535, 65535]));
         let options = EncodeOptions {
             jpeg_quality: 90,
-            png_depth: BitDepth::Sixteen,
+            color_space: ColorSpace::Srgb,
+            bit_depth: BitDepth::Sixteen,
         };
         encode_image(&image.into(), &Metadata::default(), &path, options).unwrap();
 
@@ -348,36 +371,136 @@ mod tests {
         assert_eq!(decoded.height(), 240);
     }
 
+    /// Little-endian EXIF data with maker, orientation, and color space.
+    fn exif(orientation: u8, color_space: u16) -> Vec<u8> {
+        let [low, high] = color_space.to_le_bytes();
+        let mut exif = b"II*\0\x08\0\0\0".to_vec();
+        exif.extend([3, 0]); // Three entries
+        exif.extend([0x0f, 0x01, 2, 0, 4, 0, 0, 0, b'C', b'a', b'm', 0]); // Maker
+        exif.extend([0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0]);
+        exif.extend([0x69, 0x87, 4, 0, 1, 0, 0, 0, 50, 0, 0, 0]); // EXIF directory
+        exif.extend([0, 0, 0, 0]);
+        exif.extend([2, 0]);
+        exif.extend([0x27, 0x88, 3, 0, 1, 0, 0, 0, 200, 0, 0, 0]); // Sensitivity
+        exif.extend([0x01, 0xa0, 3, 0, 1, 0, 0, 0, low, high, 0, 0]);
+        exif.extend([0, 0, 0, 0]);
+        exif
+    }
+
+    fn write_sample(path: &Path, color: [u8; 4], profile: Vec<u8>) {
+        let mut encoder = PngEncoder::new(File::create(path).unwrap());
+        encoder.set_exif_metadata(exif(6, 1)).unwrap();
+        encoder.set_icc_profile(profile).unwrap();
+        let image = RgbaImage::from_pixel(20, 10, Rgba(color));
+        image.write_with_encoder(encoder).unwrap();
+    }
+
     #[test]
     fn test_metadata_is_kept_except_orientation() {
         let dir = tempfile::tempdir().unwrap();
-        let exif = |orientation| {
-            let mut exif = b"II*\0\x08\0\0\0".to_vec();
-            exif.extend([2, 0]); // Two entries
-            exif.extend([0x0f, 0x01, 2, 0, 4, 0, 0, 0, b'C', b'a', b'm', 0]); // Maker
-            exif.extend([0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0]);
-            exif.extend([0, 0, 0, 0]);
-            exif
-        };
-        let profile = |color_space: &[u8]| [&[0; 16], color_space, &[0; 120]].concat();
+        let original = dir.path().join("original.png");
+        write_sample(&original, [90, 90, 90, 255], b"damaged".to_vec());
+        let decoded = crate::decode_image(&original).unwrap();
+        assert_eq!(decoded.image.to_rgba8().get_pixel(0, 0)[0], 90);
 
-        for (color_space, is_kept) in [(b"RGB ", true), (b"CMYK", false)] {
-            let original = dir.path().join("original.png");
-            let mut encoder = PngEncoder::new(File::create(&original).unwrap());
-            encoder.set_exif_metadata(exif(6)).unwrap();
-            encoder.set_icc_profile(profile(color_space)).unwrap();
-            RgbaImage::new(20, 10).write_with_encoder(encoder).unwrap();
-            let decoded = crate::decode_image(&original).unwrap();
-
+        for (color_space, value) in [(ColorSpace::Srgb, 1), (ColorSpace::AdobeRgb, 0xffff)] {
             for name in ["export.jpg", "export.png"] {
                 let path = dir.path().join(name);
-                encode_image(&decoded.image, &decoded.metadata, &path, with_quality(90)).unwrap();
+                let options = EncodeOptions {
+                    color_space,
+                    ..with_quality(90)
+                };
+                encode_image(&decoded.image, &decoded.metadata, &path, options).unwrap();
                 let export = crate::decode_image(&path).unwrap();
                 assert_eq!(export.image.dimensions(), (10, 20), "{name}");
-                assert_eq!(export.metadata.exif(), Some(exif(1)), "{name}");
-                let expected = is_kept.then(|| profile(color_space));
-                assert_eq!(export.metadata.icc_profile(), expected, "{name}");
+                assert_eq!(export.metadata.exif(), Some(exif(1, value)), "{name}");
             }
         }
+    }
+
+    #[test]
+    fn test_colors_survive_every_color_space_that_contains_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.png");
+        // Very saturated, outside of sRGB.
+        let profile = icc_data(ColorSpace::AdobeRgb).unwrap();
+        write_sample(&original, [40, 230, 60, 255], profile);
+        let image = crate::decode_image(&original).unwrap().image;
+        let expected = image.get(0, 0);
+
+        for (color_space, is_kept) in [
+            (ColorSpace::Srgb, false),
+            (ColorSpace::AdobeRgb, true),
+            (ColorSpace::ProPhotoRgb, true),
+        ] {
+            let path = dir.path().join("export.png");
+            let options = EncodeOptions {
+                color_space,
+                jpeg_quality: 90,
+                bit_depth: BitDepth::Sixteen,
+            };
+            encode_image(&image, &Metadata::default(), &path, options).unwrap();
+            let actual = crate::decode_image(&path).unwrap().image.get(0, 0);
+            let is_same = (0..3).all(|i| (actual[i] - expected[i]).abs() < 2e-3);
+            assert_eq!(
+                is_same, is_kept,
+                "{color_space:?}: {actual:?}, {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_tiff() {
+        use tiff::decoder::{Decoder, DecodingResult};
+        use tiff::tags::Tag;
+
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.png");
+        write_sample(&original, [200, 100, 50, 255], b"damaged".to_vec());
+        let decoded = crate::decode_image(&original).unwrap();
+        let path = dir.path().join("export.tif");
+        let options = EncodeOptions {
+            color_space: ColorSpace::ProPhotoRgb,
+            jpeg_quality: 90,
+            bit_depth: BitDepth::Sixteen,
+        };
+        encode_image(&decoded.image, &decoded.metadata, &path, options).unwrap();
+
+        let mut file = Decoder::new(File::open(&path).unwrap()).unwrap();
+        assert_eq!(file.dimensions().unwrap(), (10, 20));
+        assert_eq!(file.colortype().unwrap(), tiff::ColorType::RGB(16));
+        let profile = file.get_tag_u8_vec(Tag::IccProfile).unwrap();
+        assert_eq!(profile, icc_data(ColorSpace::ProPhotoRgb).unwrap());
+        let expected = decoded
+            .image
+            .encode_16(&Encoder::of(ColorSpace::ProPhotoRgb));
+        let DecodingResult::U16(pixels) = file.read_image().unwrap() else {
+            panic!("not 16 bits");
+        };
+        assert_eq!(pixels.len(), 10 * 20 * 3);
+        assert_eq!(pixels[..3], expected.get_pixel(0, 0).0[..3]);
+
+        let mut reader = std::io::BufReader::new(File::open(&path).unwrap());
+        let exif = exif::Reader::new()
+            .read_from_container(&mut reader)
+            .unwrap();
+        let value = |tag| {
+            let field = exif.get_field(tag, exif::In::PRIMARY).unwrap();
+            field.value.display_as(tag).to_string()
+        };
+        assert_eq!(value(exif::Tag::Make), "\"Cam\"");
+        assert_eq!(value(exif::Tag::PhotographicSensitivity), "200");
+        assert_eq!(value(exif::Tag::ColorSpace), "uncalibrated");
+
+        // Transparent photos keep their alpha channel.
+        let transparent = RgbaImage::from_pixel(2, 2, Rgba([10, 20, 30, 128]));
+        let options = with_quality(90);
+        encode_image(&transparent.into(), &Metadata::default(), &path, options).unwrap();
+        let mut file = Decoder::new(File::open(&path).unwrap()).unwrap();
+        assert_eq!(file.colortype().unwrap(), tiff::ColorType::RGBA(8));
+        let DecodingResult::U8(pixels) = file.read_image().unwrap() else {
+            panic!("not 8 bits");
+        };
+        assert_eq!(pixels[..4], [10, 20, 30, 128]);
     }
 }

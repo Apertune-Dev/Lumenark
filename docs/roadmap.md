@@ -12,7 +12,7 @@ that parts of milestones 4 to 6 did not work. Those are fixed in
 [fix-review-findings](../openspec/changes/fix-review-findings/).
 
 The desktop app can organize RAW, JPEG, and PNG photos, edit them, and export them as
-JPEG or PNG with their metadata, with 16 bits per channel from start to end:
+JPEG, PNG, or TIFF with their metadata, with 16 bits per channel from start to end:
 
 - **Library:** import from folders, memory cards, and USB cameras, thumbnails, virtual
   folders, smart folders, keywords, ratings, color labels, flags, and a filter
@@ -43,6 +43,7 @@ fallback. There is no release yet.
 | M8: Library | Import, photo grid, virtual folders, ratings, labels, flags, filter | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-8-library/)) |
 | Known gaps | RAW files, USB cameras, keywords, smart folders, moving folders, removing photos | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/known-gaps/)) |
 | High bit depth | 16-bit floating point editing, highlight recovery for RAW files, 16-bit PNG | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/high-bit-depth/)) |
+| Color management | Profiles for photos, exports, and screens, TIFF export, light above white in curves and blend modes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-management/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -61,11 +62,12 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Downloads for Windows and macOS are not signed, so both systems warn before the first start | Before the first release |
 | 10 layers at 3840×2560 took about 76 ms on an integrated GPU, above the 50 ms target. Since M3, plain exposure layers are combined into one step. Layers with a mask, a blend mode, or in groups are as slow as before | Unassigned |
 | Without a graphics card, previews and the histogram are calculated on the UI thread. The histogram uses fewer samples since M3, but both can block the window for a moment | Unassigned |
-| Exports with 16 bits per channel are PNG only. TIFF is missing | With metadata support, because TIFF files need another way to store it |
-| Curves and blend modes other than Normal clip light above white | Unassigned |
+| TIFF files can be exported but not opened | Unassigned |
 | Large RAW files take one to two seconds to open, because highlights need a second decoding | Unassigned |
 | RAW files were tested with four photos from Canon and Nikon only. Other cameras, and phones, need checking with real files | Before the first release |
-| Colors are treated as sRGB when editing and displaying. Exports keep the profile of the photo, but wide-gamut photos look too pale in the app | With color management |
+| The user has to choose the color space of the screen. It is not detected, and there is only one setting for all screens. Profiles that contain only tables are refused | Unassigned |
+| Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
+| The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
 | Color range and AI masks can be stored but not created or rendered | Unassigned |
 | Layers have no thumbnails | Unassigned |
 | White balance has no Kelvin values or presets. RAW files start with the value of the camera | Unassigned |
