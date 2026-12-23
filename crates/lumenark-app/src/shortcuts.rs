@@ -413,8 +413,15 @@ mod tests {
 
     #[test]
     fn format_shows_modifiers() {
-        assert_eq!(KeyBinding::primary(Key::Z).format(), "Ctrl+Z");
-        assert_eq!(KeyBinding::primary_shift(Key::Z).format(), "Ctrl+Shift+Z");
+        let primary = if cfg!(target_os = "macos") {
+            "Cmd"
+        } else {
+            "Ctrl"
+        };
+        let undo = KeyBinding::primary(Key::Z).format();
+        assert_eq!(undo, format!("{primary}+Z"));
+        let redo = KeyBinding::primary_shift(Key::Z).format();
+        assert_eq!(redo, format!("{primary}+Shift+Z"));
         assert_eq!(KeyBinding::new(Key::Delete).format(), "Del");
         assert_eq!(KeyBinding::new(Key::ArrowLeft).format(), "←");
     }
