@@ -7,8 +7,7 @@ template: `
 <span style="flex: 1"></span>
 <nav aria-label="Modules" style="display: flex; gap: 2px">
 <a href="library.html" style="padding: 6px 14px; border-radius: 4px; text-decoration: none; font-weight: 500; color: var(--dim); background: transparent">Library</a>
-<a href="develop.html" style="padding: 6px 14px; border-radius: 4px; text-decoration: none; font-weight: 500; color: var(--dim); background: transparent">Develop</a>
-<a href="layers.html" aria-current="page" style="padding: 6px 14px; border-radius: 4px; text-decoration: none; font-weight: 500; color: var(--on); background: var(--accent)">Layers</a>
+<a href="develop.html" aria-current="page" style="padding: 6px 14px; border-radius: 4px; text-decoration: none; font-weight: 500; color: var(--on); background: var(--accent)">Develop</a>
 <a href="export.html" style="padding: 6px 14px; border-radius: 4px; text-decoration: none; font-weight: 500; color: var(--dim); background: transparent">Export</a>
 </nav></header>
 <aside aria-label="Mask" style="grid-area: left; background: var(--panel); border-right: 1px solid var(--line); min-height: 0; overflow: hidden">

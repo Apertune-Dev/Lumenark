@@ -140,6 +140,8 @@ Key ADRs:
   comes after all edits
 - **ADR-019:** Pixels are linear sRGB without limits, tone and blend modes use Rec. 2020.
   Profiles are applied when opening, exporting, and displaying
+- **ADR-020:** The crop applies to the result, masks keep their position on the photo.
+  Every layer has all adjustments
 
 ## Key Constraints
 

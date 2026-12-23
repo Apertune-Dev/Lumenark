@@ -1,0 +1,285 @@
+//! The bar with tools above the photo in the Develop module.
+
+use eframe::egui::{
+    self, Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
+    pos2, vec2,
+};
+
+use crate::app::LumenarkApp;
+use crate::mask_tools::CanvasTool;
+
+const HEIGHT: f32 = 28.0;
+const ICON: f32 = 18.0;
+/// The bar shows names next to the icons if it is at least this wide.
+const WIDTH_WITH_NAMES: f32 = 860.0;
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Move,
+    Crop,
+    Level,
+    Brush,
+    Linear,
+    Radial,
+    Brightness,
+    Subject,
+    Before,
+    Mask,
+    Filmstrip,
+}
+
+impl LumenarkApp {
+    /// Render the tools on the left and what to show on the right.
+    pub(crate) fn ui_tool_bar(&mut self, ui: &mut egui::Ui) {
+        let has_names = ui.available_width() >= WIDTH_WITH_NAMES;
+        let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.add_enabled_ui(self.session.is_some(), |ui| {
+                self.ui_tools(ui, has_names, &command);
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.ui_view_buttons(ui, has_names);
+            });
+        });
+    }
+
+    fn ui_tools(&mut self, ui: &mut egui::Ui, has_names: bool, command: &str) {
+        let tools = [
+            (
+                CanvasTool::None,
+                Icon::Move,
+                "Move",
+                "Move the photo, or the handles of a mask (H)".to_string(),
+            ),
+            (
+                CanvasTool::Crop,
+                Icon::Crop,
+                "Crop",
+                "Crop, straighten, turn, or flip the photo (C)".to_string(),
+            ),
+            (
+                CanvasTool::Level,
+                Icon::Level,
+                "Straighten",
+                "Draw a line along the horizon or a wall to level the photo".to_string(),
+            ),
+            (
+                CanvasTool::Brush,
+                Icon::Brush,
+                "Brush",
+                "Paint the area that a layer changes (B)".to_string(),
+            ),
+            (
+                CanvasTool::DrawLinear,
+                Icon::Linear,
+                "Linear",
+                "Drag on the photo for a gradient from one side to another".to_string(),
+            ),
+            (
+                CanvasTool::DrawRadial,
+                Icon::Radial,
+                "Radial",
+                "Drag on the photo for a round gradient".to_string(),
+            ),
+            (
+                CanvasTool::PickLuminance,
+                Icon::Brightness,
+                "Brightness",
+                "Click on the photo to select everything with that brightness".to_string(),
+            ),
+            (
+                CanvasTool::DrawSubject,
+                Icon::Subject,
+                "Subject",
+                "Draw a box around something to select it".to_string(),
+            ),
+        ];
+        for (index, (tool, icon, name, mut help)) in tools.into_iter().enumerate() {
+            // Tools for the whole photo, then those for layers.
+            if index == 3 {
+                ui.separator();
+            }
+            if index >= 3 {
+                help += &format!(
+                    ".\nAdds to the mask of the selected layer. If the background is \
+                     selected, it creates a layer ({command}+Z removes it)."
+                );
+            }
+            let is_active = self.mask_tools.tool == tool;
+            let name = (icon, name);
+            if tool_button(ui, name, is_active, has_names)
+                .on_hover_text(help)
+                .clicked()
+            {
+                let next = if is_active { CanvasTool::None } else { tool };
+                self.choose_tool(next);
+            }
+        }
+    }
+
+    /// From right to left.
+    fn ui_view_buttons(&mut self, ui: &mut egui::Ui, has_names: bool) {
+        let is_shown = self.settings.show_filmstrip;
+        if tool_button(ui, (Icon::Filmstrip, "Filmstrip"), is_shown, has_names)
+            .on_hover_text("Show the photos of the library below (T)")
+            .clicked()
+        {
+            self.settings.show_filmstrip = !is_shown;
+        }
+        ui.add_enabled_ui(self.session.is_some(), |ui| {
+            let is_shown = self.mask_tools.show_mask;
+            if tool_button(ui, (Icon::Mask, "Mask"), is_shown, has_names)
+                .on_hover_text(
+                    "Color the mask of the selected layer red (O).\n\
+                     Layers without any changes always show it.",
+                )
+                .clicked()
+            {
+                self.mask_tools.show_mask = !is_shown;
+            }
+            if tool_button(ui, (Icon::Before, "Before"), self.show_before, has_names)
+                .on_hover_text("Show the photo without edits (\\)")
+                .clicked()
+            {
+                self.show_before = !self.show_before;
+            }
+        });
+    }
+}
+
+/// A button with an icon, and its name if there is room for it.
+fn tool_button(
+    ui: &mut egui::Ui,
+    (icon, name): (Icon, &str),
+    is_active: bool,
+    has_name: bool,
+) -> egui::Response {
+    let font = FontId::proportional(13.0);
+    let color = if is_active {
+        ui.visuals().selection.stroke.color
+    } else {
+        ui.visuals().text_color()
+    };
+    let text = ui.painter().layout_no_wrap(name.into(), font, color);
+    let text_width = if has_name { text.size().x + 5.0 } else { 0.0 };
+    let size = vec2(ICON + 12.0 + text_width, HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_active, name)
+    });
+
+    let visuals = ui.visuals();
+    if is_active {
+        ui.painter()
+            .rect_filled(rect, 4.0, visuals.selection.bg_fill);
+    } else if response.hovered() || response.has_focus() {
+        ui.painter()
+            .rect_filled(rect, 4.0, visuals.widgets.hovered.weak_bg_fill);
+    }
+    let place = Rect::from_center_size(
+        pos2(rect.left() + 6.0 + ICON / 2.0, rect.center().y),
+        Vec2::splat(ICON),
+    );
+    icon.paint(ui.painter(), place, color);
+    if has_name {
+        let position = pos2(place.right() + 5.0, rect.center().y);
+        let position = Align2::LEFT_CENTER.anchor_size(position, text.size()).min;
+        ui.painter().galley(position, text, color);
+    }
+    response
+}
+
+impl Icon {
+    /// Paint with lines on a grid of 18 points.
+    fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
+        let stroke = Stroke::new(1.5_f32, color);
+        let at = |x: f32, y: f32| rect.min + vec2(x, y) * (rect.width() / 18.0);
+        let line = |points: &[(f32, f32)]| {
+            let points: Vec<Pos2> = points.iter().map(|(x, y)| at(*x, *y)).collect();
+            painter.add(Shape::line(points, stroke));
+        };
+        match self {
+            Self::Move => {
+                line(&[(9.0, 1.5), (9.0, 16.5)]);
+                line(&[(1.5, 9.0), (16.5, 9.0)]);
+                line(&[(6.5, 4.0), (9.0, 1.5), (11.5, 4.0)]);
+                line(&[(6.5, 14.0), (9.0, 16.5), (11.5, 14.0)]);
+                line(&[(4.0, 6.5), (1.5, 9.0), (4.0, 11.5)]);
+                line(&[(14.0, 6.5), (16.5, 9.0), (14.0, 11.5)]);
+            }
+            Self::Crop => {
+                line(&[(4.5, 1.0), (4.5, 13.5), (17.0, 13.5)]);
+                line(&[(1.0, 4.5), (13.5, 4.5), (13.5, 17.0)]);
+            }
+            Self::Level => {
+                line(&[(1.0, 12.5), (17.0, 5.5)]);
+                painter.add(Shape::dashed_line(
+                    &[at(1.0, 9.0), at(17.0, 9.0)],
+                    stroke,
+                    2.0,
+                    2.0,
+                ));
+            }
+            Self::Brush => {
+                line(&[(16.0, 2.0), (8.0, 10.0)]);
+                let tip = [
+                    (8.0, 9.0),
+                    (10.0, 11.0),
+                    (7.0, 15.5),
+                    (2.0, 16.0),
+                    (4.0, 11.5),
+                ];
+                let tip = tip.map(|(x, y)| at(x, y)).to_vec();
+                painter.add(Shape::convex_polygon(tip, color, Stroke::NONE));
+            }
+            Self::Linear => {
+                for (y, alpha) in [(3.0, 1.0), (7.0, 0.7), (11.0, 0.4), (15.0, 0.2)] {
+                    let stroke = Stroke::new(2.5_f32, color.gamma_multiply(alpha));
+                    painter.line_segment([at(2.0, y), at(16.0, y)], stroke);
+                }
+            }
+            Self::Radial => {
+                painter.circle_stroke(at(9.0, 9.0), 7.5, stroke);
+                painter.circle_filled(at(9.0, 9.0), 3.0, color);
+            }
+            Self::Brightness => {
+                painter.circle_stroke(at(9.0, 9.0), 3.5, stroke);
+                for step in 0..8 {
+                    let direction = Vec2::angled(step as f32 * std::f32::consts::FRAC_PI_4);
+                    let center = at(9.0, 9.0);
+                    painter
+                        .line_segment([center + direction * 6.0, center + direction * 8.0], stroke);
+                }
+            }
+            Self::Subject => {
+                painter.circle_stroke(at(9.0, 7.0), 2.5, stroke);
+                line(&[(4.5, 14.0), (6.0, 11.5), (12.0, 11.5), (13.5, 14.0)]);
+                for (x, y) in [(1.5, 1.5), (16.5, 1.5), (1.5, 16.5), (16.5, 16.5)] {
+                    let inward = |side: f32| if side < 9.0 { 3.5 } else { -3.5 };
+                    line(&[(x + inward(x), y), (x, y), (x, y + inward(y))]);
+                }
+            }
+            Self::Before => {
+                let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
+                let left = Rect::from_min_max(frame.min, at(9.0, 15.0));
+                painter.rect_filled(left, 0.0, color.gamma_multiply(0.5));
+                painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
+                line(&[(9.0, 1.0), (9.0, 17.0)]);
+            }
+            Self::Mask => {
+                let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
+                painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
+                painter.circle_filled(at(9.0, 9.0), 3.5, color);
+            }
+            Self::Filmstrip => {
+                let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
+                painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
+                for x in [4.0, 7.5, 11.0] {
+                    let photo = Rect::from_min_size(at(x, 11.0), vec2(2.5, 2.5));
+                    painter.rect_filled(photo, 0.0, color);
+                }
+            }
+        }
+    }
+}

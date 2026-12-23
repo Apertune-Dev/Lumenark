@@ -1,9 +1,12 @@
-//! Brush strokes, split into short pieces that a renderer can skip.
+//! Masks that are prepared before rendering: brush strokes and found subjects.
 //!
+//! Brush strokes are split into short pieces that a renderer can skip.
 //! The strength of a stroke depends on the distance to its path, which must be
 //! found for every pixel. Pieces with known bounds keep that fast for long strokes.
 
-use lumenark_core::{BrushStroke, Mask, MaskShape};
+use lumenark_core::{BrushStroke, Mask, MaskImage, MaskShape};
+
+use crate::subject::blur;
 
 /// Path segments in one piece.
 const SEGMENTS_PER_PIECE: usize = 16;
@@ -25,14 +28,76 @@ pub struct Piece {
     pub ends_stroke: bool,
 }
 
-/// The pieces of every brush in a mask, one list per mask component. Lists of
-/// other components are empty.
-pub fn pieces(mask: &Mask) -> Vec<Vec<Piece>> {
+/// What a renderer needs for one mask component.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Prepared {
+    /// The settings of the shape are enough.
+    Nothing,
+    Brush(Vec<Piece>),
+    Picture(Picture),
+}
+
+/// Strength of a mask in evenly spaced parts of the photo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picture {
+    pub width: usize,
+    pub height: usize,
+    /// Rows from top to bottom, from 0.0 to 1.0.
+    pub values: Vec<f32>,
+}
+
+impl Picture {
+    /// `feather` makes the edge wider.
+    fn new(image: &MaskImage, feather: f32) -> Self {
+        /// Distance at full feather, as a fraction of the width.
+        const FARTHEST: f32 = 0.05;
+
+        let values = image.values().iter();
+        let mut values: Vec<_> = values.map(|value| f32::from(*value) / 255.0).collect();
+        let width = image.width() as usize;
+        let radius = (feather * FARTHEST * width as f32).round() as usize;
+        if radius > 0 {
+            // Twice, so that the edge has no corners.
+            values = blur(&blur(&values, width, radius), width, radius);
+        }
+        Self {
+            width,
+            height: image.height() as usize,
+            values,
+        }
+    }
+
+    /// Strength at a position in fractions of the photo, between the values (bilinear).
+    pub fn at(&self, position: [f32; 2]) -> f32 {
+        let side = [self.width, self.height];
+        let place = |axis: usize| {
+            let last = side[axis] - 1;
+            let value = (position[axis] * side[axis] as f32 - 0.5).clamp(0.0, last as f32);
+            let first = value as usize;
+            (first, (first + 1).min(last), value - first as f32)
+        };
+        let (left, right, x) = place(0);
+        let (top, bottom, y) = place(1);
+        let row = |line: usize| {
+            let value = |column: usize| self.values[line * self.width + column];
+            value(left) + (value(right) - value(left)) * x
+        };
+        row(top) + (row(bottom) - row(top)) * y
+    }
+}
+
+/// Prepare every component of a mask.
+pub fn prepare(mask: &Mask) -> Vec<Prepared> {
     mask.components
         .iter()
         .map(|component| match &component.shape {
-            MaskShape::Brush { strokes } => strokes.iter().flat_map(split).collect(),
-            _ => Vec::new(),
+            MaskShape::Brush { strokes } => {
+                Prepared::Brush(strokes.iter().flat_map(split).collect())
+            }
+            MaskShape::Subject { image, .. } => {
+                Prepared::Picture(Picture::new(image, mask.feather + mask.edge_smoothness))
+            }
+            _ => Prepared::Nothing,
         })
         .collect()
 }

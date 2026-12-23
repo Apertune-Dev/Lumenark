@@ -2,15 +2,14 @@
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureId, TextureOptions};
 use eframe::egui_wgpu::RenderState;
-use lumenark_core::LayerId;
 use lumenark_image::{Preview, View};
-use lumenark_services::{ImageSession, Renderer, ServiceError};
+use lumenark_services::{ImageSession, Renderer, ServiceError, Shown};
 
 /// The rendered preview, as a texture `egui` can draw.
 pub struct PreviewTexture {
     render_state: Option<RenderState>,
     /// What the current texture shows. `None` if it must be rendered again.
-    shown: Option<(View, Option<LayerId>)>,
+    shown: Option<(View, Shown)>,
     current: Option<TextureId>,
     /// Slot for textures rendered on the GPU, reused for every render.
     gpu_slot: Option<TextureId>,
@@ -39,7 +38,7 @@ impl PreviewTexture {
         self.current
     }
 
-    /// Render `view` and color the mask of `shown_mask`, unless the texture shows it already.
+    /// Render `view`, unless the texture shows it already.
     ///
     /// A failed render is not repeated until the view or the edits change.
     pub fn update(
@@ -48,14 +47,14 @@ impl PreviewTexture {
         renderer: &Renderer,
         session: &ImageSession,
         view: View,
-        shown_mask: Option<LayerId>,
+        shown: Shown,
     ) -> Result<(), ServiceError> {
-        if self.shown == Some((view, shown_mask)) {
+        if self.shown == Some((view, shown)) {
             return Ok(());
         }
-        self.shown = Some((view, shown_mask));
+        self.shown = Some((view, shown));
         self.current = None;
-        self.current = match session.preview(renderer, view, shown_mask)? {
+        self.current = match session.preview(renderer, view, &shown)? {
             Preview::Texture(texture) => self.show_gpu_texture(&texture),
             Preview::Image(image) => {
                 let size = [image.width() as usize, image.height() as usize];

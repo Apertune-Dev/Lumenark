@@ -22,7 +22,7 @@ use crate::error::ImageError;
 use crate::histogram::{Histogram, sample_view};
 use crate::linear_image::{LinearImage, Pixel};
 use crate::plan::{Combine, Operation, Plan, Step};
-use crate::view::View;
+use crate::view::{Sampling, View};
 use params::{CombineParams, PieceParams, SampleParams, ShapeParams, table_params};
 use pipelines::{Pipelines, WORKING_FORMAT};
 use shaders::ShaderSources;
@@ -264,10 +264,10 @@ impl GpuRenderer {
         plan: &Plan,
         tile_size: u32,
     ) -> Result<LinearImage, ImageError> {
-        let [width, height] = source.size;
+        let [width, height] = plan.geometry.output_size(source.size);
         // All tiles have the same size, so that they can share textures. Tiles
-        // at the right and bottom reach beyond the photo and are cut off.
-        let tile = source.size.map(|side| side.min(tile_size));
+        // at the right and bottom reach beyond the result and are cut off.
+        let tile = [width, height].map(|side| side.min(tile_size));
         let mut result = LinearImage::new(width, height);
         for y in (0..height).step_by(tile[1] as usize) {
             for x in (0..width).step_by(tile[0] as usize) {
@@ -288,7 +288,11 @@ impl GpuRenderer {
         source: &GpuSource,
         plan: &Plan,
     ) -> Result<GpuHistogram, ImageError> {
-        let linear = self.render(source, plan, sample_view(source.size))?;
+        let linear = self.render(
+            source,
+            plan,
+            sample_view(plan.geometry.output_size(source.size)),
+        )?;
         let mut pool = self.lock();
         let task = self.catch_errors(|| self.count_tones(&linear))?;
         pool.textures.push(linear);
@@ -364,6 +368,7 @@ impl GpuRenderer {
             pipelines: self.pipelines(),
             encoder: self.device.create_command_encoder(&Default::default()),
             view,
+            sampling: view.sampling(&plan.geometry.frame(source.size)),
             image_size: source.size.map(|side| side as f32),
             pool,
         };
@@ -515,6 +520,7 @@ struct Frame<'a> {
     pipelines: Arc<Pipelines>,
     encoder: wgpu::CommandEncoder,
     view: View,
+    sampling: Sampling,
     image_size: [f32; 2],
     pool: &'a mut Pool,
 }
@@ -526,8 +532,9 @@ impl Frame<'_> {
         let at_level = |side: u32| (side >> level).max(1);
         let level_size = source.size.map(at_level);
         let params = SampleParams {
-            origin: self.view.origin,
-            pixel_step: self.view.pixel_step(),
+            origin: self.sampling.origin,
+            across: self.sampling.across,
+            down: self.sampling.down,
             level_scale: [0, 1].map(|axis| level_size[axis] as f32 / self.image_size[axis]),
             level_size,
             tile_size: source.tile_size.map(at_level),
@@ -561,11 +568,11 @@ impl Frame<'_> {
         operation: &Operation,
         combine: &Combine,
     ) -> wgpu::Texture {
-        let params = CombineParams::new(self.view, self.image_size, operation, combine);
+        let params = CombineParams::new(self.sampling, self.image_size, operation, combine);
         let params = self.buffer(&[params], wgpu::BufferUsages::UNIFORM);
-        let shapes = ShapeParams::for_mask(combine.mask.as_ref(), &combine.brushes);
+        let shapes = ShapeParams::for_mask(combine.mask.as_ref(), &combine.prepared);
         let shapes = self.buffer(&shapes, wgpu::BufferUsages::STORAGE);
-        let (pieces, points) = PieceParams::for_brushes(&combine.brushes, self.image_size);
+        let (pieces, points) = PieceParams::prepared(&combine.prepared, self.image_size);
         let pieces = self.buffer(&pieces, wgpu::BufferUsages::STORAGE);
         let points = self.buffer(&points, wgpu::BufferUsages::STORAGE);
 

@@ -66,6 +66,9 @@ pub enum ServiceError {
     #[error("Layer {0:?} is not a group")]
     NotAGroup(LayerId),
 
+    #[error("No subject stands out there. Draw the box closer around it, or use the brush")]
+    NoSubject,
+
     #[error("No layers to group")]
     NothingToGroup,
 

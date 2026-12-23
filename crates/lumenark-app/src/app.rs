@@ -9,23 +9,26 @@ use std::sync::Arc;
 use eframe::{egui, egui_wgpu};
 use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::{Catalog, CatalogError};
-use lumenark_core::{AdjustmentKind, ImageFormat, ImageId, ImageRef};
+use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
-    ExportJob, ExportOutcome, ImageSession, OverwritePolicy, Place, Renderer, ServiceError,
-    Thumbnails, load_photo, open_loaded,
+    ExportJob, ExportOutcome, ImageSession, LoadedPhoto, OverwritePolicy, Place, Renderer,
+    ServiceError, Shown, Thumbnails, load_photo, open_loaded,
 };
 use tracing::{error, warn};
 
 use crate::adjustments_panel::AdjustmentTools;
 use crate::canvas::ImageCanvas;
+use crate::crop_tool::CropTool;
+use crate::filmstrip;
 use crate::histogram::HistogramView;
 use crate::import_dialog::Import;
 use crate::layers_panel::LayerSelection;
 use crate::library_view::LibraryView;
-use crate::mask_tools::{MaskTools, picked_position};
+use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::preview::PreviewTexture;
+use crate::screen_map::ScreenMap;
 use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
-use crate::tasks::{TaskResult, Tasks};
+use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::theme::{self, ThemePreset};
 use crate::thumbnail_textures::ThumbnailTextures;
 
@@ -37,7 +40,6 @@ const SAVE_RETRY_SECONDS: f64 = 5.0;
 pub(crate) enum Module {
     Library,
     Develop,
-    Layers,
     Export,
 }
 
@@ -59,7 +61,7 @@ impl TabViewer for AppTabViewer<'_> {
 
     fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
         match tab {
-            Tab::Tools => "Tools".into(),
+            Tab::Tools => "Adjustments".into(),
             Tab::Layers => "Layers".into(),
         }
     }
@@ -74,13 +76,7 @@ impl TabViewer for AppTabViewer<'_> {
             Tab::Tools => {
                 ui.add_space(8.0);
                 ui.set_min_width(ui.available_width());
-                match self.app.module {
-                    Module::Develop => self.app.ui_develop_panel(ui),
-                    Module::Layers => self.app.ui_layer_module(ui),
-                    Module::Export => self.app.ui_export_panel(ui),
-                    // It has panels of its own.
-                    Module::Library => {}
-                }
+                self.app.ui_adjustments(ui);
             }
             Tab::Layers => {
                 self.app.ui_layers_panel(ui);
@@ -107,7 +103,7 @@ pub struct LumenarkApp {
     /// Number of images in the catalog.
     image_count: usize,
     /// The active module.
-    module: Module,
+    pub(crate) module: Module,
     /// Renders previews and exports.
     pub(crate) renderer: Arc<Renderer>,
     /// The rendered preview of the session.
@@ -115,7 +111,7 @@ pub struct LumenarkApp {
     /// Histogram of the session.
     histogram: HistogramView,
     /// Zoom and pan of the canvas.
-    canvas: ImageCanvas,
+    pub(crate) canvas: ImageCanvas,
     /// Status message shown in the status bar.
     status_message: String,
     /// Whether a status message is an error.
@@ -126,18 +122,35 @@ pub struct LumenarkApp {
     settings_open: bool,
     /// Loads and exports photos in the background (ADR-006).
     pub(crate) tasks: Tasks,
-    /// Number of the latest request to open a photo.
-    latest_request: u64,
-    /// The virtual copy to open with this request.
+    /// Whether a photo is being loaded.
+    is_loading: bool,
+    /// Whether the user went back to the open photo while another one was loading.
+    is_outdated_load: bool,
+    /// The photo to load after that. Only the latest one counts, so that stepping
+    /// through photos quickly does not load all of them.
+    waiting: Option<OpenRequest>,
+    /// The virtual copy to open when loading has finished.
     requested_variant: Option<ImageId>,
+    /// The photo of the library that the user chose, until it is shown.
+    pub(crate) opening: Option<ImageId>,
+    /// The photo that the filmstrip has scrolled to.
+    pub(crate) shown_in_filmstrip: Option<ImageId>,
     /// Selected layers in the layer stack.
     pub(crate) selection: LayerSelection,
     /// Controls for adjustments.
     pub(crate) adjustment_tools: AdjustmentTools,
     /// Tools for editing masks on the canvas.
     pub(crate) mask_tools: MaskTools,
-    /// Whether to show the mask overlay on the canvas (hold `\`).
-    show_mask_overlay: bool,
+    /// Crop and rotation of the photo.
+    pub(crate) crop_tool: CropTool,
+    /// Whether to show the photo without edits.
+    pub(crate) show_before: bool,
+}
+
+/// A photo that the user wants to open.
+struct OpenRequest {
+    path: PathBuf,
+    variant: Option<ImageId>,
 }
 
 impl LumenarkApp {
@@ -165,12 +178,17 @@ impl LumenarkApp {
             settings_file,
             settings_open: false,
             tasks: Tasks::new()?,
-            latest_request: 0,
+            is_loading: false,
+            is_outdated_load: false,
+            waiting: None,
             requested_variant: None,
+            opening: None,
+            shown_in_filmstrip: None,
             selection: LayerSelection::default(),
             adjustment_tools: AdjustmentTools::default(),
             mask_tools: MaskTools::default(),
-            show_mask_overlay: false,
+            crop_tool: CropTool::default(),
+            show_before: false,
         };
 
         match open_default_catalog() {
@@ -206,8 +224,8 @@ impl LumenarkApp {
         self.status_is_error = true;
     }
 
-    /// Ask for an image file and open it.
-    fn open_with_dialog(&mut self, ctx: &egui::Context) {
+    /// Ask for an image file and open it, for when there is no library.
+    pub(crate) fn open_with_dialog(&mut self, ctx: &egui::Context) {
         // Some systems tell upper and lower case apart. Cameras use upper case.
         let lower = ImageFormat::SUPPORTED_EXTENSIONS.map(String::from);
         let upper = lower.clone().map(|extension| extension.to_uppercase());
@@ -225,23 +243,36 @@ impl LumenarkApp {
     /// and if it fails, the current image stays open. `variant` chooses one of its
     /// virtual copies.
     pub(crate) fn open(&mut self, ctx: &egui::Context, path: PathBuf, variant: Option<ImageId>) {
-        self.latest_request += 1;
+        self.waiting = None;
         if let Some(open) = self.session.as_ref().map(ImageSession::image_ref)
             && open.path == path
             && variant == Some(open.id)
         {
+            // Forget another photo that is still loading.
+            self.opening = None;
+            self.is_outdated_load = self.is_loading;
             self.set_module(Module::Develop);
             return;
         }
+        self.opening = variant;
+        if self.is_loading {
+            if variant.is_some() && variant == self.requested_variant {
+                self.is_outdated_load = false;
+                return;
+            }
+            self.waiting = Some(OpenRequest { path, variant });
+            return;
+        }
+        self.is_loading = true;
+        self.is_outdated_load = false;
         self.requested_variant = variant;
-        let request = self.latest_request;
         self.show_status(format!("Opening {}…", path.display()));
 
         let renderer = Arc::clone(&self.renderer);
         self.tasks.run(
             ctx,
             move || load_photo(&renderer, &path).map(Box::new),
-            move |result| TaskResult::Loaded { request, result },
+            TaskResult::Loaded,
         );
     }
 
@@ -249,34 +280,7 @@ impl LumenarkApp {
     fn handle_finished_tasks(&mut self, ctx: &egui::Context) {
         while let Some(result) = self.tasks.next_result() {
             match result {
-                // The user opened another photo in the meantime.
-                TaskResult::Loaded { request, .. } if request != self.latest_request => {}
-                TaskResult::Loaded {
-                    result: Ok(photo), ..
-                } => {
-                    // Saves edits first, in case it is the same photo.
-                    if !self.may_close_session() {
-                        self.show_status("Ready");
-                        continue;
-                    }
-                    match open_loaded(self.catalog.as_ref(), *photo, self.requested_variant) {
-                        Ok(session) => {
-                            let info = session.image_ref();
-                            self.show_status(format!(
-                                "Loaded: {} ({}x{})",
-                                info.filename, info.width, info.height
-                            ));
-                            self.show_session(session);
-                            if self.module == Module::Library {
-                                self.set_module(Module::Develop);
-                            }
-                        }
-                        Err(e) => self.show_error("Failed to open image", &e),
-                    }
-                }
-                TaskResult::Loaded { result: Err(e), .. } => {
-                    self.show_error("Failed to open image", e.as_ref());
-                }
+                TaskResult::Loaded(result) => self.finish_loading(ctx, result),
                 TaskResult::Exported(Ok(outcome)) => self.show_status(match outcome {
                     ExportOutcome::Written(path) => format!("Exported: {}", path.display()),
                     ExportOutcome::Skipped(path) => {
@@ -286,10 +290,48 @@ impl LumenarkApp {
                 TaskResult::Exported(Err(e)) => self.show_error("Export failed", e.as_ref()),
                 TaskResult::Imported(result) => self.finish_import(result),
                 TaskResult::Devices(result) => self.show_devices(result),
+                TaskResult::Subject { target, result } => self.finish_subject(target, result),
                 TaskResult::Thumbnail { id, result } => {
                     self.library.thumbnails.finish(ctx, id, result);
                 }
             }
+        }
+    }
+
+    /// Show a photo that was loaded, or load the one that the user chose meanwhile.
+    fn finish_loading(&mut self, ctx: &egui::Context, result: Result<Box<LoadedPhoto>, TaskError>) {
+        self.is_loading = false;
+        if let Some(OpenRequest { path, variant }) = self.waiting.take() {
+            self.open(ctx, path, variant);
+            return;
+        }
+        if std::mem::take(&mut self.is_outdated_load) {
+            self.show_status("Ready");
+            return;
+        }
+        self.opening = None;
+        let photo = match result {
+            Ok(photo) => photo,
+            Err(e) => return self.show_error("Failed to open image", e.as_ref()),
+        };
+        // Saves edits first, in case it is the same photo.
+        if !self.may_close_session() {
+            self.show_status("Ready");
+            return;
+        }
+        match open_loaded(self.catalog.as_ref(), *photo, self.requested_variant) {
+            Ok(session) => {
+                let info = session.image_ref();
+                self.show_status(format!(
+                    "Loaded: {} ({}x{})",
+                    info.filename, info.width, info.height
+                ));
+                self.show_session(session);
+                if self.module == Module::Library {
+                    self.set_module(Module::Develop);
+                }
+            }
+            Err(e) => self.show_error("Failed to open image", &e),
         }
     }
 
@@ -316,8 +358,17 @@ impl LumenarkApp {
     fn show_other_edits(&mut self) {
         self.preview.invalidate();
         self.histogram.invalidate();
+        self.show_before = false;
         self.select_layers(Vec::new());
+        // Reading the whole library again takes long if it is large.
+        let is_known = |id| self.library.library.image(id).is_some();
+        let is_new = self
+            .session
+            .as_ref()
+            .is_some_and(|s| !is_known(s.image_ref().id));
+        let was_outdated = self.library.is_outdated;
         self.refresh_catalog_info();
+        self.library.is_outdated = was_outdated || is_new;
     }
 
     /// Read what the UI shows about the catalog. Not needed in every frame.
@@ -336,19 +387,13 @@ impl LumenarkApp {
         }
     }
 
-    /// Switch to another module and bring the panel it is about to the front.
+    /// Switch to another module.
     pub(crate) fn set_module(&mut self, module: Module) {
         self.module = module;
-        self.adjustment_tools.picks_grey = false;
-        let tab = match module {
-            Module::Library => return,
-            Module::Layers => Tab::Layers,
-            Module::Develop | Module::Export => Tab::Tools,
-        };
-        if let Some(path) = self.settings.dock.find_tab(&tab) {
-            // Fails only for a tab that does not exist.
-            let _ = self.settings.dock.set_active_tab(path);
+        if module != Module::Develop {
+            self.choose_tool(CanvasTool::None);
         }
+        self.show_before = false;
     }
 
     /// Write pending edits to the catalog. On failure they stay pending.
@@ -466,10 +511,6 @@ impl LumenarkApp {
                 .on_hover_text(concat!("Version ", env!("CARGO_PKG_VERSION")));
             ui.separator();
 
-            if ui.button("Open…").clicked() {
-                self.open_with_dialog(ui.ctx());
-            }
-
             let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
             // In the library, the user would not see what changes.
             let session = self.session.as_ref();
@@ -498,7 +539,6 @@ impl LumenarkApp {
                 }
                 for (module, name) in [
                     (Module::Export, "Export"),
-                    (Module::Layers, "Layers"),
                     (Module::Develop, "Develop"),
                     (Module::Library, "Library"),
                 ] {
@@ -681,25 +721,26 @@ impl LumenarkApp {
         ui.separator();
     }
 
-    /// Render the tools of the Layers module: everything about the selected layer.
-    fn ui_layer_module(&mut self, ui: &mut egui::Ui) {
-        self.ui_histogram(ui);
-        self.ui_layer_settings(ui);
-    }
-
-    /// Render the Develop panel: adjustments to the whole image.
-    fn ui_develop_panel(&mut self, ui: &mut egui::Ui) {
-        // Variant selector — shown when the image has virtual copies
-        self.ui_variant_selector(ui);
-
-        self.ui_histogram(ui);
-
-        if let Some(session) = &mut self.session {
-            let mut adjustments = session.graph().base.clone();
-            if self.adjustment_tools.ui_background(ui, &mut adjustments) {
-                session.set_adjustments(adjustments);
-                self.mark_edits_dirty();
-            }
+    /// Render the settings of the selected layer, or of the background.
+    fn ui_adjustments(&mut self, ui: &mut egui::Ui) {
+        let Some(session) = &self.session else {
+            ui.weak("No photo is open");
+            return;
+        };
+        if self.selection.primary().is_some() {
+            self.ui_layer_settings(ui);
+            return;
+        }
+        let mut adjustments = session.graph().base.clone();
+        ui.strong("Background");
+        ui.weak("Changes the whole photo. Add a layer to change a part of it.");
+        ui.add_space(4.0);
+        let tool = &mut self.mask_tools.tool;
+        if self.adjustment_tools.ui(ui, None, &mut adjustments, tool)
+            && let Some(session) = &mut self.session
+        {
+            session.set_adjustments(adjustments);
+            self.mark_edits_dirty();
         }
 
         if let Some(session) = &self.session {
@@ -718,12 +759,17 @@ impl LumenarkApp {
             && step(session)
         {
             self.selection.retain_existing(session);
+            if !self.mask_tools.tool.is_crop() {
+                // The mask it edits may be gone.
+                self.mask_tools.select(0);
+            }
             self.mark_edits_dirty();
         }
     }
 
     pub(crate) fn mark_edits_dirty(&mut self) {
         self.unsaved_edits = true;
+        self.show_before = false;
         self.preview.invalidate();
         self.histogram.invalidate();
     }
@@ -744,7 +790,6 @@ impl LumenarkApp {
     fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         // Letters belong to a text field while the user types in it.
         if ctx.text_edit_focused() {
-            self.show_mask_overlay = false;
             return;
         }
         // Keys must not change photos behind a dialog.
@@ -755,11 +800,9 @@ impl LumenarkApp {
             self.handle_library_shortcuts(ctx);
             return;
         }
-        self.show_mask_overlay = ctx.input(|i| i.key_down(egui::Key::Backslash));
 
         let shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
         let command = egui::Modifiers::COMMAND;
-        let none = egui::Modifiers::NONE;
         let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
 
         // Extra modifiers are ignored, so the ones with Shift come first.
@@ -768,12 +811,34 @@ impl LumenarkApp {
         } else if pressed(command, egui::Key::Z) {
             self.travel(ImageSession::undo);
         } else if pressed(shift, egui::Key::N) {
-            self.add_adjustment_layer(AdjustmentKind::Light);
+            self.set_module(Module::Develop);
+            self.add_whole_layer();
         }
 
-        // Elsewhere, the selected layers may not be visible.
-        if self.module != Module::Layers {
-            return;
+        // Elsewhere, the tools and the selected layers are not visible.
+        if self.module == Module::Develop {
+            self.handle_develop_shortcuts(ctx);
+        }
+    }
+
+    fn handle_develop_shortcuts(&mut self, ctx: &egui::Context) {
+        let shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        let command = egui::Modifiers::COMMAND;
+        let none = egui::Modifiers::NONE;
+        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+
+        // They change a slider that has the focus.
+        if ctx.memory(|memory| memory.focused().is_none()) {
+            if pressed(none, egui::Key::ArrowLeft) {
+                self.open_neighbor(ctx, -1);
+            } else if pressed(none, egui::Key::ArrowRight) {
+                self.open_neighbor(ctx, 1);
+            }
+        }
+        if let Some(id) = self.session.as_ref().map(|s| s.image_ref().id)
+            && self.library.library.image(id).is_some()
+        {
+            self.handle_mark_shortcuts(ctx, &[id]);
         }
         // Apple keyboards have Backspace where others have Delete.
         let is_mac = ctx.os() == egui::os::OperatingSystem::Mac;
@@ -791,68 +856,113 @@ impl LumenarkApp {
             self.mask_tools.brush.change_size(-0.01);
         } else if pressed(none, egui::Key::CloseBracket) {
             self.mask_tools.brush.change_size(0.01);
+        } else if pressed(none, egui::Key::Backslash) && self.session.is_some() {
+            self.show_before = !self.show_before;
+        } else if pressed(none, egui::Key::O) {
+            self.mask_tools.show_mask = !self.mask_tools.show_mask;
+        } else if pressed(none, egui::Key::T) {
+            self.settings.show_filmstrip = !self.settings.show_filmstrip;
+            self.save_settings();
+        } else if pressed(none, egui::Key::C) {
+            self.choose_tool(CanvasTool::Crop);
+        } else if pressed(none, egui::Key::B) {
+            self.choose_tool(CanvasTool::Brush);
+        } else if pressed(none, egui::Key::H)
+            || pressed(none, egui::Key::Escape)
+            || (self.mask_tools.tool.is_crop() && pressed(none, egui::Key::Enter))
+        {
+            self.choose_tool(CanvasTool::None);
         }
     }
 
-    /// Render the canvas with the visible part of the image, and the tools for
-    /// the selected layer's mask on top.
+    /// The layer whose mask is edited on the photo.
+    fn edited_layer(&self) -> Option<LayerId> {
+        let is_editing = self.module == Module::Develop && !self.show_before;
+        self.selection.primary().filter(|_| is_editing)
+    }
+
+    /// The layer whose mask is colored red. This includes layers without any changes,
+    /// because nobody could see where they are.
+    fn shown_mask(&self) -> Option<LayerId> {
+        let layer = self.session.as_ref()?.graph().layer(self.edited_layer()?)?;
+        let is_neutral =
+            layer.layer_type == LayerType::Adjustments(Adjustments::default()) && layer.enabled;
+        let is_shown = self.mask_tools.show_mask || is_neutral;
+        (layer.mask.is_some() && is_shown && !self.mask_tools.tool.is_crop()).then_some(layer.id)
+    }
+
+    /// Render the canvas with the visible part of the image, and the tools on top.
     fn ui_canvas(&mut self, ui: &mut egui::Ui) {
+        let (geometry, is_cropping) = self.shown_geometry();
+        let shown = Shown {
+            geometry,
+            mask: self.shown_mask(),
+            is_unedited: self.show_before,
+        };
         let Some(session) = &self.session else {
-            ImageCanvas::ui_empty(ui);
+            if ImageCanvas::ui_empty(ui) {
+                self.set_module(Module::Library);
+            }
             return;
         };
 
         let area = ui.available_rect_before_wrap();
-        let image_size = session.size();
-        let edited_layer = match self.module {
-            Module::Layers => self.selection.primary(),
-            Module::Library | Module::Develop | Module::Export => None,
-        };
-        let shown_mask =
-            edited_layer.filter(|_| self.show_mask_overlay || self.mask_tools.show_mask);
-
+        let photo_size = session.photo_size();
+        let image_size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
         self.canvas.ui(ui, image_size, |view| {
             result = self
                 .preview
-                .update(&ctx, &self.renderer, session, view, shown_mask);
+                .update(&ctx, &self.renderer, session, view, shown);
             self.preview.texture()
         });
         if let Err(e) = result {
             self.show_error("Failed to update preview", &e);
         }
 
-        let photo = self.canvas.image_rect(area, image_size);
-        if let Some((session, layer)) = self.session.as_mut().zip(edited_layer) {
-            match self.mask_tools.ui(ui, area, photo, session, layer) {
+        let drawn = self.canvas.image_rect(area, image_size);
+        let map = ScreenMap::new(drawn, &geometry, photo_size);
+        if is_cropping {
+            self.ui_crop(ui, area, drawn, &map);
+        } else if self.module == Module::Develop && !self.show_before {
+            self.ui_canvas_tools(ui, area, &map);
+        }
+        self.ui_canvas_note(ui, area);
+        self.canvas.ui_zoom(ui, area, image_size);
+    }
+
+    /// Render and use the tools for the selected layer's mask, or for picking a color.
+    fn ui_canvas_tools(&mut self, ui: &mut egui::Ui, area: egui::Rect, map: &ScreenMap) {
+        if self.mask_tools.tool.draws_area() {
+            self.ui_draw_area(ui, area, map);
+        } else if self.mask_tools.tool == CanvasTool::PickGrey {
+            if let Some(position) = picked_position(ui, area, map) {
+                self.pick_white_balance(position);
+                ui.ctx().request_repaint();
+            }
+        } else if let Some((session, layer)) = self.session.as_mut().zip(self.selection.primary()) {
+            match self.mask_tools.ui(ui, area, map, session, layer) {
                 Ok(outcome) => {
                     self.canvas.pan_by(outcome.pan);
                     if outcome.changed {
                         self.mark_edits_dirty();
                         // The photo was drawn before the change.
-                        ctx.request_repaint();
+                        ui.ctx().request_repaint();
                     }
                 }
                 Err(e) => self.show_error("Failed to edit mask", &e),
             }
         }
-        if self.module == Module::Develop
-            && self.adjustment_tools.picks_grey
-            && let Some(position) = picked_position(ui, area, photo)
-        {
-            self.pick_white_balance(position);
-            ctx.request_repaint();
-        }
-        self.canvas.ui_zoom(ui, area, image_size);
     }
 
     fn pick_white_balance(&mut self, position: [f32; 2]) {
+        let layer = self.selection.primary();
         let Some(session) = &mut self.session else {
             return;
         };
-        if session.pick_white_balance(position) {
-            self.adjustment_tools.picks_grey = false;
+        if session.pick_white_balance(position, layer) {
+            self.mask_tools.tool = CanvasTool::None;
             self.mark_edits_dirty();
             self.show_status("White balance set");
         } else {
@@ -862,28 +972,61 @@ impl LumenarkApp {
 
     /// Render the photo with the panels for editing it.
     fn ui_editor(&mut self, ui: &mut egui::Ui) {
-        // Right side dock: Tools and Layers panels (resizable, dockable within).
         egui::Panel::right("side_dock")
             .default_size(300.0)
-            .size_range(200.0..=500.0)
+            .size_range(240.0..=500.0)
             .resizable(true)
             .show(ui, |ui| {
-                let mut dock_state = std::mem::replace(&mut self.settings.dock, default_dock());
-                {
-                    let mut viewer = AppTabViewer { app: self };
-                    DockArea::new(&mut dock_state)
-                        .show_close_buttons(false)
-                        .show_leaf_close_all_buttons(false)
-                        .show_inside(ui, &mut viewer);
-                }
-                self.settings.dock = dock_state;
+                ui.add_space(6.0);
+                self.ui_variant_selector(ui);
+                self.ui_histogram(ui);
+                self.ui_dock(ui);
             });
+        egui::Panel::top("tool_bar").show(ui, |ui| {
+            ui.add_space(3.0);
+            self.ui_tool_bar(ui);
+            if self.mask_tools.tool.is_crop() {
+                ui.separator();
+                self.ui_crop_settings(ui);
+            }
+            ui.add_space(3.0);
+        });
+        if self.settings.show_filmstrip {
+            let panel = egui::Panel::bottom("filmstrip").resizable(false);
+            panel.exact_size(filmstrip::HEIGHT).show(ui, |ui| {
+                ui.add_space(4.0);
+                self.ui_filmstrip(ui);
+                ui.add_space(4.0);
+            });
+        }
 
-        // Central panel: the image canvas. Fixed — never moves or closes.
-        // Must be added LAST, after all other panels.
+        // The image canvas. It must be added last, after all other panels.
         egui::CentralPanel::default().show(ui, |ui| {
             self.ui_canvas(ui);
         });
+    }
+
+    /// Render the panels that the user can arrange.
+    fn ui_dock(&mut self, ui: &mut egui::Ui) {
+        let mut dock_state = std::mem::replace(&mut self.settings.dock, default_dock());
+        let mut viewer = AppTabViewer { app: self };
+        DockArea::new(&mut dock_state)
+            .show_close_buttons(false)
+            .show_leaf_close_all_buttons(false)
+            .show_inside(ui, &mut viewer);
+        self.settings.dock = dock_state;
+    }
+
+    /// Render the photo with the settings for exporting it.
+    fn ui_export(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::right("export_panel")
+            .default_size(300.0)
+            .size_range(240.0..=500.0)
+            .show(ui, |ui| {
+                ui.add_space(8.0);
+                self.ui_export_panel(ui);
+            });
+        egui::CentralPanel::default().show(ui, |ui| self.ui_canvas(ui));
     }
 
     /// Render the status bar.
@@ -1000,10 +1143,10 @@ impl eframe::App for LumenarkApp {
             ui.add_space(2.0);
         });
 
-        if self.module == Module::Library {
-            self.ui_library(ui);
-        } else {
-            self.ui_editor(ui);
+        match self.module {
+            Module::Library => self.ui_library(ui),
+            Module::Develop => self.ui_editor(ui),
+            Module::Export => self.ui_export(ui),
         }
         self.ui_import(ctx);
 

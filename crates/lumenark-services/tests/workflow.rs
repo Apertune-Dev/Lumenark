@@ -276,7 +276,7 @@ fn picked_white_balance_is_saved_and_exported_as_grey() {
     let renderer = Renderer::cpu();
 
     let mut session = open_image(Some(&catalog), &renderer, &source).unwrap();
-    assert!(session.pick_white_balance([0.5, 0.5]));
+    assert!(session.pick_white_balance([0.5, 0.5], None));
     session.save(&catalog).unwrap();
 
     let reopened = open_image(Some(&catalog), &renderer, &source).unwrap();

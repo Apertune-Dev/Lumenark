@@ -8,7 +8,6 @@ template: `
 <nav aria-label="Modules" style="display: flex; gap: 2px">
 <a href="library.html" aria-current="page" style="padding: 6px 14px; border-radius: 4px; text-decoration: none; font-weight: 500; color: var(--on); background: var(--accent)">Library</a>
 <a href="develop.html" style="padding: 6px 14px; border-radius: 4px; text-decoration: none; font-weight: 500; color: var(--dim); background: transparent">Develop</a>
-<a href="layers.html" style="padding: 6px 14px; border-radius: 4px; text-decoration: none; font-weight: 500; color: var(--dim); background: transparent">Layers</a>
 <a href="export.html" style="padding: 6px 14px; border-radius: 4px; text-decoration: none; font-weight: 500; color: var(--dim); background: transparent">Export</a>
 </nav></header>
 <aside aria-label="Catalog" style="grid-area: left; background: var(--panel); border-right: 1px solid var(--line); min-height: 0; overflow: hidden">

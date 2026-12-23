@@ -3,8 +3,10 @@
 // Must match adjust.rs, look.rs, cpu/mod.rs, cpu/blend.rs and cpu/mask.rs.
 
 struct Params {
+    // Position of the first pixel in the photo, and steps for one pixel to the right and down.
     origin: vec2f,
-    pixel_step: vec2f,
+    across: vec2f,
+    down: vec2f,
     image_size: vec2f,
     opacity: f32,
     blend_mode: u32,
@@ -76,7 +78,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
     var amount = params.opacity;
     if params.has_mask != 0u {
-        let position = params.origin + (vec2f(id.xy) + 0.5) * params.pixel_step;
+        let pixel = vec2f(id.xy) + 0.5;
+        let position = params.origin + pixel.x * params.across + pixel.y * params.down;
         amount *= mask_strength(position, textureLoad(original_texture, id.xy, 0).rgb);
     }
 
@@ -212,10 +215,38 @@ fn shape_strength(component: Component, position: vec2f, original: vec3f) -> f32
         case 4u: {
             return brush_strength(component, position);
         }
+        case 5u: { // picture: a = width, height
+            return picture_strength(component, position / params.image_size);
+        }
         default: { // AI masks (255): nothing creates them yet
             return 0.0;
         }
     }
+}
+
+// Reads the values between the brush points, two in each. Must match `Picture::at`.
+fn picture_strength(component: Component, position: vec2f) -> f32 {
+    let last = component.a.xy - 1.0;
+    let place = clamp(position * component.a.xy - 0.5, vec2f(0.0), last);
+    let low = vec2u(place);
+    let high = min(low + 1u, vec2u(last));
+    let part = place - vec2f(low);
+    let top = mix(
+        picture_value(component, low.x, low.y),
+        picture_value(component, high.x, low.y),
+        part.x,
+    );
+    let bottom = mix(
+        picture_value(component, low.x, high.y),
+        picture_value(component, high.x, high.y),
+        part.x,
+    );
+    return mix(top, bottom, part.y);
+}
+
+fn picture_value(component: Component, x: u32, y: u32) -> f32 {
+    let index = y * u32(component.a.x) + x;
+    return points[component.first_piece + index / 2u][index % 2u];
 }
 
 // Paints the strokes one after another. Erasing only affects earlier strokes.

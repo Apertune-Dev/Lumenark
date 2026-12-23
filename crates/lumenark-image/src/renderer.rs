@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use image::RgbaImage;
-use lumenark_core::{EditGraph, Mask};
+use lumenark_core::{EditGraph, Mask, MaskImage};
 use tracing::{info, warn};
 
 use crate::adjust;
@@ -17,6 +17,7 @@ use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::plan::Plan;
 use crate::source::Source;
+use crate::subject;
 use crate::view::View;
 
 /// Renders photos on the GPU if possible, and otherwise on the CPU.
@@ -158,7 +159,7 @@ impl Renderer {
         })
     }
 
-    /// Render the whole photo at full resolution.
+    /// Render everything the crop contains at full resolution.
     pub fn render_full(&self, photo: &Photo, graph: &EditGraph) -> Result<LinearImage, ImageError> {
         let plan = photo.plan(graph)?;
 
@@ -263,8 +264,9 @@ impl Renderer {
 fn cpu_histogram(photo: &Photo, graph: &EditGraph) -> Result<Box<Histogram>, ImageError> {
     // Use reduced sampling for CPU fallback — halves computation time
     // compared to the GPU sample rate while staying visually accurate.
-    let view = crate::histogram::cpu_sample_view(photo.size());
-    let image = cpu::render_plan(&photo.source, &photo.plan(graph)?, view);
+    let plan = photo.plan(graph)?;
+    let view = crate::histogram::cpu_sample_view(plan.geometry.output_size(photo.size()));
+    let image = cpu::render_plan(&photo.source, &plan, view);
     Ok(Box::new(Histogram::of(&image.to_rgba8())))
 }
 
@@ -273,7 +275,13 @@ impl Photo {
         Plan::new(graph, self.look.as_ref())
     }
 
-    /// Width and height in pixels.
+    /// Find what stands out in an area, given as its top left and bottom right corner in
+    /// fractions of the photo. This is slow.
+    pub fn find_subject(&self, area: [[f32; 2]; 2]) -> Option<MaskImage> {
+        subject::find(self.source.image(), area)
+    }
+
+    /// Width and height of the whole photo in pixels.
     pub fn size(&self) -> [u32; 2] {
         self.source.image().dimensions().into()
     }

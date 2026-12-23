@@ -1,6 +1,10 @@
 //! Which part of a photo to render, and how large.
 
-/// The part of a photo to render, and the size to render it at.
+use lumenark_core::Frame;
+
+/// The part of an edited photo to render, and the size to render it at.
+///
+/// Positions count from the top left corner of the crop, if there is one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
     /// Top left corner in photo pixels.
@@ -30,6 +34,16 @@ impl View {
         [0, 1].map(|axis| self.size[axis] / self.output[axis].max(1) as f32)
     }
 
+    /// Where the pixels of the view are in the photo.
+    pub(crate) fn sampling(&self, frame: &Frame) -> Sampling {
+        let step = self.pixel_step();
+        Sampling {
+            origin: frame.to_photo(self.origin),
+            across: frame.across.map(|value| value * step[0]),
+            down: frame.down.map(|value| value * step[1]),
+        }
+    }
+
     /// The smallest mipmap level that still has a pixel for every output pixel.
     pub(crate) fn mip_level(&self, level_count: u32) -> u32 {
         if self.full_detail {
@@ -38,6 +52,25 @@ impl View {
         let [x, y] = self.pixel_step();
         let level = x.min(y).max(1.0).log2().floor() as u32;
         level.min(level_count.saturating_sub(1))
+    }
+}
+
+/// Positions in the photo for the pixels of a view.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Sampling {
+    /// The corner of the first pixel.
+    pub origin: [f32; 2],
+    /// Step for one pixel to the right.
+    pub across: [f32; 2],
+    /// Step for one pixel down.
+    pub down: [f32; 2],
+}
+
+impl Sampling {
+    /// The center of a pixel. Must match `combine.wgsl` and `sample.wgsl`.
+    pub fn position(&self, x: u32, y: u32) -> [f32; 2] {
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        [0, 1].map(|axis| self.origin[axis] + x * self.across[axis] + y * self.down[axis])
     }
 }
 

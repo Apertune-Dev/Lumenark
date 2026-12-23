@@ -17,6 +17,7 @@ mod highlights;
 mod histogram;
 mod linear_image;
 mod look;
+mod max_flow;
 mod metadata;
 mod parallel;
 mod plan;
@@ -24,6 +25,7 @@ mod profile;
 mod raw;
 mod renderer;
 mod source;
+mod subject;
 #[cfg(test)]
 mod test_support;
 mod tiff_file;

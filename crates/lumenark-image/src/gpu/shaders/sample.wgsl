@@ -2,8 +2,10 @@
 // Must match `sample` in cpu/mod.rs.
 
 struct Params {
+    // Position of the first pixel in the photo, and steps for one pixel to the right and down.
     origin: vec2f,
-    pixel_step: vec2f,
+    across: vec2f,
+    down: vec2f,
     // Pixels of the chosen mipmap level per photo pixel.
     level_scale: vec2f,
     // Size of the whole photo at the chosen level.
@@ -31,7 +33,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= textureDimensions(output)) {
         return;
     }
-    let position = params.origin + (vec2f(id.xy) + 0.5) * params.pixel_step;
+    let pixel = vec2f(id.xy) + 0.5;
+    let position = params.origin + pixel.x * params.across + pixel.y * params.down;
     let texel = position * params.level_scale - 0.5;
     let first = floor(texel);
     let weight = texel - first;

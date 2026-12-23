@@ -34,6 +34,8 @@ pub struct Settings {
     pub export_color_space: ColorSpace,
     pub screen: Screen,
     pub import: ImportSettings,
+    /// Whether the Develop module shows the photos of the library.
+    pub show_filmstrip: bool,
     /// Layout of the side panels.
     #[serde(deserialize_with = "dock_or_default")]
     pub dock: DockState<Tab>,
@@ -72,6 +74,7 @@ impl Default for Settings {
             export_color_space: ColorSpace::Srgb,
             screen: Screen::default(),
             import: ImportSettings::default(),
+            show_filmstrip: true,
             dock: default_dock(),
         }
     }
@@ -170,11 +173,11 @@ impl Settings {
     }
 }
 
-/// Tools above Layers.
+/// Layers above the settings of the selected one.
 pub fn default_dock() -> DockState<Tab> {
-    let mut dock = DockState::new(vec![Tab::Tools]);
+    let mut dock = DockState::new(vec![Tab::Layers]);
     dock.main_surface_mut()
-        .split_below(NodeIndex::root(), 0.6, vec![Tab::Layers]);
+        .split_below(NodeIndex::root(), 0.3, vec![Tab::Tools]);
     dock
 }
 
@@ -269,6 +272,7 @@ mod tests {
         let (mut file, mut settings) = SettingsFile::load(path.clone());
         settings.theme = ThemePreset::Light;
         settings.export_quality = 75;
+        settings.show_filmstrip = false;
         settings.export_color_space = ColorSpace::AdobeRgb;
         settings.screen = Screen::Profile("screen.icc".into());
         settings.dock = DockState::new(vec![Tab::Layers, Tab::Tools]);
@@ -277,6 +281,7 @@ mod tests {
         let (_, restored) = SettingsFile::load(path);
         assert_eq!(restored.theme, ThemePreset::Light);
         assert_eq!(restored.export_quality, 75);
+        assert!(!restored.show_filmstrip);
         assert_eq!(restored.export_color_space, ColorSpace::AdobeRgb);
         assert_eq!(restored.screen, settings.screen);
         let tabs: Vec<_> = restored.dock.iter_all_tabs().map(|(_, tab)| *tab).collect();

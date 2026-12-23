@@ -33,6 +33,6 @@ pub use photo_import::{
     Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
     find_devices, is_on_camera,
 };
-pub use session::ImageSession;
+pub use session::{ImageSession, Shown, SubjectSearch};
 pub use thumbnails::{THUMBNAIL_SIZE, Thumbnails};
 pub use usb_camera::UsbCamera;

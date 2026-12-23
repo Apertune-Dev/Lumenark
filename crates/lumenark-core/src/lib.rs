@@ -9,21 +9,26 @@ mod color_space;
 mod edit_graph;
 mod edit_graph_v1;
 mod edit_graph_v2;
+mod edit_graph_v3;
 mod error;
+mod geometry;
 mod image_ref;
 mod library;
 mod mask;
+mod mask_image;
 
 pub use adjustments::{
-    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, LayerAdjustments, Light,
-    ToneCurve, ToneCurves, WhiteBalance,
+    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, ToneCurve, ToneCurves,
+    WhiteBalance,
 };
 pub use color_space::ColorSpace;
 pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use error::CoreError;
+pub use geometry::{Frame, Geometry};
 pub use image_ref::{ImageFormat, ImageId, ImageRef, compute_file_hash};
 pub use library::{
     ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place,
     SmartRule,
 };
 pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};
+pub use mask_image::MaskImage;

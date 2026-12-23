@@ -5,11 +5,12 @@
 use std::error::Error;
 
 use eframe::egui;
-use lumenark_core::ImageId;
+use lumenark_core::{ImageId, MaskShape};
 use lumenark_services::{ExportOutcome, ImportReport, ImportSource, LoadedPhoto, ServiceError};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
+use crate::area_tools::SubjectTarget;
 use crate::thumbnail_textures::LoadedThumbnail;
 
 /// Why a task has no result: it failed, or it ended because of a bug.
@@ -18,15 +19,16 @@ pub type TaskError = Box<dyn Error + Send + Sync>;
 /// The result of a background task.
 pub enum TaskResult {
     /// A photo is ready to be shown, or could not be opened.
-    Loaded {
-        /// Number of the request, to recognize outdated ones.
-        request: u64,
-        result: Result<Box<LoadedPhoto>, TaskError>,
-    },
+    Loaded(Result<Box<LoadedPhoto>, TaskError>),
     Exported(Result<ExportOutcome, TaskError>),
     Imported(Result<ImportReport, TaskError>),
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),
+    /// A subject in the open photo, or why there is none.
+    Subject {
+        target: SubjectTarget,
+        result: Result<MaskShape, TaskError>,
+    },
     Thumbnail {
         id: ImageId,
         result: Result<LoadedThumbnail, TaskError>,

@@ -1,12 +1,14 @@
 //! Editing masks directly on the photo: gradient handles, brush, and picker.
 
 use eframe::egui::{
-    self, Color32, CursorIcon, Event, PointerButton, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2,
+    self, Color32, CursorIcon, Event, PointerButton, Pos2, Rect, Sense, Stroke, Vec2,
 };
 use lumenark_core::{BrushStroke, LayerId, MaskShape};
 use lumenark_services::{
     ImageSession, ServiceError, add_brush_stroke, extend_brush_stroke, set_mask_component_shape,
 };
+
+use crate::screen_map::ScreenMap;
 
 const HANDLE_RADIUS: f32 = 6.0;
 /// Size of the area that reacts to the pointer, larger than what is drawn.
@@ -14,7 +16,7 @@ const HANDLE_REACH: f32 = 20.0;
 /// Distance of the rotation handle from the ellipse, in points.
 const ROTATION_DISTANCE: f32 = 28.0;
 /// Smallest radius of a radial gradient, as a fraction of the photo.
-const MIN_RADIUS: f32 = 0.01;
+pub const MIN_RADIUS: f32 = 0.01;
 /// Brightness selected below and above a picked value.
 const PICKED_RANGE: f32 = 0.1;
 
@@ -28,10 +30,45 @@ pub enum CanvasTool {
     /// Move the photo, or the handles of a gradient.
     #[default]
     None,
+    /// Change which part of the photo is shown.
+    Crop,
+    /// Draw a line that should be horizontal or vertical.
+    Level,
     /// Paint on a brush mask.
     Brush,
     /// Choose the brightness of a luminance range mask.
     PickLuminance,
+    /// Draw a linear gradient.
+    DrawLinear,
+    /// Draw a radial gradient.
+    DrawRadial,
+    /// Draw a box around a subject.
+    DrawSubject,
+    /// Choose something that should be grey, for the white balance.
+    PickGrey,
+}
+
+impl CanvasTool {
+    /// Whether the whole photo is shown, with the crop on top.
+    pub fn is_crop(self) -> bool {
+        matches!(self, Self::Crop | Self::Level)
+    }
+
+    /// Whether the user draws the area of a layer with a single drag.
+    pub fn draws_area(self) -> bool {
+        matches!(
+            self,
+            Self::DrawLinear | Self::DrawRadial | Self::DrawSubject
+        )
+    }
+}
+
+/// What the user draws with a drag.
+pub struct DragLine {
+    pub from: Pos2,
+    pub to: Pos2,
+    /// Whether this is the end of the drag.
+    pub is_finished: bool,
 }
 
 /// Settings for new brush strokes.
@@ -74,6 +111,10 @@ pub struct MaskTools {
     pub component: usize,
     /// Whether the current drag continues a stroke.
     is_painting: bool,
+    /// Where the user started to draw a line.
+    line_start: Option<Pos2>,
+    /// Whether the edited component is being drawn.
+    pub is_drawing: bool,
     /// Where a dragged handle is, seen from the pointer.
     grab_offset: Vec2,
 }
@@ -93,16 +134,49 @@ impl MaskTools {
         self.component = component;
         self.tool = CanvasTool::None;
         self.is_painting = false;
+        self.is_drawing = false;
+        self.line_start = None;
+    }
+
+    /// Continue a drag after its first part created the edited component.
+    pub fn continue_drawing(&mut self, tool: CanvasTool, line: &DragLine) {
+        self.tool = tool;
+        self.is_drawing = true;
+        self.line_start = Some(line.from);
+    }
+
+    /// Let the user draw a line. Returns it while and right after the user draws.
+    pub fn drag_line(&mut self, ui: &egui::Ui, area: Rect) -> Option<DragLine> {
+        let response = ui
+            .interact(area, ui.scope_id().with("line"), Sense::drag())
+            .on_hover_cursor(CursorIcon::Crosshair);
+        if response.drag_started_by(PointerButton::Primary) {
+            self.line_start = ui.input(|i| i.pointer.press_origin());
+        }
+        let is_finished = response.drag_stopped();
+        if !is_finished && !response.dragged() {
+            return None;
+        }
+        let from = self.line_start?;
+        let to = response.interact_pointer_pos()?;
+        if is_finished {
+            self.line_start = None;
+        }
+        Some(DragLine {
+            from,
+            to,
+            is_finished,
+        })
     }
 
     /// Show the tools for the edited mask on top of the photo and use them.
     ///
-    /// `area` is the canvas, and `photo` is where the whole photo lies.
+    /// `area` is the canvas, and `map` says where the photo lies.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         area: Rect,
-        photo: Rect,
+        map: &ScreenMap,
         session: &mut ImageSession,
         layer: LayerId,
     ) -> Result<Outcome, ServiceError> {
@@ -117,14 +191,14 @@ impl MaskTools {
 
         match (shape, self.tool) {
             (Some(MaskShape::Brush { .. }), CanvasTool::Brush) => {
-                self.paint(&ui, area, photo, session, layer)
+                self.paint(&ui, area, map, session, layer)
             }
             (Some(MaskShape::LuminanceRange { smoothness, .. }), CanvasTool::PickLuminance) => {
-                self.pick_luminance(&ui, area, photo, session, layer, smoothness)
+                self.pick_luminance(&ui, area, map, session, layer, smoothness)
             }
-            (Some(shape), _) => {
-                let changed = self.drag_handles(&ui, photo, &shape);
-                draw_gradient(&ui, photo, changed.as_ref().unwrap_or(&shape));
+            (Some(shape), CanvasTool::None) => {
+                let changed = self.drag_handles(&ui, map, &shape);
+                draw_gradient(&ui, map, changed.as_ref().unwrap_or(&shape));
                 let outcome = Outcome {
                     changed: changed.is_some(),
                     ..Outcome::default()
@@ -134,14 +208,19 @@ impl MaskTools {
                 }
                 Ok(outcome)
             }
-            (None, _) => Ok(Outcome::default()),
+            _ => Ok(Outcome::default()),
         }
     }
 
     /// Let the user drag the handles. Returns the new gradient if it changed.
-    fn drag_handles(&mut self, ui: &egui::Ui, photo: Rect, shape: &MaskShape) -> Option<MaskShape> {
+    fn drag_handles(
+        &mut self,
+        ui: &egui::Ui,
+        map: &ScreenMap,
+        shape: &MaskShape,
+    ) -> Option<MaskShape> {
         let mut changed = None;
-        for (handle, position, _) in handles(photo, shape) {
+        for (handle, position, _) in handles(map, shape) {
             let reach = Rect::from_center_size(position, Vec2::splat(HANDLE_REACH));
             // The ID keeps a handle grabbed, however fast the pointer moves.
             let response = ui
@@ -157,7 +236,7 @@ impl MaskTools {
             {
                 let target = pointer + self.grab_offset;
                 if target != position {
-                    changed = Some(move_handle(photo, shape, handle, target));
+                    changed = Some(move_handle(map, shape, handle, target));
                 }
             }
         }
@@ -168,7 +247,7 @@ impl MaskTools {
         &mut self,
         ui: &egui::Ui,
         area: Rect,
-        photo: Rect,
+        map: &ScreenMap,
         session: &mut ImageSession,
         layer: LayerId,
     ) -> Result<Outcome, ServiceError> {
@@ -189,13 +268,13 @@ impl MaskTools {
             || response.drag_stopped();
         let events = ui.input(|i| i.events.clone());
         for event in events.iter().filter(|_| is_own_press) {
-            outcome.changed |= self.paint_event(event, photo, session, layer)?;
+            outcome.changed |= self.paint_event(event, map, session, layer)?;
         }
         // The release is missing if the window lost the focus.
         self.is_painting &= ui.input(|i| i.pointer.primary_down());
 
         if let Some(pointer) = response.hover_pos().or(response.interact_pointer_pos()) {
-            let radius = self.brush.size * photo.width();
+            let radius = self.brush.size * map.size().x;
             let painter = ui.painter();
             let inner = Stroke::new(1.0_f32, Color32::from_white_alpha(120));
             painter.circle_stroke(pointer, radius * self.brush.hardness, inner);
@@ -209,7 +288,7 @@ impl MaskTools {
     fn paint_event(
         &mut self,
         event: &Event,
-        photo: Rect,
+        map: &ScreenMap,
         session: &mut ImageSession,
         layer: LayerId,
     ) -> Result<bool, ServiceError> {
@@ -221,7 +300,7 @@ impl MaskTools {
                 modifiers,
             } => {
                 let stroke = BrushStroke {
-                    points: vec![to_photo(photo, *pos)],
+                    points: vec![map.to_photo(*pos)],
                     radius: self.brush.size,
                     hardness: self.brush.hardness,
                     strength: self.brush.strength,
@@ -232,7 +311,7 @@ impl MaskTools {
                 Ok(true)
             }
             Event::PointerMoved(pos) if self.is_painting => {
-                extend_brush_stroke(session, layer, self.component, to_photo(photo, *pos))
+                extend_brush_stroke(session, layer, self.component, map.to_photo(*pos))
             }
             Event::PointerButton {
                 pos,
@@ -241,7 +320,7 @@ impl MaskTools {
                 ..
             } if self.is_painting => {
                 self.is_painting = false;
-                extend_brush_stroke(session, layer, self.component, to_photo(photo, *pos))
+                extend_brush_stroke(session, layer, self.component, map.to_photo(*pos))
             }
             _ => Ok(false),
         }
@@ -251,12 +330,12 @@ impl MaskTools {
         &mut self,
         ui: &egui::Ui,
         area: Rect,
-        photo: Rect,
+        map: &ScreenMap,
         session: &mut ImageSession,
         layer: LayerId,
         smoothness: f32,
     ) -> Result<Outcome, ServiceError> {
-        let Some(position) = picked_position(ui, area, photo) else {
+        let Some(position) = picked_position(ui, area, map) else {
             return Ok(Outcome::default());
         };
         let luminance = session.luminance_at(position);
@@ -286,20 +365,20 @@ enum Handle {
 }
 
 /// The handles of a gradient and their positions. The last one is on top.
-fn handles(photo: Rect, shape: &MaskShape) -> Vec<(Handle, Pos2, Color32)> {
+fn handles(map: &ScreenMap, shape: &MaskShape) -> Vec<(Handle, Pos2, Color32)> {
     match shape {
         MaskShape::LinearGradient { start, end } => vec![
-            (Handle::End, to_screen(photo, *end), END_COLOR),
-            (Handle::Start, to_screen(photo, *start), START_COLOR),
+            (Handle::End, map.to_screen(*end), END_COLOR),
+            (Handle::Start, map.to_screen(*start), START_COLOR),
         ],
         MaskShape::RadialGradient {
             center,
             radius,
             rotation_degrees,
         } => {
-            let center = to_screen(photo, *center);
-            let (across, down) = axes(*rotation_degrees);
-            let half_height = radius[1] * photo.height();
+            let center = map.to_screen(*center);
+            let (across, down) = axes(map, *rotation_degrees);
+            let half_height = radius[1] * map.size().y;
             vec![
                 (Handle::Center, center, START_COLOR),
                 (
@@ -310,7 +389,7 @@ fn handles(photo: Rect, shape: &MaskShape) -> Vec<(Handle, Pos2, Color32)> {
                 (Handle::RadiusDown, center + down * half_height, END_COLOR),
                 (
                     Handle::RadiusAcross,
-                    center + across * radius[0] * photo.width(),
+                    center + across * radius[0] * map.size().x,
                     END_COLOR,
                 ),
             ]
@@ -320,38 +399,40 @@ fn handles(photo: Rect, shape: &MaskShape) -> Vec<(Handle, Pos2, Color32)> {
 }
 
 /// Directions of an ellipse's two axes on the screen, for a clockwise rotation.
-fn axes(rotation_degrees: f32) -> (Vec2, Vec2) {
+fn axes(map: &ScreenMap, rotation_degrees: f32) -> (Vec2, Vec2) {
     let (sin, cos) = rotation_degrees.to_radians().sin_cos();
-    (vec2(cos, sin), vec2(-sin, cos))
+    let [right, down] = map.directions();
+    (right * cos + down * sin, down * cos - right * sin)
 }
 
 /// The gradient after dragging one of its handles to `target`.
-fn move_handle(photo: Rect, shape: &MaskShape, handle: Handle, target: Pos2) -> MaskShape {
+fn move_handle(map: &ScreenMap, shape: &MaskShape, handle: Handle, target: Pos2) -> MaskShape {
     let mut shape = shape.clone();
     match &mut shape {
         MaskShape::LinearGradient { start, end } => match handle {
-            Handle::Start => *start = to_photo(photo, target),
-            _ => *end = to_photo(photo, target),
+            Handle::Start => *start = map.to_photo(target),
+            _ => *end = map.to_photo(target),
         },
         MaskShape::RadialGradient {
             center,
             radius,
             rotation_degrees,
         } => {
-            let from_center = target - to_screen(photo, *center);
-            let (across, down) = axes(*rotation_degrees);
+            let from_center = target - map.to_screen(*center);
+            let (across, down) = axes(map, *rotation_degrees);
             match handle {
                 Handle::RadiusAcross => {
-                    radius[0] = (from_center.dot(across) / photo.width()).max(MIN_RADIUS);
+                    radius[0] = (from_center.dot(across) / map.size().x).max(MIN_RADIUS);
                 }
                 Handle::RadiusDown => {
-                    radius[1] = (from_center.dot(down) / photo.height()).max(MIN_RADIUS);
+                    radius[1] = (from_center.dot(down) / map.size().y).max(MIN_RADIUS);
                 }
                 // The handle is above the ellipse if it is not rotated.
                 Handle::Rotation => {
-                    *rotation_degrees = from_center.x.atan2(-from_center.y).to_degrees();
+                    let [x, y] = map.directions().map(|side| from_center.dot(side));
+                    *rotation_degrees = x.atan2(-y).to_degrees();
                 }
-                _ => *center = to_photo(photo, target),
+                _ => *center = map.to_photo(target),
             }
         }
         _ => {}
@@ -359,12 +440,12 @@ fn move_handle(photo: Rect, shape: &MaskShape, handle: Handle, target: Pos2) -> 
     shape
 }
 
-fn draw_gradient(ui: &egui::Ui, photo: Rect, shape: &MaskShape) {
+fn draw_gradient(ui: &egui::Ui, map: &ScreenMap, shape: &MaskShape) {
     let painter = ui.painter();
     let line = Stroke::new(1.5_f32, Color32::WHITE);
     match shape {
         MaskShape::LinearGradient { start, end } => {
-            let [start, end] = [start, end].map(|point| to_screen(photo, *point));
+            let [start, end] = [start, end].map(|point| map.to_screen(*point));
             painter.line_segment([start, end], line);
             // Where the effect starts to fade, and where it ends.
             let side = (end - start).normalized().rot90() * 40.0;
@@ -377,10 +458,10 @@ fn draw_gradient(ui: &egui::Ui, photo: Rect, shape: &MaskShape) {
             radius,
             rotation_degrees,
         } => {
-            let center = to_screen(photo, *center);
-            let (across, down) = axes(*rotation_degrees);
-            let half_width = across * radius[0] * photo.width();
-            let half_height = down * radius[1] * photo.height();
+            let center = map.to_screen(*center);
+            let (across, down) = axes(map, *rotation_degrees);
+            let half_width = across * radius[0] * map.size().x;
+            let half_height = down * radius[1] * map.size().y;
             let outline = (0..64).map(|step| {
                 let (sin, cos) = (step as f32 / 64.0 * std::f32::consts::TAU).sin_cos();
                 center + half_width * cos + half_height * sin
@@ -391,7 +472,7 @@ fn draw_gradient(ui: &egui::Ui, photo: Rect, shape: &MaskShape) {
         }
         _ => {}
     }
-    for (_, position, color) in handles(photo, shape) {
+    for (_, position, color) in handles(map, shape) {
         painter.circle(
             position,
             HANDLE_RADIUS,
@@ -401,35 +482,39 @@ fn draw_gradient(ui: &egui::Ui, photo: Rect, shape: &MaskShape) {
     }
 }
 
+/// Draw a white line that is visible on every photo.
+pub fn draw_line_with_shadow(ui: &egui::Ui, from: Pos2, to: Pos2) {
+    let painter = ui.painter();
+    painter.line_segment(
+        [from, to],
+        Stroke::new(3.5_f32, Color32::from_black_alpha(140)),
+    );
+    painter.line_segment([from, to], Stroke::new(1.5_f32, Color32::WHITE));
+}
+
 /// Let the user click on the photo. Returns the clicked position.
-pub fn picked_position(ui: &egui::Ui, area: Rect, photo: Rect) -> Option<[f32; 2]> {
+pub fn picked_position(ui: &egui::Ui, area: Rect, map: &ScreenMap) -> Option<[f32; 2]> {
     let response = ui
         .interact(area, ui.scope_id().with("picker"), Sense::click())
         .on_hover_cursor(CursorIcon::Crosshair);
     response
         .interact_pointer_pos()
-        .filter(|pointer| response.clicked() && photo.contains(*pointer))
-        .map(|pointer| to_photo(photo, pointer))
-}
-
-/// Position on the photo as fractions of its size. Outside, they are below 0 or
-/// above 1, which is valid for masks.
-fn to_photo(photo: Rect, position: Pos2) -> [f32; 2] {
-    ((position - photo.min) / photo.size()).into()
-}
-
-fn to_screen(photo: Rect, [x, y]: [f32; 2]) -> Pos2 {
-    pos2(
-        photo.min.x + x * photo.width(),
-        photo.min.y + y * photo.height(),
-    )
+        .filter(|_| response.clicked())
+        .map(|pointer| map.to_photo(pointer))
+        .filter(|position| position.iter().all(|value| (0.0..=1.0).contains(value)))
 }
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{pos2, vec2};
+    use lumenark_core::Geometry;
+
     use super::*;
 
-    const PHOTO: Rect = Rect::from_min_max(pos2(100.0, 50.0), pos2(500.0, 250.0));
+    fn map() -> ScreenMap {
+        let shown = Rect::from_min_max(pos2(100.0, 50.0), pos2(500.0, 250.0));
+        ScreenMap::new(shown, &Geometry::default(), [800, 400])
+    }
 
     fn ellipse(rotation_degrees: f32) -> MaskShape {
         MaskShape::RadialGradient {
@@ -440,7 +525,7 @@ mod tests {
     }
 
     fn position(shape: &MaskShape, handle: Handle) -> Pos2 {
-        let all = handles(PHOTO, shape);
+        let all = handles(&map(), shape);
         all.iter().find(|(h, ..)| *h == handle).unwrap().1
     }
 
@@ -457,7 +542,7 @@ mod tests {
             (&line, Handle::End),
             (&ellipse(30.0), Handle::Center),
         ] {
-            let moved = move_handle(PHOTO, shape, handle, target);
+            let moved = move_handle(&map(), shape, handle, target);
             assert!(position(&moved, handle).distance(target) < 0.01);
         }
 
@@ -465,7 +550,7 @@ mod tests {
             let center = position(&ellipse(30.0), Handle::Center);
             let from = position(&ellipse(30.0), handle);
             let target = center + (from - center) * 1.5;
-            let moved = move_handle(PHOTO, &ellipse(30.0), handle, target);
+            let moved = move_handle(&map(), &ellipse(30.0), handle, target);
             assert!(position(&moved, handle).distance(target) < 0.01);
         }
     }
@@ -478,7 +563,7 @@ mod tests {
 
         // To the right is a quarter turn clockwise.
         let target = center + vec2(70.0, 0.0);
-        let turned = move_handle(PHOTO, &upright, Handle::Rotation, target);
+        let turned = move_handle(&map(), &upright, Handle::Rotation, target);
         assert_eq!(turned, ellipse(90.0));
         let handle = position(&turned, Handle::Rotation);
         assert!((handle.y - center.y).abs() < 0.01 && handle.x > center.x);
@@ -488,7 +573,7 @@ mod tests {
     fn test_radius_cannot_become_negative() {
         let shape = ellipse(0.0);
         let far_left = pos2(0.0, 150.0);
-        let moved = move_handle(PHOTO, &shape, Handle::RadiusAcross, far_left);
+        let moved = move_handle(&map(), &shape, Handle::RadiusAcross, far_left);
         let MaskShape::RadialGradient { radius, .. } = moved else {
             panic!("shape changed its type");
         };

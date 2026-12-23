@@ -14,7 +14,7 @@ use crate::source::Source;
 use crate::view::View;
 use mask::MaskInput;
 
-/// Render the whole photo at full resolution.
+/// Render everything the crop contains at full resolution.
 pub fn render_full(source: &Source, plan: &Plan) -> LinearImage {
     let image = source.image();
     if let Some(gain) = plan.uniform_gain() {
@@ -23,6 +23,11 @@ pub fn render_full(source: &Source, plan: &Plan) -> LinearImage {
             apply_gain(&mut result, gain);
         }
         return result;
+    }
+
+    if !plan.geometry.is_neutral() {
+        let size = plan.geometry.output_size(image.dimensions().into());
+        return render_plan(source, plan, View::full(size));
     }
 
     let image_size = [image.width() as f32, image.height() as f32];
@@ -48,7 +53,7 @@ pub fn render_plan(source: &Source, plan: &Plan, view: View) -> LinearImage {
     let image = source.image();
     let image_size = [image.width() as f32, image.height() as f32];
 
-    let step = view.pixel_step();
+    let sampling = view.sampling(&plan.geometry.frame(image.dimensions().into()));
     let level = source.level_for(view);
     let level_scale = [
         level.width() as f32 / image_size[0],
@@ -58,10 +63,7 @@ pub fn render_plan(source: &Source, plan: &Plan, view: View) -> LinearImage {
     let mut output = LinearImage::new(view.output[0], view.output[1]);
     output.for_each_row(|y, row, backdrops| {
         for (x, pixel) in (0..).zip(row) {
-            let position = [
-                view.origin[0] + (x as f32 + 0.5) * step[0],
-                view.origin[1] + (y as f32 + 0.5) * step[1],
-            ];
+            let position = sampling.position(x, y);
             let [r, g, b, alpha] = sample(
                 level,
                 position[0] * level_scale[0],
@@ -117,7 +119,7 @@ fn combine(how: &Combine, input: MaskInput, below: Rgb, adjusted: Rgb) -> Rgb {
     let mask = how
         .mask
         .as_ref()
-        .map_or(1.0, |m| mask::strength(m, &how.brushes, input));
+        .map_or(1.0, |m| mask::strength(m, &how.prepared, input));
     let amount = how.opacity * mask;
     if amount <= 0.0 {
         return below;

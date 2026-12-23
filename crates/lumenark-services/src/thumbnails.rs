@@ -89,7 +89,9 @@ fn create(
 ) -> Result<LinearImage, ServiceError> {
     let DecodedImage { image, look, .. } = decode_reduced(path)?;
     let (width, height) = image.dimensions();
-    let scale = (f64::from(THUMBNAIL_SIZE) / f64::from(width.max(height))).min(1.0);
+    // Larger if only a part of the photo is shown.
+    let shown = graph.geometry.output_size([width, height]);
+    let scale = (f64::from(THUMBNAIL_SIZE) / f64::from(shown[0].max(shown[1]))).min(1.0);
     let scaled = |length: u32| (f64::from(length) * scale).round() as u32;
     let thumbnail = image.reduced_to(scaled(width), scaled(height));
     drop(image);
@@ -128,6 +130,10 @@ mod tests {
         let plain = thumbnails.load(&renderer, &image, &graph).unwrap();
         assert_eq!(plain.dimensions(), (384, 192));
         assert_eq!(plain.get_pixel(9, 9).0, [100, 100, 100, 255]);
+
+        graph.geometry.size = [0.5, 1.0];
+        let cropped = thumbnails.load(&renderer, &image, &graph).unwrap();
+        assert_eq!(cropped.dimensions(), (384, 384));
 
         graph.base.light.exposure = 1.0;
         let edited = thumbnails.load(&renderer, &image, &graph).unwrap();
