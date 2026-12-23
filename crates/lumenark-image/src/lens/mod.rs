@@ -17,6 +17,10 @@ pub struct Shot {
     pub focal_length: Option<f32>,
     /// The f-number.
     pub aperture: Option<f32>,
+    /// The ISO sensitivity.
+    pub iso: Option<f32>,
+    /// The shutter speed in seconds.
+    pub shutter_speed: Option<f32>,
     /// How much smaller the sensor is than 36 x 24 mm, according to the camera.
     pub crop_factor: Option<f32>,
 }
