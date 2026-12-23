@@ -627,6 +627,7 @@ impl LumenarkApp {
             .add_filter("PNG", &["png"])
             .add_filter("TIFF", &["tif", "tiff"])
             .add_filter("WebP", &["webp"])
+            .add_filter("AVIF", &["avif"])
             .add_filter("DNG (copy original)", &["dng"])
             .set_file_name(format!("{stem}_edited.jpg"))
             .save_file();

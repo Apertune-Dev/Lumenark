@@ -48,6 +48,7 @@ pub enum ImageFormat {
     Png,
     Tiff,
     Webp,
+    Avif,
     Cr2,
     Cr3,
     Nef,
@@ -64,11 +65,12 @@ pub enum ImageFormat {
 impl ImageFormat {
     /// Every format, for exhaustive tests.
     #[cfg(test)]
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::Jpeg,
         Self::Png,
         Self::Tiff,
         Self::Webp,
+        Self::Avif,
         Self::Cr2,
         Self::Cr3,
         Self::Nef,
@@ -98,6 +100,7 @@ impl ImageFormat {
             "png" => Some(Self::Png),
             "tiff" | "tif" => Some(Self::Tiff),
             "webp" => Some(Self::Webp),
+            "avif" => Some(Self::Avif),
             "cr2" => Some(Self::Cr2),
             "cr3" => Some(Self::Cr3),
             "nef" => Some(Self::Nef),
@@ -120,6 +123,7 @@ impl ImageFormat {
             Self::Png => "png",
             Self::Tiff => "tiff",
             Self::Webp => "webp",
+            Self::Avif => "avif",
             Self::Cr2 => "cr2",
             Self::Cr3 => "cr3",
             Self::Nef => "nef",
@@ -143,13 +147,16 @@ impl ImageFormat {
     pub fn is_exportable(&self) -> bool {
         matches!(
             self,
-            Self::Jpeg | Self::Png | Self::Tiff | Self::Webp | Self::Dng
+            Self::Jpeg | Self::Png | Self::Tiff | Self::Webp | Self::Avif | Self::Dng
         )
     }
 
     /// Whether this is unprocessed data from the sensor of a camera.
     pub fn is_raw(&self) -> bool {
-        !matches!(self, Self::Jpeg | Self::Png | Self::Tiff | Self::Webp)
+        !matches!(
+            self,
+            Self::Jpeg | Self::Png | Self::Tiff | Self::Webp | Self::Avif
+        )
     }
 }
 
