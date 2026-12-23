@@ -11,6 +11,7 @@ use lumenark_image::{
 use tracing::info;
 
 use crate::error::ServiceError;
+use crate::history::History;
 use crate::session::ImageSession;
 
 /// A decoded photo that is not registered in the catalog yet.
@@ -98,12 +99,17 @@ pub fn open_loaded(
             (image_ref, graph)
         }
     };
+    let history = match catalog {
+        Some(catalog) => History::load_from(catalog, image_ref.id, &graph)?,
+        None => History::fresh(&graph),
+    };
     Ok(ImageSession::new(
         image_ref,
         graph,
         loaded.photo,
         loaded.metadata,
         loaded.lens,
+        history,
     ))
 }
 
@@ -125,4 +131,47 @@ pub(crate) fn supported_format(path: &Path) -> Result<ImageFormat, ImageError> {
     ImageFormat::from_extension(ext)
         .filter(ImageFormat::is_supported)
         .ok_or_else(|| ImageError::UnsupportedFormat(ext.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use image::{Rgb, RgbImage};
+
+    use super::*;
+
+    /// The headline scenario of the history stack: edits are undone after the
+    /// photo was closed and reopened, and the undo itself survives a reopen.
+    #[test]
+    fn test_undo_after_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        RgbImage::from_pixel(6, 4, Rgb([100; 3]))
+            .save(&path)
+            .unwrap();
+        let catalog = Catalog::create(&dir.path().join("test.lumcat")).unwrap();
+        let renderer = Renderer::cpu();
+
+        // Open, edit, and save.
+        let loaded = load_photo(&renderer, &path).unwrap();
+        let mut session = open_loaded(Some(&catalog), loaded, None).unwrap();
+        session.graph_mut().base.light.exposure = 1.0;
+        session.finish_step();
+        session.save(&catalog).unwrap();
+
+        // Reopen: the history is restored, and undo returns to the import state.
+        let loaded = load_photo(&renderer, &path).unwrap();
+        let mut session = open_loaded(Some(&catalog), loaded, None).unwrap();
+        assert_eq!(session.graph().base.light.exposure, 1.0);
+        assert!(session.can_undo());
+        assert!(session.undo());
+        assert_eq!(session.graph().base.light.exposure, 0.0);
+        session.save(&catalog).unwrap();
+
+        // Reopen again: the undo was persisted, and redo is offered.
+        let loaded = load_photo(&renderer, &path).unwrap();
+        let session = open_loaded(Some(&catalog), loaded, None).unwrap();
+        assert_eq!(session.graph().base.light.exposure, 0.0);
+        assert!(session.can_redo());
+        assert!(!session.can_undo());
+    }
 }

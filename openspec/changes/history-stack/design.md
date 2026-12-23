@@ -38,19 +38,22 @@ ALTER TABLE images ADD COLUMN history_position INTEGER NOT NULL DEFAULT 0;
 
 ## Catalog API (lumenark-catalog)
 
-- `append_history(image_id, graph, name: Option<&str>)` — inserts the entry at
-  the next free position, updates `history_position`, and prunes in the same
-  transaction.
+Implemented in `lumenark-catalog/src/history.rs`:
+
+- `ensure_history(image_id, graph) -> (Vec<HistoryEntry>, i64)` — reads the log
+  and the current position, creating entry 0 with `graph` if the image has no
+  entries yet. New images also get entry 0 from `insert_image_with_graph`.
 - `list_history(image_id) -> Vec<HistoryEntry>` — ordered by position.
   `HistoryEntry { position, name, graph, created_at }`.
-- `set_history_position(image_id, position)` — moves the current marker;
-  the caller writes the matching graph to `images.edit_graph` in the same
-  transaction (undo, redo, revert).
-- Pruning: after an insert, unnamed entries are deleted, oldest first, until
-  the unnamed history of the image fits both bounds: a byte budget
-  (`HISTORY_BYTE_BUDGET`, proposed 10 MB) and a step cap (`HISTORY_STEP_CAP`,
-  proposed 100, matching `MAX_UNDO_STEPS`). Named snapshots are never deleted.
-  Pruning never removes the entry at `history_position`.
+- `save_history(image_id, HistorySave) -> Vec<i64>` — writes the current graph
+  and position, appends new entries, applies renames, and prunes, all in one
+  transaction. Returns the pruned positions so the session can drop them.
+  (The planned `append_history`/`set_history_position` were merged into this
+  one method so that a save is atomic.)
+- Pruning: after an insert, unnamed entries beyond the base state are deleted,
+  oldest first, until they fit both bounds: a byte budget (`BYTE_BUDGET`,
+  10 MB) and a step cap (`STEP_CAP`, 100). Named snapshots, the base state
+  (entry 0), and the entry at `history_position` are never deleted.
 
 ## Retention
 
@@ -79,33 +82,42 @@ left out of this change; revisit it if catalogs grow large in practice.
 
 ## Session (lumenark-services)
 
-- `ImageSession` keeps its in-memory `History` as today, but `finish_step()`
-  no longer only pushes to the undo stack: the new state is appended to the
-  catalog when the app saves (`ImageSession::save`), in one transaction with
-  the `update_edit_graph` write. The step boundary is unchanged: pressing and
-  releasing the mouse button, which is also when saving happens.
-- Opening a photo (and switching variants) loads `list_history` into the
-  session: entries below `history_position` form the undo stack, entries above
-  it the redo stack. Undo and redo therefore work across sessions.
+Implemented in `lumenark-services/src/history.rs` (`History`) and `session.rs`:
+
+- The session keeps the log and the visited path in memory: `undo` and `redo`
+  stacks of positions, the current position, and the highest persisted
+  position. `finish_step()` appends a state to the in-memory log when the
+  graph changed; `ImageSession::save` writes everything new to the catalog in
+  one transaction (`save_history`). The step boundary is unchanged: pressing
+  and releasing the mouse button, which is also when saving happens.
+- Opening a photo (and switching variants) loads the log via
+  `History::load_from`: entries below `history_position` form the undo stack,
+  entries above it the redo stack. Undo and redo therefore work across
+  sessions.
 - Undo/redo move `history_position` and load the entry's graph; they do not
-  delete or insert rows.
+  delete or insert rows. They follow the visited path, not the log order, so
+  undoing after an edit goes back to the state the user came from.
 - Reverting to an entry (snapshot or step) appends a *copy* of that graph as a
   new entry and moves the position to it. Later entries stay in the log.
 - A new edit after undoing appends at the end and moves the position there.
   The abandoned entries are kept (non-destructive principle; Lightroom-style
   truncation was rejected because it would delete named snapshots that lie
-  after the current position). They remain visible and revertable.
+  after the current position). They remain visible, dimmed, and revertable.
+- Creating a snapshot appends a named copy of the current graph and makes it
+  current. Naming a state that already has a name renames it in place
+  (decided; was an open question).
 
 ## App (lumenark-app)
 
 - The History tab of the develop module's left panel (`mockups/v2/screens/
-  develop.js`) lists snapshots first, then the edit steps, newest last, with
-  the current entry highlighted. Entries after the current position (abandoned
-  or redoable) are shown dimmed. This follows Photoshop's opt-in "Allow
-  Non-Linear History", which keeps such states in the panel, grayed out, after
-  a new edit from an earlier state. darktable dims only redoable entries and
-  deletes them on the next edit; Lightroom truncates silently. No tool found
-  combines dimmed abandoned entries with persisted history.
+  develop.js`) lists snapshots first, then the edit steps, with the current
+  entry highlighted. Plain steps off the visited path (abandoned or redoable)
+  are shown dimmed; named snapshots never are. This follows Photoshop's
+  opt-in "Allow Non-Linear History", which keeps such states in the panel,
+  grayed out, after a new edit from an earlier state. darktable dims only
+  redoable entries and deletes them on the next edit; Lightroom truncates
+  silently. No tool found combines dimmed abandoned entries with persisted
+  history.
 - "New snapshot" asks for a name and appends a named entry with the current
   graph. Clicking an entry reverts to it (with the usual save failure
   handling). No pixel rendering is involved; reverting only swaps graphs.
@@ -118,5 +130,5 @@ connection and never touches history. No new locking is needed.
 
 ## Open questions
 
-- **Snapshot of a snapshot:** naming an entry that already has a name renames
-  it (proposed) rather than creating a copy.
+None left; the snapshot renaming question was decided during implementation
+(rename in place, see Session).

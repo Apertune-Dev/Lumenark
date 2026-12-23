@@ -13,10 +13,11 @@ fn session(names: &[&str]) -> ImageSession {
     let graph = EditGraph::new(ImageId::new());
     let mut session = ImageSession::new(
         image_ref,
-        graph,
+        graph.clone(),
         Renderer::cpu().prepare(image, None),
         Metadata::default(),
         None,
+        crate::History::fresh(&graph),
     );
     for name in names {
         let mut layer = Layer::exposure(0.0);
