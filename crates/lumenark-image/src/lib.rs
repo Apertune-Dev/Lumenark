@@ -39,7 +39,6 @@ mod view;
 
 pub use decode::{DecodedImage, PhotoInfo, decode_image, decode_reduced, photo_info};
 pub use display::Display;
-pub use dust::{DEFAULT_DUST_THRESHOLD, DustSpot, detect_dust};
 pub use encode::{BitDepth, EncodeOptions, encode_image};
 pub use error::ImageError;
 pub use gpu::GpuRenderer;
@@ -48,7 +47,7 @@ pub use histogram::Histogram;
 pub use lens::{Lens, LensDatabase, Shot};
 pub use linear_image::{LinearImage, Rgba16Image};
 pub use look::Look;
-pub use metadata::Metadata;
+pub use metadata::{Metadata, Orientation};
 pub use profile::Profile;
 pub use renderer::{HistogramTask, Photo, Preview, Renderer};
 pub use resize::resize_image;

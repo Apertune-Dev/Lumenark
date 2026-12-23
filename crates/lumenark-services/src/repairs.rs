@@ -147,59 +147,6 @@ pub fn clear_repairs(session: &mut ImageSession) {
     session.graph.repairs.clear();
 }
 
-/// Detect dust spots in the session's photo.
-///
-/// Returns the detected spots as fractions of the original photo size.
-/// This is computationally intensive; call it on a background thread.
-/// The photo is cheap to clone (Arc), so callers can move it to another
-/// thread for detection.
-///
-/// `threshold` is the minimum brightness difference from the local median,
-/// in linear light. Use 0.0 for the default (0.02).
-pub fn detect_dust_spots(session: &ImageSession, threshold: f32) -> Vec<lumenark_image::DustSpot> {
-    let threshold = if threshold <= 0.0 {
-        lumenark_image::DEFAULT_DUST_THRESHOLD
-    } else {
-        threshold
-    };
-    lumenark_image::detect_dust(session.photo.source_image(), threshold)
-}
-
-/// Create heal repairs for previously detected dust spots.
-///
-/// `spots` are positions as fractions of the original photo size, as
-/// returned by [`detect_dust_spots`]. Spots that fall outside the photo
-/// after lens correction, or for which no clean source is found, are
-/// skipped.
-///
-/// Returns the number of repairs created. Call [`ImageSession::finish_step`]
-/// and save afterwards.
-pub fn apply_dust_spots(session: &mut ImageSession, spots: &[lumenark_image::DustSpot]) -> usize {
-    let mut created = 0;
-    for spot in spots {
-        let settings = RepairSettings {
-            kind: RepairKind::Heal,
-            radius: spot
-                .radius
-                .clamp(*Repair::RADIUS_RANGE.start(), *Repair::RADIUS_RANGE.end()),
-            softness: Repair::DEFAULT_SOFTNESS,
-        };
-        // DustSpot positions are fractions of the original; add_repair
-        // expects fractions of the shown (lens-corrected) photo.
-        let shown = session
-            .photo
-            .corrected_position(spot.center, &session.graph.lens);
-        if !(0.0..=1.0).contains(&shown[0]) || !(0.0..=1.0).contains(&shown[1]) {
-            continue;
-        }
-        // Skip spots where no clean source is found, rather than failing all.
-        if add_repair(session, &[shown], settings).is_ok() {
-            created += 1;
-        }
-    }
-    created
-}
-
 /// The index of the point in the middle of a path, which stands for the whole path.
 pub fn middle_of(path: &[[f32; 2]]) -> usize {
     path.len().saturating_sub(1) / 2

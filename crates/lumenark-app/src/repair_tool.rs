@@ -315,6 +315,8 @@ impl LumenarkApp {
             }
         });
         ui.add_space(8.0);
+        self.ui_repair_search(ui);
+        ui.add_space(8.0);
         ui.weak("Repairs change the photo below all layers and adjustments.");
     }
 }

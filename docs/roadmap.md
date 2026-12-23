@@ -22,8 +22,9 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Adjustments:** white balance, light, curves, color, color mixer, and color grading with
   wheels, for the whole photo or separately in every layer
 - **Crop:** aspect ratios, straighten, turn, and flip
-- **Detail:** sharpening and noise reduction, for the whole photo or in layers; automatic dust detection and removal
-- **Repair:** remove dust, blemishes, and thin lines by healing or cloning
+- **Detail:** sharpening and noise reduction, for the whole photo or in layers
+- **Repair:** remove dust, blemishes, and thin lines by healing or cloning. Find dust
+  automatically, and copy repairs to other photos
 - **Lens:** correct distortion, color fringes, and dark corners with a profile or by hand
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails
 - **Masks:** gradients, brush, brightness range, and subject by color, edited on the photo
@@ -90,9 +91,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
 | Purple and green fringes at bright edges cannot be removed. Own lens profiles cannot be imported | Unassigned |
 | New RAW photos start without sharpening and noise reduction. Single hot pixels stay, unless the user repairs them by hand | Unassigned |
-| Dust is not found automatically, and repairs cannot be copied to other photos | Unassigned |
+| Finding dust also repairs a few small dark details that are not dust, and misses very weak dust in noisy photos | Unassigned |
 | Very large repairs take a moment to calculate, so moving them is not smooth | Unassigned |
-| Subject selection, color pickers, and layer thumbnails still see what was repaired | Unassigned |
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |

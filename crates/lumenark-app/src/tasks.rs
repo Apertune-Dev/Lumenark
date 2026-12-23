@@ -7,7 +7,8 @@ use std::error::Error;
 use eframe::egui;
 use lumenark_core::{ImageId, MaskShape};
 use lumenark_services::{
-    BatchExportReport, ExportOutcome, ImportReport, ImportSource, LoadedPhoto, ServiceError,
+    BatchExportReport, ExportOutcome, FoundRepairs, ImportReport, ImportSource, LoadedPhoto,
+    RepairCopyReport, ServiceError,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -27,8 +28,6 @@ pub enum TaskResult {
         id: ImageId,
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
-    /// Automatic dust detection finished. Returns detected spot positions.
-    DustDetected(Result<Vec<lumenark_image::DustSpot>, TaskError>),
     Exported(Result<ExportOutcome, TaskError>),
     /// A batch export of multiple photos finished.
     MassExported(Result<BatchExportReport, TaskError>),
@@ -40,6 +39,13 @@ pub enum TaskResult {
         target: SubjectTarget,
         result: Result<MaskShape, TaskError>,
     },
+    /// Repairs for the open photo.
+    Repairs {
+        id: ImageId,
+        result: Result<FoundRepairs, TaskError>,
+    },
+    /// Repairs for photos of the library.
+    RepairsCopied(Result<RepairCopyReport, TaskError>),
     Thumbnail {
         id: ImageId,
         result: Result<LoadedThumbnail, TaskError>,

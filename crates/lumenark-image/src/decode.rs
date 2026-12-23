@@ -42,7 +42,10 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
 
     let mut decoder = open_decoder(path)?;
     let orientation = read_orientation(&mut decoder);
-    let metadata = Metadata::new(read_exif(&mut decoder, path));
+    let metadata = Metadata::new(
+        read_exif(&mut decoder, path),
+        crate::metadata::Orientation::new(orientation.to_exif()),
+    );
     let profile = read_profile(&mut decoder);
     let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     img.apply_orientation(orientation);

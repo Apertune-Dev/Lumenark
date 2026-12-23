@@ -30,9 +30,25 @@ pub(crate) fn decode_raw(path: &Path, is_reduced: bool) -> Result<DecodedImage, 
         Ok(DecodedImage {
             image,
             look,
-            metadata: Metadata::new(raw.exif_bytes().map(<[u8]>::to_vec)),
+            metadata: Metadata::new(
+                raw.exif_bytes().map(<[u8]>::to_vec),
+                crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
+            ),
         })
     })
+}
+
+fn exif_number(orientation: Orientation) -> u8 {
+    match orientation {
+        Orientation::Normal => 1,
+        Orientation::FlipH => 2,
+        Orientation::Rotate180 => 3,
+        Orientation::FlipV => 4,
+        Orientation::Transpose => 5,
+        Orientation::Rotate90 => 6,
+        Orientation::Transverse => 7,
+        Orientation::Rotate270 => 8,
+    }
 }
 
 fn develop(raw: &FlashRaw, is_reduced: bool) -> flashraw::Result<(LinearImage, Option<Look>)> {

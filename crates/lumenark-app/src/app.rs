@@ -30,6 +30,7 @@ use crate::library_view::LibraryView;
 use crate::loupe::Loupe;
 use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::preview::PreviewTexture;
+use crate::repair_search::RepairSharing;
 use crate::repair_tool::RepairTool;
 use crate::screen_map::ScreenMap;
 use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
@@ -157,6 +158,7 @@ pub struct LumenarkApp {
     /// Crop and rotation of the photo.
     pub(crate) crop_tool: CropTool,
     pub(crate) repair_tool: RepairTool,
+    pub(crate) repair_sharing: RepairSharing,
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
     /// Mass export dialog for selected library photos.
@@ -237,6 +239,7 @@ impl LumenarkApp {
             mask_tools: MaskTools::default(),
             crop_tool: CropTool::default(),
             repair_tool: RepairTool::default(),
+            repair_sharing: RepairSharing::default(),
             lens_panel: LensPanel::default(),
             mass_export: crate::mass_export::MassExportDialog::new(),
             copied_adjustments: None,
@@ -371,21 +374,6 @@ impl LumenarkApp {
                 TaskResult::CompareLoaded { id, result } => {
                     self.finish_compare_loading(ctx, id, result);
                 }
-                TaskResult::DustDetected(Ok(spots)) => {
-                    if spots.is_empty() {
-                        self.show_status("No dust spots found");
-                    } else {
-                        let count = self.apply_dust_spots(&spots);
-                        self.mark_edits_dirty();
-                        self.show_status(format!(
-                            "Removed {count} dust spot{}",
-                            if count == 1 { "" } else { "s" }
-                        ));
-                    }
-                }
-                TaskResult::DustDetected(Err(e)) => {
-                    self.show_error("Dust detection failed", e.as_ref());
-                }
                 TaskResult::Exported(Ok(outcome)) => self.show_status(match outcome {
                     ExportOutcome::Written(path) => format!("Exported: {}", path.display()),
                     ExportOutcome::Skipped(path) => {
@@ -412,6 +400,8 @@ impl LumenarkApp {
                 TaskResult::Imported(result) => self.finish_import(result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
+                TaskResult::Repairs { id, result } => self.finish_repair_search(id, result),
+                TaskResult::RepairsCopied(result) => self.finish_repair_copies(result),
                 TaskResult::Thumbnail { id, result } => {
                     self.library.thumbnails.finish(ctx, id, result);
                 }
@@ -1049,18 +1039,7 @@ impl LumenarkApp {
         ui.add_space(12.0);
         ui.separator();
         ui.add_space(8.0);
-        ui.strong("Dust removal");
-        ui.add_space(4.0);
-        if ui
-            .button("Remove dust automatically")
-            .on_hover_text(
-                "Detect dust spots and heal them. Runs on the unedited photo; \
-                 finds spots in uniform areas like sky. Existing repairs are kept.",
-            )
-            .clicked()
-        {
-            self.start_dust_detection(ui.ctx());
-        }
+        self.ui_dust(ui);
         if repair_count > 0 {
             ui.weak(format!(
                 "{repair_count} repair{}",
@@ -1089,41 +1068,6 @@ impl LumenarkApp {
         self.show_before = false;
         self.invalidate_previews();
         self.histogram.invalidate();
-    }
-
-    /// Start automatic dust detection on the current photo.
-    ///
-    /// Detection runs on a background thread. When it finishes, the
-    /// detected spots are turned into heal repairs on the main thread.
-    pub(crate) fn start_dust_detection(&mut self, ctx: &egui::Context) {
-        let Some(session) = &self.session else {
-            return;
-        };
-        let photo = session.photo().clone();
-        self.show_status("Looking for dust spots…");
-        self.tasks.run(
-            ctx,
-            move || {
-                Ok(lumenark_image::detect_dust(
-                    photo.source_image(),
-                    lumenark_image::DEFAULT_DUST_THRESHOLD,
-                ))
-            },
-            TaskResult::DustDetected,
-        );
-    }
-
-    /// Create heal repairs for detected dust spots. Runs on the main thread.
-    fn apply_dust_spots(&mut self, spots: &[lumenark_image::DustSpot]) -> usize {
-        let Some(session) = &mut self.session else {
-            return 0;
-        };
-        let count = lumenark_services::apply_dust_spots(session, spots);
-        if count > 0 {
-            session.finish_step();
-            self.repair_tool.select(None);
-        }
-        count
     }
 
     /// Render the Export panel.

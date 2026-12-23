@@ -6,7 +6,7 @@ use std::path::Path;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
-use image::metadata::Orientation;
+use image::metadata::Orientation as FileOrientation;
 use lumenark_core::ColorSpace;
 
 use crate::lens::Shot;
@@ -20,14 +20,73 @@ pub struct Metadata {
     /// Camera, lens, date, position, and more. Describes an upright photo
     /// without a preview image.
     exif: Option<Vec<u8>>,
+    orientation: Orientation,
+}
+
+/// How the camera was held, as the number that EXIF data uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Orientation(u8);
+
+impl Default for Orientation {
+    fn default() -> Self {
+        Self::UPRIGHT
+    }
+}
+
+impl Orientation {
+    const UPRIGHT: Self = Self(1);
+
+    pub(crate) fn new(exif: u8) -> Self {
+        if (1..=8).contains(&exif) {
+            Self(exif)
+        } else {
+            Self::UPRIGHT
+        }
+    }
+
+    /// Whether width and height of the sensor are those of the photo.
+    pub fn keeps_sides(self) -> bool {
+        self.0 < 5
+    }
+
+    /// Where a position in the upright photo is on the sensor. Both are fractions of the size.
+    pub fn to_sensor(self, [x, y]: [f32; 2]) -> [f32; 2] {
+        match self.0 {
+            2 => [1.0 - x, y],
+            3 => [1.0 - x, 1.0 - y],
+            4 => [x, 1.0 - y],
+            5 => [y, x],
+            6 => [y, 1.0 - x],
+            7 => [1.0 - y, 1.0 - x],
+            8 => [1.0 - y, x],
+            _ => [x, y],
+        }
+    }
+
+    /// The reverse of [`to_sensor`](Self::to_sensor).
+    pub fn from_sensor(self, position: [f32; 2]) -> [f32; 2] {
+        // All others are their own reverse.
+        let reverse = match self.0 {
+            6 => 8,
+            8 => 6,
+            other => other,
+        };
+        Self(reverse).to_sensor(position)
+    }
 }
 
 impl Metadata {
     /// Metadata of a file. The parts that describe its pixels are left out.
-    pub(crate) fn new(exif: Option<Vec<u8>>) -> Self {
+    pub(crate) fn new(exif: Option<Vec<u8>>, orientation: Orientation) -> Self {
         Self {
             exif: exif.map(without_pixel_data),
+            orientation,
         }
+    }
+
+    /// How the camera was held.
+    pub fn orientation(&self) -> Orientation {
+        self.orientation
     }
 
     /// EXIF data for a JPEG file. If it does not fit into one, the internal data of the
@@ -189,7 +248,7 @@ fn tiff_exif(path: &Path) -> Option<Vec<u8>> {
 
 /// Remove what describes the stored pixels instead of the upright photo.
 fn without_pixel_data(mut exif: Vec<u8>) -> Vec<u8> {
-    let _ = Orientation::remove_from_exif_chunk(&mut exif);
+    let _ = FileOrientation::remove_from_exif_chunk(&mut exif);
     // It shows the photo without edits.
     remove_thumbnail(&mut exif);
     exif
@@ -285,6 +344,27 @@ fn replace_color_space(exif: &mut [u8], value: u16) -> Option<()> {
 mod tests {
     use super::*;
 
+    impl Metadata {
+        fn with_exif(exif: Option<Vec<u8>>) -> Self {
+            Self {
+                exif,
+                ..Self::default()
+            }
+        }
+    }
+
+    #[test]
+    fn test_orientations_can_be_reversed() {
+        for number in 0..10 {
+            let orientation = Orientation::new(number);
+            let position = [0.125, 0.25];
+            let sensor = orientation.to_sensor(position);
+            assert_eq!(orientation.from_sensor(sensor), position, "{number}");
+        }
+        // Held upright, the top left of the photo was at the bottom left of the sensor.
+        assert_eq!(Orientation::new(6).to_sensor([0.0, 0.0]), [0.0, 1.0]);
+    }
+
     #[test]
     fn test_remove_thumbnail() {
         let directory = [
@@ -319,7 +399,7 @@ mod tests {
             // The details follow the first directory, and the note follows them.
             let details = block(exif::Tag::MakerNote.number(), 1, 44, &[]);
             let exif = block(0x8769, 1, 26, &[&details[8..], note].concat());
-            Metadata { exif: Some(exif) }.maker_note_lens()
+            Metadata::with_exif(Some(exif)).maker_note_lens()
         };
         let canon = block(0x95, 20, 62, b"EF50mm f/1.2L USM\0ye");
         let lens = lens_of(&canon[8..]);
@@ -367,9 +447,7 @@ mod tests {
 
     #[test]
     fn test_exif_that_does_not_fit_into_jpeg() {
-        let with_size = |size| Metadata {
-            exif: Some(vec![0; size]),
-        };
+        let with_size = |size| Metadata::with_exif(Some(vec![0; size]));
         assert!(with_size(MAX_JPEG_EXIF).jpeg_exif().is_some());
         assert!(with_size(MAX_JPEG_EXIF + 1).jpeg_exif().is_none());
         assert!(with_size(MAX_JPEG_EXIF + 1).exif().is_some());
@@ -390,12 +468,12 @@ mod tests {
         exif.extend([0, 0, 0, 0]); // No next IFD.
         exif.extend([0, 0, 0, 1, 0, 0, 0, 250]); // 1/250 s at offset 56.
 
-        let shot = Metadata { exif: Some(exif) }.shot();
+        let shot = Metadata::with_exif(Some(exif)).shot();
         assert_eq!(shot.iso, Some(400.0));
         assert!((shot.shutter_speed.unwrap() - 1.0 / 250.0).abs() < 1e-6);
 
         // Without the tags, the values are missing.
-        let shot = Metadata { exif: None }.shot();
+        let shot = Metadata::with_exif(None).shot();
         assert_eq!(shot.iso, None);
         assert_eq!(shot.shutter_speed, None);
     }
