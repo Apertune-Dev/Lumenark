@@ -1,7 +1,7 @@
 //! Controls for the color mixer and color grading.
 
 use eframe::egui::{self, Color32, Mesh, Pos2, Sense, Shape, Stroke, Vec2, vec2};
-use lumenark_core::{ColorGrading, ColorMixer, MixerColor, STRENGTH_RANGE, ToneTint};
+use lumenark_core::{BlackWhite, ColorGrading, ColorMixer, MixerColor, STRENGTH_RANGE, ToneTint};
 use lumenark_image::hue_color;
 
 use crate::adjustments_panel::{percentage, slider, strength};
@@ -155,6 +155,39 @@ impl ColorTools {
         );
         changed
     }
+}
+
+/// Show the settings for black and white. Returns whether they changed.
+pub fn black_white(ui: &mut egui::Ui, values: &mut BlackWhite) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        changed |= ui
+            .checkbox(&mut values.enabled, "Remove color")
+            .on_hover_text("Color grading still works, for example for sepia")
+            .changed();
+        if values.enabled {
+            egui::ComboBox::from_id_salt("black and white filter")
+                .width(76.0)
+                .selected_text(values.filter_name().unwrap_or("Custom"))
+                .show_ui(ui, |ui| {
+                    for (index, (name, _)) in BlackWhite::FILTERS.iter().enumerate() {
+                        let is_current = values.filter_name() == Some(name);
+                        if ui.selectable_label(is_current, *name).clicked() {
+                            values.set_filter(index);
+                            changed = true;
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("Like a colored filter in front of the lens");
+        }
+    });
+    if values.enabled {
+        for color in MixerColor::ALL {
+            changed |= percentage(ui, color.name(), values.get_mut(color));
+        }
+    }
+    changed
 }
 
 /// A button to choose a color. A dot marks changed ones.

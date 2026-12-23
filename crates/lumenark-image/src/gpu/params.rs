@@ -4,6 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use lumenark_core::{BlendMode, Mask, MaskCombine, MaskComponent, MaskShape};
 
 use crate::brush::Prepared;
+use crate::effects::PlacedEffects;
 use crate::lens::Warp;
 use crate::plan::{Combine, Operation};
 use crate::view::Sampling;
@@ -100,7 +101,16 @@ pub struct CombineParams {
     /// See `Grading::tones`.
     tones: [[f32; 4]; 3],
     weight: [f32; 3],
-    padding_after: u32,
+    /// This and the following: see `PlacedEffects`.
+    grain: f32,
+    place_origin: [f32; 2],
+    place_step: [f32; 2],
+    vignette: [f32; 4],
+    vignette_axes: [f32; 2],
+    crop_center: [f32; 2],
+    grain_cell: f32,
+    grain_roughness: f32,
+    padding_after: [u32; 2],
 }
 
 impl CombineParams {
@@ -113,7 +123,7 @@ impl CombineParams {
         let mask = combine.mask.as_ref();
         let (gain, tint, limit) = match operation {
             Operation::Gain(gain) => ([*gain; 3], [0.0; 3], f32::MAX),
-            Operation::Look(_) => ([1.0; 3], [0.0; 3], f32::MAX),
+            Operation::Look(_) | Operation::Effects(_) => ([1.0; 3], [0.0; 3], f32::MAX),
             Operation::Adjust(adjust) => (adjust.gain, [0.0; 3], f32::MAX),
             Operation::Tint(tint) => ([0.5; 3], tint.map(|c| c * 0.5), 1.0),
         };
@@ -121,17 +131,23 @@ impl CombineParams {
             Operation::Adjust(adjust) => {
                 (!adjust.table.is_empty(), adjust.vibrance, adjust.saturation)
             }
-            Operation::Gain(_) | Operation::Look(_) | Operation::Tint(_) => (false, 0.0, 0.0),
+            _ => (false, 0.0, 0.0),
         };
         let kind = match operation {
             Operation::Look(_) => 2,
+            Operation::Effects(_) => 4,
             Operation::Adjust(adjust) if adjust.is_gain() => 1,
             Operation::Adjust(_) => 3,
             Operation::Gain(_) | Operation::Tint(_) => 0,
         };
         let (mixer, grading) = match operation {
             Operation::Adjust(adjust) => (adjust.mixer.as_ref(), adjust.grading.as_ref()),
-            Operation::Gain(_) | Operation::Look(_) | Operation::Tint(_) => (None, None),
+            _ => (None, None),
+        };
+        let place = &sampling.place;
+        let effects = match operation {
+            Operation::Effects(effects) => effects.at(place),
+            _ => PlacedEffects::default(),
         };
         Self {
             origin: sampling.frame.origin,
@@ -160,7 +176,15 @@ impl CombineParams {
             mixer: mixer.map_or([[0.0; 4]; 8], |mixer| mixer.colors),
             tones: grading.map_or([[0.0; 4]; 3], |grading| grading.tones),
             weight: sampling.frame.weight,
-            padding_after: 0,
+            grain: effects.grain,
+            place_origin: place.origin,
+            place_step: place.step,
+            vignette: [effects.stops, effects.start, effects.end, effects.exponent],
+            vignette_axes: effects.axes,
+            crop_center: effects.center,
+            grain_cell: effects.cell,
+            grain_roughness: effects.roughness,
+            padding_after: [0; 2],
         }
     }
 }

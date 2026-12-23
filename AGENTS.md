@@ -150,6 +150,7 @@ Key ADRs:
 - **ADR-023:** The color mixer uses hues of Oklab. Order: tone, mixer, saturation, grading
 - **ADR-024:** Repairs (heal, clone) are patches in the photo, below the lens correction and layers
 - **ADR-025:** Perspective is a turn of the camera, saved with the crop
+- **ADR-026:** Black and white uses the color mixer, vignette and grain are adjustments
 
 ## Key Constraints
 

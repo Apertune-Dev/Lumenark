@@ -16,6 +16,8 @@ mod edit_graph_v5;
 mod edit_graph_v6;
 mod edit_graph_v7;
 mod edit_graph_v8;
+mod edit_graph_v9;
+mod effects;
 mod error;
 mod geometry;
 mod image_ref;
@@ -30,9 +32,10 @@ pub use adjustments::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, NoiseReduction,
     STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, WhiteBalance,
 };
-pub use color_grade::{ColorChange, ColorGrading, ColorMixer, MixerColor, ToneTint};
+pub use color_grade::{BlackWhite, ColorChange, ColorGrading, ColorMixer, MixerColor, ToneTint};
 pub use color_space::ColorSpace;
 pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
+pub use effects::{Grain, Vignette};
 pub use error::CoreError;
 pub use geometry::{Frame, Geometry};
 pub use image_ref::{

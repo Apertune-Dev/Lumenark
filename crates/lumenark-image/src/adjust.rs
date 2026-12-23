@@ -48,7 +48,8 @@ impl Adjust {
         Self {
             gain: white_balance.map(|gain| gain * exposure),
             table: tone_table(&adjustments.light, &adjustments.curves),
-            mixer: Mixer::new(&adjustments.mixer),
+            mixer: Mixer::black_white(&adjustments.black_white)
+                .or_else(|| Mixer::new(&adjustments.mixer)),
             vibrance: adjustments.color.vibrance / 100.0,
             saturation: adjustments.color.saturation / 100.0,
             grading: Grading::new(&adjustments.grading),

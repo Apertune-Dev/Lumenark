@@ -13,6 +13,7 @@ mod decode;
 mod detail;
 mod display;
 mod dust;
+mod effects;
 mod encode;
 mod error;
 mod gpu;

@@ -2,6 +2,7 @@
 
 use lumenark_core::Frame;
 
+use crate::effects::Place;
 use crate::lens::Warp;
 use crate::plan::Plan;
 
@@ -47,6 +48,12 @@ impl View {
             || !geometry.perspective.is_neutral()
             || warp.is_some_and(|warp| warp.moves());
         Sampling {
+            place: Place {
+                origin: self.origin,
+                step,
+                crop: geometry.output_size(photo).map(|side| side as f32),
+                photo: photo[0].max(photo[1]) as f32,
+            },
             warp,
             // When reducing, mipmaps contain more than single pixels.
             is_sharp: is_moved && step.iter().all(|step| *step < 1.001),
@@ -126,6 +133,8 @@ impl View {
 pub(crate) struct Sampling {
     /// Maps corners of pixels to the photo.
     pub frame: Frame,
+    /// Where the pixels are in the crop.
+    pub place: Place,
     /// Correction of the lens after that. Masks use the positions before it.
     pub warp: Option<Warp>,
     /// Whether to read 4 x 4 pixels for each one instead of 2 x 2. Positions between
