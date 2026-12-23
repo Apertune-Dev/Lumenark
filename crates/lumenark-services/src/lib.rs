@@ -13,6 +13,7 @@ mod history;
 mod import;
 mod layers;
 mod library;
+mod onnx_provider;
 mod photo_import;
 mod repair_search;
 mod repairs;
@@ -41,6 +42,7 @@ pub use layers::{
 pub use library::Library;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_image::{BitDepth, EncodeOptions, Renderer};
+pub use onnx_provider::OnnxProvider;
 pub use photo_import::{
     Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
     find_devices, is_on_camera,

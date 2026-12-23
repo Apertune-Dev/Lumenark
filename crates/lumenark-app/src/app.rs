@@ -1677,6 +1677,7 @@ fn create_ai_registry() -> lumenark_ai::ProviderRegistry {
     ));
     registry.register(lumenark_ai::OllamaProvider::new());
     registry.register(lumenark_services::BuiltinDenoiseProvider::new());
+    registry.register(lumenark_services::OnnxProvider::new());
     registry
 }
 
