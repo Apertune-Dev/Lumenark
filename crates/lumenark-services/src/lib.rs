@@ -13,6 +13,7 @@ mod import;
 mod layers;
 mod library;
 mod photo_import;
+mod repair_search;
 mod repairs;
 mod session;
 mod thumbnails;
@@ -40,6 +41,10 @@ pub use lumenark_image::{BitDepth, EncodeOptions, Renderer};
 pub use photo_import::{
     Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
     find_devices, is_on_camera,
+};
+pub use repair_search::{
+    CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,
+    add_found_repairs, finish_repair_copy,
 };
 pub use repairs::{
     RepairPlace, RepairSettings, add_repair, clear_repairs, find_other_source, middle_of,

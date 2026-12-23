@@ -37,6 +37,8 @@ pub struct Settings {
     pub export_sharpen_preset: Option<SharpenPreset>,
     /// Strength of output sharpening, from 0 to 100.
     pub export_sharpen_amount: f32,
+    /// What to do when the export destination already exists.
+    pub export_overwrite_policy: lumenark_services::OverwritePolicy,
     pub screen: Screen,
     pub import: ImportSettings,
     /// Whether the Develop module shows the photos of the library.
@@ -84,6 +86,7 @@ impl Default for Settings {
             export_color_space: ColorSpace::Srgb,
             export_sharpen_preset: None,
             export_sharpen_amount: 30.0,
+            export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
             screen: Screen::default(),
             import: ImportSettings::default(),
             show_filmstrip: true,
@@ -155,6 +158,37 @@ impl Settings {
                 self.export_sharpen_preset.is_some(),
                 egui::Slider::new(&mut self.export_sharpen_amount, 0.0..=100.0),
             );
+        });
+        ui.horizontal(|ui| {
+            ui.label("If the file exists");
+            egui::ComboBox::from_id_salt(("export overwrite policy", place))
+                .selected_text(match self.export_overwrite_policy {
+                    lumenark_services::OverwritePolicy::Error => "Ask",
+                    lumenark_services::OverwritePolicy::Rename => "Rename",
+                    lumenark_services::OverwritePolicy::Skip => "Skip",
+                    lumenark_services::OverwritePolicy::Overwrite => "Overwrite",
+                })
+                .show_ui(ui, |ui| {
+                    use lumenark_services::OverwritePolicy;
+                    ui.selectable_value(
+                        &mut self.export_overwrite_policy,
+                        OverwritePolicy::Overwrite,
+                        "Overwrite",
+                    )
+                    .on_hover_text("Replace the existing file");
+                    ui.selectable_value(
+                        &mut self.export_overwrite_policy,
+                        OverwritePolicy::Rename,
+                        "Rename",
+                    )
+                    .on_hover_text("Add _1, _2, etc. to the file name");
+                    ui.selectable_value(
+                        &mut self.export_overwrite_policy,
+                        OverwritePolicy::Skip,
+                        "Skip",
+                    )
+                    .on_hover_text("Do not export if the file exists");
+                });
         });
     }
 

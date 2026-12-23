@@ -3,13 +3,16 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use image::RgbaImage;
-use lumenark_core::{Adjustments, EditGraph, LensCorrection, Mask, MaskImage, MixerColor, Repair};
+use lumenark_core::{
+    Adjustments, EditGraph, LensCorrection, Mask, MaskImage, MixerColor, Repair, RepairKind,
+};
 use tracing::{info, warn};
 
 use crate::adjust::{self, Adjust};
 use crate::color::{encode, luminance};
 use crate::cpu;
 use crate::display::Display;
+use crate::dust;
 use crate::error::ImageError;
 use crate::gpu::{GpuHistogram, GpuRenderer, GpuSource};
 use crate::grade;
@@ -18,7 +21,7 @@ use crate::lens::Warp;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::plan::Plan;
-use crate::repair::{self, Patch, PatchCache, changed_areas};
+use crate::repair::{self, Area, Patch, PatchCache, Patched, changed_areas};
 use crate::source::Source;
 use crate::subject;
 use crate::view::View;
@@ -46,6 +49,13 @@ struct RepairedCopy {
     source: Arc<Source>,
 }
 
+/// A photo that contains some patches in a single mipmap level.
+struct SmallCopy {
+    patches: Vec<Arc<Patch>>,
+    level: u32,
+    source: Arc<Source>,
+}
+
 /// A decoded photo, ready to render.
 pub struct Photo {
     source: Arc<Source>,
@@ -53,6 +63,8 @@ pub struct Photo {
     patches: Mutex<PatchCache>,
     /// A copy with patches, only made if the CPU renders repairs.
     repaired: Mutex<Option<RepairedCopy>>,
+    /// The latest small copy with patches.
+    small: Mutex<Option<SmallCopy>>,
     look: Option<Arc<Look>>,
     /// Missing without a GPU, or if the photo did not fit into its memory.
     gpu: Option<GpuSource>,
@@ -144,6 +156,7 @@ impl Renderer {
             source: Arc::new(Source::new(image)),
             patches: Mutex::default(),
             repaired: Mutex::default(),
+            small: Mutex::default(),
             look: look.map(Arc::new),
             gpu,
         }
@@ -179,8 +192,6 @@ impl Renderer {
     ///
     /// Used for small thumbnails where the GPU round-trip overhead exceeds
     /// the benefit. Returns display-ready pixels.
-    ///
-    /// Leaves out repairs, which would need a second copy of the whole photo in memory.
     pub fn preview_cpu(
         &self,
         photo: &Photo,
@@ -188,7 +199,8 @@ impl Renderer {
         view: View,
     ) -> Result<RgbaImage, ImageError> {
         let plan = photo.plan(graph)?;
-        let image = cpu::render_plan(&photo.source, &plan, view);
+        let source = photo.repaired_for(&graph.repairs, &plan, view);
+        let image = cpu::render_plan(&source, &plan, view);
         let display = self.display();
         Ok(display.convert(&image))
     }
@@ -364,6 +376,88 @@ impl Photo {
         source
     }
 
+    /// The photo with repairs, for a single view. Needs little memory if the view is small.
+    fn repaired_for(&self, repairs: &[Repair], plan: &Plan, view: View) -> Arc<Source> {
+        let patches = self.patches(repairs);
+        if patches.is_empty() {
+            return Arc::clone(&self.source);
+        }
+        let rendered = view.before_filters(plan).map_or(view, |(inner, ..)| inner);
+        let level = self.source.level_number(rendered);
+        if level == 0 {
+            return self.repaired(&patches);
+        }
+        let mut small = self.small.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(small) = &*small
+            && small.level == level
+            && small.patches.len() == patches.len()
+            && changed_areas(&small.patches, &patches).is_empty()
+        {
+            return Arc::clone(&small.source);
+        }
+        let source = Arc::new(self.source.with_repaired_level(level, &patches));
+        *small = Some(SmallCopy {
+            patches,
+            level,
+            source: Arc::clone(&source),
+        });
+        source
+    }
+
+    /// Find a source for each of these repairs, which come after `repairs`. Those that have no
+    /// room are left out. This is slow if there are many.
+    pub fn find_sources(&self, new: &[Repair], repairs: &[Repair]) -> Vec<Repair> {
+        let photo = self.source.image();
+        // Not the shared cache, because the app keeps rendering without the new ones.
+        let mut cache = PatchCache::default();
+        let mut all = repairs.to_vec();
+        for repair in new {
+            let patches = cache.patches(photo, &all);
+            if let Some(offset) = repair::find_offset(photo, &patches, repair, None) {
+                all.push(Repair {
+                    offset,
+                    ..repair.clone()
+                });
+            }
+        }
+        all.split_off(repairs.len())
+    }
+
+    /// Find dust that `repairs` do not cover yet, and repair it. A higher `sensitivity`, from 0
+    /// to 1, finds more. This is slow.
+    pub fn find_dust(&self, repairs: &[Repair], sensitivity: f32) -> Vec<Repair> {
+        /// Dust fades out, so the area has to be a bit larger than what is found.
+        const MARGIN: f32 = 1.15;
+
+        let [width, height] = self.size();
+        let scale = (dust::SIDE as f32 / width.max(height) as f32).min(1.0);
+        let mut view = View::full([width, height]);
+        view.output = view.size.map(|side| (side * scale).round().max(1.0) as u32);
+        let spots = dust::find(
+            &self.unedited(&Default::default(), repairs, view),
+            sensitivity,
+        );
+        let range = Repair::RADIUS_RANGE;
+        let new = spots.into_iter().map(|spot| Repair {
+            kind: RepairKind::Heal,
+            points: vec![spot.center],
+            radius: (spot.radius * MARGIN).clamp(*range.start(), *range.end()),
+            softness: Repair::DEFAULT_SOFTNESS,
+            offset: [0.0, 0.0],
+        });
+        self.find_sources(&new.collect::<Vec<_>>(), repairs)
+    }
+
+    /// Render the photo with nothing but the lens correction and repairs.
+    fn unedited(&self, lens: &LensCorrection, repairs: &[Repair], view: View) -> LinearImage {
+        let plan = Plan {
+            lens: lens.clone(),
+            geometry: Default::default(),
+            steps: Vec::new(),
+        };
+        cpu::render_plan(&self.repaired_for(repairs, &plan, view), &plan, view)
+    }
+
     /// Find a part of the photo to replace the area of a repair with, and return its offset.
     /// `None` if there is no room.
     ///
@@ -385,22 +479,22 @@ impl Photo {
     }
 
     /// Find what stands out in an area, given as its top left and bottom right corner in
-    /// fractions of the photo with a corrected lens. This is slow.
-    pub fn find_subject(&self, area: [[f32; 2]; 2], lens: &LensCorrection) -> Option<MaskImage> {
+    /// fractions of the photo with a corrected lens and repairs. This is slow.
+    pub fn find_subject(
+        &self,
+        area: [[f32; 2]; 2],
+        lens: &LensCorrection,
+        repairs: &[Repair],
+    ) -> Option<MaskImage> {
         let image = self.source.image();
-        if lens.is_neutral() {
+        if lens.is_neutral() && repairs.is_empty() {
             return subject::find(image, area);
         }
-        let plan = Plan {
-            lens: lens.clone(),
-            geometry: Default::default(),
-            steps: Vec::new(),
-        };
         let side = image.width().max(image.height());
         let scale = (subject::MASK_SIDE as f32 / side as f32).min(1.0);
         let mut view = View::full(self.size());
         view.output = view.size.map(|side| (side * scale).round().max(1.0) as u32);
-        subject::find(&cpu::render_plan(&self.source, &plan, view), area)
+        subject::find(&self.unedited(lens, repairs, view), area)
     }
 
     /// Where a position in the photo with a corrected lens is in the original one. Both
@@ -436,14 +530,10 @@ impl Photo {
         self.source.image().dimensions().into()
     }
 
-    /// Temperature and tint that make the unedited photo grey at a position given
+    /// Temperature and tint that make the photo without adjustments grey at a position given
     /// as fractions of its size. `None` if it is too dark there.
-    pub fn neutral_white_balance(
-        &self,
-        position: [f32; 2],
-        lens: &LensCorrection,
-    ) -> Option<[f32; 2]> {
-        adjust::neutralize(self.average_color(position, lens))
+    pub fn neutral_white_balance(&self, position: [f32; 2], graph: &EditGraph) -> Option<[f32; 2]> {
+        adjust::neutralize(self.average_color(position, graph))
     }
 
     /// The range of colors that the mixer in `adjustments` changes at a position given as
@@ -451,11 +541,11 @@ impl Photo {
     pub fn mixer_color_at(
         &self,
         position: [f32; 2],
-        lens: &LensCorrection,
+        graph: &EditGraph,
         before: Option<&Adjustments>,
         adjustments: &Adjustments,
     ) -> Option<MixerColor> {
-        let mut color = self.average_color(position, lens);
+        let mut color = self.average_color(position, graph);
         if let Some(before) = before {
             color = Adjust::new(before).apply(color);
         }
@@ -469,43 +559,54 @@ impl Photo {
         grade::mixer_color(color)
     }
 
-    /// The color of the unedited photo around a position, in linear light.
-    fn average_color(&self, position: [f32; 2], lens: &LensCorrection) -> [f32; 3] {
+    /// The color of the photo with repairs, but without other edits, around a position in the
+    /// photo with a corrected lens. In linear light.
+    fn average_color(&self, position: [f32; 2], graph: &EditGraph) -> [f32; 3] {
         /// Averages the noise of single pixels.
         const RADIUS: u32 = 2;
 
-        let [x, y] = self.original_position(position, lens);
+        let [x, y] = self.original_position(position, &graph.lens);
 
         let image = self.source.image();
         let range = |position: f32, side: u32| {
             let center = ((position * side as f32) as u32).min(side - 1);
-            center.saturating_sub(RADIUS)..=(center + RADIUS).min(side - 1)
+            center.saturating_sub(RADIUS)..(center + RADIUS + 1).min(side)
         };
+        let (columns, rows) = (range(x, image.width()), range(y, image.height()));
+        let area = Area {
+            start: [columns.start, rows.start],
+            end: [columns.end, rows.end],
+        };
+        let patches = self.patches(&graph.repairs);
+        let image = Patched::new(image, &patches, &area).copy(&area);
         let mut sum = [0.0; 3];
-        let mut count = 0.0;
-        for y in range(y, image.height()) {
-            for x in range(x, image.width()) {
-                for (sum, value) in sum.iter_mut().zip(image.get(x, y)) {
-                    *sum += value;
-                }
-                count += 1.0;
+        for pixel in image.pixels() {
+            for (sum, value) in sum.iter_mut().zip(pixel) {
+                *sum += value.to_f32();
             }
         }
-        sum.map(|sum| sum / count)
+        sum.map(|sum| sum / image.pixels().len() as f32)
     }
 
-    /// Brightness of the photo with a corrected lens, but without other edits, at a
+    /// Brightness of the photo with repairs and a corrected lens, but without other edits, at a
     /// position given as fractions of its size. Matches the values of luminance range masks.
-    pub fn luminance_at(&self, position: [f32; 2], lens: &LensCorrection) -> f32 {
+    pub fn luminance_at(&self, position: [f32; 2], graph: &EditGraph) -> f32 {
         let size = self.size();
         let pixel = [0, 1].map(|axis| position[axis] * size[axis] as f32);
-        let warp = Warp::new(lens, size);
+        let warp = Warp::new(&graph.lens, size);
         let ([_, [x, y], _], gain) = warp.map_or(([pixel; 3], 1.0), |warp| warp.source(pixel));
         let image = self.source.image();
-        let [red, green, blue, _] = image.get(
+        let start = [
             (x as u32).min(image.width() - 1),
             (y as u32).min(image.height() - 1),
-        );
+        ];
+        let area = Area {
+            start,
+            end: start.map(|side| side + 1),
+        };
+        let patches = self.patches(&graph.repairs);
+        let pixel = Patched::new(image, &patches, &area).copy(&area);
+        let [red, green, blue, _] = pixel.get(0, 0);
         let light = [red, green, blue].map(|value| (value * gain).clamp(0.0, 1.0));
         encode(luminance(light))
     }

@@ -1,0 +1,251 @@
+//! Repairs that the app places by itself: copied from another photo, or on dust.
+//!
+//! Dust is on the sensor, so it is at the same place in many photos, however the camera was
+//! held. What replaces it is chosen for each photo again. That takes a while, so all of it can
+//! run on another thread. Only adding the result needs the session or the catalog.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use lumenark_catalog::{Catalog, HistorySave};
+use lumenark_core::{ImageId, Repair};
+use lumenark_image::{Orientation, Photo, Renderer, decode_image};
+use tracing::warn;
+
+use crate::error::ServiceError;
+use crate::history::History;
+use crate::session::ImageSession;
+
+/// Repairs of a photo, ready to use in others.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CopiedRepairs {
+    /// With positions on the sensor.
+    repairs: Vec<Repair>,
+}
+
+impl CopiedRepairs {
+    /// `None` if there are no repairs.
+    pub fn from_session(session: &ImageSession) -> Option<Self> {
+        let orientation = session.metadata.orientation();
+        let size = session.photo_size();
+        let to_sensor = |repair: &Repair| Repair {
+            points: moved(repair, |point| orientation.to_sensor(point)),
+            radius: repair.radius * width_ratio(orientation, size),
+            ..repair.clone()
+        };
+        let repairs: Vec<_> = session.graph.repairs.iter().map(to_sensor).collect();
+        (!repairs.is_empty()).then_some(Self { repairs })
+    }
+
+    /// How many repairs there are.
+    pub fn count(&self) -> usize {
+        self.repairs.len()
+    }
+
+    /// The repairs for a photo, without a source.
+    fn placed(&self, orientation: Orientation, size: [u32; 2]) -> Vec<Repair> {
+        let range = Repair::RADIUS_RANGE;
+        let radius = |repair: &Repair| repair.radius / width_ratio(orientation, size);
+        let place = |repair: &Repair| Repair {
+            points: moved(repair, |point| orientation.from_sensor(point)),
+            radius: radius(repair).clamp(*range.start(), *range.end()),
+            ..repair.clone()
+        };
+        self.repairs.iter().map(place).collect()
+    }
+}
+
+/// The width of the upright photo as a part of the width of the sensor.
+fn width_ratio(orientation: Orientation, [width, height]: [u32; 2]) -> f32 {
+    if orientation.keeps_sides() {
+        1.0
+    } else {
+        width as f32 / height as f32
+    }
+}
+
+fn moved(repair: &Repair, change: impl Fn([f32; 2]) -> [f32; 2]) -> Vec<[f32; 2]> {
+    repair.points.iter().map(|point| change(*point)).collect()
+}
+
+/// Repairs for a photo that are not part of its edits yet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FoundRepairs {
+    repairs: Vec<Repair>,
+    /// How many are left out, because nothing in the photo could replace their area.
+    pub without_source: usize,
+}
+
+impl FoundRepairs {
+    fn new(photo: &Photo, wanted: &[Repair], existing: &[Repair]) -> Self {
+        let wanted = without_known(wanted.to_vec(), existing);
+        let repairs = photo.find_sources(&wanted, existing);
+        Self {
+            without_source: wanted.len() - repairs.len(),
+            repairs,
+        }
+    }
+}
+
+/// Leave out what is repaired already, so that copying twice changes nothing.
+fn without_known(mut new: Vec<Repair>, existing: &[Repair]) -> Vec<Repair> {
+    let is_same = |a: &Repair, b: &Repair| {
+        let near = (a.radius.min(b.radius) / 2.0).max(1e-4);
+        let ends = |repair: &Repair| {
+            [
+                repair.points.first().copied(),
+                repair.points.last().copied(),
+            ]
+        };
+        let pairs = ends(a).into_iter().zip(ends(b));
+        pairs.into_iter().all(|pair| match pair {
+            (Some(a), Some(b)) => (a[0] - b[0]).hypot(a[1] - b[1]) < near,
+            _ => false,
+        })
+    };
+    new.retain(|repair| !existing.iter().any(|other| is_same(repair, other)));
+    new
+}
+
+/// What to repair in the open photo.
+enum Wanted {
+    Copied(Vec<Repair>),
+    /// With this sensitivity, from 0 to 1.
+    Dust(f32),
+}
+
+/// Finds repairs for the open photo, which can run on another thread.
+pub struct RepairSearch {
+    photo: Arc<Photo>,
+    existing: Vec<Repair>,
+    wanted: Wanted,
+}
+
+impl RepairSearch {
+    /// This is slow.
+    pub fn run(self) -> FoundRepairs {
+        match self.wanted {
+            Wanted::Copied(repairs) => FoundRepairs::new(&self.photo, &repairs, &self.existing),
+            Wanted::Dust(sensitivity) => FoundRepairs {
+                repairs: self.photo.find_dust(&self.existing, sensitivity),
+                without_source: 0,
+            },
+        }
+    }
+}
+
+impl ImageSession {
+    /// Prepare to use the repairs of another photo.
+    pub fn copied_repair_search(&self, copied: &CopiedRepairs) -> RepairSearch {
+        let orientation = self.metadata.orientation();
+        self.repair_search(Wanted::Copied(
+            copied.placed(orientation, self.photo_size()),
+        ))
+    }
+
+    /// Prepare to find dust. A higher sensitivity, from 0 to 1, also finds weaker spots.
+    pub fn dust_search(&self, sensitivity: f32) -> RepairSearch {
+        self.repair_search(Wanted::Dust(sensitivity))
+    }
+
+    fn repair_search(&self, wanted: Wanted) -> RepairSearch {
+        RepairSearch {
+            photo: Arc::clone(&self.photo),
+            existing: self.graph.repairs.clone(),
+            wanted,
+        }
+    }
+}
+
+/// Add the result of a search. Returns how many repairs are new.
+pub fn add_found_repairs(session: &mut ImageSession, found: FoundRepairs) -> usize {
+    // The user can have repaired the same meanwhile.
+    let new = without_known(found.repairs, &session.graph.repairs);
+    let count = new.len();
+    session.graph.repairs.extend(new);
+    count
+}
+
+/// Finds the copied repairs for photos that are not open.
+pub struct RepairCopyJob {
+    copied: CopiedRepairs,
+    photos: Vec<(ImageId, PathBuf, Vec<Repair>)>,
+}
+
+/// The repairs for one photo.
+pub struct RepairCopy {
+    pub id: ImageId,
+    pub found: FoundRepairs,
+}
+
+#[derive(Default)]
+pub struct RepairCopyReport {
+    pub copies: Vec<RepairCopy>,
+    /// How many photos could not be read or changed.
+    pub failed: usize,
+}
+
+impl RepairCopyJob {
+    /// Read what is known about the photos.
+    pub fn new(
+        catalog: &Catalog,
+        copied: CopiedRepairs,
+        ids: &[ImageId],
+    ) -> Result<Self, ServiceError> {
+        let photo = |id: &ImageId| {
+            let (image, graph) = catalog.get_image(*id)?;
+            Ok((*id, image.path, graph.repairs))
+        };
+        Ok(Self {
+            copied,
+            photos: ids.iter().map(photo).collect::<Result<_, ServiceError>>()?,
+        })
+    }
+
+    /// Read every photo and find what fits. This is slow.
+    pub fn run(self) -> RepairCopyReport {
+        let renderer = Renderer::cpu();
+        let mut report = RepairCopyReport::default();
+        for (id, path, existing) in self.photos {
+            match decode_image(&path) {
+                Ok(decoded) => {
+                    let orientation = decoded.metadata.orientation();
+                    let photo = renderer.prepare(decoded.image, decoded.look);
+                    let wanted = self.copied.placed(orientation, photo.size());
+                    let found = FoundRepairs::new(&photo, &wanted, &existing);
+                    report.copies.push(RepairCopy { id, found });
+                }
+                Err(e) => {
+                    warn!(error = %e, path = %path.display(), "Cannot copy repairs to photo");
+                    report.failed += 1;
+                }
+            }
+        }
+        report
+    }
+}
+
+/// Save repairs for a photo that is not open, as a step of its history. Returns how many are
+/// new.
+pub fn finish_repair_copy(catalog: &Catalog, copy: RepairCopy) -> Result<usize, ServiceError> {
+    let (_, mut graph) = catalog.get_image(copy.id)?;
+    let new = without_known(copy.found.repairs, &graph.repairs);
+    let count = new.len();
+    if count == 0 {
+        return Ok(0);
+    }
+    let mut history = History::load_from(catalog, copy.id, &graph)?;
+    graph.repairs.extend(new);
+    history.finish_step(&graph);
+    let (new_entries, renamed) = history.pending_save();
+    catalog.save_history(
+        copy.id,
+        &HistorySave {
+            graph: &graph,
+            position: history.current_position(),
+            new_entries: &new_entries,
+            renamed: &renamed,
+        },
+    )?;
+    Ok(count)
+}

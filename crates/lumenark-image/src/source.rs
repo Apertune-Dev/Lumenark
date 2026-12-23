@@ -12,15 +12,15 @@ use crate::view::View;
 ///
 /// The copies are made on first use, so photos rendered on the GPU skip them.
 pub struct Source {
-    image: LinearImage,
+    image: Arc<LinearImage>,
     /// Each level has half the size of the one before, starting with half of `image`.
-    smaller: OnceLock<Vec<LinearImage>>,
+    smaller: OnceLock<Vec<Arc<LinearImage>>>,
 }
 
 impl Source {
     pub fn new(image: impl Into<LinearImage>) -> Self {
         Self {
-            image: image.into(),
+            image: Arc::new(image.into()),
             smaller: OnceLock::new(),
         }
     }
@@ -30,24 +30,76 @@ impl Source {
         &self.image
     }
 
-    /// A copy without any patches.
+    /// The same photo. Pixels are copied only when one of the two changes.
     pub fn duplicate(&self) -> Self {
-        Self::new(self.image.clone())
+        Self {
+            image: Arc::clone(&self.image),
+            smaller: self.smaller.clone(),
+        }
+    }
+
+    /// The same photo with patches, but only for views that need this mipmap level, which
+    /// must not be 0. This needs hardly any memory.
+    pub fn with_repaired_level(&self, level: u32, patches: &[Arc<Patch>]) -> Self {
+        let mut levels = self.smaller().to_vec();
+        if let Some(result) = levels.get_mut(level as usize - 1) {
+            let result = Arc::make_mut(result);
+            for patch in patches {
+                self.repair_level(result, level, &patch.area, patches);
+            }
+        }
+        Self {
+            image: Arc::clone(&self.image),
+            smaller: OnceLock::from(levels),
+        }
+    }
+
+    /// Calculate a part of a mipmap level again from the full-size photo with patches.
+    fn repair_level(
+        &self,
+        result: &mut LinearImage,
+        level: u32,
+        area: &Area,
+        patches: &[Arc<Patch>],
+    ) {
+        let block = 1 << level;
+        let size: [u32; 2] = self.image.dimensions().into();
+        let mut area = Area {
+            start: area.start.map(|side| side / block * block),
+            end: [0, 1].map(|axis| area.end[axis].next_multiple_of(block).min(size[axis])),
+        };
+        let mut part = Patched::new(&self.image, patches, &area).copy(&area);
+        for level in &self.smaller()[..level as usize] {
+            let halved = area.halved(level.dimensions());
+            // The last pixel of an odd side has no place in the next level.
+            let end = [0, 1].map(|axis| halved.end[axis] - halved.start[axis]);
+            if area
+                .start
+                .iter()
+                .zip(halved.start)
+                .any(|(old, new)| old / 2 != new)
+            {
+                return;
+            }
+            part = halve_area(&part, &Area { start: [0, 0], end });
+            area = halved;
+        }
+        result.copy_tile(&part, area.start);
     }
 
     /// Show `patches` in some areas. `original` is the photo without patches.
     pub fn repair(&mut self, original: &LinearImage, patches: &[Arc<Patch>], areas: &[Area]) {
         for area in areas {
             let part = Patched::new(original, patches, area).copy(area);
-            self.image.copy_tile(&part, area.start);
+            Arc::make_mut(&mut self.image).copy_tile(&part, area.start);
             let Some(levels) = self.smaller.get_mut() else {
                 continue;
             };
-            let mut above = &self.image;
+            let mut above: &LinearImage = &self.image;
             let mut area = *area;
             for level in levels {
                 area = area.halved(level.dimensions());
-                level.copy_tile(&halve_area(above, &area), area.start);
+                Arc::make_mut(level).copy_tile(&halve_area(above, &area), area.start);
                 above = level;
             }
         }
@@ -55,23 +107,28 @@ impl Source {
 
     /// The mipmap level to sample for a view. Level 0 is the full-size photo.
     pub(crate) fn level_for(&self, view: View) -> &LinearImage {
-        let level_count = self.image.width().max(self.image.height()).max(1).ilog2() + 1;
-        match view.mip_level(level_count) {
+        match self.level_number(view) {
             0 => &self.image,
             level => &self.smaller()[level as usize - 1],
         }
     }
 
-    fn smaller(&self) -> &[LinearImage] {
+    /// The number of the level for a view.
+    pub fn level_number(&self, view: View) -> u32 {
+        let level_count = self.image.width().max(self.image.height()).max(1).ilog2() + 1;
+        view.mip_level(level_count)
+    }
+
+    fn smaller(&self) -> &[Arc<LinearImage>] {
         self.smaller.get_or_init(|| {
-            let mut levels: Vec<LinearImage> = Vec::new();
+            let mut levels: Vec<Arc<LinearImage>> = Vec::new();
             loop {
                 let last = levels.last().unwrap_or(&self.image);
                 if last.width().max(last.height()) <= 1 {
                     return levels;
                 }
                 let next = halve(last);
-                levels.push(next);
+                levels.push(Arc::new(next));
             }
         })
     }
@@ -118,7 +175,7 @@ mod tests {
         let sizes: Vec<_> = source
             .smaller()
             .iter()
-            .map(LinearImage::dimensions)
+            .map(|level| level.dimensions())
             .collect();
         assert_eq!(sizes, [(4, 2), (2, 1), (1, 1)]);
     }
@@ -142,11 +199,18 @@ mod tests {
         let mut source = Source::new(photo.clone());
         source.smaller();
         source.repair(&photo, &patches, &areas);
-        assert!(source.image != photo);
-        let expected = Source::new(source.image.clone());
+        assert!(*source.image() != photo);
+        let expected = Source::new(source.image().clone());
         assert!(source.smaller() == expected.smaller());
+        for level in 1..=expected.smaller().len() {
+            let small = Source::new(photo.clone()).with_repaired_level(level as u32, &patches);
+            assert!(
+                small.smaller()[level - 1] == expected.smaller()[level - 1],
+                "{level}"
+            );
+        }
         source.repair(&photo, &[], &areas);
-        assert!(source.image == photo && source.smaller() == Source::new(photo).smaller());
+        assert!(*source.image() == photo && source.smaller() == Source::new(photo).smaller());
     }
 
     #[test]

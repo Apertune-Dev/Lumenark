@@ -36,6 +36,8 @@ pub(crate) struct LibraryView {
     pub folders: Rc<NodeTree>,
     pub keywords: Rc<NodeTree>,
     pub selection: PhotoSelection,
+    /// Whether repairs were copied in Develop.
+    pub(crate) can_paste_repairs: bool,
     /// Width of a photo in the grid.
     pub cell_width: f32,
     /// Photos next to each other, for moving with the arrow keys.
@@ -116,6 +118,8 @@ pub(crate) enum PhotoAction {
     AskToRemove,
     /// Export the selected photos to a folder.
     Export,
+    /// Use the repairs that were copied in Develop.
+    PasteRepairs,
 }
 
 impl LibraryView {
@@ -131,6 +135,7 @@ impl LibraryView {
             folders: Rc::default(),
             keywords: Rc::default(),
             selection: PhotoSelection::default(),
+            can_paste_repairs: false,
             cell_width: 180.0,
             columns: 1,
             scroll_to_current: false,
@@ -985,6 +990,7 @@ impl LumenarkApp {
                     self.library.start_renaming(Node::Folder(id));
                 }
             }
+            PhotoAction::PasteRepairs => self.paste_repairs_to(ctx, &ids),
             PhotoAction::Export => {
                 self.mass_export.open(ids);
             }
@@ -1137,6 +1143,9 @@ impl LibraryView {
             }
             if ui.button("Export…").clicked() {
                 *action = Some(PhotoAction::Export);
+            }
+            if self.can_paste_repairs && ui.button("Paste repairs").clicked() {
+                *action = Some(PhotoAction::PasteRepairs);
             }
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);

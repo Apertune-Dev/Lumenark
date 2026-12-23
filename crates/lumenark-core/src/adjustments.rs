@@ -202,9 +202,52 @@ pub struct WhiteBalance {
 }
 
 impl WhiteBalance {
+    /// Reference color temperature in Kelvin, where `temperature` is zero.
+    /// Approximately daylight.
+    pub const REFERENCE_KELVIN: f32 = 5500.0;
+
+    /// How many temperature units make the color temperature twice as high.
+    /// At +50 the light is one stop cooler (twice the Kelvin), at -50 one
+    /// stop warmer (half the Kelvin).
+    const KELVIN_STOPS: f32 = 50.0;
+
+    /// Common lighting presets: name, Kelvin, and tint correction.
+    /// tint is 0 for most; fluorescent often has a green cast to correct.
+    pub const PRESETS: [(&'static str, f32, f32); 6] = [
+        ("Daylight", 5500.0, 0.0),
+        ("Cloudy", 6500.0, 0.0),
+        ("Shade", 7500.0, 0.0),
+        ("Tungsten", 3200.0, 0.0),
+        ("Fluorescent", 4000.0, 10.0),
+        ("Flash", 5500.0, 0.0),
+    ];
+
     /// Whether this changes nothing.
     pub fn is_neutral(&self) -> bool {
         self.temperature == 0.0 && self.tint == 0.0
+    }
+
+    /// The approximate color temperature in Kelvin.
+    ///
+    /// The mapping is logarithmic: each `KELVIN_STOPS` units of temperature
+    /// doubles the Kelvin value. `temperature` 0 is [`REFERENCE_KELVIN`].
+    pub fn kelvin(&self) -> f32 {
+        Self::REFERENCE_KELVIN * 2f32.powf(self.temperature / Self::KELVIN_STOPS)
+    }
+
+    /// Set the temperature from a Kelvin value. Clamped to the adjustment range.
+    pub fn set_kelvin(&mut self, kelvin: f32) {
+        let kelvin = kelvin.max(1000.0);
+        self.temperature = (Self::KELVIN_STOPS * (kelvin / Self::REFERENCE_KELVIN).log2())
+            .clamp(*ADJUSTMENT_RANGE.start(), *ADJUSTMENT_RANGE.end());
+    }
+
+    /// Apply a named preset by index into [`PRESETS`](Self::PRESETS).
+    pub fn apply_preset(&mut self, index: usize) {
+        if let Some((_, kelvin, tint)) = Self::PRESETS.get(index) {
+            self.set_kelvin(*kelvin);
+            self.tint = *tint;
+        }
     }
 }
 
@@ -507,5 +550,55 @@ mod tests {
         target.apply_selective(&copy, &categories);
         assert_eq!(target.light, original.light);
         assert_eq!(target.sharpening, original.sharpening);
+    }
+
+    #[test]
+    fn test_kelvin_roundtrip() {
+        let mut wb = WhiteBalance::default();
+        assert_eq!(wb.kelvin(), 5500.0, "neutral is reference Kelvin");
+
+        wb.set_kelvin(5500.0);
+        assert_eq!(wb.temperature, 0.0);
+
+        wb.set_kelvin(11000.0);
+        assert!((wb.temperature - 50.0).abs() < 0.01, "one stop cooler");
+        assert!((wb.kelvin() - 11000.0).abs() < 1.0);
+
+        wb.set_kelvin(2750.0);
+        assert!((wb.temperature + 50.0).abs() < 0.01, "one stop warmer");
+        assert!((wb.kelvin() - 2750.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn test_kelvin_clamped_to_adjustment_range() {
+        let mut wb = WhiteBalance::default();
+        wb.set_kelvin(100_000.0);
+        assert_eq!(wb.temperature, 100.0, "clamped to max");
+        wb.set_kelvin(100.0);
+        assert_eq!(wb.temperature, -100.0, "clamped to min");
+    }
+
+    #[test]
+    fn test_presets() {
+        let mut wb = WhiteBalance::default();
+
+        // Daylight is the reference — no change.
+        wb.apply_preset(0);
+        assert_eq!(wb.temperature, 0.0);
+        assert_eq!(wb.tint, 0.0);
+
+        // Tungsten is warmer — negative temperature (cooler correction).
+        wb.apply_preset(3);
+        assert!(wb.temperature < 0.0, "tungsten cools the image");
+        assert!((wb.kelvin() - 3200.0).abs() < 1.0);
+
+        // Shade is cooler — positive temperature (warmer correction).
+        wb.apply_preset(2);
+        assert!(wb.temperature > 0.0, "shade warms the image");
+        assert!((wb.kelvin() - 7500.0).abs() < 1.0);
+
+        // Fluorescent has a tint correction.
+        wb.apply_preset(4);
+        assert_eq!(wb.tint, 10.0);
     }
 }

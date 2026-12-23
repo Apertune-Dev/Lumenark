@@ -12,8 +12,8 @@ use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_image::LensDatabase;
 use lumenark_services::{
-    ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, OverwritePolicy, Place, Renderer,
-    ServiceError, Shown, Thumbnails, load_photo, open_loaded,
+    ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError,
+    Shown, Thumbnails, load_photo, open_loaded,
 };
 use tracing::{error, warn};
 
@@ -30,6 +30,7 @@ use crate::library_view::LibraryView;
 use crate::loupe::Loupe;
 use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::preview::PreviewTexture;
+use crate::repair_search::RepairSharing;
 use crate::repair_tool::RepairTool;
 use crate::screen_map::ScreenMap;
 use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
@@ -157,6 +158,7 @@ pub struct LumenarkApp {
     /// Crop and rotation of the photo.
     pub(crate) crop_tool: CropTool,
     pub(crate) repair_tool: RepairTool,
+    pub(crate) repair_sharing: RepairSharing,
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
     /// Mass export dialog for selected library photos.
@@ -237,6 +239,7 @@ impl LumenarkApp {
             mask_tools: MaskTools::default(),
             crop_tool: CropTool::default(),
             repair_tool: RepairTool::default(),
+            repair_sharing: RepairSharing::default(),
             lens_panel: LensPanel::default(),
             mass_export: crate::mass_export::MassExportDialog::new(),
             copied_adjustments: None,
@@ -397,6 +400,8 @@ impl LumenarkApp {
                 TaskResult::Imported(result) => self.finish_import(result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
+                TaskResult::Repairs { id, result } => self.finish_repair_search(id, result),
+                TaskResult::RepairsCopied(result) => self.finish_repair_copies(result),
                 TaskResult::Thumbnail { id, result } => {
                     self.library.thumbnails.finish(ctx, id, result);
                 }
@@ -627,13 +632,14 @@ impl LumenarkApp {
             .save_file();
         let Some(path) = file else { return };
 
-        // The file dialog asks before replacing a file.
+        // The file dialog asks before replacing a file. The overwrite policy
+        // adds rename and skip on top of that.
         let job = ExportJob::new(
             self.catalog.as_ref(),
             session,
             &path,
             self.settings.encode_options(),
-            OverwritePolicy::Overwrite,
+            self.settings.export_overwrite_policy,
         )
         .map(|job| job.with_output_sharpening(self.settings.output_sharpening()));
         match job {
@@ -1005,6 +1011,8 @@ impl LumenarkApp {
         }
         let kinds = self.develop_tab().adjustments();
         let mut adjustments = session.graph().base.clone();
+        let repair_count = session.graph().repairs.len();
+        let is_detail = self.develop_tab() == DevelopTab::Detail;
         ui.strong("Background");
         ui.weak("Changes the whole photo. Add a layer to change a part of it.");
         if self.develop_tab() == DevelopTab::Mask {
@@ -1019,6 +1027,25 @@ impl LumenarkApp {
         {
             session.set_adjustments(adjustments);
             self.mark_edits_dirty();
+        }
+
+        // Dust removal, only in the Detail tab.
+        if is_detail {
+            self.ui_dust_removal(ui, repair_count);
+        }
+    }
+
+    /// Render the dust removal section of the Detail tab.
+    fn ui_dust_removal(&mut self, ui: &mut egui::Ui, repair_count: usize) {
+        ui.add_space(12.0);
+        ui.separator();
+        ui.add_space(8.0);
+        self.ui_dust(ui);
+        if repair_count > 0 {
+            ui.weak(format!(
+                "{repair_count} repair{}",
+                if repair_count == 1 { "" } else { "s" }
+            ));
         }
     }
 

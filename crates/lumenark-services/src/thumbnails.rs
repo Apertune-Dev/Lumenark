@@ -142,7 +142,7 @@ pub fn render_layer_thumbnail(
 
     let view = View {
         origin: [0.0, 0.0],
-        size: [photo_size[0] as f32, photo_size[1] as f32],
+        size: output_size.map(|side| side as f32),
         output: [width, height],
         full_detail: false,
     };
