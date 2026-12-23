@@ -22,6 +22,11 @@ pub type TaskError = Box<dyn Error + Send + Sync>;
 pub enum TaskResult {
     /// A photo is ready to be shown, or could not be opened.
     Loaded(Result<Box<LoadedPhoto>, TaskError>),
+    /// A photo for the compare view's right side is ready.
+    CompareLoaded {
+        id: ImageId,
+        result: Result<Box<LoadedPhoto>, TaskError>,
+    },
     Exported(Result<ExportOutcome, TaskError>),
     /// A batch export of multiple photos finished.
     MassExported(Result<BatchExportReport, TaskError>),

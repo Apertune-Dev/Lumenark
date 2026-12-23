@@ -171,6 +171,20 @@ pub struct LumenarkApp {
     pub(crate) show_before: bool,
     /// Whether the Library module shows a large loupe view instead of the grid.
     pub(crate) loupe_active: bool,
+    /// Whether the Library module shows two photos side by side for comparison.
+    pub(crate) compare_active: bool,
+    /// The photo shown on the right side of the compare view (the candidate).
+    pub(crate) compare_photo_id: Option<ImageId>,
+    /// The session for the right side of the compare view.
+    pub(crate) compare_session: Option<ImageSession>,
+    /// The canvas for the right side of the compare view.
+    pub(crate) compare_canvas: ImageCanvas,
+    /// The preview texture for the right side of the compare view.
+    pub(crate) compare_preview: PreviewTexture,
+    /// Last known zoom of the left canvas, for change detection.
+    pub(crate) compare_last_left_zoom: f32,
+    /// Last known zoom of the right canvas, for change detection.
+    pub(crate) compare_last_right_zoom: f32,
     /// The name typed for a new snapshot in the history panel.
     pub(crate) snapshot_name: String,
 }
@@ -228,6 +242,13 @@ impl LumenarkApp {
             preset_save_open: false,
             show_before: false,
             loupe_active: false,
+            compare_active: false,
+            compare_photo_id: None,
+            compare_session: None,
+            compare_canvas: ImageCanvas::default(),
+            compare_preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
+            compare_last_left_zoom: 1.0,
+            compare_last_right_zoom: 1.0,
             snapshot_name: String::new(),
         };
 
@@ -291,7 +312,7 @@ impl LumenarkApp {
             // Forget another photo that is still loading.
             self.opening = None;
             self.is_outdated_load = self.is_loading;
-            if !self.loupe_active {
+            if !self.loupe_active && !self.compare_active {
                 self.set_module(Module::Develop);
             }
             return;
@@ -318,11 +339,35 @@ impl LumenarkApp {
         );
     }
 
+    /// Load a photo into the compare view's right side (the candidate).
+    ///
+    /// Unlike [`open`](Self::open), this does not touch the main session
+    /// and never switches modules.
+    pub(crate) fn compare_open(&mut self, ctx: &egui::Context, id: ImageId) {
+        let Some(image) = self.library.library.image(id) else {
+            return;
+        };
+        let path = image.path.clone();
+        self.compare_photo_id = Some(id);
+        self.compare_session = None;
+        self.compare_preview.invalidate();
+
+        let renderer = Arc::clone(&self.renderer);
+        self.tasks.run(
+            ctx,
+            move || load_photo(&renderer, &path).map(Box::new),
+            move |result| TaskResult::CompareLoaded { id, result },
+        );
+    }
+
     /// Show results of background tasks.
     fn handle_finished_tasks(&mut self, ctx: &egui::Context) {
         while let Some(result) = self.tasks.next_result() {
             match result {
                 TaskResult::Loaded(result) => self.finish_loading(ctx, result),
+                TaskResult::CompareLoaded { id, result } => {
+                    self.finish_compare_loading(ctx, id, result);
+                }
                 TaskResult::Exported(Ok(outcome)) => self.show_status(match outcome {
                     ExportOutcome::Written(path) => format!("Exported: {}", path.display()),
                     ExportOutcome::Skipped(path) => {
@@ -385,11 +430,35 @@ impl LumenarkApp {
                     info.filename, info.width, info.height
                 ));
                 self.show_session(session);
-                if self.module == Module::Library && !self.loupe_active {
+                if self.module == Module::Library && !self.loupe_active && !self.compare_active {
                     self.set_module(Module::Develop);
                 }
             }
             Err(e) => self.show_error("Failed to open image", &e),
+        }
+    }
+
+    /// Show a photo loaded for the compare view's right side.
+    fn finish_compare_loading(
+        &mut self,
+        _ctx: &egui::Context,
+        id: ImageId,
+        result: Result<Box<LoadedPhoto>, TaskError>,
+    ) {
+        // Ignore results for a photo that is no longer the candidate.
+        if self.compare_photo_id != Some(id) {
+            return;
+        }
+        let photo = match result {
+            Ok(photo) => photo,
+            Err(e) => return self.show_error("Failed to open compare photo", e.as_ref()),
+        };
+        match open_loaded(self.catalog.as_ref(), *photo, Some(id)) {
+            Ok(session) => {
+                self.compare_canvas.reset_view();
+                self.compare_session = Some(session);
+            }
+            Err(e) => self.show_error("Failed to open compare photo", &e),
         }
     }
 
