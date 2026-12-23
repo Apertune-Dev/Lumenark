@@ -120,7 +120,8 @@ pub enum Place {
     Keyword(KeywordId),
 }
 
-/// Conditions for photos to be shown. All of them must be met.
+/// Conditions for photos to be shown. All of them must be met, unless
+/// `match_any` is set, in which case any active condition is enough.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PhotoFilter {
@@ -137,11 +138,19 @@ pub struct PhotoFilter {
     pub to: Option<NaiveDate>,
     /// Shows only photos taken in this many days before today.
     pub last_days: Option<u32>,
+    /// When true, any active condition matches (OR). When false (default),
+    /// all active conditions must be met (AND).
+    pub match_any: bool,
 }
 
 impl PhotoFilter {
     pub fn is_active(&self) -> bool {
-        *self != Self::default()
+        // match_any alone doesn't constrain anything — it only changes how
+        // other conditions are combined. A filter with only match_any set
+        // and no other conditions matches everything in both modes.
+        let mut without_match_any = self.clone();
+        without_match_any.match_any = false;
+        without_match_any != Self::default()
     }
 }
 

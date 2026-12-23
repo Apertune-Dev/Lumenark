@@ -111,7 +111,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files are found again only by importing their new folder | Unassigned |
 | Removing photos from the library cannot be undone | Unassigned |
-| Rules of smart folders combine all conditions with AND, and contain one place only | Unassigned |
+| Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
 | Keywords are not written to exports or read from files | With metadata support |
 | Credits for bundled data (the lensfun database, and place names once implemented) exist only in repo documentation; a central credits UI such as an About dialog is missing | Unassigned |
 | Projects are missing. The loupe and compare views exist | Unassigned |

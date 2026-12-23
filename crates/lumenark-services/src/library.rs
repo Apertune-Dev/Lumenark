@@ -464,22 +464,62 @@ impl<'a> Condition<'a> {
     fn matches(&self, image: &ImageRef) -> bool {
         let filter = self.filter;
         let day = image.captured_at.map(|time| time.date());
+
+        // The place/membership check is always ANDed with the filter result.
+        let in_place = self
+            .members
+            .as_ref()
+            .is_none_or(|members| members.contains(&image.id) != self.is_inverted);
+        if !in_place {
+            return false;
+        }
+
+        // Collect each filter condition as (active, met).
+        // Inactive conditions (default values) don't constrain the result.
         let has_words = || {
             let filename = image.filename.to_lowercase();
-            let mut words = self.words.iter();
-            words.all(|(word, photos)| filename.contains(word) || photos.contains(&image.id))
+            self.words
+                .iter()
+                .all(|(word, photos)| filename.contains(word) || photos.contains(&image.id))
         };
-        self.members
-            .as_ref()
-            .is_none_or(|members| members.contains(&image.id) != self.is_inverted)
-            && image.rating >= filter.min_rating
-            && (filter.labels.is_empty() || image.label.is_some_and(|l| filter.labels.contains(&l)))
-            && filter.flag.is_none_or(|flag| image.flag == flag)
-            && self
-                .first_day
+        let conditions: &[bool] = &[
+            // Text search: active when non-empty.
+            !filter.text.trim().is_empty(),
+            // Rating: active when above zero.
+            filter.min_rating > 0,
+            // Labels: active when any are chosen.
+            !filter.labels.is_empty(),
+            // Flag: active when set.
+            filter.flag.is_some(),
+            // Date range: active when from or to is set.
+            self.first_day.is_some() || filter.to.is_some(),
+        ];
+        let met: &[bool] = &[
+            has_words(),
+            image.rating >= filter.min_rating,
+            image.label.is_some_and(|l| filter.labels.contains(&l)),
+            filter.flag.is_none_or(|flag| image.flag == flag),
+            self.first_day
                 .is_none_or(|first| day.is_some_and(|d| d >= first))
-            && filter.to.is_none_or(|to| day.is_some_and(|d| d <= to))
-            && has_words()
+                && filter.to.is_none_or(|to| day.is_some_and(|d| d <= to)),
+        ];
+
+        if filter.match_any {
+            // OR mode: any active condition that is met is enough.
+            // If no conditions are active, match everything.
+            let any_active = conditions.iter().any(|&active| active);
+            !any_active
+                || conditions
+                    .iter()
+                    .zip(met.iter())
+                    .any(|(&active, &met)| active && met)
+        } else {
+            // AND mode: all active conditions must be met.
+            conditions
+                .iter()
+                .zip(met.iter())
+                .all(|(&active, &met)| !active || met)
+        }
     }
 }
 
@@ -646,6 +686,101 @@ mod tests {
         };
         assert_eq!(shown(days), [ids[2], ids[1]]);
         assert!(!default().is_active());
+    }
+
+    #[test]
+    fn test_filter_match_any() {
+        let (catalog, mut library, ids) = library(&["IMG_1.jpg", "IMG_2.jpg", "DSC_3.jpg"]);
+        // ids[0]: rating 0, no label, flag Pick
+        // ids[1]: rating 4, label Red, no flag
+        // ids[2]: rating 4, label Red, no flag
+        library.set_rating(&catalog, &ids[1..], 4).unwrap();
+        library
+            .set_label(&catalog, &ids[..2], Some(ColorLabel::Red))
+            .unwrap();
+        library.set_flag(&catalog, &ids[..1], Flag::Pick).unwrap();
+
+        let default = PhotoFilter::default;
+
+        // OR mode: rating 4 OR flag Pick.
+        // ids[0] has Pick, ids[1] and ids[2] have rating 4. All three match.
+        let rating_or_pick = PhotoFilter {
+            min_rating: 4,
+            flag: Some(Flag::Pick),
+            match_any: true,
+            ..default()
+        };
+        assert_eq!(
+            library.photos(Place::AllPhotos, &rating_or_pick),
+            [ids[2], ids[1], ids[0]]
+        );
+
+        // AND mode (default): rating 4 AND flag Pick. No photo has both.
+        let rating_and_pick = PhotoFilter {
+            min_rating: 4,
+            flag: Some(Flag::Pick),
+            ..default()
+        };
+        assert_eq!(library.photos(Place::AllPhotos, &rating_and_pick), []);
+
+        // OR mode: label Red OR rating 4.
+        // ids[0] has Red, ids[1] and ids[2] have both. All three match.
+        let red_or_rated = PhotoFilter {
+            labels: vec![ColorLabel::Red],
+            min_rating: 4,
+            match_any: true,
+            ..default()
+        };
+        assert_eq!(
+            library.photos(Place::AllPhotos, &red_or_rated),
+            [ids[2], ids[1], ids[0]]
+        );
+
+        // OR mode with only one active condition behaves like AND mode.
+        let only_rated = PhotoFilter {
+            min_rating: 4,
+            match_any: true,
+            ..default()
+        };
+        assert_eq!(
+            library.photos(Place::AllPhotos, &only_rated),
+            [ids[2], ids[1]]
+        );
+
+        // OR mode with no active conditions matches everything.
+        let empty_or = PhotoFilter {
+            match_any: true,
+            ..default()
+        };
+        assert!(!empty_or.is_active());
+        assert_eq!(
+            library.photos(Place::AllPhotos, &empty_or),
+            [ids[2], ids[1], ids[0]]
+        );
+
+        // OR mode: text "img" OR flag Pick.
+        // ids[0] and ids[1] have "img" in filename, ids[0] has Pick.
+        // ids[2] has neither "img" nor Pick.
+        let text_or_pick = PhotoFilter {
+            text: "img".to_string(),
+            flag: Some(Flag::Pick),
+            match_any: true,
+            ..default()
+        };
+        assert_eq!(
+            library.photos(Place::AllPhotos, &text_or_pick),
+            [ids[1], ids[0]]
+        );
+
+        // match_any alone doesn't make a filter active.
+        let only_match_any = PhotoFilter {
+            match_any: true,
+            ..default()
+        };
+        assert!(!only_match_any.is_active());
+
+        // AND mode is still the default.
+        assert!(!default().match_any);
     }
 
     #[test]
