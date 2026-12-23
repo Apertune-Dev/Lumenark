@@ -9,7 +9,8 @@ use std::sync::LazyLock;
 use half::f16;
 use lumenark_core::ColorSpace;
 use moxcms::{
-    ColorProfile, DataColorSpace, Layout, Matrix3d, ToneReprCurve, TransformOptions, Xyzd,
+    ColorDateTime, ColorProfile, DataColorSpace, Layout, Matrix3d, ToneReprCurve, TransformOptions,
+    Xyzd,
 };
 
 use crate::color::{Matrix, Rgb, decode, encode, multiply};
@@ -138,7 +139,17 @@ fn icc_profile(color_space: ColorSpace) -> ColorProfile {
 
 /// The ICC profile to store in files. `None` if it could not be written.
 pub(crate) fn icc_data(color_space: ColorSpace) -> Option<Vec<u8>> {
-    icc_profile(color_space).encode().ok()
+    let mut profile = icc_profile(color_space);
+    // The library uses the current time, which would make equal exports differ.
+    profile.creation_date_time = ColorDateTime {
+        year: 2024,
+        month: 1,
+        day_of_the_month: 1,
+        hours: 0,
+        minutes: 0,
+        seconds: 0,
+    };
+    profile.encode().ok()
 }
 
 /// Converts the numbers of a file to linear light.

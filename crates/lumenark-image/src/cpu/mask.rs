@@ -2,7 +2,7 @@
 
 use lumenark_core::{Mask, MaskCombine, MaskShape};
 
-use crate::brush::Piece;
+use crate::brush::{Piece, Prepared};
 use crate::color::{Rgb, encode, luminance};
 
 /// The pixel a mask is evaluated for.
@@ -18,16 +18,19 @@ pub struct MaskInput {
 
 /// How strongly the mask selects a pixel (0.0 to 1.0).
 ///
-/// `brushes` holds the prepared strokes for each component, see [`crate::brush`].
-pub fn strength(mask: &Mask, brushes: &[Vec<Piece>], input: MaskInput) -> f32 {
+/// `prepared` belongs to the components of the mask, see [`crate::brush`].
+pub fn strength(mask: &Mask, prepared: &[Prepared], input: MaskInput) -> f32 {
     // Edge smoothing widens the transition zone, creating softer edges.
     // It is additive with feather: both control the smoothstep width.
     let effective_feather = mask.feather + mask.edge_smoothness;
     let mut selected = 0.0_f32;
-    for (component, brush) in mask.components.iter().zip(brushes) {
-        let shape = match component.shape {
-            MaskShape::Brush { .. } => brush_strength(brush, effective_feather, input),
-            _ => shape_strength(&component.shape, effective_feather, input),
+    for (component, prepared) in mask.components.iter().zip(prepared) {
+        let shape = match prepared {
+            Prepared::Brush(pieces) => brush_strength(pieces, effective_feather, input),
+            Prepared::Picture(picture) => {
+                picture.at([0, 1].map(|axis| input.position[axis] / input.image_size[axis]))
+            }
+            Prepared::Nothing => shape_strength(&component.shape, effective_feather, input),
         };
         selected = match component.combine {
             MaskCombine::Add => selected.max(shape),
@@ -98,9 +101,12 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
             let distance = (distance_squared / 3.0).sqrt();
             fade(*tolerance, tolerance + feather, distance)
         }
-        // Brushes are handled by `brush_strength`. AI masks have a storage
-        // format, but nothing creates them yet.
-        MaskShape::Brush { .. } | MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => 0.0,
+        // Brushes and subjects are prepared. AI masks have a storage format, but
+        // nothing creates them yet.
+        MaskShape::Brush { .. }
+        | MaskShape::Subject { .. }
+        | MaskShape::AiSubject { .. }
+        | MaskShape::AiSky { .. } => 0.0,
     }
 }
 
@@ -191,7 +197,7 @@ mod tests {
             image_size: [200.0, 100.0],
             original,
         };
-        strength(mask, &crate::brush::pieces(mask), input)
+        strength(mask, &crate::brush::prepare(mask), input)
     }
 
     fn mask(shapes: Vec<(MaskCombine, MaskShape)>) -> Mask {

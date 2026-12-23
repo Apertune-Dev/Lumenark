@@ -32,18 +32,18 @@ impl ImageCanvas {
         *self = Self::default();
     }
 
-    /// Show the canvas without an image.
-    pub fn ui_empty(ui: &mut egui::Ui) {
+    /// Show the canvas without an image. Returns whether the user wants to choose one.
+    pub fn ui_empty(ui: &mut egui::Ui) -> bool {
         let area = ui.available_rect_before_wrap();
         ui.painter()
             .rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
-        ui.centered_and_justified(|ui| {
-            ui.label(
-                egui::RichText::new("No image loaded\n\nClick 'Open…' to import an image")
-                    .weak()
-                    .size(16.0),
-            );
-        });
+        ui.vertical_centered(|ui| {
+            ui.add_space(area.height() * 0.4);
+            ui.label(egui::RichText::new("No photo is open").weak().size(16.0));
+            ui.add_space(8.0);
+            ui.button("Choose one in the library").clicked()
+        })
+        .inner
     }
 
     /// Show an image of the given size.

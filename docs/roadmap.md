@@ -17,9 +17,11 @@ JPEG, PNG, or TIFF with their metadata, with 16 bits per channel from start to e
 - **Library:** import from folders, memory cards, and USB cameras, thumbnails, virtual
   folders, smart folders, keywords, ratings, color labels, flags, and a filter
 - **Adjustments:** white balance, light, curves, and color, for the whole photo or
-  in any combination per layer
+  separately in every layer
+- **Crop:** aspect ratios, straighten, turn, and flip
 - **Layers:** groups, opacity, blend modes, undo and redo
-- **Masks:** gradients, brush, and luminance range, edited on the photo
+- **Masks:** gradients, brush, brightness range, and subject by color, edited on the photo
+- **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies
 
 Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
@@ -44,6 +46,7 @@ fallback. There is no release yet.
 | Known gaps | RAW files, USB cameras, keywords, smart folders, moving folders, removing photos | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/known-gaps/)) |
 | High bit depth | 16-bit floating point editing, highlight recovery for RAW files, 16-bit PNG | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/high-bit-depth/)) |
 | Color management | Profiles for photos, exports, and screens, TIFF export, light above white in curves and blend modes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-management/)) |
+| Develop workspace | Layers in Develop, tool bar, crop and straighten, filmstrip, subject selection, all adjustments per layer | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/develop-workspace/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -68,7 +71,10 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The user has to choose the color space of the screen. It is not detected, and there is only one setting for all screens. Profiles that contain only tables are refused | Unassigned |
 | Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
-| Color range and AI masks can be stored but not created or rendered | Unassigned |
+| Color range and AI masks can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings | Unassigned |
+| Perspective correction is missing. Straightened photos are slightly softer than others, because pixels are interpolated linearly | Unassigned |
+| The before view replaces the photo. There is no slider to compare both. The history, presets, and soft proof of the mockups are missing | Unassigned |
+| Shortcuts cannot be changed | Unassigned |
 | Layers have no thumbnails | Unassigned |
 | White balance has no Kelvin values or presets. RAW files start with the value of the camera | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |

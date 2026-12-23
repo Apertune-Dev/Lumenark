@@ -4,9 +4,11 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use lumenark_core::{
-    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, LayerAdjustments, LayerId, Light,
-    ToneCurve, ToneCurves, WhiteBalance,
+    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, LayerId, Light, ToneCurve,
+    ToneCurves, WhiteBalance,
 };
+
+use crate::mask_tools::CanvasTool;
 
 const LABEL_WIDTH: f32 = 76.0;
 /// Largest side of the curve editor, in points.
@@ -17,8 +19,6 @@ const POINT_REACH: f32 = 10.0;
 /// State of the controls that is not part of the edits.
 #[derive(Default)]
 pub struct AdjustmentTools {
-    /// Whether a click on the photo sets the white balance.
-    pub picks_grey: bool,
     channel: Channel,
     /// Selected point of the shown curve.
     point: Option<usize>,
@@ -66,26 +66,35 @@ impl Channel {
     }
 }
 
-/// What the buttons next to a title do.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TitleButton {
-    Reset,
-    Remove,
-}
-
 impl AdjustmentTools {
-    /// Show all adjustments of the background. Returns whether they changed.
-    pub fn ui_background(&mut self, ui: &mut egui::Ui, adjustments: &mut Adjustments) -> bool {
-        self.show_curve_of(None);
+    /// Show all adjustments of a layer, or of the background. Returns whether they
+    /// changed.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        layer: Option<LayerId>,
+        adjustments: &mut Adjustments,
+        tool: &mut CanvasTool,
+    ) -> bool {
+        self.show_curve_of(layer);
         let mut changed = false;
         for kind in AdjustmentKind::ALL {
-            let button = section(ui, kind, false, |ui| {
+            let is_reset = section(ui, kind, |ui| {
                 changed |= match kind {
                     AdjustmentKind::WhiteBalance => {
-                        let values = &mut adjustments.white_balance;
-                        let changed = white_balance(ui, values);
-                        ui.toggle_value(&mut self.picks_grey, "Pick grey")
-                            .on_hover_text("Click on something in the photo that should be grey");
+                        let changed = white_balance(ui, &mut adjustments.white_balance);
+                        let is_picking = *tool == CanvasTool::PickGrey;
+                        if ui
+                            .selectable_label(is_picking, "Pick grey")
+                            .on_hover_text("Click on something in the photo that should be grey")
+                            .clicked()
+                        {
+                            *tool = if is_picking {
+                                CanvasTool::None
+                            } else {
+                                CanvasTool::PickGrey
+                            };
+                        }
                         changed
                     }
                     AdjustmentKind::Light => light(ui, &mut adjustments.light),
@@ -93,77 +102,12 @@ impl AdjustmentTools {
                     AdjustmentKind::Color => color(ui, &mut adjustments.color),
                 };
             });
-            if button == Some(TitleButton::Reset) {
+            if is_reset {
                 match kind {
                     AdjustmentKind::WhiteBalance => adjustments.white_balance = Default::default(),
                     AdjustmentKind::Light => adjustments.light = Default::default(),
                     AdjustmentKind::Curves => adjustments.curves = Default::default(),
                     AdjustmentKind::Color => adjustments.color = Default::default(),
-                }
-                changed = true;
-            }
-        }
-        changed
-    }
-
-    /// Show the adjustments a layer has, and a menu to add others. Returns whether
-    /// anything changed.
-    pub fn ui_layer(
-        &mut self,
-        ui: &mut egui::Ui,
-        layer: LayerId,
-        adjustments: &mut LayerAdjustments,
-    ) -> bool {
-        self.show_curve_of(Some(layer));
-        let mut changed = false;
-
-        let missing: Vec<_> = AdjustmentKind::ALL
-            .into_iter()
-            .filter(|kind| !adjustments.contains(*kind))
-            .collect();
-        ui.add_enabled_ui(!missing.is_empty(), |ui| {
-            ui.menu_button("+ Adjustment", |ui| {
-                for kind in missing {
-                    if ui.button(kind.name()).clicked() {
-                        adjustments.add(kind);
-                        changed = true;
-                    }
-                }
-            })
-            .response
-            .on_hover_text("Add another adjustment to this layer")
-            .on_disabled_hover_text("This layer has all adjustments");
-        });
-        ui.add_space(4.0);
-
-        for kind in AdjustmentKind::ALL {
-            if !adjustments.contains(kind) {
-                continue;
-            }
-            let button = section(ui, kind, true, |ui| {
-                changed |= match kind {
-                    AdjustmentKind::WhiteBalance => adjustments
-                        .white_balance
-                        .as_mut()
-                        .is_some_and(|values| white_balance(ui, values)),
-                    AdjustmentKind::Light => adjustments
-                        .light
-                        .as_mut()
-                        .is_some_and(|values| light(ui, values)),
-                    AdjustmentKind::Curves => adjustments
-                        .curves
-                        .as_mut()
-                        .is_some_and(|curves| self.curves(ui, curves)),
-                    AdjustmentKind::Color => adjustments
-                        .color
-                        .as_mut()
-                        .is_some_and(|values| color(ui, values)),
-                };
-            });
-            if let Some(button) = button {
-                adjustments.remove(kind);
-                if button == TitleButton::Reset {
-                    adjustments.add(kind);
                 }
                 changed = true;
             }
@@ -224,35 +168,20 @@ impl AdjustmentTools {
     }
 }
 
-/// A title that hides or shows `content`, with buttons. Returns the clicked one.
-fn section(
-    ui: &mut egui::Ui,
-    kind: AdjustmentKind,
-    is_removable: bool,
-    content: impl FnOnce(&mut egui::Ui),
-) -> Option<TitleButton> {
-    let mut clicked = None;
-    let id = ui.make_persistent_id((kind, is_removable));
+/// A title that hides or shows `content`. Returns whether the user wants to reset it.
+fn section(ui: &mut egui::Ui, kind: AdjustmentKind, content: impl FnOnce(&mut egui::Ui)) -> bool {
+    let mut is_reset = false;
+    let id = ui.make_persistent_id(kind);
     egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
         .show_header(ui, |ui| {
             ui.strong(kind.name());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if is_removable
-                    && ui
-                        .small_button("✕")
-                        .on_hover_text("Remove this adjustment from the layer")
-                        .clicked()
-                {
-                    clicked = Some(TitleButton::Remove);
-                }
-                if ui.small_button("Reset").clicked() {
-                    clicked = Some(TitleButton::Reset);
-                }
+                is_reset = ui.small_button("Reset").clicked();
             });
         })
         .body_unindented(content);
     ui.add_space(4.0);
-    clicked
+    is_reset
 }
 
 fn white_balance(ui: &mut egui::Ui, values: &mut WhiteBalance) -> bool {

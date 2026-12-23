@@ -4,8 +4,8 @@ use std::sync::LazyLock;
 
 use image::{Rgba, RgbaImage};
 use lumenark_core::{
-    Adjustments, BlendMode, BrushStroke, ColorSpace, ColorStrength, EditGraph, Layer,
-    LayerAdjustments, Light, Mask, MaskCombine, MaskComponent, MaskShape, WhiteBalance,
+    Adjustments, BlendMode, BrushStroke, ColorSpace, ColorStrength, EditGraph, Geometry, Layer,
+    Light, Mask, MaskCombine, MaskComponent, MaskImage, MaskShape, WhiteBalance,
 };
 
 use super::*;
@@ -234,9 +234,9 @@ fn test_adjustments_together_and_through_a_mask() {
     graph.base = adjustments.clone();
     let mut layer = Layer::adjustments(
         "Warm shadows",
-        LayerAdjustments {
-            white_balance: Some(adjustments.white_balance),
-            curves: Some(adjustments.curves),
+        Adjustments {
+            white_balance: adjustments.white_balance,
+            curves: adjustments.curves,
             ..Default::default()
         },
     );
@@ -737,5 +737,54 @@ fn test_histogram_finishes_on_the_cpu_when_the_device_is_lost() {
         let photo = renderer.prepare(image.clone(), None);
         device.destroy();
         assert_eq!(histogram(&renderer, &photo, &graph), expected);
+    }
+}
+
+/// Crops, turns, and masks with a picture must look the same everywhere.
+#[test]
+fn test_geometry_and_pictures() {
+    let values = (0..35).map(|i| (i * 37 % 256) as u8).collect();
+    let picture = MaskImage::new(7, 5, values).unwrap();
+    let mut graph = complex_graph();
+    let mut layer = Layer::exposure(1.2);
+    let mut mask = Mask::new(vec![
+        MaskComponent {
+            combine: MaskCombine::Add,
+            shape: brush(),
+        },
+        MaskComponent {
+            combine: MaskCombine::Intersect,
+            shape: MaskShape::Subject {
+                area: [[0.0; 2], [1.0; 2]],
+                image: picture.into(),
+            },
+        },
+        MaskComponent {
+            combine: MaskCombine::Add,
+            shape: brush(),
+        },
+    ]);
+    mask.density = 0.8;
+    layer.mask = Some(mask);
+    graph.add_layer(layer);
+    compare_whole("picture", &graph);
+
+    let image = photo(97, 64);
+    for (angle, turns, flipped) in [
+        (0.0, 1, false),
+        (0.0, 2, true),
+        (7.5, 0, false),
+        (-20.0, 3, true),
+    ] {
+        let geometry = Geometry {
+            flipped,
+            quarter_turns: turns,
+            angle,
+            center: [0.45, 0.55],
+            size: [0.8, 0.7],
+        };
+        graph.geometry = geometry.fitted([97, 64]);
+        let view = View::full(graph.geometry.output_size([97, 64]));
+        compare(&format!("{:?}", graph.geometry), &image, &graph, view);
     }
 }

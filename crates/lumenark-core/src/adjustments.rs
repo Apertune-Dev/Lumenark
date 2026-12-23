@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// Range of all values except exposure. They are neutral at 0.
 pub const ADJUSTMENT_RANGE: RangeInclusive<f32> = -100.0..=100.0;
 
-/// All adjustments, as the background has them.
+/// All adjustments. The background and every layer have their own.
 ///
 /// They are applied in the order of the fields.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -33,81 +33,7 @@ impl Adjustments {
     }
 }
 
-/// The adjustments of a layer: only those that were added to it.
-///
-/// They belong to this layer alone, and are applied in the order of the fields.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct LayerAdjustments {
-    pub white_balance: Option<WhiteBalance>,
-    pub light: Option<Light>,
-    pub curves: Option<ToneCurves>,
-    pub color: Option<ColorStrength>,
-}
-
-impl LayerAdjustments {
-    /// One neutral adjustment.
-    pub fn new(kind: AdjustmentKind) -> Self {
-        let mut adjustments = Self::default();
-        adjustments.add(kind);
-        adjustments
-    }
-
-    /// Only light, with the given exposure.
-    pub fn with_exposure(ev: f32) -> Self {
-        Self {
-            light: Some(Light::with_exposure(ev)),
-            ..Self::default()
-        }
-    }
-
-    pub fn contains(&self, kind: AdjustmentKind) -> bool {
-        match kind {
-            AdjustmentKind::WhiteBalance => self.white_balance.is_some(),
-            AdjustmentKind::Light => self.light.is_some(),
-            AdjustmentKind::Curves => self.curves.is_some(),
-            AdjustmentKind::Color => self.color.is_some(),
-        }
-    }
-
-    /// Add a neutral adjustment. Keeps the values if the layer has it already.
-    pub fn add(&mut self, kind: AdjustmentKind) {
-        match kind {
-            AdjustmentKind::WhiteBalance => {
-                self.white_balance.get_or_insert_default();
-            }
-            AdjustmentKind::Light => {
-                self.light.get_or_insert_default();
-            }
-            AdjustmentKind::Curves => {
-                self.curves.get_or_insert_default();
-            }
-            AdjustmentKind::Color => {
-                self.color.get_or_insert_default();
-            }
-        }
-    }
-
-    pub fn remove(&mut self, kind: AdjustmentKind) {
-        match kind {
-            AdjustmentKind::WhiteBalance => self.white_balance = None,
-            AdjustmentKind::Light => self.light = None,
-            AdjustmentKind::Curves => self.curves = None,
-            AdjustmentKind::Color => self.color = None,
-        }
-    }
-
-    /// The effect of the layer, with neutral values for what it does not have.
-    pub fn to_adjustments(&self) -> Adjustments {
-        Adjustments {
-            white_balance: self.white_balance.unwrap_or_default(),
-            light: self.light.unwrap_or_default(),
-            curves: self.curves.clone().unwrap_or_default(),
-            color: self.color.unwrap_or_default(),
-        }
-    }
-}
-
-/// A group of settings that can be added to a layer.
+/// A group of settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AdjustmentKind {
     WhiteBalance,
@@ -304,22 +230,6 @@ impl ToneCurve {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_layer_has_only_what_was_added() {
-        let mut layer = LayerAdjustments::new(AdjustmentKind::Curves);
-        for kind in AdjustmentKind::ALL {
-            assert_eq!(layer.contains(kind), kind == AdjustmentKind::Curves);
-        }
-        assert_eq!(layer.to_adjustments(), Adjustments::default());
-
-        layer.light = Some(Light::with_exposure(1.0));
-        layer.add(AdjustmentKind::Light); // keeps the value
-        assert_eq!(layer.to_adjustments(), Adjustments::with_exposure(1.0));
-
-        layer.remove(AdjustmentKind::Curves);
-        assert_eq!(layer, LayerAdjustments::with_exposure(1.0));
-    }
 
     #[test]
     fn test_default_curve_is_straight() {

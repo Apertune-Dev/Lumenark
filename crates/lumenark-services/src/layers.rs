@@ -6,8 +6,8 @@
 //! frontends.
 
 use lumenark_core::{
-    BlendMode, BrushStroke, ColorTag, Layer, LayerAdjustments, LayerId, LayerType, Mask,
-    MaskCombine, MaskComponent, MaskShape,
+    Adjustments, BlendMode, BrushStroke, ColorTag, Layer, LayerId, LayerType, Mask, MaskCombine,
+    MaskComponent, MaskShape,
 };
 
 use crate::error::ServiceError;
@@ -154,7 +154,7 @@ pub fn set_layer_color_tag(
 pub fn set_layer_adjustments(
     session: &mut ImageSession,
     id: LayerId,
-    adjustments: LayerAdjustments,
+    adjustments: Adjustments,
 ) -> Result<(), ServiceError> {
     let layer = find_layer_mut(session, id)?;
     match &mut layer.layer_type {
@@ -341,7 +341,7 @@ pub fn extend_brush_stroke(
     /// The same, as a fraction of the brush radius.
     const MIN_DISTANCE_IN_RADII: f32 = 0.1;
 
-    let [width, height] = session.size().map(|side| side as f32);
+    let [width, height] = session.photo_size().map(|side| side as f32);
     let strokes = find_strokes_mut(session, layer_id, index)?;
     let Some(stroke) = strokes.last_mut() else {
         return Ok(false);

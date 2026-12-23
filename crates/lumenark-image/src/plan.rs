@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use lumenark_core::{Adjustments, BlendMode, EditGraph, Layer, LayerType, Mask};
+use lumenark_core::{Adjustments, BlendMode, EditGraph, Geometry, Layer, LayerType, Mask};
 
 use crate::adjust::Adjust;
-use crate::brush::{self, Piece};
+use crate::brush::{self, Prepared};
 use crate::color::Rgb;
 use crate::error::ImageError;
 use crate::look::Look;
@@ -16,6 +16,8 @@ use crate::look::Look;
 /// Steps to run in order for every pixel.
 #[derive(Debug, PartialEq)]
 pub struct Plan {
+    /// Which part of the photo is shown.
+    pub geometry: Geometry,
     pub steps: Vec<Step>,
 }
 
@@ -60,8 +62,8 @@ pub struct Combine {
     pub blend_mode: BlendMode,
     pub opacity: f32,
     pub mask: Option<Mask>,
-    /// Prepared brush strokes for each mask component.
-    pub brushes: Vec<Vec<Piece>>,
+    /// What was prepared for each mask component.
+    pub prepared: Vec<Prepared>,
 }
 
 impl Combine {
@@ -70,14 +72,14 @@ impl Combine {
         blend_mode: BlendMode::Normal,
         opacity: 1.0,
         mask: None,
-        brushes: Vec::new(),
+        prepared: Vec::new(),
     };
 
     pub fn new(blend_mode: BlendMode, opacity: f32, mask: Option<Mask>) -> Self {
         Self {
             blend_mode,
             opacity,
-            brushes: mask.as_ref().map(brush::pieces).unwrap_or_default(),
+            prepared: mask.as_ref().map(brush::prepare).unwrap_or_default(),
             mask,
         }
     }
@@ -98,7 +100,10 @@ impl Plan {
             let operation = Operation::Look(Arc::clone(look));
             steps.push(Step::Apply(operation, Combine::REPLACE));
         }
-        Ok(Self { steps })
+        Ok(Self {
+            geometry: graph.geometry,
+            steps,
+        })
     }
 
     /// Color the area that `mask` selects, on top of all edits.
@@ -112,8 +117,11 @@ impl Plan {
     }
 
     /// The factor by which this plan multiplies light, if it is the same for
-    /// every pixel. Lets renderers take a shortcut for simple edits.
+    /// every pixel of the whole photo. Lets renderers take a shortcut for simple edits.
     pub fn uniform_gain(&self) -> Option<f32> {
+        if !self.geometry.is_neutral() {
+            return None;
+        }
         let mut gain = 1.0;
         let mut backdrops = Vec::new();
         for step in &self.steps {
@@ -142,7 +150,7 @@ fn add_layers(steps: &mut Vec<Step>, layers: &[Layer]) -> Result<(), ImageError>
         let combine = Combine::new(layer.blend_mode, layer.opacity.min(1.0), layer.mask.clone());
         match &layer.layer_type {
             LayerType::Adjustments(adjustments) => {
-                let operation = Operation::from(&adjustments.to_adjustments());
+                let operation = Operation::from(adjustments);
                 steps.push(Step::Apply(operation, combine));
             }
             LayerType::Group { layers } => {

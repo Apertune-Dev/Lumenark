@@ -1,7 +1,6 @@
 use image::{Rgba, RgbaImage};
 use lumenark_core::{
-    AdjustmentKind, Adjustments, EditGraph, ImageFormat, ImageId, ImageRef, LayerAdjustments,
-    WhiteBalance,
+    Adjustments, EditGraph, Geometry, ImageFormat, ImageId, ImageRef, WhiteBalance,
 };
 use lumenark_image::{Metadata, Renderer};
 
@@ -97,7 +96,7 @@ fn properties_can_be_changed_inside_groups() {
     set_layer_opacity(&mut session, b, 1.5).unwrap();
     set_layer_blend_mode(&mut session, b, BlendMode::Multiply).unwrap();
     set_layer_color_tag(&mut session, b, Some(ColorTag::Blue)).unwrap();
-    set_layer_adjustments(&mut session, b, LayerAdjustments::with_exposure(-1.0)).unwrap();
+    set_layer_adjustments(&mut session, b, Adjustments::with_exposure(-1.0)).unwrap();
     rename_layer(&mut session, b, "sky").unwrap();
 
     let sky = layer(&session, "sky");
@@ -107,7 +106,7 @@ fn properties_can_be_changed_inside_groups() {
     assert_eq!(sky.color_tag, Some(ColorTag::Blue));
     assert_eq!(
         sky.layer_type,
-        LayerType::Adjustments(LayerAdjustments::with_exposure(-1.0))
+        LayerType::Adjustments(Adjustments::with_exposure(-1.0))
     );
 }
 
@@ -166,11 +165,11 @@ fn duplicates_have_ids_of_their_own() {
 
     let copied_b = session.graph().layer(copy).unwrap().children()[0].id;
     assert_ne!(copied_b, b);
-    set_layer_adjustments(&mut session, copied_b, LayerAdjustments::with_exposure(2.0)).unwrap();
+    set_layer_adjustments(&mut session, copied_b, Adjustments::with_exposure(2.0)).unwrap();
     let original = session.graph().layer(b).unwrap();
     assert_eq!(
         original.layer_type,
-        LayerType::Adjustments(LayerAdjustments::with_exposure(0.0))
+        LayerType::Adjustments(Adjustments::with_exposure(0.0))
     );
 
     duplicate_layer(&mut session, b).unwrap();
@@ -284,7 +283,7 @@ fn brush_strokes_go_to_the_chosen_component() {
 fn a_painted_mask_limits_the_layer() {
     let mut session = session(&["a"]);
     let a = id(&session, "a");
-    set_layer_adjustments(&mut session, a, LayerAdjustments::with_exposure(-2.0)).unwrap();
+    set_layer_adjustments(&mut session, a, Adjustments::with_exposure(-2.0)).unwrap();
     let shape = MaskShape::Brush {
         strokes: vec![stroke(vec![[0.0, 0.0], [0.0, 1.0]])],
     };
@@ -340,20 +339,45 @@ fn test_layers_combine_adjustments_independently() {
     let (a, b) = (id(&session, "warm"), id(&session, "dark"));
     session.set_adjustments(Adjustments::with_exposure(0.5));
 
-    let mut warm = LayerAdjustments::new(AdjustmentKind::WhiteBalance);
-    warm.add(AdjustmentKind::Curves);
-    warm.white_balance = Some(WhiteBalance {
-        temperature: 40.0,
-        tint: 0.0,
-    });
+    let mut warm = Adjustments {
+        white_balance: WhiteBalance {
+            temperature: 40.0,
+            tint: 0.0,
+        },
+        ..Adjustments::default()
+    };
+    warm.color.vibrance = 20.0;
     set_layer_adjustments(&mut session, a, warm.clone()).unwrap();
-    set_layer_adjustments(&mut session, b, LayerAdjustments::with_exposure(-1.0)).unwrap();
+    set_layer_adjustments(&mut session, b, Adjustments::with_exposure(-1.0)).unwrap();
 
     let adjustments = |id| match &session.graph().layer(id).unwrap().layer_type {
         LayerType::Adjustments(adjustments) => adjustments.clone(),
         LayerType::Group { .. } => panic!("not a group"),
     };
     assert_eq!(adjustments(a), warm);
-    assert_eq!(adjustments(b), LayerAdjustments::with_exposure(-1.0));
+    assert_eq!(adjustments(b), Adjustments::with_exposure(-1.0));
     assert_eq!(session.graph().base, Adjustments::with_exposure(0.5));
+}
+
+#[test]
+fn test_crop_changes_the_size_and_can_be_undone() {
+    let mut session = session(&[]);
+    let mut geometry = Geometry::default();
+    geometry.turn(true);
+    geometry.size = [0.5, 0.5];
+    session.set_geometry(geometry);
+    session.finish_step();
+    assert_eq!(session.size(), [2, 4]);
+    assert_eq!(session.photo_size(), [8, 4]);
+    let rendered = session.render_full(&Renderer::cpu()).unwrap();
+    assert_eq!(rendered.dimensions(), (2, 4));
+
+    // A crop must not reach beyond the photo.
+    geometry.center = [1.0, 1.0];
+    session.set_geometry(geometry);
+    assert!(session.graph().geometry.size[0] < 0.1);
+
+    session.undo();
+    session.undo();
+    assert_eq!(session.size(), [8, 4]);
 }

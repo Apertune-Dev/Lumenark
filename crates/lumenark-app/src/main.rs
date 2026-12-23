@@ -2,7 +2,10 @@
 
 mod adjustments_panel;
 mod app;
+mod area_tools;
 mod canvas;
+mod crop_tool;
+mod filmstrip;
 mod histogram;
 mod icon;
 mod import_dialog;
@@ -13,10 +16,12 @@ mod library_sidebar;
 mod library_view;
 mod mask_tools;
 mod preview;
+mod screen_map;
 mod settings;
 mod tasks;
 mod theme;
 mod thumbnail_textures;
+mod tool_bar;
 
 use std::sync::Arc;
 

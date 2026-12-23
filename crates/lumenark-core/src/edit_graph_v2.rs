@@ -6,17 +6,16 @@
 use serde_json::{Value, json};
 
 use crate::adjustments::{Adjustments, Light};
-use crate::edit_graph::EditGraph as CurrentGraph;
 use crate::error::CoreError;
 
-/// Convert to the current format.
-pub fn upgrade(mut graph: Value) -> Result<CurrentGraph, CoreError> {
+/// Convert to version 3.
+pub fn upgrade(mut graph: Value) -> Result<Value, CoreError> {
     let mut base = serde_json::to_value(Adjustments::default())?;
     base["light"] = light(&graph["base"]["exposure"])?;
     graph["base"] = base;
-    graph["version"] = json!(CurrentGraph::CURRENT_VERSION);
+    graph["version"] = json!(3);
     upgrade_layers(&mut graph["layers"])?;
-    Ok(serde_json::from_value(graph)?)
+    Ok(graph)
 }
 
 fn upgrade_layers(layers: &mut Value) -> Result<(), CoreError> {
@@ -45,8 +44,7 @@ fn light(exposure: &Value) -> Result<Value, CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adjustments::LayerAdjustments;
-    use crate::edit_graph::{Layer, LayerType};
+    use crate::edit_graph::{EditGraph as CurrentGraph, Layer, LayerType};
 
     fn saved(base: &str) -> String {
         format!(
@@ -77,7 +75,7 @@ mod tests {
         let layer: &Layer = &graph.layers[0].children()[0];
         assert_eq!(
             layer.layer_type,
-            LayerType::Adjustments(LayerAdjustments::with_exposure(-1.5))
+            LayerType::Adjustments(Adjustments::with_exposure(-1.5))
         );
         assert_eq!(layer.name, "Darker");
         assert_eq!(layer.opacity, 0.5);

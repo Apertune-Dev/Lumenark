@@ -179,6 +179,13 @@ impl LibraryView {
         self.visible.iter().filter(is_selected).copied().collect()
     }
 
+    /// Select only this photo and scroll to it.
+    pub fn select_photo(&mut self, id: ImageId) {
+        self.selection
+            .click(&self.visible, id, egui::Modifiers::NONE);
+        self.scroll_to_current = true;
+    }
+
     /// Move the selection by a number of photos.
     fn move_selection(&mut self, distance: isize) {
         let current = self.selection.current;
@@ -188,22 +195,25 @@ impl LibraryView {
             position.saturating_add_signed(distance).min(last)
         });
         if let Some(&id) = self.visible.get(position) {
-            let none = egui::Modifiers::NONE;
-            self.selection.click(&self.visible, id, none);
-            self.scroll_to_current = true;
+            self.select_photo(id);
         }
     }
 }
 
 impl LumenarkApp {
-    /// Render the whole Library module, except for the toolbar and the status bar.
-    pub(crate) fn ui_library(&mut self, ui: &mut egui::Ui) {
+    /// Read the library if it is outdated.
+    pub(crate) fn reload_library(&mut self) {
         if self.library.is_outdated
             && let Some(catalog) = &self.catalog
             && let Err(e) = self.library.reload(catalog)
         {
             self.show_error("Failed to read the library", &e);
         }
+    }
+
+    /// Render the whole Library module, except for the toolbar and the status bar.
+    pub(crate) fn ui_library(&mut self, ui: &mut egui::Ui) {
+        self.reload_library();
 
         egui::Panel::left("library_folders")
             .default_size(220.0)
@@ -240,8 +250,8 @@ impl LumenarkApp {
         }
     }
 
-    /// Open a photo from the grid.
-    fn open_from_library(&mut self, ctx: &egui::Context, id: ImageId) {
+    /// Open a photo of the library.
+    pub(crate) fn open_from_library(&mut self, ctx: &egui::Context, id: ImageId) {
         let Some(image) = self.library.library.image(id) else {
             return;
         };
@@ -250,14 +260,6 @@ impl LumenarkApp {
     }
 
     pub(crate) fn handle_library_shortcuts(&mut self, ctx: &egui::Context) {
-        const NUMBERS: [egui::Key; 6] = [
-            egui::Key::Num0,
-            egui::Key::Num1,
-            egui::Key::Num2,
-            egui::Key::Num3,
-            egui::Key::Num4,
-            egui::Key::Num5,
-        ];
         let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
         let none = egui::Modifiers::NONE;
 
@@ -280,9 +282,32 @@ impl LumenarkApp {
         if ids.is_empty() {
             return;
         }
+        self.handle_mark_shortcuts(ctx, &ids);
+        if pressed(none, egui::Key::Delete) {
+            self.library.photos_to_remove.clone_from(&ids);
+        }
+        if pressed(none, egui::Key::Enter)
+            && let Some(id) = self.library.selection.current.or(ids.first().copied())
+        {
+            self.open_from_library(ctx, id);
+        }
+    }
+
+    /// Rate photos with number keys, and flag them.
+    pub(crate) fn handle_mark_shortcuts(&mut self, ctx: &egui::Context, ids: &[ImageId]) {
+        const NUMBERS: [egui::Key; 6] = [
+            egui::Key::Num0,
+            egui::Key::Num1,
+            egui::Key::Num2,
+            egui::Key::Num3,
+            egui::Key::Num4,
+            egui::Key::Num5,
+        ];
+        let none = egui::Modifiers::NONE;
+        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
         for (rating, key) in (0..).zip(NUMBERS) {
             if pressed(none, key) {
-                self.change_library(|library, catalog| library.set_rating(catalog, &ids, rating));
+                self.change_library(|library, catalog| library.set_rating(catalog, ids, rating));
             }
         }
         for (key, flag) in [
@@ -291,16 +316,8 @@ impl LumenarkApp {
             (egui::Key::U, Flag::None),
         ] {
             if pressed(none, key) {
-                self.change_library(|library, catalog| library.set_flag(catalog, &ids, flag));
+                self.change_library(|library, catalog| library.set_flag(catalog, ids, flag));
             }
-        }
-        if pressed(none, egui::Key::Delete) {
-            self.library.photos_to_remove.clone_from(&ids);
-        }
-        if pressed(none, egui::Key::Enter)
-            && let Some(id) = self.library.selection.current.or(ids.first().copied())
-        {
-            self.open_from_library(ctx, id);
         }
     }
 
@@ -380,6 +397,10 @@ impl LumenarkApp {
             ui.add_space(ui.available_height() * 0.35);
             if self.catalog.is_none() {
                 ui.label("The library is not available. You can still open single photos.");
+                ui.add_space(8.0);
+                if ui.button("Open photo…").clicked() {
+                    self.open_with_dialog(ui.ctx());
+                }
             } else if self.library.filter.is_active() {
                 ui.label("No photo matches the filter.");
             } else if self.library.counts.all > 0 {
@@ -461,26 +482,7 @@ impl LibraryView {
         let area = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - FOOTER));
         let area = area.shrink(4.0);
         let weak = visuals.weak_text_color();
-        if let Some(texture) = self.thumbnails.get(id) {
-            let size = texture.resolution_vec2();
-            let scale = (area.width() / size.x).min(area.height() / size.y);
-            let photo = Rect::from_center_size(area.center(), size * scale);
-            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            let tint = match image.flag {
-                Flag::Reject => Color32::from_gray(90),
-                _ => Color32::WHITE,
-            };
-            painter.image(texture.id(), photo, whole, tint);
-        } else if self.thumbnails.has_failed(id) {
-            let font = FontId::proportional(12.0);
-            painter.text(
-                area.center(),
-                Align2::CENTER_CENTER,
-                "No preview",
-                font,
-                weak,
-            );
-        }
+        self.paint_photo(&painter, id, area, weak);
 
         // Badges on top of the photo.
         let badge = |position: egui::Pos2, align: Align2, text: &str, color| {
@@ -544,6 +546,30 @@ impl LibraryView {
         }
 
         self.handle_photo_input(ui, &response, id, action);
+    }
+
+    /// Paint the thumbnail of a photo, as large as it fits.
+    pub fn paint_photo(&self, painter: &egui::Painter, id: ImageId, area: Rect, weak: Color32) {
+        if let Some(texture) = self.thumbnails.get(id) {
+            let size = texture.resolution_vec2();
+            let scale = (area.width() / size.x).min(area.height() / size.y);
+            let photo = Rect::from_center_size(area.center(), size * scale);
+            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            let tint = match self.library.image(id).map(|image| image.flag) {
+                Some(Flag::Reject) => Color32::from_gray(90),
+                _ => Color32::WHITE,
+            };
+            painter.image(texture.id(), photo, whole, tint);
+        } else if self.thumbnails.has_failed(id) {
+            let font = FontId::proportional(12.0);
+            painter.text(
+                area.center(),
+                Align2::CENTER_CENTER,
+                "No preview",
+                font,
+                weak,
+            );
+        }
     }
 
     fn handle_photo_input(

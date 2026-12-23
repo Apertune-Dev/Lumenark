@@ -3,16 +3,17 @@
 use bytemuck::{Pod, Zeroable};
 use lumenark_core::{BlendMode, Mask, MaskCombine, MaskComponent, MaskShape};
 
-use crate::brush::Piece;
+use crate::brush::Prepared;
 use crate::plan::{Combine, Operation};
-use crate::view::View;
+use crate::view::Sampling;
 
 /// `Params` in `sample.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct SampleParams {
     pub origin: [f32; 2],
-    pub pixel_step: [f32; 2],
+    pub across: [f32; 2],
+    pub down: [f32; 2],
     pub level_scale: [f32; 2],
     pub level_size: [u32; 2],
     pub tile_size: [u32; 2],
@@ -25,7 +26,8 @@ pub struct SampleParams {
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct CombineParams {
     origin: [f32; 2],
-    pixel_step: [f32; 2],
+    across: [f32; 2],
+    down: [f32; 2],
     image_size: [f32; 2],
     opacity: f32,
     blend_mode: u32,
@@ -38,6 +40,7 @@ pub struct CombineParams {
     kind: u32,
     vibrance: f32,
     saturation: f32,
+    padding: [u32; 2],
     gain: [f32; 3],
     /// Brighter light is reduced to this before multiplying.
     limit: f32,
@@ -48,7 +51,12 @@ pub struct CombineParams {
 }
 
 impl CombineParams {
-    pub fn new(view: View, image_size: [f32; 2], operation: &Operation, combine: &Combine) -> Self {
+    pub fn new(
+        sampling: Sampling,
+        image_size: [f32; 2],
+        operation: &Operation,
+        combine: &Combine,
+    ) -> Self {
         let mask = combine.mask.as_ref();
         let (gain, tint, limit) = match operation {
             Operation::Gain(gain) => ([*gain; 3], [0.0; 3], f32::MAX),
@@ -69,8 +77,9 @@ impl CombineParams {
             Operation::Gain(_) | Operation::Tint(_) => 0,
         };
         Self {
-            origin: view.origin,
-            pixel_step: view.pixel_step(),
+            origin: sampling.origin,
+            across: sampling.across,
+            down: sampling.down,
             image_size,
             opacity: combine.opacity,
             blend_mode: blend_mode_code(combine.blend_mode),
@@ -82,6 +91,7 @@ impl CombineParams {
             kind,
             vibrance,
             saturation,
+            padding: [0; 2],
             gain,
             limit,
             tint,
@@ -119,18 +129,30 @@ impl ShapeParams {
     /// Parameters for all shapes of a mask. Never empty, because GPU buffers
     /// cannot be. The shader uses `component_count` instead of the length.
     ///
-    /// The pieces of all brushes follow each other in [`PieceParams::for_brushes`].
-    pub fn for_mask(mask: Option<&Mask>, brushes: &[Vec<Piece>]) -> Vec<Self> {
+    /// What was prepared follows each other in [`PieceParams::prepared`].
+    pub fn for_mask(mask: Option<&Mask>, prepared: &[Prepared]) -> Vec<Self> {
         let mut first_piece = 0;
+        let mut first_point = 0;
         let mut shapes: Vec<Self> = mask
             .iter()
             .flat_map(|mask| &mask.components)
-            .zip(brushes)
-            .map(|(component, brush)| {
+            .zip(prepared)
+            .map(|(component, prepared)| {
                 let mut shape = Self::new(component);
-                shape.first_piece = first_piece;
-                shape.piece_count = brush.len() as u32;
-                first_piece += shape.piece_count;
+                match prepared {
+                    Prepared::Nothing => {}
+                    Prepared::Brush(pieces) => {
+                        shape.first_piece = first_piece;
+                        shape.piece_count = pieces.len() as u32;
+                        first_piece += shape.piece_count;
+                        first_point += pieces.iter().map(|p| p.points.len()).sum::<usize>();
+                    }
+                    Prepared::Picture(picture) => {
+                        shape.a = [picture.width as f32, picture.height as f32, 0.0, 0.0];
+                        shape.first_piece = first_point as u32;
+                        first_point += picture.values.len().div_ceil(2);
+                    }
+                }
                 shape
             })
             .collect();
@@ -164,6 +186,7 @@ impl ShapeParams {
                 tolerance,
             } => (3, [red, green, blue, tolerance], [0.0; 4]),
             MaskShape::Brush { .. } => (4, [0.0; 4], [0.0; 4]),
+            MaskShape::Subject { .. } => (5, [0.0; 4], [0.0; 4]),
             // AI masks have a storage format, but nothing creates them yet.
             MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => (255, [0.0; 4], [0.0; 4]),
         };
@@ -199,31 +222,45 @@ pub struct PieceParams {
 }
 
 impl PieceParams {
-    /// Parameters and points of all brushes. Never empty, like the shapes.
-    pub fn for_brushes(
-        brushes: &[Vec<Piece>],
+    /// Parameters and points of all brushes, and the values of pictures as pairs between
+    /// the points. Never empty, like the shapes.
+    pub fn prepared(
+        prepared: &[Prepared],
         [width, height]: [f32; 2],
     ) -> (Vec<Self>, Vec<[f32; 2]>) {
         let in_pixels = |[x, y]: [f32; 2]| [x * width, y * height];
         let mut points = Vec::new();
         let mut pieces = Vec::new();
-        for piece in brushes.iter().flatten() {
-            pieces.push(Self {
-                low: in_pixels(piece.bounds[0]),
-                high: in_pixels(piece.bounds[1]),
-                first_point: points.len() as u32,
-                point_count: piece.points.len() as u32,
-                radius: piece.radius * width,
-                hardness: piece.hardness,
-                strength: piece.strength,
-                erase: piece.erase.into(),
-                ends_stroke: piece.ends_stroke.into(),
-                padding: 0,
-            });
-            points.extend(piece.points.iter().copied().map(in_pixels));
+        for prepared in prepared {
+            let brush = match prepared {
+                Prepared::Nothing => continue,
+                Prepared::Picture(picture) => {
+                    let pairs = picture.values.chunks(2);
+                    points.extend(pairs.map(|pair| [pair[0], pair.last().copied().unwrap_or(0.0)]));
+                    continue;
+                }
+                Prepared::Brush(pieces) => pieces,
+            };
+            for piece in brush {
+                pieces.push(Self {
+                    low: in_pixels(piece.bounds[0]),
+                    high: in_pixels(piece.bounds[1]),
+                    first_point: points.len() as u32,
+                    point_count: piece.points.len() as u32,
+                    radius: piece.radius * width,
+                    hardness: piece.hardness,
+                    strength: piece.strength,
+                    erase: piece.erase.into(),
+                    ends_stroke: piece.ends_stroke.into(),
+                    padding: 0,
+                });
+                points.extend(piece.points.iter().copied().map(in_pixels));
+            }
         }
         if pieces.is_empty() {
             pieces.push(Self::zeroed());
+        }
+        if points.is_empty() {
             points.push([0.0; 2]);
         }
         (pieces, points)

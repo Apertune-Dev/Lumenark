@@ -7,7 +7,7 @@ Open `../index.html` in a browser, or any page here directly. No build step.
 |---|---|
 | `develop.html` | Layer stack, base adjustments, histogram, before/after |
 | `library.html` | Grid, filters, `rating:5` search, keywords, metadata |
-| `layers.html` | Combined masks, mask overlay, node graph |
+| `layers.html` | Develop with a layer selected: combined masks, mask overlay, node graph |
 | `export.html` | Formats, size estimate, watermark, queue |
 | `focus.html` | Focus mode |
 | `settings.html` | Theme customization with a live preview |

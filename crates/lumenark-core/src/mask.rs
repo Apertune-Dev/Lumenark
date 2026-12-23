@@ -4,7 +4,11 @@
 //! so a mask looks the same at preview and export resolution. AI masks have a
 //! storage format, but nothing creates or renders them yet.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
+
+use crate::mask_image::MaskImage;
 
 /// A mask built from shapes, evaluated in order. It starts with nothing selected.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +71,13 @@ pub enum MaskShape {
     ColorRange { color: [f32; 3], tolerance: f32 },
     /// Freehand brush strokes, painted in order.
     Brush { strokes: Vec<BrushStroke> },
+    /// A subject that the app found inside an area that the user marked.
+    Subject {
+        /// The corners at the top left and bottom right of the marked area.
+        area: [[f32; 2]; 2],
+        /// How strongly each part of the photo is selected.
+        image: Arc<MaskImage>,
+    },
     /// AI-generated subject mask. The mask data is stored as a brush-shaped
     /// alpha buffer alongside the edit graph; this variant records the model
     /// and parameters used to generate it.

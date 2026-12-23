@@ -182,3 +182,30 @@ fn test_view_outside_the_photo_repeats_edges() {
     let result = render_view(&source, &graph(vec![]), view).unwrap();
     assert!(result.pixels().all(|p| p == &Rgba([90, 90, 90, 255])));
 }
+
+#[test]
+fn test_turning_and_cropping_moves_whole_pixels() {
+    let image = photo(9, 6);
+    let mut graph = graph(vec![]);
+    graph.geometry.turn(true);
+    let mut turned = image.clone();
+    apply_edit_graph(&mut turned, &graph).unwrap();
+    assert_eq!(turned, image::imageops::rotate90(&image));
+
+    graph.geometry = Default::default();
+    graph.geometry.flip();
+    let mut flipped = image.clone();
+    apply_edit_graph(&mut flipped, &graph).unwrap();
+    assert_eq!(flipped, image::imageops::flip_horizontal(&image));
+
+    graph.geometry = Default::default();
+    graph.geometry.size = [5.0 / 9.0, 0.5];
+    let mut cropped = image.clone();
+    apply_edit_graph(&mut cropped, &graph).unwrap();
+    assert_eq!(cropped.dimensions(), (5, 3));
+    let corner = graph.geometry.frame([9, 6]).origin.map(|v| v as u32);
+    assert_eq!(
+        cropped.get_pixel(0, 0),
+        image.get_pixel(corner[0], corner[1])
+    );
+}

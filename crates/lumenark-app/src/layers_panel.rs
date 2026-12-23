@@ -4,17 +4,17 @@ use std::collections::HashSet;
 
 use eframe::egui::{self, Color32};
 use lumenark_core::{
-    AdjustmentKind, BlendMode, ColorTag, Layer, LayerId, LayerType, Mask, MaskCombine, MaskShape,
+    Adjustments, BlendMode, ColorTag, Layer, LayerId, LayerType, Mask, MaskCombine, MaskShape,
 };
 use lumenark_services::{
-    ImageSession, ServiceError, add_layer, add_mask_component, clear_brush_strokes,
-    duplicate_layer, group_layers, move_layer_to, remove_layer, remove_mask_component,
-    rename_layer, reorder_layer, set_layer_adjustments, set_layer_blend_mode, set_layer_color_tag,
-    set_layer_enabled, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
-    set_mask_density, set_mask_feather, set_mask_inverted, ungroup_layers,
+    ImageSession, ServiceError, clear_brush_strokes, duplicate_layer, group_layers, move_layer_to,
+    remove_layer, remove_mask_component, rename_layer, reorder_layer, set_layer_adjustments,
+    set_layer_blend_mode, set_layer_color_tag, set_layer_enabled, set_layer_opacity,
+    set_mask_component_combine, set_mask_component_shape, set_mask_density, set_mask_feather,
+    set_mask_inverted, ungroup_layers,
 };
 
-use crate::app::{LumenarkApp, Module};
+use crate::app::LumenarkApp;
 use crate::mask_tools::{BrushSettings, CanvasTool};
 
 const BLEND_MODES: [BlendMode; 13] = [
@@ -31,6 +31,15 @@ const BLEND_MODES: [BlendMode; 13] = [
     BlendMode::Difference,
     BlendMode::LighterColor,
     BlendMode::DarkerColor,
+];
+
+/// Tools that choose the area of a layer.
+const AREA_TOOLS: [(CanvasTool, &str); 5] = [
+    (CanvasTool::Brush, "Brush"),
+    (CanvasTool::DrawLinear, "Linear gradient"),
+    (CanvasTool::DrawRadial, "Radial gradient"),
+    (CanvasTool::PickLuminance, "Brightness range"),
+    (CanvasTool::DrawSubject, "Subject"),
 ];
 
 const COLOR_TAGS: [Option<ColorTag>; 7] = [
@@ -129,7 +138,7 @@ impl LumenarkApp {
     // ─── Operations ────────────────────────────────────────────────────
 
     /// Change the session. Shows an error with `context` if that fails.
-    fn edit<T>(
+    pub(crate) fn edit<T>(
         &mut self,
         context: &str,
         edit: impl FnOnce(&mut ImageSession) -> Result<T, ServiceError>,
@@ -141,6 +150,7 @@ impl LumenarkApp {
     }
 
     pub(crate) fn select_layers(&mut self, layers: Vec<LayerId>) {
+        self.stop_tool();
         self.selection.layers = layers;
         self.mask_tools.select(0);
     }
@@ -153,15 +163,18 @@ impl LumenarkApp {
             .unwrap_or_default()
     }
 
-    pub(crate) fn add_adjustment_layer(&mut self, kind: AdjustmentKind) {
-        let added = self.edit("Failed to add layer", |session| {
-            Ok(add_layer(session, Layer::adjustment(kind)))
-        });
-        if let Some(id) = added {
-            self.set_module(Module::Layers);
-            self.select_layers(vec![id]);
-            self.show_status(format!("Added layer: {}", kind.name()));
+    /// Finish what the user does on the photo.
+    fn stop_tool(&mut self) {
+        if self.mask_tools.tool != CanvasTool::None {
+            self.choose_tool(CanvasTool::None);
         }
+    }
+
+    /// Add a layer that changes the whole photo until it gets a mask.
+    pub(crate) fn add_whole_layer(&mut self) {
+        let Some(session) = &self.session else { return };
+        let name = format!("Layer {}", session.graph().layers.len() + 1);
+        self.add_new_layer(Layer::adjustments(&name, Adjustments::default()));
     }
 
     pub(crate) fn delete_selected_layers(&mut self) {
@@ -263,11 +276,18 @@ impl LumenarkApp {
                 self.ui_layer_rows(ui, &layers, &order, 0.0);
                 ui.separator();
 
-                // Background row (not deletable, not selectable as a layer).
+                // Everything that is not in a layer. It cannot be moved or deleted.
                 ui.horizontal(|ui| {
                     ui.add_space(20.0); // indent to align with layer rows
                     ui.label("🔒");
-                    ui.strong("Background");
+                    let is_selected = self.selection.layers.is_empty();
+                    if ui
+                        .selectable_label(is_selected, "Background")
+                        .on_hover_text("Adjust the whole photo")
+                        .clicked()
+                    {
+                        self.select_layers(Vec::new());
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(exposure_label(base_exposure));
                     });
@@ -279,16 +299,22 @@ impl LumenarkApp {
         let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
         ui.horizontal_wrapped(|ui| {
             ui.menu_button("+ Layer", |ui| {
-                for kind in AdjustmentKind::ALL {
-                    if ui.button(kind.name()).clicked() {
-                        self.add_adjustment_layer(kind);
+                ui.weak("Which area should it change?");
+                if ui.button("Whole photo").clicked() {
+                    self.add_whole_layer();
+                }
+                for (tool, name) in AREA_TOOLS {
+                    if ui.button(name).clicked() {
+                        // Not to the mask of the selected layer.
+                        self.select_layers(Vec::new());
+                        self.choose_tool(tool);
                     }
                 }
             })
             .response
             .on_hover_text(format!(
-                "Add a layer. More adjustments can be added to it later.\n\
-                 {command}+Shift+N adds one with Light."
+                "Add a layer with all adjustments, for the whole photo or a part of it.\n\
+                 {command}+Shift+N adds one for the whole photo."
             ));
 
             let has_selection = !self.selection.layers.is_empty();
@@ -460,9 +486,7 @@ impl LumenarkApp {
         }
 
         ui.label(match &layer.layer_type {
-            LayerType::Adjustments(adjustments) => {
-                exposure_label(adjustments.light.unwrap_or_default().exposure)
-            }
+            LayerType::Adjustments(adjustments) => exposure_label(adjustments.light.exposure),
             LayerType::Group { layers } => format!("({})", layers.len()),
         });
         if layer.opacity < 1.0 {
@@ -504,7 +528,6 @@ impl LumenarkApp {
         if response.secondary_clicked() && !is_selected {
             // The menu acts on the selection.
             self.select_layers(vec![layer.id]);
-            self.set_module(Module::Layers);
         }
         response.context_menu(|ui| self.ui_layer_menu(ui, layer));
         if response.double_clicked() {
@@ -513,8 +536,8 @@ impl LumenarkApp {
             let modifiers = ui.input(|i| i.modifiers);
             self.selection
                 .click(layer.id, modifiers.command, modifiers.shift, order);
+            self.stop_tool();
             self.mask_tools.select(0);
-            self.set_module(Module::Layers);
         }
     }
 
@@ -563,8 +586,8 @@ impl LumenarkApp {
 
     // ─── Layer settings ────────────────────────────────────────────────
 
-    /// Render the settings of the selected layer.
-    pub(crate) fn ui_layer_settings(&mut self, ui: &mut egui::Ui) {
+    /// Render the settings of the selected layer. Returns `false` if none is selected.
+    pub(crate) fn ui_layer_settings(&mut self, ui: &mut egui::Ui) -> bool {
         let layer = self
             .session
             .as_ref()
@@ -572,21 +595,19 @@ impl LumenarkApp {
             .and_then(|(session, id)| session.graph().layer(id))
             .cloned();
         let Some(layer) = layer else {
-            ui.weak("Select a layer to see its settings");
-            return;
+            return false;
         };
         let id = layer.id;
 
-        ui.strong(format!("Layer: {}", layer.name));
+        ui.strong(&layer.name);
         ui.add_space(4.0);
-
         if let Some(opacity) = slider(ui, "Opacity", layer.opacity) {
             self.edit("Failed to set opacity", |session| {
                 set_layer_opacity(session, id, opacity)
             });
         }
         ui.horizontal(|ui| {
-            ui.label("Blend Mode");
+            ui.label("Blend mode");
             if let Some(mode) = choice(ui, "blend_mode", layer.blend_mode, &BLEND_MODES) {
                 self.edit("Failed to set blend mode", |session| {
                     set_layer_blend_mode(session, id, mode)
@@ -594,11 +615,23 @@ impl LumenarkApp {
             }
         });
 
+        ui.separator();
+        egui::CollapsingHeader::new(egui::RichText::new("Mask").strong())
+            .id_salt("mask")
+            .default_open(true)
+            .show_unindented(ui, |ui| {
+                self.ui_mask_section(ui, id, layer.mask.as_ref());
+            });
+        ui.separator();
+
         match &layer.layer_type {
             LayerType::Adjustments(adjustments) => {
                 let mut adjustments = adjustments.clone();
-                ui.separator();
-                if self.adjustment_tools.ui_layer(ui, id, &mut adjustments) {
+                let tool = &mut self.mask_tools.tool;
+                if self
+                    .adjustment_tools
+                    .ui(ui, Some(id), &mut adjustments, tool)
+                {
                     self.edit("Failed to change adjustments", |session| {
                         set_layer_adjustments(session, id, adjustments)
                     });
@@ -610,43 +643,34 @@ impl LumenarkApp {
                 if ui.small_button("Ungroup").clicked() {
                     self.select_layers(vec![id]);
                     self.ungroup_selected_layers();
-                    return;
                 }
             }
         }
-
-        ui.separator();
-        ui.strong("Mask");
-        self.ui_mask_section(ui, id, layer.mask.as_ref());
+        true
     }
 
     /// Render the mask of a layer, or just the button to add one.
     fn ui_mask_section(&mut self, ui: &mut egui::Ui, layer: LayerId, mask: Option<&Mask>) {
         ui.horizontal(|ui| {
-            ui.menu_button("+ Add Mask", |ui| {
-                for (name, shape) in new_shapes() {
+            ui.menu_button("+ Area", |ui| {
+                for (tool, name) in AREA_TOOLS {
                     if ui.button(name).clicked() {
-                        let is_brush = matches!(shape, MaskShape::Brush { .. });
-                        self.edit("Failed to add mask", |session| {
-                            add_mask_component(session, layer, MaskCombine::Add, shape)
-                        });
-                        self.mask_tools
-                            .select(mask.map_or(0, |mask| mask.components.len()));
-                        if is_brush {
-                            self.mask_tools.erase = false;
-                            self.mask_tools.tool = CanvasTool::Brush;
-                        }
+                        self.choose_tool(tool);
                     }
                 }
-            });
+            })
+            .response
+            .on_hover_text("Add an area to the mask of this layer");
             if mask.is_some() {
                 ui.toggle_value(&mut self.mask_tools.show_mask, "Show mask")
-                    .on_hover_text("Color the masked area red (or hold \\)");
+                    .on_hover_text(
+                        "Color the masked area red (O). Layers without any changes always show it",
+                    );
             }
         });
 
         let Some(mask) = mask else {
-            ui.label("No mask — layer applies everywhere");
+            ui.weak("The layer changes the whole photo.");
             return;
         };
 
@@ -751,6 +775,12 @@ impl LumenarkApp {
                     });
                 }
             }
+            MaskShape::Subject { .. } => {
+                ui.weak(
+                    "Selected by color. If something is missing, draw another box with the \
+                     Subject tool, or paint with the brush.",
+                );
+            }
             MaskShape::ColorRange { .. }
             | MaskShape::AiSubject { .. }
             | MaskShape::AiSky { .. } => {}
@@ -839,47 +869,16 @@ fn choice<T: Copy + PartialEq + std::fmt::Debug>(
     (chosen != current).then_some(chosen)
 }
 
-/// The mask shapes users can add, with their initial settings.
-fn new_shapes() -> [(&'static str, MaskShape); 4] {
-    [
-        (
-            "Linear Gradient",
-            MaskShape::LinearGradient {
-                start: [0.5, 0.1],
-                end: [0.5, 0.5],
-            },
-        ),
-        (
-            "Radial Gradient",
-            MaskShape::RadialGradient {
-                center: [0.5, 0.5],
-                radius: [0.3, 0.3],
-                rotation_degrees: 0.0,
-            },
-        ),
-        ("Brush", MaskShape::Brush { strokes: vec![] }),
-        (
-            "Luminance Range",
-            MaskShape::LuminanceRange {
-                min: 0.5,
-                max: 1.0,
-                smoothness: 0.1,
-            },
-        ),
-    ]
-}
-
-fn shape_name(shape: &MaskShape) -> String {
+pub fn shape_name(shape: &MaskShape) -> &'static str {
     match shape {
-        MaskShape::LinearGradient { .. } => "Linear Gradient".to_string(),
-        MaskShape::RadialGradient { .. } => "Radial Gradient".to_string(),
-        MaskShape::LuminanceRange { .. } => "Luminance Range".to_string(),
-        MaskShape::ColorRange { .. } => "Color Range".to_string(),
-        MaskShape::Brush { strokes } => {
-            format!("Brush ({} stroke{})", strokes.len(), plural(strokes.len()))
-        }
-        MaskShape::AiSubject { .. } => "AI Subject".to_string(),
-        MaskShape::AiSky { .. } => "AI Sky".to_string(),
+        MaskShape::LinearGradient { .. } => "Linear gradient",
+        MaskShape::RadialGradient { .. } => "Radial gradient",
+        MaskShape::LuminanceRange { .. } => "Brightness range",
+        MaskShape::ColorRange { .. } => "Color range",
+        MaskShape::Brush { .. } => "Brush",
+        MaskShape::Subject { .. } => "Subject",
+        MaskShape::AiSubject { .. } => "AI Subject",
+        MaskShape::AiSky { .. } => "AI Sky",
     }
 }
 

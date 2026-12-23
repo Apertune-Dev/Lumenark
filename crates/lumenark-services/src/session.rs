@@ -3,7 +3,10 @@
 use std::sync::Arc;
 
 use lumenark_catalog::Catalog;
-use lumenark_core::{Adjustments, EditGraph, ImageRef, LayerId};
+use lumenark_core::{
+    ADJUSTMENT_RANGE, Adjustments, EditGraph, Geometry, ImageRef, LayerId, LayerType, MaskShape,
+    WhiteBalance,
+};
 use lumenark_image::{
     Histogram, HistogramTask, LinearImage, Metadata, Photo, Preview, Renderer, View,
 };
@@ -24,6 +27,33 @@ pub struct ImageSession {
     /// Metadata of the file, for exports.
     pub(crate) metadata: Arc<Metadata>,
     history: History,
+}
+
+/// What a preview shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shown {
+    pub geometry: Geometry,
+    /// The layer whose mask is colored red.
+    pub mask: Option<LayerId>,
+    /// Leave out all edits except the geometry.
+    pub is_unedited: bool,
+}
+
+/// Finds a subject, which can run on another thread.
+pub struct SubjectSearch {
+    photo: Arc<Photo>,
+    area: [[f32; 2]; 2],
+}
+
+impl SubjectSearch {
+    /// The mask of the subject. This is slow.
+    pub fn run(self) -> Result<MaskShape, ServiceError> {
+        let image = self.photo.find_subject(self.area);
+        Ok(MaskShape::Subject {
+            area: self.area,
+            image: image.ok_or(ServiceError::NoSubject)?.into(),
+        })
+    }
 }
 
 /// Edits before and after the current ones.
@@ -78,25 +108,56 @@ impl ImageSession {
         &mut self.graph
     }
 
-    /// Width and height of the photo in pixels.
+    /// Width and height of the result in pixels, after cropping and turning.
     pub fn size(&self) -> [u32; 2] {
+        self.graph.geometry.output_size(self.photo_size())
+    }
+
+    /// Width and height of the whole photo in pixels.
+    pub fn photo_size(&self) -> [u32; 2] {
         self.photo.size()
     }
 
-    /// Render the visible part of the image with all edits applied.
+    /// Crop, straighten, turn, or flip the photo. A crop that reaches beyond the photo is
+    /// reduced.
+    pub fn set_geometry(&mut self, geometry: Geometry) {
+        self.graph.geometry = geometry.fitted(self.photo_size());
+    }
+
+    /// Render the visible part of the image.
     ///
-    /// The mask of the layer `shown_mask`, if it has one, is colored red. Fails if
+    /// `geometry` can differ from the saved one, to show more than the crop. The mask of the layer `shown_mask`, if it has one, is colored red. Fails if
     /// the edits contain something the renderer does not support yet.
     pub fn preview(
         &self,
         renderer: &Renderer,
         view: View,
-        shown_mask: Option<LayerId>,
+        shown: &Shown,
     ) -> Result<Preview, ServiceError> {
-        let mask = shown_mask
+        let mask = shown
+            .mask
             .and_then(|id| self.graph.layer(id))
             .and_then(|layer| layer.mask.as_ref());
+        if shown.is_unedited {
+            let mut unedited = EditGraph::new(self.graph.image_id);
+            unedited.geometry = shown.geometry;
+            return Ok(renderer.preview(&self.photo, &unedited, view, mask)?);
+        }
+        if shown.geometry != self.graph.geometry {
+            let mut graph = self.graph.clone();
+            graph.geometry = shown.geometry;
+            return Ok(renderer.preview(&self.photo, &graph, view, mask)?);
+        }
         Ok(renderer.preview(&self.photo, &self.graph, view, mask)?)
+    }
+
+    /// Prepare to find a subject in an area, given as its top left and bottom right corner
+    /// in fractions of the photo.
+    pub fn subject_search(&self, area: [[f32; 2]; 2]) -> SubjectSearch {
+        SubjectSearch {
+            photo: Arc::clone(&self.photo),
+            area,
+        }
     }
 
     /// Brightness of the unedited photo at a position given as fractions of its
@@ -136,12 +197,26 @@ impl ImageSession {
     /// given as fractions of its size, becomes grey.
     ///
     /// Returns `false` if the photo is too dark there.
-    pub fn pick_white_balance(&mut self, position: [f32; 2]) -> bool {
+    ///
+    /// `layer` gets what is missing after the white balance of the background.
+    pub fn pick_white_balance(&mut self, position: [f32; 2], layer: Option<LayerId>) -> bool {
         let Some([temperature, tint]) = self.photo.neutral_white_balance(position) else {
             return false;
         };
-        self.graph.base.white_balance.temperature = temperature;
-        self.graph.base.white_balance.tint = tint;
+        let base = self.graph.base.white_balance;
+        let layer = layer.and_then(|id| self.graph.layer_mut(id));
+        if let Some(layer) = layer {
+            let LayerType::Adjustments(adjustments) = &mut layer.layer_type else {
+                return false;
+            };
+            let rest = |wanted: f32, base: f32| {
+                (wanted - base).clamp(*ADJUSTMENT_RANGE.start(), *ADJUSTMENT_RANGE.end())
+            };
+            adjustments.white_balance.temperature = rest(temperature, base.temperature);
+            adjustments.white_balance.tint = rest(tint, base.tint);
+        } else {
+            self.graph.base.white_balance = WhiteBalance { temperature, tint };
+        }
         true
     }
 
