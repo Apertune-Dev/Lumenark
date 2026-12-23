@@ -36,6 +36,7 @@ pub struct Settings {
     /// What to do when the export destination already exists.
     pub export_overwrite_policy: lumenark_services::OverwritePolicy,
     pub screen: Screen,
+    pub soft_proof: SoftProofSettings,
     pub import: ImportSettings,
     /// Whether the Develop module shows the photos of the library.
     pub show_filmstrip: bool,
@@ -47,6 +48,48 @@ pub struct Settings {
     pub dock: DockState<Tab>,
     /// Customizable keyboard shortcuts.
     pub shortcuts: crate::shortcuts::Shortcuts,
+}
+
+/// Rendering intent for soft proofing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ProofIntent {
+    /// Compresses the whole gamut so that all colors fit.
+    #[default]
+    Perceptual,
+    /// Keeps in-gamut colors exact and clips out-of-gamut colors.
+    RelativeColorimetric,
+}
+
+impl ProofIntent {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Perceptual => "Perceptual",
+            Self::RelativeColorimetric => "Relative Colorimetric",
+        }
+    }
+
+    pub const ALL: [Self; 2] = [Self::Perceptual, Self::RelativeColorimetric];
+
+    pub(crate) fn to_image(self) -> lumenark_image::ProofIntent {
+        match self {
+            Self::Perceptual => lumenark_image::ProofIntent::Perceptual,
+            Self::RelativeColorimetric => lumenark_image::ProofIntent::RelativeColorimetric,
+        }
+    }
+}
+
+/// Soft proofing settings: simulating a printer profile in the preview.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoftProofSettings {
+    /// Whether soft proofing is active.
+    pub enabled: bool,
+    /// Path of the printer ICC profile.
+    pub profile: Option<PathBuf>,
+    /// Rendering intent for the proof transform.
+    pub intent: ProofIntent,
+    /// Whether to highlight colors the printer cannot reproduce.
+    pub gamut_warning: bool,
 }
 
 /// How the screen shows colors.
@@ -82,6 +125,7 @@ impl Default for Settings {
             export_color_space: ColorSpace::Srgb,
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
             screen: Screen::default(),
+            soft_proof: SoftProofSettings::default(),
             import: ImportSettings::default(),
             show_filmstrip: true,
             develop_tab: DevelopTab::default(),
@@ -155,6 +199,53 @@ impl Settings {
                     .on_hover_text("Do not export if the file exists");
                 });
         });
+    }
+
+    /// Controls for soft proofing. Returns whether the user changed them.
+    pub fn ui_soft_proof(&mut self, ui: &mut egui::Ui) -> bool {
+        let before = self.soft_proof.clone();
+
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.soft_proof.enabled, "Soft proof");
+            if self.soft_proof.enabled {
+                let name = self
+                    .soft_proof
+                    .profile
+                    .as_ref()
+                    .and_then(|p| p.file_name())
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "No profile".to_string());
+                if ui
+                    .button(format!("Profile: {name}"))
+                    .on_hover_text("Printer ICC profile to simulate.")
+                    .clicked()
+                {
+                    let file = rfd::FileDialog::new()
+                        .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
+                        .pick_file();
+                    if let Some(path) = file {
+                        self.soft_proof.profile = Some(path);
+                    }
+                }
+            }
+        });
+
+        if self.soft_proof.enabled {
+            ui.horizontal(|ui| {
+                ui.label("Intent");
+                egui::ComboBox::from_id_salt("proof intent")
+                    .selected_text(self.soft_proof.intent.name())
+                    .show_ui(ui, |ui| {
+                        for intent in ProofIntent::ALL {
+                            ui.selectable_value(&mut self.soft_proof.intent, intent, intent.name());
+                        }
+                    });
+                ui.checkbox(&mut self.soft_proof.gamut_warning, "Gamut warning")
+                    .on_hover_text("Highlight colors the printer cannot reproduce.");
+            });
+        }
+
+        self.soft_proof != before
     }
 
     /// Controls for how the screen shows colors. Returns whether the user changed them.

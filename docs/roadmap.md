@@ -82,12 +82,11 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Without a graphics card, previews and the histogram are calculated on the UI thread. The histogram uses fewer samples since M3, but both can block the window for a moment | Unassigned |
 | Large RAW files take one to two seconds to open, because highlights need a second decoding | Unassigned |
 | RAW files were tested with four photos from Canon and Nikon only. Other cameras, and phones, need checking with real files | Before the first release |
-| The user has to choose the color space of the screen. It is not detected, and there is only one setting for all screens. Profiles that contain only tables are refused | Unassigned |
+| The user has to choose the color space of the screen. It is not detected, and there is only one setting for all screens. Table-based profiles are sampled as an approximation | Unassigned |
 | Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
 | Color range and AI masks can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings | Unassigned |
 | Perspective correction is missing. | Unassigned |
-| The soft proof of the mockups is missing | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
 | Purple and green fringes at bright edges cannot be removed. Own lens profiles cannot be imported | Unassigned |
 | New RAW photos start without sharpening and noise reduction. Single hot pixels stay, unless the user repairs them by hand | Unassigned |

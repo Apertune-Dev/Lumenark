@@ -21,6 +21,7 @@ use crate::lens::Warp;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::plan::Plan;
+use crate::profile::ProofTransform;
 use crate::repair::{self, Area, Patch, PatchCache, Patched, changed_areas};
 use crate::source::Source;
 use crate::subject;
@@ -31,6 +32,10 @@ pub struct Renderer {
     gpu: Option<GpuRenderer>,
     /// The screen that shows previews.
     display: Mutex<Arc<Display>>,
+    /// Optional soft proof transform, applied on the CPU before display conversion.
+    proof: Mutex<Option<Arc<ProofTransform>>>,
+    /// Whether to highlight out-of-gamut colors in the proof.
+    proof_gamut_warning: Mutex<bool>,
     fallback: Mutex<Fallback>,
 }
 
@@ -92,6 +97,8 @@ impl Renderer {
         Self {
             gpu: None,
             display: Mutex::default(),
+            proof: Mutex::new(None),
+            proof_gamut_warning: Mutex::new(false),
             fallback: Mutex::default(),
         }
     }
@@ -101,6 +108,8 @@ impl Renderer {
         Self {
             gpu: Some(gpu),
             display: Mutex::default(),
+            proof: Mutex::new(None),
+            proof_gamut_warning: Mutex::new(false),
             fallback: Mutex::default(),
         }
     }
@@ -142,6 +151,54 @@ impl Renderer {
         Arc::clone(&display)
     }
 
+    /// Set or clear the soft proof transform. When set, previews are rendered
+    /// on the CPU and passed through the proof before display conversion.
+    pub fn set_proof(&self, proof: Option<ProofTransform>, gamut_warning: bool) {
+        *self.proof.lock().unwrap_or_else(PoisonError::into_inner) = proof.map(Arc::new);
+        *self
+            .proof_gamut_warning
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = gamut_warning;
+    }
+
+    /// Whether a soft proof is active.
+    pub fn has_proof(&self) -> bool {
+        self.proof
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
+
+    /// Apply the soft proof to a rendered image, if one is set.
+    fn apply_proof(&self, image: LinearImage) -> LinearImage {
+        let proof = self.proof.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(proof) = proof.as_ref() else {
+            return image;
+        };
+        let gamut_warning = *self
+            .proof_gamut_warning
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+
+        let (width, height) = image.dimensions();
+        let mut pixels = image.encode_srgb_f32();
+        let out_of_gamut = proof.apply(&mut pixels, gamut_warning);
+
+        if gamut_warning && let Some(indices) = out_of_gamut {
+            // Highlight out-of-gamut pixels by blending toward magenta.
+            for index in indices {
+                let offset = index * 4;
+                if offset + 3 < pixels.len() {
+                    pixels[offset] = (pixels[offset] + 1.0) * 0.5;
+                    pixels[offset + 1] *= 0.3;
+                    pixels[offset + 2] = (pixels[offset + 2] + 1.0) * 0.5;
+                }
+            }
+        }
+
+        LinearImage::from_srgb_f32(width, height, &pixels).unwrap_or(image)
+    }
+
     /// Prepare a photo for rendering. Needed once per photo.
     ///
     /// `look` is applied after all edits.
@@ -178,6 +235,12 @@ impl Renderer {
         }
         let display = self.display();
         let patches = photo.patches(&graph.repairs);
+        // Soft proofing runs on the CPU; skip the GPU when it is active.
+        if self.has_proof() {
+            let image = cpu::render_plan(&photo.repaired(&patches), &plan, view);
+            let image = self.apply_proof(image);
+            return Ok(Preview::Image(display.convert(&image)));
+        }
         self.on_repaired(photo, &patches, |gpu, source| {
             gpu.render_for_display(source, &plan, view, &display)
                 .map(Preview::Texture)
@@ -201,6 +264,7 @@ impl Renderer {
         let plan = photo.plan(graph)?;
         let source = photo.repaired_for(&graph.repairs, &plan, view);
         let image = cpu::render_plan(&source, &plan, view);
+        let image = self.apply_proof(image);
         let display = self.display();
         Ok(display.convert(&image))
     }

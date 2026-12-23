@@ -264,6 +264,7 @@ impl LumenarkApp {
         }
         app.refresh_catalog_info();
         app.apply_screen();
+        app.apply_soft_proof();
         Ok(app)
     }
 
@@ -277,6 +278,31 @@ impl LumenarkApp {
         self.renderer.set_display(display);
         self.invalidate_previews();
         self.library.thumbnails.invalidate_all();
+    }
+
+    /// Apply or clear the soft proof transform on the renderer.
+    fn apply_soft_proof(&mut self) {
+        let settings = &self.settings.soft_proof;
+        if !settings.enabled {
+            self.renderer.set_proof(None, false);
+            self.invalidate_previews();
+            return;
+        }
+        let Some(path) = &settings.profile else {
+            self.renderer.set_proof(None, false);
+            return;
+        };
+        match lumenark_image::ProofTransform::new(path, settings.intent.to_image()) {
+            Ok(proof) => {
+                self.renderer.set_proof(Some(proof), settings.gamut_warning);
+            }
+            Err(e) => {
+                self.show_error("Soft proof is off", &e);
+                self.settings.soft_proof.enabled = false;
+                self.renderer.set_proof(None, false);
+            }
+        }
+        self.invalidate_previews();
     }
 
     pub(crate) fn show_status(&mut self, message: impl Into<String>) {
@@ -724,6 +750,13 @@ impl LumenarkApp {
                     ui.strong("Screen");
                     if self.settings.ui_screen(ui) {
                         self.apply_screen();
+                    }
+
+                    ui.separator();
+                    ui.strong("Soft Proof");
+                    if self.settings.ui_soft_proof(ui) {
+                        self.apply_soft_proof();
+                        self.save_settings();
                     }
 
                     ui.separator();

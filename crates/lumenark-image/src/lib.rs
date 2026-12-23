@@ -48,7 +48,7 @@ pub use lens::{Lens, LensDatabase, Shot};
 pub use linear_image::{LinearImage, Rgba16Image};
 pub use look::Look;
 pub use metadata::{Metadata, Orientation};
-pub use profile::Profile;
+pub use profile::{Profile, ProofIntent, ProofTransform};
 pub use renderer::{HistogramTask, Photo, Preview, Renderer};
 pub use resize::resize_image;
 pub use view::View;
