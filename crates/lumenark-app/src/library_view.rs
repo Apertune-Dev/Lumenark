@@ -232,10 +232,169 @@ impl LumenarkApp {
             self.ui_filter(ui);
             ui.add_space(4.0);
         });
-        egui::CentralPanel::default().show(ui, |ui| self.ui_grid(ui));
+        if self.loupe_active {
+            egui::CentralPanel::default().show(ui, |ui| self.ui_library_loupe(ui));
+        } else {
+            egui::CentralPanel::default().show(ui, |ui| self.ui_grid(ui));
+        }
         self.ui_delete_node(ui.ctx());
         self.ui_remove_photos(ui.ctx());
         self.ui_mass_export(ui.ctx());
+    }
+
+    /// Render the loupe view: a single photo shown large for culling.
+    fn ui_library_loupe(&mut self, ui: &mut egui::Ui) {
+        use lumenark_services::Shown;
+
+        // Load the selected photo if none is loaded.
+        if self.session.is_none()
+            && let Some(id) = self.library.selection.current
+        {
+            self.open_from_library(ui.ctx(), id);
+        }
+
+        let Some(session) = &self.session else {
+            ui.vertical_centered(|ui| {
+                ui.add_space(ui.available_height() * 0.4);
+                ui.label("No photo selected");
+                ui.add_space(8.0);
+                if ui.button("Back to grid").clicked() {
+                    self.loupe_active = false;
+                }
+            });
+            return;
+        };
+
+        let (geometry, _) = self.shown_geometry();
+        let shown = Shown {
+            geometry,
+            mask: None,
+            is_unedited: false,
+        };
+
+        let area = ui.available_rect_before_wrap();
+        let photo_size = session.photo_size();
+        let image_size = geometry.output_size(photo_size);
+        let ctx = ui.ctx().clone();
+        let mut result = Ok(());
+
+        let clicked = self.canvas.ui(ui, image_size, |view| {
+            result = self
+                .preview
+                .update(&ctx, &self.renderer, session, view, shown);
+            self.preview.texture()
+        });
+        if let Err(e) = result {
+            self.show_error("Failed to update preview", &e);
+        }
+
+        // Navigation bar at the bottom.
+        self.ui_loupe_bar(ui, area, clicked);
+        self.canvas.ui_zoom(ui, area, image_size);
+    }
+
+    /// Render the navigation bar at the bottom of the loupe view.
+    fn ui_loupe_bar(&mut self, ui: &mut egui::Ui, area: egui::Rect, clicked: Option<egui::Pos2>) {
+        // Clicking the photo advances to the next one.
+        if clicked.is_some() {
+            self.loupe_step(ui.ctx(), 1);
+        }
+
+        let bar_height = 36.0;
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(area.left(), area.bottom() - bar_height),
+            area.right_bottom(),
+        );
+        ui.painter()
+            .rect_filled(bar, 0.0, ui.visuals().window_fill().gamma_multiply(0.85));
+
+        ui.scope_builder(egui::UiBuilder::new().max_rect(bar.shrink(4.0)), |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .button("✕ Grid")
+                    .on_hover_text("Back to grid (Esc)")
+                    .clicked()
+                {
+                    self.loupe_active = false;
+                }
+                ui.separator();
+                if ui
+                    .button("← Prev")
+                    .on_hover_text("Previous photo (Left)")
+                    .clicked()
+                {
+                    self.loupe_step(ui.ctx(), -1);
+                }
+                if ui
+                    .button("Next →")
+                    .on_hover_text("Next photo (Right)")
+                    .clicked()
+                {
+                    self.loupe_step(ui.ctx(), 1);
+                }
+                ui.separator();
+
+                // Position indicator.
+                if let Some(current) = self.library.selection.current
+                    && let Some(pos) = self.library.visible.iter().position(|id| *id == current)
+                {
+                    ui.label(format!("{} / {}", pos + 1, self.library.visible.len()));
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let flag = self
+                        .library
+                        .selection
+                        .current
+                        .and_then(|id| self.library.library.image(id))
+                        .map(|img| img.flag)
+                        .unwrap_or_default();
+                    if ui
+                        .selectable_label(flag == lumenark_core::Flag::Pick, "⚑ Pick")
+                        .on_hover_text("Flag as pick (P)")
+                        .clicked()
+                    {
+                        self.set_flag_on_current(ui.ctx(), lumenark_core::Flag::Pick);
+                    }
+                    if ui
+                        .selectable_label(flag == lumenark_core::Flag::Reject, "✗ Reject")
+                        .on_hover_text("Flag as reject (X)")
+                        .clicked()
+                    {
+                        self.set_flag_on_current(ui.ctx(), lumenark_core::Flag::Reject);
+                    }
+                });
+            });
+        });
+    }
+
+    /// Move to the next or previous photo in loupe view.
+    fn loupe_step(&mut self, ctx: &egui::Context, direction: isize) {
+        let visible = &self.library.visible;
+        if visible.is_empty() {
+            return;
+        }
+        let current = self.library.selection.current;
+        let pos = current
+            .and_then(|id| visible.iter().position(|v| *v == id))
+            .unwrap_or(0);
+        let new_pos = if direction >= 0 {
+            (pos + direction as usize).min(visible.len() - 1)
+        } else {
+            pos.saturating_sub(direction.unsigned_abs())
+        };
+        if let Some(&id) = visible.get(new_pos) {
+            self.library.select_photo(id);
+            self.open_from_library(ctx, id);
+        }
+    }
+
+    /// Set the pick/reject flag on the currently shown photo.
+    fn set_flag_on_current(&mut self, _ctx: &egui::Context, flag: lumenark_core::Flag) {
+        let Some(id) = self.library.selection.current else {
+            return;
+        };
+        self.change_library(|library, catalog| library.set_flag(catalog, &[id], flag));
     }
 
     /// Render the mass export dialog and start the export when confirmed.
@@ -293,6 +452,36 @@ impl LumenarkApp {
         let shortcuts = self.settings.shortcuts.clone();
         let none = egui::Modifiers::NONE;
         let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+
+        // Loupe view has its own navigation.
+        if self.loupe_active {
+            if pressed(none, egui::Key::Escape) {
+                self.loupe_active = false;
+                return;
+            }
+            if pressed(none, egui::Key::ArrowLeft) {
+                self.loupe_step(ctx, -1);
+                return;
+            }
+            if pressed(none, egui::Key::ArrowRight) {
+                self.loupe_step(ctx, 1);
+                return;
+            }
+            // Pick/reject flags work in loupe mode.
+            if let Some(id) = self.library.selection.current {
+                self.handle_mark_shortcuts(ctx, &[id]);
+            }
+            return;
+        }
+
+        // Enter loupe mode with L or Enter on a selected photo.
+        if pressed(none, egui::Key::L)
+            && let Some(id) = self.library.selection.current
+        {
+            self.loupe_active = true;
+            self.open_from_library(ctx, id);
+            return;
+        }
 
         if shortcuts.consume(ShortcutAction::SelectAll, ctx) {
             self.library.selection.ids = self.library.visible.iter().copied().collect();
