@@ -7,6 +7,7 @@ mod area_tools;
 mod backup_window;
 mod canvas;
 mod color_tools;
+mod credits;
 mod crop_tool;
 mod develop_tabs;
 mod filmstrip;
