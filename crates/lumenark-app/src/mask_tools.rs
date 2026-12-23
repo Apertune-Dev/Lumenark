@@ -27,7 +27,7 @@ const ROTATION_COLOR: Color32 = Color32::from_rgb(70, 130, 255);
 /// What clicks and drags on the photo do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CanvasTool {
-    /// Move the photo, or the handles of a gradient.
+    /// Default tool: select layers and drag mask handles.
     #[default]
     None,
     /// Change which part of the photo is shown.
@@ -124,8 +124,6 @@ pub struct MaskTools {
 pub struct Outcome {
     /// Whether the mask changed.
     pub changed: bool,
-    /// How far to move the photo.
-    pub pan: Vec2,
 }
 
 impl MaskTools {
@@ -201,7 +199,6 @@ impl MaskTools {
                 draw_gradient(&ui, map, changed.as_ref().unwrap_or(&shape));
                 let outcome = Outcome {
                     changed: changed.is_some(),
-                    ..Outcome::default()
                 };
                 if let Some(shape) = changed {
                     set_mask_component_shape(session, layer, self.component, shape)?;
@@ -255,11 +252,6 @@ impl MaskTools {
             .interact(area, ui.scope_id().with("brush"), Sense::click_and_drag())
             .on_hover_cursor(CursorIcon::Crosshair);
         let mut outcome = Outcome::default();
-        if response.dragged_by(PointerButton::Middle)
-            || response.dragged_by(PointerButton::Secondary)
-        {
-            outcome.pan = response.drag_delta();
-        }
 
         // A slow frame can contain a long part of a stroke, or all of it.
         let is_own_press = self.is_painting
@@ -346,10 +338,7 @@ impl MaskTools {
         };
         set_mask_component_shape(session, layer, self.component, shape)?;
         self.tool = CanvasTool::None;
-        Ok(Outcome {
-            changed: true,
-            ..Outcome::default()
-        })
+        Ok(Outcome { changed: true })
     }
 }
 
