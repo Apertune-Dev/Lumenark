@@ -15,6 +15,7 @@ const MIGRATIONS: &[&str] = &[
     KEYWORDS_AND_RULES,
     HISTORY,
     PROJECTS,
+    PROJECT_SETTINGS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -139,6 +140,16 @@ SELECT id, 0, NULL, edit_graph, imported_at FROM images;
 /// Version 6: projects, which are top-level folders with their own settings.
 const PROJECTS: &str = "
 ALTER TABLE folders ADD COLUMN is_project INTEGER NOT NULL DEFAULT 0;
+";
+
+/// Version 7: per-project settings (default develop preset, export preset, watermark).
+const PROJECT_SETTINGS: &str = "
+CREATE TABLE IF NOT EXISTS project_settings (
+    folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
+    default_develop_preset TEXT,
+    export_preset TEXT,
+    watermark TEXT
+);
 ";
 
 /// Initialize a new catalog database with the current schema.

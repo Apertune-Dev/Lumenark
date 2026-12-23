@@ -2,7 +2,7 @@
 //!
 //! Both are trees that work in the same way, so they share this code.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use eframe::egui::{self, Align2, FontId, Rect, Sense, pos2, vec2};
@@ -54,6 +54,7 @@ pub(crate) struct Entry {
 pub(crate) struct NodeTree {
     children: HashMap<Option<Node>, Vec<Entry>>,
     parents: HashMap<Node, (Option<Node>, String)>,
+    projects: HashSet<Node>,
 }
 
 impl NodeTree {
@@ -88,6 +89,9 @@ impl NodeTree {
     fn insert(&mut self, parent: Option<Node>, entry: Entry) {
         self.parents
             .insert(entry.node, (parent, entry.name.clone()));
+        if entry.is_project {
+            self.projects.insert(entry.node);
+        }
         self.children.entry(parent).or_default().push(entry);
     }
 
@@ -136,6 +140,10 @@ impl NodeTree {
 
     /// Whether `node` can be put into `target`, where `None` is the top level.
     fn accepts(&self, node: Node, target: Option<&Entry>) -> bool {
+        // Projects must stay at the top level.
+        if self.projects.contains(&node) && target.is_some() {
+            return false;
+        }
         target.is_none_or(|target| {
             target.node.is_folder() == node.is_folder()
                 && !target.is_smart
@@ -158,6 +166,7 @@ enum Action {
     AskToDelete(Node),
     Import(Option<FolderId>),
     EditRule(FolderId),
+    ProjectSettings(FolderId),
     Toggle(Node),
     AddPhotos(Node, Vec<ImageId>),
     Move(Node, Option<Node>),
@@ -261,6 +270,7 @@ impl LumenarkApp {
             Action::AskToDelete(node) => view.node_to_delete = Some(node),
             Action::Import(folder) => self.open_import_dialog(ctx, folder),
             Action::EditRule(id) => view.start_editing_rule(id),
+            Action::ProjectSettings(id) => self.start_editing_project_settings(id),
             Action::Toggle(node) => {
                 if !view.closed_nodes.remove(&node) {
                     view.closed_nodes.insert(node);
@@ -289,6 +299,74 @@ impl LumenarkApp {
             && let Some(parent) = parent
         {
             self.library.closed_nodes.remove(&parent);
+        }
+    }
+
+    /// Open the settings dialog of a project.
+    fn start_editing_project_settings(&mut self, id: FolderId) {
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+        let settings = self
+            .library
+            .library
+            .project_settings(catalog, id)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        self.library.project_settings_dialog = Some((id, settings));
+    }
+
+    /// Render the project settings dialog.
+    pub(crate) fn ui_project_settings_dialog(&mut self, ctx: &egui::Context) {
+        let Some((id, settings)) = &mut self.library.project_settings_dialog else {
+            return;
+        };
+        let folder_id = *id;
+        let mut open = true;
+        let mut save = false;
+        let mut cancel = false;
+
+        // Local editable copies; empty string means "not set".
+        let mut develop = settings.default_develop_preset.clone().unwrap_or_default();
+        let mut export = settings.export_preset.clone().unwrap_or_default();
+        let mut watermark = settings.watermark.clone().unwrap_or_default();
+
+        egui::Window::new("Project settings")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label("Default develop preset:");
+                ui.text_edit_singleline(&mut develop);
+                ui.label("Export preset:");
+                ui.text_edit_singleline(&mut export);
+                ui.label("Watermark (JSON):");
+                ui.text_edit_singleline(&mut watermark);
+
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Save").clicked() {
+                        save = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+
+        if save {
+            let cleaned = lumenark_core::ProjectSettings {
+                default_develop_preset: (!develop.is_empty()).then_some(develop),
+                export_preset: (!export.is_empty()).then_some(export),
+                watermark: (!watermark.is_empty()).then_some(watermark),
+            };
+            self.change_library(|library, catalog| {
+                library.set_project_settings(catalog, folder_id, &cleaned)
+            });
+        }
+        if !open || save || cancel {
+            self.library.project_settings_dialog = None;
         }
     }
 
@@ -601,6 +679,9 @@ fn ui_node_menu(ui: &mut egui::Ui, tree: &NodeTree, entry: &Entry, action: &mut 
             }
         }
         Node::Folder(id) => {
+            if entry.is_project && ui.button("Project settings…").clicked() {
+                *action = Some(Action::ProjectSettings(id));
+            }
             if ui.button("Import into folder…").clicked() {
                 *action = Some(Action::Import(Some(id)));
             }
@@ -765,5 +846,46 @@ mod tests {
         assert!(tree.accepts(node(4), None));
         let keyword = Node::Keyword(KeywordId(9));
         assert!(!tree.accepts(keyword, Some(tree.all()[1])));
+    }
+
+    #[test]
+    fn test_project_cannot_nest() {
+        let node = |id| Node::Folder(FolderId(id));
+        let mut tree = NodeTree::default();
+        for (id, parent, name, is_project) in [
+            (1, None, "Wedding", true),
+            (2, None, "Trips", false),
+            (3, Some(2), "Italy", false),
+        ] {
+            let entry = Entry {
+                node: node(id),
+                name: name.into(),
+                is_smart: false,
+                is_project,
+            };
+            tree.insert(parent.map(node), entry);
+        }
+
+        // A project cannot be moved into a folder.
+        assert!(
+            !tree.accepts(node(1), Some(tree.all()[1])),
+            "project into folder"
+        );
+        assert!(
+            !tree.accepts(node(1), Some(tree.all()[2])),
+            "project into subfolder"
+        );
+        // But it can stay at the top level.
+        assert!(tree.accepts(node(1), None));
+        // A regular folder can be moved into a project.
+        assert!(
+            tree.accepts(node(2), Some(tree.all()[0])),
+            "folder into project"
+        );
+        // A regular folder can be moved into another regular folder.
+        assert!(
+            tree.accepts(node(3), Some(tree.all()[1])),
+            "folder into folder"
+        );
     }
 }

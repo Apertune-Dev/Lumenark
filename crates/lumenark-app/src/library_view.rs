@@ -55,6 +55,8 @@ pub(crate) struct LibraryView {
     photos_to_remove: Vec<ImageId>,
     /// The smart folder whose rule is shown in the filter bar.
     pub edited_rule: Option<FolderId>,
+    /// The project whose settings dialog is open, with the edited values.
+    pub project_settings_dialog: Option<(FolderId, lumenark_core::ProjectSettings)>,
     pub keyword_editor: KeywordEditor,
 }
 
@@ -147,6 +149,7 @@ impl LibraryView {
             node_to_delete: None,
             photos_to_remove: Vec::new(),
             edited_rule: None,
+            project_settings_dialog: None,
             keyword_editor: KeywordEditor::default(),
         }
     }
