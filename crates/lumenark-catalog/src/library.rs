@@ -61,7 +61,7 @@ impl Catalog {
     /// All virtual folders, sorted by name.
     pub fn folders(&self) -> Result<Vec<Folder>, CatalogError> {
         let mut statement = self.conn.prepare(
-            "SELECT id, parent_id, name, rule FROM folders ORDER BY name COLLATE NOCASE, id",
+            "SELECT id, parent_id, name, rule, is_project FROM folders ORDER BY name COLLATE NOCASE, id",
         )?;
         let mut rows = statement.query([])?;
         let mut folders = Vec::new();
@@ -72,6 +72,7 @@ impl Catalog {
                 parent: row.get::<_, Option<i64>>(1)?.map(FolderId),
                 name: row.get(2)?,
                 rule: rule.map(|rule| serde_json::from_str(&rule)).transpose()?,
+                is_project: row.get::<_, i64>(4)? != 0,
             });
         }
         Ok(folders)
@@ -93,6 +94,25 @@ impl Catalog {
     ) -> Result<FolderId, CatalogError> {
         let tx = self.write_transaction()?;
         let id = self.insert_folder(parent, name)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Create a top-level project. Projects are folders with `is_project = 1`
+    /// and no parent. Adds a number if the name is taken.
+    pub fn create_project(&self, name: &str) -> Result<FolderId, CatalogError> {
+        let tx = self.write_transaction()?;
+        let mut free_name = name.to_string();
+        let mut number = 2;
+        while FOLDERS.find(self, None, &free_name)?.is_some() {
+            free_name = format!("{name} {number}");
+            number += 1;
+        }
+        self.conn.execute(
+            "INSERT INTO folders (parent_id, name, is_project) VALUES (NULL, ?1, 1)",
+            params![free_name],
+        )?;
+        let id = FolderId(self.conn.last_insert_rowid());
         tx.commit()?;
         Ok(id)
     }

@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     LIBRARY,
     KEYWORDS_AND_RULES,
     HISTORY,
+    PROJECTS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -133,6 +134,11 @@ ALTER TABLE images ADD COLUMN history_position INTEGER NOT NULL DEFAULT 0;
 
 INSERT INTO history_entries (image_id, position, name, edit_graph, created_at)
 SELECT id, 0, NULL, edit_graph, imported_at FROM images;
+";
+
+/// Version 6: projects, which are top-level folders with their own settings.
+const PROJECTS: &str = "
+ALTER TABLE folders ADD COLUMN is_project INTEGER NOT NULL DEFAULT 0;
 ";
 
 /// Initialize a new catalog database with the current schema.

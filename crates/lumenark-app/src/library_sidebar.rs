@@ -46,6 +46,7 @@ pub(crate) struct Entry {
     pub node: Node,
     pub name: String,
     pub is_smart: bool,
+    pub is_project: bool,
 }
 
 /// Folders or keywords by their parent, in the order in which they are shown.
@@ -63,6 +64,7 @@ impl NodeTree {
                 node: Node::Folder(folder.id),
                 name: folder.name.clone(),
                 is_smart: folder.rule.is_some(),
+                is_project: folder.is_project,
             };
             tree.insert(folder.parent.map(Node::Folder), entry);
         }
@@ -76,6 +78,7 @@ impl NodeTree {
                 node: Node::Keyword(keyword.id),
                 name: keyword.name.clone(),
                 is_smart: false,
+                is_project: false,
             };
             tree.insert(keyword.parent.map(Node::Keyword), entry);
         }
@@ -148,6 +151,7 @@ struct DraggedNode(Node);
 enum Action {
     Show(Place),
     CreateFolder(Option<FolderId>),
+    CreateProject,
     CreateKeyword(Option<KeywordId>),
     StartRenaming(Node),
     Rename(Node, String),
@@ -188,16 +192,24 @@ impl LumenarkApp {
             .auto_shrink(false)
             .show(ui, |ui| {
                 let folders = Rc::clone(&view.folders);
+                // Projects section: top-level folders with is_project = true.
+                let create = Action::CreateProject;
+                view.ui_header(ui, &folders, "Projects", create, &mut action);
+                view.ui_nodes(ui, &folders, None, 0, &mut action, Some(true));
+                if folders.children(None).iter().all(|e| !e.is_project) {
+                    ui.weak("Create a project to group a body of work.");
+                }
+                // Folders section: top-level folders with is_project = false.
                 let create = Action::CreateFolder(None);
                 view.ui_header(ui, &folders, "Folders", create, &mut action);
-                view.ui_nodes(ui, &folders, None, 0, &mut action);
-                if folders.children(None).is_empty() {
+                view.ui_nodes(ui, &folders, None, 0, &mut action, Some(false));
+                if folders.children(None).iter().all(|e| e.is_project) {
                     ui.weak("Create a folder, then drag photos onto it.");
                 }
                 let keywords = Rc::clone(&view.keywords);
                 let create = Action::CreateKeyword(None);
                 view.ui_header(ui, &keywords, "Keywords", create, &mut action);
-                view.ui_nodes(ui, &keywords, None, 0, &mut action);
+                view.ui_nodes(ui, &keywords, None, 0, &mut action, None);
                 if keywords.children(None).is_empty() {
                     ui.weak("Select photos to add keywords to them.");
                 }
@@ -218,6 +230,14 @@ impl LumenarkApp {
             Action::CreateFolder(parent) => {
                 let id = self.change_library(|library, catalog| {
                     library.create_folder(catalog, parent, "New folder")
+                });
+                if let Some(id) = id {
+                    self.library.start_renaming(Node::Folder(id));
+                }
+            }
+            Action::CreateProject => {
+                let id = self.change_library(|library, catalog| {
+                    library.create_project(catalog, "New project")
                 });
                 if let Some(id) = id {
                     self.library.start_renaming(Node::Folder(id));
@@ -420,8 +440,17 @@ impl LibraryView {
         parent: Option<Node>,
         depth: usize,
         action: &mut Option<Action>,
+        root_project_filter: Option<bool>,
     ) {
         for entry in tree.children(parent) {
+            // At the root level, optionally filter by is_project.
+            // Children of a node are always shown regardless of the filter.
+            if depth == 0
+                && let Some(filter) = root_project_filter
+                && entry.is_project != filter
+            {
+                continue;
+            }
             let node = entry.node;
             if let Some((_, name)) = self.renamed_node.as_mut().filter(|(r, _)| *r == node) {
                 if let Some(is_accepted) = ui_node_name(ui, node, name) {
@@ -435,7 +464,7 @@ impl LibraryView {
                 self.ui_node(ui, tree, entry, depth, action);
             }
             if !self.closed_nodes.contains(&node) {
-                self.ui_nodes(ui, tree, Some(node), depth + 1, action);
+                self.ui_nodes(ui, tree, Some(node), depth + 1, action, None);
             }
         }
     }
@@ -453,7 +482,9 @@ impl LibraryView {
         let row = Row::new(ui, depth, is_selected, Sense::click_and_drag());
         let count = self.counts.nodes.get(&node).copied().unwrap_or_default();
         let arrow = row.arrow;
-        let response = if entry.is_smart {
+        let response = if entry.is_project {
+            row.paint(ui, &format!("★ {}", entry.name), count)
+        } else if entry.is_smart {
             row.paint(ui, &format!("⚡ {}", entry.name), count)
         } else {
             row.paint(ui, &entry.name, count)
@@ -718,6 +749,7 @@ mod tests {
                 node: node(id),
                 name: name.into(),
                 is_smart,
+                is_project: false,
             };
             tree.insert(parent.map(node), entry);
         }

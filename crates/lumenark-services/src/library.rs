@@ -278,6 +278,25 @@ impl Library {
         Ok(id)
     }
 
+    /// Create a top-level project. Adds a number if the name is taken.
+    pub fn create_project(
+        &mut self,
+        catalog: &Catalog,
+        name: &str,
+    ) -> Result<FolderId, ServiceError> {
+        let id = catalog.create_project(name)?;
+        self.folders = catalog.folders()?;
+        Ok(id)
+    }
+
+    /// All top-level projects, sorted by name.
+    pub fn projects(&self) -> Vec<&Folder> {
+        self.folders
+            .iter()
+            .filter(|folder| folder.is_project)
+            .collect()
+    }
+
     pub fn set_rule(
         &mut self,
         catalog: &Catalog,
@@ -643,6 +662,69 @@ mod tests {
 
         library.delete_folder(&catalog, trips).unwrap();
         assert_eq!(library.count(Place::Unsorted), 3);
+    }
+
+    #[test]
+    fn test_projects() {
+        let (catalog, mut library, ids) = library(&["a.jpg", "b.jpg", "c.jpg"]);
+
+        // Create a project and a regular folder.
+        let project = library.create_project(&catalog, "Wedding").unwrap();
+        let folder = library.create_folder(&catalog, None, "Trips").unwrap();
+
+        // The project is marked as a project, the folder is not.
+        let folders = library.folders();
+        let project_folder = folders.iter().find(|f| f.id == project).unwrap();
+        let regular_folder = folders.iter().find(|f| f.id == folder).unwrap();
+        assert!(project_folder.is_project);
+        assert!(!regular_folder.is_project);
+        assert_eq!(project_folder.parent, None);
+
+        // projects() returns only projects.
+        let projects = library.projects();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(projects[0].id, project);
+
+        // A project can contain subfolders.
+        let subfolder = library
+            .create_folder(&catalog, Some(project), "Ceremony")
+            .unwrap();
+        library.add_to_folder(&catalog, project, &ids[..1]).unwrap();
+        library
+            .add_to_folder(&catalog, subfolder, &ids[1..2])
+            .unwrap();
+
+        // The project view shows photos in the project and its subfolders.
+        let shown = library.photos(Place::Folder(project), &PhotoFilter::default());
+        assert_eq!(shown, [ids[1], ids[0]]);
+
+        // A regular folder can also contain subfolders (unchanged behavior).
+        let trips_italy = library
+            .create_folder(&catalog, Some(folder), "Italy")
+            .unwrap();
+        library
+            .add_to_folder(&catalog, trips_italy, &ids[2..])
+            .unwrap();
+        let shown = library.photos(Place::Folder(folder), &PhotoFilter::default());
+        assert_eq!(shown, [ids[2]]);
+
+        // Projects persist across reloads.
+        let reloaded = Library::load(&catalog).unwrap();
+        let projects = reloaded.projects();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(projects[0].name, "Wedding");
+        assert!(projects[0].is_project);
+
+        // Creating a project with a duplicate name adds a number.
+        let project2 = library.create_project(&catalog, "Wedding").unwrap();
+        assert_ne!(project, project2);
+        let folders = library.folders();
+        let names: Vec<_> = folders
+            .iter()
+            .filter(|f| f.is_project)
+            .map(|f| f.name.as_str())
+            .collect();
+        assert_eq!(names, ["Wedding", "Wedding 2"]);
     }
 
     #[test]
