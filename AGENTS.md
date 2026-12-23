@@ -74,6 +74,34 @@ without a corresponding approved spec in `openspec/specs/` or an active change i
 - Delta specs in changes use `## ADDED Requirements`, `## MODIFIED Requirements`,
   `## REMOVED Requirements`, `## RENAMED Requirements` headers.
 
+## Branch Naming
+
+All changes reach upstream through a pull request from a dedicated branch;
+never commit directly to `main`. Branch names use the
+[Conventional Commits](https://www.conventionalcommits.org/) type prefixes
+followed by a short kebab-case description: `<type>/<description>`.
+
+| Prefix | Use for | Example |
+|---|---|---|
+| `feat/` | A new feature | `feat/color-grading-wheels` |
+| `fix/` | A bug fix | `fix/windows-path-separator-test` |
+| `docs/` | Documentation only | `docs/branch-naming-guidance` |
+| `refactor/` | Restructuring without behavior change | `refactor/import-job-cleanup` |
+| `perf/` | A performance improvement | `perf/thumbnail-generation` |
+| `test/` | Adding or fixing tests only | `test/catalog-path-lookup` |
+| `chore/` | Maintenance: dependencies, tooling, CI, builds | `chore/bump-egui` |
+| `spec/` | OpenSpec proposals and changes | `spec/color-grading-wheels` |
+
+Guidelines:
+
+- Use lowercase kebab-case for the description; a few words is enough.
+- When the work implements an OpenSpec change, reuse the change's directory
+  name (`openspec/changes/<name>/`) as the description.
+- One branch per pull request, branched from an up-to-date `main`. Delete the
+  branch once the PR is merged.
+- Older branches with `claude/` or `propose-` prefixes predate this
+  convention; use the table above for new branches.
+
 ## Coding Conventions
 
 - **Rust edition:** 2024
@@ -129,6 +157,9 @@ Key ADRs:
   only when GPU is unavailable. See `openspec/specs/gpu-compute/spec.md`.
 
 ## What Not To Do
+
+- Do not commit directly to `main`; contribute through a named branch and a
+  pull request.
 
 - Do not add crates outside of an approved change.
 - Do not put workflow logic in `lumenark-app`. Other frontends cannot reuse it.
