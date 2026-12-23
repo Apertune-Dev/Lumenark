@@ -44,7 +44,9 @@ pub struct EncodeOptions {
 /// Encode an image to a file.
 ///
 /// The format is determined from the file extension. JPEG, PNG, TIFF, WebP
-/// (lossless), and AVIF (8-bit) are supported. DNG export is handled separately in
+/// (lossless), and AVIF are supported. AVIF is 8-bit only and cannot embed an
+/// ICC profile (accepted limitation, see docs/roadmap.md). DNG export is
+/// handled separately in
 /// `lumenark-services` as a file copy, not an encode. The image is written
 /// to a temporary file in the same folder, which replaces `path` only once
 /// it is complete. If anything fails, a file that was already at `path`
@@ -119,8 +121,10 @@ fn write_image(
             rgba.write_with_encoder(webp)
         }
         ImageFormat::Avif => {
-            // AVIF is encoded at 8 bits; the image crate's encoder does not
-            // support 16-bit input or ICC profile embedding. EXIF is kept.
+            // Accepted limitation: the image crate's AVIF encoder is 8-bit only
+            // and cannot embed an ICC profile. Viewers assume sRGB. EXIF is kept.
+            // Tracking: docs/roadmap.md known gaps. A future change could use
+            // libavif bindings for 16-bit and ICC support.
             // Speed 4 matches the `cavif` default: a reasonable size/time tradeoff.
             let rgba = image.encode_8(&encoder);
             let mut avif = AvifEncoder::new_with_speed_quality(writer, 4, options.jpeg_quality);
