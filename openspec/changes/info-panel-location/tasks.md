@@ -10,7 +10,7 @@
 
 - [ ] Choose the offline geocoding crate/dataset; check its license and the dataset license against the Apache-2.0 policy; update `docs/dependencies.md` (crate + dataset attribution if required)
 - [ ] A place-name lookup function resolves a position to a city/region-level name locally, with no network requests
-- [ ] Attribution for the dataset: a credit line in the Info tab next to the place name (naming the source and license, with a link), and a README next to any bundled data file following the `assets/lensfun/README.md` precedent, with the license text alongside
+- [ ] Attribution for the dataset: an entry in the About dialog (added by the `about-dialog` change), and a README next to any bundled data file following the `assets/lensfun/README.md` precedent, with the license text alongside
 - [ ] Tests: known coordinates yield the expected name; a position far from any city yields a sensible fallback
 
 ## 3. Map widget
