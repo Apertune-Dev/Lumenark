@@ -12,8 +12,8 @@ use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_image::LensDatabase;
 use lumenark_services::{
-    ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, OverwritePolicy, Place, Renderer,
-    ServiceError, Shown, Thumbnails, load_photo, open_loaded,
+    ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError,
+    Shown, Thumbnails, load_photo, open_loaded,
 };
 use tracing::{error, warn};
 
@@ -642,13 +642,14 @@ impl LumenarkApp {
             .save_file();
         let Some(path) = file else { return };
 
-        // The file dialog asks before replacing a file.
+        // The file dialog asks before replacing a file. The overwrite policy
+        // adds rename and skip on top of that.
         let job = ExportJob::new(
             self.catalog.as_ref(),
             session,
             &path,
             self.settings.encode_options(),
-            OverwritePolicy::Overwrite,
+            self.settings.export_overwrite_policy,
         );
         match job {
             Ok(job) => {

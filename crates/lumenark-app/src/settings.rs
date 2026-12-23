@@ -33,6 +33,8 @@ pub struct Settings {
     /// Whether PNG and TIFF exports have 16 bits per channel instead of 8.
     pub export_16_bits: bool,
     pub export_color_space: ColorSpace,
+    /// What to do when the export destination already exists.
+    pub export_overwrite_policy: lumenark_services::OverwritePolicy,
     pub screen: Screen,
     pub import: ImportSettings,
     /// Whether the Develop module shows the photos of the library.
@@ -78,6 +80,7 @@ impl Default for Settings {
             export_quality: 90,
             export_16_bits: true,
             export_color_space: ColorSpace::Srgb,
+            export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
             screen: Screen::default(),
             import: ImportSettings::default(),
             show_filmstrip: true,
@@ -120,6 +123,37 @@ impl Settings {
                 .on_hover_text("For editing in another app. Large files.");
             ui.radio_value(&mut self.export_16_bits, false, "8 bits")
                 .on_hover_text("For sharing. Smaller files.");
+        });
+        ui.horizontal(|ui| {
+            ui.label("If the file exists");
+            egui::ComboBox::from_id_salt(("export overwrite policy", place))
+                .selected_text(match self.export_overwrite_policy {
+                    lumenark_services::OverwritePolicy::Error => "Ask",
+                    lumenark_services::OverwritePolicy::Rename => "Rename",
+                    lumenark_services::OverwritePolicy::Skip => "Skip",
+                    lumenark_services::OverwritePolicy::Overwrite => "Overwrite",
+                })
+                .show_ui(ui, |ui| {
+                    use lumenark_services::OverwritePolicy;
+                    ui.selectable_value(
+                        &mut self.export_overwrite_policy,
+                        OverwritePolicy::Overwrite,
+                        "Overwrite",
+                    )
+                    .on_hover_text("Replace the existing file");
+                    ui.selectable_value(
+                        &mut self.export_overwrite_policy,
+                        OverwritePolicy::Rename,
+                        "Rename",
+                    )
+                    .on_hover_text("Add _1, _2, etc. to the file name");
+                    ui.selectable_value(
+                        &mut self.export_overwrite_policy,
+                        OverwritePolicy::Skip,
+                        "Skip",
+                    )
+                    .on_hover_text("Do not export if the file exists");
+                });
         });
     }
 
