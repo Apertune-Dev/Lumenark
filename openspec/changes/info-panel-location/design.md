@@ -104,9 +104,15 @@ Three layers, answering where each obligation is discharged:
 3. **Crates (MIT/Apache-2.0/BSD).** License texts in distributions,
    as ADR-007 already requires; registered in `docs/dependencies.md`.
 
-The app has no About or credits dialog today. A future change could
-centralize all credits there — it would also give the lensfun database
-an in-app credit, which currently exists only in the repo.
+The app has no About or credits dialog today. The agreed direction is to
+address credits centrally in the UI in a future change — for example an
+About dialog that lists all bundled data and their licenses. It would
+also give the lensfun database an in-app credit, which currently exists
+only in the repo (tracked in the known-gaps table of `docs/roadmap.md`).
+Until then, this change keeps the credit lines in the Info tab. The OSM
+credit stays on the map regardless, because the tile policy requires it
+there; a future change that centralizes credits would modify the "Data
+source credits" scenario of the Info Panel Location requirement.
 
 ## Testing
 
