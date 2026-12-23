@@ -480,19 +480,68 @@ impl LumenarkApp {
         let is_selected = self.selection.layers.contains(&layer.id);
         let response = ui
             .add(egui::Button::selectable(is_selected, label).truncate())
-            .on_hover_text("Double-click to rename");
+            .on_hover_text(format!(
+                "Double-click to rename, right-click for more.\n\
+                 {}+click and Shift+click select several layers.",
+                ui.ctx().format_modifiers(egui::Modifiers::COMMAND)
+            ));
+        if response.secondary_clicked() && !is_selected {
+            // The menu acts on the selection.
+            self.select_layers(vec![layer.id]);
+            self.set_module(Module::Layers);
+        }
+        response.context_menu(|ui| self.ui_layer_menu(ui, layer));
         if response.double_clicked() {
-            self.selection.renaming = Some(Renaming {
-                layer: layer.id,
-                name: layer.name.clone(),
-                has_focus: false,
-            });
+            self.start_renaming(layer);
         } else if response.clicked() {
             let modifiers = ui.input(|i| i.modifiers);
             self.selection
                 .click(layer.id, modifiers.command, modifiers.shift, order);
             self.mask_tools.select(0);
             self.set_module(Module::Layers);
+        }
+    }
+
+    fn start_renaming(&mut self, layer: &Layer) {
+        self.selection.renaming = Some(Renaming {
+            layer: layer.id,
+            name: layer.name.clone(),
+            has_focus: false,
+        });
+    }
+
+    /// Right-click menu of a layer. Except for renaming, it acts on all selected
+    /// layers.
+    fn ui_layer_menu(&mut self, ui: &mut egui::Ui, layer: &Layer) {
+        let shortcut = |modifiers, key| {
+            ui.ctx()
+                .format_shortcut(&egui::KeyboardShortcut::new(modifiers, key))
+        };
+        let command = egui::Modifiers::COMMAND;
+        let duplicate = shortcut(command, egui::Key::J);
+        let group = shortcut(command, egui::Key::G);
+        let ungroup = shortcut(command | egui::Modifiers::SHIFT, egui::Key::G);
+        let delete = shortcut(egui::Modifiers::NONE, egui::Key::Delete);
+        let item = |ui: &mut egui::Ui, name: &str, shortcut: String| {
+            ui.add(egui::Button::new(name).shortcut_text(shortcut))
+                .clicked()
+        };
+
+        if item(ui, "Rename", String::new()) {
+            self.start_renaming(layer);
+        }
+        if item(ui, "Duplicate", duplicate) {
+            self.duplicate_selected_layers();
+        }
+        if item(ui, "Group", group) {
+            self.group_selected_layers();
+        }
+        if matches!(layer.layer_type, LayerType::Group { .. }) && item(ui, "Ungroup", ungroup) {
+            self.ungroup_selected_layers();
+        }
+        ui.separator();
+        if item(ui, "Delete", delete) {
+            self.delete_selected_layers();
         }
     }
 
@@ -562,19 +611,26 @@ impl LumenarkApp {
 
     /// Render the mask of a layer, or just the button to add one.
     fn ui_mask_section(&mut self, ui: &mut egui::Ui, layer: LayerId, mask: Option<&Mask>) {
-        ui.menu_button("+ Add Mask", |ui| {
-            for (name, shape) in new_shapes() {
-                if ui.button(name).clicked() {
-                    let is_brush = matches!(shape, MaskShape::Brush { .. });
-                    self.edit("Failed to add mask", |session| {
-                        add_mask_component(session, layer, MaskCombine::Add, shape)
-                    });
-                    self.mask_tools
-                        .select(mask.map_or(0, |mask| mask.components.len()));
-                    if is_brush {
-                        self.mask_tools.tool = CanvasTool::Brush;
+        ui.horizontal(|ui| {
+            ui.menu_button("+ Add Mask", |ui| {
+                for (name, shape) in new_shapes() {
+                    if ui.button(name).clicked() {
+                        let is_brush = matches!(shape, MaskShape::Brush { .. });
+                        self.edit("Failed to add mask", |session| {
+                            add_mask_component(session, layer, MaskCombine::Add, shape)
+                        });
+                        self.mask_tools
+                            .select(mask.map_or(0, |mask| mask.components.len()));
+                        if is_brush {
+                            self.mask_tools.erase = false;
+                            self.mask_tools.tool = CanvasTool::Brush;
+                        }
                     }
                 }
+            });
+            if mask.is_some() {
+                ui.toggle_value(&mut self.mask_tools.show_mask, "Show mask")
+                    .on_hover_text("Color the masked area red (or hold \\)");
             }
         });
 
@@ -636,7 +692,6 @@ impl LumenarkApp {
                 set_mask_inverted(session, layer, inverted)
             });
         }
-        ui.weak("Hold \\ to see the mask in red");
     }
 
     /// Render the settings of the edited mask component.
@@ -694,12 +749,27 @@ impl LumenarkApp {
     fn ui_brush(&mut self, ui: &mut egui::Ui, layer: LayerId) {
         let is_painting = self.mask_tools.tool == CanvasTool::Brush;
         ui.horizontal(|ui| {
-            if ui.selectable_label(is_painting, "🖌 Paint").clicked() {
-                self.mask_tools.tool = if is_painting {
-                    CanvasTool::None
-                } else {
-                    CanvasTool::Brush
-                };
+            for (name, help, erase) in [
+                ("Paint", "Add to the mask", false),
+                (
+                    "Erase",
+                    "Remove from the mask (or hold Alt while painting)",
+                    true,
+                ),
+            ] {
+                let is_active = is_painting && self.mask_tools.erase == erase;
+                if ui
+                    .selectable_label(is_active, name)
+                    .on_hover_text(help)
+                    .clicked()
+                {
+                    self.mask_tools.erase = erase;
+                    self.mask_tools.tool = if is_active {
+                        CanvasTool::None
+                    } else {
+                        CanvasTool::Brush
+                    };
+                }
             }
             if ui.small_button("Clear").clicked() {
                 let index = self.mask_tools.component;
@@ -722,7 +792,7 @@ impl LumenarkApp {
                 brush.strength = strength;
             }
             ui.weak(
-                "Drag on the photo to paint. Alt erases, [ and ] change the size. \
+                "Drag on the photo to paint. [ and ] change the size. \
                  Move the photo with the right mouse button.",
             );
         }

@@ -66,6 +66,10 @@ impl Default for BrushSettings {
 pub struct MaskTools {
     pub tool: CanvasTool,
     pub brush: BrushSettings,
+    /// Whether strokes remove from the mask. Alt does the same for one stroke.
+    pub erase: bool,
+    /// Whether to show the mask in red.
+    pub show_mask: bool,
     /// Index of the component in the mask of the selected layer.
     pub component: usize,
     /// Whether the current drag continues a stroke.
@@ -221,7 +225,7 @@ impl MaskTools {
                     radius: self.brush.size,
                     hardness: self.brush.hardness,
                     strength: self.brush.strength,
-                    erase: modifiers.alt,
+                    erase: self.erase || modifiers.alt,
                 };
                 add_brush_stroke(session, layer, self.component, stroke)?;
                 self.is_painting = true;
