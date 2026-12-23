@@ -897,17 +897,14 @@ impl LumenarkApp {
                         }
 
                         // Reset button (only shown for customized bindings).
-                        if customized {
-                            if ui
+                        if customized
+                            && ui
                                 .small_button("↺")
                                 .on_hover_text("Reset to default")
                                 .clicked()
-                            {
-                                self.settings.shortcuts.reset(action);
-                                self.save_settings();
-                            }
-                        } else {
-                            ui.add_space(24.0);
+                        {
+                            self.settings.shortcuts.reset(action);
+                            self.save_settings();
                         }
                         ui.end_row();
                     }
