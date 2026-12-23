@@ -2586,9 +2586,11 @@ dependencies = [
 name = "lumenark-services"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "blake3",
  "chrono",
  "image",
+ "lumenark-ai",
  "lumenark-catalog",
  "lumenark-core",
  "lumenark-image",
@@ -2600,6 +2602,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
  "tracing",
 ]
 

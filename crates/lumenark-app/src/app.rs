@@ -1676,6 +1676,7 @@ fn create_ai_registry() -> lumenark_ai::ProviderRegistry {
         &lumenark_ai::AiCapability::ALL,
     ));
     registry.register(lumenark_ai::OllamaProvider::new());
+    registry.register(lumenark_services::OnnxProvider::new());
     registry
 }
 
