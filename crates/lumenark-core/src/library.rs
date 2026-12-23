@@ -90,6 +90,10 @@ pub struct Folder {
     pub name: String,
     /// Set for a smart folder, which contains all photos that match.
     pub rule: Option<SmartRule>,
+    /// True for top-level projects. Projects are folders at the top level
+    /// (parent = None) with this flag set. They group a body of work and
+    /// appear in a dedicated sidebar section.
+    pub is_project: bool,
 }
 
 /// Unique identifier for a keyword in the catalog.
