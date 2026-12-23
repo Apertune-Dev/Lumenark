@@ -11,28 +11,20 @@ use tracing::info;
 use crate::error::CatalogError;
 use crate::schema;
 
-/// What a catalog file contains.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CatalogInfo {
-    pub image_count: usize,
-    /// Whether opening it changes it, because an older version of the app created it.
-    pub needs_upgrade: bool,
-}
-
 /// Read a whole catalog file to find out whether it is intact, and not from a newer version of
-/// the app.
-pub fn check_catalog(path: &Path) -> Result<CatalogInfo, CatalogError> {
+/// the app. Returns the number of images.
+pub fn check_catalog(path: &Path) -> Result<usize, CatalogError> {
     let conn = open_existing(path)?;
     let result: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
     if result != "ok" {
         return Err(CatalogError::Damaged(result));
     }
-    read_info(&conn)
+    count_images(&conn)
 }
 
-/// Like [`check_catalog`], but fast, and it finds hardly any damage.
-pub fn catalog_info(path: &Path) -> Result<CatalogInfo, CatalogError> {
-    read_info(&open_existing(path)?)
+/// The number of images in a catalog file. This is fast, and finds hardly any damage.
+pub fn image_count(path: &Path) -> Result<usize, CatalogError> {
+    count_images(&open_existing(path)?)
 }
 
 /// Whether an existing catalog can be read, also by a newer version of the app. Fails if this
@@ -46,13 +38,10 @@ pub fn is_intact(path: &Path) -> Result<bool, CatalogError> {
     }
 }
 
-fn read_info(conn: &Connection) -> Result<CatalogInfo, CatalogError> {
-    let needs_upgrade = schema::needs_upgrade(conn)?;
+fn count_images(conn: &Connection) -> Result<usize, CatalogError> {
+    schema::check_supported(conn)?;
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM images", [], |row| row.get(0))?;
-    Ok(CatalogInfo {
-        image_count: count as usize,
-        needs_upgrade,
-    })
+    Ok(count as usize)
 }
 
 /// Copy a catalog that can be in use. The target appears only when it is complete, and
@@ -203,8 +192,7 @@ mod tests {
         let catalog = Catalog::create(&path).unwrap();
         add_photo(&catalog, "first");
         copy_catalog(&path, &backup).unwrap();
-        let info = check_catalog(&backup).unwrap();
-        assert_eq!((info.image_count, info.needs_upgrade), (1, false));
+        assert_eq!(check_catalog(&backup).unwrap(), 1);
 
         add_photo(&catalog, "second");
         assert_eq!(replace_catalog(&path, &backup).unwrap(), None);
@@ -212,7 +200,7 @@ mod tests {
         assert_eq!(names(&catalog), ["first"]);
         add_photo(&catalog, "third");
         assert_eq!(names(&Catalog::open(&path).unwrap()), ["first", "third"]);
-        assert_eq!(check_catalog(&backup).unwrap().image_count, 1);
+        assert_eq!(check_catalog(&backup).unwrap(), 1);
     }
 
     #[test]
@@ -303,7 +291,7 @@ mod tests {
         let journal = dir.path().join("a.lumcat-journal");
         std::fs::copy(journal, dir.path().join("b.lumcat-journal")).unwrap();
 
-        assert_eq!(catalog_info(&crashed).unwrap().image_count, 200);
+        assert_eq!(image_count(&crashed).unwrap(), 200);
         assert!(names(&Catalog::open(&crashed).unwrap()).contains(&"150".to_string()));
     }
 

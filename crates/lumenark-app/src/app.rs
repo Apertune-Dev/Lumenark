@@ -426,7 +426,7 @@ impl LumenarkApp {
                     self.show_error("Mass export failed", e.as_ref());
                 }
                 TaskResult::Imported(result) => self.finish_import(result),
-                TaskResult::BackedUp(result) => self.finish_backup(result),
+                TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
                 TaskResult::BackupList(result) => self.show_backup_list(result),
                 TaskResult::Restored(result) => self.finish_restore(result),
                 TaskResult::Devices(result) => self.show_devices(result),
@@ -595,7 +595,7 @@ impl LumenarkApp {
     }
 
     /// Write pending edits to the catalog. On failure they stay pending.
-    fn save_edits(&mut self) -> Result<(), ServiceError> {
+    pub(crate) fn save_edits(&mut self) -> Result<(), ServiceError> {
         if self.unsaved_edits
             && let (Some(catalog), Some(session)) = (&self.catalog, &mut self.session)
         {

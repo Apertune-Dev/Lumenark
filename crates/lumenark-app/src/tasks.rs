@@ -32,8 +32,8 @@ pub enum TaskResult {
     /// A batch export of multiple photos finished.
     MassExported(Result<BatchExportReport, TaskError>),
     Imported(Result<ImportReport, TaskError>),
-    /// A new backup of the catalog, or `None` if it was not time for one.
-    BackedUp(Result<Option<BackupFile>, TaskError>),
+    /// A new backup of the catalog.
+    BackedUp(Result<BackupFile, TaskError>),
     BackupList(Result<Vec<BackupFile>, TaskError>),
     /// The catalog was replaced with a backup.
     Restored(Result<RestoreReport, TaskError>),
