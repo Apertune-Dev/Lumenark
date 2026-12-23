@@ -12,7 +12,7 @@ use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_image::LensDatabase;
 use lumenark_services::{
-    ExportJob, ExportOutcome, ImageSession, LoadedPhoto, OverwritePolicy, Place, Renderer,
+    ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, OverwritePolicy, Place, Renderer,
     ServiceError, Shown, Thumbnails, load_photo, open_loaded,
 };
 use tracing::{error, warn};
@@ -152,6 +152,8 @@ pub struct LumenarkApp {
     pub(crate) lens_panel: LensPanel,
     /// Whether to show the photo without edits.
     pub(crate) show_before: bool,
+    /// The name typed for a new snapshot in the history panel.
+    pub(crate) snapshot_name: String,
 }
 
 /// A photo that the user wants to open.
@@ -198,6 +200,7 @@ impl LumenarkApp {
             crop_tool: CropTool::default(),
             lens_panel: LensPanel::default(),
             show_before: false,
+            snapshot_name: String::new(),
         };
 
         match open_default_catalog() {
@@ -409,7 +412,7 @@ impl LumenarkApp {
     /// Write pending edits to the catalog. On failure they stay pending.
     fn save_edits(&mut self) -> Result<(), ServiceError> {
         if self.unsaved_edits
-            && let (Some(catalog), Some(session)) = (&self.catalog, &self.session)
+            && let (Some(catalog), Some(session)) = (&self.catalog, &mut self.session)
         {
             session.save(catalog)?;
             self.library.thumbnails.invalidate(session.image_ref().id);
@@ -828,12 +831,21 @@ impl LumenarkApp {
             return;
         };
 
-        match catalog.get_image(id) {
-            Ok((image_ref, graph)) => {
-                self.status_message = format!("Switched to variant #{}", image_ref.variant);
+        let result =
+            catalog
+                .get_image(id)
+                .map_err(ServiceError::from)
+                .and_then(|(image_ref, graph)| {
+                    History::load_from(catalog, id, &graph)
+                        .map(|history| (image_ref, graph, history))
+                });
+        match result {
+            Ok((image_ref, graph, history)) => {
+                let variant = image_ref.variant;
+                session.replace_graph(image_ref, graph, history);
+                self.status_message = format!("Switched to variant #{variant}");
                 self.status_is_error = false;
                 // The photo is the same, so there is no need to load it again.
-                session.replace_graph(image_ref, graph);
                 self.show_other_edits();
             }
             Err(e) => self.show_error("Failed to load variant", &e),
@@ -1145,6 +1157,7 @@ impl LumenarkApp {
             .show(ui, |ui| match tab {
                 DevelopTab::Lens => self.ui_lens(ui),
                 DevelopTab::Crop => self.ui_crop_settings(ui),
+                DevelopTab::History => self.ui_history(ui),
                 _ => self.ui_info(ui),
             });
     }

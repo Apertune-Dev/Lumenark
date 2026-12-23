@@ -33,6 +33,7 @@ pub enum Icon {
     Color,
     Lens,
     Info,
+    History,
 }
 
 impl LumenarkApp {
@@ -365,6 +366,12 @@ impl Icon {
                 painter.circle_stroke(at(9.0, 9.0), 7.5, stroke);
                 painter.circle_filled(at(9.0, 5.5), 1.2, color);
                 line(&[(9.0, 8.2), (9.0, 13.0)]);
+            }
+            Self::History => {
+                // A clock: a circle with two hands.
+                painter.circle_stroke(at(9.0, 9.0), 7.5, stroke);
+                line(&[(9.0, 9.0), (9.0, 4.5)]);
+                line(&[(9.0, 9.0), (12.5, 10.5)]);
             }
             Self::Undo => {
                 // Curved arrow pointing left.

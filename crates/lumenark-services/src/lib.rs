@@ -6,6 +6,7 @@
 
 mod error;
 mod export;
+mod history;
 mod import;
 mod layers;
 mod library;
@@ -18,6 +19,7 @@ pub use error::ServiceError;
 pub use export::{
     ExportJob, ExportOutcome, OverwritePolicy, export_image, export_image_with_policy,
 };
+pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded};
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,

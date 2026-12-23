@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use lumenark_catalog::Catalog;
+use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{
     ADJUSTMENT_RANGE, Adjustments, EditGraph, Geometry, ImageRef, LayerId, LayerType,
     LensCorrection, MaskShape, WhiteBalance,
@@ -13,9 +13,7 @@ use lumenark_image::{
 };
 
 use crate::error::ServiceError;
-
-/// Steps that can be undone. A step is small, except for long brush strokes.
-const MAX_UNDO_STEPS: usize = 100;
+use crate::history::History;
 
 /// One open image: its catalog reference, edits, and unedited photo.
 ///
@@ -62,24 +60,6 @@ impl SubjectSearch {
     }
 }
 
-/// Edits before and after the current ones.
-struct History {
-    /// Edits at the end of the latest step.
-    current: EditGraph,
-    undo: Vec<EditGraph>,
-    redo: Vec<EditGraph>,
-}
-
-impl History {
-    fn new(graph: &EditGraph) -> Self {
-        Self {
-            current: graph.clone(),
-            undo: Vec::new(),
-            redo: Vec::new(),
-        }
-    }
-}
-
 impl ImageSession {
     pub(crate) fn new(
         image_ref: ImageRef,
@@ -87,11 +67,12 @@ impl ImageSession {
         photo: Photo,
         metadata: Metadata,
         detected_lens: Option<String>,
+        history: History,
     ) -> Self {
         Self {
             shot: metadata.shot(),
             detected_lens,
-            history: History::new(&graph),
+            history,
             image_ref,
             graph,
             photo: Arc::new(photo),
@@ -286,61 +267,78 @@ impl ImageSession {
     ///
     /// Does nothing if there were none.
     pub fn finish_step(&mut self) {
-        if self.graph == self.history.current {
-            return;
-        }
-        let before = std::mem::replace(&mut self.history.current, self.graph.clone());
-        self.history.undo.push(before);
-        if self.history.undo.len() > MAX_UNDO_STEPS {
-            self.history.undo.remove(0);
-        }
-        self.history.redo.clear();
+        self.history.finish_step(&self.graph);
     }
 
     /// Go back by one step. Returns whether there was one.
     pub fn undo(&mut self) -> bool {
         self.finish_step();
-        let Some(graph) = self.history.undo.pop() else {
+        let Some(graph) = self.history.undo() else {
             return false;
         };
-        self.graph = graph.clone();
-        let undone = std::mem::replace(&mut self.history.current, graph);
-        self.history.redo.push(undone);
+        self.graph = graph;
         true
     }
 
     /// Repeat the step that was undone last. Returns whether there was one.
     pub fn redo(&mut self) -> bool {
         self.finish_step();
-        let Some(graph) = self.history.redo.pop() else {
+        let Some(graph) = self.history.redo() else {
             return false;
         };
-        self.graph = graph.clone();
-        let before = std::mem::replace(&mut self.history.current, graph);
-        self.history.undo.push(before);
+        self.graph = graph;
         true
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.history.undo.is_empty() || self.graph != self.history.current
+        self.history.can_undo(&self.graph)
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.history.redo.is_empty() && self.graph == self.history.current
+        self.history.can_redo(&self.graph)
     }
 
-    /// Save the edits to the catalog.
-    pub fn save(&self, catalog: &Catalog) -> Result<(), ServiceError> {
-        catalog.update_edit_graph(self.image_ref.id, &self.graph)?;
+    /// The history of the open image, for the UI.
+    pub fn history(&self) -> &History {
+        &self.history
+    }
+
+    /// Revert to the state at `position`, appended as a new step. Returns
+    /// whether the state changed.
+    pub fn revert_to(&mut self, position: i64) -> bool {
+        self.finish_step();
+        let Some(graph) = self.history.revert_to(position) else {
+            return false;
+        };
+        self.graph = graph;
+        true
+    }
+
+    /// Name the current state as a snapshot.
+    pub fn create_snapshot(&mut self, name: &str) {
+        self.history.create_snapshot(name, &self.graph);
+    }
+
+    /// Save the edits and the history to the catalog, in one transaction.
+    pub fn save(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
+        let (new_entries, renamed) = self.history.pending_save();
+        let save = HistorySave {
+            graph: &self.graph,
+            position: self.history.current_position(),
+            new_entries: &new_entries,
+            renamed: &renamed,
+        };
+        let pruned = catalog.save_history(self.image_ref.id, &save)?;
+        self.history.mark_saved(&pruned);
         Ok(())
     }
 
     /// Replace the edit graph, used when switching between virtual copies.
     ///
-    /// Also updates the image reference so saves go to the correct variant. The
-    /// steps that could be undone belong to the other copy, so they are dropped.
-    pub fn replace_graph(&mut self, image_ref: ImageRef, graph: EditGraph) {
-        self.history = History::new(&graph);
+    /// Also updates the image reference so saves go to the correct variant, and
+    /// the history, which belongs to the other copy.
+    pub fn replace_graph(&mut self, image_ref: ImageRef, graph: EditGraph, history: History) {
+        self.history = history;
         self.image_ref = image_ref;
         self.graph = graph;
     }

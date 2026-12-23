@@ -81,7 +81,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Layers have no thumbnails | Unassigned |
 | White balance has no Kelvin values or presets. RAW files start with the value of the camera | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |
-| Undo steps are lost when another photo or virtual copy is opened | With the history stack |
 | Exports to an existing file ask in the system's file dialog. The choices "rename" and "skip" exist in `lumenark-services` but not in the app | With export presets |
 | Importing by USB was tested with a simulated camera only | Before the first release (needs hardware) |
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |

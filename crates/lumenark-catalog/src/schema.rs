@@ -8,7 +8,13 @@ use crate::error::CatalogError;
 ///
 /// To change the schema, append a step. Never edit an existing one, because
 /// catalogs in the wild have already run it.
-const MIGRATIONS: &[&str] = &[SCHEMA_V1, VIRTUAL_COPIES, LIBRARY, KEYWORDS_AND_RULES];
+const MIGRATIONS: &[&str] = &[
+    SCHEMA_V1,
+    VIRTUAL_COPIES,
+    LIBRARY,
+    KEYWORDS_AND_RULES,
+    HISTORY,
+];
 
 /// SQL statements to create the initial schema.
 const SCHEMA_V1: &str = "
@@ -104,6 +110,29 @@ CREATE TABLE keyword_images (
     PRIMARY KEY (keyword_id, image_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_keyword_images_image ON keyword_images(image_id);
+";
+
+/// Version 5: the edit history of every image.
+///
+/// Every image starts with entry 0, which holds the edit graph it had when the
+/// history was introduced. `history_position` marks the entry that matches the
+/// current edit graph.
+const HISTORY: &str = "
+CREATE TABLE history_entries (
+    id INTEGER PRIMARY KEY,
+    image_id TEXT NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    name TEXT,
+    edit_graph TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (image_id, position)
+);
+CREATE INDEX idx_history_entries_image ON history_entries(image_id, position);
+
+ALTER TABLE images ADD COLUMN history_position INTEGER NOT NULL DEFAULT 0;
+
+INSERT INTO history_entries (image_id, position, name, edit_graph, created_at)
+SELECT id, 0, NULL, edit_graph, imported_at FROM images;
 ";
 
 /// Initialize a new catalog database with the current schema.
@@ -225,5 +254,34 @@ mod tests {
             migrate(&conn),
             Err(CatalogError::UnsupportedVersion { found: 99, .. })
         ));
+    }
+
+    #[test]
+    fn test_history_upgrade_starts_entry_zero() {
+        let conn = v1_catalog();
+        conn.execute(
+            "INSERT INTO images VALUES ('id', '/a.jpg', 'a.jpg', 3, 2, 'jpeg', 'h', 't', 'edits')",
+            [],
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        let row: (i64, Option<String>, String) = conn
+            .query_row(
+                "SELECT position, name, edit_graph FROM history_entries WHERE image_id = 'id'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (0, None, "edits".into()));
+        let position: i64 = conn
+            .query_row(
+                "SELECT history_position FROM images WHERE id = 'id'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(position, 0);
     }
 }

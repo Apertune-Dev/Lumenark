@@ -171,6 +171,17 @@ impl Catalog {
             ],
         )?;
 
+        // Every image starts its history with the graph it was inserted with.
+        self.conn.execute(
+            "INSERT INTO history_entries (image_id, position, name, edit_graph, created_at)
+             VALUES (?1, 0, NULL, ?2, ?3)",
+            params![
+                image.id.to_string(),
+                graph_json,
+                chrono::Utc::now().to_rfc3339()
+            ],
+        )?;
+
         debug!(id = %image.id, filename = %image.filename, "Inserted image into catalog");
         Ok(())
     }
@@ -392,7 +403,7 @@ pub(crate) fn image_id(text: &str) -> rusqlite::Result<ImageId> {
 }
 
 /// Report a text column whose content could not be parsed.
-fn invalid_text(
+pub(crate) fn invalid_text(
     source: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
 ) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(0, Type::Text, source.into())

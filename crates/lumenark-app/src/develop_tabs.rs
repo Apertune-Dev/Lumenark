@@ -23,16 +23,18 @@ pub enum DevelopTab {
     /// Not stored. It is shown while the user crops.
     Crop,
     Info,
+    History,
 }
 
 impl DevelopTab {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Light,
         Self::Color,
         Self::Mask,
         Self::Lens,
         Self::Crop,
         Self::Info,
+        Self::History,
     ];
 
     pub fn name(self) -> &'static str {
@@ -43,6 +45,7 @@ impl DevelopTab {
             Self::Lens => "Lens",
             Self::Crop => "Crop",
             Self::Info => "Info",
+            Self::History => "History",
         }
     }
 
@@ -54,6 +57,7 @@ impl DevelopTab {
             Self::Lens => Icon::Lens,
             Self::Crop => Icon::Crop,
             Self::Info => Icon::Info,
+            Self::History => Icon::History,
         }
     }
 
@@ -65,6 +69,7 @@ impl DevelopTab {
             Self::Lens => "Correct distortion, color fringes, and dark corners",
             Self::Crop => "Crop, straighten, turn, or flip the photo",
             Self::Info => "File and camera",
+            Self::History => "Snapshots and edit steps",
         }
     }
 
@@ -78,7 +83,7 @@ impl DevelopTab {
         match self {
             Self::Light => &[AdjustmentKind::Light, AdjustmentKind::Curves],
             Self::Color => &[AdjustmentKind::WhiteBalance, AdjustmentKind::Color],
-            Self::Mask | Self::Lens | Self::Crop | Self::Info => &[],
+            Self::Mask | Self::Lens | Self::Crop | Self::Info | Self::History => &[],
         }
     }
 }
@@ -155,7 +160,7 @@ impl LumenarkApp {
             DevelopTab::Mask => layer.is_some_and(|layer| layer.mask.is_some()),
             DevelopTab::Lens => !graph.lens.is_neutral(),
             DevelopTab::Crop => !graph.geometry.is_neutral(),
-            DevelopTab::Info => false,
+            DevelopTab::Info | DevelopTab::History => false,
         }
     }
 
@@ -195,6 +200,114 @@ impl LumenarkApp {
                 }
             }
         });
+    }
+
+    /// Render the history: snapshots first, then the steps. The current state
+    /// is highlighted, plain steps off the visited path are dimmed. Clicking a
+    /// state reverts to it.
+    pub(crate) fn ui_history(&mut self, ui: &mut egui::Ui) {
+        let (rows, current_named) = {
+            let Some(session) = &self.session else {
+                return;
+            };
+            let history = session.history();
+            let current = history.current_position();
+            let rows = history
+                .log()
+                .iter()
+                .map(|entry| HistoryRow {
+                    position: entry.position,
+                    label: entry
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| format!("Step {}", entry.position)),
+                    named: entry.name.is_some(),
+                    current: entry.position == current,
+                    dimmed: history.is_dimmed(entry.position),
+                    time: entry.created_at.format("%Y-%m-%d %H:%M").to_string(),
+                })
+                .collect::<Vec<_>>();
+            let current_named = history
+                .log()
+                .iter()
+                .any(|entry| entry.position == current && entry.name.is_some());
+            (rows, current_named)
+        };
+
+        let mut create_snapshot = None;
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.snapshot_name).hint_text("Snapshot name"));
+            let label = if current_named {
+                "Rename snapshot"
+            } else {
+                "New snapshot"
+            };
+            if ui.button(label).clicked() && !self.snapshot_name.trim().is_empty() {
+                create_snapshot = Some(self.snapshot_name.trim().to_string());
+            }
+        });
+        if let Some(name) = create_snapshot {
+            self.snapshot_name.clear();
+            if let Some(session) = &mut self.session {
+                session.create_snapshot(&name);
+            }
+            self.mark_edits_dirty();
+        }
+        ui.separator();
+
+        let mut revert_to = None;
+        egui::ScrollArea::vertical()
+            .id_salt("history")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                let snapshots: Vec<&HistoryRow> = rows.iter().filter(|row| row.named).collect();
+                let steps: Vec<&HistoryRow> = rows.iter().filter(|row| !row.named).collect();
+                history_section(ui, "Snapshots", &snapshots, &mut revert_to);
+                history_section(ui, "Steps", &steps, &mut revert_to);
+            });
+
+        if let Some(position) = revert_to
+            && let Some(session) = &mut self.session
+            && session.revert_to(position)
+        {
+            self.mark_edits_dirty();
+        }
+    }
+}
+
+/// One row of the history panel.
+struct HistoryRow {
+    position: i64,
+    label: String,
+    named: bool,
+    current: bool,
+    dimmed: bool,
+    time: String,
+}
+
+/// Render one section of the history panel. Clicking a row reverts to it.
+fn history_section(
+    ui: &mut egui::Ui,
+    title: &str,
+    rows: &[&HistoryRow],
+    revert_to: &mut Option<i64>,
+) {
+    if rows.is_empty() {
+        return;
+    }
+    ui.strong(title);
+    for row in rows {
+        let text = if row.dimmed {
+            egui::RichText::new(&row.label).weak()
+        } else {
+            egui::RichText::new(&row.label)
+        };
+        let response = ui
+            .selectable_label(row.current, text)
+            .on_hover_text(row.time.as_str());
+        if response.clicked() && !row.current {
+            *revert_to = Some(row.position);
+        }
     }
 }
 
