@@ -120,6 +120,8 @@ pub struct LumenarkApp {
     settings_file: SettingsFile,
     /// Whether the settings panel is open.
     settings_open: bool,
+    /// The shortcut currently being rebound in settings, if any.
+    rebinding_shortcut: Option<crate::shortcuts::ShortcutAction>,
     /// Loads and exports photos in the background (ADR-006).
     pub(crate) tasks: Tasks,
     /// Whether a photo is being loaded.
@@ -177,6 +179,7 @@ impl LumenarkApp {
             settings,
             settings_file,
             settings_open: false,
+            rebinding_shortcut: None,
             tasks: Tasks::new()?,
             is_loading: false,
             is_outdated_load: false,
@@ -541,45 +544,179 @@ impl LumenarkApp {
             return;
         }
 
+        // Cancel rebinding when the window closes.
+        if self.rebinding_shortcut.is_some() && !self.settings_open {
+            self.rebinding_shortcut = None;
+        }
+
         let mut open = self.settings_open;
         egui::Window::new("Settings")
             .open(&mut open)
             .collapsible(false)
-            .resizable(false)
+            .resizable(true)
+            .default_size(egui::vec2(420.0, 500.0))
             .show(ctx, |ui| {
-                ui.strong("Theme");
-                ui.horizontal(|ui| {
-                    for preset in ThemePreset::all() {
-                        if ui
-                            .selectable_label(self.settings.theme == *preset, preset.name())
-                            .clicked()
-                        {
-                            self.settings.theme = *preset;
-                            theme::apply_preset(ui.ctx(), *preset);
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.strong("Theme");
+                    ui.horizontal(|ui| {
+                        for preset in ThemePreset::all() {
+                            if ui
+                                .selectable_label(self.settings.theme == *preset, preset.name())
+                                .clicked()
+                            {
+                                self.settings.theme = *preset;
+                                theme::apply_preset(ui.ctx(), *preset);
+                            }
                         }
+                    });
+
+                    ui.separator();
+                    ui.strong("Export");
+                    self.settings.ui_export(ui, "settings");
+
+                    ui.separator();
+                    ui.strong("Screen");
+                    if self.settings.ui_screen(ui) {
+                        self.apply_screen();
                     }
+
+                    ui.separator();
+                    ui.strong("Panels");
+                    if ui.button("Restore layout").clicked() {
+                        self.settings.dock = default_dock();
+                    }
+
+                    ui.separator();
+                    ui.strong("Keyboard Shortcuts");
+                    self.ui_shortcuts(ui);
+
+                    ui.separator();
+                    ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
                 });
-
-                ui.separator();
-                ui.strong("Export");
-                self.settings.ui_export(ui, "settings");
-
-                ui.separator();
-                ui.strong("Screen");
-                if self.settings.ui_screen(ui) {
-                    self.apply_screen();
-                }
-
-                ui.separator();
-                ui.strong("Panels");
-                if ui.button("Restore layout").clicked() {
-                    self.settings.dock = default_dock();
-                }
-
-                ui.separator();
-                ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
             });
         self.settings_open = open;
+        if !open {
+            self.rebinding_shortcut = None;
+        }
+    }
+
+    /// Render the keyboard shortcuts list with rebind interaction.
+    fn ui_shortcuts(&mut self, ui: &mut egui::Ui) {
+        use crate::shortcuts::ShortcutAction;
+
+        // If we're listening for a key press, capture it.
+        if let Some(action) = self.rebinding_shortcut {
+            ui.colored_label(
+                egui::Color32::YELLOW,
+                format!("Press a key for \"{}\"... (Esc to cancel)", action.name()),
+            );
+            let input = ui.input(|i| i.clone());
+            // Check for Escape to cancel.
+            if input.key_pressed(egui::Key::Escape) {
+                self.rebinding_shortcut = None;
+                return;
+            }
+            // Find the first pressed key (non-modifier).
+            for event in &input.events {
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                {
+                    // Ignore pure modifier presses.
+                    if matches!(
+                        key,
+                        egui::Key::ShiftLeft
+                            | egui::Key::ShiftRight
+                            | egui::Key::ControlLeft
+                            | egui::Key::ControlRight
+                            | egui::Key::AltLeft
+                            | egui::Key::AltRight
+                    ) {
+                        continue;
+                    }
+                    let binding = crate::shortcuts::KeyBinding {
+                        key: *key,
+                        primary: modifiers.command,
+                        shift: modifiers.shift,
+                        alt: modifiers.alt,
+                    };
+                    // Check for conflicts.
+                    if let Some(conflict) = self.settings.shortcuts.find_conflict(&binding, action)
+                    {
+                        self.show_status(format!(
+                            "Warning: {} is already bound to \"{}\"",
+                            binding.format(),
+                            conflict.name()
+                        ));
+                    }
+                    self.settings.shortcuts.set(action, binding);
+                    self.rebinding_shortcut = None;
+                    self.save_settings();
+                    return;
+                }
+            }
+            return;
+        }
+
+        // Group shortcuts by category.
+        let mut categories: std::collections::BTreeMap<&str, Vec<ShortcutAction>> =
+            std::collections::BTreeMap::new();
+        for &action in ShortcutAction::ALL {
+            categories
+                .entry(action.category())
+                .or_default()
+                .push(action);
+        }
+
+        for (category, actions) in categories {
+            ui.label(egui::RichText::new(category).strong());
+            egui::Grid::new(("shortcuts", category))
+                .num_columns(3)
+                .spacing(egui::vec2(8.0, 4.0))
+                .show(ui, |ui| {
+                    for &action in &actions {
+                        let binding = self.settings.shortcuts.get(action);
+                        let customized = self.settings.shortcuts.is_customized(action);
+
+                        ui.label(action.name());
+
+                        // Binding button — click to rebind.
+                        let label = if customized {
+                            egui::RichText::new(binding.format()).strong()
+                        } else {
+                            egui::RichText::new(binding.format())
+                        };
+                        if ui.button(label).clicked() {
+                            self.rebinding_shortcut = Some(action);
+                        }
+
+                        // Reset button (only shown for customized bindings).
+                        if customized {
+                            if ui
+                                .small_button("↺")
+                                .on_hover_text("Reset to default")
+                                .clicked()
+                            {
+                                self.settings.shortcuts.reset(action);
+                                self.save_settings();
+                            }
+                        } else {
+                            ui.add_space(24.0);
+                        }
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(4.0);
+        }
+
+        ui.separator();
+        if ui.button("Reset all shortcuts").clicked() {
+            self.settings.shortcuts.reset_all();
+            self.save_settings();
+        }
     }
 
     /// Render the variant (virtual copy) selector.
@@ -766,6 +903,8 @@ impl LumenarkApp {
 
     /// Handle global keyboard shortcuts.
     fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        use crate::shortcuts::ShortcutAction;
+
         // Letters belong to a text field while the user types in it.
         if ctx.text_edit_focused() {
             return;
@@ -774,21 +913,23 @@ impl LumenarkApp {
         if ctx.memory(|memory| memory.top_modal_layer().is_some()) {
             return;
         }
+        // Don't trigger shortcuts while rebinding in settings.
+        if self.rebinding_shortcut.is_some() {
+            return;
+        }
         if self.module == Module::Library {
             self.handle_library_shortcuts(ctx);
             return;
         }
 
-        let shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
-        let command = egui::Modifiers::COMMAND;
-        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+        let shortcuts = self.settings.shortcuts.clone();
 
         // Extra modifiers are ignored, so the ones with Shift come first.
-        if pressed(shift, egui::Key::Z) || pressed(command, egui::Key::Y) {
+        if shortcuts.consume(ShortcutAction::Redo, ctx) {
             self.travel(ImageSession::redo);
-        } else if pressed(command, egui::Key::Z) {
+        } else if shortcuts.consume(ShortcutAction::Undo, ctx) {
             self.travel(ImageSession::undo);
-        } else if pressed(shift, egui::Key::N) {
+        } else if shortcuts.consume(ShortcutAction::NewLayer, ctx) {
             self.set_module(Module::Develop);
             self.add_whole_layer();
         }
@@ -800,16 +941,15 @@ impl LumenarkApp {
     }
 
     fn handle_develop_shortcuts(&mut self, ctx: &egui::Context) {
-        let shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
-        let command = egui::Modifiers::COMMAND;
-        let none = egui::Modifiers::NONE;
-        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+        use crate::shortcuts::ShortcutAction;
+
+        let shortcuts = self.settings.shortcuts.clone();
 
         // They change a slider that has the focus.
         if ctx.memory(|memory| memory.focused().is_none()) {
-            if pressed(none, egui::Key::ArrowLeft) {
+            if shortcuts.consume(ShortcutAction::PreviousPhoto, ctx) {
                 self.open_neighbor(ctx, -1);
-            } else if pressed(none, egui::Key::ArrowRight) {
+            } else if shortcuts.consume(ShortcutAction::NextPhoto, ctx) {
                 self.open_neighbor(ctx, 1);
             }
         }
@@ -818,36 +958,32 @@ impl LumenarkApp {
         {
             self.handle_mark_shortcuts(ctx, &[id]);
         }
-        // Apple keyboards have Backspace where others have Delete.
-        let is_mac = ctx.os() == egui::os::OperatingSystem::Mac;
-        if pressed(shift, egui::Key::G) {
+        if shortcuts.consume(ShortcutAction::UngroupLayers, ctx) {
             self.ungroup_selected_layers();
-        } else if pressed(command, egui::Key::G) {
+        } else if shortcuts.consume(ShortcutAction::GroupLayers, ctx) {
             self.group_selected_layers();
-        } else if pressed(command, egui::Key::J) {
+        } else if shortcuts.consume(ShortcutAction::DuplicateLayer, ctx) {
             self.duplicate_selected_layers();
-        } else if pressed(none, egui::Key::Delete)
-            || (is_mac && pressed(none, egui::Key::Backspace))
-        {
+        } else if shortcuts.consume(ShortcutAction::Delete, ctx) {
             self.delete_selected_layers();
-        } else if pressed(none, egui::Key::OpenBracket) {
+        } else if shortcuts.consume(ShortcutAction::BrushSizeDown, ctx) {
             self.mask_tools.brush.change_size(-0.01);
-        } else if pressed(none, egui::Key::CloseBracket) {
+        } else if shortcuts.consume(ShortcutAction::BrushSizeUp, ctx) {
             self.mask_tools.brush.change_size(0.01);
-        } else if pressed(none, egui::Key::Backslash) && self.session.is_some() {
+        } else if shortcuts.consume(ShortcutAction::ShowBefore, ctx) && self.session.is_some() {
             self.show_before = !self.show_before;
-        } else if pressed(none, egui::Key::O) {
+        } else if shortcuts.consume(ShortcutAction::ToggleMaskOverlay, ctx) {
             self.mask_tools.show_mask = !self.mask_tools.show_mask;
-        } else if pressed(none, egui::Key::T) {
+        } else if shortcuts.consume(ShortcutAction::ToggleFilmstrip, ctx) {
             self.settings.show_filmstrip = !self.settings.show_filmstrip;
             self.save_settings();
-        } else if pressed(none, egui::Key::C) {
+        } else if shortcuts.consume(ShortcutAction::ToolCrop, ctx) {
             self.choose_tool(CanvasTool::Crop);
-        } else if pressed(none, egui::Key::B) {
+        } else if shortcuts.consume(ShortcutAction::ToolBrush, ctx) {
             self.choose_tool(CanvasTool::Brush);
-        } else if pressed(none, egui::Key::H)
-            || pressed(none, egui::Key::Escape)
-            || (self.mask_tools.tool.is_crop() && pressed(none, egui::Key::Enter))
+        } else if shortcuts.consume(ShortcutAction::ToolCursor, ctx)
+            || shortcuts.consume(ShortcutAction::Cancel, ctx)
+            || (self.mask_tools.tool.is_crop() && shortcuts.consume(ShortcutAction::OpenPhoto, ctx))
         {
             self.choose_tool(CanvasTool::None);
         }

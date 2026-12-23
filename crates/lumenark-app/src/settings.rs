@@ -39,6 +39,8 @@ pub struct Settings {
     /// Layout of the side panels.
     #[serde(deserialize_with = "dock_or_default")]
     pub dock: DockState<Tab>,
+    /// Customizable keyboard shortcuts.
+    pub shortcuts: crate::shortcuts::Shortcuts,
 }
 
 /// How the screen shows colors.
@@ -76,6 +78,7 @@ impl Default for Settings {
             import: ImportSettings::default(),
             show_filmstrip: true,
             dock: default_dock(),
+            shortcuts: crate::shortcuts::Shortcuts::default(),
         }
     }
 }
