@@ -1,0 +1,737 @@
+//! The sidebar of the Library module: virtual folders and keywords.
+//!
+//! Both are trees that work in the same way, so they share this code.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use eframe::egui::{self, Align2, FontId, Rect, Sense, pos2, vec2};
+use lumenark_core::{FolderId, ImageId, KeywordId, Place};
+use lumenark_services::Library;
+
+use crate::app::LumenarkApp;
+use crate::library_view::{DraggedPhotos, LibraryView, photo_count};
+
+/// A folder or a keyword.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Node {
+    Folder(FolderId),
+    Keyword(KeywordId),
+}
+
+impl Node {
+    fn of_place(place: Place) -> Option<Self> {
+        match place {
+            Place::Folder(id) => Some(Self::Folder(id)),
+            Place::Keyword(id) => Some(Self::Keyword(id)),
+            Place::AllPhotos | Place::Unsorted => None,
+        }
+    }
+
+    fn place(self) -> Place {
+        match self {
+            Self::Folder(id) => Place::Folder(id),
+            Self::Keyword(id) => Place::Keyword(id),
+        }
+    }
+
+    fn is_folder(self) -> bool {
+        matches!(self, Self::Folder(_))
+    }
+}
+
+/// What the sidebar shows about a node.
+#[derive(Debug, Clone)]
+pub(crate) struct Entry {
+    pub node: Node,
+    pub name: String,
+    pub is_smart: bool,
+}
+
+/// Folders or keywords by their parent, in the order in which they are shown.
+#[derive(Default)]
+pub(crate) struct NodeTree {
+    children: HashMap<Option<Node>, Vec<Entry>>,
+    parents: HashMap<Node, (Option<Node>, String)>,
+}
+
+impl NodeTree {
+    pub fn of_folders(library: &Library) -> Self {
+        let mut tree = Self::default();
+        for folder in library.folders() {
+            let entry = Entry {
+                node: Node::Folder(folder.id),
+                name: folder.name.clone(),
+                is_smart: folder.rule.is_some(),
+            };
+            tree.insert(folder.parent.map(Node::Folder), entry);
+        }
+        tree
+    }
+
+    pub fn of_keywords(library: &Library) -> Self {
+        let mut tree = Self::default();
+        for keyword in library.keywords() {
+            let entry = Entry {
+                node: Node::Keyword(keyword.id),
+                name: keyword.name.clone(),
+                is_smart: false,
+            };
+            tree.insert(keyword.parent.map(Node::Keyword), entry);
+        }
+        tree
+    }
+
+    fn insert(&mut self, parent: Option<Node>, entry: Entry) {
+        self.parents
+            .insert(entry.node, (parent, entry.name.clone()));
+        self.children.entry(parent).or_default().push(entry);
+    }
+
+    pub fn children(&self, parent: Option<Node>) -> &[Entry] {
+        self.children.get(&parent).map_or(&[], Vec::as_slice)
+    }
+
+    fn name(&self, node: Node) -> Option<&str> {
+        self.parents.get(&node).map(|(_, name)| name.as_str())
+    }
+
+    /// Names of a node and the nodes around it.
+    pub fn path(&self, node: Node) -> String {
+        let mut names = Vec::new();
+        let mut next = Some(node);
+        while let Some((parent, name)) = next.and_then(|node| self.parents.get(&node)) {
+            names.push(name.as_str());
+            next = *parent;
+        }
+        names.reverse();
+        names.join("/")
+    }
+
+    /// Whether `inner` is `outer` or somewhere inside of it.
+    fn contains(&self, outer: Node, inner: Node) -> bool {
+        let mut next = Some(inner);
+        while let Some(node) = next {
+            if node == outer {
+                return true;
+            }
+            next = self.parents.get(&node).and_then(|(parent, _)| *parent);
+        }
+        false
+    }
+
+    /// All entries, with everything inside of an entry directly after it.
+    pub fn all(&self) -> Vec<&Entry> {
+        let mut all = Vec::new();
+        let mut next: Vec<_> = self.children(None).iter().rev().collect();
+        while let Some(entry) = next.pop() {
+            all.push(entry);
+            next.extend(self.children(Some(entry.node)).iter().rev());
+        }
+        all
+    }
+
+    /// Whether `node` can be put into `target`, where `None` is the top level.
+    fn accepts(&self, node: Node, target: Option<&Entry>) -> bool {
+        target.is_none_or(|target| {
+            target.node.is_folder() == node.is_folder()
+                && !target.is_smart
+                && !self.contains(node, target.node)
+        })
+    }
+}
+
+/// A folder or keyword that is dragged in the sidebar.
+struct DraggedNode(Node);
+
+/// Something to do with a folder or keyword.
+enum Action {
+    Show(Place),
+    CreateFolder(Option<FolderId>),
+    CreateKeyword(Option<KeywordId>),
+    StartRenaming(Node),
+    Rename(Node, String),
+    AskToDelete(Node),
+    Import(Option<FolderId>),
+    EditRule(FolderId),
+    Toggle(Node),
+    AddPhotos(Node, Vec<ImageId>),
+    Move(Node, Option<Node>),
+    Merge(KeywordId, KeywordId),
+}
+
+impl LumenarkApp {
+    /// Render the places, folders, and keywords.
+    pub(crate) fn ui_sidebar(&mut self, ui: &mut egui::Ui) {
+        let mut action = None;
+        ui.add_space(6.0);
+        ui.add_enabled_ui(self.catalog.is_some(), |ui| {
+            let button = egui::Button::new("Import photos…");
+            if ui.add_sized([ui.available_width(), 26.0], button).clicked() {
+                action = Some(Action::Import(self.library.folder_for_import()));
+            }
+        });
+        ui.separator();
+
+        let view = &mut self.library;
+        for (place, name, count) in [
+            (Place::AllPhotos, "All photos", view.counts.all),
+            (Place::Unsorted, "In no folder", view.counts.unsorted),
+        ] {
+            let row = Row::new(ui, 0, view.place == place, Sense::click());
+            if row.paint(ui, name, count).clicked() {
+                action = Some(Action::Show(place));
+            }
+        }
+
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                let folders = Rc::clone(&view.folders);
+                let create = Action::CreateFolder(None);
+                view.ui_header(ui, &folders, "Folders", create, &mut action);
+                view.ui_nodes(ui, &folders, None, 0, &mut action);
+                if folders.children(None).is_empty() {
+                    ui.weak("Create a folder, then drag photos onto it.");
+                }
+                let keywords = Rc::clone(&view.keywords);
+                let create = Action::CreateKeyword(None);
+                view.ui_header(ui, &keywords, "Keywords", create, &mut action);
+                view.ui_nodes(ui, &keywords, None, 0, &mut action);
+                if keywords.children(None).is_empty() {
+                    ui.weak("Select photos to add keywords to them.");
+                }
+            });
+        ui_dragged_node(ui.ctx(), view);
+        if let Some(action) = action {
+            self.apply_node_action(ui.ctx(), action);
+        }
+    }
+
+    fn apply_node_action(&mut self, ctx: &egui::Context, action: Action) {
+        let view = &mut self.library;
+        match action {
+            Action::Show(place) => {
+                view.place = place;
+                view.refresh();
+            }
+            Action::CreateFolder(parent) => {
+                let id = self.change_library(|library, catalog| {
+                    library.create_folder(catalog, parent, "New folder")
+                });
+                if let Some(id) = id {
+                    self.library.start_renaming(Node::Folder(id));
+                }
+            }
+            Action::CreateKeyword(parent) => {
+                let id = self.change_library(|library, catalog| {
+                    library.create_keyword(catalog, parent, "New keyword")
+                });
+                if let Some(id) = id {
+                    self.library.start_renaming(Node::Keyword(id));
+                }
+            }
+            Action::StartRenaming(node) => view.start_renaming(node),
+            Action::Rename(node, name) => {
+                self.change_library(|library, catalog| match node {
+                    Node::Folder(id) => library.rename_folder(catalog, id, &name),
+                    Node::Keyword(id) => library.rename_keyword(catalog, id, &name),
+                });
+            }
+            Action::AskToDelete(node) => view.node_to_delete = Some(node),
+            Action::Import(folder) => self.open_import_dialog(ctx, folder),
+            Action::EditRule(id) => view.start_editing_rule(id),
+            Action::Toggle(node) => {
+                if !view.closed_nodes.remove(&node) {
+                    view.closed_nodes.insert(node);
+                }
+            }
+            Action::AddPhotos(node, photos) => self.add_to_node(node, &photos),
+            Action::Move(node, parent) => self.move_node(node, parent),
+            Action::Merge(from, into) => {
+                self.change_library(|library, catalog| library.merge_keyword(catalog, from, into));
+            }
+        }
+    }
+
+    fn move_node(&mut self, node: Node, parent: Option<Node>) {
+        let result = self.change_library(|library, catalog| match (node, parent) {
+            (Node::Folder(id), Some(Node::Folder(parent))) => {
+                library.move_folder(catalog, id, Some(parent))
+            }
+            (Node::Folder(id), _) => library.move_folder(catalog, id, None),
+            (Node::Keyword(id), Some(Node::Keyword(parent))) => {
+                library.move_keyword(catalog, id, Some(parent))
+            }
+            (Node::Keyword(id), _) => library.move_keyword(catalog, id, None),
+        });
+        if result.is_some()
+            && let Some(parent) = parent
+        {
+            self.library.closed_nodes.remove(&parent);
+        }
+    }
+
+    /// Show photos in a folder as well, or give them a keyword.
+    pub(crate) fn add_to_node(&mut self, node: Node, ids: &[ImageId]) {
+        let library = &self.library.library;
+        let existing = match node {
+            Node::Folder(id) => library.count_in_folder(id, ids),
+            Node::Keyword(id) => library.count_with_keyword(id, ids),
+        };
+        let result = self.change_library(|library, catalog| match node {
+            Node::Folder(id) => library.add_to_folder(catalog, id, ids),
+            Node::Keyword(id) => library.add_keyword(catalog, id, ids),
+        });
+        if result.is_some() {
+            let name = self.library.tree_of(node).name(node).unwrap_or_default();
+            let message = match ids.len() - existing {
+                0 => format!("Already in {name}"),
+                added => format!("Added {} to {name}", photo_count(added)),
+            };
+            self.show_status(message);
+        }
+    }
+
+    /// Ask before deleting a folder or keyword.
+    pub(crate) fn ui_delete_node(&mut self, ctx: &egui::Context) {
+        let Some(node) = self.library.node_to_delete else {
+            return;
+        };
+        let name = self.library.tree_of(node).name(node).unwrap_or_default();
+        let (title, text) = match node {
+            Node::Folder(id) if self.library.library.rule_of(Place::Folder(id)).is_some() => (
+                format!("Delete the smart folder {name}?"),
+                "All photos stay in the library.",
+            ),
+            Node::Folder(_) => (
+                format!("Delete the folder {name}?"),
+                "Its subfolders are deleted as well. All photos stay in the library.",
+            ),
+            Node::Keyword(_) => (
+                format!("Delete the keyword {name}?"),
+                "It is removed from all photos, with the keywords inside of it. \
+                 The photos stay in the library.",
+            ),
+        };
+        if let Some(is_confirmed) = ui_confirm(ctx, &title, text, "Delete") {
+            self.library.node_to_delete = None;
+            if is_confirmed {
+                self.change_library(|library, catalog| match node {
+                    Node::Folder(id) => library.delete_folder(catalog, id),
+                    Node::Keyword(id) => library.delete_keyword(catalog, id),
+                });
+            }
+        }
+    }
+}
+
+impl LibraryView {
+    pub(crate) fn tree_of(&self, node: Node) -> &NodeTree {
+        if node.is_folder() {
+            &self.folders
+        } else {
+            &self.keywords
+        }
+    }
+
+    /// The selected folder, if photos can be put into it.
+    fn folder_for_import(&self) -> Option<FolderId> {
+        match self.place {
+            Place::Folder(id) if self.library.rule_of(self.place).is_none() => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Show the text field for the name of a folder or keyword.
+    pub(crate) fn start_renaming(&mut self, node: Node) {
+        let Some((parent, name)) = self.tree_of(node).parents.get(&node).cloned() else {
+            return;
+        };
+        self.renamed_node = Some((node, name));
+        if let Some(parent) = parent {
+            self.closed_nodes.remove(&parent);
+        }
+    }
+
+    /// Render the title of a tree with its buttons. Nodes that are dropped on it
+    /// move to the top level.
+    fn ui_header(
+        &self,
+        ui: &mut egui::Ui,
+        tree: &NodeTree,
+        title: &str,
+        create: Action,
+        action: &mut Option<Action>,
+    ) {
+        ui.add_space(8.0);
+        let is_folders = matches!(create, Action::CreateFolder(_));
+        let row = ui.horizontal(|ui| {
+            ui.strong(title).on_hover_text(if is_folders {
+                "Folders exist only in Lumenark. A photo can be in several of them, \
+                 and its file is never moved"
+            } else {
+                "A photo with a keyword is also found by the keywords around it"
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let selected = Node::of_place(self.place);
+                let selected = selected.filter(|node| node.is_folder() == is_folders);
+                let entry = tree.all().into_iter().find(|e| Some(e.node) == selected);
+                ui.add_enabled_ui(entry.is_some(), |ui| {
+                    ui.menu_button("…", |ui| {
+                        if let Some(entry) = entry {
+                            ui_node_menu(ui, tree, entry, action);
+                        }
+                    })
+                    .response
+                    .on_hover_text("Change what is selected below")
+                    .on_disabled_hover_text("Select something below first");
+                });
+                let hint = if is_folders {
+                    "New folder"
+                } else {
+                    "New keyword"
+                };
+                if ui.button("+").on_hover_text(hint).clicked() {
+                    *action = Some(create);
+                }
+            });
+        });
+        let target = ui.interact(
+            row.response.rect,
+            ui.scope_id().with(("header", title)),
+            Sense::hover(),
+        );
+        if let Some(dragged) = target.dnd_hover_payload::<DraggedNode>()
+            && dragged.0.is_folder() == is_folders
+        {
+            paint_target(ui, target.rect);
+            if target.dnd_release_payload::<DraggedNode>().is_some() {
+                *action = Some(Action::Move(dragged.0, None));
+            }
+        }
+    }
+
+    /// Render the nodes in `parent`, and everything inside of them.
+    fn ui_nodes(
+        &mut self,
+        ui: &mut egui::Ui,
+        tree: &NodeTree,
+        parent: Option<Node>,
+        depth: usize,
+        action: &mut Option<Action>,
+    ) {
+        for entry in tree.children(parent) {
+            let node = entry.node;
+            if let Some((_, name)) = self.renamed_node.as_mut().filter(|(r, _)| *r == node) {
+                if let Some(is_accepted) = ui_node_name(ui, node, name) {
+                    let name = name.trim().to_string();
+                    if is_accepted && !name.is_empty() && name != entry.name {
+                        *action = Some(Action::Rename(node, name));
+                    }
+                    self.renamed_node = None;
+                }
+            } else {
+                self.ui_node(ui, tree, entry, depth, action);
+            }
+            if !self.closed_nodes.contains(&node) {
+                self.ui_nodes(ui, tree, Some(node), depth + 1, action);
+            }
+        }
+    }
+
+    fn ui_node(
+        &self,
+        ui: &mut egui::Ui,
+        tree: &NodeTree,
+        entry: &Entry,
+        depth: usize,
+        action: &mut Option<Action>,
+    ) {
+        let node = entry.node;
+        let is_selected = self.place == node.place();
+        let row = Row::new(ui, depth, is_selected, Sense::click_and_drag());
+        let count = self.counts.nodes.get(&node).copied().unwrap_or_default();
+        let arrow = row.arrow;
+        let response = if entry.is_smart {
+            row.paint(ui, &format!("⚡ {}", entry.name), count)
+        } else {
+            row.paint(ui, &entry.name, count)
+        };
+        if !tree.children(Some(node)).is_empty() {
+            let is_open = !self.closed_nodes.contains(&node);
+            let arrow_id = ui.scope_id().with(("node arrow", node));
+            let response = ui.interact(arrow, arrow_id, Sense::click());
+            let openness = if is_open { 1.0 } else { 0.0 };
+            let shape = response.clone().with_new_rect(arrow.shrink(4.0));
+            egui::collapsing_header::paint_default_icon(ui, openness, &shape);
+            if response.clicked() {
+                *action = Some(Action::Toggle(node));
+            }
+        }
+
+        if response.clicked() {
+            *action = Some(Action::Show(node.place()));
+        }
+        response.dnd_set_drag_payload(DraggedNode(node));
+        if response.dnd_hover_payload::<DraggedPhotos>().is_some() {
+            if entry.is_smart {
+                ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
+            } else {
+                paint_target(ui, response.rect);
+                if let Some(photos) = response.dnd_release_payload::<DraggedPhotos>() {
+                    *action = Some(Action::AddPhotos(node, photos.0.clone()));
+                }
+            }
+        }
+        if let Some(dragged) = response.dnd_hover_payload::<DraggedNode>()
+            && tree.accepts(dragged.0, Some(entry))
+        {
+            paint_target(ui, response.rect);
+            if response.dnd_release_payload::<DraggedNode>().is_some() {
+                *action = Some(Action::Move(dragged.0, Some(node)));
+            }
+        }
+        response.context_menu(|ui| ui_node_menu(ui, tree, entry, action));
+    }
+}
+
+/// A line in the sidebar.
+struct Row {
+    response: egui::Response,
+    /// Space for the arrow that shows what is inside.
+    arrow: Rect,
+    is_selected: bool,
+}
+
+impl Row {
+    const HEIGHT: f32 = 22.0;
+    const INDENT: f32 = 14.0;
+
+    fn new(ui: &mut egui::Ui, depth: usize, is_selected: bool, sense: Sense) -> Self {
+        let size = vec2(ui.available_width(), Self::HEIGHT);
+        let (rect, response) = ui.allocate_exact_size(size, sense);
+        let start = rect.min + vec2(depth as f32 * Self::INDENT, 0.0);
+        let arrow = Rect::from_min_size(start, vec2(18.0, Self::HEIGHT));
+        Self {
+            response,
+            arrow,
+            is_selected,
+        }
+    }
+
+    fn paint(self, ui: &egui::Ui, name: &str, count: usize) -> egui::Response {
+        let rect = self.response.rect;
+        let visuals = ui.visuals();
+        let color = if self.is_selected {
+            ui.painter()
+                .rect_filled(rect, 3.0, visuals.selection.bg_fill);
+            visuals.selection.stroke.color
+        } else {
+            if self.response.hovered() {
+                let hovered = visuals.widgets.inactive.weak_bg_fill;
+                ui.painter().rect_filled(rect, 3.0, hovered);
+            }
+            visuals.text_color()
+        };
+        let end = rect.right_center() - vec2(6.0, 0.0);
+        let font = FontId::proportional(12.0);
+        let align = Align2::RIGHT_CENTER;
+        let count = ui.painter().text(end, align, count, font, color);
+        let start = pos2(self.arrow.right() + 2.0, rect.center().y);
+        let space = Rect::from_min_max(
+            pos2(start.x, rect.top()),
+            pos2(count.left() - 6.0, rect.bottom()),
+        );
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        ui.painter_at(space.intersect(ui.clip_rect())).text(
+            start,
+            Align2::LEFT_CENTER,
+            name,
+            font,
+            color,
+        );
+        self.response
+    }
+}
+
+fn paint_target(ui: &egui::Ui, rect: Rect) {
+    let stroke = egui::Stroke::new(2.0, ui.visuals().selection.bg_fill);
+    let inside = egui::StrokeKind::Inside;
+    ui.painter().rect_stroke(rect, 3.0, stroke, inside);
+}
+
+fn ui_node_menu(ui: &mut egui::Ui, tree: &NodeTree, entry: &Entry, action: &mut Option<Action>) {
+    let node = entry.node;
+    match node {
+        Node::Folder(id) if entry.is_smart => {
+            if ui.button("Edit rule").clicked() {
+                *action = Some(Action::EditRule(id));
+            }
+        }
+        Node::Folder(id) => {
+            if ui.button("Import into folder…").clicked() {
+                *action = Some(Action::Import(Some(id)));
+            }
+            if ui.button("New subfolder").clicked() {
+                *action = Some(Action::CreateFolder(Some(id)));
+            }
+        }
+        Node::Keyword(id) => {
+            if ui.button("New keyword inside").clicked() {
+                *action = Some(Action::CreateKeyword(Some(id)));
+            }
+        }
+    }
+    if ui.button("Rename").clicked() {
+        *action = Some(Action::StartRenaming(node));
+    }
+    ui.menu_button("Move to", |ui| {
+        if ui.button("Top level").clicked() {
+            *action = Some(Action::Move(node, None));
+        }
+        if let Some(target) = ui_target_choice(ui, tree, node) {
+            *action = Some(Action::Move(node, Some(target)));
+        }
+    });
+    if let Node::Keyword(id) = node {
+        ui.menu_button("Merge into", |ui| {
+            if let Some(Node::Keyword(target)) = ui_target_choice(ui, tree, node) {
+                *action = Some(Action::Merge(id, target));
+            }
+        })
+        .response
+        .on_hover_text("Replace this keyword by another one on all photos");
+    }
+    if ui.button("Delete…").clicked() {
+        *action = Some(Action::AskToDelete(node));
+    }
+}
+
+/// Render all places that a node can be moved to. Returns the clicked one.
+fn ui_target_choice(ui: &mut egui::Ui, tree: &NodeTree, node: Node) -> Option<Node> {
+    let mut chosen = None;
+    egui::ScrollArea::vertical()
+        .max_height(320.0)
+        .show(ui, |ui| {
+            for target in tree.all() {
+                if tree.accepts(node, Some(target)) && ui.button(tree.path(target.node)).clicked() {
+                    chosen = Some(target.node);
+                }
+            }
+        });
+    chosen
+}
+
+/// Edit the name of a node. Returns whether to use it once the user is done.
+fn ui_node_name(ui: &mut egui::Ui, node: Node, name: &mut String) -> Option<bool> {
+    let field = ui.make_persistent_id(("node name", node));
+    let is_new = ui.ctx().memory(|memory| !memory.has_focus(field))
+        && egui::TextEdit::load_state(ui.ctx(), field).is_none();
+    let width = ui.available_width();
+    let mut output = egui::TextEdit::singleline(name)
+        .id(field)
+        .desired_width(width)
+        .show(ui);
+    if is_new {
+        // Typing replaces the old name.
+        let range = egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(name.chars().count()),
+        );
+        output.state.cursor.set_char_range(Some(range));
+        output.state.store(ui.ctx(), field);
+        output.response.request_focus();
+        output.response.scroll_to_me(None);
+        return None;
+    }
+    if output.response.lost_focus() {
+        ui.data_mut(|data| data.remove::<egui::text_edit::TextEditState>(field));
+        return Some(!ui.input(|i| i.key_pressed(egui::Key::Escape)));
+    }
+    None
+}
+
+/// Show the name of a dragged folder or keyword next to the pointer.
+fn ui_dragged_node(ctx: &egui::Context, view: &LibraryView) {
+    if let Some(dragged) = egui::DragAndDrop::payload::<DraggedNode>(ctx)
+        && let Some(name) = view.tree_of(dragged.0).name(dragged.0)
+    {
+        ui_drag_label(ctx, name);
+    }
+}
+
+/// Show what is dragged next to the pointer.
+pub(crate) fn ui_drag_label(ctx: &egui::Context, text: &str) {
+    let Some(pointer) = ctx.pointer_interact_pos() else {
+        return;
+    };
+    egui::Area::new(egui::Id::unique("drag label"))
+        .order(egui::Order::Tooltip)
+        .interactable(false)
+        .fixed_pos(pointer + vec2(14.0, 10.0))
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(text));
+        });
+}
+
+/// Ask the user for a confirmation. Returns the answer once there is one.
+pub(crate) fn ui_confirm(
+    ctx: &egui::Context,
+    title: &str,
+    text: &str,
+    accept: &str,
+) -> Option<bool> {
+    let mut answer = None;
+    let modal = egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
+        ui.set_width(340.0);
+        ui.heading(title);
+        ui.label(text);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button(accept).clicked() {
+                answer = Some(true);
+            }
+            if ui.button("Cancel").clicked() {
+                answer = Some(false);
+            }
+        });
+    });
+    answer.or(modal.should_close().then_some(false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_node_tree() {
+        let node = |id| Node::Folder(FolderId(id));
+        let mut tree = NodeTree::default();
+        for (id, parent, name, is_smart) in [
+            (1, None, "Best", true),
+            (3, Some(2), "Italy", false),
+            (2, None, "Trips", false),
+            (4, Some(3), "Rome", false),
+        ] {
+            let entry = Entry {
+                node: node(id),
+                name: name.into(),
+                is_smart,
+            };
+            tree.insert(parent.map(node), entry);
+        }
+        assert_eq!(tree.path(node(4)), "Trips/Italy/Rome");
+        let names: Vec<_> = tree.all().iter().map(|e| e.name.clone()).collect();
+        assert_eq!(names, ["Best", "Trips", "Italy", "Rome"]);
+
+        let accepts = |id, target: usize| tree.accepts(node(id), Some(tree.all()[target]));
+        assert!(accepts(4, 1));
+        assert!(!accepts(4, 0), "smart folders contain nothing");
+        assert!(!accepts(2, 3), "nothing is inside itself");
+        assert!(!accepts(2, 1));
+        assert!(tree.accepts(node(4), None));
+        let keyword = Node::Keyword(KeywordId(9));
+        assert!(!tree.accepts(keyword, Some(tree.all()[1])));
+    }
+}

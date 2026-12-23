@@ -20,5 +20,8 @@ pub use adjustments::{
 pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use error::CoreError;
 pub use image_ref::{ImageFormat, ImageId, ImageRef, compute_file_hash};
-pub use library::{ColorLabel, Flag, Folder, FolderId, MAX_RATING};
+pub use library::{
+    ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place,
+    SmartRule,
+};
 pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};

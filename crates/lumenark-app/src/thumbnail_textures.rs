@@ -66,6 +66,14 @@ impl ThumbnailTextures {
         self.entries.get(&id).is_some_and(|entry| entry.is_missing)
     }
 
+    /// Forget photos that are not in the library any more.
+    pub fn remove(&mut self, ids: &[ImageId]) {
+        self.storage.remove(ids);
+        for id in ids {
+            self.entries.remove(id);
+        }
+    }
+
     /// Load the thumbnail again. The old one is shown until then.
     pub fn invalidate(&mut self, id: ImageId) {
         if let Some(entry) = self.entries.get_mut(&id) {

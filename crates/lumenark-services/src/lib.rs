@@ -25,7 +25,8 @@ pub use layers::{
     set_layer_enabled, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
     set_mask_density, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
-pub use library::{Library, PhotoFilter, Place};
+pub use library::Library;
+pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_image::Renderer;
 pub use photo_import::{
     Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport,

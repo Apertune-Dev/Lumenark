@@ -36,6 +36,9 @@ pub enum ServiceError {
     #[error("The copy differs from the original file")]
     DamagedCopy,
 
+    #[error("A smart folder cannot be based on another smart folder")]
+    NestedRule,
+
     #[error("Cancelled")]
     Cancelled,
 

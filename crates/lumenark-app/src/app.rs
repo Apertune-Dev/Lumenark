@@ -284,6 +284,17 @@ impl LumenarkApp {
         self.show_other_edits();
     }
 
+    /// Close the open photo if it was removed from the library. Its edits are gone.
+    pub(crate) fn close_removed_photo(&mut self, removed: &[ImageId]) {
+        let is_removed = |s: &ImageSession| removed.contains(&s.image_ref().id);
+        if self.session.as_ref().is_some_and(is_removed) {
+            self.session = None;
+            self.unsaved_edits = false;
+            self.histogram.reset();
+            self.show_other_edits();
+        }
+    }
+
     /// Update everything that depends on the edits of the previous image or variant.
     fn show_other_edits(&mut self) {
         self.preview.invalidate();
@@ -722,6 +733,10 @@ impl LumenarkApp {
         // Letters belong to a text field while the user types in it.
         if ctx.text_edit_focused() {
             self.show_mask_overlay = false;
+            return;
+        }
+        // Keys must not change photos behind a dialog.
+        if ctx.memory(|memory| memory.top_modal_layer().is_some()) {
             return;
         }
         if self.module == Module::Library {

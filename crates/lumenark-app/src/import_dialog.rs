@@ -12,6 +12,7 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
+use crate::library_sidebar::Node;
 use crate::tasks::{TaskError, TaskResult};
 
 /// Seconds between updates of the grid while photos are imported.
@@ -113,7 +114,7 @@ impl LumenarkApp {
             return;
         };
         let settings = &mut self.settings.import;
-        let folders = self.library.library.folders();
+        let folders = &self.library.folders;
         let mut starts = false;
         let modal = egui::Modal::new(egui::Id::unique("import")).show(ctx, |ui| {
             ui.set_width(480.0);
@@ -125,16 +126,19 @@ impl LumenarkApp {
             ui.separator();
 
             ui.strong("Folder in the library");
-            let name_of = |id| folders.iter().find(|f| f.id == id).map(|f| f.name.as_str());
-            let selected = dialog.folder.and_then(name_of).unwrap_or("None");
+            let selected = dialog.folder.map(|id| folders.path(Node::Folder(id)));
             egui::ComboBox::from_id_salt("import_folder")
-                .selected_text(selected)
+                .selected_text(selected.unwrap_or_else(|| "None".to_string()))
                 .width(240.0)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut dialog.folder, None, "None");
-                    for folder in folders {
-                        let name = folder_path(folders, folder.id);
-                        ui.selectable_value(&mut dialog.folder, Some(folder.id), name);
+                    for entry in folders.all() {
+                        if let Node::Folder(id) = entry.node
+                            && !entry.is_smart
+                        {
+                            let name = folders.path(entry.node);
+                            ui.selectable_value(&mut dialog.folder, Some(id), name);
+                        }
                     }
                 });
             ui.checkbox(
@@ -360,18 +364,6 @@ fn ui_files(ui: &mut egui::Ui, title: &str, files: &[FailedFile]) {
     }
 }
 
-/// Names of a folder and the folders around it.
-fn folder_path(folders: &[lumenark_core::Folder], id: FolderId) -> String {
-    let mut names = Vec::new();
-    let mut next = Some(id);
-    while let Some(folder) = next.and_then(|id| folders.iter().find(|f| f.id == id)) {
-        names.push(folder.name.as_str());
-        next = folder.parent;
-    }
-    names.reverse();
-    names.join(" / ")
-}
-
 fn summary(report: &ImportReport) -> String {
     let start = if report.is_cancelled {
         "Import stopped"
@@ -408,16 +400,5 @@ mod tests {
         report.is_cancelled = true;
         let expected = "Import stopped: 3 added, 2 already in the library";
         assert_eq!(summary(&report), expected);
-    }
-
-    #[test]
-    fn test_folder_path() {
-        let folder = |id, parent: Option<i64>, name: &str| lumenark_core::Folder {
-            id: FolderId(id),
-            parent: parent.map(FolderId),
-            name: name.into(),
-        };
-        let folders = [folder(1, None, "Trips"), folder(2, Some(1), "Italy")];
-        assert_eq!(folder_path(&folders, FolderId(2)), "Trips / Italy");
     }
 }

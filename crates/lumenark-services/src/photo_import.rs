@@ -454,7 +454,8 @@ mod tests {
     use lumenark_core::Folder;
 
     use super::*;
-    use crate::library::{Library, PhotoFilter, Place};
+    use crate::library::Library;
+    use lumenark_core::{PhotoFilter, Place};
 
     struct Setup {
         dir: tempfile::TempDir,
