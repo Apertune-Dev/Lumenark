@@ -500,17 +500,27 @@ impl LumenarkApp {
     }
 
     /// The watermark configured on the current project, parsed from its JSON
-    /// storage. `None` outside a project, without a watermark, or when the
-    /// stored JSON is damaged (a warning is logged).
+    /// storage. `None` outside a project, without a watermark, when the text
+    /// is empty, or when the stored JSON is damaged (a warning is logged).
     pub(crate) fn current_project_watermark(&self) -> Option<lumenark_core::WatermarkConfig> {
         let json = self.current_project_settings()?.watermark?;
-        match serde_json::from_str(&json) {
-            Ok(config) => Some(config),
+        match serde_json::from_str::<lumenark_core::WatermarkConfig>(&json) {
+            Ok(config) if !config.is_empty() => Some(config),
+            Ok(_) => None,
             Err(e) => {
                 tracing::warn!(error = %e, "Damaged project watermark JSON, ignoring");
                 None
             }
         }
+    }
+
+    /// The watermark to apply on export: the current project's watermark when
+    /// it has one, otherwise the global watermark from the settings.
+    pub(crate) fn current_watermark(&self) -> Option<lumenark_core::WatermarkConfig> {
+        crate::settings::resolve_watermark(
+            self.current_project_watermark(),
+            &self.settings.watermark,
+        )
     }
 
     /// Apply the current project's default develop preset to a photo that has
@@ -837,6 +847,12 @@ impl LumenarkApp {
                             }
                         }
                     });
+
+                    ui.separator();
+                    ui.strong("Watermark");
+                    if self.settings.ui_watermark(ui) {
+                        self.save_settings();
+                    }
 
                     ui.separator();
                     ui.strong("Screen");

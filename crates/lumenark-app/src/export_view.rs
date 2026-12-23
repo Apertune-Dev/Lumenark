@@ -382,7 +382,7 @@ impl LumenarkApp {
             resize: self.settings.export_resize,
             output_sharpening: self.settings.output_sharpening(),
             overwrite_policy: self.settings.export_overwrite_policy,
-            watermark: self.current_project_watermark(),
+            watermark: self.current_watermark(),
         };
 
         // Exporting the open photo uses the live session, so unsaved edits

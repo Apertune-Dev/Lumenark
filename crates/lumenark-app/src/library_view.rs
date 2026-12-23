@@ -78,11 +78,7 @@ pub(crate) struct ProjectSettingsDialog {
     pub export_preset: String,
     /// Whether a watermark is configured (false = none).
     pub watermark_enabled: bool,
-    pub watermark_text: String,
-    pub watermark_position: lumenark_core::WatermarkPosition,
-    pub watermark_scale: f32,
-    pub watermark_opacity: f32,
-    pub watermark_color: lumenark_core::WatermarkColor,
+    pub watermark: lumenark_core::WatermarkConfig,
 }
 
 /// Selected photos in the grid.
