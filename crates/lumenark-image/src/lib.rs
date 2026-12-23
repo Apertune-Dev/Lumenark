@@ -4,6 +4,7 @@
 //! runs. `gpu` is the main renderer. `cpu` is the fallback and the reference that
 //! the GPU results are tested against.
 
+mod brush;
 mod color;
 mod cpu;
 mod decode;
@@ -11,6 +12,7 @@ mod encode;
 mod error;
 mod gpu;
 mod histogram;
+mod metadata;
 mod plan;
 mod renderer;
 mod source;
@@ -19,11 +21,12 @@ mod test_support;
 mod view;
 
 pub use cpu::{apply_edit_graph, render_view};
-pub use decode::{decode_image, image_dimensions};
+pub use decode::{DecodedImage, decode_image, image_dimensions};
 pub use encode::encode_image;
 pub use error::ImageError;
 pub use gpu::{GpuRenderer, GpuSource};
 pub use histogram::Histogram;
+pub use metadata::Metadata;
 pub use renderer::{HistogramTask, Photo, Preview, Renderer};
 pub use source::Source;
 pub use view::View;

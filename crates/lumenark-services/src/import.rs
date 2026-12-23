@@ -1,39 +1,76 @@
 //! Opening image files and registering them in the catalog.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use lumenark_catalog::Catalog;
 use lumenark_core::{EditGraph, ImageFormat, ImageRef, compute_file_hash};
-use lumenark_image::{ImageError, Renderer, decode_image};
+use lumenark_image::{DecodedImage, ImageError, Metadata, Photo, Renderer, decode_image};
 use tracing::info;
 
 use crate::error::ServiceError;
 use crate::session::ImageSession;
 
+/// A decoded photo that is not registered in the catalog yet.
+pub struct LoadedPhoto {
+    path: PathBuf,
+    format: ImageFormat,
+    file_hash: String,
+    photo: Photo,
+    metadata: Metadata,
+}
+
 /// Open an image, adding it to the catalog or restoring its saved edits.
 ///
 /// Without a catalog the image can still be edited, but edits are not saved.
+/// Takes a while for large photos. To keep a window responsive, call
+/// [`load_photo`] on another thread and pass the result to [`open_loaded`].
 pub fn open_image(
     catalog: Option<&Catalog>,
     renderer: &Renderer,
     path: &Path,
 ) -> Result<ImageSession, ServiceError> {
+    open_loaded(catalog, load_photo(renderer, path)?)
+}
+
+/// Read and decode a photo. This is the slow part of opening it.
+pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, ServiceError> {
     info!(path = %path.display(), "Opening image");
 
     let format = supported_format(path)?;
-    let original = decode_image(path)?;
+    let DecodedImage { image, metadata } = decode_image(path)?;
+    Ok(LoadedPhoto {
+        path: path.to_path_buf(),
+        format,
+        file_hash: compute_file_hash(path)?,
+        photo: renderer.prepare(image),
+        metadata,
+    })
+}
+
+/// Start editing a loaded photo. Adds it to the catalog or restores its saved
+/// edits. This is fast.
+pub fn open_loaded(
+    catalog: Option<&Catalog>,
+    loaded: LoadedPhoto,
+) -> Result<ImageSession, ServiceError> {
+    let LoadedPhoto { path, format, .. } = loaded;
+    let [width, height] = loaded.photo.size();
 
     let existing = match catalog {
-        Some(catalog) => catalog.find_by_path(path)?,
+        Some(catalog) => catalog.find_by_path(&path)?,
         None => None,
     };
-
     let (image_ref, graph) = match (catalog, existing) {
-        (Some(catalog), Some(existing)) => catalog.get_image(existing.id)?,
+        (Some(catalog), Some(existing)) => {
+            // Differs when the file was replaced, or was added by a version that
+            // did not turn photos upright.
+            if (existing.width, existing.height) != (width, height) {
+                catalog.update_image_size(&path, width, height)?;
+            }
+            catalog.get_image(existing.id)?
+        }
         (catalog, _) => {
-            let (width, height) = original.dimensions();
-            let file_hash = compute_file_hash(path)?;
-            let image_ref = ImageRef::new(path.to_path_buf(), width, height, format, file_hash);
+            let image_ref = ImageRef::new(path, width, height, format, loaded.file_hash);
             if let Some(catalog) = catalog {
                 catalog.insert_image(&image_ref)?;
             }
@@ -41,12 +78,12 @@ pub fn open_image(
             (image_ref, graph)
         }
     };
-
-    Ok(ImageSession {
+    Ok(ImageSession::new(
         image_ref,
         graph,
-        photo: renderer.prepare(original),
-    })
+        loaded.photo,
+        loaded.metadata,
+    ))
 }
 
 fn supported_format(path: &Path) -> Result<ImageFormat, ImageError> {

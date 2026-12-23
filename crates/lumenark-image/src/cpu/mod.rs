@@ -52,7 +52,11 @@ pub fn render_view(
     graph: &EditGraph,
     view: View,
 ) -> Result<RgbaImage, ImageError> {
-    let plan = Plan::new(graph)?;
+    Ok(render_plan(source, &Plan::new(graph)?, view))
+}
+
+/// Like [`render_view`], for a plan that is ready.
+pub fn render_plan(source: &Source, plan: &Plan, view: View) -> RgbaImage {
     let image = source.image();
     let image_size = [image.width() as f32, image.height() as f32];
 
@@ -79,10 +83,10 @@ pub fn render_view(
             image_size,
             original: [r, g, b],
         };
-        let [r, g, b] = run(&plan, input, backdrops).map(encode_u8);
+        let [r, g, b] = run(plan, input, backdrops).map(encode_u8);
         *pixel = [r, g, b, (alpha * 255.0).round() as u8];
     });
-    Ok(output)
+    output
 }
 
 /// Run a plan for one pixel. `backdrops` is empty scratch space.
@@ -90,8 +94,14 @@ fn run(plan: &Plan, input: MaskInput, backdrops: &mut Vec<Rgb>) -> Rgb {
     let mut color = input.original;
     for step in &plan.steps {
         match step {
-            Step::Apply(Operation::Gain(gain), how) => {
-                color = combine(how, input, color, color.map(|c| c * gain));
+            Step::Apply(operation, how) => {
+                let adjusted = match operation {
+                    Operation::Gain(gain) => color.map(|c| c * gain),
+                    Operation::Tint(tint) => {
+                        std::array::from_fn(|i| color[i].min(1.0) * 0.5 + tint[i] * 0.5)
+                    }
+                };
+                color = combine(how, input, color, adjusted);
             }
             Step::BeginGroup => backdrops.push(color),
             Step::EndGroup(how) => {
@@ -105,7 +115,10 @@ fn run(plan: &Plan, input: MaskInput, backdrops: &mut Vec<Rgb>) -> Rgb {
 }
 
 fn combine(how: &Combine, input: MaskInput, below: Rgb, adjusted: Rgb) -> Rgb {
-    let mask = how.mask.as_ref().map_or(1.0, |m| mask::strength(m, input));
+    let mask = how
+        .mask
+        .as_ref()
+        .map_or(1.0, |m| mask::strength(m, &how.brushes, input));
     let amount = how.opacity * mask;
     if amount <= 0.0 {
         return below;

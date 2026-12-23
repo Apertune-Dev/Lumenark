@@ -3,7 +3,8 @@
 use bytemuck::{Pod, Zeroable};
 use lumenark_core::{BlendMode, Mask, MaskCombine, MaskComponent, MaskShape};
 
-use crate::plan::Combine;
+use crate::brush::Piece;
+use crate::plan::{Combine, Operation};
 use crate::view::View;
 
 /// `Params` in `sample.wgsl`.
@@ -34,11 +35,20 @@ pub struct CombineParams {
     component_count: u32,
     feather: f32,
     density: f32,
+    padding: [u32; 2],
+    /// Added after multiplying with `gain`.
+    tint: [f32; 3],
+    /// Brighter light is reduced to this before multiplying.
+    limit: f32,
 }
 
 impl CombineParams {
-    pub fn new(view: View, image_size: [f32; 2], gain: f32, combine: &Combine) -> Self {
+    pub fn new(view: View, image_size: [f32; 2], operation: Operation, combine: &Combine) -> Self {
         let mask = combine.mask.as_ref();
+        let (gain, tint, limit) = match operation {
+            Operation::Gain(gain) => (gain, [0.0; 3], f32::MAX),
+            Operation::Tint(tint) => (0.5, tint.map(|c| c * 0.5), 1.0),
+        };
         Self {
             origin: view.origin,
             pixel_step: view.pixel_step(),
@@ -51,6 +61,9 @@ impl CombineParams {
             component_count: mask.map_or(0, |m| m.components.len() as u32),
             feather: mask.map_or(0.0, |m| m.feather + m.edge_smoothness),
             density: mask.map_or(1.0, |m| m.density),
+            padding: [0; 2],
+            tint,
+            limit,
         }
     }
 }
@@ -61,7 +74,8 @@ impl CombineParams {
 pub struct ShapeParams {
     combine: u32,
     shape: u32,
-    padding: [u32; 2],
+    first_piece: u32,
+    piece_count: u32,
     a: [f32; 4],
     b: [f32; 4],
 }
@@ -69,11 +83,21 @@ pub struct ShapeParams {
 impl ShapeParams {
     /// Parameters for all shapes of a mask. Never empty, because GPU buffers
     /// cannot be. The shader uses `component_count` instead of the length.
-    pub fn for_mask(mask: Option<&Mask>) -> Vec<Self> {
+    ///
+    /// The pieces of all brushes follow each other in [`PieceParams::for_brushes`].
+    pub fn for_mask(mask: Option<&Mask>, brushes: &[Vec<Piece>]) -> Vec<Self> {
+        let mut first_piece = 0;
         let mut shapes: Vec<Self> = mask
             .iter()
             .flat_map(|mask| &mask.components)
-            .map(Self::new)
+            .zip(brushes)
+            .map(|(component, brush)| {
+                let mut shape = Self::new(component);
+                shape.first_piece = first_piece;
+                shape.piece_count = brush.len() as u32;
+                first_piece += shape.piece_count;
+                shape
+            })
             .collect();
         if shapes.is_empty() {
             shapes.push(Self::zeroed());
@@ -104,11 +128,9 @@ impl ShapeParams {
                 color: [red, green, blue],
                 tolerance,
             } => (3, [red, green, blue, tolerance], [0.0; 4]),
-            // Brush and AI masks have no GPU renderer yet (M4).
-            // Shape 255 signals the shader to output zero.
-            MaskShape::Brush { .. } | MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => {
-                (255, [0.0; 4], [0.0; 4])
-            }
+            MaskShape::Brush { .. } => (4, [0.0; 4], [0.0; 4]),
+            // AI masks have a storage format, but nothing creates them yet.
+            MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => (255, [0.0; 4], [0.0; 4]),
         };
         Self {
             combine: match component.combine {
@@ -117,10 +139,59 @@ impl ShapeParams {
                 MaskCombine::Intersect => 2,
             },
             shape,
-            padding: [0; 2],
+            first_piece: 0,
+            piece_count: 0,
             a,
             b,
         }
+    }
+}
+
+/// `Piece` in `combine.wgsl`: part of a brush stroke. Lengths are in pixels.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub struct PieceParams {
+    low: [f32; 2],
+    high: [f32; 2],
+    first_point: u32,
+    point_count: u32,
+    radius: f32,
+    hardness: f32,
+    strength: f32,
+    erase: u32,
+    ends_stroke: u32,
+    padding: u32,
+}
+
+impl PieceParams {
+    /// Parameters and points of all brushes. Never empty, like the shapes.
+    pub fn for_brushes(
+        brushes: &[Vec<Piece>],
+        [width, height]: [f32; 2],
+    ) -> (Vec<Self>, Vec<[f32; 2]>) {
+        let in_pixels = |[x, y]: [f32; 2]| [x * width, y * height];
+        let mut points = Vec::new();
+        let mut pieces = Vec::new();
+        for piece in brushes.iter().flatten() {
+            pieces.push(Self {
+                low: in_pixels(piece.bounds[0]),
+                high: in_pixels(piece.bounds[1]),
+                first_point: points.len() as u32,
+                point_count: piece.points.len() as u32,
+                radius: piece.radius * width,
+                hardness: piece.hardness,
+                strength: piece.strength,
+                erase: piece.erase.into(),
+                ends_stroke: piece.ends_stroke.into(),
+                padding: 0,
+            });
+            points.extend(piece.points.iter().copied().map(in_pixels));
+        }
+        if pieces.is_empty() {
+            pieces.push(Self::zeroed());
+            points.push([0.0; 2]);
+        }
+        (pieces, points)
     }
 }
 

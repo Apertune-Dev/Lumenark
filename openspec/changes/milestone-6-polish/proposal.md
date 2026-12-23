@@ -1,5 +1,10 @@
 # Proposal: Milestone 6 — Polish & Mask Overlay
 
+**Status: implemented, needs checking by hand (see [tasks](tasks.md))**
+
+The delta specs for this milestone are part of
+[fix-review-findings](../fix-review-findings/), which repaired what did not work.
+
 ## Why
 
 M4–M5 delivered the layer stack UI, canvas mask editing, and keyboard
@@ -30,7 +35,7 @@ overlay visualization that lets users see exactly where a mask is active.
 | Color range eyedropper | ❌ M7 |
 | Color tag multi-select picker | ❌ M7 |
 | Layer thumbnails | ❌ M7 |
-| Undo/redo | ❌ M7 (needs command pattern) |
+| Undo/redo | ❌ M7 (done in fix-review-findings) |
 | Additional adjustment types | ❌ Future |
 
 ## Non-Goals

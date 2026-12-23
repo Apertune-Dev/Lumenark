@@ -84,6 +84,22 @@ impl Layer {
     pub fn group(name: &str, layers: Vec<Layer>) -> Self {
         Self::new(name, LayerType::Group { layers })
     }
+
+    /// The layers inside a group, bottom layer first. Empty for other layers.
+    pub fn children(&self) -> &[Layer] {
+        match &self.layer_type {
+            LayerType::Group { layers } => layers,
+            LayerType::Exposure { .. } => &[],
+        }
+    }
+
+    /// Give this layer and everything inside it new IDs, for use as a copy.
+    pub fn renew_ids(&mut self) {
+        self.id = LayerId::new();
+        if let LayerType::Group { layers } = &mut self.layer_type {
+            layers.iter_mut().for_each(Self::renew_ids);
+        }
+    }
 }
 
 /// What a layer does.
@@ -165,6 +181,60 @@ impl EditGraph {
     /// Add a layer to the top of the stack.
     pub fn add_layer(&mut self, layer: Layer) {
         self.layers.push(layer);
+    }
+
+    /// Find a layer or group, also inside groups.
+    pub fn layer(&self, id: LayerId) -> Option<&Layer> {
+        fn find(layers: &[Layer], id: LayerId) -> Option<&Layer> {
+            layers.iter().find_map(|layer| {
+                if layer.id == id {
+                    Some(layer)
+                } else {
+                    find(layer.children(), id)
+                }
+            })
+        }
+        find(&self.layers, id)
+    }
+
+    /// The list that contains a layer, and the layer's index in it. That is
+    /// either the stack itself or the content of a group.
+    pub fn list_with(&mut self, id: LayerId) -> Option<(&mut Vec<Layer>, usize)> {
+        fn find(layers: &mut Vec<Layer>, id: LayerId) -> Option<(&mut Vec<Layer>, usize)> {
+            if let Some(index) = layers.iter().position(|layer| layer.id == id) {
+                return Some((layers, index));
+            }
+            layers
+                .iter_mut()
+                .find_map(|layer| match &mut layer.layer_type {
+                    LayerType::Group { layers } => find(layers, id),
+                    LayerType::Exposure { .. } => None,
+                })
+        }
+        find(&mut self.layers, id)
+    }
+
+    /// Find a layer or group to change it, also inside groups.
+    pub fn layer_mut(&mut self, id: LayerId) -> Option<&mut Layer> {
+        let (layers, index) = self.list_with(id)?;
+        layers.get_mut(index)
+    }
+
+    /// The given layers from bottom to top, without unknown ones and without
+    /// those that are inside another given group.
+    pub fn outermost(&self, ids: &[LayerId]) -> Vec<LayerId> {
+        fn collect(layers: &[Layer], ids: &[LayerId], found: &mut Vec<LayerId>) {
+            for layer in layers {
+                if ids.contains(&layer.id) {
+                    found.push(layer.id);
+                } else {
+                    collect(layer.children(), ids, found);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        collect(&self.layers, ids, &mut found);
+        found
     }
 
     /// Serialize to JSON string.

@@ -4,7 +4,10 @@ mod app;
 mod canvas;
 mod histogram;
 mod icon;
+mod layers_panel;
+mod mask_tools;
 mod preview;
+mod settings;
 mod tasks;
 mod theme;
 
@@ -74,6 +77,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Lumenark",
         options,
-        Box::new(|cc| Ok(Box::new(app::LumenarkApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(app::LumenarkApp::new(cc)?))),
     )
 }

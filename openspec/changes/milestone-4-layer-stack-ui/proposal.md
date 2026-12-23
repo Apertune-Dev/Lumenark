@@ -1,5 +1,10 @@
 # Proposal: Milestone 4 — Layer Stack UI
 
+**Status: implemented, needs checking by hand (see [tasks](tasks.md))**
+
+The delta specs for this milestone are part of
+[fix-review-findings](../fix-review-findings/), which repaired what did not work.
+
 ## Why
 
 The rendering engine already supports layers, masks, blend modes, and groups
@@ -17,12 +22,12 @@ and organize edits into groups.
 
 - Add a **Layers panel** (new dockable tab) showing the layer stack for the
   current image
-- Layer list with: visibility toggle, color tag, name (editable), thumbnail
-  placeholder, drag-to-reorder
+- Layer list with: visibility toggle, color tag, name (editable),
+  drag-to-reorder (thumbnails: future)
 - Layer properties: opacity slider, blend mode dropdown, mask section
 - "Add Layer" button with a menu of adjustment types (starting with Exposure)
 - Group creation: select multiple layers, group them into a collapsible folder
-- Mask editing: add gradient/radial/luminance/color-range masks to a layer,
+- Mask editing: add gradient/radial/luminance masks to a layer,
   adjust feather/density/invert, paint brush strokes on canvas
 - Mask overlay visualization (hold `\` to see the active mask as a red overlay)
 - Enable the "Layers" module switcher button
@@ -35,11 +40,12 @@ and organize edits into groups.
 | Layer list (add, delete, rename, reorder) | ✅ |
 | Visibility toggle per layer | ✅ |
 | Opacity slider per layer | ✅ |
-| Blend mode dropdown (all 12 modes) | ✅ |
+| Blend mode dropdown (all 13 modes) | ✅ |
 | Color tag picker | ✅ |
 | Exposure adjustment layer | ✅ |
 | Layer groups (create, collapse, rename) | ✅ |
-| Gradient / radial / luminance / color range masks | ✅ |
+| Gradient / radial / luminance masks | ✅ |
+| Color range masks | ❌ Future (storage format exists) |
 | Brush mask painting on canvas | ✅ |
 | Mask feather, density, invert controls | ✅ |
 | Mask overlay visualization | ✅ |

@@ -14,8 +14,10 @@ lumenark-core = { path = "../lumenark-core" }
 lumenark-catalog = { path = "../lumenark-catalog" }
 lumenark-image = { path = "../lumenark-image" }
 image = { workspace = true }
+same-file = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+rusqlite = { workspace = true }
 tempfile = "3"

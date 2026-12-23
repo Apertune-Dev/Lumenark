@@ -1,6 +1,7 @@
 //! Catalog store — CRUD operations for the SQLite catalog database.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef};
 use rusqlite::types::Type;
@@ -32,7 +33,7 @@ impl Catalog {
             std::fs::create_dir_all(parent)?;
         }
 
-        let conn = Connection::open(path)?;
+        let conn = open_connection(path)?;
         schema::initialize(&conn)?;
 
         info!(path = %path.display(), "Created new catalog");
@@ -51,7 +52,7 @@ impl Catalog {
             return Err(CatalogError::NotFound(path.display().to_string()));
         }
 
-        let conn = Connection::open(path)?;
+        let conn = open_connection(path)?;
         schema::migrate(&conn)?;
 
         info!(path = %path.display(), "Opened catalog");
@@ -177,6 +178,20 @@ impl Catalog {
         }
 
         debug!(id = %id, "Updated edit graph");
+        Ok(())
+    }
+
+    /// Correct the pixel size stored for a file, including its virtual copies.
+    pub fn update_image_size(
+        &self,
+        path: &Path,
+        width: u32,
+        height: u32,
+    ) -> Result<(), CatalogError> {
+        self.conn.execute(
+            "UPDATE images SET width = ?1, height = ?2 WHERE path = ?3",
+            params![width, height, path.to_string_lossy()],
+        )?;
         Ok(())
     }
 
@@ -306,6 +321,16 @@ fn copy_database(from: &Path, to: &Path) -> Result<(), CatalogError> {
     source.execute("VACUUM INTO ?1", params![partial.to_string_lossy()])?;
     std::fs::rename(&partial, to)?;
     Ok(())
+}
+
+fn open_connection(path: &Path) -> Result<Connection, CatalogError> {
+    /// How long to wait while another program uses the catalog. The window does
+    /// not react meanwhile, and the app tries again later anyway.
+    const TIMEOUT: Duration = Duration::from_millis(500);
+
+    let conn = Connection::open(path)?;
+    conn.busy_timeout(TIMEOUT)?;
+    Ok(conn)
 }
 
 #[cfg(test)]

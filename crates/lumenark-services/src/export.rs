@@ -1,9 +1,13 @@
 //! Exporting edited images.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use lumenark_catalog::Catalog;
-use lumenark_image::{Renderer, encode_image};
+use lumenark_core::EditGraph;
+use lumenark_image::{Metadata, Photo, Renderer, encode_image};
+use same_file::Handle;
 use tracing::info;
 
 use crate::error::ServiceError;
@@ -23,6 +27,15 @@ pub enum OverwritePolicy {
     Overwrite,
 }
 
+/// What an export did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportOutcome {
+    /// The image was written to this path.
+    Written(PathBuf),
+    /// The destination already existed and was left as it was.
+    Skipped(PathBuf),
+}
+
 /// Render the session's edits and write the result to `destination`.
 ///
 /// Fails without writing anything if `destination` is an original image.
@@ -34,7 +47,7 @@ pub fn export_image(
     session: &ImageSession,
     destination: &Path,
     quality: u8,
-) -> Result<PathBuf, ServiceError> {
+) -> Result<(), ServiceError> {
     export_image_with_policy(
         catalog,
         renderer,
@@ -42,10 +55,11 @@ pub fn export_image(
         destination,
         quality,
         OverwritePolicy::Overwrite,
-    )
+    )?;
+    Ok(())
 }
 
-/// Export with an explicit overwrite policy. Returns the actual path written.
+/// Export with an explicit choice for a destination that already exists.
 pub fn export_image_with_policy(
     catalog: Option<&Catalog>,
     renderer: &Renderer,
@@ -53,38 +67,77 @@ pub fn export_image_with_policy(
     destination: &Path,
     quality: u8,
     policy: OverwritePolicy,
-) -> Result<PathBuf, ServiceError> {
-    if is_original(catalog, session, destination)? {
-        return Err(ServiceError::WouldOverwriteOriginal(
-            destination.to_path_buf(),
-        ));
-    }
-
-    let final_path = resolve_destination(destination, policy)?;
-
-    if final_path != destination && policy == OverwritePolicy::Skip && destination.exists() {
-        info!(path = %destination.display(), "Skipped export (file exists)");
-        return Ok(destination.to_path_buf());
-    }
-
-    encode_image(&session.render_full(renderer)?, &final_path, quality)?;
-    info!(path = %final_path.display(), "Exported image");
-    Ok(final_path)
+) -> Result<ExportOutcome, ServiceError> {
+    ExportJob::new(catalog, session, destination, quality, policy)?.run(renderer)
 }
 
-/// Resolve the final destination path based on the overwrite policy.
+/// An export of the edits as they are now, which can run on another thread.
+pub struct ExportJob {
+    photo: Arc<Photo>,
+    metadata: Arc<Metadata>,
+    graph: EditGraph,
+    /// Files that must not be overwritten.
+    originals: Vec<PathBuf>,
+    destination: PathBuf,
+    quality: u8,
+    policy: OverwritePolicy,
+}
+
+impl ExportJob {
+    /// Collect everything the export needs. This is fast.
+    pub fn new(
+        catalog: Option<&Catalog>,
+        session: &ImageSession,
+        destination: &Path,
+        quality: u8,
+        policy: OverwritePolicy,
+    ) -> Result<Self, ServiceError> {
+        let mut originals = vec![session.image_ref.path.clone()];
+        if let Some(catalog) = catalog {
+            let images = catalog.list_images()?;
+            originals.extend(images.into_iter().map(|image| image.path));
+        }
+        Ok(Self {
+            photo: Arc::clone(&session.photo),
+            metadata: Arc::clone(&session.metadata),
+            graph: session.graph.clone(),
+            originals,
+            destination: destination.to_path_buf(),
+            quality,
+            policy,
+        })
+    }
+
+    /// Render and write the file.
+    pub fn run(self, renderer: &Renderer) -> Result<ExportOutcome, ServiceError> {
+        if is_original(&self.originals, &self.destination)? {
+            return Err(ServiceError::WouldOverwriteOriginal(self.destination));
+        }
+        let Some(path) = resolve_destination(&self.destination, self.policy)? else {
+            info!(path = %self.destination.display(), "Skipped export (file exists)");
+            return Ok(ExportOutcome::Skipped(self.destination));
+        };
+
+        let image = renderer.render_full(&self.photo, &self.graph)?;
+        encode_image(&image, &self.metadata, &path, self.quality)?;
+        info!(path = %path.display(), "Exported image");
+        Ok(ExportOutcome::Written(path))
+    }
+}
+
+/// The path to write to, or `None` if the export must be skipped.
 fn resolve_destination(
     destination: &Path,
     policy: OverwritePolicy,
-) -> Result<PathBuf, ServiceError> {
+) -> Result<Option<PathBuf>, ServiceError> {
     if !destination.exists() {
-        return Ok(destination.to_path_buf());
+        return Ok(Some(destination.to_path_buf()));
     }
 
     match policy {
         OverwritePolicy::Error => Err(ServiceError::DestinationExists(destination.to_path_buf())),
-        OverwritePolicy::Skip => Ok(destination.to_path_buf()),
-        OverwritePolicy::Overwrite => Ok(destination.to_path_buf()),
+        OverwritePolicy::Skip => Ok(None),
+        OverwritePolicy::Overwrite => Ok(Some(destination.to_path_buf())),
         OverwritePolicy::Rename => {
             let stem = destination
                 .file_stem()
@@ -99,7 +152,7 @@ fn resolve_destination(
             for i in 1..1000u32 {
                 let candidate = parent.join(format!("{}_{}.{}", stem, i, ext));
                 if !candidate.exists() {
-                    return Ok(candidate);
+                    return Ok(Some(candidate));
                 }
             }
             Err(ServiceError::DestinationExists(destination.to_path_buf()))
@@ -107,75 +160,22 @@ fn resolve_destination(
     }
 }
 
-/// Whether `destination` is the session's source file or any cataloged image.
+/// Whether `destination` is one of `originals`.
 ///
-/// Uses canonicalization for symlinks and inode/file-index comparison for
-/// hard links.
-fn is_original(
-    catalog: Option<&Catalog>,
-    session: &ImageSession,
-    destination: &Path,
-) -> Result<bool, ServiceError> {
-    let source = &session.image_ref.path;
-
-    // Direct path match
-    if destination == source {
+/// Also finds originals that are reached through another path: a relative path,
+/// a symbolic link, or a hard link.
+fn is_original(originals: &[PathBuf], destination: &Path) -> Result<bool, ServiceError> {
+    if originals.iter().any(|original| original == destination) {
         return Ok(true);
     }
-
-    // Canonical path match (resolves symlinks and relative paths)
-    if let (Ok(dest_canon), Ok(src_canon)) = (destination.canonicalize(), source.canonicalize()) {
-        if dest_canon == src_canon {
-            return Ok(true);
-        }
-        // Hard link detection: same inode + device (Unix) or file index (Windows)
-        if same_file(&dest_canon, &src_canon) {
-            return Ok(true);
-        }
-    }
-
-    // Check catalog for any registered image at this path
-    if let Some(catalog) = catalog {
-        for path in [
-            Some(destination),
-            destination.canonicalize().ok().as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if catalog.find_by_path(path)?.is_some() {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
-}
-
-/// Whether two paths refer to the same file (hard link detection).
-#[cfg(unix)]
-fn same_file(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (a.metadata(), b.metadata()) {
-        (Ok(ma), Ok(mb)) => ma.ino() == mb.ino() && ma.dev() == mb.dev(),
-        _ => false,
-    }
-}
-
-/// Whether two paths refer to the same file (hard link detection).
-#[cfg(windows)]
-fn same_file(a: &Path, b: &Path) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    match (a.metadata(), b.metadata()) {
-        (Ok(ma), Ok(mb)) => {
-            ma.volume_serial_number() == mb.volume_serial_number()
-                && ma.file_index() == mb.file_index()
-        }
-        _ => false,
-    }
-}
-
-/// Whether two paths refer to the same file (fallback for other platforms).
-#[cfg(not(any(unix, windows)))]
-fn same_file(_a: &Path, _b: &Path) -> bool {
-    false
+    // Only an existing file can be the same file under another path.
+    let existing = match Handle::from_path(destination) {
+        Ok(handle) => handle,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    // An original that cannot be opened (e.g. on a disconnected drive) is not
+    // the destination, which could be opened.
+    let is_same = |path: &PathBuf| Handle::from_path(path).is_ok_and(|handle| handle == existing);
+    Ok(originals.iter().any(is_same))
 }

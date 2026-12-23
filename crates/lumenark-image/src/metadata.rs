@@ -1,0 +1,117 @@
+//! Metadata that is copied from a photo to its exports.
+
+use image::ImageDecoder;
+use image::metadata::Orientation;
+
+/// The largest EXIF block that fits into a JPEG segment with its headers.
+const MAX_JPEG_EXIF: usize = 65535 - 2 - 6;
+
+/// Metadata of a photo that belongs into exported copies as well.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Metadata {
+    /// Camera, lens, date, position, and more. Describes an upright photo
+    /// without a preview image.
+    exif: Option<Vec<u8>>,
+    /// What the colors of the photo mean, if it is not sRGB.
+    icc_profile: Option<Vec<u8>>,
+}
+
+impl Metadata {
+    /// Read the metadata that `decoder` found. Damaged parts are left out,
+    /// because they must not prevent opening the photo.
+    pub(crate) fn read(decoder: &mut impl ImageDecoder) -> Self {
+        let mut exif = decoder.exif_metadata().ok().flatten();
+        if let Some(exif) = &mut exif {
+            // The pixels are turned upright already.
+            let _ = Orientation::remove_from_exif_chunk(exif);
+            // It shows the photo without edits.
+            remove_thumbnail(exif);
+        }
+        let icc_profile = decoder.icc_profile().ok().flatten();
+        Self {
+            exif,
+            // Photos are decoded to RGB, so other profiles do not apply any more.
+            icc_profile: icc_profile.filter(|profile| profile.get(16..20) == Some(b"RGB ")),
+        }
+    }
+
+    /// EXIF data for a JPEG file. `None` if it does not fit into one.
+    pub(crate) fn jpeg_exif(&self) -> Option<Vec<u8>> {
+        self.exif().filter(|exif| exif.len() <= MAX_JPEG_EXIF)
+    }
+
+    pub(crate) fn exif(&self) -> Option<Vec<u8>> {
+        self.exif.clone()
+    }
+
+    pub(crate) fn icc_profile(&self) -> Option<Vec<u8>> {
+        self.icc_profile.clone()
+    }
+}
+
+/// Unlink the second directory, which describes the preview image. Its data stays,
+/// since moving the rest would break references inside of it.
+///
+/// Returns `None` if the data is damaged.
+fn remove_thumbnail(exif: &mut [u8]) -> Option<()> {
+    let is_little_endian = exif.starts_with(b"II");
+    let number = |bytes: &[u8]| -> usize {
+        let value = |sum: usize, byte: &u8| (sum << 8) | usize::from(*byte);
+        if is_little_endian {
+            bytes.iter().rev().fold(0, value)
+        } else {
+            bytes.iter().fold(0, value)
+        }
+    };
+    let directory = number(exif.get(4..8)?);
+    let entries = number(exif.get(directory..directory.checked_add(2)?)?);
+    let next_directory = directory + 2 + entries * 12;
+    exif.get_mut(next_directory..next_directory + 4)?.fill(0);
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_remove_thumbnail() {
+        let directory = [
+            0, 1, // One entry of 12 bytes
+            1, 18, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, //
+            0, 0, 0, 99, // Next directory
+            7,  // Other data
+        ];
+        let mut exif = b"MM\0\x2a\0\0\0\x08".to_vec();
+        exif.extend(directory);
+        let mut expected = exif.clone();
+        expected[25] = 0;
+        remove_thumbnail(&mut exif).unwrap();
+        assert_eq!(exif, expected);
+    }
+
+    #[test]
+    fn test_damaged_exif_does_not_panic() {
+        let damaged: [&[u8]; 5] = [
+            b"",
+            b"II",
+            b"II\x2a\0\xff\xff\xff\xff",
+            b"MM\0\x2a\0\0\0\x08",
+            b"MM\0\x2a\0\0\0\x08\xff\xff\0",
+        ];
+        for exif in damaged {
+            assert_eq!(remove_thumbnail(&mut exif.to_vec()), None);
+        }
+    }
+
+    #[test]
+    fn test_exif_that_does_not_fit_into_jpeg() {
+        let with_size = |size| Metadata {
+            exif: Some(vec![0; size]),
+            icc_profile: None,
+        };
+        assert!(with_size(MAX_JPEG_EXIF).jpeg_exif().is_some());
+        assert!(with_size(MAX_JPEG_EXIF + 1).jpeg_exif().is_none());
+        assert!(with_size(MAX_JPEG_EXIF + 1).exif().is_some());
+    }
+}

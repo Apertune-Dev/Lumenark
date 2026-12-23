@@ -1,5 +1,7 @@
 name: Release
 
+# Pushing a version tag builds everything and creates a GitHub release.
+# Starting it by hand builds everything too, but creates no release.
 on:
   push:
     tags:
@@ -7,11 +9,19 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  # Must match cargo-dist-version in Cargo.toml
+  DIST_INSTALLER: https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/cargo-dist-installer.sh
+  # Fails if the tag does not match the version in Cargo.toml
+  DIST_TAG: ${{ github.ref_type == 'tag' && format('--tag={0}', github.ref_name) || '' }}
+
+defaults:
+  run:
+    # Stops at the first error, also within pipes
+    shell: bash
 
 jobs:
   # ────────────────────────────────────────────
@@ -21,194 +31,134 @@ jobs:
     name: Plan release
     runs-on: ubuntu-latest
     outputs:
-      val: ${{ steps.plan.outputs.manifest }}
-      has-bin: ${{ steps.plan.outputs.has-bin }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v7
 
       - name: Install cargo-dist
-        run: |
-          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/cargo-dist-installer.sh | sh
+        run: curl --proto '=https' --tlsv1.2 -LsSf "$DIST_INSTALLER" | sh
 
+      # `jq -e` fails if a value is missing, so a changed manifest format cannot
+      # lead to a release without programs in it.
       - name: Run cargo-dist plan
         id: plan
         run: |
-          echo "manifest=$(dist plan --output-format=json | jq -c .)" >> "$GITHUB_OUTPUT"
-          echo "has-bin=$(dist plan --output-format=json | jq '.releases[] | select(.binaries != null) | length > 0' | head -1)" >> "$GITHUB_OUTPUT"
+          dist plan $DIST_TAG --output-format=json > plan.json
+          matrix=$(jq -ce '.ci.github.artifacts_matrix | select(.include | length > 0)' plan.json)
+          version=$(jq -re '.releases[] | select(.app_name == "lumenark-app") | .app_version' plan.json)
+          jq -re '.releases[].artifacts[]' plan.json > expected-artifacts.txt
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Upload list of expected files
+        uses: actions/upload-artifact@v7
+        with:
+          name: expected-artifacts
+          path: expected-artifacts.txt
 
   # ────────────────────────────────────────────
-  # Build: Linux x86_64
+  # Build: archives for every target in Cargo.toml
   # ────────────────────────────────────────────
-  build-linux-x64:
-    name: Build Linux x86_64
+  build:
+    name: Build (${{ join(matrix.targets, ', ') }})
     needs: plan
-    if: needs.plan.outputs.has-bin == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container && matrix.container.image || null }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        if: ${{ !matrix.container }}
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ join(matrix.targets, ',') }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ join(matrix.targets, '-') }}
+
+      - name: Install system dependencies
+        if: runner.os == 'Linux' && !matrix.container
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libssl-dev pkg-config
+
+      - name: Install cargo-dist
+        if: runner.os != 'Windows'
+        run: ${{ matrix.install_dist.run }}
+
+      - name: Install cargo-dist (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ${{ matrix.install_dist.run }}
+
+      - name: Install build tools for this target
+        if: matrix.packages_install
+        run: ${{ matrix.packages_install }}
+
+      - name: Build
+        run: dist build $DIST_TAG ${{ matrix.dist_args }}
+
+      - name: Bundle macOS app
+        if: runner.os == 'macOS'
+        run: |
+          packaging/macos/bundle.sh \
+            "target/${{ matrix.targets[0] }}/dist/lumenark" \
+            "${{ needs.plan.outputs.version }}" \
+            "target/distrib/Lumenark-${{ matrix.targets[0] }}.app.zip"
+
+      - name: Upload files
+        uses: actions/upload-artifact@v7
+        with:
+          name: artifacts-${{ join(matrix.targets, '-') }}
+          path: |
+            target/distrib/*.tar.xz
+            target/distrib/*.zip
+            target/distrib/*.sha256
+          if-no-files-found: error
+
+  # ────────────────────────────────────────────
+  # Build: installers and checksums, which need the archives of all targets
+  # ────────────────────────────────────────────
+  build-installers:
+    name: Build installers
+    needs: build
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-unknown-linux-gnu
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libxkbcommon-dev libssl-dev pkg-config
-
       - name: Install cargo-dist
-        run: |
-          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/cargo-dist-installer.sh | sh
+        run: curl --proto '=https' --tlsv1.2 -LsSf "$DIST_INSTALLER" | sh
+
+      - name: Download archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: artifacts-*
+          path: target/distrib/
+          merge-multiple: true
 
       - name: Build
-        run: dist build --target=x86_64-unknown-linux-gnu --output-format=json > dist-manifest.json
+        run: |
+          find target/distrib -type f | sort > archives.txt
+          dist build $DIST_TAG --artifacts=global
+          # Upload only what this job added.
+          mkdir installers
+          find target/distrib -maxdepth 1 -type f | sort | comm -13 archives.txt - \
+            | xargs -I{} cp {} installers/
 
-      - name: Upload artifact
+      - name: Upload files
         uses: actions/upload-artifact@v7
         with:
-          name: lumenark-x86_64-unknown-linux-gnu
-          path: target/distrib/
-
-  # ────────────────────────────────────────────
-  # Build: Linux aarch64 (ARM64)
-  # ────────────────────────────────────────────
-  build-linux-arm64:
-    name: Build Linux aarch64
-    needs: plan
-    if: needs.plan.outputs.has-bin == 'true'
-    runs-on: ubuntu-22.04-arm
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-unknown-linux-gnu
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libxkbcommon-dev libssl-dev pkg-config
-
-      - name: Install cargo-dist
-        run: |
-          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/cargo-dist-installer.sh | sh
-
-      - name: Build
-        run: dist build --target=aarch64-unknown-linux-gnu --output-format=json > dist-manifest.json
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: lumenark-aarch64-unknown-linux-gnu
-          path: target/distrib/
-
-  # ────────────────────────────────────────────
-  # Build: Windows x86_64
-  # ────────────────────────────────────────────
-  build-windows-x64:
-    name: Build Windows x86_64
-    needs: plan
-    if: needs.plan.outputs.has-bin == 'true'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install cargo-dist
-        run: |
-          irm https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/cargo-dist-installer.ps1 | iex
-
-      - name: Build
-        run: dist build --target=x86_64-pc-windows-msvc --output-format=json | Out-File dist-manifest.json
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: lumenark-x86_64-pc-windows-msvc
-          path: target/distrib/
-
-  # ────────────────────────────────────────────
-  # Build: macOS x86_64 (Intel)
-  # ────────────────────────────────────────────
-  build-macos-x64:
-    name: Build macOS x86_64
-    needs: plan
-    if: needs.plan.outputs.has-bin == 'true'
-    runs-on: macos-13
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-apple-darwin
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install cargo-dist
-        run: |
-          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/cargo-dist-installer.sh | sh
-
-      - name: Build
-        run: dist build --target=x86_64-apple-darwin --output-format=json > dist-manifest.json
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: lumenark-x86_64-apple-darwin
-          path: target/distrib/
-
-  # ────────────────────────────────────────────
-  # Build: macOS aarch64 (Apple Silicon)
-  # ────────────────────────────────────────────
-  build-macos-arm64:
-    name: Build macOS aarch64
-    needs: plan
-    if: needs.plan.outputs.has-bin == 'true'
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install cargo-dist
-        run: |
-          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/cargo-dist-installer.sh | sh
-
-      - name: Build
-        run: dist build --target=aarch64-apple-darwin --output-format=json > dist-manifest.json
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: lumenark-aarch64-apple-darwin
-          path: target/distrib/
+          name: artifacts-installers
+          path: installers/
+          if-no-files-found: error
 
   # ────────────────────────────────────────────
   # Build: Fedora RPM package (x86_64)
@@ -216,7 +166,6 @@ jobs:
   build-fedora-rpm:
     name: Build Fedora RPM (x86_64)
     needs: plan
-    if: needs.plan.outputs.has-bin == 'true'
     runs-on: ubuntu-latest
     container:
       image: fedora:41
@@ -247,9 +196,12 @@ jobs:
           cargo build --release --workspace
 
       - name: Create RPM package
+        env:
+          APP_VERSION: ${{ needs.plan.outputs.version }}
         run: |
           source "$HOME/.cargo/env"
-          VERSION=$(echo "${GITHUB_REF_NAME}" | sed 's/^v//')
+          # RPM versions cannot contain "-", and "~" sorts before the final version.
+          VERSION="${APP_VERSION//-/\~}"
           mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
           mkdir -p /tmp/lumenark-${VERSION}/usr/bin
           cp target/release/lumenark /tmp/lumenark-${VERSION}/usr/bin/
@@ -301,46 +253,52 @@ jobs:
       - name: Upload RPM
         uses: actions/upload-artifact@v7
         with:
-          name: lumenark-fedora-rpm
+          name: artifacts-fedora-rpm
           path: |
             ~/rpmbuild/RPMS/x86_64/*.rpm
             ~/rpmbuild/SRPMS/*.src.rpm
-          if-no-files-found: warn
+          if-no-files-found: error
 
   # ────────────────────────────────────────────
   # Release: create GitHub release with all artifacts
   # ────────────────────────────────────────────
   release:
     name: Create GitHub Release
-    needs:
-      - plan
-      - build-linux-x64
-      - build-linux-arm64
-      - build-windows-x64
-      - build-macos-x64
-      - build-macos-arm64
-      - build-fedora-rpm
-    if: |
-      always() &&
-      needs.plan.result == 'success' &&
-      (needs.build-linux-x64.result == 'success' || needs.build-linux-x64.result == 'skipped') &&
-      (needs.build-windows-x64.result == 'success' || needs.build-windows-x64.result == 'skipped') &&
-      (needs.build-macos-arm64.result == 'success' || needs.build-macos-arm64.result == 'skipped')
+    # Runs only if every build succeeded.
+    needs: [plan, build, build-installers, build-fedora-rpm]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
-
       - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
+          pattern: artifacts-*
           path: artifacts/
           merge-multiple: true
 
+      - name: Download list of expected files
+        uses: actions/download-artifact@v8
+        with:
+          name: expected-artifacts
+
+      - name: Check that nothing is missing
+        run: |
+          missing=0
+          while read -r name; do
+            if [ -z "$(find artifacts -type f -name "$name")" ]; then
+              echo "::error::Missing file: $name"
+              missing=1
+            fi
+          done < expected-artifacts.txt
+          exit "$missing"
+
       - name: Create release
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
         with:
           files: |
             artifacts/**/*
           generate_release_notes: true
           draft: false
-          prerelease: ${{ contains(github.ref, '-') }}
+          prerelease: ${{ contains(github.ref_name, '-') }}

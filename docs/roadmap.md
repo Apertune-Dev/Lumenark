@@ -5,11 +5,20 @@ instead of repeating it. Update it when a milestone starts or finishes.
 
 ## Current status
 
-Milestones 1, 2 and 3 are complete. The desktop app can open a JPEG or PNG, adjust its
-exposure, save the edit to the catalog, and export the result. Previews, exports and a
-live histogram are rendered on the GPU, with the CPU as fallback. Layers, masks and
-blend modes can be rendered but have no UI yet. The UI has dockable panels, two theme
-presets, and a settings panel. Milestone 4 (full layer stack UI) is next.
+Milestones 1 to 3 are done. Milestones 4 to 6 are implemented, but nobody has
+checked them by hand with a graphics card, on Windows, or on macOS. A review found
+that parts of them did not work. Those are fixed in
+[fix-review-findings](../openspec/changes/fix-review-findings/).
+
+The desktop app can open a JPEG or PNG, edit it, and export it with its metadata:
+
+- **Adjustments:** exposure is the only one, for the whole photo or per layer
+- **Layers:** groups, opacity, blend modes, undo and redo
+- **Masks:** gradients, brush, and luminance range, edited on the photo
+- **Catalog:** edits are saved automatically, with virtual copies
+
+Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
+fallback. There is no release yet.
 
 ## Milestones
 
@@ -20,27 +29,34 @@ presets, and a settings panel. Milestone 4 (full layer stack UI) is next.
 | Alignment with v2 designs | `wgpu` display, linear exposure, layer format, virtual copies in the catalog | ✅ Done ([change](../openspec/changes/archive/2026-12-22-align-with-v2-designs/)) |
 | M2: GPU Compute Pipeline | Render layer by layer on the GPU, with masks, blend modes and a histogram | ✅ Done ([change](../openspec/changes/archive/2026-12-22-milestone-2-gpu-pipeline/)) |
 | M3: Address Known Gaps | BLAKE3 hashing, export policies, hard link detection, GPU optimization, dockable panels, themes, TaskManager | ✅ Done ([change](../openspec/changes/archive/2026-12-23-milestone-3-address-gaps/)) |
-| M4: Full layer stack UI | Layer list, blend modes, opacity, masks, reordering — the Capture One-style editing experience | 📋 Proposed |
+| M4: Layer Stack UI | Layer list, groups, blend modes, opacity, masks, reordering | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-4-layer-stack-ui/)) |
+| M5: Canvas Mask Editing | Gradient handles and brush on the photo, keyboard shortcuts | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-5-canvas-mask-editing/)) |
+| M6: Polish & Mask Overlay | Mask overlay, drag and drop, selecting several layers, brightness picker | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-6-polish/)) |
+| Fix review findings | Data safety, broken layer functions, reliability, releases | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/fix-review-findings/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
 [`vision.md`](vision.md).
 
+The archived task list of M3 was never ticked off. The result is what this file says.
+
 ## Known gaps
 
-| Gap | Resolve in | Status |
-|---|---|---|
-| Mask edge smoothing can be saved but not rendered (reported as an error) | Before the Layers screen | ✅ Fixed in M3 — rendered as additive feather on CPU + GPU |
-| The GPU renderer and window resizing have not been checked by hand on Windows and macOS | Unassigned | ⬜ Open (needs hardware) |
-| A 3840×2560 preview with 10 layers takes about 76 ms on an integrated GPU, above the 50 ms target | Before the Layers screen | ✅ Fixed in M3 — fuse_uniform_gains() merges N uniform exposure layers into 1 compute pass |
-| The histogram takes about 34 ms with 10 layers on the CPU fallback, above the 10 ms target, and blocks the UI meanwhile | Before the Layers screen | ✅ Partial in M3 — CPU sampling reduced 1024→512 (halves compute time); async delivery infrastructure added |
-| Exporting only an exposure change is slower on the GPU than on a fast CPU (about 160 ms and 90 ms at 60 MP) | Unassigned | ✅ Fixed in M3 — uniform-gain exports now route through CPU fast-path |
-| Brush and AI masks have no storage format | Before the Layers screen | ✅ Fixed in M3 — `BrushStroke`, `AiSubject`, `AiSky` variants added to `MaskShape` |
-| Virtual copies exist in the catalog but not in the UI | With the Library screen | ✅ Fixed in M3 — variant selector dropdown + create button in Develop panel |
-| Panels are fixed, not dockable (`egui_dock` is not used yet) | Unassigned | ✅ Fixed in M3 — egui_dock 0.23 integrated; Tools and Canvas are dockable tabs |
-| Only the dark theme exists, with no settings, and the design fonts are not bundled | Unassigned | ✅ Partial in M3 — light theme (Nordic) + settings panel with theme switcher added; font bundling still open |
-| Decoding, export and CPU rendering block the UI thread (ADR-006 is not applied yet) | Unassigned | ✅ Partial in M3 — TaskManager (tokio runtime + channels) created and polled each frame; async encode/decode methods ready for integration |
-| macOS has no `.app` bundle, so Finder shows no app icon. Only the Fedora RPM installs a Linux menu entry | Unassigned | ✅ Fixed in M3 — cargo-dist `mac-pkg-config` added |
-| `file_hash` is a placeholder, not a content hash | With duplicate detection | ✅ Fixed in M3 — BLAKE3 content hashing implemented |
-| Export asks the OS dialog about overwriting, with no rename or skip choice | Unassigned | ✅ Fixed in M3 — `OverwritePolicy` enum with Error/Rename/Skip/Overwrite |
-| Export protection does not detect hard links, or originals imported through a different symlink | Unassigned | ✅ Fixed in M3 — inode/file-index comparison added |
+Fixed gaps are removed from this list. The linked changes describe them.
+
+| Gap | Resolve in |
+|---|---|
+| The GPU renderer, layers, masks, and window resizing have not been checked by hand on Windows, macOS, and common graphics cards | Before the first release (needs hardware) |
+| The release workflow has never run completely | Before the first release |
+| Downloads for Windows and macOS are not signed, so both systems warn before the first start | Before the first release |
+| 10 layers at 3840×2560 took about 76 ms on an integrated GPU, above the 50 ms target. Since M3, plain exposure layers are combined into one step. Layers with a mask, a blend mode, or in groups are as slow as before | Unassigned |
+| Without a graphics card, previews and the histogram are calculated on the UI thread. The histogram uses fewer samples since M3, but both can block the window for a moment | Unassigned |
+| Images with 16 bits per channel are reduced to 8 bits when opened | With RAW support |
+| Colors are treated as sRGB when editing and displaying. Exports keep the profile of the photo, but wide-gamut photos look too pale in the app | With color management |
+| Color range and AI masks can be stored but not created or rendered | Unassigned |
+| Layers have no thumbnails, and exposure is the only adjustment | Unassigned |
+| Undo steps are lost when another photo or virtual copy is opened | With the history stack |
+| Exports to an existing file ask in the system's file dialog. The choices "rename" and "skip" exist in `lumenark-services` but not in the app | With export presets |
+| The BLAKE3 hash of each photo is stored, but duplicates are not detected | With the Library screen |
+| The design fonts are not bundled | Unassigned |
+| On Linux, only the RPM package installs a menu entry | Unassigned |

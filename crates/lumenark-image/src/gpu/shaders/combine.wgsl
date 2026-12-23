@@ -14,13 +14,31 @@ struct Params {
     component_count: u32,
     feather: f32,
     density: f32,
+    // Brighter light is reduced to `limit` before `gain` and `tint`.
+    tint: vec3f,
+    limit: f32,
 }
 
 struct Component {
     combine: u32,
     shape: u32,
+    first_piece: u32,
+    piece_count: u32,
     a: vec4f,
     b: vec4f,
+}
+
+// Part of a brush stroke. Lengths are in pixels of the full image.
+struct Piece {
+    low: vec2f,
+    high: vec2f,
+    first_point: u32,
+    point_count: u32,
+    radius: f32,
+    hardness: f32,
+    strength: f32,
+    erase: u32,
+    ends_stroke: u32,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -29,6 +47,8 @@ struct Component {
 @group(0) @binding(3) var adjusted_texture: texture_2d<f32>;
 @group(0) @binding(4) var original_texture: texture_2d<f32>;
 @group(0) @binding(5) var output: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(6) var<storage, read> pieces: array<Piece>;
+@group(0) @binding(7) var<storage, read> points: array<vec2f>;
 
 // Largest value of a half float. Clipping avoids infinity, and NaN after it.
 const MAX_LIGHT = 65504.0;
@@ -39,7 +59,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let below = textureLoad(below_texture, id.xy, 0);
-    let adjusted = textureLoad(adjusted_texture, id.xy, 0).rgb * params.gain;
+    let input = min(textureLoad(adjusted_texture, id.xy, 0).rgb, vec3f(params.limit));
+    let adjusted = input * params.gain + params.tint;
 
     var amount = params.opacity;
     if params.has_mask != 0u {
@@ -111,10 +132,54 @@ fn shape_strength(component: Component, position: vec2f, original: vec3f) -> f32
             let distance = sqrt(dot(difference, difference) / 3.0);
             return fade(a.w, a.w + feather, distance);
         }
-        default: { // brush/AI masks (255) and unknown shapes: no effect yet (M4)
+        case 4u: {
+            return brush_strength(component, position);
+        }
+        default: { // AI masks (255): nothing creates them yet
             return 0.0;
         }
     }
+}
+
+// Paints the strokes one after another. Erasing only affects earlier strokes.
+fn brush_strength(component: Component, position: vec2f) -> f32 {
+    let feather = params.feather;
+    var painted = 0.0;
+    // Strongest piece of the current stroke, so that it is even along its path.
+    var stroke = 0.0;
+    for (var i = 0u; i < component.piece_count; i++) {
+        let piece = pieces[component.first_piece + i];
+        let outer = piece.radius * (1.0 + feather);
+        let inner = piece.radius * piece.hardness * max(1.0 - feather, 0.0);
+        if all(position >= piece.low - outer) && all(position <= piece.high + outer) {
+            stroke = max(stroke, fade(inner, outer, distance_to_path(piece, position)));
+        }
+        if piece.ends_stroke != 0u {
+            let amount = stroke * piece.strength;
+            painted = select(max(painted, amount), painted * (1.0 - amount), piece.erase != 0u);
+            stroke = 0.0;
+        }
+    }
+    return painted;
+}
+
+fn distance_to_path(piece: Piece, position: vec2f) -> f32 {
+    let last = piece.point_count - 1u;
+    var closest_squared = 3.4e38;
+    for (var i = 0u; i < max(last, 1u); i++) {
+        let start = points[piece.first_point + i];
+        let end = points[piece.first_point + min(i + 1u, last)];
+        let path = end - start;
+        let offset = position - start;
+        let length_squared = dot(path, path);
+        var along = 0.0;
+        if length_squared > 0.0 {
+            along = clamp(dot(offset, path) / length_squared, 0.0, 1.0);
+        }
+        let away = offset - along * path;
+        closest_squared = min(closest_squared, dot(away, away));
+    }
+    return sqrt(closest_squared);
 }
 
 // 1.0 up to `start`, 0.0 beyond `end`, with a smooth transition between.

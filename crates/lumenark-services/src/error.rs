@@ -27,11 +27,14 @@ pub enum ServiceError {
     #[error("Layer not found: {0:?}")]
     LayerNotFound(LayerId),
 
-    #[error("Cannot remove the background layer")]
-    CannotRemoveBackground,
-
     #[error("Layer {0:?} is not a group")]
     NotAGroup(LayerId),
+
+    #[error("No layers to group")]
+    NothingToGroup,
+
+    #[error("Mask component {0} is not a brush")]
+    NotABrush(usize),
 
     #[error("Mask component index {0} out of bounds")]
     MaskIndexOutOfBounds(usize),

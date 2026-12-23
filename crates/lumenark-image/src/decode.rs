@@ -1,44 +1,75 @@
 //! Image decoding from file.
 
+use std::fs::File;
+use std::io::BufReader;
 use std::path::Path;
 
-use image::RgbaImage;
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use tracing::debug;
 
 use crate::error::ImageError;
+use crate::metadata::Metadata;
+
+/// A decoded image file.
+#[derive(Debug)]
+pub struct DecodedImage {
+    pub image: RgbaImage,
+    pub metadata: Metadata,
+}
 
 /// Decode an image file into an RGBA buffer.
 ///
-/// Supports JPEG and PNG in Milestone 1.
-/// Returns the decoded image and its dimensions.
-pub fn decode_image(path: &Path) -> Result<RgbaImage, ImageError> {
+/// JPEG and PNG are supported. The image is turned upright if the camera stored
+/// it sideways (EXIF orientation). Images with more than 8 bits per channel are
+/// reduced to 8 bits.
+pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     debug!(path = %path.display(), "Decoding image");
-
-    let img = image::open(path).map_err(|source| ImageError::Decode {
+    let decode_error = |source| ImageError::Decode {
         path: path.to_path_buf(),
         source,
-    })?;
+    };
 
-    let rgba = img.to_rgba8();
+    let mut decoder = open_decoder(path)?;
+    let orientation = read_orientation(&mut decoder);
+    let metadata = Metadata::read(&mut decoder);
+    let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
+    img.apply_orientation(orientation);
+
+    let image = img.into_rgba8();
     debug!(
-        width = rgba.width(),
-        height = rgba.height(),
+        width = image.width(),
+        height = image.height(),
         "Image decoded"
     );
 
-    Ok(rgba)
+    Ok(DecodedImage { image, metadata })
 }
 
-/// Get the dimensions of an image file without fully decoding it.
+/// Get the dimensions of an upright image without fully decoding it.
 pub fn image_dimensions(path: &Path) -> Result<(u32, u32), ImageError> {
-    let reader = image::ImageReader::open(path)?.with_guessed_format()?;
-    let (width, height) = reader
-        .into_dimensions()
-        .map_err(|source| ImageError::Decode {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    Ok((width, height))
+    let mut decoder = open_decoder(path)?;
+    let (width, height) = decoder.dimensions();
+    Ok(match read_orientation(&mut decoder) {
+        Orientation::Rotate90
+        | Orientation::Rotate270
+        | Orientation::Rotate90FlipH
+        | Orientation::Rotate270FlipH => (height, width),
+        _ => (width, height),
+    })
+}
+
+fn open_decoder(path: &Path) -> Result<impl ImageDecoder + use<>, ImageError> {
+    let reader: ImageReader<BufReader<File>> = ImageReader::open(path)?.with_guessed_format()?;
+    reader.into_decoder().map_err(|source| ImageError::Decode {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+/// Damaged metadata must not prevent opening the photo, so it counts as upright.
+fn read_orientation(decoder: &mut impl ImageDecoder) -> Orientation {
+    decoder.orientation().unwrap_or(Orientation::NoTransforms)
 }
 
 #[cfg(test)]
@@ -60,7 +91,7 @@ mod tests {
         let path = dir.path().join("test.jpg");
         create_test_jpeg(&path, 100, 80);
 
-        let img = decode_image(&path).unwrap();
+        let img = decode_image(&path).unwrap().image;
         assert_eq!(img.width(), 100);
         assert_eq!(img.height(), 80);
     }
@@ -72,7 +103,7 @@ mod tests {
         let img = RgbaImage::from_pixel(50, 50, image::Rgba([0, 255, 0, 255]));
         img.save(&path).unwrap();
 
-        let decoded = decode_image(&path).unwrap();
+        let decoded = decode_image(&path).unwrap().image;
         assert_eq!(decoded.width(), 50);
         assert_eq!(decoded.height(), 50);
     }
@@ -92,6 +123,42 @@ mod tests {
 
         let result = decode_image(&path);
         assert!(result.is_err());
+    }
+
+    /// EXIF data that contains only the orientation.
+    fn exif_orientation(value: u8) -> Vec<u8> {
+        let mut exif = b"II*\0\x08\0\0\0".to_vec();
+        exif.extend([1, 0]); // One entry
+        exif.extend([0x12, 0x01, 3, 0, 1, 0, 0, 0, value, 0, 0, 0]);
+        exif.extend([0, 0, 0, 0]); // No further directory
+        exif
+    }
+
+    #[test]
+    fn test_sideways_photo_is_turned_upright() {
+        use image::ImageEncoder;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("portrait.png");
+        // Left half red, right half blue.
+        let stored = RgbaImage::from_fn(60, 40, |x, _| {
+            image::Rgba(if x < 30 {
+                [255, 0, 0, 255]
+            } else {
+                [0, 0, 255, 255]
+            })
+        });
+        let mut encoder =
+            image::codecs::png::PngEncoder::new(std::fs::File::create(&path).unwrap());
+        // 6: turn clockwise by 90 degrees to display.
+        encoder.set_exif_metadata(exif_orientation(6)).unwrap();
+        stored.write_with_encoder(encoder).unwrap();
+
+        let upright = decode_image(&path).unwrap().image;
+        assert_eq!(upright.dimensions(), (40, 60));
+        assert_eq!(image_dimensions(&path).unwrap(), (40, 60));
+        assert_eq!(upright.get_pixel(20, 5), &image::Rgba([255, 0, 0, 255]));
+        assert_eq!(upright.get_pixel(20, 55), &image::Rgba([0, 0, 255, 255]));
     }
 
     #[test]

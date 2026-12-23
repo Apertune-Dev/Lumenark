@@ -6,7 +6,7 @@ and dark backgrounds.
 | File | Used for |
 |---|---|
 | `windows/lumenark.ico` | Embedded in `lumenark.exe` by `crates/lumenark-app/build.rs`. 16 to 256 px |
-| `macos/lumenark.icns` | For a future `.app` bundle. 16 to 512 pt, with Retina sizes |
+| `macos/lumenark.icns` | Used in the `.app` bundle (`packaging/macos/bundle.sh`). 16 to 512 pt, with Retina sizes |
 | `macos/lumenark-512.png` | Dock icon while the app runs on macOS |
 | `linux/hicolor/` | Icon theme sizes, 16 to 512 px. The 256 px file is also the window icon on Linux and Windows |
 | `linux/lumenark.desktop` | Application menu entry. Its name must match the app ID in `main.rs` |

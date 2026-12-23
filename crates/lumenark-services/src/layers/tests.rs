@@ -1,0 +1,326 @@
+use image::{Rgba, RgbaImage};
+use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef};
+use lumenark_image::{Metadata, Renderer};
+
+use super::*;
+
+/// A session with one exposure layer per name, bottom first.
+fn session(names: &[&str]) -> ImageSession {
+    let image = RgbaImage::from_pixel(8, 4, Rgba([100, 100, 100, 255]));
+    let image_ref = ImageRef::new("a.png".into(), 8, 4, ImageFormat::Png, String::new());
+    let graph = EditGraph::new(ImageId::new());
+    let mut session = ImageSession::new(
+        image_ref,
+        graph,
+        Renderer::cpu().prepare(image),
+        Metadata::default(),
+    );
+    for name in names {
+        let mut layer = Layer::exposure(0.0);
+        layer.name = (*name).to_string();
+        add_layer(&mut session, layer);
+    }
+    session
+}
+
+/// The stack as text, bottom first, with the content of groups in brackets.
+fn outline(session: &ImageSession) -> String {
+    fn describe(layers: &[Layer]) -> String {
+        let names = layers.iter().map(|layer| match &layer.layer_type {
+            LayerType::Group { layers } => format!("{}[{}]", layer.name, describe(layers)),
+            LayerType::Exposure { .. } => layer.name.clone(),
+        });
+        names.collect::<Vec<_>>().join(" ")
+    }
+    describe(&session.graph().layers)
+}
+
+fn id(session: &ImageSession, name: &str) -> LayerId {
+    fn find(layers: &[Layer], name: &str) -> Option<LayerId> {
+        layers.iter().find_map(|layer| {
+            (layer.name == name)
+                .then_some(layer.id)
+                .or_else(|| find(layer.children(), name))
+        })
+    }
+    find(&session.graph().layers, name).unwrap()
+}
+
+fn group(session: &mut ImageSession, names: &[&str], name: &str) {
+    let ids: Vec<_> = names.iter().map(|name| id(session, name)).collect();
+    group_layers(session, &ids, name).unwrap();
+}
+
+/// `a G[b c] d`
+fn session_with_group() -> ImageSession {
+    let mut session = session(&["a", "b", "c", "d"]);
+    group(&mut session, &["b", "c"], "G");
+    session
+}
+
+fn layer<'a>(session: &'a ImageSession, name: &str) -> &'a Layer {
+    session.graph().layer(id(session, name)).unwrap()
+}
+
+fn stroke(points: Vec<[f32; 2]>) -> BrushStroke {
+    BrushStroke {
+        points,
+        radius: 0.1,
+        hardness: 0.5,
+        strength: 1.0,
+        erase: false,
+    }
+}
+
+#[test]
+fn unknown_layers_are_reported() {
+    let mut session = session(&["a"]);
+    let unknown = LayerId::new();
+    assert!(matches!(
+        remove_layer(&mut session, unknown),
+        Err(ServiceError::LayerNotFound(id)) if id == unknown
+    ));
+    assert!(rename_layer(&mut session, unknown, "x").is_err());
+    let a = id(&session, "a");
+    assert!(move_layer_to(&mut session, a, unknown).is_err());
+    assert_eq!(outline(&session), "a");
+}
+
+#[test]
+fn properties_can_be_changed_inside_groups() {
+    let mut session = session_with_group();
+    let b = id(&session, "b");
+    set_layer_enabled(&mut session, b, false).unwrap();
+    set_layer_opacity(&mut session, b, 1.5).unwrap();
+    set_layer_blend_mode(&mut session, b, BlendMode::Multiply).unwrap();
+    set_layer_color_tag(&mut session, b, Some(ColorTag::Blue)).unwrap();
+    set_layer_exposure(&mut session, b, -1.0).unwrap();
+    rename_layer(&mut session, b, "sky").unwrap();
+
+    let sky = layer(&session, "sky");
+    assert!(!sky.enabled);
+    assert_eq!(sky.opacity, 1.0);
+    assert_eq!(sky.blend_mode, BlendMode::Multiply);
+    assert_eq!(sky.color_tag, Some(ColorTag::Blue));
+    assert_eq!(sky.layer_type, LayerType::Exposure { ev: -1.0 });
+}
+
+#[test]
+fn layers_can_be_removed_inside_groups() {
+    let mut session = session_with_group();
+    let b = id(&session, "b");
+    remove_layer(&mut session, b).unwrap();
+    assert_eq!(outline(&session), "a G[c] d");
+}
+
+#[test]
+fn reordering_stays_within_the_group() {
+    let mut session = session_with_group();
+    let (a, b) = (id(&session, "a"), id(&session, "b"));
+    reorder_layer(&mut session, b, 1).unwrap();
+    assert_eq!(outline(&session), "a G[c b] d");
+    reorder_layer(&mut session, b, 2).unwrap(); // no such position
+    assert_eq!(outline(&session), "a G[c b] d");
+    reorder_layer(&mut session, a, 2).unwrap();
+    assert_eq!(outline(&session), "G[c b] d a");
+}
+
+#[test]
+fn layers_can_be_moved_between_groups() {
+    let mut session = session_with_group();
+    let [a, b, d, group_id] = ["a", "b", "d", "G"].map(|name| id(&session, name));
+    move_layer_to(&mut session, a, b).unwrap();
+    assert_eq!(outline(&session), "G[b a c] d");
+    move_layer_to(&mut session, b, d).unwrap();
+    assert_eq!(outline(&session), "G[a c] d b");
+    move_layer_to(&mut session, b, group_id).unwrap();
+    assert_eq!(outline(&session), "b G[a c] d");
+
+    // A group cannot be moved into itself.
+    move_layer_to(&mut session, group_id, a).unwrap();
+    move_layer_to(&mut session, group_id, group_id).unwrap();
+    assert_eq!(outline(&session), "b G[a c] d");
+}
+
+#[test]
+fn layers_can_be_moved_into_an_empty_group() {
+    let mut session = session(&["a"]);
+    add_layer(&mut session, Layer::group("G", vec![]));
+    let (a, group_id) = (id(&session, "a"), id(&session, "G"));
+    move_layer_to(&mut session, a, group_id).unwrap();
+    assert_eq!(outline(&session), "G[a]");
+}
+
+#[test]
+fn duplicates_have_ids_of_their_own() {
+    let mut session = session_with_group();
+    let (b, group_id) = (id(&session, "b"), id(&session, "G"));
+    let copy = duplicate_layer(&mut session, group_id).unwrap();
+    assert_eq!(outline(&session), "a G[b c] G copy[b c] d");
+
+    let copied_b = session.graph().layer(copy).unwrap().children()[0].id;
+    assert_ne!(copied_b, b);
+    set_layer_exposure(&mut session, copied_b, 2.0).unwrap();
+    let original = session.graph().layer(b).unwrap();
+    assert_eq!(original.layer_type, LayerType::Exposure { ev: 0.0 });
+
+    duplicate_layer(&mut session, b).unwrap();
+    assert_eq!(outline(&session), "a G[b b copy c] G copy[b c] d");
+}
+
+#[test]
+fn a_group_takes_the_place_of_its_topmost_layer() {
+    let mut session = session(&["a", "b", "c", "d"]);
+    group(&mut session, &["c", "a"], "G"); // the order of selection is ignored
+    assert_eq!(outline(&session), "b G[a c] d");
+}
+
+#[test]
+fn layers_of_different_groups_can_be_grouped() {
+    let mut session = session_with_group();
+    group(&mut session, &["a", "b"], "H");
+    assert_eq!(outline(&session), "G[H[a b] c] d");
+    // "a" moves together with its group.
+    group(&mut session, &["a", "H", "d"], "I");
+    assert_eq!(outline(&session), "G[c] I[H[a b] d]");
+    assert!(matches!(
+        group_layers(&mut session, &[], "J"),
+        Err(ServiceError::NothingToGroup)
+    ));
+}
+
+#[test]
+fn ungrouping_keeps_position_and_order() {
+    let mut session = session_with_group();
+    group(&mut session, &["G", "d"], "H");
+    assert_eq!(outline(&session), "a H[G[b c] d]");
+    let (b, group_id) = (id(&session, "b"), id(&session, "G"));
+    let released = ungroup_layers(&mut session, group_id).unwrap();
+    assert_eq!(released.len(), 2);
+    assert_eq!(outline(&session), "a H[b c d]");
+    assert!(matches!(
+        ungroup_layers(&mut session, b),
+        Err(ServiceError::NotAGroup(_))
+    ));
+    assert_eq!(outline(&session), "a H[b c d]");
+}
+
+#[test]
+fn masks_can_be_edited_inside_groups() {
+    let mut session = session_with_group();
+    let b = id(&session, "b");
+    assert!(set_mask_feather(&mut session, b, 0.5).is_err()); // no mask yet
+
+    let gradient = |end| MaskShape::LinearGradient {
+        start: [0.0, 0.0],
+        end,
+    };
+    add_mask_component(&mut session, b, MaskCombine::Add, gradient([1.0, 0.0])).unwrap();
+    set_mask_component_shape(&mut session, b, 0, gradient([0.0, 1.0])).unwrap();
+    set_mask_component_combine(&mut session, b, 0, MaskCombine::Subtract).unwrap();
+    set_mask_feather(&mut session, b, 2.0).unwrap();
+    set_mask_density(&mut session, b, -1.0).unwrap();
+    set_mask_inverted(&mut session, b, true).unwrap();
+
+    let mask = layer(&session, "b").mask.clone().unwrap();
+    assert_eq!(mask.components[0].shape, gradient([0.0, 1.0]));
+    assert_eq!(mask.components[0].combine, MaskCombine::Subtract);
+    assert_eq!((mask.feather, mask.density), (1.0, 0.0));
+    assert!(mask.inverted);
+
+    assert!(remove_mask_component(&mut session, b, 1).is_err());
+    remove_mask_component(&mut session, b, 0).unwrap();
+    assert_eq!(layer(&session, "b").mask, None);
+}
+
+#[test]
+fn brush_strokes_go_to_the_chosen_component() {
+    let mut session = session(&["a"]);
+    let a = id(&session, "a");
+    let brush = || MaskShape::Brush { strokes: vec![] };
+    add_mask_component(&mut session, a, MaskCombine::Add, brush()).unwrap();
+    add_mask_component(&mut session, a, MaskCombine::Subtract, brush()).unwrap();
+
+    add_brush_stroke(&mut session, a, 1, stroke(vec![[0.1, 0.1]])).unwrap();
+    // 8×4 pixels: 0.012 of the height is only 0.006 of the width.
+    assert!(!extend_brush_stroke(&mut session, a, 1, [0.1, 0.112]).unwrap());
+    assert!(extend_brush_stroke(&mut session, a, 1, [0.112, 0.1]).unwrap());
+
+    let strokes_of = |session: &ImageSession, index: usize| {
+        let mask = layer(session, "a").mask.as_ref().unwrap();
+        match &mask.components[index].shape {
+            MaskShape::Brush { strokes } => strokes.clone(),
+            _ => panic!("not a brush"),
+        }
+    };
+    assert!(strokes_of(&session, 0).is_empty());
+    let painted = stroke(vec![[0.1, 0.1], [0.112, 0.1]]);
+    assert_eq!(strokes_of(&session, 1), [painted]);
+    clear_brush_strokes(&mut session, a, 1).unwrap();
+    assert!(strokes_of(&session, 1).is_empty());
+
+    let range = MaskShape::LuminanceRange {
+        min: 0.0,
+        max: 1.0,
+        smoothness: 0.0,
+    };
+    add_mask_component(&mut session, a, MaskCombine::Add, range).unwrap();
+    assert!(matches!(
+        add_brush_stroke(&mut session, a, 2, stroke(vec![])),
+        Err(ServiceError::NotABrush(2))
+    ));
+}
+
+#[test]
+fn a_painted_mask_limits_the_layer() {
+    let mut session = session(&["a"]);
+    let a = id(&session, "a");
+    set_layer_exposure(&mut session, a, -2.0).unwrap();
+    let shape = MaskShape::Brush {
+        strokes: vec![stroke(vec![[0.0, 0.0], [0.0, 1.0]])],
+    };
+    add_mask_component(&mut session, a, MaskCombine::Add, shape).unwrap();
+    let rendered = session.render_full(&Renderer::cpu()).unwrap();
+    assert!(rendered.get_pixel(0, 1)[0] < 100);
+    assert_eq!(rendered.get_pixel(7, 1)[0], 100);
+}
+
+#[test]
+fn deleting_a_masked_layer_is_undone_in_one_step() {
+    let mut session = session_with_group();
+    session.finish_step();
+    let before = session.graph().clone();
+    let b = id(&session, "b");
+    remove_layer(&mut session, b).unwrap();
+    session.finish_step();
+
+    assert!(session.undo());
+    assert_eq!(session.graph(), &before);
+    assert!(session.redo());
+    assert_eq!(outline(&session), "a G[c] d");
+    assert!(!session.redo());
+}
+
+#[test]
+fn a_drag_is_one_step_and_a_new_edit_drops_undone_ones() {
+    let mut session = session(&[]);
+    for ev in [0.1, 0.2, 0.3] {
+        session.set_exposure(ev);
+    }
+    session.finish_step();
+    session.finish_step(); // nothing changed
+    session.set_exposure(1.0); // not finished yet, still undone on its own
+
+    assert!(session.can_undo());
+    assert!(session.undo());
+    assert_eq!(session.graph().base.exposure, 0.3);
+    assert!(session.undo());
+    assert_eq!(session.graph().base.exposure, 0.0);
+    assert!(!session.undo());
+
+    assert!(session.can_redo());
+    session.set_exposure(-1.0);
+    assert!(!session.can_redo());
+    assert!(!session.redo());
+    assert_eq!(session.graph().base.exposure, -1.0);
+}

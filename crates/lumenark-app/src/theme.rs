@@ -2,6 +2,7 @@
 //! with a "Nordic Light" alternative for bright environments.
 
 use eframe::egui::{Color32, Context, Stroke, Theme, Visuals};
+use serde::{Deserialize, Serialize};
 
 const CANVAS: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
 const PANEL: Color32 = Color32::from_rgb(0x1d, 0x1d, 0x1d);
@@ -25,7 +26,7 @@ const LIGHT_ACCENT: Color32 = Color32::from_rgb(0x5e, 0x81, 0xac);
 const LIGHT_ON_ACCENT: Color32 = Color32::from_rgb(0xec, 0xef, 0xf4);
 
 /// Available theme presets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ThemePreset {
     #[default]
     Dark,
@@ -45,7 +46,7 @@ impl ThemePreset {
     }
 }
 
-/// Apply a theme preset to the egui context.
+/// Use a theme preset, regardless of the system setting.
 pub fn apply_preset(ctx: &Context, preset: ThemePreset) {
     match preset {
         ThemePreset::Dark => {
@@ -57,11 +58,6 @@ pub fn apply_preset(ctx: &Context, preset: ThemePreset) {
             ctx.set_visuals_of(Theme::Light, light());
         }
     }
-}
-
-/// Use the dark theme, regardless of the system setting.
-pub fn apply(ctx: &Context) {
-    apply_preset(ctx, ThemePreset::Dark);
 }
 
 fn dark() -> Visuals {
