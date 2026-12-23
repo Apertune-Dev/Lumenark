@@ -318,7 +318,7 @@ impl Settings {
         }
 
         ui.label("Assign a provider to each AI capability:");
-        ui.add_space(4.0);
+        ui.separator();
 
         egui::Grid::new("ai_routing")
             .num_columns(providers.len() + 1)
@@ -354,7 +354,7 @@ impl Settings {
                 }
             });
 
-        ui.add_space(8.0);
+        ui.separator();
         ui.checkbox(
             &mut self.ai.cloud_warning_acknowledged,
             "I understand that hosted providers send image data off this machine",
