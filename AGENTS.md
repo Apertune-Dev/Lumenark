@@ -145,6 +145,8 @@ Key ADRs:
   Every layer has all adjustments
 - **ADR-021:** Lens correction uses the data of Lensfun, not its library. It comes before all
   other edits, in the same sampling step as the crop
+- **ADR-022:** Every layer can reduce noise (first) and sharpen (last). Lengths are in photo
+  pixels
 
 ## Key Constraints
 

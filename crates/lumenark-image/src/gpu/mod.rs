@@ -3,6 +3,7 @@
 //! This module knows nothing about the UI. The desktop app passes in the device
 //! that draws its window, so that results can be shown without copying them.
 
+mod filters;
 mod params;
 mod pipelines;
 mod shaders;
@@ -362,8 +363,26 @@ impl GpuRenderer {
     }
 
     fn run(&self, plan: &Plan, source: &GpuSource, view: View, pool: &mut Pool) -> wgpu::Texture {
+        let Some((inner, start, step)) = view.before_filters(plan) else {
+            return self.run_steps(plan, source, view, pool);
+        };
+        let rendered = self.run_steps(plan, source, inner, pool);
+        let mut frame = self.frame(plan, source, view, pool);
+        let result = frame.cut_out(&rendered, start, step);
+        self.queue.submit([frame.encoder.finish()]);
+        pool.textures.push(rendered);
+        result
+    }
+
+    fn frame<'a>(
+        &'a self,
+        plan: &Plan,
+        source: &GpuSource,
+        view: View,
+        pool: &'a mut Pool,
+    ) -> Frame<'a> {
         pool.keep_size(view.output);
-        let mut frame = Frame {
+        Frame {
             renderer: self,
             pipelines: self.pipelines(),
             encoder: self.device.create_command_encoder(&Default::default()),
@@ -371,7 +390,18 @@ impl GpuRenderer {
             sampling: view.sampling(plan, source.size),
             image_size: source.size.map(|side| side as f32),
             pool,
-        };
+        }
+    }
+
+    /// Run all steps. Filters give wrong results near the edges, see [`View::before_filters`].
+    fn run_steps(
+        &self,
+        plan: &Plan,
+        source: &GpuSource,
+        view: View,
+        pool: &mut Pool,
+    ) -> wgpu::Texture {
+        let mut frame = self.frame(plan, source, view, pool);
 
         let original = frame.sample(source);
         let mut current = original.clone();
@@ -386,6 +416,17 @@ impl GpuRenderer {
             let (below, operation, combine) = match step {
                 Step::BeginGroup => {
                     backdrops.push(current.clone());
+                    continue;
+                }
+                // Filters are left out if they cannot be calculated.
+                Step::Filter(_) if view.full_detail => continue,
+                Step::Filter(filter) => {
+                    if let Some(result) = frame.filter(&current, filter) {
+                        if current != original && !backdrops.contains(&current) {
+                            frame.pool.textures.push(current);
+                        }
+                        current = result;
+                    }
                     continue;
                 }
                 Step::Apply(operation, combine) => (current.clone(), operation, combine),
@@ -484,16 +525,20 @@ impl GpuRenderer {
 #[derive(Default)]
 struct Pool {
     textures: Vec<wgpu::Texture>,
-    /// The last two sizes used. Previews and histograms alternate during a drag.
-    sizes: [[u32; 2]; 2],
+    /// The last sizes used. During a drag, histograms alternate with previews of two sizes,
+    /// for which filters need larger textures as well.
+    sizes: [[u32; 2]; 5],
 }
 
 impl Pool {
     /// Free textures of sizes that were not used recently.
     fn keep_size(&mut self, size: [u32; 2]) {
-        if self.sizes[0] != size {
-            self.sizes = [size, self.sizes[0]];
-        }
+        // The size moves to the front, and replaces the oldest one if it is new.
+        let last = self.sizes.len() - 1;
+        let index = self.sizes.iter().position(|other| *other == size);
+        let index = index.unwrap_or(last);
+        self.sizes[..=index].rotate_right(1);
+        self.sizes[0] = size;
         let sizes = self.sizes;
         self.textures
             .retain(|texture| sizes.contains(&[texture.width(), texture.height()]));
@@ -543,8 +588,13 @@ impl Frame<'_> {
             is_sharp: self.sampling.is_sharp.into(),
             lens: LensParams::new(self.sampling.warp.as_ref()),
         };
+        self.sample_texture(params, &source.texture)
+    }
+
+    /// Read a texture at the positions that `params` describe.
+    fn sample_texture(&mut self, params: SampleParams, texture: &wgpu::Texture) -> wgpu::Texture {
         let params = self.buffer(&[params], wgpu::BufferUsages::UNIFORM);
-        let tiles = source.texture.create_view(&wgpu::TextureViewDescriptor {
+        let tiles = texture.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });

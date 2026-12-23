@@ -1,6 +1,6 @@
 //! Image canvas widget — displays the current image with zoom.
 
-use eframe::egui::{self, Color32, Rect, TextureId, pos2, vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, TextureId, pos2, vec2};
 use lumenark_image::View;
 
 /// Part of the canvas an image fills when fitted.
@@ -44,15 +44,16 @@ impl ImageCanvas {
     /// Show an image of the given size.
     ///
     /// `render` is called with the visible part and returns the texture for it.
-    /// Widgets added on top afterwards get clicks and drags first.
+    /// Widgets added on top afterwards get clicks and drags first. Returns where the user
+    /// clicked, if nothing else took the click.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         image_size: [u32; 2],
         render: impl FnOnce(View) -> Option<TextureId>,
-    ) {
+    ) -> Option<Pos2> {
         let area = ui.available_rect_before_wrap();
-        self.handle_input(ui, area);
+        let clicked = self.handle_input(ui, area);
 
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
@@ -65,6 +66,7 @@ impl ImageCanvas {
             let whole_texture = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             painter.image(texture, visible, whole_texture, Color32::WHITE);
         }
+        clicked
     }
 
     /// Show the zoom and buttons to change it in a corner of the canvas. Call this
@@ -113,7 +115,7 @@ impl ImageCanvas {
 
     /// Zoom with the scroll wheel, reset with a double-click.
     /// The image is always centered — it cannot be panned.
-    fn handle_input(&mut self, ui: &egui::Ui, area: Rect) {
+    fn handle_input(&mut self, ui: &egui::Ui, area: Rect) -> Option<Pos2> {
         let response = ui.interact(area, ui.scope_id().with("canvas"), egui::Sense::click());
         // Not `hovered`, which is false below the handles and tools for masks.
         if ui.rect_contains_pointer(area) {
@@ -124,6 +126,9 @@ impl ImageCanvas {
         if response.double_clicked() {
             self.reset_view();
         }
+        response
+            .interact_pointer_pos()
+            .filter(|_| response.clicked())
     }
 
     /// Where the whole image lies, including parts outside the canvas.

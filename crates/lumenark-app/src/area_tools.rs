@@ -228,7 +228,7 @@ impl LumenarkApp {
             match self.mask_tools.tool {
                 CanvasTool::None | CanvasTool::Crop => return,
                 CanvasTool::Level => "Draw a line along something that should be level",
-                CanvasTool::Brush => "Paint. Alt erases, right mouse button moves the photo",
+                CanvasTool::Brush => "Paint. Alt erases",
                 CanvasTool::DrawLinear => "Drag from the full effect to where it ends",
                 CanvasTool::DrawRadial => "Drag from the center to the edge",
                 CanvasTool::PickLuminance => "Click on the brightness to select",

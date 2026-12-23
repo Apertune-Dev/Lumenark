@@ -3,6 +3,7 @@
 //! Colors are linear light while rendering (ADR-012).
 
 mod blend;
+mod filter;
 mod mask;
 
 use half::f16;
@@ -25,8 +26,11 @@ pub fn render_full(source: &Source, plan: &Plan) -> LinearImage {
         return result;
     }
 
+    let size = plan.geometry.output_size(image.dimensions().into());
+    if plan.has_filters() {
+        return render_tiles(source, plan, size);
+    }
     if plan.is_resampled() {
-        let size = plan.geometry.output_size(image.dimensions().into());
         return render_plan(source, plan, View::full(size));
     }
 
@@ -40,9 +44,26 @@ pub fn render_full(source: &Source, plan: &Plan) -> LinearImage {
                 image_size,
                 original: [r, g, b],
             };
-            *pixel = to_pixel(run(plan, input, backdrops), alpha);
+            *pixel = to_pixel(run(&plan.steps, input, input.original, backdrops), alpha);
         }
     });
+    result
+}
+
+/// Render in parts, because filters need memory for several copies.
+fn render_tiles(source: &Source, plan: &Plan, [width, height]: [u32; 2]) -> LinearImage {
+    const TILE_SIZE: u32 = 2048;
+
+    let mut result = LinearImage::new(width, height);
+    for y in (0..height).step_by(TILE_SIZE as usize) {
+        for x in (0..width).step_by(TILE_SIZE as usize) {
+            let view = View {
+                origin: [x as f32, y as f32],
+                ..View::full([(width - x).min(TILE_SIZE), (height - y).min(TILE_SIZE)])
+            };
+            result.copy_tile(&render_plan(source, plan, view), [x, y]);
+        }
+    }
     result
 }
 
@@ -50,6 +71,84 @@ pub fn render_full(source: &Source, plan: &Plan) -> LinearImage {
 ///
 /// Areas outside the photo repeat its edge pixels.
 pub fn render_plan(source: &Source, plan: &Plan, view: View) -> LinearImage {
+    let Some((inner, start, step)) = view.before_filters(plan) else {
+        // Filters are left out if they cannot be calculated.
+        return render_pixels(source, plan, view);
+    };
+    let rendered = render_filtered(source, plan, inner);
+    let mut output = LinearImage::new(view.output[0], view.output[1]);
+    output.for_each_row(|y, row, _: &mut ()| {
+        for (x, pixel) in (0..).zip(row) {
+            let position = [x, y].map(|at| at as f32 + 0.5);
+            let [x, y] = [0, 1].map(|axis| start[axis] + position[axis] * step[axis]);
+            let [r, g, b, alpha] = sample(&rendered, x, y);
+            *pixel = to_pixel([r, g, b], alpha);
+        }
+    });
+    output
+}
+
+/// Run a plan with filters. Every step changes the whole image before the next one starts.
+fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
+    let photo: [u32; 2] = source.image().dimensions().into();
+    let image_size = photo.map(|side| side as f32);
+    let sampling = view.sampling(plan, photo);
+    let [x, y] = view.pixel_step();
+    let pixel_step = x.min(y);
+
+    let unedited = Plan {
+        steps: Vec::new(),
+        ..plan.clone()
+    };
+    let original = render_pixels(source, &unedited, view);
+    let input = |x, y| {
+        let [r, g, b, _] = original.get(x, y);
+        MaskInput {
+            position: sampling.position(x, y),
+            image_size,
+            original: [r, g, b],
+        }
+    };
+    let mut current = original.clone();
+    let mut backdrops = Vec::new();
+    let mut steps = plan.steps.as_slice();
+    while let Some(step) = steps.first() {
+        let mut count = 1;
+        match step {
+            Step::Filter(filter) => filter::apply(&mut current, filter, pixel_step),
+            Step::BeginGroup => backdrops.push(current.clone()),
+            Step::EndGroup(how) => {
+                if let Some(below) = backdrops.pop() {
+                    current.for_each_row(|y, row, _: &mut ()| {
+                        for (x, pixel) in (0..).zip(row) {
+                            let [r, g, b, alpha] = pixel.map(f16::to_f32);
+                            let [red, green, blue, _] = below.get(x, y);
+                            let color = combine(how, input(x, y), [red, green, blue], [r, g, b]);
+                            *pixel = to_pixel(color, alpha);
+                        }
+                    });
+                }
+            }
+            Step::Apply(..) => {
+                // All that follow each other at once, which is faster.
+                let is_simple = |step: &&Step| matches!(step, Step::Apply(..));
+                count = steps.iter().take_while(is_simple).count();
+                let steps = &steps[..count];
+                current.for_each_row(|y, row, backdrops| {
+                    for (x, pixel) in (0..).zip(row) {
+                        let [r, g, b, alpha] = pixel.map(f16::to_f32);
+                        *pixel = to_pixel(run(steps, input(x, y), [r, g, b], backdrops), alpha);
+                    }
+                });
+            }
+        }
+        steps = &steps[count..];
+    }
+    current
+}
+
+/// Run a plan for every pixel, without filters.
+fn render_pixels(source: &Source, plan: &Plan, view: View) -> LinearImage {
     let image = source.image();
     let image_size = [image.width() as f32, image.height() as f32];
 
@@ -70,7 +169,7 @@ pub fn render_plan(source: &Source, plan: &Plan, view: View) -> LinearImage {
                 image_size,
                 original: [r, g, b],
             };
-            *pixel = to_pixel(run(plan, input, backdrops), alpha);
+            *pixel = to_pixel(run(&plan.steps, input, input.original, backdrops), alpha);
         }
     });
     output
@@ -84,10 +183,9 @@ fn to_pixel(color: Rgb, alpha: f32) -> Pixel {
     [r, g, b, f16::from_f32(alpha)]
 }
 
-/// Run a plan for one pixel. `backdrops` is empty scratch space.
-fn run(plan: &Plan, input: MaskInput, backdrops: &mut Vec<Rgb>) -> Rgb {
-    let mut color = input.original;
-    for step in &plan.steps {
+/// Change the color of one pixel. `backdrops` is empty scratch space.
+fn run(steps: &[Step], input: MaskInput, mut color: Rgb, backdrops: &mut Vec<Rgb>) -> Rgb {
+    for step in steps {
         match step {
             Step::Apply(operation, how) => {
                 let adjusted = match operation {
@@ -106,6 +204,8 @@ fn run(plan: &Plan, input: MaskInput, backdrops: &mut Vec<Rgb>) -> Rgb {
                     color = combine(how, input, below, color);
                 }
             }
+            // These need whole images, see `render_filtered`.
+            Step::Filter(_) => {}
         }
     }
     color

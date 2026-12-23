@@ -53,6 +53,47 @@ impl View {
         }
     }
 
+    /// The view to render before applying filters, and where this view is in it: the first
+    /// corner and the distance between pixels. `None` if no filter is needed.
+    ///
+    /// It is larger, since filters need the pixels around the result. It never enlarges the
+    /// photo, so filters see single photo pixels. The result is enlarged afterwards.
+    pub(crate) fn before_filters(&self, plan: &Plan) -> Option<(Self, [f32; 2], [f32; 2])> {
+        // Small differences between the axes come from rounding the size.
+        const NEARLY_ONE: f32 = 0.99;
+
+        // Without averages, neighbors in the view are not neighbors in the photo.
+        if self.full_detail || !plan.has_filters() {
+            return None;
+        }
+        let step = self.pixel_step();
+        let is_enlarged = step.iter().any(|step| *step < NEARLY_ONE);
+        let inner_step = if is_enlarged { [1.0; 2] } else { step };
+        let reach = plan.reach(inner_step[0].min(inner_step[1])) as f32;
+        let mut inner = *self;
+        for axis in [0, 1] {
+            // Whole photo pixels stay whole ones.
+            let first = if is_enlarged {
+                self.origin[axis].floor()
+            } else {
+                self.origin[axis]
+            };
+            let length = (self.origin[axis] + self.size[axis] - first) / inner_step[axis];
+            // An additional pixel, because enlarging reads between pixels.
+            let border = reach + if is_enlarged { 1.0 } else { 0.0 };
+            let count = (length - 0.01).ceil() + 2.0 * border;
+            inner.origin[axis] = first - border * inner_step[axis];
+            inner.output[axis] = count as u32;
+            inner.size[axis] = count * inner_step[axis];
+        }
+        let start = [0, 1].map(|axis| (self.origin[axis] - inner.origin[axis]) / inner_step[axis]);
+        Some((
+            inner,
+            start,
+            [0, 1].map(|axis| step[axis] / inner_step[axis]),
+        ))
+    }
+
     /// The smallest mipmap level that still has a pixel for every output pixel.
     pub(crate) fn mip_level(&self, level_count: u32) -> u32 {
         if self.full_detail {

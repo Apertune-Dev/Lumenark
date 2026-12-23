@@ -6,10 +6,12 @@ use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
-use lumenark_core::{Adjustments, ColorSpace, EditGraph};
+use lumenark_core::{
+    Adjustments, ColorSpace, EditGraph, Layer, Mask, MaskCombine, MaskComponent, MaskShape,
+};
 use lumenark_services::{
     BitDepth, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer, ServiceError,
-    export_image, export_image_with_policy, open_image,
+    add_layer, export_image, export_image_with_policy, open_image,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
@@ -352,4 +354,43 @@ fn a_corrected_lens_is_saved_undone_and_exported() {
     assert!(session.graph().lens.is_neutral());
     assert!(session.undo());
     assert!(session.graph().lens.profile.is_some());
+}
+
+#[test]
+fn sharpening_in_a_masked_layer_is_saved_and_exported() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("edge.png");
+    // Two stripes, so that there is an edge on both sides.
+    RgbaImage::from_fn(80, 40, |x, _| {
+        let value = if x / 20 % 2 == 0 { 90 } else { 160 };
+        Rgba([value, value, value, 255])
+    })
+    .save(&source)
+    .unwrap();
+    let catalog = Catalog::in_memory().unwrap();
+    let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+
+    let mut adjustments = Adjustments::default();
+    adjustments.sharpening.amount = 80.0;
+    let mut layer = Layer::adjustments("Sharper", adjustments);
+    // Only the left half.
+    layer.mask = Some(Mask::new(vec![MaskComponent {
+        combine: MaskCombine::Add,
+        shape: MaskShape::LinearGradient {
+            start: [0.49, 0.5],
+            end: [0.51, 0.5],
+        },
+    }]));
+    add_layer(&mut session, layer);
+    session.save(&catalog).unwrap();
+    let session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+
+    let output = dir.path().join("out.png");
+    export_image(None, &Renderer::cpu(), &session, &output, OPTIONS).unwrap();
+    let exported = image::open(&output).unwrap().to_rgba8();
+    assert!(exported.get_pixel(19, 20)[0] < 85);
+    assert!(exported.get_pixel(20, 20)[0] > 165);
+    assert_eq!(exported.get_pixel(10, 20)[0], 90, "away from edges");
+    assert_eq!(exported.get_pixel(59, 20)[0], 90, "outside the mask");
+    assert_eq!(exported.get_pixel(60, 20)[0], 160, "outside the mask");
 }

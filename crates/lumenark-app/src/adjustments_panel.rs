@@ -4,8 +4,8 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use lumenark_core::{
-    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, LayerId, Light, ToneCurve,
-    ToneCurves, WhiteBalance,
+    ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, LayerId, Light, NoiseReduction,
+    STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, WhiteBalance,
 };
 
 use crate::mask_tools::CanvasTool;
@@ -82,6 +82,10 @@ impl AdjustmentTools {
         for kind in kinds.iter().copied() {
             let is_reset = section(ui, kind, |ui| {
                 changed |= match kind {
+                    AdjustmentKind::NoiseReduction => {
+                        noise_reduction(ui, &mut adjustments.noise_reduction)
+                    }
+                    AdjustmentKind::Sharpening => sharpening(ui, &mut adjustments.sharpening),
                     AdjustmentKind::WhiteBalance => {
                         let changed = white_balance(ui, &mut adjustments.white_balance);
                         let is_picking = *tool == CanvasTool::PickGrey;
@@ -105,6 +109,10 @@ impl AdjustmentTools {
             });
             if is_reset {
                 match kind {
+                    AdjustmentKind::NoiseReduction => {
+                        adjustments.noise_reduction = Default::default();
+                    }
+                    AdjustmentKind::Sharpening => adjustments.sharpening = Default::default(),
                     AdjustmentKind::WhiteBalance => adjustments.white_balance = Default::default(),
                     AdjustmentKind::Light => adjustments.light = Default::default(),
                     AdjustmentKind::Curves => adjustments.curves = Default::default(),
@@ -209,6 +217,38 @@ fn light(ui: &mut egui::Ui, values: &mut Light) -> bool {
 fn color(ui: &mut egui::Ui, values: &mut ColorStrength) -> bool {
     percentage(ui, "Vibrance", &mut values.vibrance)
         | percentage(ui, "Saturation", &mut values.saturation)
+}
+
+fn sharpening(ui: &mut egui::Ui, values: &mut Sharpening) -> bool {
+    let default = Sharpening::default();
+    let mut changed = strength(ui, "Amount", &mut values.amount, default.amount);
+    // The others have no effect without it.
+    ui.add_enabled_ui(!values.is_neutral(), |ui| {
+        let range = (Sharpening::RADIUS_RANGE, default.radius);
+        changed |= slider(ui, "Radius", &mut values.radius, range, 0.1, |value| {
+            format!("{value:.1} px")
+        });
+        changed |= strength(ui, "Threshold", &mut values.threshold, default.threshold);
+    })
+    .response
+    .on_hover_text("Radius: size of the details. Threshold: leaves out noise and smooth areas.");
+    changed
+}
+
+fn noise_reduction(ui: &mut egui::Ui, values: &mut NoiseReduction) -> bool {
+    let default = NoiseReduction::default();
+    let mut changed = strength(ui, "Luminance", &mut values.luminance, default.luminance);
+    ui.add_enabled_ui(!values.is_neutral(), |ui| {
+        changed |= strength(ui, "Keep detail", &mut values.detail, default.detail);
+    });
+    changed | strength(ui, "Color", &mut values.color, default.color)
+}
+
+/// A slider for a value that cannot be negative.
+fn strength(ui: &mut egui::Ui, name: &str, value: &mut f32, default: f32) -> bool {
+    slider(ui, name, value, (STRENGTH_RANGE, default), 1.0, |value| {
+        format!("{value:.0}")
+    })
 }
 
 pub fn percentage(ui: &mut egui::Ui, name: &str, value: &mut f32) -> bool {
