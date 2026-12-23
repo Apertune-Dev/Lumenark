@@ -30,7 +30,7 @@ pub(crate) fn decode_raw(path: &Path, is_reduced: bool) -> Result<DecodedImage, 
         Ok(DecodedImage {
             image,
             look,
-            metadata: Metadata::of_raw(raw.exif_bytes().map(<[u8]>::to_vec)),
+            metadata: Metadata::new(raw.exif_bytes().map(<[u8]>::to_vec)),
         })
     })
 }

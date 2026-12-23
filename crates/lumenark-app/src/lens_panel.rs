@@ -1,7 +1,7 @@
 //! Settings for correcting the lens.
 
 use eframe::egui;
-use lumenark_core::{LensCorrection, LensProfile, ManualLens};
+use lumenark_core::{ImageFormat, LensCorrection, LensProfile, ManualLens};
 use lumenark_services::ImageSession;
 
 use crate::adjustments_panel::{percentage, slider};
@@ -114,7 +114,7 @@ impl LensPanel {
                 });
             }
         }
-        if profile.is_none() && !session.image_ref().format.is_raw() {
+        if profile.is_none() && session.image_ref().format == ImageFormat::Jpeg {
             ui.weak("Many cameras correct JPEG photos already. Check straight lines first.");
         }
         if self.is_choosing

@@ -13,7 +13,7 @@ use tracing::debug;
 use crate::error::ImageError;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
-use crate::metadata::{Metadata, capture_time};
+use crate::metadata::{Metadata, capture_time, read_exif};
 use crate::profile::{FileProfile, Profile};
 use crate::raw::{decode_raw, raw_info};
 
@@ -28,7 +28,7 @@ pub struct DecodedImage {
 
 /// Decode an image file to linear light.
 ///
-/// JPEG, PNG, and RAW files are supported. The image is turned upright if the camera stored
+/// JPEG, PNG, TIFF, and RAW files are supported. The image is turned upright if the camera stored
 /// it sideways (EXIF orientation).
 pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     debug!(path = %path.display(), "Decoding image");
@@ -42,7 +42,7 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
 
     let mut decoder = open_decoder(path)?;
     let orientation = read_orientation(&mut decoder);
-    let metadata = Metadata::read(&mut decoder);
+    let metadata = Metadata::new(read_exif(&mut decoder, path));
     let profile = read_profile(&mut decoder);
     let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     img.apply_orientation(orientation);
@@ -98,7 +98,7 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
         return raw_info(path);
     }
     let mut decoder = open_decoder(path)?;
-    let exif = decoder.exif_metadata().ok().flatten();
+    let exif = read_exif(&mut decoder, path);
     let (width, height) = decoder.dimensions();
     let size = match read_orientation(&mut decoder) {
         Orientation::Rotate90

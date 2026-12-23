@@ -67,7 +67,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Downloads for Windows and macOS are not signed, so both systems warn before the first start | Before the first release |
 | 10 layers at 3840×2560 took about 76 ms on an integrated GPU, above the 50 ms target. Since M3, plain exposure layers are combined into one step. Layers with a mask, a blend mode, or in groups are as slow as before | Unassigned |
 | Without a graphics card, previews and the histogram are calculated on the UI thread. The histogram uses fewer samples since M3, but both can block the window for a moment | Unassigned |
-| TIFF files can be exported but not opened | Unassigned |
 | Large RAW files take one to two seconds to open, because highlights need a second decoding | Unassigned |
 | RAW files were tested with four photos from Canon and Nikon only. Other cameras, and phones, need checking with real files | Before the first release |
 | The user has to choose the color space of the screen. It is not detected, and there is only one setting for all screens. Profiles that contain only tables are refused | Unassigned |

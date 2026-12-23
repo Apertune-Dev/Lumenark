@@ -492,6 +492,14 @@ mod tests {
         assert_eq!(value(exif::Tag::PhotographicSensitivity), "200");
         assert_eq!(value(exif::Tag::ColorSpace), "uncalibrated");
 
+        // Everything is still there after opening the TIFF file.
+        let reopened = crate::decode_image(&path).unwrap().metadata;
+        assert_eq!(reopened.shot(), decoded.metadata.shot());
+        assert_eq!(reopened.shot().camera_maker.as_deref(), Some("Cam"));
+        let has = |tag| reopened.fields().iter().any(|field| field.tag == tag);
+        assert!(has(exif::Tag::PhotographicSensitivity));
+        assert!(!has(exif::Tag::StripOffsets) && !has(exif::Tag::ImageWidth));
+
         // Transparent photos keep their alpha channel.
         let transparent = RgbaImage::from_pixel(2, 2, Rgba([10, 20, 30, 128]));
         let options = with_quality(90);

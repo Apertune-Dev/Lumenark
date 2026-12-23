@@ -1,5 +1,9 @@
 //! Metadata that is copied from a photo to its exports.
 
+use std::fs::File;
+use std::io::{BufReader, Read, Seek};
+use std::path::Path;
+
 use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
 use image::metadata::Orientation;
@@ -19,17 +23,8 @@ pub struct Metadata {
 }
 
 impl Metadata {
-    /// Read the metadata that `decoder` found. Damaged parts are left out,
-    /// because they must not prevent opening the photo.
-    pub(crate) fn read(decoder: &mut impl ImageDecoder) -> Self {
-        let exif = decoder.exif_metadata().ok().flatten();
-        Self {
-            exif: exif.map(without_pixel_data),
-        }
-    }
-
-    /// Metadata of a RAW file.
-    pub(crate) fn of_raw(exif: Option<Vec<u8>>) -> Self {
+    /// Metadata of a file. The parts that describe its pixels are left out.
+    pub(crate) fn new(exif: Option<Vec<u8>>) -> Self {
         Self {
             exif: exif.map(without_pixel_data),
         }
@@ -152,6 +147,44 @@ impl Metadata {
     }
 }
 
+/// Read EXIF data of the file at `path`, which `decoder` has opened. Damaged data counts as
+/// missing, because it must not prevent opening the photo.
+pub(crate) fn read_exif(decoder: &mut impl ImageDecoder, path: &Path) -> Option<Vec<u8>> {
+    let exif = decoder.exif_metadata().ok().flatten();
+    exif.or_else(|| tiff_exif(path))
+}
+
+/// EXIF data of a TIFF file, which the decoder does not return. `None` for other files.
+///
+/// It is spread over the file, so it is written again. This would damage the maker note.
+fn tiff_exif(path: &Path) -> Option<Vec<u8>> {
+    const DESCRIPTIONS: [exif::Tag; 7] = [
+        exif::Tag::ImageDescription,
+        exif::Tag::Make,
+        exif::Tag::Model,
+        exif::Tag::Software,
+        exif::Tag::DateTime,
+        exif::Tag::Artist,
+        exif::Tag::Copyright,
+    ];
+
+    let mut file = File::open(path).ok()?;
+    let mut start = [0; 4];
+    file.read_exact(&mut start).ok()?;
+    if !matches!(&start, b"II\x2a\0" | b"MM\0\x2a") {
+        return None;
+    }
+    file.rewind().ok()?;
+    let mut file = BufReader::new(file);
+    let exif = exif::Reader::new().read_from_container(&mut file).ok()?;
+    rewrite(&exif, |tag| match tag.context() {
+        // The other fields describe how the pixels are stored.
+        exif::Context::Tiff => DESCRIPTIONS.contains(&tag),
+        exif::Context::Exif => tag != exif::Tag::MakerNote,
+        context => context == exif::Context::Gps,
+    })
+}
+
 /// Remove what describes the stored pixels instead of the upright photo.
 fn without_pixel_data(mut exif: Vec<u8>) -> Vec<u8> {
     let _ = Orientation::remove_from_exif_chunk(&mut exif);
@@ -163,9 +196,14 @@ fn without_pixel_data(mut exif: Vec<u8>) -> Vec<u8> {
 /// Write EXIF data again without the maker note, which can be larger than all the rest.
 fn without_maker_note(exif: &[u8]) -> Option<Vec<u8>> {
     let exif = exif::Reader::new().read_raw(exif.to_vec()).ok()?;
+    rewrite(&exif, |tag| tag != exif::Tag::MakerNote)
+}
+
+/// Write the fields of the main image again that `is_kept` selects.
+fn rewrite(exif: &exif::Exif, is_kept: impl Fn(exif::Tag) -> bool) -> Option<Vec<u8>> {
     let mut writer = exif::experimental::Writer::new();
     for field in exif.fields() {
-        if field.tag != exif::Tag::MakerNote && field.ifd_num == exif::In::PRIMARY {
+        if is_kept(field.tag) && field.ifd_num == exif::In::PRIMARY {
             writer.push_field(field);
         }
     }
