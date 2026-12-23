@@ -83,9 +83,9 @@ impl ImageFormat {
     ];
 
     /// Extensions of all files that can be opened, in lower case.
-    pub const SUPPORTED_EXTENSIONS: [&str; 14] = [
-        "jpg", "jpeg", "png", "cr2", "cr3", "nef", "nrw", "arw", "srw", "dng", "raf", "orf", "rw2",
-        "pef",
+    pub const SUPPORTED_EXTENSIONS: [&str; 16] = [
+        "jpg", "jpeg", "png", "tiff", "tif", "cr2", "cr3", "nef", "nrw", "arw", "srw", "dng",
+        "raf", "orf", "rw2", "pef",
     ];
 
     /// Detect format from a file extension or a name produced by [`Self::as_str`].
@@ -136,7 +136,7 @@ impl ImageFormat {
 
     /// Whether photos in this format can be opened.
     pub fn is_supported(&self) -> bool {
-        matches!(self, Self::Jpeg | Self::Png) || self.is_raw()
+        matches!(self, Self::Jpeg | Self::Png | Self::Tiff) || self.is_raw()
     }
 
     /// Whether photos can be exported to this format.
@@ -256,7 +256,7 @@ mod tests {
         assert!(ImageFormat::Png.is_supported());
         assert!(ImageFormat::Cr3.is_supported());
         assert!(!ImageFormat::Cr3.is_exportable());
-        assert!(!ImageFormat::Tiff.is_supported());
+        assert!(ImageFormat::Tiff.is_supported());
         assert!(ImageFormat::Tiff.is_exportable());
         for format in ImageFormat::ALL {
             let is_listed = ImageFormat::SUPPORTED_EXTENSIONS.contains(&format.as_str());

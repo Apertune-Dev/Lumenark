@@ -36,7 +36,7 @@ flashraw = { version = "0.7", default-features = false, features = ["rayon", "si
 half = { version = "2.7", features = ["bytemuck"] }
 moxcms = "0.8"
 tiff = { version = "0.11", default-features = false }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
 
 # UI
 egui = "0.38"

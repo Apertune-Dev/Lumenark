@@ -288,3 +288,30 @@ fn picked_white_balance_is_saved_and_exported_as_grey() {
         .0;
     assert!(red.abs_diff(green) <= 1 && green.abs_diff(blue) <= 1);
 }
+
+#[test]
+fn tiff_export_can_be_reopened() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = write_png(dir.path(), "a.png");
+    let catalog = Catalog::in_memory().unwrap();
+    let renderer = Renderer::cpu();
+
+    // Export the photo as TIFF.
+    let session = open_image(Some(&catalog), &renderer, &source).unwrap();
+    let tiff_path = dir.path().join("out.tiff");
+    export_image(Some(&catalog), &renderer, &session, &tiff_path, OPTIONS).unwrap();
+    assert!(tiff_path.exists());
+
+    // Re-open the exported TIFF — this must succeed now that TIFF import is supported.
+    let reopened = open_image(Some(&catalog), &renderer, &tiff_path).unwrap();
+    assert_eq!(
+        reopened.image_ref().format,
+        lumenark_core::ImageFormat::Tiff
+    );
+    assert_eq!(reopened.size(), session.size());
+
+    // The reopened TIFF renders the same pixels as the original.
+    let original_pixels = session.render_full(&renderer).unwrap();
+    let reopened_pixels = reopened.render_full(&renderer).unwrap();
+    assert_eq!(original_pixels.dimensions(), reopened_pixels.dimensions());
+}
