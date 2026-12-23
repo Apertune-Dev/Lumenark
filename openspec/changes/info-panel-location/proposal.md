@@ -1,0 +1,61 @@
+# Proposal: Info Panel Location
+
+**Status: draft**
+
+## Why
+
+Many photos carry GPS coordinates in their EXIF metadata. The metadata
+pipeline already preserves the GPS tags (they are copied to exports), but
+nothing parses or displays them: the Info tab of the Develop module shows
+no location at all. Photographers expect to see where a photo was taken —
+the coordinates, the name of the place, and a map — when they check a photo.
+
+The contents of the Info panel are specified in the `ui-framework` spec
+("Info Panel Shot Data" covers camera, lens, ISO, and shutter speed).
+This change adds a separate requirement for location data.
+
+## What Changes
+
+1. **Metadata** — the GPS tags (`GPSLatitude`, `GPSLongitude`, and their
+   hemisphere references) are parsed from the EXIF data into a position,
+   like the ISO and shutter speed are parsed today.
+2. **Place name** — the Info tab shows the name of the place the photo was
+   taken. The name is resolved **offline**, from data bundled with the
+   application: the coordinates of a photo are never sent to an external
+   service to resolve a place name (the approach Immich moved to for
+   privacy; digiKam and PhotoPrism send coordinates to online services).
+3. **Map** — the Info tab shows an interactive map centered on the
+   location, using OpenStreetMap tiles with the required attribution.
+   Tiles are fetched over the network and cached locally, so previously
+   viewed areas keep working offline.
+4. **App** — the Info tab gains a location row (coordinates and place
+   name) and the map below the existing rows, only for photos whose
+   metadata contains GPS coordinates.
+
+Display only: this change does not add editing of location data (dragging
+a marker, writing GPS tags back). That is a possible later change.
+
+## Impact
+
+- **Specs:** adds one requirement ("Info Panel Location") to the
+  `ui-framework` spec. It extends the Info tab that "Info Panel Shot Data"
+  specifies, but does not modify that requirement.
+- **Catalog:** no schema change; the position is read from the file
+  metadata at open time, like the shot data, and not stored.
+- **Exports:** unchanged; the EXIF written to exports already carries the
+  original GPS tags.
+- **Dependencies:** new. The map widget (`walkers`, with an HTTP client
+  for tiles) and an offline geocoding dataset are new dependencies;
+  `docs/dependencies.md` must be updated and their licenses checked
+  against the Apache-2.0 policy. See `design.md`.
+- **Privacy:** place names are resolved locally. Map tile requests go to
+  the OpenStreetMap tile servers and inherently reveal the viewed area at
+  tile granularity; this is documented in `design.md` and mitigated by
+  tile caching. No exact coordinates are transmitted for place names.
+- **Network:** the map needs network access for tiles it has not cached
+  yet; everything else (coordinates, place names) works offline.
+- **Attribution:** credit lines in the Info tab for the map tiles
+  (on the map, per the OSM tile policy) and the place-name data (next
+  to the place name), plus repo-level documentation following the
+  `assets/lensfun/README.md` precedent. See the "Attribution" section
+  of `design.md`.
