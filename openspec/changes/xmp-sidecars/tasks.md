@@ -1,0 +1,11 @@
+# Tasks: XMP Sidecars
+
+- [x] Read and update XMP without changing content of other applications
+- [x] Count changes in the catalog
+- [x] Read sidecars when importing, and copy or move them with their photos
+- [x] Write sidecars in the background, and before the app closes
+- [x] Settings, and a list of files that were not written
+- [x] Re-import metadata from sidecars
+- [x] Keep sidecars that nobody read
+- [x] Test files like those of Lightroom, darktable, and ExifTool
+- [ ] Check by hand with Lightroom and darktable, on Windows, and on macOS

@@ -1,0 +1,333 @@
+//! Writing XMP sidecars in the background after changes, and reading them again on request.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use lumenark_catalog::Catalog;
+use lumenark_core::ImageId;
+use lumenark_services::{
+    FailedFile, SidecarNaming, SidecarReport, reimport_sidecars, write_sidecars,
+};
+
+use crate::app::LumenarkApp;
+use crate::import_dialog::ui_files;
+use crate::library_sidebar::ui_confirm;
+use crate::tasks::{TaskError, TaskResult};
+
+pub(crate) const REIMPORT: &str = "Re-import metadata from sidecar…";
+
+/// Several changes in a row are written together.
+const INTERVAL_SECONDS: f64 = 3.0;
+const RETRY_SECONDS: f64 = 60.0;
+/// How long closing the app may take. The rest is written after the next start.
+const CLOSING_LIMIT: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+pub(crate) struct SidecarWriter {
+    /// Stops the running task when set to `true`.
+    running: Option<Arc<AtomicBool>>,
+    /// When to look for changes again, in seconds since the start.
+    next_check: f64,
+    /// What could not be written since the last try.
+    failed: Vec<FailedFile>,
+    /// Photos that were not found.
+    missing: usize,
+    /// Sidecars that contain something the library does not.
+    unread: Vec<(ImageId, PathBuf)>,
+    /// Whether to ask before overwriting them.
+    asks_to_overwrite: bool,
+}
+
+impl SidecarWriter {
+    pub fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
+    fn add(&mut self, report: SidecarReport) {
+        // Only the latest reason for each photo.
+        self.failed
+            .retain(|old| report.failed.iter().all(|new| new.path != old.path));
+        self.failed.extend(report.failed);
+        self.missing += report.missing;
+        self.unread
+            .retain(|old| report.unread.iter().all(|new| new.0 != old.0));
+        self.unread.extend(report.unread);
+    }
+}
+
+impl LumenarkApp {
+    /// Write the sidecars of photos that changed.
+    pub(crate) fn write_sidecars_automatically(&mut self, ctx: &egui::Context) {
+        let Some(catalog) = &self.catalog else { return };
+        let is_allowed = self.settings.sidecars.writes && !self.backup_window.uses_catalog();
+        if !is_allowed || self.sidecars.is_running() {
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        if now < self.sidecars.next_check {
+            // A change could have caused this frame.
+            let wait = Duration::from_secs_f64(self.sidecars.next_check - now);
+            ctx.request_repaint_after(wait);
+            return;
+        }
+        self.sidecars.next_check = now + INTERVAL_SECONDS;
+        match catalog.pending_sidecars(1) {
+            Ok(pending) if pending.is_empty() => return,
+            Ok(_) => {}
+            Err(e) => {
+                self.sidecars.next_check = now + RETRY_SECONDS;
+                return self.show_error("Failed to find changes for sidecars", &e);
+            }
+        }
+        let is_cancelled = Arc::new(AtomicBool::new(false));
+        self.sidecars.running = Some(Arc::clone(&is_cancelled));
+        let (path, naming) = (catalog.path().to_path_buf(), self.settings.sidecars.naming);
+        let work = move || {
+            let catalog = Catalog::open(&path)?;
+            write_sidecars(&catalog, naming, &is_cancelled, None)
+        };
+        self.tasks.run(ctx, work, TaskResult::SidecarsWritten);
+    }
+
+    pub(crate) fn finish_sidecars(
+        &mut self,
+        ctx: &egui::Context,
+        result: Result<SidecarReport, TaskError>,
+    ) {
+        self.sidecars.running = None;
+        let report = match result {
+            Ok(report) => report,
+            Err(e) => {
+                self.sidecars.next_check = ctx.input(|i| i.time) + RETRY_SECONDS;
+                return self.show_error("Failed to write sidecars", e.as_ref());
+            }
+        };
+        if let Some(first) = report.failed.first() {
+            let count = report.failed.len();
+            let plural = if count == 1 { "" } else { "s" };
+            let reason = std::io::Error::other(first.reason.clone());
+            let context = format!("{count} sidecar{plural} not written, see the settings");
+            self.show_error(&context, &reason);
+        }
+        if !report.unread.is_empty() && report.failed.is_empty() {
+            let count = report.unread.len();
+            let plural = if count == 1 { "" } else { "s" };
+            self.show_status(format!(
+                "{count} sidecar{plural} with other metadata not overwritten, see the settings"
+            ));
+        }
+        self.sidecars.add(report);
+    }
+
+    /// Ask before metadata is replaced or files are overwritten.
+    pub(crate) fn ui_sidecar_questions(&mut self, ctx: &egui::Context) {
+        if self.sidecars.asks_to_overwrite {
+            let text = "Ratings, labels, and keywords that exist only in these files are lost. \
+                        Edits of other applications stay in the files.";
+            let title = "Overwrite the sidecars?";
+            if let Some(answer) = ui_confirm(ctx, title, text, "Overwrite") {
+                self.sidecars.asks_to_overwrite = false;
+                if answer {
+                    self.overwrite_sidecars();
+                }
+            }
+        } else if !self.library.photos_to_reimport.is_empty() {
+            let text = "Ratings, labels, flags, and keywords in the library are replaced with \
+                        those in the XMP sidecars. This cannot be undone. Edits are replaced only \
+                        if Lumenark wrote them, and stay in the history.";
+            let title = "Re-import metadata from sidecars?";
+            if let Some(answer) = ui_confirm(ctx, title, text, "Re-import") {
+                let ids = std::mem::take(&mut self.library.photos_to_reimport);
+                if answer {
+                    self.reimport(ctx, &ids);
+                }
+            }
+        }
+    }
+
+    fn overwrite_sidecars(&mut self) {
+        let Some(catalog) = &self.catalog else { return };
+        let unread = std::mem::take(&mut self.sidecars.unread);
+        let ids: Vec<_> = unread.iter().map(|(id, _)| *id).collect();
+        match catalog.allow_overwriting_sidecars(&ids) {
+            Ok(()) => self.sidecars.next_check = 0.0,
+            Err(e) => {
+                self.sidecars.unread = unread;
+                self.show_error("Failed to overwrite the sidecars", &e);
+            }
+        }
+    }
+
+    fn reimport(&mut self, ctx: &egui::Context, ids: &[ImageId]) {
+        // The history in the catalog must be complete.
+        if !self.may_close_session() {
+            return;
+        }
+        let Some(catalog) = &self.catalog else { return };
+        let result = reimport_sidecars(catalog, ids);
+        self.refresh_catalog_info();
+        self.show_reimported_edits(ctx);
+        let report = match result {
+            Ok(report) => report,
+            Err(e) => return self.show_error("Failed to re-import metadata", &e),
+        };
+        for id in &report.replaced {
+            self.library.thumbnails.invalidate(*id);
+        }
+        let is_open = |id: &ImageId| !report.replaced.contains(id);
+        self.sidecars.unread.retain(|(id, _)| is_open(id));
+        let mut parts = vec![format!("{} re-imported", report.replaced.len())];
+        if report.without_sidecar > 0 {
+            parts.push(format!("{} without a sidecar", report.without_sidecar));
+        }
+        let text = format!("Metadata: {}", parts.join(", "));
+        match report.failed.first() {
+            Some(first) => {
+                let name = first.path.file_name().unwrap_or_default().display();
+                let reason = std::io::Error::other(format!("{name}: {}", first.reason));
+                let count = report.failed.len();
+                self.show_error(&format!("{text}, {count} failed"), &reason);
+            }
+            None => self.show_status(text),
+        }
+    }
+
+    /// Open the photo again if its edits changed in the catalog.
+    fn show_reimported_edits(&mut self, ctx: &egui::Context) {
+        let (Some(catalog), Some(session)) = (&self.catalog, &self.session) else {
+            return;
+        };
+        let (id, path) = (session.image_ref().id, session.image_ref().path.clone());
+        let stored = catalog.get_image(id);
+        if stored.is_ok_and(|(_, graph)| graph == *session.graph()) {
+            return;
+        }
+        self.close_removed_photo(&[id]);
+        if self.module == crate::app::Module::Develop {
+            self.open(ctx, path, Some(id));
+        }
+    }
+
+    /// Write the latest changes before the app closes.
+    pub(crate) fn write_last_sidecars(&mut self) {
+        let Some(catalog) = self
+            .catalog
+            .as_ref()
+            .filter(|_| self.settings.sidecars.writes)
+        else {
+            return;
+        };
+        if let Some(running) = &self.sidecars.running {
+            running.store(true, Ordering::Relaxed);
+        }
+        let deadline = Some(Instant::now() + CLOSING_LIMIT);
+        let naming = self.settings.sidecars.naming;
+        match write_sidecars(catalog, naming, &AtomicBool::new(false), deadline) {
+            Ok(report) => self.sidecars.add(report),
+            Err(e) => self.show_error("Failed to write sidecars", &e),
+        }
+    }
+
+    /// Try everything again that could not be written.
+    pub(crate) fn retry_sidecars(&mut self) {
+        let Some(catalog) = self
+            .catalog
+            .as_ref()
+            .filter(|_| self.settings.sidecars.writes)
+        else {
+            return;
+        };
+        self.sidecars.failed.clear();
+        self.sidecars.missing = 0;
+        self.sidecars.unread.clear();
+        self.sidecars.next_check = 0.0;
+        if let Err(e) = catalog.retry_sidecars() {
+            self.show_error("Failed to find changes for sidecars", &e);
+        }
+    }
+
+    /// Render the settings of sidecars.
+    pub(crate) fn ui_sidecar_settings(&mut self, ui: &mut egui::Ui) {
+        let settings = &mut self.settings.sidecars;
+        let text = "Write XMP sidecars next to the photos";
+        let is_changed = ui.checkbox(&mut settings.writes, text).changed();
+        ui.weak(
+            "Other applications can read ratings, labels, and keywords from them. Edits are \
+             included, but only Lumenark understands them. This also creates files for photos \
+             that are in the library already.",
+        );
+        if settings.writes {
+            ui.horizontal(|ui| {
+                ui.label("Names of new files");
+                egui::ComboBox::from_id_salt("sidecar naming")
+                    .selected_text(settings.naming.name())
+                    .width(230.0)
+                    .show_ui(ui, |ui| {
+                        for naming in SidecarNaming::ALL {
+                            ui.selectable_value(&mut settings.naming, naming, naming.name());
+                        }
+                    });
+            });
+        }
+        if is_changed {
+            if !self.settings.sidecars.writes
+                && let Some(running) = &self.sidecars.running
+            {
+                running.store(true, Ordering::Relaxed);
+            }
+            self.retry_sidecars();
+        }
+        if !self.settings.sidecars.writes {
+            return;
+        }
+        if self.sidecars.is_running() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Writing sidecars…");
+            });
+        }
+        let (failed, missing) = (&self.sidecars.failed, self.sidecars.missing);
+        let unread = &self.sidecars.unread;
+        if failed.is_empty() && missing == 0 && unread.is_empty() {
+            return;
+        }
+        if missing > 0 {
+            let plural = if missing == 1 { "" } else { "s" };
+            ui.label(format!(
+                "{missing} photo{plural} not found. Connect their drive to write the sidecars."
+            ));
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("failed sidecars")
+            .max_height(160.0)
+            .show(ui, |ui| {
+                ui_files(ui, "Not written", failed);
+                if !unread.is_empty() {
+                    ui.add_space(6.0);
+                    ui.strong("Contain metadata that is not in the library");
+                    ui.weak(
+                        "To keep it, select the photos in the library and re-import their \
+                         metadata.",
+                    );
+                    for (_, path) in unread {
+                        ui.label(path.display().to_string());
+                    }
+                }
+            });
+        let mut asks_to_overwrite = false;
+        let mut tries_again = false;
+        ui.horizontal(|ui| {
+            tries_again = ui.button("Try again").clicked();
+            if !unread.is_empty() {
+                asks_to_overwrite = ui.button("Overwrite…").clicked();
+            }
+        });
+        self.sidecars.asks_to_overwrite |= asks_to_overwrite;
+        if tries_again {
+            self.retry_sidecars();
+        }
+    }
+}

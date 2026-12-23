@@ -120,6 +120,9 @@ impl LumenarkApp {
         }
 
         ui.separator();
+        if ui.button(crate::sidecar_writer::REIMPORT).clicked() {
+            action = Some(PhotoAction::AskToReimport);
+        }
         if ui.button("Remove from the library…").clicked() {
             action = Some(PhotoAction::AskToRemove);
         }

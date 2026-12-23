@@ -52,6 +52,8 @@ pub(crate) struct LibraryView {
     pub node_to_delete: Option<Node>,
     /// The photos that the user is asked about.
     photos_to_remove: Vec<ImageId>,
+    /// Photos to read sidecars for if the user agrees.
+    pub(crate) photos_to_reimport: Vec<ImageId>,
     /// The smart folder whose rule is shown in the filter bar.
     pub edited_rule: Option<FolderId>,
     /// The project whose settings dialog is open.
@@ -128,6 +130,8 @@ pub(crate) enum PhotoAction {
     /// Add a keyword that may not exist yet.
     AddKeyword(String),
     AskToRemove,
+    /// Replace the metadata with that of the sidecar.
+    AskToReimport,
     /// Export the selected photos to a folder.
     Export,
     /// Use the repairs that were copied in Develop.
@@ -158,6 +162,7 @@ impl LibraryView {
             renamed_node: None,
             node_to_delete: None,
             photos_to_remove: Vec::new(),
+            photos_to_reimport: Vec::new(),
             edited_rule: None,
             project_settings_dialog: None,
             keyword_editor: KeywordEditor::default(),
@@ -971,6 +976,7 @@ impl LumenarkApp {
                 });
             }
             PhotoAction::AskToRemove => self.library.photos_to_remove = ids,
+            PhotoAction::AskToReimport => self.library.photos_to_reimport = ids,
             PhotoAction::AddToNewFolder => {
                 let id = self.change_library(|library, catalog| {
                     let id = library.create_folder(catalog, None, "New folder")?;
@@ -1146,6 +1152,9 @@ impl LibraryView {
             }
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
+            if ui.button(crate::sidecar_writer::REIMPORT).clicked() {
+                *action = Some(PhotoAction::AskToReimport);
+            }
             if ui.button("Remove from the library…").clicked() {
                 *action = Some(PhotoAction::AskToRemove);
             }

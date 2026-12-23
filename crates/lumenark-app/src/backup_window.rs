@@ -39,6 +39,12 @@ impl BackupWindow {
     pub fn is_restoring(&self) -> bool {
         self.is_restoring
     }
+
+    /// Whether the user may be about to replace the catalog, or closes the app.
+    pub fn uses_catalog(&self) -> bool {
+        let is_closing = !matches!(self.closing, Closing::No);
+        self.is_open || self.question.is_some() || self.is_restoring || is_closing
+    }
 }
 
 /// What happens before the app closes.
@@ -84,6 +90,7 @@ impl LumenarkApp {
             Ok(catalog) => {
                 self.catalog = Some(catalog);
                 self.backup_window.problem = None;
+                self.retry_sidecars();
             }
             Err(e) => {
                 self.show_error("Catalog unavailable, edits will not be saved", &e);
@@ -111,6 +118,8 @@ impl LumenarkApp {
                 if self.catalog.is_none() || self.save_edits().is_err() {
                     return;
                 }
+                // Before the question, because this changes the catalog.
+                self.write_last_sidecars();
                 match self.backups().is_due(&self.settings.backup) {
                     Ok(true) => self.backup_window.closing = Closing::Asking,
                     Ok(false) => return,
@@ -321,7 +330,9 @@ impl LumenarkApp {
         }
 
         let folder = self.backups().folder().to_path_buf();
-        let can_restore = !self.import.is_running() && !self.backup_window.is_backing_up;
+        let can_restore = !self.import.is_running()
+            && !self.sidecars.is_running()
+            && !self.backup_window.is_backing_up;
         let mut is_open = true;
         let mut action = None;
         egui::Window::new("Catalog backups")

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, NaiveDateTime};
-use lumenark_catalog::Catalog;
+use lumenark_catalog::{Catalog, NewPhoto};
 use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash};
 use lumenark_image::{
     DecodedImage, ImageError, LensDatabase, Metadata, Photo, Renderer, decode_image, photo_info,
@@ -13,6 +13,8 @@ use tracing::info;
 use crate::error::ServiceError;
 use crate::history::History;
 use crate::session::ImageSession;
+use crate::sidecar;
+use crate::xmp::Sidecar;
 
 /// A decoded photo that is not registered in the catalog yet.
 pub struct LoadedPhoto {
@@ -23,6 +25,19 @@ pub struct LoadedPhoto {
     photo: Photo,
     metadata: Metadata,
     lens: Option<String>,
+    sidecar: Option<Sidecar>,
+}
+
+impl LoadedPhoto {
+    /// Applications with edits in the sidecar that cannot be used, if the photo is new.
+    pub fn foreign_edits(&self, catalog: &Catalog) -> &[&'static str] {
+        match &self.sidecar {
+            Some(sidecar) if matches!(catalog.find_by_path(&self.path), Ok(None)) => {
+                &sidecar.foreign_edits
+            }
+            _ => &[],
+        }
+    }
 }
 
 /// Open an image, adding it to the catalog or restoring its saved edits.
@@ -50,7 +65,10 @@ pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, Servi
     } = decode_image(path)?;
     // Here, because reading the database takes a moment the first time.
     let lens = LensDatabase::shared().find(&metadata.shot());
+    // A damaged one is not a reason not to open the photo.
+    let sidecar = sidecar::read_for(path).ok().flatten();
     Ok(LoadedPhoto {
+        sidecar,
         lens: lens.map(|lens| lens.name.clone()),
         path: path.to_path_buf(),
         format,
@@ -93,10 +111,18 @@ pub fn open_loaded(
             let mut image_ref = ImageRef::new(path, width, height, format, loaded.file_hash);
             image_ref.captured_at = loaded.captured_at;
             if let Some(catalog) = catalog {
-                catalog.insert_image(&image_ref)?;
+                let id = image_ref.id;
+                let photo = NewPhoto {
+                    image: image_ref,
+                    subfolders: Vec::new(),
+                    sidecar: loaded.sidecar.map(|sidecar| sidecar.metadata),
+                };
+                catalog.add_photos(&[photo], None)?;
+                catalog.get_image(id)?
+            } else {
+                let graph = EditGraph::new(image_ref.id);
+                (image_ref, graph)
             }
-            let graph = EditGraph::new(image_ref.id);
-            (image_ref, graph)
         }
     };
     let history = match catalog {

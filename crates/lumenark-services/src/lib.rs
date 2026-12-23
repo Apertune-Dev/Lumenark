@@ -19,9 +19,11 @@ mod photo_import;
 mod repair_search;
 mod repairs;
 mod session;
+mod sidecar;
 mod thumbnails;
 mod upright;
 mod usb_camera;
+mod xmp;
 
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
@@ -62,6 +64,10 @@ pub use repairs::{
     move_repair, move_repair_source, remove_repair, set_repair_settings,
 };
 pub use session::{ImageSession, Shown, SubjectSearch};
+pub use sidecar::{
+    ReimportReport, SidecarNaming, SidecarReport, SidecarSettings, reimport_sidecars,
+    write_sidecars,
+};
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};
 pub use upright::UprightSearch;
 pub use usb_camera::UsbCamera;

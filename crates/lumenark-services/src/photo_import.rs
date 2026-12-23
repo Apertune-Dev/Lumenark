@@ -2,19 +2,21 @@
 //!
 //! This is the only place that puts photos into folders on disk (ADR-015).
 
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use chrono::NaiveDateTime;
-use lumenark_catalog::{Catalog, NewPhoto};
+use lumenark_catalog::{Catalog, NewPhoto, PhotoMetadata};
 use lumenark_core::{FolderId, ImageRef, compute_file_hash};
 use lumenark_image::photo_info;
 use tracing::{info, warn};
 
 use crate::error::ServiceError;
 use crate::import::{capture_time, supported_format};
+use crate::sidecar;
 use crate::usb_camera::{CameraConnection, CameraFile, StagingFolder, UsbCamera, find_usb_cameras};
 
 /// Name of the folder with photos on every camera and memory card.
@@ -98,6 +100,12 @@ pub struct ImportReport {
     pub failed: Vec<FailedFile>,
     /// Files that were imported but could not be deleted from the source.
     pub not_removed: Vec<FailedFile>,
+    /// Photos with an XMP sidecar that was read.
+    pub with_sidecar: usize,
+    /// Sidecars that could not be read or copied. Their photos were imported.
+    pub failed_sidecars: Vec<FailedFile>,
+    /// Applications with edits in sidecars that cannot be used, with the number of photos.
+    pub foreign_edits: BTreeMap<&'static str, usize>,
     pub is_cancelled: bool,
 }
 
@@ -233,8 +241,15 @@ impl ImportJob {
             let folders = source_folders(folder, &path);
             match self.import_file(&path, folders, progress, report) {
                 Ok(Some(stored)) if self.removes_source() => {
-                    if let Err(e) = remove_source(&path, &stored) {
-                        report.add_not_removed(path, &e);
+                    match remove_source(&path, &stored.path) {
+                        Err(e) => report.add_not_removed(path, &e),
+                        Ok(()) => {
+                            for sidecar in stored.sidecars {
+                                if let Err(e) = std::fs::remove_file(&sidecar) {
+                                    report.add_not_removed(sidecar, &e);
+                                }
+                            }
+                        }
                     }
                 }
                 Ok(_) => {}
@@ -311,7 +326,7 @@ impl ImportJob {
             // The photo is safe already, so a problem now is not a failed import.
             let is_same = connection
                 .hash(file, progress)
-                .and_then(|hash| Ok(hash == compute_file_hash(&stored)?));
+                .and_then(|hash| Ok(hash == compute_file_hash(&stored.path)?));
             let result = match is_same {
                 Ok(true) => connection.delete(file),
                 Ok(false) => Err(ServiceError::DamagedCopy),
@@ -360,7 +375,7 @@ impl ImportJob {
             } else if path.is_file() {
                 if supported_format(&path).is_ok() {
                     files.push(path);
-                } else {
+                } else if !sidecar::is_sidecar(&path) {
                     report.unsupported += 1;
                 }
             }
@@ -377,9 +392,9 @@ impl ImportJob {
         folders: Vec<String>,
         progress: &ImportProgress,
         report: &mut ImportReport,
-    ) -> Result<Option<PathBuf>, ServiceError> {
+    ) -> Result<Option<ImportedFile>, ServiceError> {
         if let Some(existing) = self.catalog.find_by_path(source)? {
-            self.add_to_library(existing, folders)?;
+            self.add_to_library(existing, folders, None)?;
             report.duplicates += 1;
             return Ok(None);
         }
@@ -391,7 +406,7 @@ impl ImportJob {
 
         let same = self.catalog.find_by_hash(&file_hash)?;
         if let Some(existing) = same.iter().find(|image| image.path.exists()) {
-            self.add_to_library(existing.clone(), folders)?;
+            self.add_to_library(existing.clone(), folders, None)?;
             report.duplicates += 1;
             return Ok(None);
         }
@@ -407,7 +422,21 @@ impl ImportJob {
                 let path = stored.path.clone();
                 let mut image = ImageRef::new(path, width, height, format, file_hash);
                 image.captured_at = captured_at;
-                self.add_to_library(image, folders.clone())
+                let sidecar = match sidecar::read_for(source) {
+                    Ok(Some(sidecar)) => {
+                        report.with_sidecar += 1;
+                        for name in sidecar.foreign_edits {
+                            *report.foreign_edits.entry(name).or_default() += 1;
+                        }
+                        Some(sidecar.metadata)
+                    }
+                    Ok(None) => None,
+                    Err(e) => {
+                        report.failed_sidecars.push(e);
+                        None
+                    }
+                };
+                self.add_to_library(image, folders.clone(), sidecar)
             }
         };
         if let Err(e) = result {
@@ -419,7 +448,7 @@ impl ImportJob {
         }
         if let Some(mut found_again) = same.first().cloned() {
             found_again.path.clone_from(&stored.path);
-            self.add_to_library(found_again, folders)?;
+            self.add_to_library(found_again, folders, None)?;
         }
         if same.is_empty() {
             report.added += 1;
@@ -427,18 +456,39 @@ impl ImportJob {
             report.found_again += 1;
         }
 
-        Ok(Some(stored.path))
+        let sidecars = if stored.path == source {
+            Vec::new()
+        } else {
+            let copied = sidecar::copy_all(source, &stored.path);
+            copied.unwrap_or_else(|e| {
+                report.failed_sidecars.push(e);
+                Vec::new()
+            })
+        };
+        Ok(Some(ImportedFile {
+            path: stored.path,
+            sidecars,
+        }))
     }
 
     /// Show a photo in the virtual folders chosen for the import. Adds it to the
     /// catalog if necessary.
-    fn add_to_library(&self, image: ImageRef, folders: Vec<String>) -> Result<(), ServiceError> {
+    fn add_to_library(
+        &self,
+        image: ImageRef,
+        folders: Vec<String>,
+        sidecar: Option<PhotoMetadata>,
+    ) -> Result<(), ServiceError> {
         let subfolders = if self.options.recreate_folders {
             folders
         } else {
             Vec::new()
         };
-        let photo = NewPhoto { image, subfolders };
+        let photo = NewPhoto {
+            image,
+            subfolders,
+            sidecar,
+        };
         self.catalog.add_photos(&[photo], self.options.folder)?;
         Ok(())
     }
@@ -514,6 +564,13 @@ fn source_folders(root: &Path, file: &Path) -> Vec<String> {
         .chain(names.map(Component::as_os_str))
         .map(|name| name.to_string_lossy().into_owned())
         .collect()
+}
+
+/// A photo that is in the library now.
+struct ImportedFile {
+    path: PathBuf,
+    /// Its sidecars at the source, which were copied as well.
+    sidecars: Vec<PathBuf>,
 }
 
 /// Where a photo is stored after the import.
@@ -691,6 +748,40 @@ mod tests {
         assert_eq!(setup.catalog_paths(), [stored]);
         assert!(!source.exists());
         assert!(movie.exists());
+    }
+
+    #[test]
+    fn test_sidecars_are_read_and_moved() {
+        let setup = Setup::new();
+        let photo = setup.photo("photos/a.png", 1);
+        setup.photo("photos/b.png", 2);
+        let sidecar = setup.path("photos/a.png.xmp");
+        let text = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="4"
+                xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+                crs:Exposure2012="+1.00" crs:Dehaze="+10">
+                <dc:subject xmlns:dc="http://purl.org/dc/elements/1.1/">
+                    <rdf:Bag><rdf:li>Rome</rdf:li></rdf:Bag></dc:subject>
+            </rdf:Description></rdf:RDF>"#;
+        std::fs::write(&sidecar, text).unwrap();
+        std::fs::write(setup.path("photos/b.png.xmp"), "damaged").unwrap();
+
+        let report = setup.import(setup.options_to("photos", true));
+        assert_eq!((report.added, report.unsupported), (2, 0));
+        assert_eq!((report.with_sidecar, report.failed_sidecars.len()), (1, 1));
+        let expected = BTreeMap::from([("Lightroom or Camera Raw", 1)]);
+        assert_eq!(report.foreign_edits, expected);
+        assert!(!photo.exists() && !sidecar.exists());
+        let copy = setup.path("library/a.png.xmp");
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), text);
+
+        let stored = setup.path("library/a.png");
+        let image = setup.catalog.find_by_path(&stored).unwrap().unwrap();
+        assert_eq!(image.rating, 4);
+        let (_, graph) = setup.catalog.get_image(image.id).unwrap();
+        assert_eq!(graph, lumenark_core::EditGraph::new(image.id));
+        assert_eq!(setup.catalog.keyword_names(image.id).unwrap(), [["Rome"]]);
+        assert!(setup.catalog.pending_sidecars(9).unwrap().is_empty());
     }
 
     #[test]

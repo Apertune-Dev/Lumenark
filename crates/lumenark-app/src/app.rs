@@ -34,6 +34,7 @@ use crate::repair_search::RepairSharing;
 use crate::repair_tool::RepairTool;
 use crate::screen_map::ScreenMap;
 use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
+use crate::sidecar_writer::SidecarWriter;
 use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::theme::{self, ThemePreset};
 use crate::thumbnail_textures::ThumbnailTextures;
@@ -99,6 +100,7 @@ pub struct LumenarkApp {
     pub(crate) library: LibraryView,
     pub(crate) import: Import,
     pub(crate) backup_window: BackupWindow,
+    pub(crate) sidecars: SidecarWriter,
     /// The image being edited.
     pub(crate) session: Option<ImageSession>,
     /// Whether the session has edits that are not in the catalog yet.
@@ -216,6 +218,7 @@ impl LumenarkApp {
             library: LibraryView::new(ThumbnailTextures::new(Thumbnails::new(thumbnail_path()))),
             import: Import::default(),
             backup_window: BackupWindow::default(),
+            sidecars: SidecarWriter::default(),
             session: None,
             unsaved_edits: false,
             save_retry_at: None,
@@ -434,6 +437,7 @@ impl LumenarkApp {
                 TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
                 TaskResult::BackupList(result) => self.show_backup_list(result),
                 TaskResult::Restored(result) => self.finish_restore(ctx, result),
+                TaskResult::SidecarsWritten(result) => self.finish_sidecars(ctx, result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
                 TaskResult::Upright { id, result } => self.finish_upright(id, result),
@@ -470,11 +474,18 @@ impl LumenarkApp {
             self.show_status("Ready");
             return;
         }
+        let foreign = self.catalog.as_ref().map(|c| photo.foreign_edits(c));
+        let note = match foreign {
+            Some(names) if !names.is_empty() => {
+                format!(". Edits were not imported: {}", names.join(", "))
+            }
+            _ => String::new(),
+        };
         match open_loaded(self.catalog.as_ref(), *photo, self.requested_variant) {
             Ok(session) => {
                 let info = session.image_ref();
                 self.show_status(format!(
-                    "Loaded: {} ({}x{})",
+                    "Loaded: {} ({}x{}){note}",
                     info.filename, info.width, info.height
                 ));
                 self.show_session(session);
@@ -873,6 +884,10 @@ impl LumenarkApp {
                     if self.settings.ui_ai(ui, &providers) {
                         self.save_settings();
                     }
+
+                    ui.separator();
+                    ui.strong("XMP sidecars");
+                    self.ui_sidecar_settings(ui);
 
                     ui.separator();
                     ui.strong("Panels");
@@ -1875,6 +1890,7 @@ impl eframe::App for LumenarkApp {
         }
         self.ui_import(ctx);
         self.ui_backups(ctx);
+        self.ui_sidecar_questions(ctx);
         self.ui_project_settings_dialog(ctx);
 
         // Settings overlay window
@@ -1895,6 +1911,7 @@ impl eframe::App for LumenarkApp {
                 session.finish_step();
             }
             self.save_automatically(ctx);
+            self.write_sidecars_automatically(ctx);
         }
         // Every setting is changed with the mouse.
         if ctx.input(|i| i.pointer.any_released()) {

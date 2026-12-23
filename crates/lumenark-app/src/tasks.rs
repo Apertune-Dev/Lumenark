@@ -8,7 +8,7 @@ use eframe::egui;
 use lumenark_core::{Geometry, ImageId, MaskShape};
 use lumenark_services::{
     BackupFile, BatchExportReport, ExportOutcome, FoundRepairs, ImportReport, ImportSource,
-    LoadedPhoto, RepairCopyReport, RestoreReport, ServiceError,
+    LoadedPhoto, RepairCopyReport, RestoreReport, ServiceError, SidecarReport,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -37,6 +37,7 @@ pub enum TaskResult {
     BackupList(Result<Vec<BackupFile>, TaskError>),
     /// The catalog was replaced with a backup.
     Restored(Result<RestoreReport, TaskError>),
+    SidecarsWritten(Result<SidecarReport, TaskError>),
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),
     /// A subject in the open photo, or why there is none.

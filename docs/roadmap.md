@@ -33,6 +33,8 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Masks:** gradients, brush, brightness range, color range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings and presets, and restoring them
+- **XMP sidecars:** read ratings, labels, and keywords of other applications when importing, and
+  write them back if turned on in the settings
 - **Export:** one export module for single photos and batches, with presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print, and project watermarks
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
@@ -69,6 +71,7 @@ fallback. There is no release yet.
 | Black and white, vignette, and grain | In the Color and Detail tabs, for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/black-white-effects/)) |
 | Color range masks | Select colors with an eyedropper, and ignore noise in brightness and color ranges | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-range-mask/)) |
 | Catalog backups | Backups when closing and by hand, restoring, and help if the catalog is damaged | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/catalog-backup/)) |
+| XMP sidecars | Read when importing, written after changes if turned on, and re-imported on request | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/xmp-sidecars/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -113,7 +116,9 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Missing files are found again only by importing their new folder | Unassigned |
 | Removing photos from the library cannot be undone | Unassigned |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
-| Keywords and flat metadata are not written to exports or read from files. The hybrid model (catalog wins, XMP read on import / written on export / optional sidecar) is specified in [hybrid-xmp](../openspec/changes/hybrid-xmp/) and ADR-027; implementation is unassigned | With metadata support |
+| Keywords and other metadata of the catalog are not written to exports, and XMP inside of photos is not read. Specified in [hybrid-xmp](../openspec/changes/hybrid-xmp/) and ADR-027 | With metadata support |
+| Sidecars contain ratings, labels, flags, keywords, and edits. Captions, copyright, creators, and locations are missing, because the catalog has no fields for them | With metadata support |
+| Virtual copies have no sidecar | Unassigned |
 | Watermarks are rendered on export (text only, bundled Roboto font, 9-grid position), both globally and per project (project overrides global). Image watermarks, custom offsets, font selection, and a canvas preview are missing. Project-scoped filter facets and project templates are missing | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |

@@ -46,7 +46,7 @@ wrappers but are flagged below.
 | Async DB alternative | `sqlx` | MIT OR Apache-2.0 | If async DB access is preferred |
 | DB migrations | `refinery` or `sqlx migrate` | MIT OR Apache-2.0 | Schema versioning |
 | Serialization | `serde` + `serde_json` | MIT OR Apache-2.0 | Edit graphs, settings, presets |
-| XMP sidecars | `quick-xml` + custom | MIT OR Apache-2.0 | Write XMP via XML construction |
+| XMP sidecars | `roxmltree` + custom | MIT OR Apache-2.0 | Finds properties. Only their text is replaced, so content of other applications stays |
 | EXIF | `kamadak-exif` | BSD-2-Clause | Reads the capture time. Pure Rust |
 | Content hashing | `blake3` | MIT OR Apache-2.0 | Fast file fingerprinting for duplicate detection |
 

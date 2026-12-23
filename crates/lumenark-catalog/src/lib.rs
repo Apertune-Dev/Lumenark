@@ -8,6 +8,7 @@ mod error;
 mod history;
 mod library;
 mod schema;
+mod sidecars;
 mod store;
 mod tree;
 
@@ -17,4 +18,5 @@ pub use backup::{
 pub use error::CatalogError;
 pub use history::{HistoryEntry, HistorySave};
 pub use library::NewPhoto;
+pub use sidecars::{PendingSidecar, PhotoMetadata};
 pub use store::Catalog;
