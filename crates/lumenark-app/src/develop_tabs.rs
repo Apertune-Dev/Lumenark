@@ -1,0 +1,245 @@
+//! The tabs with tools beside the photo in the Develop module.
+
+use eframe::egui::{self, Align2, FontId, Rect, Sense, Vec2, pos2, vec2};
+use lumenark_core::{AdjustmentKind, Adjustments, LayerType};
+use serde::{Deserialize, Serialize};
+
+use crate::app::LumenarkApp;
+use crate::mask_tools::CanvasTool;
+use crate::shortcuts::ShortcutAction;
+use crate::tool_bar::Icon;
+
+const HEIGHT: f32 = 42.0;
+const ICON: f32 = 18.0;
+
+/// A group of tools.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DevelopTab {
+    #[default]
+    Light,
+    Color,
+    Mask,
+    Lens,
+    /// Not stored. It is shown while the user crops.
+    Crop,
+    Info,
+}
+
+impl DevelopTab {
+    const ALL: [Self; 6] = [
+        Self::Light,
+        Self::Color,
+        Self::Mask,
+        Self::Lens,
+        Self::Crop,
+        Self::Info,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Light => "Light",
+            Self::Color => "Color",
+            Self::Mask => "Mask",
+            Self::Lens => "Lens",
+            Self::Crop => "Crop",
+            Self::Info => "Info",
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::Light => Icon::Brightness,
+            Self::Color => Icon::Color,
+            Self::Mask => Icon::Mask,
+            Self::Lens => Icon::Lens,
+            Self::Crop => Icon::Crop,
+            Self::Info => Icon::Info,
+        }
+    }
+
+    fn help(self) -> &'static str {
+        match self {
+            Self::Light => "Exposure, contrast, and curves",
+            Self::Color => "White balance, vibrance, and saturation",
+            Self::Mask => "Opacity, blend mode, and area of the selected layer",
+            Self::Lens => "Correct distortion, color fringes, and dark corners",
+            Self::Crop => "Crop, straighten, turn, or flip the photo",
+            Self::Info => "File and camera",
+        }
+    }
+
+    /// Whether the tools change the selected layer, and not always the whole photo.
+    pub fn is_for_layers(self) -> bool {
+        matches!(self, Self::Light | Self::Color | Self::Mask)
+    }
+
+    /// The adjustments that belong here.
+    pub fn adjustments(self) -> &'static [AdjustmentKind] {
+        match self {
+            Self::Light => &[AdjustmentKind::Light, AdjustmentKind::Curves],
+            Self::Color => &[AdjustmentKind::WhiteBalance, AdjustmentKind::Color],
+            Self::Mask | Self::Lens | Self::Crop | Self::Info => &[],
+        }
+    }
+}
+
+impl LumenarkApp {
+    /// The tab that is shown.
+    pub(crate) fn develop_tab(&self) -> DevelopTab {
+        if self.mask_tools.tool.is_crop() {
+            DevelopTab::Crop
+        } else {
+            self.settings.develop_tab
+        }
+    }
+
+    fn choose_tab(&mut self, tab: DevelopTab) {
+        if tab == DevelopTab::Crop {
+            self.choose_tool(CanvasTool::Crop);
+            return;
+        }
+        self.settings.develop_tab = tab;
+        // These have their settings in the tab that closes.
+        if self.mask_tools.tool.is_crop() || self.mask_tools.tool == CanvasTool::PickGrey {
+            self.choose_tool(CanvasTool::None);
+        }
+    }
+
+    /// Render the row of tabs.
+    pub(crate) fn ui_develop_tabs(&mut self, ui: &mut egui::Ui) {
+        let current = self.develop_tab();
+        let count = DevelopTab::ALL.len() as f32;
+        ui.add_enabled_ui(self.session.is_some(), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let width = (ui.available_width() - 2.0 * (count - 1.0)) / count;
+                for tab in DevelopTab::ALL {
+                    let is_edited = self.is_tab_edited(tab);
+                    let size = vec2(width, HEIGHT);
+                    let mut help = tab.help().to_string();
+                    if tab == DevelopTab::Crop {
+                        let key = self.settings.shortcuts.get(ShortcutAction::ToolCrop);
+                        help += &format!(" ({})", key.format());
+                    }
+                    let button = tab_button(ui, tab, size, tab == current, is_edited);
+                    if button.on_hover_text(help).clicked() {
+                        self.choose_tab(tab);
+                    }
+                }
+            });
+        });
+        ui.separator();
+    }
+
+    /// Whether something in a tab was changed, for the selected layer if there is one.
+    fn is_tab_edited(&self, tab: DevelopTab) -> bool {
+        let Some(session) = &self.session else {
+            return false;
+        };
+        let graph = session.graph();
+        let layer = self.selection.primary().and_then(|id| graph.layer(id));
+        let neutral = Adjustments::default();
+        let adjustments = match layer.map(|layer| &layer.layer_type) {
+            None => &graph.base,
+            Some(LayerType::Adjustments(adjustments)) => adjustments,
+            Some(LayerType::Group { .. }) => &neutral,
+        };
+        match tab {
+            DevelopTab::Light => {
+                adjustments.light != neutral.light || adjustments.curves != neutral.curves
+            }
+            DevelopTab::Color => {
+                adjustments.white_balance != neutral.white_balance
+                    || adjustments.color != neutral.color
+            }
+            DevelopTab::Mask => layer.is_some_and(|layer| layer.mask.is_some()),
+            DevelopTab::Lens => !graph.lens.is_neutral(),
+            DevelopTab::Crop => !graph.geometry.is_neutral(),
+            DevelopTab::Info => false,
+        }
+    }
+
+    /// Render what is known about the file.
+    pub(crate) fn ui_info(&self, ui: &mut egui::Ui) {
+        let Some(session) = &self.session else { return };
+        let image = session.image_ref();
+        let shot = session.shot();
+        let taken = image.captured_at;
+        let size = session.size();
+        let rows = [
+            ("File", Some(image.filename.clone())),
+            ("Format", Some(image.format.to_string())),
+            ("Size", Some(format!("{} × {}", image.width, image.height))),
+            (
+                "Cropped",
+                (size != session.photo_size()).then(|| format!("{} × {}", size[0], size[1])),
+            ),
+            (
+                "Taken",
+                taken.map(|time| time.format("%Y-%m-%d %H:%M").to_string()),
+            ),
+            ("Camera", shot.camera.clone()),
+            ("Lens", shot.lens.clone()),
+            (
+                "Focal length",
+                shot.focal_length.map(|value| format!("{value} mm")),
+            ),
+            ("Aperture", shot.aperture.map(|value| format!("f/{value}"))),
+        ];
+        egui::Grid::new("info").num_columns(2).show(ui, |ui| {
+            for (name, value) in rows {
+                if let Some(value) = value {
+                    ui.weak(name);
+                    ui.add(egui::Label::new(value).wrap());
+                    ui.end_row();
+                }
+            }
+        });
+    }
+}
+
+/// An icon above its name. A dot marks tabs with changes.
+fn tab_button(
+    ui: &mut egui::Ui,
+    tab: DevelopTab,
+    size: Vec2,
+    is_active: bool,
+    is_edited: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_active, tab.name())
+    });
+    let visuals = ui.visuals();
+    let color = if is_active {
+        visuals.selection.stroke.color
+    } else {
+        visuals.text_color()
+    };
+    let painter = ui.painter();
+    if is_active {
+        painter.rect_filled(rect, 4.0, visuals.selection.bg_fill);
+    } else if response.hovered() || response.has_focus() {
+        painter.rect_filled(rect, 4.0, visuals.widgets.hovered.weak_bg_fill);
+    }
+    let center = pos2(rect.center().x, rect.top() + 5.0 + ICON / 2.0);
+    let place = Rect::from_center_size(center, Vec2::splat(ICON));
+    tab.icon().paint(painter, place, color);
+    if is_edited {
+        let dot = place.right_top() + vec2(5.0, 1.0);
+        let accent = if is_active {
+            color
+        } else {
+            visuals.selection.bg_fill
+        };
+        painter.circle_filled(dot, 2.5, accent);
+    }
+    painter.text(
+        pos2(rect.center().x, rect.bottom() - 3.0),
+        Align2::CENTER_BOTTOM,
+        tab.name(),
+        FontId::proportional(11.0),
+        color,
+    );
+    response
+}

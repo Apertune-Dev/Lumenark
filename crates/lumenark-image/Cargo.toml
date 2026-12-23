@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 lumenark-core = { path = "../lumenark-core" }
 flashraw = { workspace = true }
+flate2 = { workspace = true }
 half = { workspace = true }
 image = { workspace = true }
 moxcms = { workspace = true }
@@ -21,6 +22,7 @@ bytemuck = { workspace = true }
 chrono = { workspace = true }
 kamadak-exif = { workspace = true }
 pollster = { workspace = true }
+roxmltree = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 

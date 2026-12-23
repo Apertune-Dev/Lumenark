@@ -15,6 +15,7 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
+use crate::develop_tabs::DevelopTab;
 use crate::mask_tools::{BrushSettings, CanvasTool};
 
 const BLEND_MODES: [BlendMode; 13] = [
@@ -601,28 +602,26 @@ impl LumenarkApp {
 
         ui.strong(&layer.name);
         ui.add_space(4.0);
-        if let Some(opacity) = slider(ui, "Opacity", layer.opacity) {
-            self.edit("Failed to set opacity", |session| {
-                set_layer_opacity(session, id, opacity)
-            });
-        }
-        ui.horizontal(|ui| {
-            ui.label("Blend mode");
-            if let Some(mode) = choice(ui, "blend_mode", layer.blend_mode, &BLEND_MODES) {
-                self.edit("Failed to set blend mode", |session| {
-                    set_layer_blend_mode(session, id, mode)
+        let tab = self.develop_tab();
+        if tab == DevelopTab::Mask {
+            if let Some(opacity) = slider(ui, "Opacity", layer.opacity) {
+                self.edit("Failed to set opacity", |session| {
+                    set_layer_opacity(session, id, opacity)
                 });
             }
-        });
-
-        ui.separator();
-        egui::CollapsingHeader::new(egui::RichText::new("Mask").strong())
-            .id_salt("mask")
-            .default_open(true)
-            .show_unindented(ui, |ui| {
-                self.ui_mask_section(ui, id, layer.mask.as_ref());
+            ui.horizontal(|ui| {
+                ui.label("Blend mode");
+                if let Some(mode) = choice(ui, "blend_mode", layer.blend_mode, &BLEND_MODES) {
+                    self.edit("Failed to set blend mode", |session| {
+                        set_layer_blend_mode(session, id, mode)
+                    });
+                }
             });
-        ui.separator();
+
+            ui.separator();
+            self.ui_mask_section(ui, id, layer.mask.as_ref());
+            return true;
+        }
 
         match &layer.layer_type {
             LayerType::Adjustments(adjustments) => {
@@ -630,7 +629,7 @@ impl LumenarkApp {
                 let tool = &mut self.mask_tools.tool;
                 if self
                     .adjustment_tools
-                    .ui(ui, Some(id), &mut adjustments, tool)
+                    .ui(ui, Some(id), tab.adjustments(), &mut adjustments, tool)
                 {
                     self.edit("Failed to change adjustments", |session| {
                         set_layer_adjustments(session, id, adjustments)

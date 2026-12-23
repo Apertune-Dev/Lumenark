@@ -42,6 +42,7 @@ Run the app with `cargo run -p lumenark-app`. Set `RUST_LOG=debug` for more logs
 | `openspec/changes/<name>/` | Active changes |
 | `openspec/changes/archive/` | Finished changes (history, do not edit) |
 | `mockups/` | HTML UI mockups, open `index.html` in a browser. Detailed screens for every module are in `mockups/v2/` (see its README) |
+| `assets/lensfun/` | Lens database, CC BY-SA 3.0 (see its README) |
 | `assets/logo/` | Logo mark, SVG |
 | `assets/icons/` | App icons for each platform and their SVG masters (see its README) |
 
@@ -142,6 +143,8 @@ Key ADRs:
   Profiles are applied when opening, exporting, and displaying
 - **ADR-020:** The crop applies to the result, masks keep their position on the photo.
   Every layer has all adjustments
+- **ADR-021:** Lens correction uses the data of Lensfun, not its library. It comes before all
+  other edits, in the same sampling step as the crop
 
 ## Key Constraints
 

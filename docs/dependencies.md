@@ -30,7 +30,8 @@ wrappers but are flagged below.
 | Color science | `palette` | MIT OR Apache-2.0 | Color spaces, conversions, LAB/LCH |
 | ICC profiles | `moxcms` | BSD-3-Clause OR Apache-2.0 | Color management in pure Rust (ADR-019). Also used by `image` |
 | TIFF export | `tiff` (no features) | MIT | `image` cannot write EXIF data to TIFF files |
-| Lens corrections | `lensfun` bindings | LGPLv3 (lensfun) ⚠️ | Distortion/CA/vignetting — check license compatibility |
+| Lens database | Data of Lensfun in `assets/lensfun/` | CC BY-SA 3.0 | Distortion, color fringes, vignetting. The library (LGPL) is not used (ADR-021) |
+| Reading the lens database | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
 | Fast resize | `fast_image_resize` | MIT OR Apache-2.0 | SIMD-optimized resizing |
 | Blur / convolution | `imgproc` / custom wgpu | MIT OR Apache-2.0 | GPU-accelerated preferred |
 
@@ -104,9 +105,9 @@ Items marked **⚠️** require license review before inclusion:
   with Apache-2.0 distribution. Planned only for tethered capture. Importing uses
   `mtp-rs`.
 - **lcms2**: MIT licensed — fully compatible with Apache-2.0.
-- **lensfun**: LGPLv3. Database + library. Dynamic linking acceptable; confirm
-  before shipping. Alternative: implement corrections from Lensfun's XML
-  database directly (data is CC BY-SA 3.0).
+- **lensfun**: The library is under the LGPLv3 and not used. The database is under
+  CC BY-SA 3.0. It is a separate work in `assets/lensfun/` with its license and a notice,
+  so the license does not extend to the code (ADR-021).
 - **Slint**: GPLv3/commercial dual license — **incompatible** with Apache-2.0.
   Was evaluated and rejected during UI framework selection.
 

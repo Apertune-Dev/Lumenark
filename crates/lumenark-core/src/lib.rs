@@ -10,9 +10,11 @@ mod edit_graph;
 mod edit_graph_v1;
 mod edit_graph_v2;
 mod edit_graph_v3;
+mod edit_graph_v4;
 mod error;
 mod geometry;
 mod image_ref;
+mod lens;
 mod library;
 mod mask;
 mod mask_image;
@@ -26,6 +28,7 @@ pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use error::CoreError;
 pub use geometry::{Frame, Geometry};
 pub use image_ref::{ImageFormat, ImageId, ImageRef, compute_file_hash};
+pub use lens::{Fringes, LensCorrection, LensProfile, ManualLens};
 pub use library::{
     ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place,
     SmartRule,

@@ -31,6 +31,9 @@ pub enum ImageError {
     #[error("Failed to read color profile {path}: {message}")]
     Profile { path: PathBuf, message: String },
 
+    #[error("Failed to read the lens database: {0}")]
+    LensDatabase(String),
+
     #[error("GPU error: {0}")]
     Gpu(String),
 

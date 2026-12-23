@@ -50,6 +50,17 @@ pub enum CanvasTool {
 
 impl CanvasTool {
     /// Whether the whole photo is shown, with the crop on top.
+    pub fn is_for_masks(self) -> bool {
+        matches!(
+            self,
+            Self::Brush
+                | Self::PickLuminance
+                | Self::DrawLinear
+                | Self::DrawRadial
+                | Self::DrawSubject
+        )
+    }
+
     pub fn is_crop(self) -> bool {
         matches!(self, Self::Crop | Self::Level)
     }

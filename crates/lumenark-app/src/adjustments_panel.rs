@@ -67,18 +67,19 @@ impl Channel {
 }
 
 impl AdjustmentTools {
-    /// Show all adjustments of a layer, or of the background. Returns whether they
+    /// Show some adjustments of a layer, or of the background. Returns whether they
     /// changed.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         layer: Option<LayerId>,
+        kinds: &[AdjustmentKind],
         adjustments: &mut Adjustments,
         tool: &mut CanvasTool,
     ) -> bool {
         self.show_curve_of(layer);
         let mut changed = false;
-        for kind in AdjustmentKind::ALL {
+        for kind in kinds.iter().copied() {
             let is_reset = section(ui, kind, |ui| {
                 changed |= match kind {
                     AdjustmentKind::WhiteBalance => {
@@ -194,7 +195,7 @@ fn light(ui: &mut egui::Ui, values: &mut Light) -> bool {
         ui,
         "Exposure",
         &mut values.exposure,
-        Light::EXPOSURE_RANGE,
+        (Light::EXPOSURE_RANGE, 0.0),
         0.05,
         |value| format!("{value:+.2}"),
     ) | percentage(ui, "Brightness", &mut values.brightness)
@@ -210,8 +211,8 @@ fn color(ui: &mut egui::Ui, values: &mut ColorStrength) -> bool {
         | percentage(ui, "Saturation", &mut values.saturation)
 }
 
-fn percentage(ui: &mut egui::Ui, name: &str, value: &mut f32) -> bool {
-    slider(ui, name, value, ADJUSTMENT_RANGE, 1.0, |value| {
+pub fn percentage(ui: &mut egui::Ui, name: &str, value: &mut f32) -> bool {
+    slider(ui, name, value, (ADJUSTMENT_RANGE, 0.0), 1.0, |value| {
         if value == 0.0 {
             "0".to_string()
         } else {
@@ -220,12 +221,12 @@ fn percentage(ui: &mut egui::Ui, name: &str, value: &mut f32) -> bool {
     })
 }
 
-/// A slider that a double-click on its name resets. Returns whether it changed.
-fn slider(
+/// A slider with a range and the value that a double-click on its name restores. Returns whether it changed.
+pub fn slider(
     ui: &mut egui::Ui,
     name: &str,
     value: &mut f32,
-    range: RangeInclusive<f32>,
+    (range, default): (RangeInclusive<f32>, f32),
     step: f64,
     format: impl Fn(f64) -> String,
 ) -> bool {
@@ -244,7 +245,7 @@ fn slider(
             .custom_formatter(|value, _| format(value));
         let mut changed = ui.add(slider).changed();
         if label.double_clicked() {
-            *value = 0.0;
+            *value = default;
             changed = true;
         }
         changed

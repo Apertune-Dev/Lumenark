@@ -11,6 +11,7 @@ use lumenark_services::{BitDepth, EncodeOptions};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
+use crate::develop_tabs::DevelopTab;
 use crate::import_dialog::ImportSettings;
 use crate::theme::ThemePreset;
 
@@ -36,6 +37,9 @@ pub struct Settings {
     pub import: ImportSettings,
     /// Whether the Develop module shows the photos of the library.
     pub show_filmstrip: bool,
+    /// Which tools the Develop module shows.
+    #[serde(deserialize_with = "tab_or_default")]
+    pub develop_tab: DevelopTab,
     /// Layout of the side panels.
     #[serde(deserialize_with = "dock_or_default")]
     pub dock: DockState<Tab>,
@@ -77,6 +81,7 @@ impl Default for Settings {
             screen: Screen::default(),
             import: ImportSettings::default(),
             show_filmstrip: true,
+            develop_tab: DevelopTab::default(),
             dock: default_dock(),
             shortcuts: crate::shortcuts::Shortcuts::default(),
         }
@@ -188,6 +193,12 @@ fn quality<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
     Ok(u8::deserialize(deserializer)?.clamp(1, 100))
 }
 
+/// Versions of the app can have different tabs.
+fn tab_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<DevelopTab, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 /// Only the layout is lost if it comes from an incompatible version, or if it
 /// lacks a panel, which could not be opened again.
 fn dock_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<DockState<Tab>, D::Error> {
@@ -276,6 +287,7 @@ mod tests {
         settings.theme = ThemePreset::Light;
         settings.export_quality = 75;
         settings.show_filmstrip = false;
+        settings.develop_tab = DevelopTab::Lens;
         settings.export_color_space = ColorSpace::AdobeRgb;
         settings.screen = Screen::Profile("screen.icc".into());
         settings.dock = DockState::new(vec![Tab::Layers, Tab::Tools]);
@@ -285,6 +297,7 @@ mod tests {
         assert_eq!(restored.theme, ThemePreset::Light);
         assert_eq!(restored.export_quality, 75);
         assert!(!restored.show_filmstrip);
+        assert_eq!(restored.develop_tab, DevelopTab::Lens);
         assert_eq!(restored.export_color_space, ColorSpace::AdobeRgb);
         assert_eq!(restored.screen, settings.screen);
         let tabs: Vec<_> = restored.dock.iter_all_tabs().map(|(_, tab)| *tab).collect();
@@ -301,6 +314,9 @@ mod tests {
         };
         assert_eq!(load("{").export_quality, 90);
         assert_eq!(load(r#"{"export_quality": 0}"#).export_quality, 1);
+        let other_tab = load(r#"{"export_quality": 40, "develop_tab": "Unknown"}"#);
+        assert_eq!(other_tab.export_quality, 40);
+        assert_eq!(other_tab.develop_tab, DevelopTab::Light);
 
         // An unusable layout does not affect other settings.
         let only_tools = serde_json::to_string(&DockState::new(vec![Tab::Tools])).unwrap();

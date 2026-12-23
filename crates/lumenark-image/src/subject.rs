@@ -12,7 +12,7 @@ use crate::max_flow::{DIRECTIONS, Grid};
 /// Longer side of the picture that is cut.
 const CUT_SIDE: u32 = 320;
 /// Longer side of the mask.
-const MASK_SIDE: u32 = 640;
+pub const MASK_SIDE: u32 = 640;
 const ROUNDS: usize = 6;
 /// Colors that describe the subject, and as many for the rest.
 const CLUSTERS: usize = 5;

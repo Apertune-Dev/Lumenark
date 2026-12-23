@@ -4,6 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use lumenark_core::{BlendMode, Mask, MaskCombine, MaskComponent, MaskShape};
 
 use crate::brush::Prepared;
+use crate::lens::Warp;
 use crate::plan::{Combine, Operation};
 use crate::view::Sampling;
 
@@ -19,6 +20,46 @@ pub struct SampleParams {
     pub tile_size: [u32; 2],
     pub level: u32,
     pub columns: u32,
+    pub is_sharp: u32,
+    pub lens: LensParams,
+}
+
+/// The lens correction in `Params` in `sample.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Default, Pod, Zeroable)]
+pub struct LensParams {
+    is_used: u32,
+    distortion: [f32; 4],
+    red: [f32; 3],
+    has_fringes: u32,
+    blue: [f32; 3],
+    radius: f32,
+    vignetting: [f32; 3],
+    vignetting_amount: f32,
+    center: [f32; 2],
+    scale: f32,
+    corners: f32,
+}
+
+impl LensParams {
+    pub fn new(warp: Option<&Warp>) -> Self {
+        let Some(warp) = warp else {
+            return Self::default();
+        };
+        Self {
+            is_used: 1,
+            distortion: warp.distortion,
+            red: warp.red,
+            has_fringes: warp.has_fringes().into(),
+            blue: warp.blue,
+            radius: warp.radius,
+            vignetting: warp.vignetting,
+            vignetting_amount: warp.vignetting_amount,
+            center: warp.center,
+            scale: warp.scale,
+            corners: warp.corners,
+        }
+    }
 }
 
 /// `Params` in `combine.wgsl`.

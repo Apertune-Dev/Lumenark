@@ -22,7 +22,7 @@ const OPTIONS: EncodeOptions = EncodeOptions {
 };
 
 /// Increase this when the same edits look different than before.
-const RENDER_VERSION: u8 = 3;
+const RENDER_VERSION: u8 = 4;
 
 /// Creates thumbnails and stores them in a folder, which can be deleted anytime.
 #[derive(Clone)]

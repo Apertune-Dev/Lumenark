@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use image::RgbaImage;
-use lumenark_core::{EditGraph, Mask, MaskImage};
+use lumenark_core::{EditGraph, LensCorrection, Mask, MaskImage};
 use tracing::{info, warn};
 
 use crate::adjust;
@@ -13,6 +13,7 @@ use crate::display::Display;
 use crate::error::ImageError;
 use crate::gpu::{GpuHistogram, GpuRenderer, GpuSource};
 use crate::histogram::Histogram;
+use crate::lens::Warp;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::plan::Plan;
@@ -276,9 +277,34 @@ impl Photo {
     }
 
     /// Find what stands out in an area, given as its top left and bottom right corner in
-    /// fractions of the photo. This is slow.
-    pub fn find_subject(&self, area: [[f32; 2]; 2]) -> Option<MaskImage> {
-        subject::find(self.source.image(), area)
+    /// fractions of the photo with a corrected lens. This is slow.
+    pub fn find_subject(&self, area: [[f32; 2]; 2], lens: &LensCorrection) -> Option<MaskImage> {
+        let image = self.source.image();
+        if lens.is_neutral() {
+            return subject::find(image, area);
+        }
+        let plan = Plan {
+            lens: lens.clone(),
+            geometry: Default::default(),
+            steps: Vec::new(),
+        };
+        let side = image.width().max(image.height());
+        let scale = (subject::MASK_SIDE as f32 / side as f32).min(1.0);
+        let mut view = View::full(self.size());
+        view.output = view.size.map(|side| (side * scale).round().max(1.0) as u32);
+        subject::find(&cpu::render_plan(&self.source, &plan, view), area)
+    }
+
+    /// Where a position in the photo with a corrected lens is in the original one. Both
+    /// are fractions of its size.
+    fn original_position(&self, position: [f32; 2], lens: &LensCorrection) -> [f32; 2] {
+        let size = self.size();
+        let Some(warp) = Warp::new(lens, size) else {
+            return position;
+        };
+        let pixel = [0, 1].map(|axis| position[axis] * size[axis] as f32);
+        let ([_, green, _], _) = warp.source(pixel);
+        [0, 1].map(|axis| green[axis] / size[axis] as f32)
     }
 
     /// Width and height of the whole photo in pixels.
@@ -288,9 +314,15 @@ impl Photo {
 
     /// Temperature and tint that make the unedited photo grey at a position given
     /// as fractions of its size. `None` if it is too dark there.
-    pub fn neutral_white_balance(&self, [x, y]: [f32; 2]) -> Option<[f32; 2]> {
+    pub fn neutral_white_balance(
+        &self,
+        position: [f32; 2],
+        lens: &LensCorrection,
+    ) -> Option<[f32; 2]> {
         /// Averages the noise of single pixels.
         const RADIUS: u32 = 2;
+
+        let [x, y] = self.original_position(position, lens);
 
         let image = self.source.image();
         let range = |position: f32, side: u32| {
@@ -310,14 +342,19 @@ impl Photo {
         adjust::neutralize(sum.map(|sum| sum / count))
     }
 
-    /// Brightness of the unedited photo at a position given as fractions of its
-    /// size. Matches the values of luminance range masks.
-    pub fn luminance_at(&self, [x, y]: [f32; 2]) -> f32 {
+    /// Brightness of the photo with a corrected lens, but without other edits, at a
+    /// position given as fractions of its size. Matches the values of luminance range masks.
+    pub fn luminance_at(&self, position: [f32; 2], lens: &LensCorrection) -> f32 {
+        let size = self.size();
+        let pixel = [0, 1].map(|axis| position[axis] * size[axis] as f32);
+        let warp = Warp::new(lens, size);
+        let ([_, [x, y], _], gain) = warp.map_or(([pixel; 3], 1.0), |warp| warp.source(pixel));
         let image = self.source.image();
         let [red, green, blue, _] = image.get(
-            ((x * image.width() as f32) as u32).min(image.width() - 1),
-            ((y * image.height() as f32) as u32).min(image.height() - 1),
+            (x as u32).min(image.width() - 1),
+            (y as u32).min(image.height() - 1),
         );
-        encode(luminance([red, green, blue].map(|v| v.clamp(0.0, 1.0))))
+        let light = [red, green, blue].map(|value| (value * gain).clamp(0.0, 1.0));
+        encode(luminance(light))
     }
 }

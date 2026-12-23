@@ -5,7 +5,9 @@
 
 use std::sync::Arc;
 
-use lumenark_core::{Adjustments, BlendMode, EditGraph, Geometry, Layer, LayerType, Mask};
+use lumenark_core::{
+    Adjustments, BlendMode, EditGraph, Geometry, Layer, LayerType, LensCorrection, Mask,
+};
 
 use crate::adjust::Adjust;
 use crate::brush::{self, Prepared};
@@ -16,6 +18,8 @@ use crate::look::Look;
 /// Steps to run in order for every pixel.
 #[derive(Debug, PartialEq)]
 pub struct Plan {
+    /// What to correct before all steps.
+    pub lens: LensCorrection,
     /// Which part of the photo is shown.
     pub geometry: Geometry,
     pub steps: Vec<Step>,
@@ -101,6 +105,7 @@ impl Plan {
             steps.push(Step::Apply(operation, Combine::REPLACE));
         }
         Ok(Self {
+            lens: graph.lens.clone(),
             geometry: graph.geometry,
             steps,
         })
@@ -116,10 +121,15 @@ impl Plan {
             .push(Step::Apply(Operation::Tint(COLOR), combine));
     }
 
+    /// Whether pixels of the result are not those of the photo at the same place.
+    pub fn is_resampled(&self) -> bool {
+        !(self.geometry.is_neutral() && self.lens.is_neutral())
+    }
+
     /// The factor by which this plan multiplies light, if it is the same for
     /// every pixel of the whole photo. Lets renderers take a shortcut for simple edits.
     pub fn uniform_gain(&self) -> Option<f32> {
-        if !self.geometry.is_neutral() {
+        if self.is_resampled() {
             return None;
         }
         let mut gain = 1.0;
