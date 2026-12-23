@@ -6,12 +6,13 @@ use std::sync::Arc;
 use eframe::egui;
 use lumenark_core::FolderId;
 use lumenark_services::{
-    Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport,
-    find_memory_cards, is_on_camera,
+    Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
+    UsbCamera, find_devices, is_on_camera,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
+use crate::library_sidebar::Node;
 use crate::tasks::{TaskError, TaskResult};
 
 /// Seconds between updates of the grid while photos are imported.
@@ -52,12 +53,16 @@ pub(crate) struct Import {
 
 #[derive(Default)]
 struct Dialog {
+    /// The folder to import, unless `camera` is set.
     source: String,
+    camera: Option<UsbCamera>,
     /// The source that `is_camera` is about.
     checked_source: String,
     is_camera: bool,
-    /// Connected memory cards. `None` while searching.
-    cards: Option<Vec<PathBuf>>,
+    /// Connected cameras and memory cards. `None` while searching.
+    devices: Option<Vec<ImportSource>>,
+    /// Whether the user wants to search again.
+    searches: bool,
     folder: Option<FolderId>,
     recreates_folders: bool,
     error: Option<String>,
@@ -97,12 +102,12 @@ impl LumenarkApp {
             ..Default::default()
         });
         self.tasks
-            .run(ctx, || Ok(find_memory_cards()), TaskResult::MemoryCards);
+            .run(ctx, || Ok(find_devices()), TaskResult::Devices);
     }
 
-    pub(crate) fn show_memory_cards(&mut self, result: Result<Vec<PathBuf>, TaskError>) {
+    pub(crate) fn show_devices(&mut self, result: Result<Vec<ImportSource>, TaskError>) {
         if let Some(dialog) = &mut self.import.dialog {
-            dialog.cards = Some(result.unwrap_or_default());
+            dialog.devices = Some(result.unwrap_or_default());
         }
     }
 
@@ -113,7 +118,7 @@ impl LumenarkApp {
             return;
         };
         let settings = &mut self.settings.import;
-        let folders = self.library.library.folders();
+        let folders = &self.library.folders;
         let mut starts = false;
         let modal = egui::Modal::new(egui::Id::unique("import")).show(ctx, |ui| {
             ui.set_width(480.0);
@@ -125,16 +130,19 @@ impl LumenarkApp {
             ui.separator();
 
             ui.strong("Folder in the library");
-            let name_of = |id| folders.iter().find(|f| f.id == id).map(|f| f.name.as_str());
-            let selected = dialog.folder.and_then(name_of).unwrap_or("None");
+            let selected = dialog.folder.map(|id| folders.path(Node::Folder(id)));
             egui::ComboBox::from_id_salt("import_folder")
-                .selected_text(selected)
+                .selected_text(selected.unwrap_or_else(|| "None".to_string()))
                 .width(240.0)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut dialog.folder, None, "None");
-                    for folder in folders {
-                        let name = folder_path(folders, folder.id);
-                        ui.selectable_value(&mut dialog.folder, Some(folder.id), name);
+                    for entry in folders.all() {
+                        if let Node::Folder(id) = entry.node
+                            && !entry.is_smart
+                        {
+                            let name = folders.path(entry.node);
+                            ui.selectable_value(&mut dialog.folder, Some(id), name);
+                        }
                     }
                 });
             ui.checkbox(
@@ -148,16 +156,21 @@ impl LumenarkApp {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let can_start = !dialog.source.trim().is_empty();
+                let can_start = dialog.camera.is_some() || !dialog.source.trim().is_empty();
                 starts = ui
                     .add_enabled(can_start, egui::Button::new("Import"))
-                    .on_disabled_hover_text("Choose the folder with the photos first")
+                    .on_disabled_hover_text("Choose a camera or the folder with the photos first")
                     .clicked();
                 if ui.button("Cancel").clicked() {
                     ui.close();
                 }
             });
         });
+        if std::mem::take(&mut dialog.searches) {
+            dialog.devices = None;
+            self.tasks
+                .run(ctx, || Ok(find_devices()), TaskResult::Devices);
+        }
         if starts {
             self.start_import(ctx);
         } else if modal.should_close() {
@@ -175,12 +188,19 @@ impl LumenarkApp {
             by_date: settings.by_date,
             remove_source: settings.removes_source,
         };
-        let source = PathBuf::from(dialog.source.trim());
-        if !source.is_dir() {
-            dialog.error = Some(format!("This folder does not exist: {}", source.display()));
-            return;
-        }
-        let copies_files = settings.copies_files || is_on_camera(&source);
+        let folder = PathBuf::from(dialog.source.trim());
+        let (source, is_camera) = match dialog.camera.clone() {
+            Some(camera) => (ImportSource::Camera(camera), true),
+            None if folder.is_dir() => {
+                let is_camera = is_on_camera(&folder);
+                (ImportSource::Folder(folder), is_camera)
+            }
+            None => {
+                dialog.error = Some(format!("This folder does not exist: {}", folder.display()));
+                return;
+            }
+        };
+        let copies_files = settings.copies_files || is_camera;
         let options = ImportOptions {
             source,
             include_subfolders: settings.include_subfolders,
@@ -275,21 +295,46 @@ impl LumenarkApp {
 impl Dialog {
     fn ui_source(&mut self, ui: &mut egui::Ui, settings: &mut ImportSettings) {
         ui.strong("From");
-        ui_folder_field(ui, &mut self.source, "Folder with photos");
-        match &self.cards {
-            None => {
-                ui.weak("Looking for cameras and memory cards…");
-            }
-            Some(cards) => {
-                for card in cards {
+        ui.add_enabled_ui(self.camera.is_none(), |ui| {
+            ui_folder_field(ui, &mut self.source, "Folder with photos");
+        });
+        let is_searching = self.devices.is_none();
+        for device in self.devices.iter().flatten() {
+            match device {
+                ImportSource::Folder(card) => {
                     let name = card.parent().unwrap_or(card).display();
-                    if ui.button(format!("Memory card: {name}")).clicked() {
+                    let is_chosen = self.camera.is_none() && Path::new(&self.source) == card;
+                    let button = egui::Button::new(format!("Memory card: {name}"));
+                    let button = ui.add(button.selected(is_chosen));
+                    if button.clicked() {
+                        self.camera = None;
                         self.source = card.display().to_string();
+                    }
+                }
+                ImportSource::Camera(camera) => {
+                    let is_chosen = self.camera.as_ref() == Some(camera);
+                    let button = egui::Button::new(format!("Camera: {}", camera.name));
+                    if ui.add(button.selected(is_chosen)).clicked() {
+                        // A second click goes back to the folder.
+                        self.camera = (!is_chosen).then(|| camera.clone());
+                        self.error = None;
                     }
                 }
             }
         }
-        ui.checkbox(&mut settings.include_subfolders, "Include subfolders");
+        ui.horizontal(|ui| {
+            if is_searching {
+                ui.weak("Looking for cameras and memory cards…");
+            } else {
+                if self.devices.as_ref().is_some_and(Vec::is_empty) {
+                    ui.weak("No camera or memory card is connected.");
+                }
+                self.searches = ui.small_button("Search again").clicked();
+            }
+        });
+        ui.add_enabled_ui(self.camera.is_none(), |ui| {
+            ui.checkbox(&mut settings.include_subfolders, "Include subfolders");
+        });
         // Looking at a memory card can be slow, so not in every frame.
         if self.source != self.checked_source {
             self.checked_source.clone_from(&self.source);
@@ -300,8 +345,9 @@ impl Dialog {
 
     fn ui_destination(&self, ui: &mut egui::Ui, settings: &mut ImportSettings) {
         ui.strong("Files");
-        let mut copies_files = settings.copies_files || self.is_camera;
-        ui.add_enabled_ui(!self.is_camera, |ui| {
+        let is_camera = self.is_camera || self.camera.is_some();
+        let mut copies_files = settings.copies_files || is_camera;
+        ui.add_enabled_ui(!is_camera, |ui| {
             ui.radio_value(&mut copies_files, false, "Leave them where they are")
                 .on_disabled_hover_text(
                     "Photos on a camera or memory card must be copied, \
@@ -309,7 +355,7 @@ impl Dialog {
                 );
             ui.radio_value(&mut copies_files, true, "Copy them to this folder:");
         });
-        if !self.is_camera {
+        if !is_camera {
             settings.copies_files = copies_files;
         }
         ui.add_enabled_ui(copies_files, |ui| {
@@ -360,18 +406,6 @@ fn ui_files(ui: &mut egui::Ui, title: &str, files: &[FailedFile]) {
     }
 }
 
-/// Names of a folder and the folders around it.
-fn folder_path(folders: &[lumenark_core::Folder], id: FolderId) -> String {
-    let mut names = Vec::new();
-    let mut next = Some(id);
-    while let Some(folder) = next.and_then(|id| folders.iter().find(|f| f.id == id)) {
-        names.push(folder.name.as_str());
-        next = folder.parent;
-    }
-    names.reverse();
-    names.join(" / ")
-}
-
 fn summary(report: &ImportReport) -> String {
     let start = if report.is_cancelled {
         "Import stopped"
@@ -408,16 +442,5 @@ mod tests {
         report.is_cancelled = true;
         let expected = "Import stopped: 3 added, 2 already in the library";
         assert_eq!(summary(&report), expected);
-    }
-
-    #[test]
-    fn test_folder_path() {
-        let folder = |id, parent: Option<i64>, name: &str| lumenark_core::Folder {
-            id: FolderId(id),
-            parent: parent.map(FolderId),
-            name: name.into(),
-        };
-        let folders = [folder(1, None, "Trips"), folder(2, Some(1), "Italy")];
-        assert_eq!(folder_path(&folders, FolderId(2)), "Trips / Italy");
     }
 }

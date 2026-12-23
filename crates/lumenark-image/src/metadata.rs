@@ -21,24 +21,31 @@ impl Metadata {
     /// Read the metadata that `decoder` found. Damaged parts are left out,
     /// because they must not prevent opening the photo.
     pub(crate) fn read(decoder: &mut impl ImageDecoder) -> Self {
-        let mut exif = decoder.exif_metadata().ok().flatten();
-        if let Some(exif) = &mut exif {
-            // The pixels are turned upright already.
-            let _ = Orientation::remove_from_exif_chunk(exif);
-            // It shows the photo without edits.
-            remove_thumbnail(exif);
-        }
+        let exif = decoder.exif_metadata().ok().flatten();
         let icc_profile = decoder.icc_profile().ok().flatten();
         Self {
-            exif,
+            exif: exif.map(without_pixel_data),
             // Photos are decoded to RGB, so other profiles do not apply any more.
             icc_profile: icc_profile.filter(|profile| profile.get(16..20) == Some(b"RGB ")),
         }
     }
 
-    /// EXIF data for a JPEG file. `None` if it does not fit into one.
+    /// Metadata of a RAW file, which is developed to sRGB.
+    pub(crate) fn of_raw(exif: Option<Vec<u8>>) -> Self {
+        Self {
+            exif: exif.map(without_pixel_data),
+            icc_profile: None,
+        }
+    }
+
+    /// EXIF data for a JPEG file. If it does not fit into one, the internal data of the
+    /// camera manufacturer is left out. `None` if it is still too large.
     pub(crate) fn jpeg_exif(&self) -> Option<Vec<u8>> {
-        self.exif().filter(|exif| exif.len() <= MAX_JPEG_EXIF)
+        let exif = self.exif.as_ref()?;
+        if exif.len() <= MAX_JPEG_EXIF {
+            return Some(exif.clone());
+        }
+        without_maker_note(exif).filter(|exif| exif.len() <= MAX_JPEG_EXIF)
     }
 
     pub(crate) fn exif(&self) -> Option<Vec<u8>> {
@@ -48,6 +55,28 @@ impl Metadata {
     pub(crate) fn icc_profile(&self) -> Option<Vec<u8>> {
         self.icc_profile.clone()
     }
+}
+
+/// Remove what describes the stored pixels instead of the upright photo.
+fn without_pixel_data(mut exif: Vec<u8>) -> Vec<u8> {
+    let _ = Orientation::remove_from_exif_chunk(&mut exif);
+    // It shows the photo without edits.
+    remove_thumbnail(&mut exif);
+    exif
+}
+
+/// Write EXIF data again without the maker note, which can be larger than all the rest.
+fn without_maker_note(exif: &[u8]) -> Option<Vec<u8>> {
+    let exif = exif::Reader::new().read_raw(exif.to_vec()).ok()?;
+    let mut writer = exif::experimental::Writer::new();
+    for field in exif.fields() {
+        if field.tag != exif::Tag::MakerNote && field.ifd_num == exif::In::PRIMARY {
+            writer.push_field(field);
+        }
+    }
+    let mut content = std::io::Cursor::new(Vec::new());
+    writer.write(&mut content, exif.little_endian()).ok()?;
+    Some(content.into_inner())
 }
 
 /// When a photo was taken, according to its EXIF data. `None` if this is missing or

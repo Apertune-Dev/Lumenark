@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 lumenark-core = { path = "../lumenark-core" }
 rusqlite = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }

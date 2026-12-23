@@ -12,6 +12,7 @@ use tracing::{debug, info};
 
 use crate::error::CatalogError;
 use crate::schema;
+use crate::tree::{FOLDERS, KEYWORDS};
 
 /// The catalog database — a single SQLite file (`.lumcat`).
 ///
@@ -236,20 +237,21 @@ impl Catalog {
         Ok(())
     }
 
-    /// Delete an image from the catalog.
+    /// Delete images from the catalog with their edits, all or none of them.
     ///
-    /// Note: This only removes the catalog entry. The original file
-    /// on disk is never touched.
-    pub fn delete_image(&self, id: ImageId) -> Result<(), CatalogError> {
-        let rows_affected = self
-            .conn
-            .execute("DELETE FROM images WHERE id = ?1", params![id.to_string()])?;
-
-        if rows_affected == 0 {
-            return Err(CatalogError::ImageNotFound(id.to_string()));
+    /// The original files on disk are never touched. Virtual copies of the
+    /// images stay.
+    pub fn delete_images(&self, ids: &[ImageId]) -> Result<(), CatalogError> {
+        let tx = self.write_transaction()?;
+        let mut statement = tx.prepare("DELETE FROM images WHERE id = ?1")?;
+        for id in ids {
+            if statement.execute([id.to_string()])? == 0 {
+                return Err(CatalogError::ImageNotFound(id.to_string()));
+            }
         }
-
-        debug!(id = %id, "Deleted image from catalog");
+        drop(statement);
+        tx.commit()?;
+        debug!(count = ids.len(), "Deleted images from catalog");
         Ok(())
     }
 
@@ -279,11 +281,8 @@ impl Catalog {
         graph.image_id = image.id;
 
         self.insert_image_with_graph(&image, &graph)?;
-        self.conn.execute(
-            "INSERT INTO folder_images (folder_id, image_id)
-             SELECT folder_id, ?1 FROM folder_images WHERE image_id = ?2",
-            params![image.id.to_string(), id.to_string()],
-        )?;
+        FOLDERS.copy_links(self, id, image.id)?;
+        KEYWORDS.copy_links(self, id, image.id)?;
         tx.commit()?;
         Ok(image)
     }
@@ -306,7 +305,8 @@ impl Catalog {
     /// Find photos with the same content, without their virtual copies.
     pub fn find_by_hash(&self, file_hash: &str) -> Result<Vec<ImageRef>, CatalogError> {
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {IMAGE_COLUMNS} FROM images WHERE file_hash = ?1 AND variant = 0"
+            "SELECT {IMAGE_COLUMNS} FROM images WHERE file_hash = ?1 AND variant =
+                 (SELECT MIN(variant) FROM images AS same WHERE same.path = images.path)"
         ))?;
         let images = stmt
             .query_map(params![file_hash], image_from_row)?
@@ -572,14 +572,14 @@ mod tests {
         catalog.insert_image(&image).unwrap();
         assert_eq!(catalog.count().unwrap(), 1);
 
-        catalog.delete_image(image_id).unwrap();
+        catalog.delete_images(&[image_id]).unwrap();
         assert_eq!(catalog.count().unwrap(), 0);
     }
 
     #[test]
     fn test_delete_nonexistent_image() {
         let catalog = Catalog::in_memory().unwrap();
-        let result = catalog.delete_image(ImageId::new());
+        let result = catalog.delete_images(&[ImageId::new()]);
         assert!(result.is_err());
     }
 

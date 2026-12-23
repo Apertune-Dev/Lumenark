@@ -3,11 +3,10 @@
 //! Results come back through a channel that the app reads in every frame.
 
 use std::error::Error;
-use std::path::PathBuf;
 
 use eframe::egui;
 use lumenark_core::ImageId;
-use lumenark_services::{ExportOutcome, ImportReport, LoadedPhoto, ServiceError};
+use lumenark_services::{ExportOutcome, ImportReport, ImportSource, LoadedPhoto, ServiceError};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
@@ -26,8 +25,8 @@ pub enum TaskResult {
     },
     Exported(Result<ExportOutcome, TaskError>),
     Imported(Result<ImportReport, TaskError>),
-    /// Folders with photos on connected cameras and memory cards.
-    MemoryCards(Result<Vec<PathBuf>, TaskError>),
+    /// Connected cameras and memory cards.
+    Devices(Result<Vec<ImportSource>, TaskError>),
     Thumbnail {
         id: ImageId,
         result: Result<LoadedThumbnail, TaskError>,
@@ -96,6 +95,8 @@ impl Tasks {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn result_of(

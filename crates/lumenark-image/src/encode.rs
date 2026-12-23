@@ -35,7 +35,7 @@ pub fn encode_image(
     debug!(path = %path.display(), quality = quality, "Encoding image");
 
     let format = detect_format(path)?;
-    if !format.is_supported() {
+    if !format.is_exportable() {
         return Err(ImageError::UnsupportedFormat(format.to_string()));
     }
 

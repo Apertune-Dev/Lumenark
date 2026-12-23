@@ -54,3 +54,77 @@ pub fn complex_graph() -> EditGraph {
     graph.base.light.exposure = 0.3;
     graph
 }
+
+/// A small DNG file with one color. `mosaic` has the values of a 2×2 block of the
+/// sensor in the order red, green, green, blue.
+pub(crate) fn sample_dng(width: u32, height: u32, orientation: u32, mosaic: [u16; 4]) -> Vec<u8> {
+    const SHORT: u16 = 3;
+    const LONG: u16 = 4;
+    let pixels: Vec<u8> = (0..height)
+        .flat_map(|y| (0..width).map(move |x| mosaic[(y % 2 * 2 + x % 2) as usize]))
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let numbers = |values: &[u32]| {
+        values
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>()
+    };
+    // An XYZ to camera matrix for a camera that sees sRGB.
+    let matrix = [32406, -15372, -4986, -9689, 18758, 415, 557, -2040, 10570];
+    let matrix: Vec<u8> = matrix
+        .iter()
+        .flat_map(|value: &i32| [value.to_le_bytes(), 10000i32.to_le_bytes()].concat())
+        .collect();
+    let mut entries: Vec<(u16, u16, u32, Vec<u8>)> = vec![
+        (254, LONG, 1, numbers(&[0])),
+        (256, LONG, 1, numbers(&[width])),
+        (257, LONG, 1, numbers(&[height])),
+        (258, SHORT, 1, numbers(&[16])),
+        (259, SHORT, 1, numbers(&[1])),
+        (262, SHORT, 1, numbers(&[32803])), // Color filter array
+        (271, 2, 5, b"Test\0".to_vec()),
+        (272, 2, 5, b"Test\0".to_vec()),
+        (273, LONG, 1, numbers(&[0])), // Offset of the pixels, set below
+        (274, SHORT, 1, numbers(&[orientation])),
+        (277, SHORT, 1, numbers(&[1])),
+        (278, LONG, 1, numbers(&[height])),
+        (279, LONG, 1, numbers(&[pixels.len() as u32])),
+        (306, 2, 20, b"2025:03:14 19:12:05\0".to_vec()),
+        (33421, SHORT, 2, vec![2, 0, 2, 0]),
+        (33422, 1, 4, vec![0, 1, 1, 2]),
+        (50706, 1, 4, vec![1, 4, 0, 0]),
+        (50708, 2, 5, b"Test\0".to_vec()),
+        (50714, LONG, 1, numbers(&[0])),
+        (50717, LONG, 1, numbers(&[65535])),
+        (50721, 10, 9, matrix),
+        (50728, 5, 3, numbers(&[1, 1, 1, 1, 1, 1])),
+        (50778, SHORT, 1, numbers(&[21])),
+    ];
+    let data_start = 8 + 2 + entries.len() * 12 + 4;
+    let data_size: usize = entries
+        .iter()
+        .map(|e| e.3.len())
+        .filter(|len| *len > 4)
+        .sum();
+    entries[8].3 = numbers(&[(data_start + data_size) as u32]);
+
+    let mut file = b"II\x2a\0\x08\0\0\0".to_vec();
+    file.extend((entries.len() as u16).to_le_bytes());
+    let mut data = Vec::new();
+    for (tag, kind, count, mut value) in entries {
+        file.extend([tag.to_le_bytes(), kind.to_le_bytes()].concat());
+        file.extend(count.to_le_bytes());
+        if value.len() <= 4 {
+            value.resize(4, 0);
+            file.extend(value);
+        } else {
+            file.extend(((data_start + data.len()) as u32).to_le_bytes());
+            data.extend(value);
+        }
+    }
+    file.extend([0; 4]);
+    file.extend(data);
+    file.extend(pixels);
+    file
+}

@@ -22,11 +22,23 @@ pub enum CatalogError {
     #[error("Catalog schema version {found} is newer than supported version {supported}")]
     UnsupportedVersion { found: i64, supported: i64 },
 
-    #[error("There is already a folder named {0}")]
-    FolderExists(String),
+    #[error("The name {0} is already used here")]
+    NameExists(String),
 
-    #[error("Folder not found in catalog")]
-    FolderNotFound,
+    #[error("Folder or keyword not found in catalog")]
+    EntryNotFound,
+
+    #[error("Nothing can be moved into itself")]
+    InsideItself,
+
+    #[error("A smart folder contains the photos that match its rule, nothing else")]
+    SmartFolder,
+
+    #[error("Cannot read or write the rule of a smart folder: {0}")]
+    Rule(#[from] serde_json::Error),
+
+    #[error("A keyword needs a name without /")]
+    InvalidKeyword,
 
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),

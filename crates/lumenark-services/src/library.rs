@@ -1,58 +1,16 @@
 //! The photo library: which photos are shown, and how they are organized.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 
-use chrono::NaiveDate;
+use chrono::{Days, Local, NaiveDate};
 use lumenark_catalog::Catalog;
-use lumenark_core::{ColorLabel, Flag, Folder, FolderId, ImageId, ImageRef};
+use lumenark_core::{
+    ColorLabel, Flag, Folder, FolderId, ImageId, ImageRef, Keyword, KeywordId, PhotoFilter, Place,
+    SmartRule,
+};
 
 use crate::error::ServiceError;
-
-/// A part of the library that can be shown.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Place {
-    #[default]
-    AllPhotos,
-    /// Photos that are in no virtual folder.
-    Unsorted,
-    /// A virtual folder with all of its subfolders.
-    Folder(FolderId),
-}
-
-/// Conditions for photos to be shown. All of them must be met.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PhotoFilter {
-    /// Part of the file name. Upper and lower case are the same.
-    pub text: String,
-    pub min_rating: u8,
-    /// Shows photos with any of these labels, or all photos if empty.
-    pub labels: Vec<ColorLabel>,
-    pub flag: Option<Flag>,
-    /// First day on which a photo was taken.
-    pub from: Option<NaiveDate>,
-    /// Last day on which a photo was taken.
-    pub to: Option<NaiveDate>,
-}
-
-impl PhotoFilter {
-    pub fn is_active(&self) -> bool {
-        *self != Self::default()
-    }
-
-    fn matches(&self, image: &ImageRef) -> bool {
-        let day = image.captured_at.map(|time| time.date());
-        image.rating >= self.min_rating
-            && (self.labels.is_empty() || image.label.is_some_and(|l| self.labels.contains(&l)))
-            && self.flag.is_none_or(|flag| image.flag == flag)
-            && self.from.is_none_or(|from| day.is_some_and(|d| d >= from))
-            && self.to.is_none_or(|to| day.is_some_and(|d| d <= to))
-            && (self.text.is_empty()
-                || image
-                    .filename
-                    .to_lowercase()
-                    .contains(&self.text.to_lowercase()))
-    }
-}
 
 /// Everything in the catalog except for edits, kept in memory to show it quickly.
 ///
@@ -64,6 +22,8 @@ pub struct Library {
     positions: HashMap<ImageId, usize>,
     folders: Vec<Folder>,
     contents: HashMap<FolderId, HashSet<ImageId>>,
+    keywords: Vec<Keyword>,
+    keyword_contents: HashMap<KeywordId, HashSet<ImageId>>,
 }
 
 impl Library {
@@ -91,6 +51,8 @@ impl Library {
             images,
             folders: catalog.folders()?,
             contents: catalog.folder_contents()?,
+            keywords: catalog.keywords()?,
+            keyword_contents: catalog.keyword_contents()?,
         })
     }
 
@@ -103,58 +65,123 @@ impl Library {
         &self.folders
     }
 
+    /// All keywords, sorted by name.
+    pub fn keywords(&self) -> &[Keyword] {
+        &self.keywords
+    }
+
     /// Photos in a place that match the filter, each once, the latest first.
     pub fn photos(&self, place: Place, filter: &PhotoFilter) -> Vec<ImageId> {
-        let members = self.members(place);
-        self.images
-            .iter()
-            .filter(|image| match place {
-                Place::AllPhotos => true,
-                Place::Unsorted => !members.contains(&image.id),
-                Place::Folder(_) => members.contains(&image.id),
-            })
-            .filter(|image| filter.matches(image))
+        self.photos_on(Local::now().date_naive(), place, filter)
+    }
+
+    fn photos_on(&self, today: NaiveDate, place: Place, filter: &PhotoFilter) -> Vec<ImageId> {
+        let mut conditions = vec![Condition::new(self, today, place, filter)];
+        if let Some(rule) = self.rule_of(place) {
+            // The catalog never contains such a rule, but it would not end.
+            if self.rule_of(rule.place).is_some() {
+                return Vec::new();
+            }
+            conditions[0].members = None;
+            conditions.push(Condition::new(self, today, rule.place, &rule.filter));
+        }
+        let images = self.images.iter();
+        images
+            .filter(|image| conditions.iter().all(|condition| condition.matches(image)))
             .map(|image| image.id)
             .collect()
+    }
+
+    /// The rule of a smart folder.
+    pub fn rule_of(&self, place: Place) -> Option<&SmartRule> {
+        let Place::Folder(id) = place else {
+            return None;
+        };
+        let folder = self.folders.iter().find(|folder| folder.id == id)?;
+        folder.rule.as_ref()
+    }
+
+    /// Whether a place still exists.
+    pub fn has_place(&self, place: Place) -> bool {
+        match place {
+            Place::AllPhotos | Place::Unsorted => true,
+            Place::Folder(id) => self.folders.iter().any(|folder| folder.id == id),
+            Place::Keyword(id) => self.keywords.iter().any(|keyword| keyword.id == id),
+        }
     }
 
     /// Number of photos in a place.
     pub fn count(&self, place: Place) -> usize {
         match place {
             Place::AllPhotos => self.images.len(),
-            Place::Unsorted => self.images.len() - self.members(place).len(),
-            Place::Folder(_) => self.members(place).len(),
+            Place::Unsorted => self.images.len() - self.in_any_folder().len(),
+            _ if self.rule_of(place).is_some() => self.photos(place, &PhotoFilter::default()).len(),
+            Place::Folder(id) => self.in_folder(id).len(),
+            Place::Keyword(id) => self.with_keyword(&[id]).len(),
         }
     }
 
-    /// Photos in a folder and its subfolders. For other places, photos in any folder.
-    fn members(&self, place: Place) -> HashSet<ImageId> {
-        let folders: Vec<FolderId> = match place {
-            Place::AllPhotos => Vec::new(),
-            Place::Unsorted => self.contents.keys().copied().collect(),
-            Place::Folder(id) => self.with_subfolders(id),
-        };
-        let contents = folders.iter().filter_map(|id| self.contents.get(id));
-        contents.flatten().copied().collect()
+    /// Number of photos in each folder, as [`Self::count`] returns it.
+    pub fn folder_counts(&self) -> HashMap<FolderId, usize> {
+        let nodes = self.folders.iter().map(|folder| (folder.id, folder.parent));
+        let mut counts = tree_counts(nodes, &self.contents);
+        for folder in self.folders.iter().filter(|folder| folder.rule.is_some()) {
+            counts.insert(folder.id, self.count(Place::Folder(folder.id)));
+        }
+        counts
+    }
+
+    /// Number of photos with each keyword, as [`Self::count`] returns it.
+    pub fn keyword_counts(&self) -> HashMap<KeywordId, usize> {
+        let nodes = self.keywords.iter().map(|k| (k.id, k.parent));
+        tree_counts(nodes, &self.keyword_contents)
+    }
+
+    fn in_any_folder(&self) -> HashSet<ImageId> {
+        self.contents.values().flatten().copied().collect()
+    }
+
+    /// Photos in a folder and its subfolders. Smart folders inside of it do not count.
+    fn in_folder(&self, id: FolderId) -> HashSet<ImageId> {
+        let folders = self.with_subfolders(id);
+        union(&self.contents, &folders)
+    }
+
+    /// Photos with any of the keywords or one inside of them.
+    fn with_keyword(&self, ids: &[KeywordId]) -> HashSet<ImageId> {
+        union(&self.keyword_contents, &self.with_inner_keywords(ids))
     }
 
     fn with_subfolders(&self, id: FolderId) -> Vec<FolderId> {
-        let mut found = vec![id];
-        let mut next = 0;
-        while let Some(&parent) = found.get(next) {
-            let children = self.folders.iter().filter(|f| f.parent == Some(parent));
-            found.extend(children.map(|folder| folder.id));
-            next += 1;
-        }
-        found
+        let nodes = self.folders.iter().map(|folder| (folder.id, folder.parent));
+        with_descendants(&[id], nodes)
+    }
+
+    fn with_inner_keywords(&self, ids: &[KeywordId]) -> Vec<KeywordId> {
+        let nodes = self.keywords.iter().map(|k| (k.id, k.parent));
+        with_descendants(ids, nodes)
     }
 
     /// How many of the photos are directly in a folder.
     pub fn count_in_folder(&self, folder: FolderId, ids: &[ImageId]) -> usize {
-        let Some(contents) = self.contents.get(&folder) else {
-            return 0;
-        };
-        ids.iter().filter(|id| contents.contains(id)).count()
+        count_in(self.contents.get(&folder), ids)
+    }
+
+    /// How many of the photos have exactly this keyword.
+    pub fn count_with_keyword(&self, keyword: KeywordId, ids: &[ImageId]) -> usize {
+        count_in(self.keyword_contents.get(&keyword), ids)
+    }
+
+    /// Remove photos from the library with their edits, ratings, and keywords. Their
+    /// files stay on disk.
+    pub fn remove_photos(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+    ) -> Result<(), ServiceError> {
+        catalog.delete_images(ids)?;
+        *self = Self::load(catalog)?;
+        Ok(())
     }
 
     pub fn set_rating(
@@ -218,14 +245,9 @@ impl Library {
         folder: FolderId,
         ids: &[ImageId],
     ) -> Result<(), ServiceError> {
-        for folder in self.with_subfolders(folder) {
-            catalog.remove_from_folder(folder, ids)?;
-            if let Some(contents) = self.contents.get_mut(&folder) {
-                ids.iter().for_each(|id| {
-                    contents.remove(id);
-                });
-            }
-        }
+        let folders = self.with_subfolders(folder);
+        catalog.remove_from_folders(&folders, ids)?;
+        remove(&mut self.contents, &folders, ids);
         Ok(())
     }
 
@@ -239,6 +261,52 @@ impl Library {
         let id = catalog.create_folder(parent, name)?;
         self.folders = catalog.folders()?;
         Ok(id)
+    }
+
+    /// Create a smart folder at the top level. Adds a number if the name is taken.
+    ///
+    /// The place of the rule must not be a smart folder.
+    pub fn create_smart_folder(
+        &mut self,
+        catalog: &Catalog,
+        name: &str,
+        rule: &SmartRule,
+    ) -> Result<FolderId, ServiceError> {
+        self.check_rule(rule)?;
+        let id = catalog.create_smart_folder(None, name, rule)?;
+        self.folders = catalog.folders()?;
+        Ok(id)
+    }
+
+    pub fn set_rule(
+        &mut self,
+        catalog: &Catalog,
+        id: FolderId,
+        rule: &SmartRule,
+    ) -> Result<(), ServiceError> {
+        self.check_rule(rule)?;
+        catalog.set_rule(id, rule)?;
+        self.folders = catalog.folders()?;
+        Ok(())
+    }
+
+    fn check_rule(&self, rule: &SmartRule) -> Result<(), ServiceError> {
+        match self.rule_of(rule.place) {
+            Some(_) => Err(ServiceError::NestedRule),
+            None => Ok(()),
+        }
+    }
+
+    /// Put a virtual folder into another one, or at the top level. No file is moved.
+    pub fn move_folder(
+        &mut self,
+        catalog: &Catalog,
+        id: FolderId,
+        parent: Option<FolderId>,
+    ) -> Result<(), ServiceError> {
+        catalog.move_folder(id, parent)?;
+        self.folders = catalog.folders()?;
+        Ok(())
     }
 
     pub fn rename_folder(
@@ -258,6 +326,223 @@ impl Library {
         self.folders = catalog.folders()?;
         self.contents = catalog.folder_contents()?;
         Ok(())
+    }
+
+    /// Add a keyword to photos. `path` can contain several names separated by `/`,
+    /// starting at the top level. Keywords that do not exist are created.
+    pub fn add_keyword_path(
+        &mut self,
+        catalog: &Catalog,
+        path: &str,
+        ids: &[ImageId],
+    ) -> Result<KeywordId, ServiceError> {
+        let id = self.create_keyword(catalog, None, path)?;
+        self.add_keyword(catalog, id, ids)?;
+        Ok(id)
+    }
+
+    /// Get or create a keyword inside of another one.
+    pub fn create_keyword(
+        &mut self,
+        catalog: &Catalog,
+        parent: Option<KeywordId>,
+        path: &str,
+    ) -> Result<KeywordId, ServiceError> {
+        let id = catalog.create_keyword(parent, path)?;
+        self.keywords = catalog.keywords()?;
+        Ok(id)
+    }
+
+    pub fn add_keyword(
+        &mut self,
+        catalog: &Catalog,
+        id: KeywordId,
+        ids: &[ImageId],
+    ) -> Result<(), ServiceError> {
+        catalog.add_keyword(id, ids)?;
+        self.keyword_contents.entry(id).or_default().extend(ids);
+        Ok(())
+    }
+
+    /// Remove a keyword and all keywords inside of it from photos.
+    pub fn remove_keyword(
+        &mut self,
+        catalog: &Catalog,
+        id: KeywordId,
+        ids: &[ImageId],
+    ) -> Result<(), ServiceError> {
+        let keywords = self.with_inner_keywords(&[id]);
+        catalog.remove_keywords(&keywords, ids)?;
+        remove(&mut self.keyword_contents, &keywords, ids);
+        Ok(())
+    }
+
+    pub fn rename_keyword(
+        &mut self,
+        catalog: &Catalog,
+        id: KeywordId,
+        name: &str,
+    ) -> Result<(), ServiceError> {
+        catalog.rename_keyword(id, name)?;
+        self.reload_keywords(catalog)
+    }
+
+    pub fn move_keyword(
+        &mut self,
+        catalog: &Catalog,
+        id: KeywordId,
+        parent: Option<KeywordId>,
+    ) -> Result<(), ServiceError> {
+        catalog.move_keyword(id, parent)?;
+        self.reload_keywords(catalog)
+    }
+
+    /// Replace a keyword by another one on all photos.
+    pub fn merge_keyword(
+        &mut self,
+        catalog: &Catalog,
+        from: KeywordId,
+        into: KeywordId,
+    ) -> Result<(), ServiceError> {
+        catalog.merge_keyword(from, into)?;
+        self.reload_keywords(catalog)
+    }
+
+    /// Delete a keyword and all keywords inside of it. The photos stay.
+    pub fn delete_keyword(&mut self, catalog: &Catalog, id: KeywordId) -> Result<(), ServiceError> {
+        catalog.delete_keyword(id)?;
+        self.reload_keywords(catalog)
+    }
+
+    fn reload_keywords(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
+        self.keywords = catalog.keywords()?;
+        self.keyword_contents = catalog.keyword_contents()?;
+        Ok(())
+    }
+}
+
+/// A filter that is prepared to check many photos.
+struct Condition<'a> {
+    /// Photos in the place. `None` if all are.
+    members: Option<HashSet<ImageId>>,
+    /// Whether to show only photos that are not in `members`.
+    is_inverted: bool,
+    filter: &'a PhotoFilter,
+    /// Each word in lower case, and the photos with a keyword that contains it.
+    words: Vec<(String, HashSet<ImageId>)>,
+    first_day: Option<NaiveDate>,
+}
+
+impl<'a> Condition<'a> {
+    fn new(library: &Library, today: NaiveDate, place: Place, filter: &'a PhotoFilter) -> Self {
+        let words = filter.text.split_whitespace().map(|word| {
+            let word = word.to_lowercase();
+            let keywords = library.keywords.iter();
+            let found: Vec<_> = keywords
+                .filter(|keyword| keyword.name.to_lowercase().contains(&word))
+                .map(|keyword| keyword.id)
+                .collect();
+            (word, library.with_keyword(&found))
+        });
+        let last_days = filter
+            .last_days
+            .and_then(|days| today.checked_sub_days(Days::new(days.into())));
+        Self {
+            members: match place {
+                Place::AllPhotos => None,
+                Place::Unsorted => Some(library.in_any_folder()),
+                Place::Folder(id) => Some(library.in_folder(id)),
+                Place::Keyword(id) => Some(library.with_keyword(&[id])),
+            },
+            is_inverted: place == Place::Unsorted,
+            filter,
+            words: words.collect(),
+            first_day: filter.from.max(last_days),
+        }
+    }
+
+    fn matches(&self, image: &ImageRef) -> bool {
+        let filter = self.filter;
+        let day = image.captured_at.map(|time| time.date());
+        let has_words = || {
+            let filename = image.filename.to_lowercase();
+            let mut words = self.words.iter();
+            words.all(|(word, photos)| filename.contains(word) || photos.contains(&image.id))
+        };
+        self.members
+            .as_ref()
+            .is_none_or(|members| members.contains(&image.id) != self.is_inverted)
+            && image.rating >= filter.min_rating
+            && (filter.labels.is_empty() || image.label.is_some_and(|l| filter.labels.contains(&l)))
+            && filter.flag.is_none_or(|flag| image.flag == flag)
+            && self
+                .first_day
+                .is_none_or(|first| day.is_some_and(|d| d >= first))
+            && filter.to.is_none_or(|to| day.is_some_and(|d| d <= to))
+            && has_words()
+    }
+}
+
+/// The nodes and everything inside of them.
+fn with_descendants<Id: Copy + Eq + Hash>(
+    ids: &[Id],
+    nodes: impl Iterator<Item = (Id, Option<Id>)>,
+) -> Vec<Id> {
+    let mut children: HashMap<Id, Vec<Id>> = HashMap::new();
+    for (id, parent) in nodes {
+        if let Some(parent) = parent {
+            children.entry(parent).or_default().push(id);
+        }
+    }
+    let mut found = ids.to_vec();
+    let mut next = 0;
+    while let Some(id) = found.get(next) {
+        found.extend(children.remove(id).unwrap_or_default());
+        next += 1;
+    }
+    found
+}
+
+/// Number of photos in each node and everything inside of it, each photo once.
+fn tree_counts<Id: Copy + Eq + Hash>(
+    nodes: impl Iterator<Item = (Id, Option<Id>)>,
+    contents: &HashMap<Id, HashSet<ImageId>>,
+) -> HashMap<Id, usize> {
+    let parents: HashMap<Id, Option<Id>> = nodes.collect();
+    let mut photos: HashMap<Id, HashSet<ImageId>> = HashMap::new();
+    for (&id, images) in contents {
+        let mut next = Some(id);
+        while let Some(node) = next {
+            photos.entry(node).or_default().extend(images);
+            next = parents.get(&node).copied().flatten();
+        }
+    }
+    let count = |id| photos.get(id).map_or(0, HashSet::len);
+    parents.keys().map(|id| (*id, count(id))).collect()
+}
+
+fn union<Id: Eq + Hash>(contents: &HashMap<Id, HashSet<ImageId>>, ids: &[Id]) -> HashSet<ImageId> {
+    let contents = ids.iter().filter_map(|id| contents.get(id));
+    contents.flatten().copied().collect()
+}
+
+fn count_in(contents: Option<&HashSet<ImageId>>, ids: &[ImageId]) -> usize {
+    contents.map_or(0, |contents| {
+        ids.iter().filter(|id| contents.contains(id)).count()
+    })
+}
+
+fn remove<Id: Eq + Hash>(
+    contents: &mut HashMap<Id, HashSet<ImageId>>,
+    from: &[Id],
+    images: &[ImageId],
+) {
+    for id in from {
+        if let Some(contents) = contents.get_mut(id) {
+            for image in images {
+                contents.remove(image);
+            }
+        }
     }
 }
 
@@ -302,6 +587,8 @@ mod tests {
         assert_eq!(library.count(Place::Folder(trips)), 2);
         assert_eq!(library.photos(Place::Unsorted, &all), [ids[2]]);
         assert_eq!(library.count(Place::Unsorted), 1);
+        let counts = library.folder_counts();
+        assert_eq!((counts[&trips], counts[&italy]), (2, 2));
 
         // Otherwise the photo would still be shown.
         library
@@ -359,5 +646,90 @@ mod tests {
         };
         assert_eq!(shown(days), [ids[2], ids[1]]);
         assert!(!default().is_active());
+    }
+
+    #[test]
+    fn test_keywords_are_found_by_every_level() {
+        let (catalog, mut library, ids) = library(&["paris.jpg", "b.jpg", "c.jpg"]);
+        library
+            .add_keyword_path(&catalog, "Places/France/Paris", &ids[1..2])
+            .unwrap();
+        let sunset = library
+            .add_keyword_path(&catalog, "Sunset", &ids[1..])
+            .unwrap();
+        let shown = |library: &Library, text: &str| {
+            let text = text.to_string();
+            let filter = PhotoFilter {
+                text,
+                ..Default::default()
+            };
+            library.photos(Place::AllPhotos, &filter)
+        };
+        assert_eq!(shown(&library, "PARIS"), [ids[1], ids[0]]);
+        assert_eq!(shown(&library, "fran"), [ids[1]]);
+        assert_eq!(shown(&library, "sunset france"), [ids[1]]);
+        assert_eq!(shown(&library, "sunset spain"), []);
+
+        let places = library.keywords().iter().find(|k| k.name == "Places");
+        let places = places.unwrap().id;
+        assert_eq!(library.count(Place::Keyword(places)), 1);
+        assert_eq!(library.count(Place::Keyword(sunset)), 2);
+        library
+            .remove_keyword(&catalog, places, &ids[1..2])
+            .unwrap();
+        assert_eq!(library.count(Place::Keyword(places)), 0);
+        library.delete_keyword(&catalog, sunset).unwrap();
+        assert!(!library.has_place(Place::Keyword(sunset)));
+        assert_eq!(shown(&library, "sunset"), []);
+    }
+
+    #[test]
+    fn test_smart_folder() {
+        let (catalog, mut library, ids) = library(&["a.jpg", "b.jpg", "c.jpg"]);
+        let keyword = library
+            .add_keyword_path(&catalog, "Landscape", &ids[..2])
+            .unwrap();
+        let rule = SmartRule {
+            place: Place::Keyword(keyword),
+            filter: PhotoFilter {
+                min_rating: 4,
+                last_days: Some(30),
+                ..Default::default()
+            },
+        };
+        let smart = library
+            .create_smart_folder(&catalog, "Good", &rule)
+            .unwrap();
+        let smart = Place::Folder(smart);
+        // The photos were taken on 1, 2, and 3 March.
+        let day = |month, day| NaiveDate::from_ymd_opt(2025, month, day).unwrap();
+        let all = PhotoFilter::default();
+        assert_eq!(library.photos_on(day(3, 31), smart, &all), []);
+        library.set_rating(&catalog, &ids, 5).unwrap();
+        assert_eq!(library.photos_on(day(3, 31), smart, &all), [ids[1], ids[0]]);
+        assert_eq!(library.photos_on(day(4, 1), smart, &all), [ids[1]]);
+        assert_eq!(library.count(smart), 0); // much later
+
+        // The filter applies in addition to the rule.
+        let text = "a.jpg".to_string();
+        let only_a = PhotoFilter { text, ..all };
+        assert_eq!(library.photos_on(day(3, 5), smart, &only_a), [ids[0]]);
+
+        let nested = SmartRule {
+            place: smart,
+            ..Default::default()
+        };
+        let result = library.create_smart_folder(&catalog, "Nested", &nested);
+        assert!(matches!(result, Err(ServiceError::NestedRule)));
+    }
+
+    #[test]
+    fn test_removing_photos() {
+        let (catalog, mut library, ids) = library(&["a.jpg", "b.jpg"]);
+        library.add_keyword_path(&catalog, "X", &ids).unwrap();
+        library.remove_photos(&catalog, &ids[..1]).unwrap();
+        assert!(library.image(ids[0]).is_none());
+        assert_eq!(library.image(ids[1]).unwrap().filename, "b.jpg");
+        assert_eq!(library.count(Place::Keyword(library.keywords()[0].id)), 1);
     }
 }

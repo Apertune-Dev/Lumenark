@@ -1,12 +1,16 @@
-//! Ratings, labels, flags, and virtual folders.
+//! Ratings, labels, flags, virtual folders, and keywords.
 
 use std::collections::{HashMap, HashSet};
 
-use lumenark_core::{ColorLabel, EditGraph, Flag, Folder, FolderId, ImageId, ImageRef, MAX_RATING};
+use lumenark_core::{
+    ColorLabel, EditGraph, Flag, Folder, FolderId, ImageId, ImageRef, Keyword, KeywordId,
+    MAX_RATING, SmartRule,
+};
 use rusqlite::{OptionalExtension, ToSql, params};
 
 use crate::error::CatalogError;
 use crate::store::Catalog;
+use crate::tree::{FOLDERS, KEYWORDS};
 
 /// A photo to add to the library.
 #[derive(Debug, Clone)]
@@ -56,34 +60,29 @@ impl Catalog {
 
     /// All virtual folders, sorted by name.
     pub fn folders(&self) -> Result<Vec<Folder>, CatalogError> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT id, parent_id, name FROM folders ORDER BY name COLLATE NOCASE, id")?;
-        let folders = statement.query_map([], |row| {
-            Ok(Folder {
+        let mut statement = self.conn.prepare(
+            "SELECT id, parent_id, name, rule FROM folders ORDER BY name COLLATE NOCASE, id",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut folders = Vec::new();
+        while let Some(row) = rows.next()? {
+            let rule: Option<String> = row.get(3)?;
+            folders.push(Folder {
                 id: FolderId(row.get(0)?),
                 parent: row.get::<_, Option<i64>>(1)?.map(FolderId),
                 name: row.get(2)?,
-            })
-        })?;
-        Ok(folders.collect::<Result<_, _>>()?)
+                rule: rule.map(|rule| serde_json::from_str(&rule)).transpose()?,
+            });
+        }
+        Ok(folders)
     }
 
     /// The photos directly in each virtual folder. Empty folders are left out.
     pub fn folder_contents(&self) -> Result<HashMap<FolderId, HashSet<ImageId>>, CatalogError> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT folder_id, image_id FROM folder_images")?;
-        let mut rows = statement.query([])?;
-        let mut contents: HashMap<FolderId, HashSet<ImageId>> = HashMap::new();
-        while let Some(row) = rows.next()? {
-            let image = crate::store::image_id(&row.get::<_, String>(1)?)?;
-            contents
-                .entry(FolderId(row.get(0)?))
-                .or_default()
-                .insert(image);
-        }
-        Ok(contents)
+        let contents = FOLDERS.contents(self)?.into_iter();
+        Ok(contents
+            .map(|(id, images)| (FolderId(id), images))
+            .collect())
     }
 
     /// Create a virtual folder. Adds a number if the name is taken.
@@ -92,108 +91,206 @@ impl Catalog {
         parent: Option<FolderId>,
         name: &str,
     ) -> Result<FolderId, CatalogError> {
-        let mut free_name = name.to_string();
-        let mut number = 2;
-        while self.find_folder(parent, &free_name)?.is_some() {
-            free_name = format!("{name} {number}");
-            number += 1;
-        }
-        self.insert_folder(parent, &free_name)
+        let tx = self.write_transaction()?;
+        let id = self.insert_folder(parent, name)?;
+        tx.commit()?;
+        Ok(id)
     }
 
+    /// Create a smart folder. Adds a number if the name is taken.
+    pub fn create_smart_folder(
+        &self,
+        parent: Option<FolderId>,
+        name: &str,
+        rule: &SmartRule,
+    ) -> Result<FolderId, CatalogError> {
+        let tx = self.write_transaction()?;
+        let id = self.insert_folder(parent, name)?;
+        self.store_rule(id, rule)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Change which photos a smart folder contains.
+    pub fn set_rule(&self, id: FolderId, rule: &SmartRule) -> Result<(), CatalogError> {
+        if self.is_smart(id)? {
+            self.store_rule(id, rule)
+        } else {
+            // Its photos would not be visible any more.
+            Err(CatalogError::EntryNotFound)
+        }
+    }
+
+    fn store_rule(&self, id: FolderId, rule: &SmartRule) -> Result<(), CatalogError> {
+        self.conn.execute(
+            "UPDATE folders SET rule = ?1 WHERE id = ?2",
+            params![serde_json::to_string(rule)?, id.0],
+        )?;
+        Ok(())
+    }
+
+    /// Needs a transaction.
     fn insert_folder(
         &self,
         parent: Option<FolderId>,
         name: &str,
     ) -> Result<FolderId, CatalogError> {
-        self.conn.execute(
-            "INSERT INTO folders (parent_id, name) VALUES (?1, ?2)",
-            params![parent.map(|id| id.0), name],
-        )?;
-        Ok(FolderId(self.conn.last_insert_rowid()))
+        self.check_accepts_content(parent)?;
+        let parent = parent.map(|id| id.0);
+        let mut free_name = name.to_string();
+        let mut number = 2;
+        while FOLDERS.find(self, parent, &free_name)?.is_some() {
+            free_name = format!("{name} {number}");
+            number += 1;
+        }
+        Ok(FolderId(FOLDERS.insert(self, parent, &free_name)?))
     }
 
-    fn find_folder(
-        &self,
-        parent: Option<FolderId>,
-        name: &str,
-    ) -> Result<Option<FolderId>, CatalogError> {
-        let id = self
-            .conn
-            .query_row(
-                "SELECT id FROM folders WHERE parent_id IS ?1 AND name = ?2",
-                params![parent.map(|id| id.0), name],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(id.map(FolderId))
+    /// Fails if a folder does not exist.
+    fn is_smart(&self, id: FolderId) -> Result<bool, CatalogError> {
+        let sql = "SELECT rule IS NOT NULL FROM folders WHERE id = ?1";
+        let mut statement = self.conn.prepare_cached(sql)?;
+        let is_smart = statement.query_row([id.0], |row| row.get(0));
+        is_smart.optional()?.ok_or(CatalogError::EntryNotFound)
+    }
+
+    /// Nothing can be put into a smart folder.
+    fn check_accepts_content(&self, folder: Option<FolderId>) -> Result<(), CatalogError> {
+        match folder {
+            Some(id) if self.is_smart(id)? => Err(CatalogError::SmartFolder),
+            _ => Ok(()),
+        }
     }
 
     /// Rename a virtual folder. Fails if its parent has another folder with this name.
     pub fn rename_folder(&self, id: FolderId, name: &str) -> Result<(), CatalogError> {
-        let parent: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT parent_id FROM folders WHERE id = ?1",
-                [id.0],
-                |row| row.get(0),
-            )
-            .optional()?
-            .ok_or(CatalogError::FolderNotFound)?;
-        if self
-            .find_folder(parent.map(FolderId), name)?
-            .is_some_and(|other| other != id)
-        {
-            return Err(CatalogError::FolderExists(name.to_string()));
-        }
-        self.conn.execute(
-            "UPDATE folders SET name = ?1 WHERE id = ?2",
-            params![name, id.0],
-        )?;
+        FOLDERS.rename(self, id.0, name)
+    }
+
+    /// Put a virtual folder with its subfolders into another one, or at the top level.
+    pub fn move_folder(&self, id: FolderId, parent: Option<FolderId>) -> Result<(), CatalogError> {
+        let tx = self.write_transaction()?;
+        self.check_accepts_content(parent)?;
+        FOLDERS.move_to(self, id.0, parent.map(|id| id.0))?;
+        tx.commit()?;
         Ok(())
     }
 
     /// Delete a virtual folder and its subfolders. The photos stay in the library.
     pub fn delete_folder(&self, id: FolderId) -> Result<(), CatalogError> {
-        self.conn
-            .execute("DELETE FROM folders WHERE id = ?1", [id.0])?;
-        Ok(())
+        FOLDERS.delete(self, id.0)
     }
 
     /// Show photos in a virtual folder as well. They stay in their other folders.
     pub fn add_to_folder(&self, folder: FolderId, ids: &[ImageId]) -> Result<(), CatalogError> {
         let tx = self.write_transaction()?;
-        self.insert_into_folder(folder, ids)?;
+        self.check_accepts_content(Some(folder))?;
+        FOLDERS.link(self, folder.0, ids)?;
         tx.commit()?;
         Ok(())
     }
 
-    fn insert_into_folder(&self, folder: FolderId, ids: &[ImageId]) -> Result<(), CatalogError> {
-        let mut statement = self.conn.prepare_cached(
-            "INSERT INTO folder_images (folder_id, image_id) VALUES (?1, ?2)
-             ON CONFLICT DO NOTHING",
-        )?;
-        for id in ids {
-            statement.execute(params![folder.0, id.to_string()])?;
-        }
-        Ok(())
-    }
-
-    /// Stop showing photos in a virtual folder. They stay in the library.
-    pub fn remove_from_folder(
+    /// Stop showing photos in virtual folders. They stay in the library.
+    pub fn remove_from_folders(
         &self,
-        folder: FolderId,
+        folders: &[FolderId],
         ids: &[ImageId],
     ) -> Result<(), CatalogError> {
+        let folders: Vec<_> = folders.iter().map(|id| id.0).collect();
+        FOLDERS.unlink(self, &folders, ids)
+    }
+
+    /// All keywords, sorted by name.
+    pub fn keywords(&self) -> Result<Vec<Keyword>, CatalogError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT id, parent_id, name FROM keywords ORDER BY name COLLATE NOCASE, id")?;
+        let keywords = statement.query_map([], |row| {
+            Ok(Keyword {
+                id: KeywordId(row.get(0)?),
+                parent: row.get::<_, Option<i64>>(1)?.map(KeywordId),
+                name: row.get(2)?,
+            })
+        })?;
+        Ok(keywords.collect::<Result<_, _>>()?)
+    }
+
+    /// The photos with each keyword, without those that only have one inside of it.
+    pub fn keyword_contents(&self) -> Result<HashMap<KeywordId, HashSet<ImageId>>, CatalogError> {
+        let contents = KEYWORDS.contents(self)?.into_iter();
+        Ok(contents
+            .map(|(id, images)| (KeywordId(id), images))
+            .collect())
+    }
+
+    /// Get the keyword with a path like `Places/Europe/France`, which starts in
+    /// `parent`. Creates what does not exist yet.
+    pub fn create_keyword(
+        &self,
+        parent: Option<KeywordId>,
+        path: &str,
+    ) -> Result<KeywordId, CatalogError> {
         let tx = self.write_transaction()?;
-        let mut statement =
-            tx.prepare("DELETE FROM folder_images WHERE folder_id = ?1 AND image_id = ?2")?;
-        for id in ids {
-            statement.execute(params![folder.0, id.to_string()])?;
+        let mut node = parent.map(|id| id.0);
+        for name in path.split('/').map(str::trim).filter(|n| !n.is_empty()) {
+            node = Some(match KEYWORDS.find(self, node, name)? {
+                Some(existing) => existing,
+                None => KEYWORDS.insert(self, node, name)?,
+            });
         }
-        drop(statement);
+        let id = node.filter(|_| path.split('/').any(|name| !name.trim().is_empty()));
+        let id = id.ok_or(CatalogError::InvalidKeyword)?;
+        tx.commit()?;
+        Ok(KeywordId(id))
+    }
+
+    /// Rename a keyword. Fails if its parent has another keyword with this name.
+    pub fn rename_keyword(&self, id: KeywordId, name: &str) -> Result<(), CatalogError> {
+        if name.trim().is_empty() || name.contains('/') {
+            return Err(CatalogError::InvalidKeyword);
+        }
+        KEYWORDS.rename(self, id.0, name.trim())
+    }
+
+    /// Put a keyword with everything inside of it into another one.
+    pub fn move_keyword(
+        &self,
+        id: KeywordId,
+        parent: Option<KeywordId>,
+    ) -> Result<(), CatalogError> {
+        let tx = self.write_transaction()?;
+        KEYWORDS.move_to(self, id.0, parent.map(|id| id.0))?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Replace a keyword by another one. The keywords inside of it are moved.
+    pub fn merge_keyword(&self, from: KeywordId, into: KeywordId) -> Result<(), CatalogError> {
+        let tx = self.write_transaction()?;
+        KEYWORDS.merge(self, from.0, into.0)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Delete a keyword and everything inside of it, also from all photos.
+    pub fn delete_keyword(&self, id: KeywordId) -> Result<(), CatalogError> {
+        KEYWORDS.delete(self, id.0)
+    }
+
+    pub fn add_keyword(&self, id: KeywordId, images: &[ImageId]) -> Result<(), CatalogError> {
+        let tx = self.write_transaction()?;
+        KEYWORDS.link(self, id.0, images)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn remove_keywords(
+        &self,
+        keywords: &[KeywordId],
+        images: &[ImageId],
+    ) -> Result<(), CatalogError> {
+        let keywords: Vec<_> = keywords.iter().map(|id| id.0).collect();
+        KEYWORDS.unlink(self, &keywords, images)
     }
 
     /// Add imported photos, all or none of them. Photos whose file is in the
@@ -206,8 +303,12 @@ impl Catalog {
         let tx = self.write_transaction()?;
         // The user may have deleted the folder during the import.
         let folder = match folder {
-            Some(id) if self.folder_exists(id)? => Some(id),
-            _ => None,
+            Some(id) => match self.check_accepts_content(Some(id)) {
+                Ok(()) => Some(id),
+                Err(CatalogError::EntryNotFound) => None,
+                Err(e) => return Err(e),
+            },
+            None => None,
         };
         for NewPhoto { image, subfolders } in photos {
             let id = match self.find_by_path(&image.path)? {
@@ -219,24 +320,33 @@ impl Catalog {
             };
             let mut target = folder;
             for name in subfolders {
-                target = Some(match self.find_folder(target, name)? {
-                    Some(existing) => existing,
-                    None => self.insert_folder(target, name)?,
-                });
+                target = Some(self.folder_for_photos(target, name)?);
             }
             if let Some(target) = target {
-                self.insert_into_folder(target, &[id])?;
+                FOLDERS.link(self, target.0, &[id])?;
             }
         }
         tx.commit()?;
         Ok(())
     }
 
-    fn folder_exists(&self, id: FolderId) -> Result<bool, CatalogError> {
-        let mut statement = self
-            .conn
-            .prepare_cached("SELECT 1 FROM folders WHERE id = ?1")?;
-        Ok(statement.exists([id.0])?)
+    /// Find or create a folder. A smart folder with this name cannot be used, so
+    /// a number is added.
+    fn folder_for_photos(
+        &self,
+        parent: Option<FolderId>,
+        name: &str,
+    ) -> Result<FolderId, CatalogError> {
+        let mut candidate = name.to_string();
+        let mut number = 2;
+        while let Some(id) = FOLDERS.find(self, parent.map(|id| id.0), &candidate)? {
+            if !self.is_smart(FolderId(id))? {
+                return Ok(FolderId(id));
+            }
+            candidate = format!("{name} {number}");
+            number += 1;
+        }
+        self.insert_folder(parent, &candidate)
     }
 }
 
@@ -302,7 +412,7 @@ mod tests {
         assert_eq!(photos_in(&catalog, italy).len(), 2);
         assert_eq!(photos_in(&catalog, best), HashSet::from([ids[0]]));
 
-        catalog.remove_from_folder(italy, &ids[..1]).unwrap();
+        catalog.remove_from_folders(&[italy], &ids[..1]).unwrap();
         assert_eq!(photos_in(&catalog, italy), HashSet::from([ids[1]]));
         assert_eq!(photos_in(&catalog, best), HashSet::from([ids[0]]));
     }
@@ -325,7 +435,7 @@ mod tests {
         let (catalog, ids) = catalog_with(&["a.jpg"]);
         let folder = catalog.create_folder(None, "Trips").unwrap();
         catalog.add_to_folder(folder, &ids).unwrap();
-        catalog.delete_image(ids[0]).unwrap();
+        catalog.delete_images(&ids).unwrap();
         assert!(catalog.folder_contents().unwrap().is_empty());
     }
 
@@ -341,11 +451,11 @@ mod tests {
         assert_eq!(names, ["Italy", "Italy", "Italy 2"]);
 
         let result = catalog.rename_folder(second, "Italy");
-        assert!(matches!(result, Err(CatalogError::FolderExists(_))));
+        assert!(matches!(result, Err(CatalogError::NameExists(_))));
         catalog.rename_folder(second, "Italy 2").unwrap();
         catalog.rename_folder(second, "France").unwrap();
         let result = catalog.rename_folder(FolderId(99), "Spain");
-        assert!(matches!(result, Err(CatalogError::FolderNotFound)));
+        assert!(matches!(result, Err(CatalogError::EntryNotFound)));
     }
 
     #[test]
@@ -389,5 +499,174 @@ mod tests {
             .add_photos(&[new_photo("e.jpg", &[])], Some(FolderId(99)))
             .unwrap();
         assert_eq!(catalog.count().unwrap(), 5);
+    }
+
+    #[test]
+    fn test_moving_folders() {
+        let (catalog, ids) = catalog_with(&["a.jpg"]);
+        let trips = catalog.create_folder(None, "Trips").unwrap();
+        let italy = catalog.create_folder(None, "Italy").unwrap();
+        let rome = catalog.create_folder(Some(italy), "Rome").unwrap();
+        catalog.add_to_folder(rome, &ids).unwrap();
+
+        catalog.move_folder(italy, Some(trips)).unwrap();
+        let parent = |id| {
+            let folders = catalog.folders().unwrap();
+            folders.into_iter().find(|f| f.id == id).unwrap().parent
+        };
+        assert_eq!(parent(italy), Some(trips));
+        assert_eq!(parent(rome), Some(italy));
+        assert_eq!(photos_in(&catalog, rome).len(), 1);
+
+        // This would cut the folders off from the top level.
+        for target in [trips, rome] {
+            let result = catalog.move_folder(trips, Some(target));
+            assert!(matches!(result, Err(CatalogError::InsideItself)));
+        }
+        catalog.create_folder(None, "Italy").unwrap();
+        let result = catalog.move_folder(italy, None);
+        assert!(matches!(result, Err(CatalogError::NameExists(_))));
+        assert_eq!(parent(italy), Some(trips));
+    }
+
+    #[test]
+    fn test_smart_folders_accept_no_content() {
+        let (catalog, ids) = catalog_with(&["a.jpg"]);
+        let mut rule = SmartRule::default();
+        rule.filter.min_rating = 4;
+        rule.filter.last_days = Some(30);
+        let smart = catalog.create_smart_folder(None, "Best", &rule).unwrap();
+        assert_eq!(catalog.folders().unwrap()[0].rule.as_ref(), Some(&rule));
+        rule.filter.min_rating = 5;
+        catalog.set_rule(smart, &rule).unwrap();
+        assert_eq!(catalog.folders().unwrap()[0].rule.as_ref(), Some(&rule));
+
+        let normal = catalog.create_folder(None, "Trips").unwrap();
+        for result in [
+            catalog.add_to_folder(smart, &ids),
+            catalog.move_folder(normal, Some(smart)),
+            catalog.create_folder(Some(smart), "Inside").map(|_| ()),
+        ] {
+            assert!(matches!(result, Err(CatalogError::SmartFolder)));
+        }
+        assert!(catalog.set_rule(normal, &rule).is_err());
+
+        // An import that recreates folders finds the same one again.
+        for name in ["b.jpg", "c.jpg"] {
+            let photo = NewPhoto {
+                image: image(name),
+                subfolders: vec!["Best".into()],
+            };
+            catalog.add_photos(&[photo], None).unwrap();
+        }
+        let folders = catalog.folders().unwrap();
+        assert_eq!(folders.len(), 3);
+        assert_eq!(folders[1].name, "Best 2");
+        assert_eq!(photos_in(&catalog, folders[1].id).len(), 2);
+    }
+
+    /// Paths of all keywords with their number of photos.
+    fn keyword_paths(catalog: &Catalog) -> Vec<(String, usize)> {
+        let keywords = catalog.keywords().unwrap();
+        let contents = catalog.keyword_contents().unwrap();
+        let path = |keyword: &Keyword| {
+            let mut names = vec![keyword.name.clone()];
+            let mut parent = keyword.parent;
+            while let Some(id) = parent {
+                let keyword = keywords.iter().find(|k| k.id == id).unwrap();
+                names.insert(0, keyword.name.clone());
+                parent = keyword.parent;
+            }
+            let count = contents.get(&keyword.id).map_or(0, HashSet::len);
+            (names.join("/"), count)
+        };
+        let mut paths: Vec<_> = keywords.iter().map(path).collect();
+        paths.sort();
+        paths
+    }
+
+    #[test]
+    fn test_keyword_paths() {
+        let (catalog, ids) = catalog_with(&["a.jpg"]);
+        let paris = catalog.create_keyword(None, "Places/France/Paris").unwrap();
+        assert_eq!(
+            catalog
+                .create_keyword(None, " places / FRANCE/paris/")
+                .unwrap(),
+            paris
+        );
+        let france = catalog.create_keyword(None, "Places/France").unwrap();
+        let lyon = catalog.create_keyword(Some(france), "Lyon").unwrap();
+        catalog.add_keyword(paris, &ids).unwrap();
+        catalog.add_keyword(lyon, &ids).unwrap();
+        catalog.remove_keywords(&[lyon], &ids).unwrap();
+        assert_eq!(catalog.keywords().unwrap().len(), 4);
+
+        catalog.rename_keyword(france, "French Republic").unwrap();
+        catalog.rename_keyword(paris, "PARIS").unwrap();
+        let expected = ["", "/French Republic", "/French Republic/Lyon"];
+        let mut expected = expected.map(|p| (format!("Places{p}"), 0)).to_vec();
+        expected.push(("Places/French Republic/PARIS".into(), 1));
+        assert_eq!(keyword_paths(&catalog), expected);
+
+        for path in ["", " / ", "/"] {
+            assert!(catalog.create_keyword(Some(france), path).is_err());
+        }
+        assert!(catalog.rename_keyword(paris, "a/b").is_err());
+        assert!(catalog.rename_keyword(paris, "lyon").is_err());
+    }
+
+    #[test]
+    fn test_merging_keywords() {
+        let (catalog, ids) = catalog_with(&["a.jpg", "b.jpg", "c.jpg"]);
+        let add = |path: &str, ids: &[ImageId]| {
+            let id = catalog.create_keyword(None, path).unwrap();
+            catalog.add_keyword(id, ids).unwrap();
+            id
+        };
+        let france = add("France", &ids[..1]);
+        add("France/Paris", &ids[..2]);
+        add("France/Lyon", &ids[..1]);
+        let frankreich = add("Frankreich", &ids[..2]);
+        add("Frankreich/Paris/Louvre", &ids[2..]);
+        let paris = add("Frankreich/Paris", &ids[1..]);
+
+        assert!(catalog.merge_keyword(frankreich, paris).is_err());
+        catalog.merge_keyword(frankreich, france).unwrap();
+        let expected = [
+            ("France", 2),
+            ("France/Lyon", 1),
+            ("France/Paris", 3),
+            ("France/Paris/Louvre", 1),
+        ];
+        let expected = expected.map(|(path, count)| (path.to_string(), count));
+        assert_eq!(keyword_paths(&catalog), expected);
+    }
+
+    #[test]
+    fn test_merging_a_keyword_into_its_parent() {
+        let (catalog, ids) = catalog_with(&["a.jpg", "b.jpg"]);
+        let id = |path| catalog.create_keyword(None, path).unwrap();
+        catalog.add_keyword(id("A/B/B"), &ids[..1]).unwrap();
+        catalog.add_keyword(id("A/B/B/C"), &ids[1..]).unwrap();
+        catalog.merge_keyword(id("A/B"), id("A")).unwrap();
+        let expected = [("A", 0), ("A/B", 1), ("A/B/C", 1)];
+        let expected = expected.map(|(path, count)| (path.to_string(), count));
+        assert_eq!(keyword_paths(&catalog), expected);
+    }
+
+    #[test]
+    fn test_deleting_photos() {
+        let (catalog, ids) = catalog_with(&["a.jpg", "b.jpg"]);
+        let copy = catalog.create_variant(ids[0]).unwrap();
+        let unknown = [ids[0], ImageId::new()];
+        assert!(catalog.delete_images(&unknown).is_err());
+        assert_eq!(catalog.count().unwrap(), 3);
+
+        // The virtual copy is still found, so its file is not imported again.
+        catalog.delete_images(&ids).unwrap();
+        let found = catalog.find_by_hash("hash of a.jpg").unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, copy.id);
     }
 }

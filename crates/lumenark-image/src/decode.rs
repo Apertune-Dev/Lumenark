@@ -7,10 +7,12 @@ use std::path::Path;
 use chrono::NaiveDateTime;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
+use lumenark_core::ImageFormat;
 use tracing::debug;
 
 use crate::error::ImageError;
 use crate::metadata::{Metadata, capture_time};
+use crate::raw::{decode_raw, raw_info};
 
 /// A decoded image file.
 #[derive(Debug)]
@@ -21,11 +23,14 @@ pub struct DecodedImage {
 
 /// Decode an image file into an RGBA buffer.
 ///
-/// JPEG and PNG are supported. The image is turned upright if the camera stored
+/// JPEG, PNG, and RAW files are supported. The image is turned upright if the camera stored
 /// it sideways (EXIF orientation). Images with more than 8 bits per channel are
 /// reduced to 8 bits.
 pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     debug!(path = %path.display(), "Decoding image");
+    if is_raw(path) {
+        return decode_raw(path, false);
+    }
     let decode_error = |source| ImageError::Decode {
         path: path.to_path_buf(),
         source,
@@ -47,6 +52,25 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     Ok(DecodedImage { image, metadata })
 }
 
+/// Decode an image file for a small view of it. This is faster than [`decode_image`],
+/// but the result can have half the size.
+pub fn decode_reduced(path: &Path) -> Result<RgbaImage, ImageError> {
+    let decoded = if is_raw(path) {
+        decode_raw(path, true)
+    } else {
+        decode_image(path)
+    };
+    Ok(decoded?.image)
+}
+
+/// Many RAW files look like TIFF files, so their content does not tell the format.
+fn is_raw(path: &Path) -> bool {
+    let extension = path.extension().and_then(|e| e.to_str());
+    extension
+        .and_then(ImageFormat::from_extension)
+        .is_some_and(|format| format.is_raw())
+}
+
 /// Facts about an image file that can be read without decoding the pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhotoInfo {
@@ -58,6 +82,9 @@ pub struct PhotoInfo {
 
 /// Read size and capture time. This is much faster than decoding the image.
 pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
+    if is_raw(path) {
+        return raw_info(path);
+    }
     let mut decoder = open_decoder(path)?;
     let exif = decoder.exif_metadata().ok().flatten();
     let (width, height) = decoder.dimensions();

@@ -16,10 +16,14 @@ lumenark-image = { path = "../lumenark-image" }
 blake3 = { workspace = true }
 chrono = { workspace = true }
 image = { workspace = true }
+mtp-rs = { workspace = true }
+pollster = { workspace = true }
 same-file = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# Simulates a camera with a folder.
+mtp-rs = { workspace = true, features = ["virtual-device"] }
 rusqlite = { workspace = true }
 tempfile = "3"

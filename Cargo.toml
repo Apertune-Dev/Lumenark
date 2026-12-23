@@ -31,6 +31,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 
 # Image processing
+# Reads files into memory itself, so `mmap` is not needed.
+flashraw = { version = "0.7", default-features = false, features = ["rayon", "simd"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 # UI
@@ -50,6 +52,7 @@ chrono = { version = "0.4", features = ["serde"] }
 blake3 = "1"
 same-file = "1"
 kamadak-exif = "0.6"
+mtp-rs = "0.43"
 
 # Async runtime (ADR-006)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
@@ -65,6 +68,13 @@ unsafe_code = "deny" # FFI wrapper crates may override this explicitly
 unwrap_used = "warn"
 too_many_lines = "warn"
 cognitive_complexity = "warn"
+
+# Too slow without optimization, also in tests.
+[profile.dev.package]
+flashraw = { opt-level = 3 }
+flashraw-core = { opt-level = 3 }
+flashraw-codecs = { opt-level = 3 }
+flashraw-formats = { opt-level = 3 }
 
 [profile.release]
 lto = "thin"

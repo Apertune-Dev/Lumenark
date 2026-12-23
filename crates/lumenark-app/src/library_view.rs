@@ -1,14 +1,16 @@
-//! The Library module: folders, filter, photo grid, and details.
+//! The Library module: its state and the photo grid.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
-use chrono::NaiveDate;
-use eframe::egui::{self, Align2, Color32, FontId, Rect, RichText, Sense, Vec2, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_catalog::Catalog;
-use lumenark_core::{ColorLabel, Flag, FolderId, ImageId, MAX_RATING};
-use lumenark_services::{Library, PhotoFilter, Place, ServiceError};
+use lumenark_core::{ColorLabel, Flag, FolderId, ImageId, PhotoFilter, Place};
+use lumenark_services::{Library, ServiceError};
 
 use crate::app::LumenarkApp;
+use crate::library_details::KeywordEditor;
+use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
 use crate::thumbnail_textures::ThumbnailTextures;
 
 /// Space between photos in the grid.
@@ -23,44 +25,52 @@ pub(crate) struct LibraryView {
     /// Whether the catalog has changed since `library` was read.
     pub is_outdated: bool,
     pub place: Place,
-    filter: PhotoFilter,
+    pub filter: PhotoFilter,
     /// What the user typed as first and last day.
-    dates: [String; 2],
+    pub dates: [String; 2],
     /// Photos in the grid.
-    visible: Vec<ImageId>,
-    counts: Counts,
+    pub visible: Vec<ImageId>,
+    pub counts: Counts,
+    pub folders: Rc<NodeTree>,
+    pub keywords: Rc<NodeTree>,
     pub selection: PhotoSelection,
     /// Width of a photo in the grid.
-    cell_width: f32,
+    pub cell_width: f32,
     /// Photos next to each other, for moving with the arrow keys.
     columns: usize,
     /// Scroll to the last clicked photo.
     scroll_to_current: bool,
     pub thumbnails: ThumbnailTextures,
-    closed_folders: HashSet<FolderId>,
-    /// The folder being renamed, and its new name.
-    renamed_folder: Option<(FolderId, String)>,
-    /// The folder that the user is asked about.
-    folder_to_delete: Option<FolderId>,
+    /// Folders and keywords whose content is hidden.
+    pub closed_nodes: HashSet<Node>,
+    /// The folder or keyword being renamed, and its new name.
+    pub renamed_node: Option<(Node, String)>,
+    /// The folder or keyword that the user is asked about.
+    pub node_to_delete: Option<Node>,
+    /// The photos that the user is asked about.
+    photos_to_remove: Vec<ImageId>,
+    /// The smart folder whose rule is shown in the filter bar.
+    pub edited_rule: Option<FolderId>,
+    pub keyword_editor: KeywordEditor,
 }
 
 /// Numbers of photos, which are slow to calculate for every frame.
 #[derive(Default)]
-struct Counts {
-    all: usize,
-    unsorted: usize,
-    folders: HashMap<FolderId, usize>,
+pub(crate) struct Counts {
+    pub all: usize,
+    pub unsorted: usize,
+    pub nodes: HashMap<Node, usize>,
 }
 
 /// Photos that are dragged from the grid.
-struct DraggedPhotos(Vec<ImageId>);
+pub(crate) struct DraggedPhotos(pub Vec<ImageId>);
 
 /// Selected photos in the grid.
 #[derive(Default)]
 pub(crate) struct PhotoSelection {
-    ids: HashSet<ImageId>,
+    pub ids: HashSet<ImageId>,
     /// The photo that was clicked last.
-    current: Option<ImageId>,
+    pub current: Option<ImageId>,
 }
 
 impl PhotoSelection {
@@ -94,23 +104,14 @@ impl PhotoSelection {
 }
 
 /// Something to do with the selected photos, chosen in a menu.
-enum PhotoAction {
+pub(crate) enum PhotoAction {
     Open,
-    AddTo(FolderId),
-    RemoveFrom(FolderId),
+    AddTo(Node),
+    RemoveFrom(Node),
     AddToNewFolder,
-}
-
-/// Something to do with a folder.
-enum FolderAction {
-    Show(Place),
-    Create(Option<FolderId>),
-    StartRenaming(FolderId),
-    Rename(FolderId, String),
-    AskToDelete(FolderId),
-    Import(Option<FolderId>),
-    Toggle(FolderId),
-    AddPhotos(FolderId, Vec<ImageId>),
+    /// Add a keyword that may not exist yet.
+    AddKeyword(String),
+    AskToRemove,
 }
 
 impl LibraryView {
@@ -123,14 +124,19 @@ impl LibraryView {
             dates: Default::default(),
             visible: Vec::new(),
             counts: Counts::default(),
+            folders: Rc::default(),
+            keywords: Rc::default(),
             selection: PhotoSelection::default(),
             cell_width: 180.0,
             columns: 1,
             scroll_to_current: false,
             thumbnails,
-            closed_folders: HashSet::new(),
-            renamed_folder: None,
-            folder_to_delete: None,
+            closed_nodes: HashSet::new(),
+            renamed_node: None,
+            node_to_delete: None,
+            photos_to_remove: Vec::new(),
+            edited_rule: None,
+            keyword_editor: KeywordEditor::default(),
         }
     }
 
@@ -143,28 +149,32 @@ impl LibraryView {
     }
 
     /// Update what depends on the library, the place, or the filter.
-    fn refresh(&mut self) {
-        let folders = self.library.folders();
-        if let Place::Folder(id) = self.place
-            && !folders.iter().any(|folder| folder.id == id)
-        {
+    pub fn refresh(&mut self) {
+        if !self.library.has_place(self.place) {
             self.place = Place::AllPhotos;
         }
-        let count = |place| self.library.count(place);
+        let folders = self.library.folder_counts().into_iter();
+        let folders = folders.map(|(id, count)| (Node::Folder(id), count));
+        let keywords = self.library.keyword_counts().into_iter();
+        let keywords = keywords.map(|(id, count)| (Node::Keyword(id), count));
         self.counts = Counts {
-            all: count(Place::AllPhotos),
-            unsorted: count(Place::Unsorted),
-            folders: folders
-                .iter()
-                .map(|folder| (folder.id, count(Place::Folder(folder.id))))
-                .collect(),
+            all: self.library.count(Place::AllPhotos),
+            unsorted: self.library.count(Place::Unsorted),
+            nodes: folders.chain(keywords).collect(),
         };
+        self.folders = Rc::new(NodeTree::of_folders(&self.library));
+        self.keywords = Rc::new(NodeTree::of_keywords(&self.library));
+        self.keyword_editor.invalidate();
+        let edited = self.edited_rule.map(Place::Folder);
+        if edited.is_some_and(|place| self.library.rule_of(place).is_none()) {
+            self.edited_rule = None;
+        }
         self.visible = self.library.photos(self.place, &self.filter);
         self.selection.retain(&self.visible);
     }
 
     /// Selected photos in the order of the grid.
-    fn selected(&self) -> Vec<ImageId> {
+    pub fn selected(&self) -> Vec<ImageId> {
         let is_selected = |id: &&ImageId| self.selection.ids.contains(id);
         self.visible.iter().filter(is_selected).copied().collect()
     }
@@ -198,7 +208,7 @@ impl LumenarkApp {
         egui::Panel::left("library_folders")
             .default_size(220.0)
             .size_range(160.0..=400.0)
-            .show(ui, |ui| self.ui_folders(ui));
+            .show(ui, |ui| self.ui_sidebar(ui));
         egui::Panel::right("library_details")
             .default_size(240.0)
             .size_range(200.0..=400.0)
@@ -209,11 +219,12 @@ impl LumenarkApp {
             ui.add_space(4.0);
         });
         egui::CentralPanel::default().show(ui, |ui| self.ui_grid(ui));
-        self.ui_delete_folder(ui.ctx());
+        self.ui_delete_node(ui.ctx());
+        self.ui_remove_photos(ui.ctx());
     }
 
     /// Change the library and the catalog, and update what is shown.
-    fn change_library<T>(
+    pub(crate) fn change_library<T>(
         &mut self,
         change: impl FnOnce(&mut Library, &Catalog) -> Result<T, ServiceError>,
     ) -> Option<T> {
@@ -283,245 +294,13 @@ impl LumenarkApp {
                 self.change_library(|library, catalog| library.set_flag(catalog, &ids, flag));
             }
         }
+        if pressed(none, egui::Key::Delete) {
+            self.library.photos_to_remove.clone_from(&ids);
+        }
         if pressed(none, egui::Key::Enter)
             && let Some(id) = self.library.selection.current.or(ids.first().copied())
         {
             self.open_from_library(ctx, id);
-        }
-    }
-
-    /// Render the tree of virtual folders.
-    fn ui_folders(&mut self, ui: &mut egui::Ui) {
-        let mut action = None;
-        ui.add_space(6.0);
-        ui.add_enabled_ui(self.catalog.is_some(), |ui| {
-            let button = egui::Button::new("Import photos…");
-            if ui.add_sized([ui.available_width(), 26.0], button).clicked() {
-                let folder = match self.library.place {
-                    Place::Folder(id) => Some(id),
-                    _ => None,
-                };
-                action = Some(FolderAction::Import(folder));
-            }
-        });
-        ui.separator();
-
-        let view = &mut self.library;
-        for (place, name, count) in [
-            (Place::AllPhotos, "All photos", view.counts.all),
-            (Place::Unsorted, "In no folder", view.counts.unsorted),
-        ] {
-            let row = FolderRow::new(ui, 0, view.place == place);
-            if row.paint(ui, name, count).clicked() {
-                action = Some(FolderAction::Show(place));
-            }
-        }
-
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.strong("Folders").on_hover_text(
-                "Folders exist only in Lumenark. A photo can be in several of them, \
-                 and its file is never moved",
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let selected = match view.place {
-                    Place::Folder(id) => Some(id),
-                    _ => None,
-                };
-                ui.add_enabled_ui(selected.is_some(), |ui| {
-                    ui.menu_button("…", |ui| {
-                        if let Some(id) = selected {
-                            ui_folder_menu(ui, id, &mut action);
-                        }
-                    })
-                    .response
-                    .on_hover_text("Selected folder")
-                    .on_disabled_hover_text("Select a folder first");
-                });
-                if ui.button("+").on_hover_text("New folder").clicked() {
-                    action = Some(FolderAction::Create(None));
-                }
-            });
-        });
-
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                view.ui_subfolders(ui, None, 0, &mut action);
-                if view.library.folders().is_empty() {
-                    ui.weak("Create a folder, then drag photos onto it.");
-                }
-            });
-        if let Some(action) = action {
-            self.apply_folder_action(ui.ctx(), action);
-        }
-    }
-
-    fn apply_folder_action(&mut self, ctx: &egui::Context, action: FolderAction) {
-        let view = &mut self.library;
-        match action {
-            FolderAction::Show(place) => {
-                view.place = place;
-                view.refresh();
-            }
-            FolderAction::Create(parent) => {
-                let name = "New folder";
-                let id = self.change_library(|library, catalog| {
-                    library.create_folder(catalog, parent, name)
-                });
-                if let Some(id) = id {
-                    self.rename_folder_inline(id);
-                }
-            }
-            FolderAction::StartRenaming(id) => self.rename_folder_inline(id),
-            FolderAction::Rename(id, name) => {
-                self.change_library(|library, catalog| library.rename_folder(catalog, id, &name));
-            }
-            FolderAction::AskToDelete(id) => view.folder_to_delete = Some(id),
-            FolderAction::Import(folder) => self.open_import_dialog(ctx, folder),
-            FolderAction::Toggle(id) => {
-                if !view.closed_folders.remove(&id) {
-                    view.closed_folders.insert(id);
-                }
-            }
-            FolderAction::AddPhotos(id, photos) => self.add_to_folder(id, &photos),
-        }
-    }
-
-    /// Show the text field for the name of a folder.
-    fn rename_folder_inline(&mut self, id: FolderId) {
-        let view = &mut self.library;
-        let folders = view.library.folders();
-        if let Some(folder) = folders.iter().find(|folder| folder.id == id) {
-            view.renamed_folder = Some((id, folder.name.clone()));
-            if let Some(parent) = folder.parent {
-                view.closed_folders.remove(&parent);
-            }
-        }
-    }
-
-    fn add_to_folder(&mut self, folder: FolderId, ids: &[ImageId]) {
-        let added = ids.len() - self.library.library.count_in_folder(folder, ids);
-        let result =
-            self.change_library(|library, catalog| library.add_to_folder(catalog, folder, ids));
-        if result.is_some() {
-            let folders = self.library.library.folders();
-            let name = folders.iter().find(|f| f.id == folder).map(|f| &f.name);
-            let name = name.cloned().unwrap_or_default();
-            self.show_status(match added {
-                0 => format!("Already in {name}"),
-                _ => format!("Added {} to {name}", photo_count(added)),
-            });
-        }
-    }
-
-    /// Ask before deleting a folder.
-    fn ui_delete_folder(&mut self, ctx: &egui::Context) {
-        let Some(id) = self.library.folder_to_delete else {
-            return;
-        };
-        let folders = self.library.library.folders();
-        let name = folders.iter().find(|f| f.id == id).map(|f| f.name.clone());
-        let mut is_confirmed = false;
-        let modal = egui::Modal::new(egui::Id::unique("delete_folder")).show(ctx, |ui| {
-            ui.set_width(320.0);
-            ui.heading(format!("Delete {}?", name.unwrap_or_default()));
-            ui.label("Its subfolders are deleted as well. All photos stay in the library.");
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                is_confirmed = ui.button("Delete folder").clicked();
-                if ui.button("Cancel").clicked() {
-                    ui.close();
-                }
-            });
-        });
-        if is_confirmed {
-            self.change_library(|library, catalog| library.delete_folder(catalog, id));
-        }
-        if is_confirmed || modal.should_close() {
-            self.library.folder_to_delete = None;
-        }
-    }
-
-    /// Render the conditions for the photos in the grid.
-    fn ui_filter(&mut self, ui: &mut egui::Ui) {
-        let view = &mut self.library;
-        let mut filter = view.filter.clone();
-        ui.horizontal_wrapped(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut filter.text)
-                    .hint_text("File name")
-                    .desired_width(120.0),
-            );
-            ui.label("At least");
-            if let Some(rating) = ui_stars(ui, filter.min_rating) {
-                filter.min_rating = rating;
-            }
-            ui.separator();
-            for (flag, name) in [
-                (Flag::Pick, "Picks"),
-                (Flag::None, "No flag"),
-                (Flag::Reject, "Rejects"),
-            ] {
-                let is_on = filter.flag == Some(flag);
-                if ui.selectable_label(is_on, name).clicked() {
-                    filter.flag = (!is_on).then_some(flag);
-                }
-            }
-            ui.separator();
-            for label in ColorLabel::ALL {
-                let is_on = filter.labels.contains(&label);
-                if ui_label_button(ui, label, is_on) {
-                    if is_on {
-                        filter.labels.retain(|other| *other != label);
-                    } else {
-                        filter.labels.push(label);
-                    }
-                }
-            }
-            ui.separator();
-            let [from, to] = &mut view.dates;
-            // Keep the dates in one line.
-            if ui.available_size_before_wrap().x < 260.0 {
-                ui.end_row();
-            }
-            ui.horizontal(|ui| {
-                ui.label("From");
-                filter.from = ui_date(ui, from);
-                ui.label("to");
-                filter.to = ui_date(ui, to);
-            });
-            let is_active = filter.is_active() || view.dates.iter().any(|text| !text.is_empty());
-            let clear = egui::Button::new("Clear filter");
-            if ui.add_enabled(is_active, clear).clicked() {
-                filter = PhotoFilter::default();
-                view.dates = Default::default();
-            }
-        });
-        ui.horizontal(|ui| {
-            let total = match view.place {
-                Place::AllPhotos => view.counts.all,
-                Place::Unsorted => view.counts.unsorted,
-                Place::Folder(id) => view.counts.folders.get(&id).copied().unwrap_or_default(),
-            };
-            let selected = view.selection.ids.len();
-            let shown = view.visible.len();
-            ui.weak(format!("{shown} of {total} shown, {selected} selected"));
-            if ui.small_button("Select all").clicked() {
-                view.selection.ids = view.visible.iter().copied().collect();
-            }
-            if ui.small_button("Select none").clicked() {
-                view.selection = PhotoSelection::default();
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let slider = egui::Slider::new(&mut view.cell_width, 110.0..=380.0);
-                ui.add(slider.show_value(false))
-                    .on_hover_text("Size of the photos");
-            });
-        });
-        if filter != view.filter {
-            view.filter = filter;
-            view.refresh();
         }
     }
 
@@ -570,6 +349,32 @@ impl LumenarkApp {
         }
     }
 
+    /// Ask before removing photos from the library.
+    fn ui_remove_photos(&mut self, ctx: &egui::Context) {
+        let count = self.library.photos_to_remove.len();
+        if count == 0 {
+            return;
+        }
+        let title = format!("Remove {} from the library?", photo_count(count));
+        let text = "Their edits, ratings, and keywords are deleted. This cannot be undone. \
+                    The files stay on disk. To hide photos only here, remove them from the \
+                    folder instead.";
+        let Some(is_confirmed) = ui_confirm(ctx, &title, text, "Remove from the library") else {
+            return;
+        };
+        let ids = std::mem::take(&mut self.library.photos_to_remove);
+        if !is_confirmed {
+            return;
+        }
+        let result = self.change_library(|library, catalog| library.remove_photos(catalog, &ids));
+        if result.is_some() {
+            self.close_removed_photo(&ids);
+            self.library.thumbnails.remove(&ids);
+            self.refresh_catalog_info();
+            self.show_status(format!("Removed {} from the library", photo_count(count)));
+        }
+    }
+
     fn ui_empty_grid(&mut self, ui: &mut egui::Ui) {
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() * 0.35);
@@ -589,7 +394,7 @@ impl LumenarkApp {
         });
     }
 
-    fn apply_photo_action(&mut self, ctx: &egui::Context, action: PhotoAction) {
+    pub(crate) fn apply_photo_action(&mut self, ctx: &egui::Context, action: PhotoAction) {
         let ids = self.library.selected();
         match action {
             PhotoAction::Open => {
@@ -599,16 +404,26 @@ impl LumenarkApp {
                     self.open_from_library(ctx, id);
                 }
             }
-            PhotoAction::AddTo(folder) => self.add_to_folder(folder, &ids),
-            PhotoAction::RemoveFrom(folder) => {
-                let result = self.change_library(|library, catalog| {
-                    library.remove_from_folder(catalog, folder, &ids)
+            PhotoAction::AddTo(node) => self.add_to_node(node, &ids),
+            PhotoAction::RemoveFrom(node) => {
+                let result = self.change_library(|library, catalog| match node {
+                    Node::Folder(id) => library.remove_from_folder(catalog, id, &ids),
+                    Node::Keyword(id) => library.remove_keyword(catalog, id, &ids),
                 });
                 if result.is_some() {
-                    let count = photo_count(ids.len());
-                    self.show_status(format!("Removed {count} from the folder"));
+                    let what = match node {
+                        Node::Folder(_) => "Removed from the folder",
+                        Node::Keyword(_) => "Keyword removed",
+                    };
+                    self.show_status(format!("{what}: {}", photo_count(ids.len())));
                 }
             }
+            PhotoAction::AddKeyword(path) => {
+                self.change_library(|library, catalog| {
+                    library.add_keyword_path(catalog, &path, &ids)
+                });
+            }
+            PhotoAction::AskToRemove => self.library.photos_to_remove = ids,
             PhotoAction::AddToNewFolder => {
                 let id = self.change_library(|library, catalog| {
                     let id = library.create_folder(catalog, None, "New folder")?;
@@ -616,176 +431,14 @@ impl LumenarkApp {
                     Ok(id)
                 });
                 if let Some(id) = id {
-                    self.rename_folder_inline(id);
+                    self.library.start_renaming(Node::Folder(id));
                 }
             }
-        }
-    }
-
-    /// Render what is known about the selected photos, and controls to change it.
-    fn ui_details(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        let ids = self.library.selected();
-        let library = &self.library.library;
-        let images: Vec<_> = ids.iter().filter_map(|id| library.image(*id)).collect();
-        let Some(&first) = images.first() else {
-            ui.weak("Select a photo to rate it or to add it to folders.");
-            ui.weak("Double-click a photo to edit it.");
-            return;
-        };
-
-        let mut action = None;
-        if images.len() == 1 {
-            ui.strong(&first.filename);
-        } else {
-            ui.strong(photo_count(images.len()));
-        }
-        if ui.button("Open").on_hover_text("Edit this photo").clicked() {
-            action = Some(PhotoAction::Open);
-        }
-
-        // Shows a value only if all photos have it.
-        let same = |equal: &dyn Fn(&&lumenark_core::ImageRef) -> bool| images.iter().all(equal);
-        let rating = same(&|i| i.rating == first.rating).then_some(first.rating);
-        let label = same(&|i| i.label == first.label).then_some(first.label);
-        let flag = same(&|i| i.flag == first.flag).then_some(first.flag);
-        ui.separator();
-        let new_rating = ui
-            .horizontal(|ui| ui_stars(ui, rating.unwrap_or_default()))
-            .inner;
-        let mut new_flag = None;
-        ui.horizontal(|ui| {
-            for (value, name, key) in [
-                (Flag::Pick, "Pick", "P"),
-                (Flag::None, "No flag", "U"),
-                (Flag::Reject, "Reject", "X"),
-            ] {
-                let button = ui.selectable_label(flag == Some(value), name);
-                if button.on_hover_text(key).clicked() {
-                    new_flag = Some(value);
-                }
-            }
-        });
-        let mut new_label = None;
-        ui.horizontal(|ui| {
-            for value in ColorLabel::ALL {
-                let is_on = label == Some(Some(value));
-                if ui_label_button(ui, value, is_on) {
-                    new_label = Some((!is_on).then_some(value));
-                }
-            }
-        });
-
-        ui.separator();
-        let config = egui::containers::menu::MenuConfig::new()
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        egui::containers::menu::MenuButton::new("Folders ⏷")
-            .config(config)
-            .ui(ui, |ui| {
-                self.library.ui_folder_choice(ui, &ids, &mut action)
-            });
-        self.library.ui_remove_from_folder(ui, &mut action);
-
-        if images.len() == 1 {
-            ui.separator();
-            if self.library.thumbnails.is_missing(first.id) {
-                ui.colored_label(ui.visuals().error_fg_color, "The file is missing")
-                    .on_hover_text("Import the folder it is in now to find it again");
-            }
-            ui.weak("Location");
-            ui.label(first.path.display().to_string());
-            if let Some(time) = first.captured_at {
-                ui.weak("Date");
-                ui.label(time.format("%Y-%m-%d %H:%M").to_string());
-            }
-            ui.weak("Size");
-            ui.label(format!("{}×{}", first.width, first.height));
-        }
-
-        if let Some(rating) = new_rating {
-            self.change_library(|library, catalog| library.set_rating(catalog, &ids, rating));
-        }
-        if let Some(flag) = new_flag {
-            self.change_library(|library, catalog| library.set_flag(catalog, &ids, flag));
-        }
-        if let Some(label) = new_label {
-            self.change_library(|library, catalog| library.set_label(catalog, &ids, label));
-        }
-        if let Some(action) = action {
-            self.apply_photo_action(ui.ctx(), action);
         }
     }
 }
 
 impl LibraryView {
-    /// Render the folders in `parent`, and their subfolders.
-    fn ui_subfolders(
-        &mut self,
-        ui: &mut egui::Ui,
-        parent: Option<FolderId>,
-        depth: usize,
-        action: &mut Option<FolderAction>,
-    ) {
-        let all = self.library.folders();
-        let folders: Vec<_> = all.iter().filter(|f| f.parent == parent).cloned().collect();
-        for folder in folders {
-            let id = folder.id;
-            if let Some((_, name)) = self.renamed_folder.as_mut().filter(|(r, _)| *r == id) {
-                if let Some(is_accepted) = ui_folder_name(ui, id, name) {
-                    let name = name.trim().to_string();
-                    if is_accepted && !name.is_empty() && name != folder.name {
-                        *action = Some(FolderAction::Rename(id, name));
-                    }
-                    self.renamed_folder = None;
-                }
-            } else {
-                self.ui_folder(ui, &folder, depth, action);
-            }
-            if !self.closed_folders.contains(&id) {
-                self.ui_subfolders(ui, Some(id), depth + 1, action);
-            }
-        }
-    }
-
-    fn ui_folder(
-        &self,
-        ui: &mut egui::Ui,
-        folder: &lumenark_core::Folder,
-        depth: usize,
-        action: &mut Option<FolderAction>,
-    ) {
-        let id = folder.id;
-        let row = FolderRow::new(ui, depth, self.place == Place::Folder(id));
-        let count = self.counts.folders.get(&id).copied().unwrap_or_default();
-        let has_subfolders = |f: &lumenark_core::Folder| f.parent == Some(id);
-        let arrow = row.arrow;
-        let response = row.paint(ui, &folder.name, count);
-        if self.library.folders().iter().any(has_subfolders) {
-            let is_open = !self.closed_folders.contains(&id);
-            let arrow_id = ui.scope_id().with(("folder arrow", id));
-            let response = ui.interact(arrow, arrow_id, Sense::click());
-            let openness = if is_open { 1.0 } else { 0.0 };
-            let shape = response.clone().with_new_rect(arrow.shrink(4.0));
-            egui::collapsing_header::paint_default_icon(ui, openness, &shape);
-            if response.clicked() {
-                *action = Some(FolderAction::Toggle(id));
-            }
-        }
-
-        if response.clicked() {
-            *action = Some(FolderAction::Show(Place::Folder(id)));
-        }
-        if response.dnd_hover_payload::<DraggedPhotos>().is_some() {
-            let stroke = egui::Stroke::new(2.0, ui.visuals().selection.bg_fill);
-            let inside = egui::StrokeKind::Inside;
-            ui.painter().rect_stroke(response.rect, 3.0, stroke, inside);
-        }
-        if let Some(photos) = response.dnd_release_payload::<DraggedPhotos>() {
-            *action = Some(FolderAction::AddPhotos(id, photos.0.clone()));
-        }
-        response.context_menu(|ui| ui_folder_menu(ui, id, action));
-    }
-
     /// Render one photo of the grid.
     fn ui_photo(
         &mut self,
@@ -925,6 +578,9 @@ impl LibraryView {
             }
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
+            if ui.button("Remove from the library…").clicked() {
+                *action = Some(PhotoAction::AskToRemove);
+            }
         });
         if let Some(image) = self.library.image(id)
             && !response.context_menu_opened()
@@ -934,237 +590,16 @@ impl LibraryView {
                 .on_hover_text_at_pointer(image.path.display().to_string());
         }
     }
-
-    /// Render a check box for each folder, to choose where photos are shown.
-    fn ui_folder_choice(
-        &self,
-        ui: &mut egui::Ui,
-        ids: &[ImageId],
-        action: &mut Option<PhotoAction>,
-    ) {
-        egui::ScrollArea::vertical()
-            .max_height(320.0)
-            .show(ui, |ui| self.ui_folder_checks(ui, None, 0, ids, action));
-        if !self.library.folders().is_empty() {
-            ui.separator();
-        }
-        if ui.button("+ New folder").clicked() {
-            *action = Some(PhotoAction::AddToNewFolder);
-            ui.close();
-        }
-    }
-
-    fn ui_folder_checks(
-        &self,
-        ui: &mut egui::Ui,
-        parent: Option<FolderId>,
-        depth: usize,
-        ids: &[ImageId],
-        action: &mut Option<PhotoAction>,
-    ) {
-        let folders = self.library.folders().iter();
-        for folder in folders.filter(|folder| folder.parent == parent) {
-            let count = self.library.count_in_folder(folder.id, ids);
-            let mut is_checked = count == ids.len();
-            let is_mixed = count > 0 && !is_checked;
-            ui.horizontal(|ui| {
-                ui.add_space(depth as f32 * 14.0);
-                let check = egui::Checkbox::new(&mut is_checked, &folder.name);
-                if ui.add(check.indeterminate(is_mixed)).changed() {
-                    *action = Some(if is_checked {
-                        PhotoAction::AddTo(folder.id)
-                    } else {
-                        PhotoAction::RemoveFrom(folder.id)
-                    });
-                }
-            });
-            self.ui_folder_checks(ui, Some(folder.id), depth + 1, ids, action);
-        }
-    }
-
-    fn ui_remove_from_folder(&self, ui: &mut egui::Ui, action: &mut Option<PhotoAction>) {
-        if let Place::Folder(id) = self.place
-            && ui
-                .button("Remove from this folder")
-                .on_hover_text("The photo stays in the library and in its other folders")
-                .clicked()
-        {
-            *action = Some(PhotoAction::RemoveFrom(id));
-        }
-    }
-}
-
-/// A line in the list of folders.
-struct FolderRow {
-    response: egui::Response,
-    /// Space for the arrow that shows subfolders.
-    arrow: Rect,
-    is_selected: bool,
-}
-
-impl FolderRow {
-    const HEIGHT: f32 = 22.0;
-    const INDENT: f32 = 14.0;
-
-    fn new(ui: &mut egui::Ui, depth: usize, is_selected: bool) -> Self {
-        let size = vec2(ui.available_width(), Self::HEIGHT);
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        let start = rect.min + vec2(depth as f32 * Self::INDENT, 0.0);
-        let arrow = Rect::from_min_size(start, vec2(18.0, Self::HEIGHT));
-        Self {
-            response,
-            arrow,
-            is_selected,
-        }
-    }
-
-    fn paint(self, ui: &egui::Ui, name: &str, count: usize) -> egui::Response {
-        let rect = self.response.rect;
-        let visuals = ui.visuals();
-        let color = if self.is_selected {
-            ui.painter()
-                .rect_filled(rect, 3.0, visuals.selection.bg_fill);
-            visuals.selection.stroke.color
-        } else {
-            if self.response.hovered() {
-                let hovered = visuals.widgets.inactive.weak_bg_fill;
-                ui.painter().rect_filled(rect, 3.0, hovered);
-            }
-            visuals.text_color()
-        };
-        let end = rect.right_center() - vec2(6.0, 0.0);
-        let font = FontId::proportional(12.0);
-        let align = Align2::RIGHT_CENTER;
-        let count = ui.painter().text(end, align, count, font, color);
-        let start = pos2(self.arrow.right() + 2.0, rect.center().y);
-        let space = Rect::from_min_max(
-            pos2(start.x, rect.top()),
-            pos2(count.left() - 6.0, rect.bottom()),
-        );
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        ui.painter_at(space.intersect(ui.clip_rect())).text(
-            start,
-            Align2::LEFT_CENTER,
-            name,
-            font,
-            color,
-        );
-        self.response
-    }
-}
-
-fn ui_folder_menu(ui: &mut egui::Ui, id: FolderId, action: &mut Option<FolderAction>) {
-    if ui.button("Import into folder…").clicked() {
-        *action = Some(FolderAction::Import(Some(id)));
-    }
-    if ui.button("New subfolder").clicked() {
-        *action = Some(FolderAction::Create(Some(id)));
-    }
-    if ui.button("Rename").clicked() {
-        *action = Some(FolderAction::StartRenaming(id));
-    }
-    if ui.button("Delete…").clicked() {
-        *action = Some(FolderAction::AskToDelete(id));
-    }
-}
-
-/// Edit the name of a folder. Returns whether to use it once the user is done.
-fn ui_folder_name(ui: &mut egui::Ui, id: FolderId, name: &mut String) -> Option<bool> {
-    let field = ui.make_persistent_id(("folder name", id));
-    let is_new = ui.ctx().memory(|memory| !memory.has_focus(field))
-        && egui::TextEdit::load_state(ui.ctx(), field).is_none();
-    let width = ui.available_width();
-    let mut output = egui::TextEdit::singleline(name)
-        .id(field)
-        .desired_width(width)
-        .show(ui);
-    if is_new {
-        // Typing replaces the old name.
-        let range = egui::text::CCursorRange::two(
-            egui::text::CCursor::new(0),
-            egui::text::CCursor::new(name.chars().count()),
-        );
-        output.state.cursor.set_char_range(Some(range));
-        output.state.store(ui.ctx(), field);
-        output.response.request_focus();
-        return None;
-    }
-    if output.response.lost_focus() {
-        ui.ctx()
-            .data_mut(|data| data.remove::<egui::text_edit::TextEditState>(field));
-        return Some(!ui.input(|i| i.key_pressed(egui::Key::Escape)));
-    }
-    None
 }
 
 /// Show the number of dragged photos next to the pointer.
 fn ui_dragged_photos(ctx: &egui::Context) {
-    let Some(photos) = egui::DragAndDrop::payload::<DraggedPhotos>(ctx) else {
-        return;
-    };
-    let Some(pointer) = ctx.pointer_interact_pos() else {
-        return;
-    };
-    egui::Area::new(egui::Id::unique("dragged photos"))
-        .order(egui::Order::Tooltip)
-        .interactable(false)
-        .fixed_pos(pointer + vec2(14.0, 10.0))
-        .show(ctx, |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(photo_count(photos.0.len())));
-        });
-}
-
-/// Render five stars. Returns the new rating after a click, which is 0 when the
-/// user clicks the current one.
-fn ui_stars(ui: &mut egui::Ui, rating: u8) -> Option<u8> {
-    let mut clicked = None;
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for star in 1..=MAX_RATING {
-            let color = if star <= rating {
-                ui.visuals().selection.bg_fill
-            } else {
-                ui.visuals().widgets.inactive.bg_fill
-            };
-            let text = RichText::new("★").size(18.0).color(color);
-            let button = ui.add(egui::Button::new(text).frame(false));
-            if button.on_hover_text(star.to_string()).clicked() {
-                clicked = Some(if star == rating { 0 } else { star });
-            }
-        }
-    });
-    clicked
-}
-
-/// Render a color label. Returns whether it was clicked.
-fn ui_label_button(ui: &mut egui::Ui, label: ColorLabel, is_on: bool) -> bool {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
-    ui.painter()
-        .rect_filled(rect.shrink(3.0), 2.0, label_color(label));
-    if is_on || response.hovered() {
-        let stroke = egui::Stroke::new(if is_on { 2.0 } else { 1.0 }, ui.visuals().text_color());
-        let inside = egui::StrokeKind::Inside;
-        ui.painter().rect_stroke(rect, 3.0, stroke, inside);
+    if let Some(photos) = egui::DragAndDrop::payload::<DraggedPhotos>(ctx) {
+        ui_drag_label(ctx, &photo_count(photos.0.len()));
     }
-    let name = label.as_str();
-    let name = name[..1].to_uppercase() + &name[1..];
-    response.on_hover_text(name).clicked()
 }
 
-/// Render a field for a date. Returns `None` while there is no valid one.
-fn ui_date(ui: &mut egui::Ui, text: &mut String) -> Option<NaiveDate> {
-    let date = NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok();
-    let mut field = egui::TextEdit::singleline(text)
-        .hint_text("2025-12-31")
-        .desired_width(88.0);
-    if date.is_none() {
-        field = field.text_color(ui.visuals().error_fg_color);
-    }
-    ui.add(field).on_hover_text("Year-month-day");
-    date
-}
-
-fn label_color(label: ColorLabel) -> Color32 {
+pub(crate) fn label_color(label: ColorLabel) -> Color32 {
     match label {
         ColorLabel::Red => Color32::from_rgb(225, 75, 75),
         ColorLabel::Orange => Color32::from_rgb(240, 145, 50),
@@ -1176,7 +611,7 @@ fn label_color(label: ColorLabel) -> Color32 {
     }
 }
 
-fn photo_count(count: usize) -> String {
+pub(crate) fn photo_count(count: usize) -> String {
     format!("{count} photo{}", if count == 1 { "" } else { "s" })
 }
 

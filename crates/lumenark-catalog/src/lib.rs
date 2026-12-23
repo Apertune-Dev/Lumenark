@@ -7,6 +7,7 @@ mod error;
 mod library;
 mod schema;
 mod store;
+mod tree;
 
 pub use error::CatalogError;
 pub use library::NewPhoto;

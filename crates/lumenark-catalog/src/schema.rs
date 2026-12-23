@@ -8,7 +8,7 @@ use crate::error::CatalogError;
 ///
 /// To change the schema, append a step. Never edit an existing one, because
 /// catalogs in the wild have already run it.
-const MIGRATIONS: &[&str] = &[SCHEMA_V1, VIRTUAL_COPIES, LIBRARY];
+const MIGRATIONS: &[&str] = &[SCHEMA_V1, VIRTUAL_COPIES, LIBRARY, KEYWORDS_AND_RULES];
 
 /// SQL statements to create the initial schema.
 const SCHEMA_V1: &str = "
@@ -84,6 +84,26 @@ CREATE TABLE folder_images (
     PRIMARY KEY (folder_id, image_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_folder_images_image ON folder_images(image_id);
+";
+
+/// Version 4: keywords, and rules that turn folders into smart folders.
+const KEYWORDS_AND_RULES: &str = "
+ALTER TABLE folders ADD COLUMN rule TEXT;
+
+CREATE TABLE keywords (
+    id INTEGER PRIMARY KEY,
+    parent_id INTEGER REFERENCES keywords(id) ON DELETE CASCADE,
+    name TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_keywords_name ON keywords(IFNULL(parent_id, 0), name COLLATE NOCASE);
+CREATE INDEX idx_keywords_parent ON keywords(parent_id);
+
+CREATE TABLE keyword_images (
+    keyword_id INTEGER NOT NULL REFERENCES keywords(id) ON DELETE CASCADE,
+    image_id TEXT NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+    PRIMARY KEY (keyword_id, image_id)
+) WITHOUT ROWID;
+CREATE INDEX idx_keyword_images_image ON keyword_images(image_id);
 ";
 
 /// Initialize a new catalog database with the current schema.

@@ -36,6 +36,27 @@ pub enum ServiceError {
     #[error("The copy differs from the original file")]
     DamagedCopy,
 
+    #[error("The camera shows no photos. Unlock it, and allow access to files if it asks")]
+    CameraLocked,
+
+    #[error(
+        "Another program uses the camera. Close programs that show its photos, then \
+         connect it again"
+    )]
+    CameraInUse,
+
+    #[error("The system does not allow access to the camera")]
+    CameraNotAllowed,
+
+    #[error("The connection to the camera was lost")]
+    CameraDisconnected,
+
+    #[error("The camera reported an error: {0}")]
+    Camera(mtp_rs::Error),
+
+    #[error("A smart folder cannot be based on another smart folder")]
+    NestedRule,
+
     #[error("Cancelled")]
     Cancelled,
 
@@ -53,4 +74,19 @@ pub enum ServiceError {
 
     #[error("Mask component index {0} out of bounds")]
     MaskIndexOutOfBounds(usize),
+}
+
+impl From<mtp_rs::Error> for ServiceError {
+    fn from(error: mtp_rs::Error) -> Self {
+        use mtp_rs::Error;
+        match error {
+            Error::ExclusiveAccess => Self::CameraInUse,
+            Error::PermissionDenied => Self::CameraNotAllowed,
+            // A camera that does not answer will not answer for the next photo either.
+            Error::Disconnected | Error::DeviceReset | Error::NoDevice | Error::Timeout => {
+                Self::CameraDisconnected
+            }
+            error => Self::Camera(error),
+        }
+    }
 }

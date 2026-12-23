@@ -1,0 +1,267 @@
+//! The filter bar of the Library module. It also edits the rules of smart folders.
+
+use chrono::NaiveDate;
+use eframe::egui::{self, RichText, Sense, Vec2};
+use lumenark_core::{ColorLabel, Flag, FolderId, MAX_RATING, PhotoFilter, Place, SmartRule};
+
+use crate::app::LumenarkApp;
+use crate::library_sidebar::Node;
+use crate::library_view::{LibraryView, PhotoSelection, label_color};
+
+/// Something to do with the rule of a smart folder.
+enum RuleAction {
+    Create,
+    Save(FolderId),
+    Cancel(FolderId),
+}
+
+impl LumenarkApp {
+    /// Render the conditions for the photos in the grid.
+    pub(crate) fn ui_filter(&mut self, ui: &mut egui::Ui) {
+        let view = &mut self.library;
+        let mut is_saving = false;
+        let mut filter = view.filter.clone();
+        ui.horizontal_wrapped(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut filter.text)
+                    .hint_text("Name or keyword")
+                    .desired_width(120.0),
+            );
+            ui.label("At least");
+            if let Some(rating) = ui_stars(ui, filter.min_rating) {
+                filter.min_rating = rating;
+            }
+            ui.separator();
+            for (flag, name) in [
+                (Flag::Pick, "Picks"),
+                (Flag::None, "No flag"),
+                (Flag::Reject, "Rejects"),
+            ] {
+                let is_on = filter.flag == Some(flag);
+                if ui.selectable_label(is_on, name).clicked() {
+                    filter.flag = (!is_on).then_some(flag);
+                }
+            }
+            ui.separator();
+            for label in ColorLabel::ALL {
+                let is_on = filter.labels.contains(&label);
+                if ui_label_button(ui, label, is_on) {
+                    if is_on {
+                        filter.labels.retain(|other| *other != label);
+                    } else {
+                        filter.labels.push(label);
+                    }
+                }
+            }
+            ui.separator();
+            let [from, to] = &mut view.dates;
+            // Keep the dates in one line.
+            if ui.available_size_before_wrap().x < 260.0 {
+                ui.end_row();
+            }
+            ui.horizontal(|ui| {
+                ui.label("From");
+                filter.from = ui_date(ui, from);
+                ui.label("to");
+                filter.to = ui_date(ui, to);
+            });
+            ui_last_days(ui, &mut filter.last_days);
+            let is_active = filter.is_active() || view.dates.iter().any(|text| !text.is_empty());
+            let clear = egui::Button::new("Clear filter");
+            if ui.add_enabled(is_active, clear).clicked() {
+                filter = PhotoFilter::default();
+                view.dates = Default::default();
+            }
+        });
+        ui.horizontal(|ui| {
+            let total = match view.place {
+                Place::AllPhotos => view.counts.all,
+                Place::Unsorted => view.counts.unsorted,
+                Place::Folder(id) => view
+                    .counts
+                    .nodes
+                    .get(&Node::Folder(id))
+                    .copied()
+                    .unwrap_or_default(),
+                Place::Keyword(id) => view
+                    .counts
+                    .nodes
+                    .get(&Node::Keyword(id))
+                    .copied()
+                    .unwrap_or_default(),
+            };
+            let selected = view.selection.ids.len();
+            let shown = view.visible.len();
+            ui.weak(format!("{shown} of {total} shown, {selected} selected"));
+            if ui.small_button("Select all").clicked() {
+                view.selection.ids = view.visible.iter().copied().collect();
+            }
+            if ui.small_button("Select none").clicked() {
+                view.selection = PhotoSelection::default();
+            }
+            let is_smart_place = view.library.rule_of(view.place).is_some();
+            if filter.is_active() && !is_smart_place && view.edited_rule.is_none() {
+                let hint = "A folder that always contains the photos that are shown now, and new \
+                            ones that match";
+                let create = ui.small_button("Save as smart folder").on_hover_text(hint);
+                is_saving = create.clicked();
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let slider = egui::Slider::new(&mut view.cell_width, 110.0..=380.0);
+                ui.add(slider.show_value(false))
+                    .on_hover_text("Size of the photos");
+            });
+        });
+        if filter != view.filter {
+            view.filter = filter;
+            view.refresh();
+        }
+        if is_saving {
+            self.apply_rule_action(RuleAction::Create);
+        }
+        self.ui_rule(ui);
+    }
+
+    /// Render the buttons for the smart folder whose rule is being edited.
+    fn ui_rule(&mut self, ui: &mut egui::Ui) {
+        let view = &mut self.library;
+        let is_smart_place = view.library.rule_of(view.place).is_some();
+        let mut action = None;
+        if let Some(id) = view.edited_rule {
+            let name = view.folders.path(Node::Folder(id));
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(format!("Rule of {name}:"));
+                ui.label("Choose a folder or keyword on the left, and a filter above.");
+                let save = egui::Button::new("Save rule");
+                let hint = "A smart folder cannot be based on another smart folder";
+                let save = ui.add_enabled(!is_smart_place, save);
+                if save.on_disabled_hover_text(hint).clicked() {
+                    action = Some(RuleAction::Save(id));
+                }
+                if ui.button("Cancel").clicked() {
+                    action = Some(RuleAction::Cancel(id));
+                }
+            });
+        }
+        if let Some(action) = action {
+            self.apply_rule_action(action);
+        }
+    }
+
+    fn apply_rule_action(&mut self, action: RuleAction) {
+        let rule = SmartRule {
+            place: self.library.place,
+            filter: self.library.filter.clone(),
+        };
+        let shown = match action {
+            RuleAction::Create => {
+                let name = "Smart folder";
+                let id = self.change_library(|library, catalog| {
+                    library.create_smart_folder(catalog, name, &rule)
+                });
+                if let Some(id) = id {
+                    self.library.start_renaming(Node::Folder(id));
+                }
+                id
+            }
+            RuleAction::Save(id) => {
+                let result =
+                    self.change_library(|library, catalog| library.set_rule(catalog, id, &rule));
+                result.map(|()| id)
+            }
+            RuleAction::Cancel(id) => Some(id),
+        };
+        if let Some(id) = shown {
+            // The rule contains the filter now.
+            let view = &mut self.library;
+            view.edited_rule = None;
+            view.set_filter(PhotoFilter::default());
+            view.place = Place::Folder(id);
+            view.refresh();
+        }
+    }
+}
+
+impl LibraryView {
+    fn set_filter(&mut self, filter: PhotoFilter) {
+        let text = |day: Option<NaiveDate>| day.map(|day| day.to_string()).unwrap_or_default();
+        self.dates = [text(filter.from), text(filter.to)];
+        self.filter = filter;
+    }
+
+    /// Show the rule of a smart folder in the filter bar.
+    pub(crate) fn start_editing_rule(&mut self, id: FolderId) {
+        if let Some(rule) = self.library.rule_of(Place::Folder(id)).cloned() {
+            self.place = rule.place;
+            self.set_filter(rule.filter);
+            self.edited_rule = Some(id);
+            self.refresh();
+        }
+    }
+}
+
+/// Render the choice of a time before today.
+fn ui_last_days(ui: &mut egui::Ui, days: &mut Option<u32>) {
+    let name = |days| match days {
+        None => "Any time".to_string(),
+        Some(days) => format!("Last {days} days"),
+    };
+    egui::ComboBox::from_id_salt("last_days")
+        .selected_text(name(*days))
+        .width(110.0)
+        .show_ui(ui, |ui| {
+            for choice in [None, Some(7), Some(30), Some(90), Some(365)] {
+                ui.selectable_value(days, choice, name(choice));
+            }
+        });
+}
+
+/// Render five stars. Returns the new rating after a click, which is 0 when the
+/// user clicks the current one.
+pub(crate) fn ui_stars(ui: &mut egui::Ui, rating: u8) -> Option<u8> {
+    let mut clicked = None;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for star in 1..=MAX_RATING {
+            let color = if star <= rating {
+                ui.visuals().selection.bg_fill
+            } else {
+                ui.visuals().widgets.inactive.bg_fill
+            };
+            let text = RichText::new("★").size(18.0).color(color);
+            let button = ui.add(egui::Button::new(text).frame(false));
+            if button.on_hover_text(star.to_string()).clicked() {
+                clicked = Some(if star == rating { 0 } else { star });
+            }
+        }
+    });
+    clicked
+}
+
+/// Render a color label. Returns whether it was clicked.
+pub(crate) fn ui_label_button(ui: &mut egui::Ui, label: ColorLabel, is_on: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+    ui.painter()
+        .rect_filled(rect.shrink(3.0), 2.0, label_color(label));
+    if is_on || response.hovered() {
+        let stroke = egui::Stroke::new(if is_on { 2.0 } else { 1.0 }, ui.visuals().text_color());
+        let inside = egui::StrokeKind::Inside;
+        ui.painter().rect_stroke(rect, 3.0, stroke, inside);
+    }
+    let name = label.as_str();
+    let name = name[..1].to_uppercase() + &name[1..];
+    response.on_hover_text(name).clicked()
+}
+
+/// Render a field for a date. Returns `None` while there is no valid one.
+fn ui_date(ui: &mut egui::Ui, text: &mut String) -> Option<NaiveDate> {
+    let date = NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok();
+    let mut field = egui::TextEdit::singleline(text)
+        .hint_text("2025-12-31")
+        .desired_width(88.0);
+    if date.is_none() {
+        field = field.text_color(ui.visuals().error_fg_color);
+    }
+    ui.add(field).on_hover_text("Year-month-day");
+    date
+}

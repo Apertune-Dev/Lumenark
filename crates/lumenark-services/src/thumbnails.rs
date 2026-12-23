@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
-use lumenark_core::{Adjustments, EditGraph, ImageRef};
-use lumenark_image::{Metadata, Renderer, decode_image, encode_image};
+use lumenark_core::{Adjustments, EditGraph, ImageId, ImageRef};
+use lumenark_image::{Metadata, Renderer, decode_image, decode_reduced, encode_image};
 use tracing::warn;
 
 use crate::error::ServiceError;
@@ -23,6 +23,14 @@ pub struct Thumbnails {
 impl Thumbnails {
     pub fn new(folder: PathBuf) -> Self {
         Self { folder }
+    }
+
+    /// Delete the thumbnails of photos that are not in the library any more.
+    pub fn remove(&self, ids: &[ImageId]) {
+        for id in ids {
+            // There may be none, and leftovers do no harm.
+            let _ = std::fs::remove_dir_all(self.folder.join(id.to_string()));
+        }
     }
 
     /// Get the thumbnail of a photo with its edits. Creating a new one is slow.
@@ -64,7 +72,7 @@ fn key(image: &ImageRef, graph: &EditGraph) -> Result<String, ServiceError> {
 }
 
 fn create(renderer: &Renderer, path: &Path, graph: &EditGraph) -> Result<RgbaImage, ServiceError> {
-    let photo = decode_image(path)?.image;
+    let photo = decode_reduced(path)?;
     let (width, height) = photo.dimensions();
     let scale = (f64::from(THUMBNAIL_SIZE) / f64::from(width.max(height))).min(1.0);
     let scaled = |length: u32| ((f64::from(length) * scale).round() as u32).max(1);
@@ -121,5 +129,7 @@ mod tests {
         thumbnails.load(&renderer, &image, &graph).unwrap();
         graph.base.light.exposure = 2.0;
         assert!(thumbnails.load(&renderer, &image, &graph).is_err());
+        thumbnails.remove(&[image.id]);
+        assert!(!folder.exists());
     }
 }

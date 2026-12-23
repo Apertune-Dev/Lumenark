@@ -1,5 +1,6 @@
 //! How photos are organized in the library: ratings, labels, flags, and folders.
 
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 /// Most stars a photo can have.
@@ -87,4 +88,67 @@ pub struct Folder {
     pub parent: Option<FolderId>,
     /// Unique within the parent.
     pub name: String,
+    /// Set for a smart folder, which contains all photos that match.
+    pub rule: Option<SmartRule>,
+}
+
+/// Unique identifier for a keyword in the catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct KeywordId(pub i64);
+
+/// A keyword that describes photos. A photo with "Paris" also counts as one with
+/// "France" if that contains "Paris".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keyword {
+    pub id: KeywordId,
+    /// `None` at the top level.
+    pub parent: Option<KeywordId>,
+    /// Unique within the parent, where upper and lower case are the same.
+    pub name: String,
+}
+
+/// A part of the library that can be shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Place {
+    #[default]
+    AllPhotos,
+    /// Photos that are in no virtual folder.
+    Unsorted,
+    /// A virtual folder with all of its subfolders, or a smart folder.
+    Folder(FolderId),
+    /// Photos with a keyword or one inside of it.
+    Keyword(KeywordId),
+}
+
+/// Conditions for photos to be shown. All of them must be met.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PhotoFilter {
+    /// Words that must all be part of the file name or of a keyword. Upper and lower
+    /// case are the same.
+    pub text: String,
+    pub min_rating: u8,
+    /// Shows photos with any of these labels, or all photos if empty.
+    pub labels: Vec<ColorLabel>,
+    pub flag: Option<Flag>,
+    /// First day on which a photo was taken.
+    pub from: Option<NaiveDate>,
+    /// Last day on which a photo was taken.
+    pub to: Option<NaiveDate>,
+    /// Shows only photos taken in this many days before today.
+    pub last_days: Option<u32>,
+}
+
+impl PhotoFilter {
+    pub fn is_active(&self) -> bool {
+        *self != Self::default()
+    }
+}
+
+/// Which photos a smart folder contains.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SmartRule {
+    /// Where to look. Never a smart folder, which could lead in circles.
+    pub place: Place,
+    pub filter: PhotoFilter,
 }

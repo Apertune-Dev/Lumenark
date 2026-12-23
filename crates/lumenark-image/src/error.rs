@@ -12,6 +12,9 @@ pub enum ImageError {
         source: image::ImageError,
     },
 
+    #[error("Failed to read RAW file {path}: {message}")]
+    Raw { path: PathBuf, message: String },
+
     #[error("Failed to encode image to {path}: {source}")]
     Encode {
         path: PathBuf,

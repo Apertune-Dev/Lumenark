@@ -9,7 +9,7 @@ use std::sync::Arc;
 use eframe::{egui, egui_wgpu};
 use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::{Catalog, CatalogError};
-use lumenark_core::{AdjustmentKind, ImageId, ImageRef};
+use lumenark_core::{AdjustmentKind, ImageFormat, ImageId, ImageRef};
 use lumenark_services::{
     ExportJob, ExportOutcome, ImageSession, OverwritePolicy, Place, Renderer, ServiceError,
     Thumbnails, load_photo, open_loaded,
@@ -195,8 +195,12 @@ impl LumenarkApp {
 
     /// Ask for an image file and open it.
     fn open_with_dialog(&mut self, ctx: &egui::Context) {
+        // Some systems tell upper and lower case apart. Cameras use upper case.
+        let lower = ImageFormat::SUPPORTED_EXTENSIONS.map(String::from);
+        let upper = lower.clone().map(|extension| extension.to_uppercase());
+        let extensions = [lower, upper].concat();
         let file = rfd::FileDialog::new()
-            .add_filter("Images", &["jpg", "jpeg", "png"])
+            .add_filter("Photos", &extensions)
             .pick_file();
 
         if let Some(path) = file {
@@ -268,7 +272,7 @@ impl LumenarkApp {
                 }),
                 TaskResult::Exported(Err(e)) => self.show_error("Export failed", e.as_ref()),
                 TaskResult::Imported(result) => self.finish_import(result),
-                TaskResult::MemoryCards(result) => self.show_memory_cards(result),
+                TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Thumbnail { id, result } => {
                     self.library.thumbnails.finish(ctx, id, result);
                 }
@@ -282,6 +286,17 @@ impl LumenarkApp {
         self.histogram.reset();
         self.session = Some(session);
         self.show_other_edits();
+    }
+
+    /// Close the open photo if it was removed from the library. Its edits are gone.
+    pub(crate) fn close_removed_photo(&mut self, removed: &[ImageId]) {
+        let is_removed = |s: &ImageSession| removed.contains(&s.image_ref().id);
+        if self.session.as_ref().is_some_and(is_removed) {
+            self.session = None;
+            self.unsaved_edits = false;
+            self.histogram.reset();
+            self.show_other_edits();
+        }
     }
 
     /// Update everything that depends on the edits of the previous image or variant.
@@ -722,6 +737,10 @@ impl LumenarkApp {
         // Letters belong to a text field while the user types in it.
         if ctx.text_edit_focused() {
             self.show_mask_overlay = false;
+            return;
+        }
+        // Keys must not change photos behind a dialog.
+        if ctx.memory(|memory| memory.top_modal_layer().is_some()) {
             return;
         }
         if self.module == Module::Library {
