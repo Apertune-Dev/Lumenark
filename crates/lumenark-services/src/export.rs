@@ -8,6 +8,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::{EditGraph, ImageFormat, ImageId, ResizeTarget};
 use lumenark_image::{EncodeOptions, Metadata, Photo, Renderer, encode_image, resize_image};
 use same_file::Handle;
+use serde::{Deserialize, Serialize};
 use tracing::info;
 
 use crate::error::ServiceError;
@@ -15,7 +16,8 @@ use crate::import::load_photo;
 use crate::session::ImageSession;
 
 /// How to handle the case where the export destination already exists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OverwritePolicy {
     /// Return an error if the destination exists (let the caller decide).
     #[default]
