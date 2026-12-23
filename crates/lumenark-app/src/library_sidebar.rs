@@ -794,11 +794,23 @@ pub(crate) fn ui_confirm(
     text: &str,
     accept: &str,
 ) -> Option<bool> {
+    ui_confirm_with(ctx, title, text, accept, |_| {})
+}
+
+/// Like [`ui_confirm`], with more controls between the text and the buttons.
+pub(crate) fn ui_confirm_with(
+    ctx: &egui::Context,
+    title: &str,
+    text: &str,
+    accept: &str,
+    ui_more: impl FnOnce(&mut egui::Ui),
+) -> Option<bool> {
     let mut answer = None;
     let modal = egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
         ui.set_width(340.0);
         ui.heading(title);
         ui.label(text);
+        ui_more(ui);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui.button(accept).clicked() {

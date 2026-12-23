@@ -6,4 +6,5 @@
 - [x] Offer backups if the catalog cannot be opened
 - [x] Test damaged, newer, and interrupted catalogs
 - [x] Ask when the app closes, instead of automatic backups
+- [x] Settings and presets
 - [ ] Check by hand with a large catalog, on Windows, and on macOS

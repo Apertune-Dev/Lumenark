@@ -8,6 +8,24 @@ Every backup is read completely before it counts.
 The file name contains the time in UTC and the reason, so there is no list that could be wrong.
 Files with other names in the folder are ignored and never deleted.
 
+## Settings and Presets
+
+They are two small files, which are stored in a table of the backup. One file stays a complete backup
+that can be moved to another computer. The table is not part of the schema of the catalog, and it is
+removed after restoring. Older versions of the app ignore it.
+
+When restoring, the user can leave the current settings and presets as they are. Otherwise they are
+used right away, without a restart:
+
+- The settings of backups stay, or the app could look for backups in an old folder
+- Damaged files in a backup are ignored
+- The files from before are kept as `settings.previous.json` and `presets.previous.json`, because a
+  damaged catalog cannot be backed up first
+- If this computer does not have a chosen color profile, the app says so and uses sRGB
+
+The app asks for a backup if presets changed, but not for settings only. They contain the size of
+panels, which changes nearly every time.
+
 ## When the App Closes
 
 The app asks "Back up the catalog before closing?" and closes when the backup is finished. The user

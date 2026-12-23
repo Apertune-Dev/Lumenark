@@ -85,7 +85,7 @@ impl Catalog {
     /// the next start tries again.
     pub fn open_or_copy(path: &Path, previous: &Path) -> Result<Self, CatalogError> {
         if !path.exists() && previous.exists() {
-            copy_catalog(previous, path)?;
+            copy_catalog(previous, path, &[])?;
             info!(from = %previous.display(), to = %path.display(), "Copied previous catalog");
         }
         Self::open_or_create(path)

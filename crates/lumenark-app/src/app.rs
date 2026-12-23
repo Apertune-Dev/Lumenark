@@ -12,8 +12,8 @@ use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_image::LensDatabase;
 use lumenark_services::{
-    ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError,
-    Shown, Thumbnails, load_photo, open_loaded,
+    AppFiles, ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, Place, Renderer,
+    ServiceError, Shown, Thumbnails, load_photo, open_loaded,
 };
 use tracing::{error, warn};
 
@@ -428,7 +428,7 @@ impl LumenarkApp {
                 TaskResult::Imported(result) => self.finish_import(result),
                 TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
                 TaskResult::BackupList(result) => self.show_backup_list(result),
-                TaskResult::Restored(result) => self.finish_restore(result),
+                TaskResult::Restored(result) => self.finish_restore(ctx, result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
                 TaskResult::Upright { id, result } => self.finish_upright(id, result),
@@ -731,7 +731,31 @@ impl LumenarkApp {
         });
     }
 
-    fn save_settings(&mut self) {
+    /// Use the settings and presets that were restored from a backup. Returns what does not work
+    /// with them, for example if this computer does not have the color profile of the screen.
+    pub(crate) fn reload_settings(&mut self, ctx: &egui::Context) -> Option<String> {
+        let (file, settings) = SettingsFile::load(settings_path());
+        let backup = std::mem::take(&mut self.settings.backup);
+        self.settings_file = file;
+        // The folder can be on another computer, and the user would not find the backups that
+        // were created since.
+        self.settings = Settings { backup, ..settings };
+        self.preset_store = lumenark_services::PresetStore::load(presets_path());
+        theme::apply_preset(ctx, self.settings.theme);
+        let before = std::mem::take(&mut self.status_message);
+        let was_error = std::mem::replace(&mut self.status_is_error, false);
+        self.apply_screen();
+        self.apply_soft_proof();
+        self.save_settings();
+        let message = std::mem::replace(&mut self.status_message, before);
+        std::mem::replace(&mut self.status_is_error, was_error).then_some(message)
+    }
+
+    pub(crate) fn save_settings(&mut self) {
+        if self.backup_window.is_restoring() {
+            // It would replace the restored ones.
+            return;
+        }
         if let Err(e) = self.settings_file.save(&self.settings) {
             // Not worth a message on every click.
             warn!(error = %e, "Failed to save settings");
@@ -1709,6 +1733,14 @@ fn create_ai_registry() -> lumenark_ai::ProviderRegistry {
     registry.register(lumenark_services::BuiltinDenoiseProvider::new());
     registry.register(lumenark_services::OnnxProvider::new());
     registry
+}
+
+/// Files that backups contain in addition to the catalog.
+pub(crate) fn backup_files() -> AppFiles {
+    AppFiles {
+        settings: settings_path(),
+        presets: presets_path(),
+    }
 }
 
 /// Location of the catalog.
