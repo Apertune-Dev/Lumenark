@@ -18,6 +18,7 @@ mod mask_tools;
 mod preview;
 mod screen_map;
 mod settings;
+mod shortcuts;
 mod tasks;
 mod theme;
 mod thumbnail_textures;
