@@ -40,6 +40,28 @@ pub enum CatalogError {
     #[error("A keyword needs a name without /")]
     InvalidKeyword,
 
+    #[error("The catalog is damaged: {0}")]
+    Damaged(String),
+
+    #[error("The catalog is in use")]
+    InUse,
+
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl CatalogError {
+    /// Whether the catalog could not be reached, so that nothing is known about its content.
+    pub(crate) fn is_no_access(&self) -> bool {
+        use rusqlite::ErrorCode::{CannotOpen, DatabaseBusy, DatabaseLocked, PermissionDenied};
+
+        match self {
+            Self::InUse | Self::Io(_) | Self::NotFound(_) => true,
+            Self::Database(e) => matches!(
+                e.sqlite_error_code(),
+                Some(CannotOpen | DatabaseBusy | DatabaseLocked | PermissionDenied)
+            ),
+            _ => false,
+        }
+    }
 }

@@ -3,6 +3,7 @@
 //! Manages the catalog database file (`.lumcat`) containing image references,
 //! edit graphs, and metadata. Uses SQLite via `rusqlite` with bundled feature.
 
+mod backup;
 mod error;
 mod history;
 mod library;
@@ -10,6 +11,9 @@ mod schema;
 mod store;
 mod tree;
 
+pub use backup::{
+    CatalogInfo, catalog_info, check_catalog, copy_catalog, is_intact, replace_catalog,
+};
 pub use error::CatalogError;
 pub use history::{HistoryEntry, HistorySave};
 pub use library::NewPhoto;

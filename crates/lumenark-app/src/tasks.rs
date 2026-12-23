@@ -7,8 +7,8 @@ use std::error::Error;
 use eframe::egui;
 use lumenark_core::{Geometry, ImageId, MaskShape};
 use lumenark_services::{
-    BatchExportReport, ExportOutcome, FoundRepairs, ImportReport, ImportSource, LoadedPhoto,
-    RepairCopyReport, ServiceError,
+    BackupFile, BatchExportReport, ExportOutcome, FoundRepairs, ImportReport, ImportSource,
+    LoadedPhoto, RepairCopyReport, RestoreReport, ServiceError,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -32,6 +32,11 @@ pub enum TaskResult {
     /// A batch export of multiple photos finished.
     MassExported(Result<BatchExportReport, TaskError>),
     Imported(Result<ImportReport, TaskError>),
+    /// A new backup of the catalog, or `None` if it was not time for one.
+    BackedUp(Result<Option<BackupFile>, TaskError>),
+    BackupList(Result<Vec<BackupFile>, TaskError>),
+    /// The catalog was replaced with a backup.
+    Restored(Result<RestoreReport, TaskError>),
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),
     /// A subject in the open photo, or why there is none.

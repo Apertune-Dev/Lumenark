@@ -32,7 +32,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails
 - **Masks:** gradients, brush, brightness range, color range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
-- **Catalog:** edits are saved automatically, with virtual copies
+- **Catalog:** edits are saved automatically, with virtual copies. Automatic backups, and restoring them
 - **Export:** single and mass export with presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
@@ -68,6 +68,7 @@ fallback. There is no release yet.
 | Perspective correction | Vertical and horizontal, automatic or by drawn lines, in the Crop tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/perspective/)) |
 | Black and white, vignette, and grain | In the Color and Detail tabs, for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/black-white-effects/)) |
 | Color range masks | Select colors with an eyedropper, and ignore noise in brightness and color ranges | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-range-mask/)) |
+| Catalog backups | Automatic and manual backups, restoring, and help if the catalog is damaged | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/catalog-backup/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -104,6 +105,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
 | While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |
+| Backups contain the catalog only, not the settings and presets of the app | Unassigned |
 | Importing by USB was tested with a simulated camera only | Before the first release (needs hardware) |
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
 | Photos on a USB camera cannot be selected or previewed before the import. All of them are imported, and downloaded again to find duplicates | Unassigned |

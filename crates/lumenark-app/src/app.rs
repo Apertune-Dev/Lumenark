@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use eframe::{egui, egui_wgpu};
 use egui_dock::{DockArea, TabViewer};
-use lumenark_catalog::{Catalog, CatalogError};
+use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_image::LensDatabase;
 use lumenark_services::{
@@ -18,6 +18,7 @@ use lumenark_services::{
 use tracing::{error, warn};
 
 use crate::adjustments_panel::AdjustmentTools;
+use crate::backup_window::BackupWindow;
 use crate::canvas::ImageCanvas;
 use crate::crop_tool::CropTool;
 use crate::develop_tabs::DevelopTab;
@@ -98,6 +99,7 @@ pub struct LumenarkApp {
     /// The Library module.
     pub(crate) library: LibraryView,
     pub(crate) import: Import,
+    pub(crate) backup_window: BackupWindow,
     /// The image being edited.
     pub(crate) session: Option<ImageSession>,
     /// Whether the session has edits that are not in the catalog yet.
@@ -210,6 +212,7 @@ impl LumenarkApp {
             catalog: None,
             library: LibraryView::new(ThumbnailTextures::new(Thumbnails::new(thumbnail_path()))),
             import: Import::default(),
+            backup_window: BackupWindow::default(),
             session: None,
             unsaved_edits: false,
             save_retry_at: None,
@@ -261,11 +264,7 @@ impl LumenarkApp {
             snapshot_name: String::new(),
         };
 
-        match open_default_catalog() {
-            Ok(catalog) => app.catalog = Some(catalog),
-            Err(e) => app.show_error("Catalog unavailable, edits will not be saved", &e),
-        }
-        app.refresh_catalog_info();
+        app.open_catalog();
         app.apply_screen();
         app.apply_soft_proof();
         Ok(app)
@@ -427,6 +426,9 @@ impl LumenarkApp {
                     self.show_error("Mass export failed", e.as_ref());
                 }
                 TaskResult::Imported(result) => self.finish_import(result),
+                TaskResult::BackedUp(result) => self.finish_backup(result),
+                TaskResult::BackupList(result) => self.show_backup_list(result),
+                TaskResult::Restored(result) => self.finish_restore(result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
                 TaskResult::Upright { id, result } => self.finish_upright(id, result),
@@ -523,6 +525,23 @@ impl LumenarkApp {
         }
     }
 
+    /// Close all photos without saving, before the catalog is replaced.
+    pub(crate) fn close_everything(&mut self) {
+        self.session = None;
+        self.unsaved_edits = false;
+        self.waiting = None;
+        self.opening = None;
+        self.is_outdated_load = self.is_loading;
+        self.compare_session = None;
+        self.compare_photo_id = None;
+        self.compare_active = false;
+        self.loupe_active = false;
+        self.variants.clear();
+        self.histogram.reset();
+        self.show_other_edits();
+        self.set_module(Module::Library);
+    }
+
     /// Render everything that shows the photo again.
     fn invalidate_previews(&mut self) {
         self.preview.invalidate();
@@ -609,7 +628,7 @@ impl LumenarkApp {
 
     /// Save edits before other ones are shown. If that fails, ask the user whether
     /// to lose them. Returns `false` if they must stay open.
-    fn may_close_session(&mut self) -> bool {
+    pub(crate) fn may_close_session(&mut self) -> bool {
         let Err(e) = self.save_edits() else {
             return true;
         };
@@ -773,6 +792,12 @@ impl LumenarkApp {
                     let providers = self.ai_registry.list();
                     if self.settings.ui_ai(ui, &providers) {
                         self.save_settings();
+                    }
+
+                    ui.separator();
+                    ui.strong("Catalog");
+                    if ui.button("Backups…").clicked() {
+                        self.open_backups();
                     }
 
                     ui.separator();
@@ -1686,13 +1711,15 @@ fn create_ai_registry() -> lumenark_ai::ProviderRegistry {
     registry
 }
 
-/// Open the default catalog. The app was called Apertune before, so edits saved
-/// under that name are copied on the first start.
-fn open_default_catalog() -> Result<Catalog, CatalogError> {
-    Catalog::open_or_copy(
-        &catalog_path("lumenark", "lumcat"),
-        &catalog_path("apertune", "apcat"),
-    )
+/// Location of the catalog.
+pub(crate) fn default_catalog() -> PathBuf {
+    catalog_path("lumenark", "lumcat")
+}
+
+/// The app was called Apertune before. Edits saved under that name are copied on the first
+/// start.
+pub(crate) fn previous_catalog() -> PathBuf {
+    catalog_path("apertune", "apcat")
 }
 
 /// Location of an app's default catalog in the user's data directory.
@@ -1762,6 +1789,7 @@ impl eframe::App for LumenarkApp {
             Module::Export => self.ui_export(ui),
         }
         self.ui_import(ctx);
+        self.ui_backups(ctx);
 
         // Settings overlay window
         self.ui_settings(ctx);

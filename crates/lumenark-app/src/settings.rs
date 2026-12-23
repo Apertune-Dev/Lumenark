@@ -9,7 +9,7 @@ use egui_dock::{DockState, NodeIndex};
 use lumenark_ai::ProviderConfig;
 use lumenark_core::{ColorSpace, OutputSharpening, SharpenPreset};
 use lumenark_image::{Display, ImageError, Profile};
-use lumenark_services::{BitDepth, EncodeOptions};
+use lumenark_services::{BackupSettings, BitDepth, EncodeOptions};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
@@ -45,6 +45,7 @@ pub struct Settings {
     pub soft_proof: SoftProofSettings,
     pub ai: AiSettings,
     pub import: ImportSettings,
+    pub backup: BackupSettings,
     /// Whether the Develop module shows the photos of the library.
     pub show_filmstrip: bool,
     /// Which tools the Develop module shows.
@@ -151,6 +152,7 @@ impl Default for Settings {
             soft_proof: SoftProofSettings::default(),
             ai: AiSettings::default(),
             import: ImportSettings::default(),
+            backup: BackupSettings::default(),
             show_filmstrip: true,
             develop_tab: DevelopTab::default(),
             dock: default_dock(),
