@@ -44,6 +44,17 @@ pub fn sharpen_for_export(image: &mut LinearImage, settings: &OutputSharpening) 
     cpu::filter::apply(image, &Filter::Sharpen(sharpen), 1.0);
 }
 
+/// Apply noise reduction to an image at full resolution.
+///
+/// Used by the built-in denoise AI provider. Does nothing when the settings
+/// are neutral. Works on encoded values at step 1 (full resolution).
+pub fn apply_denoise(image: &mut LinearImage, settings: &NoiseReduction) {
+    let Some(denoise) = Denoise::new(settings) else {
+        return;
+    };
+    cpu::filter::apply(image, &Filter::Denoise(denoise), 1.0);
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Filter {
     Denoise(Denoise),
