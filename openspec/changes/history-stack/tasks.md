@@ -28,5 +28,5 @@
 
 ## 4. Review
 
-- [ ] Decide the open questions in `design.md` (abandoned entries in the UI, renaming snapshots) before implementing
+- [ ] Decide the open question in `design.md` (renaming snapshots) before implementing
 - [ ] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`

@@ -101,7 +101,11 @@ left out of this change; revisit it if catalogs grow large in practice.
 - The History tab of the develop module's left panel (`mockups/v2/screens/
   develop.js`) lists snapshots first, then the edit steps, newest last, with
   the current entry highlighted. Entries after the current position (abandoned
-  or redoable) are shown dimmed.
+  or redoable) are shown dimmed. This follows Photoshop's opt-in "Allow
+  Non-Linear History", which keeps such states in the panel, grayed out, after
+  a new edit from an earlier state. darktable dims only redoable entries and
+  deletes them on the next edit; Lightroom truncates silently. No tool found
+  combines dimmed abandoned entries with persisted history.
 - "New snapshot" asks for a name and appends a named entry with the current
   graph. Clicking an entry reverts to it (with the usual save failure
   handling). No pixel rendering is involved; reverting only swaps graphs.
@@ -114,7 +118,5 @@ connection and never touches history. No new locking is needed.
 
 ## Open questions
 
-- **Abandoned entries in the UI:** shown dimmed (proposed) or hidden. Hidden
-  would make the log look linear again but conceals revertable states.
 - **Snapshot of a snapshot:** naming an entry that already has a name renames
   it (proposed) rather than creating a copy.
