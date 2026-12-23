@@ -15,7 +15,7 @@ fn session(names: &[&str]) -> ImageSession {
     let mut session = ImageSession::new(
         image_ref,
         graph,
-        Renderer::cpu().prepare(image),
+        Renderer::cpu().prepare(image, None),
         Metadata::default(),
     );
     for name in names {
@@ -289,7 +289,7 @@ fn a_painted_mask_limits_the_layer() {
         strokes: vec![stroke(vec![[0.0, 0.0], [0.0, 1.0]])],
     };
     add_mask_component(&mut session, a, MaskCombine::Add, shape).unwrap();
-    let rendered = session.render_full(&Renderer::cpu()).unwrap();
+    let rendered = session.render_full(&Renderer::cpu()).unwrap().to_rgba8();
     assert!(rendered.get_pixel(0, 1)[0] < 100);
     assert_eq!(rendered.get_pixel(7, 1)[0], 100);
 }

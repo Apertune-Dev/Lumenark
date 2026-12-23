@@ -8,8 +8,13 @@ use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, EditGraph};
 use lumenark_services::{
-    ExportJob, ExportOutcome, OverwritePolicy, Renderer, ServiceError, export_image,
-    export_image_with_policy, open_image,
+    BitDepth, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer, ServiceError,
+    export_image, export_image_with_policy, open_image,
+};
+
+const OPTIONS: EncodeOptions = EncodeOptions {
+    jpeg_quality: 90,
+    png_depth: BitDepth::Sixteen,
 };
 
 fn write_png(dir: &Path, name: &str) -> PathBuf {
@@ -36,13 +41,27 @@ fn edits_are_restored_and_exported_without_touching_the_original() {
     assert_eq!(catalog.count().unwrap(), 1);
 
     let output = dir.path().join("out.png");
-    export_image(Some(&catalog), &Renderer::cpu(), &reopened, &output, 90).unwrap();
+    export_image(
+        Some(&catalog),
+        &Renderer::cpu(),
+        &reopened,
+        &output,
+        OPTIONS,
+    )
+    .unwrap();
     let exported = image::open(&output).unwrap().to_rgba8();
     assert_eq!(exported.get_pixel(0, 0), &Rgba([188, 188, 188, 255]));
     assert_eq!(std::fs::read(&source).unwrap(), before);
 
     // Exporting again over a previous export is allowed.
-    export_image(Some(&catalog), &Renderer::cpu(), &reopened, &output, 90).unwrap();
+    export_image(
+        Some(&catalog),
+        &Renderer::cpu(),
+        &reopened,
+        &output,
+        OPTIONS,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -68,7 +87,7 @@ fn export_refuses_to_overwrite_originals() {
         (None, &a),
         (None, &alias),
     ] {
-        let result = export_image(catalog, &Renderer::cpu(), &session, destination, 90);
+        let result = export_image(catalog, &Renderer::cpu(), &session, destination, OPTIONS);
         assert!(
             matches!(result, Err(ServiceError::WouldOverwriteOriginal(_))),
             "{} was not protected",
@@ -88,7 +107,7 @@ fn export_refuses_symlink_to_original() {
     std::os::unix::fs::symlink(&source, &link).unwrap();
 
     let session = open_image(None, &Renderer::cpu(), &source).unwrap();
-    let result = export_image(None, &Renderer::cpu(), &session, &link, 90);
+    let result = export_image(None, &Renderer::cpu(), &session, &link, OPTIONS);
     assert!(matches!(
         result,
         Err(ServiceError::WouldOverwriteOriginal(_))
@@ -107,7 +126,7 @@ fn export_refuses_hard_link_to_another_original() {
     open_image(Some(&catalog), &Renderer::cpu(), &b).unwrap();
     let session = open_image(Some(&catalog), &Renderer::cpu(), &a).unwrap();
 
-    let result = export_image(Some(&catalog), &Renderer::cpu(), &session, &link, 90);
+    let result = export_image(Some(&catalog), &Renderer::cpu(), &session, &link, OPTIONS);
     assert!(matches!(
         result,
         Err(ServiceError::WouldOverwriteOriginal(_))
@@ -129,7 +148,7 @@ fn export_refuses_original_that_was_opened_through_a_linked_folder() {
     open_image(Some(&catalog), &Renderer::cpu(), &linked.join("b.png")).unwrap();
     let session = open_image(Some(&catalog), &Renderer::cpu(), &a).unwrap();
 
-    let result = export_image(Some(&catalog), &Renderer::cpu(), &session, &b, 90);
+    let result = export_image(Some(&catalog), &Renderer::cpu(), &session, &b, OPTIONS);
     assert!(matches!(
         result,
         Err(ServiceError::WouldOverwriteOriginal(_))
@@ -143,8 +162,9 @@ fn existing_destination_follows_the_overwrite_policy() {
     let output = dir.path().join("out.png");
     std::fs::write(&output, b"previous export").unwrap();
     let session = open_image(None, &Renderer::cpu(), &source).unwrap();
-    let export =
-        |policy| export_image_with_policy(None, &Renderer::cpu(), &session, &output, 90, policy);
+    let export = |policy| {
+        export_image_with_policy(None, &Renderer::cpu(), &session, &output, OPTIONS, policy)
+    };
 
     assert_eq!(
         export(OverwritePolicy::Skip).unwrap(),
@@ -215,7 +235,7 @@ fn a_background_export_does_not_see_later_edits() {
     let mut session = open_image(None, &Renderer::cpu(), &source).unwrap();
 
     session.set_adjustments(Adjustments::with_exposure(-1.0));
-    let job = ExportJob::new(None, &session, &output, 90, OverwritePolicy::Error).unwrap();
+    let job = ExportJob::new(None, &session, &output, OPTIONS, OverwritePolicy::Error).unwrap();
     session.set_adjustments(Adjustments::with_exposure(0.0));
     let thread = std::thread::spawn(move || job.run(&Renderer::cpu()));
     let outcome = thread.join().unwrap().unwrap();
@@ -259,6 +279,11 @@ fn picked_white_balance_is_saved_and_exported_as_grey() {
     session.save(&catalog).unwrap();
 
     let reopened = open_image(Some(&catalog), &renderer, &source).unwrap();
-    let [red, green, blue, _] = reopened.render_full(&renderer).unwrap().get_pixel(4, 4).0;
+    let [red, green, blue, _] = reopened
+        .render_full(&renderer)
+        .unwrap()
+        .to_rgba8()
+        .get_pixel(4, 4)
+        .0;
     assert!(red.abs_diff(green) <= 1 && green.abs_diff(blue) <= 1);
 }

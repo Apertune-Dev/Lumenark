@@ -3,7 +3,9 @@
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
+use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
+use lumenark_services::{BitDepth, EncodeOptions};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
@@ -25,6 +27,8 @@ pub struct Settings {
     /// JPEG quality of exports, from 1 to 100.
     #[serde(deserialize_with = "quality")]
     pub export_quality: u8,
+    /// Whether PNG exports have 16 bits per channel instead of 8.
+    pub export_16_bits: bool,
     pub import: ImportSettings,
     /// Layout of the side panels.
     #[serde(deserialize_with = "dock_or_default")]
@@ -36,8 +40,37 @@ impl Default for Settings {
         Self {
             theme: ThemePreset::default(),
             export_quality: 90,
+            export_16_bits: true,
             import: ImportSettings::default(),
             dock: default_dock(),
+        }
+    }
+}
+
+impl Settings {
+    /// Controls for the format of exports.
+    pub fn ui_export(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("JPEG quality");
+            ui.add(egui::Slider::new(&mut self.export_quality, 1..=100));
+        });
+        ui.horizontal(|ui| {
+            ui.label("PNG");
+            ui.radio_value(&mut self.export_16_bits, true, "16 bits")
+                .on_hover_text("For editing in another app. Large files.");
+            ui.radio_value(&mut self.export_16_bits, false, "8 bits")
+                .on_hover_text("For sharing. Smaller files.");
+        });
+    }
+
+    pub fn encode_options(&self) -> EncodeOptions {
+        EncodeOptions {
+            jpeg_quality: self.export_quality,
+            png_depth: if self.export_16_bits {
+                BitDepth::Sixteen
+            } else {
+                BitDepth::Eight
+            },
         }
     }
 }

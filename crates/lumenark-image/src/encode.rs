@@ -7,14 +7,34 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
-use image::{ImageEncoder, RgbaImage};
+use image::{ImageEncoder, RgbImage};
 use lumenark_core::ImageFormat;
 use tracing::debug;
 
 use crate::error::ImageError;
+use crate::linear_image::LinearImage;
 use crate::metadata::Metadata;
 
-/// Encode an image to a file.
+/// Bits per channel of a PNG file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BitDepth {
+    /// Small files, enough for finished photos.
+    Eight,
+    /// For editing in another app.
+    #[default]
+    Sixteen,
+}
+
+/// How to write an image file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EncodeOptions {
+    /// Quality of JPEG files, from 1 to 100.
+    pub jpeg_quality: u8,
+    /// Bits per channel of PNG files. JPEG files always have 8.
+    pub png_depth: BitDepth,
+}
+
+/// Encode an image to a file, in sRGB.
 ///
 /// The format is determined from the file extension. JPEG and PNG are
 /// supported. The image is written to a temporary file in the same folder, which
@@ -25,14 +45,14 @@ use crate::metadata::Metadata;
 /// * `image` - The image to encode
 /// * `metadata` - Metadata to store in the file
 /// * `path` - Destination file path (extension determines format)
-/// * `quality` - JPEG quality (1-100), ignored for PNG
+/// * `options` - Quality and precision
 pub fn encode_image(
-    image: &RgbaImage,
+    image: &LinearImage,
     metadata: &Metadata,
     path: &Path,
-    quality: u8,
+    options: EncodeOptions,
 ) -> Result<(), ImageError> {
-    debug!(path = %path.display(), quality = quality, "Encoding image");
+    debug!(path = %path.display(), ?options, "Encoding image");
 
     let format = detect_format(path)?;
     if !format.is_exportable() {
@@ -41,7 +61,7 @@ pub fn encode_image(
 
     let mut temporary = TemporaryFile::next_to(path)?;
     let mut writer = BufWriter::new(&mut temporary.file);
-    write_image(image, metadata, format, quality, &mut writer).map_err(|source| {
+    write_image(image, metadata, format, options, &mut writer).map_err(|source| {
         ImageError::Encode {
             path: path.to_path_buf(),
             source,
@@ -56,24 +76,27 @@ pub fn encode_image(
 }
 
 fn write_image(
-    image: &RgbaImage,
+    image: &LinearImage,
     metadata: &Metadata,
     format: ImageFormat,
-    quality: u8,
+    options: EncodeOptions,
     writer: &mut impl Write,
 ) -> image::ImageResult<()> {
     match format {
         ImageFormat::Jpeg => {
             // JPEG has no alpha channel.
-            let rgb = image::DynamicImage::ImageRgba8(image.clone()).to_rgb8();
-            let mut encoder = JpegEncoder::new_with_quality(writer, quality);
+            let rgb: RgbImage = image::DynamicImage::ImageRgba8(image.to_rgba8()).into_rgb8();
+            let mut encoder = JpegEncoder::new_with_quality(writer, options.jpeg_quality);
             add_metadata(&mut encoder, metadata.jpeg_exif(), metadata.icc_profile())?;
             rgb.write_with_encoder(encoder)
         }
         _ => {
             let mut encoder = PngEncoder::new(writer);
             add_metadata(&mut encoder, metadata.exif(), metadata.icc_profile())?;
-            image.write_with_encoder(encoder)
+            match options.png_depth {
+                BitDepth::Eight => image.to_rgba8().write_with_encoder(encoder),
+                BitDepth::Sixteen => image.to_rgba16().write_with_encoder(encoder),
+            }
         }
     }
 }
@@ -146,6 +169,14 @@ fn detect_format(path: &Path) -> Result<ImageFormat, ImageError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_quality(jpeg_quality: u8) -> EncodeOptions {
+        EncodeOptions {
+            jpeg_quality,
+            png_depth: BitDepth::Eight,
+        }
+    }
+    use crate::linear_image::Rgba16Image;
     use image::{Rgba, RgbaImage};
 
     #[test]
@@ -154,7 +185,13 @@ mod tests {
         let path = dir.path().join("output.jpg");
 
         let img = RgbaImage::from_pixel(100, 100, Rgba([255, 0, 0, 255]));
-        encode_image(&img, &Metadata::default(), &path, 90).unwrap();
+        encode_image(
+            &img.clone().into(),
+            &Metadata::default(),
+            &path,
+            with_quality(90),
+        )
+        .unwrap();
 
         assert!(path.exists());
         // Verify it can be decoded back
@@ -169,11 +206,37 @@ mod tests {
         let path = dir.path().join("output.png");
 
         let img = RgbaImage::from_pixel(50, 50, Rgba([0, 255, 0, 128]));
-        encode_image(&img, &Metadata::default(), &path, 90).unwrap();
+        encode_image(
+            &img.clone().into(),
+            &Metadata::default(),
+            &path,
+            with_quality(90),
+        )
+        .unwrap();
 
         assert!(path.exists());
         let decoded = image::open(&path).unwrap();
         assert_eq!(decoded.width(), 50);
+    }
+
+    #[test]
+    fn test_png_with_16_bits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fine.png");
+        // Less than one step of an 8-bit image apart.
+        let image =
+            Rgba16Image::from_fn(4, 1, |x, _| Rgba([30000 + x as u16 * 40, 0, 65535, 65535]));
+        let options = EncodeOptions {
+            jpeg_quality: 90,
+            png_depth: BitDepth::Sixteen,
+        };
+        encode_image(&image.into(), &Metadata::default(), &path, options).unwrap();
+
+        let file = image::open(&path).unwrap();
+        assert_eq!(file.color(), image::ColorType::Rgba16);
+        let decoded = crate::decode_image(&path).unwrap().image;
+        let red: Vec<f32> = (0..4).map(|x| decoded.get(x, 0)[0]).collect();
+        assert!(red.is_sorted_by(|a, b| a < b), "{red:?}");
     }
 
     #[test]
@@ -184,7 +247,15 @@ mod tests {
 
         // JPEG is limited to 65,535 pixels per side.
         let too_wide = RgbaImage::new(70_000, 1);
-        assert!(encode_image(&too_wide, &Metadata::default(), &path, 90).is_err());
+        assert!(
+            encode_image(
+                &too_wide.clone().into(),
+                &Metadata::default(),
+                &path,
+                with_quality(90)
+            )
+            .is_err()
+        );
 
         assert_eq!(std::fs::read(&path).unwrap(), b"previous export");
         let files = std::fs::read_dir(dir.path()).unwrap().count();
@@ -197,7 +268,12 @@ mod tests {
         let path = dir.path().join("output.bmp");
 
         let img = RgbaImage::from_pixel(10, 10, Rgba([0, 0, 0, 255]));
-        let result = encode_image(&img, &Metadata::default(), &path, 90);
+        let result = encode_image(
+            &img.clone().into(),
+            &Metadata::default(),
+            &path,
+            with_quality(90),
+        );
         assert!(result.is_err());
     }
 
@@ -207,7 +283,12 @@ mod tests {
         let path = dir.path().join("output");
 
         let img = RgbaImage::from_pixel(10, 10, Rgba([0, 0, 0, 255]));
-        let result = encode_image(&img, &Metadata::default(), &path, 90);
+        let result = encode_image(
+            &img.clone().into(),
+            &Metadata::default(),
+            &path,
+            with_quality(90),
+        );
         assert!(result.is_err());
     }
 
@@ -226,8 +307,20 @@ mod tests {
         let path_low = dir.path().join("low.jpg");
         let path_high = dir.path().join("high.jpg");
 
-        encode_image(&img, &Metadata::default(), &path_low, 10).unwrap();
-        encode_image(&img, &Metadata::default(), &path_high, 95).unwrap();
+        encode_image(
+            &img.clone().into(),
+            &Metadata::default(),
+            &path_low,
+            with_quality(10),
+        )
+        .unwrap();
+        encode_image(
+            &img.clone().into(),
+            &Metadata::default(),
+            &path_high,
+            with_quality(95),
+        )
+        .unwrap();
 
         let size_low = std::fs::metadata(&path_low).unwrap().len();
         let size_high = std::fs::metadata(&path_high).unwrap().len();
@@ -242,7 +335,13 @@ mod tests {
         let path = dir.path().join("roundtrip.jpg");
 
         let original = RgbaImage::from_pixel(320, 240, Rgba([128, 64, 32, 255]));
-        encode_image(&original, &Metadata::default(), &path, 95).unwrap();
+        encode_image(
+            &original.clone().into(),
+            &Metadata::default(),
+            &path,
+            with_quality(95),
+        )
+        .unwrap();
 
         let decoded = crate::decode_image(&path).unwrap().image;
         assert_eq!(decoded.width(), 320);
@@ -272,7 +371,7 @@ mod tests {
 
             for name in ["export.jpg", "export.png"] {
                 let path = dir.path().join(name);
-                encode_image(&decoded.image, &decoded.metadata, &path, 90).unwrap();
+                encode_image(&decoded.image, &decoded.metadata, &path, with_quality(90)).unwrap();
                 let export = crate::decode_image(&path).unwrap();
                 assert_eq!(export.image.dimensions(), (10, 20), "{name}");
                 assert_eq!(export.metadata.exif(), Some(exif(1)), "{name}");

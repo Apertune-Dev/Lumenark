@@ -1,17 +1,19 @@
 //! Chooses between the GPU and the CPU renderer.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use image::RgbaImage;
 use lumenark_core::{EditGraph, Mask};
 use tracing::{info, warn};
 
 use crate::adjust;
-use crate::color::{decode_u8, encode, luminance};
+use crate::color::{encode, luminance};
 use crate::cpu;
 use crate::error::ImageError;
 use crate::gpu::{GpuHistogram, GpuRenderer, GpuSource};
 use crate::histogram::Histogram;
+use crate::linear_image::LinearImage;
+use crate::look::Look;
 use crate::plan::Plan;
 use crate::source::Source;
 use crate::view::View;
@@ -34,6 +36,7 @@ struct Fallback {
 /// A decoded photo, ready to render.
 pub struct Photo {
     source: Source,
+    look: Option<Arc<Look>>,
     /// Missing without a GPU, or if the photo did not fit into its memory.
     gpu: Option<GpuSource>,
 }
@@ -99,7 +102,10 @@ impl Renderer {
     }
 
     /// Prepare a photo for rendering. Needed once per photo.
-    pub fn prepare(&self, image: RgbaImage) -> Photo {
+    ///
+    /// `look` is applied after all edits.
+    pub fn prepare(&self, image: impl Into<LinearImage>, look: Option<Look>) -> Photo {
+        let image = image.into();
         let gpu = self.gpu.as_ref().and_then(|gpu| {
             gpu.upload(&image)
                 .inspect_err(|e| self.report_fallback(e))
@@ -107,6 +113,7 @@ impl Renderer {
         });
         Photo {
             source: Source::new(image),
+            look: look.map(Arc::new),
             gpu,
         }
     }
@@ -121,7 +128,7 @@ impl Renderer {
         view: View,
         shown_mask: Option<&Mask>,
     ) -> Result<Preview, ImageError> {
-        let mut plan = Plan::new(graph)?;
+        let mut plan = photo.plan(graph)?;
         if let Some(mask) = shown_mask {
             plan.show_mask(mask);
         }
@@ -129,35 +136,22 @@ impl Renderer {
             gpu.render_for_display(source, &plan, view)
                 .map(Preview::Texture)
         })
-        .unwrap_or_else(|| Ok(Preview::Image(cpu::render_plan(&photo.source, &plan, view))))
+        .unwrap_or_else(|| {
+            let image = cpu::render_plan(&photo.source, &plan, view);
+            Ok(Preview::Image(image.to_rgba8()))
+        })
     }
 
     /// Render the whole photo at full resolution.
-    pub fn render_full(&self, photo: &Photo, graph: &EditGraph) -> Result<RgbaImage, ImageError> {
-        let plan = Plan::new(graph)?;
+    pub fn render_full(&self, photo: &Photo, graph: &EditGraph) -> Result<LinearImage, ImageError> {
+        let plan = photo.plan(graph)?;
 
-        // Fast-path: no edits — return the original pixels exactly.
-        if plan.uniform_gain() == Some(1.0) {
-            return Ok(photo.source.image().clone());
-        }
-
-        // Fast-path: uniform gain (simple exposure) — CPU is faster than GPU
-        // round-trip for a single multiply per pixel. The GPU path has texture
-        // upload + compute + readback overhead that dominates for simple edits.
-        // cpu::apply_edit_graph internally uses the same uniform_gain fast-path.
+        // Copying to and from the GPU takes longer than one multiplication.
         if plan.uniform_gain().is_some() {
-            let mut image = photo.source.image().clone();
-            cpu::apply_edit_graph(&mut image, graph)?;
-            return Ok(image);
+            return Ok(cpu::render_full(&photo.source, &plan));
         }
-
-        // Complex graph — use GPU with CPU fallback.
-        self.on_gpu(photo, |gpu, source| gpu.render_full(source, graph))
-            .unwrap_or_else(|| {
-                let mut image = photo.source.image().clone();
-                cpu::apply_edit_graph(&mut image, graph)?;
-                Ok(image)
-            })
+        self.on_gpu(photo, |gpu, source| gpu.render_full(source, &plan))
+            .unwrap_or_else(|| Ok(cpu::render_full(&photo.source, &plan)))
     }
 
     /// Start calculating the histogram of the whole photo with its edits.
@@ -168,8 +162,9 @@ impl Renderer {
         photo: &Photo,
         graph: &EditGraph,
     ) -> Result<HistogramTask, ImageError> {
+        let plan = photo.plan(graph)?;
         self.on_gpu(photo, |gpu, source| {
-            gpu.start_histogram(source, graph).map(TaskState::Running)
+            gpu.start_histogram(source, &plan).map(TaskState::Running)
         })
         .unwrap_or_else(|| cpu_histogram(photo, graph).map(TaskState::Finished))
         .map(HistogramTask)
@@ -252,15 +247,16 @@ impl Renderer {
 fn cpu_histogram(photo: &Photo, graph: &EditGraph) -> Result<Box<Histogram>, ImageError> {
     // Use reduced sampling for CPU fallback — halves computation time
     // compared to the GPU sample rate while staying visually accurate.
-    let image = cpu::render_view(
-        &photo.source,
-        graph,
-        crate::histogram::cpu_sample_view(photo.size()),
-    )?;
-    Ok(Box::new(Histogram::of(&image)))
+    let view = crate::histogram::cpu_sample_view(photo.size());
+    let image = cpu::render_plan(&photo.source, &photo.plan(graph)?, view);
+    Ok(Box::new(Histogram::of(&image.to_rgba8())))
 }
 
 impl Photo {
+    fn plan(&self, graph: &EditGraph) -> Result<Plan, ImageError> {
+        Plan::new(graph, self.look.as_ref())
+    }
+
     /// Width and height in pixels.
     pub fn size(&self) -> [u32; 2] {
         self.source.image().dimensions().into()
@@ -281,9 +277,8 @@ impl Photo {
         let mut count = 0.0;
         for y in range(y, image.height()) {
             for x in range(x, image.width()) {
-                let [red, green, blue, _] = image.get_pixel(x, y).0;
-                for (sum, value) in sum.iter_mut().zip([red, green, blue]) {
-                    *sum += decode_u8(value);
+                for (sum, value) in sum.iter_mut().zip(image.get(x, y)) {
+                    *sum += value;
                 }
                 count += 1.0;
             }
@@ -295,11 +290,10 @@ impl Photo {
     /// size. Matches the values of luminance range masks.
     pub fn luminance_at(&self, [x, y]: [f32; 2]) -> f32 {
         let image = self.source.image();
-        let pixel = image.get_pixel(
+        let [red, green, blue, _] = image.get(
             ((x * image.width() as f32) as u32).min(image.width() - 1),
             ((y * image.height() as f32) as u32).min(image.height() - 1),
         );
-        let [red, green, blue, _] = pixel.0;
-        encode(luminance([red, green, blue].map(decode_u8)))
+        encode(luminance([red, green, blue].map(|v| v.clamp(0.0, 1.0))))
     }
 }

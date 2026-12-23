@@ -1,7 +1,7 @@
 use super::*;
-use crate::test_support::{complex_graph, graph, photo};
-use image::Rgba;
-use lumenark_core::{BlendMode, Layer, Mask, MaskCombine, MaskComponent, MaskShape};
+use crate::test_support::{apply_edit_graph, complex_graph, graph, photo, render_view};
+use image::{Rgba, RgbaImage};
+use lumenark_core::{BlendMode, EditGraph, Layer, Mask, MaskCombine, MaskComponent, MaskShape};
 
 /// Render one grey pixel and return its value.
 fn render_grey(value: u8, graph: &EditGraph) -> u8 {
@@ -52,11 +52,11 @@ fn test_shortcut_matches_full_evaluation() {
     let mut group = Layer::group("Group", vec![layer, Layer::exposure(-2.0)]);
     group.opacity = 0.5;
     let simple = graph(vec![group]);
-    assert!(Plan::new(&simple).unwrap().uniform_gain().is_some());
+    assert!(Plan::new(&simple, None).unwrap().uniform_gain().is_some());
 
     let mut full = simple.clone();
     full.layers[0].mask = Some(full_mask());
-    assert!(Plan::new(&full).unwrap().uniform_gain().is_none());
+    assert!(Plan::new(&full, None).unwrap().uniform_gain().is_none());
 
     for value in 0..=255 {
         let difference = render_grey(value, &simple).abs_diff(render_grey(value, &full));

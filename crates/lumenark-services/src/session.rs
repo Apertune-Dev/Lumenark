@@ -2,10 +2,11 @@
 
 use std::sync::Arc;
 
-use image::RgbaImage;
 use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, EditGraph, ImageRef, LayerId};
-use lumenark_image::{Histogram, HistogramTask, Metadata, Photo, Preview, Renderer, View};
+use lumenark_image::{
+    Histogram, HistogramTask, LinearImage, Metadata, Photo, Preview, Renderer, View,
+};
 
 use crate::error::ServiceError;
 
@@ -105,7 +106,7 @@ impl ImageSession {
     }
 
     /// Render the whole image at full resolution with all edits applied.
-    pub fn render_full(&self, renderer: &Renderer) -> Result<RgbaImage, ServiceError> {
+    pub fn render_full(&self, renderer: &Renderer) -> Result<LinearImage, ServiceError> {
         Ok(renderer.render_full(&self.photo, &self.graph)?)
     }
 

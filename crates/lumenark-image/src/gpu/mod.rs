@@ -14,13 +14,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
-use image::RgbaImage;
-use lumenark_core::EditGraph;
 use tracing::error;
 use wgpu::util::DeviceExt;
 
 use crate::error::ImageError;
 use crate::histogram::{Histogram, sample_view};
+use crate::linear_image::{LinearImage, Pixel};
 use crate::plan::{Combine, Operation, Plan, Step};
 use crate::view::View;
 use params::{CombineParams, PieceParams, SampleParams, ShapeParams, table_params};
@@ -163,7 +162,7 @@ impl GpuRenderer {
     }
 
     /// Copy a photo to GPU memory. Needed once per photo.
-    pub fn upload(&self, image: &RgbaImage) -> Result<GpuSource, ImageError> {
+    pub fn upload(&self, image: &LinearImage) -> Result<GpuSource, ImageError> {
         check_size([image.width(), image.height()])?;
         let _guard = self.lock();
         self.catch_errors(|| GpuSource::upload(&self.device, &self.queue, &self.pipelines(), image))
@@ -217,63 +216,63 @@ impl GpuRenderer {
         Ok(shown)
     }
 
-    /// Render part of a photo and copy the result back as an sRGB image.
-    pub fn render_to_image(
+    /// Render part of a photo and copy the result back.
+    pub(crate) fn render_to_image(
         &self,
         source: &GpuSource,
-        graph: &EditGraph,
+        plan: &Plan,
         view: View,
-    ) -> Result<RgbaImage, ImageError> {
-        let linear = self.render(source, &Plan::new(graph)?, view)?;
+    ) -> Result<LinearImage, ImageError> {
+        let linear = self.render(source, plan, view)?;
         let mut pool = self.lock();
-        let (buffer, bytes_per_row) = self.catch_errors(|| self.encode(&linear))?;
+        let (buffer, bytes_per_row) = self.catch_errors(|| self.copy_to_buffer(&linear))?;
         let image = self.read_back(&buffer, bytes_per_row, view.output)?;
         pool.textures.push(linear);
         Ok(image)
     }
 
-    /// Render the whole photo at full resolution as an sRGB image.
+    /// Render the whole photo at full resolution.
     ///
     /// Works in tiles, so the result may be larger than a texture can be.
-    pub fn render_full(
+    pub(crate) fn render_full(
         &self,
         source: &GpuSource,
-        graph: &EditGraph,
-    ) -> Result<RgbaImage, ImageError> {
-        self.render_tiles(source, graph, EXPORT_TILE_SIZE)
+        plan: &Plan,
+    ) -> Result<LinearImage, ImageError> {
+        self.render_tiles(source, plan, EXPORT_TILE_SIZE)
     }
 
     fn render_tiles(
         &self,
         source: &GpuSource,
-        graph: &EditGraph,
+        plan: &Plan,
         tile_size: u32,
-    ) -> Result<RgbaImage, ImageError> {
+    ) -> Result<LinearImage, ImageError> {
         let [width, height] = source.size;
         // All tiles have the same size, so that they can share textures. Tiles
         // at the right and bottom reach beyond the photo and are cut off.
         let tile = source.size.map(|side| side.min(tile_size));
-        let mut result = RgbaImage::new(width, height);
+        let mut result = LinearImage::new(width, height);
         for y in (0..height).step_by(tile[1] as usize) {
             for x in (0..width).step_by(tile[0] as usize) {
                 let view = View {
                     origin: [x as f32, y as f32],
                     ..View::full(tile)
                 };
-                let rendered = self.render_to_image(source, graph, view)?;
-                copy_tile(&rendered, &mut result, [x, y]);
+                let rendered = self.render_to_image(source, plan, view)?;
+                result.copy_tile(&rendered, [x, y]);
             }
         }
         Ok(result)
     }
 
     /// Start counting the tones of an edited photo. Does not wait for the GPU.
-    pub fn start_histogram(
+    pub(crate) fn start_histogram(
         &self,
         source: &GpuSource,
-        graph: &EditGraph,
+        plan: &Plan,
     ) -> Result<GpuHistogram, ImageError> {
-        let linear = self.render(source, &Plan::new(graph)?, sample_view(source.size))?;
+        let linear = self.render(source, plan, sample_view(source.size))?;
         let mut pool = self.lock();
         let task = self.catch_errors(|| self.count_tones(&linear))?;
         pool.textures.push(linear);
@@ -398,20 +397,10 @@ impl GpuRenderer {
         current
     }
 
-    /// Convert a linear texture to sRGB bytes in a buffer the CPU can read.
-    fn encode(&self, linear: &wgpu::Texture) -> (wgpu::Buffer, u32) {
-        let encoded = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("encoded"),
-            size: linear.size(),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let bytes_per_row =
-            (linear.width() * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    /// Copy a texture to a buffer the CPU can read.
+    fn copy_to_buffer(&self, linear: &wgpu::Texture) -> (wgpu::Buffer, u32) {
+        let bytes_per_row = (linear.width() * size_of::<Pixel>() as u32)
+            .next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
             size: u64::from(bytes_per_row) * u64::from(linear.height()),
@@ -420,18 +409,8 @@ impl GpuRenderer {
         });
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        dispatch(
-            &self.device,
-            &mut encoder,
-            &self.pipelines().encode,
-            &[
-                wgpu::BindingResource::TextureView(&linear.create_view(&Default::default())),
-                wgpu::BindingResource::TextureView(&encoded.create_view(&Default::default())),
-            ],
-            [linear.width(), linear.height()],
-        );
         encoder.copy_texture_to_buffer(
-            encoded.as_image_copy(),
+            linear.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {
@@ -452,7 +431,7 @@ impl GpuRenderer {
         buffer: &wgpu::Buffer,
         bytes_per_row: u32,
         [width, height]: [u32; 2],
-    ) -> Result<RgbaImage, ImageError> {
+    ) -> Result<LinearImage, ImageError> {
         let (sender, receiver) = mpsc::channel();
         let slice = buffer.slice(..);
         self.catch_errors(|| {
@@ -467,14 +446,15 @@ impl GpuRenderer {
             .map_err(|e| ImageError::Gpu(e.to_string()))?
             .map_err(|e| ImageError::Gpu(e.to_string()))?;
 
-        let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+        let mut pixels = Vec::with_capacity(width as usize * height as usize);
         let bytes = slice
             .get_mapped_range()
             .map_err(|e| ImageError::Gpu(e.to_string()))?;
         for row in bytes.chunks(bytes_per_row as usize) {
-            pixels.extend_from_slice(&row[..width as usize * 4]);
+            let row = &row[..width as usize * size_of::<Pixel>()];
+            pixels.extend_from_slice(bytemuck::cast_slice::<u8, Pixel>(row));
         }
-        RgbaImage::from_raw(width, height, pixels)
+        LinearImage::from_pixels(width, height, pixels)
             .ok_or(ImageError::InvalidDimensions { width, height })
     }
 }
@@ -640,7 +620,9 @@ fn working_texture(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Te
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: WORKING_FORMAT,
-        usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        usage: wgpu::TextureUsages::STORAGE_BINDING
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     })
 }
@@ -673,18 +655,6 @@ fn dispatch(
     pass.set_bind_group(0, &bind_group, &[]);
     let [columns, rows] = size.map(|side| side.div_ceil(WORKGROUP_SIZE));
     pass.dispatch_workgroups(columns, rows, 1);
-}
-
-/// Copy a tile into `target` at `[x, y]`, without the part that does not fit.
-fn copy_tile(tile: &RgbaImage, target: &mut RgbaImage, [x, y]: [u32; 2]) {
-    let target_stride = target.width() as usize * 4;
-    let start = x as usize * 4;
-    let length = (tile.width().min(target.width() - x) * 4) as usize;
-    let tile_rows = tile.chunks_exact(tile.width() as usize * 4);
-    let target_rows = target.chunks_exact_mut(target_stride).skip(y as usize);
-    for (from, to) in tile_rows.zip(target_rows) {
-        to[start..start + length].copy_from_slice(&from[..length]);
-    }
 }
 
 fn check_size([width, height]: [u32; 2]) -> Result<(), ImageError> {

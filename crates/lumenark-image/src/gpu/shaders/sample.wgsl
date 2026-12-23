@@ -23,8 +23,7 @@ fn load(position: vec2i) -> vec4f {
     let pixel = vec2u(clamp(position, vec2i(0), vec2i(params.level_size) - 1));
     let tile = pixel / params.tile_size;
     let layer = tile.y * params.columns + tile.x;
-    let color = textureLoad(tiles, pixel % params.tile_size, layer, i32(params.level));
-    return vec4f(decode(color.rgb), color.a);
+    return textureLoad(tiles, pixel % params.tile_size, layer, i32(params.level));
 }
 
 @compute @workgroup_size(8, 8)

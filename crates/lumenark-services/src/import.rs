@@ -41,13 +41,17 @@ pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, Servi
     info!(path = %path.display(), "Opening image");
 
     let format = supported_format(path)?;
-    let DecodedImage { image, metadata } = decode_image(path)?;
+    let DecodedImage {
+        image,
+        look,
+        metadata,
+    } = decode_image(path)?;
     Ok(LoadedPhoto {
         path: path.to_path_buf(),
         format,
         file_hash: compute_file_hash(path)?,
         captured_at: capture_time(path, photo_info(path)?.captured_at),
-        photo: renderer.prepare(image),
+        photo: renderer.prepare(image, look),
         metadata,
     })
 }

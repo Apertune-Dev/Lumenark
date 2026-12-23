@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use lumenark_catalog::Catalog;
 use lumenark_core::EditGraph;
-use lumenark_image::{Metadata, Photo, Renderer, encode_image};
+use lumenark_image::{EncodeOptions, Metadata, Photo, Renderer, encode_image};
 use same_file::Handle;
 use tracing::info;
 
@@ -39,21 +39,20 @@ pub enum ExportOutcome {
 /// Render the session's edits and write the result to `destination`.
 ///
 /// Fails without writing anything if `destination` is an original image.
-/// Overwriting a previous export is allowed. `quality` is the JPEG quality
-/// (1-100) and is ignored for PNG.
+/// Overwriting a previous export is allowed.
 pub fn export_image(
     catalog: Option<&Catalog>,
     renderer: &Renderer,
     session: &ImageSession,
     destination: &Path,
-    quality: u8,
+    options: EncodeOptions,
 ) -> Result<(), ServiceError> {
     export_image_with_policy(
         catalog,
         renderer,
         session,
         destination,
-        quality,
+        options,
         OverwritePolicy::Overwrite,
     )?;
     Ok(())
@@ -65,10 +64,10 @@ pub fn export_image_with_policy(
     renderer: &Renderer,
     session: &ImageSession,
     destination: &Path,
-    quality: u8,
+    options: EncodeOptions,
     policy: OverwritePolicy,
 ) -> Result<ExportOutcome, ServiceError> {
-    ExportJob::new(catalog, session, destination, quality, policy)?.run(renderer)
+    ExportJob::new(catalog, session, destination, options, policy)?.run(renderer)
 }
 
 /// An export of the edits as they are now, which can run on another thread.
@@ -79,7 +78,7 @@ pub struct ExportJob {
     /// Files that must not be overwritten.
     originals: Vec<PathBuf>,
     destination: PathBuf,
-    quality: u8,
+    options: EncodeOptions,
     policy: OverwritePolicy,
 }
 
@@ -89,7 +88,7 @@ impl ExportJob {
         catalog: Option<&Catalog>,
         session: &ImageSession,
         destination: &Path,
-        quality: u8,
+        options: EncodeOptions,
         policy: OverwritePolicy,
     ) -> Result<Self, ServiceError> {
         let mut originals = vec![session.image_ref.path.clone()];
@@ -103,7 +102,7 @@ impl ExportJob {
             graph: session.graph.clone(),
             originals,
             destination: destination.to_path_buf(),
-            quality,
+            options,
             policy,
         })
     }
@@ -119,7 +118,7 @@ impl ExportJob {
         };
 
         let image = renderer.render_full(&self.photo, &self.graph)?;
-        encode_image(&image, &self.metadata, &path, self.quality)?;
+        encode_image(&image, &self.metadata, &path, self.options)?;
         info!(path = %path.display(), "Exported image");
         Ok(ExportOutcome::Written(path))
     }

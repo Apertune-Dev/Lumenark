@@ -1,35 +1,170 @@
-//! Decoding of RAW files from cameras (ADR-016).
+//! Decoding of RAW files from cameras (ADR-016 and ADR-018).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use flashraw::{DecodeOptions, Demosaic, FlashRaw, OutputFormat};
+use flashraw::{DecodeOptions, Demosaic, FlashRaw, Orientation, OutputFormat, RawFrame};
+use half::f16;
 use image::RgbaImage;
 
+use crate::color::Rgb;
 use crate::decode::{DecodedImage, PhotoInfo};
 use crate::error::ImageError;
+use crate::highlights::CameraColors;
+use crate::linear_image::LinearImage;
+use crate::look::Look;
 use crate::metadata::{Metadata, capture_time};
+use crate::parallel::for_each_part;
 
-/// Develop a RAW file with the white balance and brightness that the camera chose.
-/// The result is upright and in sRGB.
+/// Develop a RAW file with the white balance that the camera chose. The result is upright
+/// and has the light of the scene, including light above white.
 ///
 /// With `is_reduced`, it has half the width and height, which is much faster.
 pub(crate) fn decode_raw(path: &Path, is_reduced: bool) -> Result<DecodedImage, ImageError> {
     with_file(path, |raw| {
-        let mut options = DecodeOptions::new(OutputFormat::Rgba8);
-        // Cameras add new ways of compression. The preview is better than nothing.
-        options.preview_fallback = true;
-        if is_reduced {
-            options.demosaic = Demosaic::HalfSize;
-        }
-        let frame = raw.decode(options).map_err(|e| e.to_string())?;
-        let pixels = frame.as_u8().unwrap_or_default().to_vec();
-        let image = RgbaImage::from_raw(frame.width, frame.height, pixels);
+        let (image, look) = match develop(raw, is_reduced) {
+            // Cameras add new ways of compression. The preview is better than nothing.
+            Err(flashraw::Error::UnsupportedCompression { .. }) => (decode_preview(raw)?, None),
+            result => result.map_err(|e| e.to_string())?,
+        };
         Ok(DecodedImage {
-            image: image.ok_or("The decoder returned an incomplete image")?,
+            image,
+            look,
             metadata: Metadata::of_raw(raw.exif_bytes().map(<[u8]>::to_vec)),
         })
     })
+}
+
+fn develop(raw: &FlashRaw, is_reduced: bool) -> flashraw::Result<(LinearImage, Option<Look>)> {
+    let mut options = DecodeOptions::new(OutputFormat::LinearRgbF16);
+    if is_reduced {
+        options.demosaic = Demosaic::HalfSize;
+    }
+    let has_gain_map = raw
+        .metadata()
+        .dng
+        .as_ref()
+        .is_some_and(|dng| dng.gain_table_map.is_some());
+    options.apply_gain_table_map = has_gain_map;
+    // Gain maps expect balanced colors.
+    let colors = CameraColors::new(raw.frame_info()).filter(|_| !has_gain_map);
+    let mut unbalanced_options = options.clone();
+    unbalanced_options.white_balance_multipliers = Some([1.0; 3]);
+
+    let Some(colors) = colors else {
+        let frame = raw.decode(options)?;
+        return Ok(finish(raw, &frame, |_, color| color));
+    };
+    if is_reduced {
+        // Without interpolation, the white balance makes no difference for decoding.
+        let frame = raw.decode(unbalanced_options)?;
+        let limits = highest_values(&frame, &colors);
+        return Ok(finish(raw, &frame, |_, color| {
+            colors.balance(color, limits)
+        }));
+    }
+    // Interpolation is better with a white balance, but cuts off highlights. Decoding again
+    // without it takes as long as the first time, so only do it if there are any.
+    let frame = raw.decode(options)?;
+    if !has_highlights(&frame, &colors) {
+        return Ok(finish(raw, &frame, |_, color| color));
+    }
+    let unbalanced = raw.decode(unbalanced_options)?;
+    let limits = highest_values(&unbalanced, &colors);
+    let (unbalanced, _) = samples(&unbalanced).as_chunks::<3>();
+    Ok(finish(raw, &frame, |index, color| {
+        colors.recover(color, to_color(unbalanced[index]), limits)
+    }))
+}
+
+/// Turn a frame upright and expose it like the camera. `change` gets the index and color
+/// of each pixel.
+fn finish(
+    raw: &FlashRaw,
+    frame: &RawFrame,
+    change: impl Fn(usize, Rgb) -> Rgb + Sync,
+) -> (LinearImage, Option<Look>) {
+    let hint = frame.tone_hint.as_ref();
+    let exposure = hint.map_or(0.0, |hint| hint.exposure as f32).exp2();
+    let look = hint.and_then(|hint| Look::new(&hint.curve));
+
+    let (width, height) = (frame.width, frame.height);
+    let orientation = raw.metadata().orientation;
+    let mut image = if orientation.swaps_dimensions() {
+        LinearImage::new(height, width)
+    } else {
+        LinearImage::new(width, height)
+    };
+    let (colors, _) = samples(frame).as_chunks::<3>();
+    image.for_each_row(|y, row, _: &mut ()| {
+        for (x, pixel) in (0..).zip(row) {
+            let (column, line) = match orientation {
+                Orientation::Normal => (x, y),
+                Orientation::FlipH => (width - 1 - x, y),
+                Orientation::Rotate180 => (width - 1 - x, height - 1 - y),
+                Orientation::FlipV => (x, height - 1 - y),
+                Orientation::Transpose => (y, x),
+                Orientation::Rotate90 => (y, height - 1 - x),
+                Orientation::Transverse => (width - 1 - y, height - 1 - x),
+                Orientation::Rotate270 => (width - 1 - y, x),
+            };
+            let index = line as usize * width as usize + column as usize;
+            let [r, g, b] =
+                change(index, to_color(colors[index])).map(|light| f16::from_f32(light * exposure));
+            *pixel = [r, g, b, f16::ONE];
+        }
+    });
+    (image, look)
+}
+
+fn decode_preview(raw: &FlashRaw) -> Result<LinearImage, String> {
+    let mut options = DecodeOptions::new(OutputFormat::Rgba8);
+    options.preview_fallback = true;
+    let frame = raw.decode(options).map_err(|e| e.to_string())?;
+    let pixels = frame.as_u8().unwrap_or_default().to_vec();
+    let image = RgbaImage::from_raw(frame.width, frame.height, pixels);
+    Ok(image
+        .ok_or("The decoder returned an incomplete image")?
+        .into())
+}
+
+fn samples(frame: &RawFrame) -> &[u16] {
+    let samples = frame.data.as_f16_bits().unwrap_or_default();
+    debug_assert_eq!(
+        samples.len(),
+        frame.width as usize * frame.height as usize * 3
+    );
+    samples
+}
+
+fn to_color(pixel: [u16; 3]) -> Rgb {
+    pixel.map(|bits| f16::from_bits(bits).to_f32())
+}
+
+fn has_highlights(frame: &RawFrame, colors: &CameraColors) -> bool {
+    let (pixels, _) = samples(frame).as_chunks::<3>();
+    let parts = for_each_part(pixels, |part| {
+        part.iter()
+            .any(|pixel| colors.is_nearly_white(to_color(*pixel)))
+    });
+    parts.contains(&true)
+}
+
+/// The highest value of each channel of the camera. Some channels never reach the limit
+/// that the file states.
+fn highest_values(frame: &RawFrame, colors: &CameraColors) -> Rgb {
+    let higher = |a: Rgb, b: Rgb| std::array::from_fn(|i| a[i].max(b[i]));
+    let (pixels, _) = samples(frame).as_chunks::<3>();
+    let parts = for_each_part(pixels, |part| {
+        part.iter()
+            .map(|pixel| colors.camera_color(to_color(*pixel)))
+            .fold([0.0; 3], higher)
+    });
+    // Interpolation can exceed the limit.
+    parts
+        .into_iter()
+        .fold([0.0; 3], higher)
+        .map(|value| value.min(1.0))
 }
 
 pub(crate) fn raw_info(path: &Path) -> Result<PhotoInfo, ImageError> {
@@ -71,8 +206,11 @@ fn with_file<T>(
 #[cfg(test)]
 mod tests {
     use crate::decode::{decode_image, decode_reduced, photo_info};
-    use crate::encode::encode_image;
-    use crate::test_support::sample_dng;
+    use crate::encode::{BitDepth, EncodeOptions, encode_image};
+    use crate::renderer::Renderer;
+    use crate::test_support::{graph, sample_dng, sample_dng_with_balance};
+
+    use super::*;
 
     const RED: [u16; 4] = [40000, 4000, 4000, 4000];
 
@@ -84,12 +222,12 @@ mod tests {
 
         let decoded = decode_image(&path).unwrap();
         assert_eq!(decoded.image.dimensions(), (64, 48));
-        let [r, g, b, a] = decoded.image.get_pixel(30, 20).0;
-        assert!(r > 150 && r > 2 * g && r > 2 * b, "{r} {g} {b}");
-        assert_eq!(a, 255);
+        let [r, g, b, a] = decoded.image.get(30, 20);
+        assert!(r > 0.5 && r > 2.0 * g && r > 2.0 * b, "{r} {g} {b}");
+        assert_eq!(a, 1.0);
 
         let reduced = decode_reduced(&path).unwrap();
-        assert_eq!(reduced.dimensions(), (32, 24));
+        assert_eq!(reduced.image.dimensions(), (32, 24));
 
         let info = photo_info(&path).unwrap();
         assert_eq!(info.size, (64, 48));
@@ -108,10 +246,90 @@ mod tests {
 
         // Exports are upright already, but keep the date.
         let export = dir.path().join("export.jpg");
-        encode_image(&decoded.image, &decoded.metadata, &export, 90).unwrap();
+        let options = EncodeOptions {
+            jpeg_quality: 90,
+            png_depth: BitDepth::Eight,
+        };
+        encode_image(&decoded.image, &decoded.metadata, &export, options).unwrap();
         let info = photo_info(&export).unwrap();
         assert_eq!(info.size, (48, 64));
         assert!(info.captured_at.is_some());
+    }
+
+    /// The color of a RAW file whose colors are balanced with 2, 1, and 4/3. Also checks
+    /// that both ways of decoding agree.
+    fn balanced_color(red: f32, green: f32, blue: f32) -> Rgb {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.dng");
+        let [red, green, blue] = [red, green, blue].map(|v| (v * 65535.0) as u16);
+        let mosaic = [red, green, green, blue];
+        let mut content = sample_dng_with_balance(64, 48, 1, mosaic, [6, 3, 4]);
+        // One dark pixel, so that the photo is not a single color.
+        let end = content.len();
+        content[end - 2..].fill(0);
+        std::fs::write(&path, content).unwrap();
+        let full = decode_image(&path).unwrap().image.get(30, 20);
+        let reduced = decode_reduced(&path).unwrap().image.get(15, 10);
+        for (full, reduced) in full.iter().zip(reduced) {
+            assert!((full - reduced).abs() < 0.02, "{full} and {reduced}");
+        }
+        [full[0], full[1], full[2]]
+    }
+
+    #[test]
+    fn test_highlights_above_white_are_kept() {
+        let assert_close = |actual: Rgb, expected: Rgb| {
+            let is_close = (0..3).all(|i| (actual[i] - expected[i]).abs() < 0.02);
+            assert!(is_close, "{actual:?} instead of {expected:?}");
+        };
+        assert_close(balanced_color(0.2, 0.4, 0.3), [0.4; 3]);
+        assert_close(balanced_color(0.8, 0.9, 0.7), [1.6, 0.9, 0.93]);
+        // Green is at its limit, so this would be pink.
+        assert_close(balanced_color(0.8, 1.0, 1.0), [1.6, 1.46, 1.33]);
+        assert_close(balanced_color(1.0, 1.0, 1.0), [2.0; 3]);
+    }
+
+    #[test]
+    fn test_lower_exposure_shows_details_in_highlights() {
+        let render = |light: f32, exposure: f32| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("photo.dng");
+            let red = (light * 65535.0) as u16;
+            let mosaic = [red, 60000, 60000, 60000];
+            let content = sample_dng_with_balance(64, 48, 1, mosaic, [2, 1, 1]);
+            std::fs::write(&path, content).unwrap();
+            let decoded = decode_image(&path).unwrap();
+            let renderer = Renderer::cpu();
+            let photo = renderer.prepare(decoded.image, decoded.look);
+            let mut graph = graph(vec![]);
+            graph.base.light.exposure = exposure;
+            let image = renderer.render_full(&photo, &graph).unwrap();
+            image.to_rgba8().get_pixel(30, 20)[0]
+        };
+        assert_eq!(render(0.6, 0.0).abs_diff(render(0.9, 0.0)), 0);
+        assert!(render(0.6, -2.0) + 20 < render(0.9, -2.0));
+    }
+
+    /// Without edits, photos look like the decoder shows them.
+    #[test]
+    fn test_look_matches_the_decoder() {
+        let mosaic = [20000, 12000, 12000, 5000];
+        let content = sample_dng(64, 48, 1, mosaic);
+        let raw = FlashRaw::open(content.clone()).unwrap();
+        let frame = raw.decode(DecodeOptions::new(OutputFormat::Rgba8)).unwrap();
+        let expected = &frame.as_u8().unwrap()[..3];
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.dng");
+        std::fs::write(&path, content).unwrap();
+        let decoded = decode_image(&path).unwrap();
+        let renderer = Renderer::cpu();
+        let photo = renderer.prepare(decoded.image, decoded.look);
+        let image = renderer.render_full(&photo, &graph(vec![])).unwrap();
+        let actual = image.to_rgba8().get_pixel(0, 0).0;
+        for (actual, expected) in actual.iter().zip(expected) {
+            assert!(actual.abs_diff(*expected) <= 1, "{actual} and {expected}");
+        }
     }
 
     #[test]

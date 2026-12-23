@@ -431,7 +431,7 @@ impl LumenarkApp {
             self.catalog.as_ref(),
             session,
             &path,
-            self.settings.export_quality,
+            self.settings.encode_options(),
             OverwritePolicy::Overwrite,
         );
         match job {
@@ -530,13 +530,7 @@ impl LumenarkApp {
 
                 ui.separator();
                 ui.strong("Export");
-                ui.horizontal(|ui| {
-                    ui.label("JPEG quality");
-                    ui.add(egui::Slider::new(
-                        &mut self.settings.export_quality,
-                        1..=100,
-                    ));
-                });
+                self.settings.ui_export(ui);
 
                 ui.separator();
                 ui.strong("Panels");
@@ -718,13 +712,7 @@ impl LumenarkApp {
     fn ui_export_panel(&mut self, ui: &mut egui::Ui) {
         ui.strong("File");
         ui.add_enabled_ui(self.session.is_some(), |ui| {
-            ui.horizontal(|ui| {
-                ui.label("JPEG quality");
-                ui.add(egui::Slider::new(
-                    &mut self.settings.export_quality,
-                    1..=100,
-                ));
-            });
+            self.settings.ui_export(ui);
             ui.add_space(8.0);
             if ui.button("Export…").clicked() {
                 self.export_with_dialog(ui.ctx());

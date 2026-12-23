@@ -11,6 +11,7 @@ use crate::adjust::Adjust;
 use crate::brush::{self, Piece};
 use crate::color::Rgb;
 use crate::error::ImageError;
+use crate::look::Look;
 
 /// Steps to run in order for every pixel.
 #[derive(Debug, PartialEq)]
@@ -34,6 +35,8 @@ pub enum Operation {
     Gain(f32),
     /// Change color and tone.
     Adjust(Arc<Adjust>),
+    /// Apply the curve of a RAW photo, after which light is for a display.
+    Look(Arc<Look>),
     /// Mix the visible color with the same amount of another one, in linear
     /// light. Colors brighter than white count as white, so that overexposed
     /// areas get the same tint as others.
@@ -85,11 +88,16 @@ impl Combine {
 }
 
 impl Plan {
-    /// Build the plan for a graph. Fails if it contains an unsupported edit.
-    pub fn new(graph: &EditGraph) -> Result<Self, ImageError> {
+    /// Build the plan for a graph and the look of the photo, if it has one. Fails if it
+    /// contains an unsupported edit.
+    pub fn new(graph: &EditGraph, look: Option<&Arc<Look>>) -> Result<Self, ImageError> {
         let base = Operation::from(&graph.base);
         let mut steps = vec![Step::Apply(base, Combine::REPLACE)];
         add_layers(&mut steps, &graph.layers)?;
+        if let Some(look) = look {
+            let operation = Operation::Look(Arc::clone(look));
+            steps.push(Step::Apply(operation, Combine::REPLACE));
+        }
         Ok(Self { steps })
     }
 
@@ -165,14 +173,14 @@ mod tests {
         let mut transparent = Layer::exposure(1.0);
         transparent.opacity = 0.0;
 
-        let plan = Plan::new(&graph(vec![disabled, transparent])).unwrap();
+        let plan = Plan::new(&graph(vec![disabled, transparent]), None).unwrap();
         assert_eq!(plan.steps.len(), 1); // only the base
     }
 
     #[test]
     fn test_groups_are_flattened_in_order() {
         let group = Layer::group("Group", vec![Layer::exposure(1.0)]);
-        let plan = Plan::new(&graph(vec![group, Layer::exposure(2.0)])).unwrap();
+        let plan = Plan::new(&graph(vec![group, Layer::exposure(2.0)]), None).unwrap();
         assert!(matches!(
             plan.steps[1..],
             [
@@ -191,10 +199,10 @@ mod tests {
         let mut graph = graph(vec![group]);
         graph.base.light.exposure = 1.0;
         // Base 2x, the group turns that into 8x, half of each is 5x.
-        assert_eq!(Plan::new(&graph).unwrap().uniform_gain(), Some(5.0));
+        assert_eq!(Plan::new(&graph, None).unwrap().uniform_gain(), Some(5.0));
 
         graph.layers[0].blend_mode = BlendMode::Multiply;
-        assert_eq!(Plan::new(&graph).unwrap().uniform_gain(), None);
+        assert_eq!(Plan::new(&graph, None).unwrap().uniform_gain(), None);
     }
 
     #[test]
@@ -205,7 +213,7 @@ mod tests {
         layer.mask = Some(mask);
 
         // Edge smoothing is now rendered (additive with feather), not rejected.
-        let result = Plan::new(&graph(vec![Layer::group("Group", vec![layer])]));
+        let result = Plan::new(&graph(vec![Layer::group("Group", vec![layer])]), None);
         assert!(result.is_ok());
     }
 
@@ -213,13 +221,14 @@ mod tests {
     fn test_shown_mask_is_visible_on_overexposed_areas() {
         let mut graph = graph(vec![]);
         graph.base.light.exposure = 4.0;
-        let mut plan = Plan::new(&graph).unwrap();
+        let mut plan = Plan::new(&graph, None).unwrap();
         let mut everything = Mask::new(vec![]);
         everything.inverted = true;
         plan.show_mask(&everything);
         let white = image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]));
         let view = crate::View::full([1, 1]);
         let shown = crate::cpu::render_plan(&crate::source::Source::new(white), &plan, view);
+        let shown = shown.to_rgba8();
         assert_eq!(shown.get_pixel(0, 0).0, [255, 188, 188, 255]);
     }
 }

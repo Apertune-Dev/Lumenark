@@ -6,26 +6,29 @@ use std::path::Path;
 
 use chrono::NaiveDateTime;
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
+use image::{DynamicImage, ImageDecoder, ImageReader};
 use lumenark_core::ImageFormat;
 use tracing::debug;
 
 use crate::error::ImageError;
+use crate::linear_image::LinearImage;
+use crate::look::Look;
 use crate::metadata::{Metadata, capture_time};
 use crate::raw::{decode_raw, raw_info};
 
 /// A decoded image file.
 #[derive(Debug)]
 pub struct DecodedImage {
-    pub image: RgbaImage,
+    pub image: LinearImage,
+    /// Brightness and contrast for display. Only RAW photos have it.
+    pub look: Option<Look>,
     pub metadata: Metadata,
 }
 
-/// Decode an image file into an RGBA buffer.
+/// Decode an image file to linear light.
 ///
 /// JPEG, PNG, and RAW files are supported. The image is turned upright if the camera stored
-/// it sideways (EXIF orientation). Images with more than 8 bits per channel are
-/// reduced to 8 bits.
+/// it sideways (EXIF orientation).
 pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     debug!(path = %path.display(), "Decoding image");
     if is_raw(path) {
@@ -42,25 +45,32 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     img.apply_orientation(orientation);
 
-    let image = img.into_rgba8();
+    let image: LinearImage = if img.color().bytes_per_pixel() > img.color().channel_count() {
+        img.into_rgba16().into()
+    } else {
+        img.into_rgba8().into()
+    };
     debug!(
         width = image.width(),
         height = image.height(),
         "Image decoded"
     );
 
-    Ok(DecodedImage { image, metadata })
+    Ok(DecodedImage {
+        image,
+        look: None,
+        metadata,
+    })
 }
 
 /// Decode an image file for a small view of it. This is faster than [`decode_image`],
 /// but the result can have half the size.
-pub fn decode_reduced(path: &Path) -> Result<RgbaImage, ImageError> {
-    let decoded = if is_raw(path) {
+pub fn decode_reduced(path: &Path) -> Result<DecodedImage, ImageError> {
+    if is_raw(path) {
         decode_raw(path, true)
     } else {
         decode_image(path)
-    };
-    Ok(decoded?.image)
+    }
 }
 
 /// Many RAW files look like TIFF files, so their content does not tell the format.
@@ -117,6 +127,7 @@ fn read_orientation(decoder: &mut impl ImageDecoder) -> Orientation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::RgbaImage;
     use std::io::Write;
 
     /// Create a minimal valid JPEG file for testing.
@@ -196,7 +207,7 @@ mod tests {
         encoder.set_exif_metadata(exif_orientation(6)).unwrap();
         stored.write_with_encoder(encoder).unwrap();
 
-        let upright = decode_image(&path).unwrap().image;
+        let upright = decode_image(&path).unwrap().image.to_rgba8();
         assert_eq!(upright.dimensions(), (40, 60));
         assert_eq!(photo_info(&path).unwrap().size, (40, 60));
         assert_eq!(upright.get_pixel(20, 5), &image::Rgba([255, 0, 0, 255]));
