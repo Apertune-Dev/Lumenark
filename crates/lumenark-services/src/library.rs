@@ -317,6 +317,34 @@ impl Library {
         Ok(())
     }
 
+    /// The top-level project that contains a place: the project itself, or the
+    /// project above a folder (or smart folder) inside it. Places that are not
+    /// folders, and folders outside any project, have no project.
+    pub fn project_for_place(&self, place: &Place) -> Option<&Folder> {
+        let Place::Folder(mut id) = *place else {
+            return None;
+        };
+        loop {
+            let folder = self.folders.iter().find(|f| f.id == id)?;
+            if folder.is_project {
+                return Some(folder);
+            }
+            id = folder.parent?;
+        }
+    }
+
+    /// The settings of the project that contains a place, if any.
+    pub fn project_settings_for_place(
+        &self,
+        catalog: &Catalog,
+        place: &Place,
+    ) -> Result<Option<ProjectSettings>, ServiceError> {
+        let Some(project) = self.project_for_place(place) else {
+            return Ok(None);
+        };
+        Ok(catalog.project_settings(project.id)?)
+    }
+
     pub fn set_rule(
         &mut self,
         catalog: &Catalog,
@@ -745,6 +773,60 @@ mod tests {
             .map(|f| f.name.as_str())
             .collect();
         assert_eq!(names, ["Wedding", "Wedding 2"]);
+    }
+
+    #[test]
+    fn test_project_for_place() {
+        let (catalog, mut library, _ids) = library(&["a.jpg"]);
+        let project = library.create_project(&catalog, "Wedding").unwrap();
+        let subfolder = library
+            .create_folder(&catalog, Some(project), "Ceremony")
+            .unwrap();
+        let nested = library
+            .create_folder(&catalog, Some(subfolder), "Details")
+            .unwrap();
+        let folder = library.create_folder(&catalog, None, "Trips").unwrap();
+
+        // The project itself, and folders at any depth inside it.
+        for place in [project, subfolder, nested] {
+            let found = library.project_for_place(&Place::Folder(place));
+            assert_eq!(found.map(|f| f.id), Some(project), "place {place:?}");
+        }
+        // Folders outside a project, and non-folder places, have no project.
+        assert!(library.project_for_place(&Place::Folder(folder)).is_none());
+        assert!(library.project_for_place(&Place::AllPhotos).is_none());
+        assert!(library.project_for_place(&Place::Unsorted).is_none());
+        assert!(
+            library
+                .project_for_place(&Place::Keyword(KeywordId(1)))
+                .is_none()
+        );
+
+        // Settings follow the same resolution.
+        assert!(
+            library
+                .project_settings_for_place(&catalog, &Place::Folder(nested))
+                .unwrap()
+                .is_none(),
+            "no settings row yet"
+        );
+        let settings = ProjectSettings {
+            default_develop_preset: Some("Portrait".into()),
+            ..ProjectSettings::default()
+        };
+        library
+            .set_project_settings(&catalog, project, &settings)
+            .unwrap();
+        let found = library
+            .project_settings_for_place(&catalog, &Place::Folder(nested))
+            .unwrap();
+        assert_eq!(found, Some(settings));
+        assert!(
+            library
+                .project_settings_for_place(&catalog, &Place::AllPhotos)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

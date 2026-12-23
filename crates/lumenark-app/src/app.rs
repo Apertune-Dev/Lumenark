@@ -473,12 +473,51 @@ impl LumenarkApp {
                     info.filename, info.width, info.height
                 ));
                 self.show_session(session);
+                self.apply_project_develop_preset();
                 if self.module == Module::Library && !self.loupe_active && !self.compare_active {
                     self.set_module(Module::Develop);
                 }
             }
             Err(e) => self.show_error("Failed to open image", &e),
         }
+    }
+
+    /// The settings of the project that contains the currently selected
+    /// library place, if any.
+    pub(crate) fn current_project_settings(&self) -> Option<lumenark_core::ProjectSettings> {
+        let catalog = self.catalog.as_ref()?;
+        let place = self.library.place;
+        self.library
+            .library
+            .project_settings_for_place(catalog, &place)
+            .ok()
+            .flatten()
+    }
+
+    /// Apply the current project's default develop preset to a photo that has
+    /// no edits yet. Does nothing outside a project, without a configured
+    /// preset, when the preset name is unknown, or when the photo already
+    /// has edits — existing edits always win.
+    fn apply_project_develop_preset(&mut self) {
+        let Some(preset_name) = self
+            .current_project_settings()
+            .and_then(|s| s.default_develop_preset)
+        else {
+            return;
+        };
+        let Some(preset) = self.preset_store.find(&preset_name).cloned() else {
+            return;
+        };
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if !session.graph().base.non_neutral_categories().is_empty() {
+            return;
+        }
+        preset.apply_to_graph(session.graph_mut());
+        session.finish_step();
+        self.mark_edits_dirty();
+        self.show_status(format!("Applied project preset \"{preset_name}\""));
     }
 
     /// Show a photo loaded for the compare view's right side.

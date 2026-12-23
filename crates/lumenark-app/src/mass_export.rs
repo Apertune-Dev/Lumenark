@@ -31,11 +31,19 @@ impl MassExportDialog {
         }
     }
 
-    /// Open the dialog for the given photos.
-    pub fn open(&mut self, photo_ids: Vec<ImageId>) {
+    /// Open the dialog for the given photos. `preset_name` preselects a
+    /// built-in preset, e.g. the default of the current project.
+    pub fn open(&mut self, photo_ids: Vec<ImageId>, preset_name: Option<&str>) {
         self.open = true;
         self.photo_ids = photo_ids;
         self.destination = None;
+        if let Some(name) = preset_name {
+            let presets = builtin_presets();
+            if let Some(index) = presets.iter().position(|p| p.name == name) {
+                self.preset_index = index;
+                self.policy = presets[index].overwrite_policy;
+            }
+        }
     }
 
     /// Render the dialog. Returns the export request if the user confirmed.
