@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lumenark_catalog::Catalog;
-use lumenark_core::{EditGraph, ImageFormat, ImageId, ResizeTarget};
-use lumenark_image::{EncodeOptions, Metadata, Photo, Renderer, encode_image, resize_image};
+use lumenark_core::{EditGraph, ImageFormat, ImageId, OutputSharpening, ResizeTarget};
+use lumenark_image::{
+    EncodeOptions, Metadata, Photo, Renderer, encode_image, resize_image, sharpen_for_export,
+};
 use same_file::Handle;
 use tracing::info;
 
@@ -86,6 +88,8 @@ pub struct ExportJob {
     options: EncodeOptions,
     /// Optional resize to apply before encoding.
     resize: Option<ResizeTarget>,
+    /// Optional output sharpening applied after resizing, before encoding.
+    output_sharpening: Option<OutputSharpening>,
     policy: OverwritePolicy,
 }
 
@@ -125,8 +129,15 @@ impl ExportJob {
             destination: destination.to_path_buf(),
             options,
             resize,
+            output_sharpening: None,
             policy,
         })
+    }
+
+    /// Set output sharpening to apply after resizing, before encoding.
+    pub fn with_output_sharpening(mut self, sharpening: Option<OutputSharpening>) -> Self {
+        self.output_sharpening = sharpening;
+        self
     }
 
     /// Render and write the file.
@@ -152,6 +163,9 @@ impl ExportJob {
         let mut image = renderer.render_full(&self.photo, &self.graph)?;
         if let Some(target) = self.resize {
             image = resize_image(&image, target);
+        }
+        if let Some(sharpening) = self.output_sharpening {
+            sharpen_for_export(&mut image, &sharpening);
         }
         encode_image(&image, &self.metadata, &path, self.options)?;
         info!(path = %path.display(), "Exported image");
@@ -302,7 +316,8 @@ fn export_one_photo(
         options,
         preset.resize,
         policy,
-    )?;
+    )?
+    .with_output_sharpening(preset.output_sharpening);
     let outcome = job.run(renderer)?;
     Ok((filename, outcome))
 }

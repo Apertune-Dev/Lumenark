@@ -29,7 +29,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Masks:** gradients, brush, brightness range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies
-- **Export:** single and mass export with presets, WebP and DNG formats, resize on export
+- **Export:** single and mass export with presets, WebP and DNG formats, resize on export, output sharpening for screen and print
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
 - **Compare:** before/after slider (Y key) with draggable divider on the canvas

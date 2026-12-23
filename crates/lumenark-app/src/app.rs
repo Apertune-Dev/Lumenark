@@ -634,7 +634,8 @@ impl LumenarkApp {
             &path,
             self.settings.encode_options(),
             OverwritePolicy::Overwrite,
-        );
+        )
+        .map(|job| job.with_output_sharpening(self.settings.output_sharpening()));
         match job {
             Ok(job) => {
                 self.show_status(format!("Exporting {}…", path.display()));

@@ -292,6 +292,58 @@ impl ResizeTarget {
     }
 }
 
+/// Output sharpening preset applied after resizing on export.
+///
+/// Radius is expressed in output pixels and threshold on a 0–100 scale,
+/// matching the develop module's sharpening controls.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SharpenPreset {
+    /// For images viewed on screen at roughly 100% zoom.
+    #[default]
+    Screen,
+    /// For prints on glossy paper.
+    PrintGlossy,
+    /// For prints on matte paper, which absorbs more detail.
+    PrintMatte,
+}
+
+impl SharpenPreset {
+    /// Display name of the preset.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Screen => "Screen",
+            Self::PrintGlossy => "Print glossy",
+            Self::PrintMatte => "Print matte",
+        }
+    }
+
+    /// Unsharp mask radius in output pixels.
+    pub fn radius(self) -> f32 {
+        match self {
+            Self::Screen => 0.7,
+            Self::PrintGlossy => 1.2,
+            Self::PrintMatte => 2.0,
+        }
+    }
+
+    /// Edge mask threshold on a 0–100 scale; higher values sharpen fewer edges.
+    pub fn threshold(self) -> f32 {
+        match self {
+            Self::Screen => 5.0,
+            Self::PrintGlossy => 10.0,
+            Self::PrintMatte => 25.0,
+        }
+    }
+}
+
+/// Output sharpening applied after resizing, before encoding.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct OutputSharpening {
+    pub preset: SharpenPreset,
+    /// Strength on a 0–100 scale; 0 disables sharpening.
+    pub amount: f32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,5 +492,23 @@ mod tests {
         let target = ResizeTarget::LongEdge(2048);
         assert_eq!(target.dimensions(0, 100), None);
         assert_eq!(target.dimensions(100, 0), None);
+    }
+
+    #[test]
+    fn test_sharpen_preset_parameters() {
+        assert_eq!(SharpenPreset::default(), SharpenPreset::Screen);
+        assert_eq!(SharpenPreset::Screen.name(), "Screen");
+        assert_eq!(SharpenPreset::PrintGlossy.name(), "Print glossy");
+        assert_eq!(SharpenPreset::PrintMatte.name(), "Print matte");
+        for (preset, radius, threshold) in [
+            (SharpenPreset::Screen, 0.7, 5.0),
+            (SharpenPreset::PrintGlossy, 1.2, 10.0),
+            (SharpenPreset::PrintMatte, 2.0, 25.0),
+        ] {
+            assert_eq!(preset.radius(), radius);
+            assert_eq!(preset.threshold(), threshold);
+            // The develop module's sharpening must accept the radius.
+            assert!(crate::Sharpening::RADIUS_RANGE.contains(&radius));
+        }
     }
 }

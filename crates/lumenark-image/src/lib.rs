@@ -37,6 +37,7 @@ mod tiff_file;
 mod view;
 
 pub use decode::{DecodedImage, PhotoInfo, decode_image, decode_reduced, photo_info};
+pub use detail::sharpen_for_export;
 pub use display::Display;
 pub use encode::{BitDepth, EncodeOptions, encode_image};
 pub use error::ImageError;

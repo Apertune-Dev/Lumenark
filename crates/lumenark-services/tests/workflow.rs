@@ -8,7 +8,7 @@ use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
 use lumenark_core::{
     Adjustments, ColorSpace, EditGraph, Layer, Mask, MaskCombine, MaskComponent, MaskShape,
-    MixerColor,
+    MixerColor, OutputSharpening, SharpenPreset,
 };
 use lumenark_services::{
     BitDepth, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer, RepairSettings,
@@ -395,6 +395,54 @@ fn sharpening_in_a_masked_layer_is_saved_and_exported() {
     assert_eq!(exported.get_pixel(10, 20)[0], 90, "away from edges");
     assert_eq!(exported.get_pixel(59, 20)[0], 90, "outside the mask");
     assert_eq!(exported.get_pixel(60, 20)[0], 160, "outside the mask");
+}
+
+#[test]
+fn output_sharpening_is_applied_on_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("edge.png");
+    // Two stripes, so that there is an edge on both sides.
+    RgbaImage::from_fn(80, 40, |x, _| {
+        let value = if x / 20 % 2 == 0 { 90 } else { 160 };
+        Rgba([value, value, value, 255])
+    })
+    .save(&source)
+    .unwrap();
+    let session = open_image(None, &Renderer::cpu(), &source).unwrap();
+
+    let export = |name: &str, sharpening: Option<OutputSharpening>| {
+        let output = dir.path().join(name);
+        ExportJob::new(None, &session, &output, OPTIONS, OverwritePolicy::Overwrite)
+            .unwrap()
+            .with_output_sharpening(sharpening)
+            .run(&Renderer::cpu())
+            .unwrap();
+        image::open(&output).unwrap().to_rgba8()
+    };
+
+    let plain = export("plain.png", None);
+    let sharpened = export(
+        "sharpened.png",
+        Some(OutputSharpening {
+            preset: SharpenPreset::Screen,
+            amount: 80.0,
+        }),
+    );
+    // The edge gets steeper.
+    assert!(sharpened.get_pixel(19, 20)[0] < plain.get_pixel(19, 20)[0]);
+    assert!(sharpened.get_pixel(20, 20)[0] > plain.get_pixel(20, 20)[0]);
+    // Away from edges nothing changes.
+    assert!(sharpened.get_pixel(10, 20)[0].abs_diff(plain.get_pixel(10, 20)[0]) <= 1);
+
+    // Amount 0 is the same as no sharpening.
+    let zero = export(
+        "zero.png",
+        Some(OutputSharpening {
+            preset: SharpenPreset::Screen,
+            amount: 0.0,
+        }),
+    );
+    assert_eq!(zero, plain);
 }
 
 #[test]
