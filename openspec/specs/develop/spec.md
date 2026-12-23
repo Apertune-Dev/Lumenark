@@ -238,3 +238,39 @@ highlights.
 #### Scenario: Clipping warning
 - **WHEN** highlights are clipped in the current edit
 - **THEN** the histogram SHALL display a highlight clipping warning indicator
+
+### Requirement: Camera AF Point Display
+
+The system SHALL optionally display the camera's autofocus point(s) as an
+overlay on the image, using EXIF metadata recorded at capture time. This
+helps photographers verify where the camera focused and evaluate focus
+accuracy during culling and editing.
+
+#### Scenario: Show AF point overlay
+- **WHEN** a user enables "Show AF Points" from the view menu or toolbar
+- **THEN** the AF point position(s) SHALL be drawn as an overlay on the image
+- **THEN** the overlay SHALL scale and pan with the image zoom
+
+#### Scenario: Single AF point
+- **WHEN** the EXIF data contains a single AF point
+- **THEN** a rectangle or crosshair SHALL be drawn at the focused area
+- **THEN** the overlay SHALL be visually distinct from the image content
+  (e.g. semi-transparent accent color)
+
+#### Scenario: Multiple AF points
+- **WHEN** the EXIF data contains multiple active AF points (e.g. zone AF)
+- **THEN** all active AF points SHALL be displayed
+- **THEN** the primary/selected AF point SHALL be visually distinguished
+  from secondary points
+
+#### Scenario: No AF data available
+- **WHEN** the image has no AF point EXIF data (e.g. manual focus, scanned
+  film, older camera)
+- **THEN** the overlay SHALL NOT be displayed
+- **THEN** the "Show AF Points" toggle SHALL be disabled with an explanatory
+  tooltip
+
+#### Scenario: Toggle AF point overlay
+- **WHEN** a user presses the AF point toggle shortcut (default: Ctrl+Alt+F)
+- **THEN** the overlay SHALL toggle on and off
+- **THEN** the toggle state SHALL persist per-image during the session
