@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use lumenark_core::{
     Adjustments, BlendMode, EditGraph, Geometry, Layer, LayerType, LensCorrection, Mask,
+    NoiseReduction,
 };
 
 use crate::adjust::Adjust;
@@ -82,6 +83,8 @@ pub struct Combine {
     pub mask: Option<Mask>,
     /// What was prepared for each mask component.
     pub prepared: Vec<Prepared>,
+    /// Applied to the photo that brightness and color ranges are calculated from.
+    pub smoothing: Option<Filter>,
 }
 
 impl Combine {
@@ -91,6 +94,7 @@ impl Combine {
         opacity: 1.0,
         mask: None,
         prepared: Vec::new(),
+        smoothing: None,
     };
 
     pub fn new(blend_mode: BlendMode, opacity: f32, mask: Option<Mask>) -> Self {
@@ -98,6 +102,7 @@ impl Combine {
             blend_mode,
             opacity,
             prepared: mask.as_ref().map(brush::prepare).unwrap_or_default(),
+            smoothing: mask.as_ref().and_then(smoothing),
             mask,
         }
     }
@@ -105,6 +110,20 @@ impl Combine {
     pub fn is_uniform(&self) -> bool {
         self.mask.is_none() && self.blend_mode == BlendMode::Normal
     }
+}
+
+/// Noise reduction for the ranges of a mask.
+fn smoothing(mask: &Mask) -> Option<Filter> {
+    if !mask.has_ranges() {
+        return None;
+    }
+    let strength = 100.0 * mask.edge_smoothness;
+    let settings = NoiseReduction {
+        luminance: strength,
+        detail: 0.0,
+        color: strength,
+    };
+    Denoise::new(&settings).map(Filter::Denoise)
 }
 
 impl Plan {
@@ -137,13 +156,23 @@ impl Plan {
 
     /// Whether pixels change depending on the pixels around them.
     pub fn has_filters(&self) -> bool {
-        self.filters().next().is_some()
+        self.filters().next().is_some() || self.smoothings().next().is_some()
     }
 
     /// How far away pixels can be that change a result, in a view with `step` photo pixels
     /// per pixel.
     pub fn reach(&self, step: f32) -> u32 {
-        self.filters().map(|filter| filter.reach(step)).sum()
+        let filters = self.filters().map(|filter| filter.reach(step)).sum();
+        // These read the photo itself, not the result of other filters.
+        let smoothings = self.smoothings().map(|filter| filter.reach(step));
+        smoothings.fold(filters, u32::max)
+    }
+
+    fn smoothings(&self) -> impl Iterator<Item = &Filter> {
+        self.steps.iter().filter_map(|step| match step {
+            Step::Apply(_, combine) | Step::EndGroup(combine) => combine.smoothing.as_ref(),
+            Step::BeginGroup | Step::Filter(_) => None,
+        })
     }
 
     fn filters(&self) -> impl Iterator<Item = &Filter> {
@@ -316,15 +345,25 @@ mod tests {
     }
 
     #[test]
-    fn test_edge_smoothing_is_supported_inside_groups() {
-        let mut layer = Layer::exposure(1.0);
+    fn test_only_ranges_are_smoothed() {
         let mut mask = Mask::new(vec![]);
         mask.edge_smoothness = 0.3;
-        layer.mask = Some(mask);
-
-        // Edge smoothing is now rendered (additive with feather), not rejected.
-        let result = Plan::new(&graph(vec![Layer::group("Group", vec![layer])]), None);
-        assert!(result.is_ok());
+        let plan = |mask: &Mask| {
+            let mut layer = Layer::exposure(1.0);
+            layer.mask = Some(mask.clone());
+            Plan::new(&graph(vec![Layer::group("Group", vec![layer])]), None).unwrap()
+        };
+        assert!(!plan(&mask).has_filters());
+        mask.components.push(lumenark_core::MaskComponent {
+            combine: lumenark_core::MaskCombine::Add,
+            shape: lumenark_core::MaskShape::LuminanceRange {
+                min: 0.0,
+                max: 0.5,
+                smoothness: 0.0,
+            },
+        });
+        assert!(plan(&mask).has_filters());
+        assert!(plan(&mask).reach(1.0) > 0);
     }
 
     #[test]

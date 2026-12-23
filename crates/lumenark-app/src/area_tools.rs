@@ -8,7 +8,7 @@ use lumenark_services::{add_layer, add_mask_component, set_mask_component_shape}
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop_tabs::DevelopTab;
-use crate::layers_panel::shape_name;
+use crate::layers_panel::{shape_name, slider};
 use crate::mask_tools::{CanvasTool, DragLine, MIN_RADIUS};
 use crate::screen_map::ScreenMap;
 use crate::tasks::{TaskError, TaskResult};
@@ -18,6 +18,9 @@ const MIN_BOX: f32 = 8.0;
 
 /// Feather of layers that start with a radial gradient.
 const RADIAL_FEATHER: f32 = 0.5;
+
+/// Side of the squares that show the colors of a range, in points.
+const SWATCH: f32 = 18.0;
 
 /// A subject that is searched, and where its mask belongs.
 #[derive(Debug, Clone, Copy)]
@@ -54,6 +57,12 @@ impl LumenarkApp {
                 max: 1.0,
                 smoothness: 0.1,
             }),
+            // Nothing is selected before the user picks a color.
+            CanvasTool::PickRangeColor => {
+                if let Some(index) = self.existing_component(&color_range(Vec::new())) {
+                    self.mask_tools.select(index);
+                }
+            }
             _ => {}
         }
         self.mask_tools.tool = tool;
@@ -65,26 +74,115 @@ impl LumenarkApp {
         }
     }
 
-    /// Edit the part of the selected layer's mask that has the same kind as `shape`. Add
-    /// `shape` if there is none.
-    fn choose_component(&mut self, shape: MaskShape) {
-        let kind = std::mem::discriminant(&shape);
+    /// The part of the selected layer's mask that has the same kind as `shape`. If there are
+    /// several, the edited one is preferred.
+    fn existing_component(&self, shape: &MaskShape) -> Option<usize> {
+        let kind = std::mem::discriminant(shape);
         let layer = self.session.as_ref().zip(self.selection.primary());
         let layer = layer.and_then(|(session, id)| session.graph().layer(id));
         let mask = layer.and_then(|layer| layer.mask.as_ref());
         let is_same = |component: &MaskComponent| std::mem::discriminant(&component.shape) == kind;
-        let existing = mask.and_then(|mask| {
+        mask.and_then(|mask| {
             let current = mask.components.get(self.mask_tools.component);
             if current.is_some_and(is_same) {
                 return Some(self.mask_tools.component);
             }
             mask.components.iter().rposition(is_same)
-        });
-        match existing {
+        })
+    }
+
+    /// Edit the part of the selected layer's mask that has the same kind as `shape`. Add
+    /// `shape` if there is none.
+    fn choose_component(&mut self, shape: MaskShape) {
+        match self.existing_component(&shape) {
             Some(index) => self.mask_tools.select(index),
             None => {
                 self.add_mask(self.selection.primary(), shape);
             }
+        }
+    }
+
+    /// Select the color at a position in the edited color range, or in a new one. `is_added`
+    /// keeps the other colors.
+    pub(crate) fn pick_range_color(&mut self, position: [f32; 2], is_added: bool) {
+        let Some(session) = &self.session else { return };
+        let color = session.range_color_at(position);
+        let layer = self.selection.primary();
+        let edited = layer.and_then(|id| {
+            let mask = session.graph().layer(id)?.mask.as_ref()?;
+            let component = mask.components.get(self.mask_tools.component)?;
+            Some((id, component.shape.clone()))
+        });
+        if let Some((id, mut shape)) = edited
+            && let MaskShape::ColorRange { colors, .. } = &mut shape
+        {
+            if !is_added {
+                colors.clear();
+            }
+            colors.push(color);
+            self.change_component(id, shape);
+        } else {
+            self.add_mask(layer, color_range(vec![color]));
+        }
+        // More colors can follow.
+        self.mask_tools.tool = if is_added {
+            CanvasTool::PickRangeColor
+        } else {
+            CanvasTool::None
+        };
+    }
+
+    fn change_component(&mut self, layer: LayerId, shape: MaskShape) {
+        let index = self.mask_tools.component;
+        self.edit("Failed to change mask", |session| {
+            set_mask_component_shape(session, layer, index, shape)
+        });
+    }
+
+    /// Render the settings of a color range.
+    pub(crate) fn ui_color_range(&mut self, ui: &mut egui::Ui, layer: LayerId, shape: &MaskShape) {
+        let mut changed = shape.clone();
+        let MaskShape::ColorRange {
+            colors,
+            tolerance,
+            smoothness,
+        } = &mut changed
+        else {
+            return;
+        };
+        let mut removed = None;
+        ui.horizontal_wrapped(|ui| {
+            let can_remove = colors.len() > 1;
+            for (index, color) in colors.iter().enumerate() {
+                let [r, g, b] = color.map(|value| (value * 255.0).round() as u8);
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::Vec2::splat(SWATCH), egui::Sense::click());
+                ui.painter()
+                    .rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
+                if can_remove && response.on_hover_text("Click to remove").clicked() {
+                    removed = Some(index);
+                }
+            }
+            let is_picking = self.mask_tools.tool == CanvasTool::PickRangeColor;
+            if ui
+                .selectable_label(is_picking, "Pick from photo")
+                .on_hover_text("Click on a color in the photo. Shift+click adds another color")
+                .clicked()
+            {
+                self.mask_tools.tool = if is_picking {
+                    CanvasTool::None
+                } else {
+                    CanvasTool::PickRangeColor
+                };
+            }
+        });
+        if let Some(index) = removed {
+            colors.remove(index);
+        }
+        *tolerance = slider(ui, "Tolerance", *tolerance).unwrap_or(*tolerance);
+        *smoothness = slider(ui, "Smoothness", *smoothness).unwrap_or(*smoothness);
+        if changed != *shape {
+            self.change_component(layer, changed);
         }
     }
 
@@ -235,6 +333,9 @@ impl LumenarkApp {
                 CanvasTool::DrawLinear => "Drag from the full effect to where it ends",
                 CanvasTool::DrawRadial => "Drag from the center to the edge",
                 CanvasTool::PickLuminance => "Click on the brightness to select",
+                CanvasTool::PickRangeColor => {
+                    "Click on the color to select. Shift+click adds another color"
+                }
                 CanvasTool::DrawSubject => "Drag a box around the whole subject",
                 CanvasTool::PickMixerColor => "Click on the color to change",
                 CanvasTool::PickGrey => "Click on something that should be grey",
@@ -247,6 +348,15 @@ impl LumenarkApp {
         let place = Align2::LEFT_BOTTOM.anchor_size(corner, text.size() + vec2(16.0, 10.0));
         painter.rect_filled(place, 4.0, Color32::from_black_alpha(190));
         painter.galley(place.min + vec2(8.0, 5.0), text, Color32::WHITE);
+    }
+}
+
+/// A range with the settings that it starts with.
+fn color_range(colors: Vec<[f32; 3]>) -> MaskShape {
+    MaskShape::ColorRange {
+        colors,
+        tolerance: 0.2,
+        smoothness: 0.2,
     }
 }
 

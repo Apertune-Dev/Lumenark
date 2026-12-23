@@ -9,6 +9,7 @@ mod color_grade;
 mod color_space;
 mod edit_graph;
 mod edit_graph_v1;
+mod edit_graph_v10;
 mod edit_graph_v2;
 mod edit_graph_v3;
 mod edit_graph_v4;

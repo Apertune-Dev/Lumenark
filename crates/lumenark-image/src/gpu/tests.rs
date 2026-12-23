@@ -471,8 +471,9 @@ fn test_every_mask_shape_and_combination() {
             smoothness: 0.1,
         },
         MaskShape::ColorRange {
-            color: [0.8, 0.3, 0.5],
+            colors: vec![[0.8, 0.3, 0.5], [0.2, 0.3, 0.6]],
             tolerance: 0.2,
+            smoothness: 0.2,
         },
         brush(),
     ];
@@ -1017,6 +1018,40 @@ fn test_filters() {
         straightened.geometry.angle = 3.0;
         compare("straightened with filters", &image, &straightened, view);
     }
+}
+
+#[test]
+fn test_smoothed_ranges() {
+    let ranges = [
+        MaskShape::LuminanceRange {
+            min: 0.3,
+            max: 0.6,
+            smoothness: 0.2,
+        },
+        MaskShape::ColorRange {
+            colors: vec![[0.8, 0.5, 0.5]],
+            tolerance: 0.2,
+            smoothness: 0.4,
+        },
+    ];
+    let layers = ranges.into_iter().zip([0.5, 0.8]).map(|(shape, amount)| {
+        let mut layer = Layer::exposure(-1.0);
+        let combine = MaskCombine::Add;
+        let mut mask = Mask::new(vec![MaskComponent { combine, shape }]);
+        mask.edge_smoothness = amount;
+        layer.mask = Some(mask);
+        layer
+    });
+    let mut edits = graph(layers.collect());
+    let image = muted_photo(64, 48);
+    let compare = |case, image: &RgbaImage, graph: &EditGraph, view| {
+        compare_within(2, case, image, graph, view);
+    };
+    compare("smoothed ranges", &image, &edits, View::full([64, 48]));
+    // The other smoothing is still used after a filter.
+    edits.layers.push(filtered_graph().layers.remove(0));
+    edits.layers.push(edits.layers[0].clone());
+    compare("ranges and filters", &image, &edits, View::full([64, 48]));
 }
 
 #[test]

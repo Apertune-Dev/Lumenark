@@ -62,6 +62,27 @@ fn from_lab(lab: Rgb) -> Rgb {
     multiply(&WIDE_FROM_CONES, roots.map(|root| root * root * root))
 }
 
+/// Position of a color of the photo (linear sRGB) for color ranges. The distance between two
+/// positions says how different the colors look, in parts of the largest tolerance.
+///
+/// Hue and saturation count most: an object has the same ones in light and in shadow.
+pub fn range_position(light: Rgb) -> Rgb {
+    /// Distance at the largest tolerance.
+    const FARTHEST: f32 = 0.3;
+    const LIGHTNESS_WEIGHT: f32 = 0.25;
+    /// Added to the lightness, because dark areas have hardly any reliable color.
+    const DARK: f32 = 0.1;
+
+    let light = light.map(|light| light.clamp(0.0, 1.0));
+    let [lightness, a, b] = to_lab(multiply(&WIDE_FROM_SRGB, light));
+    let scale = 1.0 / (FARTHEST * (lightness + DARK));
+    [
+        lightness * (LIGHTNESS_WEIGHT / FARTHEST),
+        a * scale,
+        b * scale,
+    ]
+}
+
 /// Like [`from_lab`], but less saturated if values were negative otherwise. Cutting them off
 /// would change the hue.
 fn from_lab_in_range(lab: Rgb) -> Rgb {

@@ -1,4 +1,4 @@
-//! Masks that are prepared before rendering: brush strokes and found subjects.
+//! Masks that are prepared before rendering: brush strokes, colors, and found subjects.
 //!
 //! Brush strokes are split into short pieces that a renderer can skip.
 //! The strength of a stroke depends on the distance to its path, which must be
@@ -6,6 +6,8 @@
 
 use lumenark_core::{BrushStroke, Mask, MaskImage, MaskShape};
 
+use crate::color::{Rgb, decode};
+use crate::grade;
 use crate::subject::blur;
 
 /// Path segments in one piece.
@@ -34,6 +36,8 @@ pub enum Prepared {
     /// The settings of the shape are enough.
     Nothing,
     Brush(Vec<Piece>),
+    /// Colors to select, see [`grade::range_position`].
+    Colors(Vec<Rgb>),
     Picture(Picture),
 }
 
@@ -95,7 +99,11 @@ pub fn prepare(mask: &Mask) -> Vec<Prepared> {
                 Prepared::Brush(strokes.iter().flat_map(split).collect())
             }
             MaskShape::Subject { image, .. } => {
-                Prepared::Picture(Picture::new(image, mask.feather + mask.edge_smoothness))
+                Prepared::Picture(Picture::new(image, mask.feather))
+            }
+            MaskShape::ColorRange { colors, .. } => {
+                let place = |color: &Rgb| grade::range_position(color.map(decode));
+                Prepared::Colors(colors.iter().map(place).collect())
             }
             _ => Prepared::Nothing,
         })

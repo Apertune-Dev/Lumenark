@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use tracing::error;
 use wgpu::util::DeviceExt;
 
+use crate::detail::Filter;
 use crate::display::Display;
 use crate::error::ImageError;
 use crate::histogram::{Histogram, sample_view};
@@ -421,6 +422,8 @@ impl GpuRenderer {
         let original = frame.sample(source);
         let mut current = original.clone();
         let mut backdrops: Vec<wgpu::Texture> = Vec::new();
+        // The photo for ranges in masks.
+        let mut smoothed: Vec<(Filter, wgpu::Texture)> = Vec::new();
 
         // Fuse consecutive uniform Gain steps into single passes.
         // N exposure layers with no mask become 1 compute pass instead of N.
@@ -452,7 +455,17 @@ impl GpuRenderer {
                     (below, &Operation::Gain(1.0), combine)
                 }
             };
-            let result = frame.combine(&below, &current, &original, operation, combine);
+            if let Some(filter) = combine.smoothing.filter(|_| !view.full_detail)
+                && !smoothed.iter().any(|(other, _)| *other == filter)
+                && let Some(guide) = frame.filter(&original, &filter)
+            {
+                smoothed.push((filter, guide));
+            }
+            let guide = smoothed
+                .iter()
+                .find(|(filter, _)| Some(*filter) == combine.smoothing)
+                .map_or(&original, |(_, guide)| guide);
+            let result = frame.combine(&below, &current, guide, operation, combine);
 
             // Reuse textures that no later step reads.
             let mut finished = vec![current];
@@ -468,6 +481,8 @@ impl GpuRenderer {
         }
 
         self.queue.submit([frame.encoder.finish()]);
+        let guides = smoothed.into_iter().map(|(_, guide)| guide);
+        frame.pool.textures.extend(guides);
         if current != original {
             frame.pool.textures.push(original);
         }

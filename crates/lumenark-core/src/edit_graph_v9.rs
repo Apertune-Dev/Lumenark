@@ -5,13 +5,12 @@
 use serde_json::{Value, json};
 
 use crate::color_grade::BlackWhite;
-use crate::edit_graph::EditGraph as CurrentGraph;
 use crate::edit_graph_v5::for_all_adjustments;
 use crate::effects::{Grain, Vignette};
 use crate::error::CoreError;
 
-/// Convert to the current format.
-pub fn upgrade(mut graph: Value) -> Result<CurrentGraph, CoreError> {
+/// Convert to version 10.
+pub fn upgrade(mut graph: Value) -> Result<Value, CoreError> {
     let black_white = serde_json::to_value(BlackWhite::default())?;
     let vignette = serde_json::to_value(Vignette::default())?;
     let grain = serde_json::to_value(Grain::default())?;
@@ -20,14 +19,14 @@ pub fn upgrade(mut graph: Value) -> Result<CurrentGraph, CoreError> {
         adjustments["vignette"] = vignette.clone();
         adjustments["grain"] = grain.clone();
     });
-    graph["version"] = json!(CurrentGraph::CURRENT_VERSION);
-    Ok(serde_json::from_value(graph)?)
+    graph["version"] = json!(10);
+    Ok(graph)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edit_graph::{Layer, LayerType};
+    use crate::edit_graph::{EditGraph as CurrentGraph, Layer, LayerType};
     use crate::image_ref::ImageId;
 
     #[test]

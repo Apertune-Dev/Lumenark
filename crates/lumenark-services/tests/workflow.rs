@@ -677,6 +677,8 @@ fn pickers_subjects_and_layer_thumbnails_see_repairs() {
     assert!(subject(&session)[0] > 200);
     assert!(thumbnail(&session)[1] < 60);
     let red = session.luminance_at(middle);
+    let red_color = session.range_color_at(middle);
+    assert!(red_color[0] > red_color[1] + 0.3);
 
     let settings = RepairSettings {
         radius: 0.075,
@@ -686,6 +688,8 @@ fn pickers_subjects_and_layer_thumbnails_see_repairs() {
     assert_eq!(session.mixer_color_at(middle, None), None);
     assert!((session.luminance_at(middle) - 120.0 / 255.0).abs() < 0.01);
     assert!((red - 120.0 / 255.0).abs() > 0.05);
+    let [r, g, b] = session.range_color_at(middle);
+    assert!((r - g).abs() < 0.01 && (g - b).abs() < 0.01);
     assert!(thumbnail(&session)[1].abs_diff(120) <= 1);
     let [blemish, blue] = subject(&session);
     assert!(blemish < 50 && blue > 200, "{blemish}, {blue}");

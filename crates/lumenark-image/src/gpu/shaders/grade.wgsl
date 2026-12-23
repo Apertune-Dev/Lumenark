@@ -2,18 +2,30 @@
 
 const RADIANS = 0.017453293;
 
-fn mix_colors(wide: vec3f) -> vec3f {
+fn to_lab(wide: vec3f) -> vec3f {
     let cones = max(vec3f(0.0), vec3f(
         dot(wide, vec3f(0.6167558, 0.3601984, 0.0230458)),
         dot(wide, vec3f(0.2651331, 0.6358394, 0.0990276)),
         dot(wide, vec3f(0.1001026, 0.2039065, 0.6959908)),
     ));
     let roots = pow(cones, vec3f(1.0 / 3.0));
-    let lightness = dot(roots, vec3f(0.2104543, 0.7936178, -0.004072));
-    let color = vec2f(
+    return vec3f(
+        dot(roots, vec3f(0.2104543, 0.7936178, -0.004072)),
         dot(roots, vec3f(1.9779985, -2.4285922, 0.4505937)),
         dot(roots, vec3f(0.025904, 0.7827718, -0.8086758)),
     );
+}
+
+// Position of a color of the photo for color ranges.
+fn range_position(light: vec3f) -> vec3f {
+    let lab = to_lab(to_wide(clip(light)));
+    return vec3f(lab.x * 0.25, lab.yz / (lab.x + 0.1)) / 0.3;
+}
+
+fn mix_colors(wide: vec3f) -> vec3f {
+    let before = to_lab(wide);
+    let lightness = before.x;
+    let color = before.yz;
     let chroma = length(color);
     if chroma <= 1e-6 {
         return wide;
