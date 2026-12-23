@@ -230,6 +230,9 @@ fn masks_can_be_edited_inside_groups() {
     set_mask_component_combine(&mut session, b, 0, MaskCombine::Subtract).unwrap();
     set_mask_feather(&mut session, b, 2.0).unwrap();
     set_mask_density(&mut session, b, -1.0).unwrap();
+    set_mask_edge_smoothness(&mut session, b, 2.0).unwrap();
+    let mask = session.graph().layer(b).unwrap().mask.as_ref().unwrap();
+    assert_eq!(mask.edge_smoothness, 1.0);
     set_mask_inverted(&mut session, b, true).unwrap();
 
     let mask = layer(&session, "b").mask.clone().unwrap();

@@ -30,7 +30,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
   automatically, and copy repairs to other photos
 - **Lens:** correct distortion, color fringes, and dark corners with a profile or by hand
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails
-- **Masks:** gradients, brush, brightness range, and subject by color, edited on the photo
+- **Masks:** gradients, brush, brightness range, color range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies
 - **Export:** single and mass export with presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print
@@ -67,6 +67,7 @@ fallback. There is no release yet.
 | Spot removal | Heal and clone spots and painted lines, below all layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/spot-removal/)) |
 | Perspective correction | Vertical and horizontal, automatic or by drawn lines, in the Crop tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/perspective/)) |
 | Black and white, vignette, and grain | In the Color and Detail tabs, for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/black-white-effects/)) |
+| Color range masks | Select colors with an eyedropper, and ignore noise in brightness and color ranges | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-range-mask/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -90,7 +91,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The user has to choose the color space of the screen. It is not detected, and there is only one setting for all screens. Table-based profiles are sampled as an approximation | Unassigned |
 | Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
-| Color range and AI masks can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings | Unassigned |
+| AI masks can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings | Unassigned |
 | Perspective is corrected as for a common wide-angle lens, not the one of the photo, so proportions can be off by about a percent, and more for strong corrections. Finding lines was tested with few photos | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
 | Purple and green fringes at bright edges cannot be removed. Own lens profiles cannot be imported | Unassigned |

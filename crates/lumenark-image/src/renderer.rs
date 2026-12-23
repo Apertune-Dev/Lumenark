@@ -637,6 +637,13 @@ impl Photo {
         grade::mixer_color(color)
     }
 
+    /// The sRGB-encoded color of the photo without adjustments at a position given as fractions
+    /// of its size, for color range masks.
+    pub fn range_color_at(&self, position: [f32; 2], graph: &EditGraph) -> [f32; 3] {
+        let color = self.average_color(position, graph);
+        color.map(|light| crate::color::encode(light.clamp(0.0, 1.0)))
+    }
+
     /// The color of the photo with repairs, but without other edits, around a position in the
     /// photo with a corrected lens. In linear light.
     fn average_color(&self, position: [f32; 2], graph: &EditGraph) -> [f32; 3] {

@@ -40,6 +40,8 @@ pub enum CanvasTool {
     Brush,
     /// Choose the brightness of a luminance range mask.
     PickLuminance,
+    /// Choose the color of a color range mask.
+    PickRangeColor,
     /// Draw a linear gradient.
     DrawLinear,
     /// Draw a radial gradient.
@@ -64,6 +66,7 @@ impl CanvasTool {
             self,
             Self::Brush
                 | Self::PickLuminance
+                | Self::PickRangeColor
                 | Self::DrawLinear
                 | Self::DrawRadial
                 | Self::DrawSubject

@@ -27,6 +27,17 @@ const PLASTER: [(f32, f32); 9] = [
     (11.5, 1.8),
 ];
 
+/// The curve of the arrow for undoing.
+const TURN: [(f32, f32); 7] = [
+    (15.0, 5.0),
+    (10.0, 3.0),
+    (5.0, 5.0),
+    (3.0, 9.0),
+    (5.0, 13.0),
+    (10.0, 15.0),
+    (15.0, 13.0),
+];
+
 /// Also used for the tabs beside the photo.
 #[derive(Clone, Copy)]
 pub enum Icon {
@@ -37,6 +48,7 @@ pub enum Icon {
     Linear,
     Radial,
     Brightness,
+    Dropper,
     Subject,
     Before,
     Mask,
@@ -71,7 +83,7 @@ impl LumenarkApp {
 
         let shortcuts = self.settings.shortcuts.clone();
         // (tool, icon, name, help, optional shortcut action)
-        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 7] = [
+        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 8] = [
             (
                 CanvasTool::None,
                 Icon::Move,
@@ -112,6 +124,13 @@ impl LumenarkApp {
                 Icon::Brightness,
                 "Brightness",
                 "Click on the photo to select everything with that brightness",
+                None,
+            ),
+            (
+                CanvasTool::PickRangeColor,
+                Icon::Dropper,
+                "Color",
+                "Click on the photo to select everything with that color",
                 None,
             ),
             (
@@ -344,6 +363,19 @@ impl Icon {
                         .line_segment([center + direction * 6.0, center + direction * 8.0], stroke);
                 }
             }
+            Self::Dropper => {
+                line(&[
+                    (10.5, 5.5),
+                    (3.5, 12.5),
+                    (2.5, 15.5),
+                    (5.5, 14.5),
+                    (12.5, 7.5),
+                ]);
+                line(&[(8.5, 3.5), (14.5, 9.5)]);
+                let bulb = [(10.8, 5.2), (13.5, 2.0), (16.0, 4.5), (12.8, 7.2)];
+                let bulb = bulb.map(|(x, y)| at(x, y)).to_vec();
+                painter.add(Shape::convex_polygon(bulb, color, Stroke::NONE));
+            }
             Self::Subject => {
                 painter.circle_stroke(at(9.0, 7.0), 2.5, stroke);
                 line(&[(4.5, 14.0), (6.0, 11.5), (12.0, 11.5), (13.5, 14.0)]);
@@ -401,18 +433,7 @@ impl Icon {
             }
             Self::Undo => {
                 // Curved arrow pointing left.
-                painter.add(Shape::line(
-                    vec![
-                        at(15.0, 5.0),
-                        at(10.0, 3.0),
-                        at(5.0, 5.0),
-                        at(3.0, 9.0),
-                        at(5.0, 13.0),
-                        at(10.0, 15.0),
-                        at(15.0, 13.0),
-                    ],
-                    stroke,
-                ));
+                line(&TURN);
                 line(&[(3.0, 9.0), (7.0, 6.0)]);
                 line(&[(3.0, 9.0), (7.0, 12.0)]);
             }

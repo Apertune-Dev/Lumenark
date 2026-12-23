@@ -111,19 +111,33 @@ fn test_range_masks_ignore_edits_below() {
 }
 
 #[test]
-fn test_edge_smoothness_is_rendered() {
-    let mut layer = Layer::exposure(1.0);
-    let mut mask = full_mask();
-    mask.edge_smoothness = 0.5;
-    layer.mask = Some(mask);
-
-    let mut img = photo(4, 4);
-    // Edge smoothing is now supported — the edit should apply successfully.
-    let result = apply_edit_graph(&mut img, &graph(vec![layer]));
-    assert!(
-        result.is_ok(),
-        "edge smoothing should not be an unsupported edit"
-    );
+fn test_edge_smoothness_ignores_noise_in_ranges() {
+    // Every other pixel is too dark for the range.
+    let mut noisy = photo(64, 64);
+    for (x, y, pixel) in noisy.enumerate_pixels_mut() {
+        let grey = if (x + y) % 2 == 0 { 140 } else { 116 };
+        *pixel = image::Rgba([grey, grey, grey, 255]);
+    }
+    let mut mask = Mask::new(vec![MaskComponent {
+        combine: MaskCombine::Add,
+        shape: MaskShape::LuminanceRange {
+            min: 0.48,
+            max: 1.0,
+            smoothness: 0.0,
+        },
+    }]);
+    let brightest_change = |mask: &Mask| {
+        let mut layer = Layer::exposure(-1.0);
+        layer.mask = Some(mask.clone());
+        let mut result = noisy.clone();
+        apply_edit_graph(&mut result, &graph(vec![layer])).unwrap();
+        [32, 33].map(|x| noisy.get_pixel(x, 32)[0] - result.get_pixel(x, 32)[0])
+    };
+    let [bright, dark] = brightest_change(&mask);
+    assert!(bright > 20 && dark == 0, "{bright} {dark}");
+    mask.edge_smoothness = 1.0;
+    let [bright, dark] = brightest_change(&mask);
+    assert!(bright > 20 && dark > 20, "{bright} {dark}");
 }
 
 #[test]

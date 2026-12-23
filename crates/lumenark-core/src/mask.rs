@@ -18,14 +18,24 @@ pub struct Mask {
     pub inverted: bool,
     /// Edge softness (0.0 to 1.0). Widens the transition of every shape.
     pub feather: f32,
-    /// Edge smoothing (0.0 to 1.0). Additive with feather — further widens
-    /// the transition zone for softer mask edges.
+    /// How much noise and fine texture brightness and color ranges ignore (0.0 to 1.0).
+    /// Has no effect on other shapes, whose edges are always smooth.
     pub edge_smoothness: f32,
     /// Overall strength (0.0 to 1.0).
     pub density: f32,
 }
 
 impl Mask {
+    /// Whether the mask depends on the colors of the photo itself.
+    pub fn has_ranges(&self) -> bool {
+        self.components.iter().any(|component| {
+            matches!(
+                component.shape,
+                MaskShape::LuminanceRange { .. } | MaskShape::ColorRange { .. }
+            )
+        })
+    }
+
     /// Create a full-strength mask without refinements.
     pub fn new(components: Vec<MaskComponent>) -> Self {
         Self {
@@ -67,8 +77,15 @@ pub enum MaskShape {
     },
     /// Pixels within a brightness range, as sRGB-encoded luminance.
     LuminanceRange { min: f32, max: f32, smoothness: f32 },
-    /// Pixels similar to a sampled sRGB color.
-    ColorRange { color: [f32; 3], tolerance: f32 },
+    /// Pixels similar to any of the sampled colors.
+    ColorRange {
+        /// sRGB-encoded.
+        colors: Vec<[f32; 3]>,
+        /// How different a selected color can be (0.0 to 1.0).
+        tolerance: f32,
+        /// How gradually the selection ends (0.0 to 1.0).
+        smoothness: f32,
+    },
     /// Freehand brush strokes, painted in order.
     Brush { strokes: Vec<BrushStroke> },
     /// A subject that the app found inside an area that the user marked.

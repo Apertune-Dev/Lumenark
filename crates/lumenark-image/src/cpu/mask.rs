@@ -4,6 +4,7 @@ use lumenark_core::{Mask, MaskCombine, MaskShape};
 
 use crate::brush::{Piece, Prepared};
 use crate::color::{Rgb, encode, luminance};
+use crate::grade::range_position;
 
 /// The pixel a mask is evaluated for.
 #[derive(Clone, Copy)]
@@ -20,17 +21,17 @@ pub struct MaskInput {
 ///
 /// `prepared` belongs to the components of the mask, see [`crate::brush`].
 pub fn strength(mask: &Mask, prepared: &[Prepared], input: MaskInput) -> f32 {
-    // Edge smoothing widens the transition zone, creating softer edges.
-    // It is additive with feather: both control the smoothstep width.
-    let effective_feather = mask.feather + mask.edge_smoothness;
     let mut selected = 0.0_f32;
     for (component, prepared) in mask.components.iter().zip(prepared) {
         let shape = match prepared {
-            Prepared::Brush(pieces) => brush_strength(pieces, effective_feather, input),
+            Prepared::Brush(pieces) => brush_strength(pieces, mask.feather, input),
             Prepared::Picture(picture) => {
                 picture.at([0, 1].map(|axis| input.position[axis] / input.image_size[axis]))
             }
-            Prepared::Nothing => shape_strength(&component.shape, effective_feather, input),
+            Prepared::Colors(colors) => {
+                color_strength(&component.shape, colors, mask.feather, input.original)
+            }
+            Prepared::Nothing => shape_strength(&component.shape, mask.feather, input),
         };
         selected = match component.combine {
             MaskCombine::Add => selected.max(shape),
@@ -92,22 +93,33 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
             let soft = smoothness + feather;
             fade(-min, soft - min, -luminance) * fade(*max, max + soft, luminance)
         }
-        MaskShape::ColorRange { color, tolerance } => {
-            let distance_squared: f32 = visible(input.original)
-                .iter()
-                .zip(color)
-                .map(|(channel, target)| (encode(*channel) - target).powi(2))
-                .sum();
-            let distance = (distance_squared / 3.0).sqrt();
-            fade(*tolerance, tolerance + feather, distance)
-        }
-        // Brushes and subjects are prepared. AI masks have a storage format, but
+        // Brushes, colors, and subjects are prepared. AI masks have a storage format, but
         // nothing creates them yet.
-        MaskShape::Brush { .. }
+        MaskShape::ColorRange { .. }
+        | MaskShape::Brush { .. }
         | MaskShape::Subject { .. }
         | MaskShape::AiSubject { .. }
         | MaskShape::AiSky { .. } => 0.0,
     }
+}
+
+/// How similar a color is to the nearest one of `colors`.
+fn color_strength(shape: &MaskShape, colors: &[Rgb], feather: f32, original: Rgb) -> f32 {
+    let MaskShape::ColorRange {
+        tolerance,
+        smoothness,
+        ..
+    } = shape
+    else {
+        return 0.0;
+    };
+    let place = range_position(original);
+    let distances = colors.iter().map(|color| {
+        let squares = place.iter().zip(color).map(|(a, b)| (a - b).powi(2));
+        squares.sum::<f32>().sqrt()
+    });
+    let nearest = distances.fold(f32::MAX, f32::min);
+    fade(*tolerance, tolerance + smoothness + feather, nearest)
 }
 
 /// Paint the strokes one after another. Erasing only affects earlier strokes.
@@ -273,12 +285,19 @@ mod tests {
     #[test]
     fn test_color_range() {
         let shape = MaskShape::ColorRange {
-            color: [1.0, 0.0, 0.0],
-            tolerance: 0.1,
+            colors: vec![[1.0, 0.0, 0.0], [0.5, 0.6, 0.9]],
+            tolerance: 0.2,
+            smoothness: 0.0,
         };
         let mask = mask(vec![(MaskCombine::Add, shape)]);
-        assert_close(with_color(&mask, 0.5, 0.5, [1.0, 0.0, 0.0]), 1.0);
-        assert_close(with_color(&mask, 0.5, 0.5, [0.0, 0.0, 1.0]), 0.0);
+        let of = |color| with_color(&mask, 0.5, 0.5, color);
+        assert_close(of([1.0, 0.0, 0.0]), 1.0);
+        // The same surface in the shadow.
+        assert_close(of([0.3, 0.0, 0.0]), 1.0);
+        assert_close(of([0.5, 0.6, 0.9].map(crate::color::decode)), 1.0);
+        for other in [[0.0, 0.0, 1.0], [0.3; 3], [0.9, 0.5, 0.0], [0.0; 3]] {
+            assert_close(of(other), 0.0);
+        }
     }
 
     fn stroke(points: Vec<[f32; 2]>, erase: bool) -> BrushStroke {
@@ -350,26 +369,5 @@ mod tests {
         assert_eq!(at(&mask, 0.5, 0.5), 1.0);
         mask.density = 0.4;
         assert_eq!(at(&mask, 0.5, 0.5), 0.4);
-    }
-
-    #[test]
-    fn test_edge_smoothness_softens_edges() {
-        let shape = MaskShape::LinearGradient {
-            start: [0.5, 0.2],
-            end: [0.5, 0.6],
-        };
-        let mut mask = mask(vec![(MaskCombine::Add, shape)]);
-
-        // Without smoothing: sharp transition at the gradient boundary.
-        let sharp_edge = at(&mask, 0.5, 0.65);
-        assert_close(sharp_edge, 0.0);
-
-        // With edge smoothing: the transition zone widens.
-        mask.edge_smoothness = 0.5;
-        let smooth_edge = at(&mask, 0.5, 0.65);
-        assert!(
-            smooth_edge > sharp_edge,
-            "edge_smoothness should widen the transition: {smooth_edge} > {sharp_edge}"
-        );
     }
 }

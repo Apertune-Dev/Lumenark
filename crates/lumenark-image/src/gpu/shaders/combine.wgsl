@@ -238,10 +238,16 @@ fn shape_strength(component: Component, position: vec2f, original: vec3f) -> f32
             let soft = a.z + feather;
             return fade(-a.x, soft - a.x, -encoded) * fade(a.y, a.y + soft, encoded);
         }
-        case 3u: { // color range: a = color, tolerance
-            let difference = encode(clip(original)) - a.rgb;
-            let distance = sqrt(dot(difference, difference) / 3.0);
-            return fade(a.w, a.w + feather, distance);
+        case 3u: { // color range: a = tolerance, smoothness
+            let place = range_position(original);
+            var nearest = 1e6;
+            for (var i = 0u; i < component.piece_count; i++) {
+                // Each color takes two points.
+                let first = component.first_piece + 2u * i;
+                let color = vec3f(points[first], points[first + 1u].x);
+                nearest = min(nearest, distance(place, color));
+            }
+            return fade(a.x, a.x + a.y + feather, nearest);
         }
         case 4u: {
             return brush_strength(component, position);

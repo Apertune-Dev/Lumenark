@@ -212,6 +212,11 @@ impl ImageSession {
         self.photo.luminance_at(position, &self.graph)
     }
 
+    /// The color to select with a color range mask at a position given as fractions of the size.
+    pub fn range_color_at(&self, position: [f32; 2]) -> [f32; 3] {
+        self.photo.range_color_at(position, &self.graph)
+    }
+
     /// Render the whole image at full resolution with all edits applied.
     pub fn render_full(&self, renderer: &Renderer) -> Result<LinearImage, ServiceError> {
         Ok(renderer.render_full(&self.photo, &self.graph)?)

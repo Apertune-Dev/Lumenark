@@ -159,7 +159,7 @@ impl CombineParams {
             has_mask: mask.is_some().into(),
             inverted: mask.is_some_and(|m| m.inverted).into(),
             component_count: mask.map_or(0, |m| m.components.len() as u32),
-            feather: mask.map_or(0.0, |m| m.feather + m.edge_smoothness),
+            feather: mask.map_or(0.0, |m| m.feather),
             density: mask.map_or(1.0, |m| m.density),
             kind,
             vibrance,
@@ -236,6 +236,11 @@ impl ShapeParams {
                         first_piece += shape.piece_count;
                         first_point += pieces.iter().map(|p| p.points.len()).sum::<usize>();
                     }
+                    Prepared::Colors(colors) => {
+                        shape.first_piece = first_point as u32;
+                        shape.piece_count = colors.len() as u32;
+                        first_point += 2 * colors.len();
+                    }
                     Prepared::Picture(picture) => {
                         shape.a = [picture.width as f32, picture.height as f32, 0.0, 0.0];
                         shape.first_piece = first_point as u32;
@@ -271,9 +276,10 @@ impl ShapeParams {
                 smoothness,
             } => (2, [min, max, smoothness, 0.0], [0.0; 4]),
             MaskShape::ColorRange {
-                color: [red, green, blue],
                 tolerance,
-            } => (3, [red, green, blue, tolerance], [0.0; 4]),
+                smoothness,
+                ..
+            } => (3, [tolerance, smoothness, 0.0, 0.0], [0.0; 4]),
             MaskShape::Brush { .. } => (4, [0.0; 4], [0.0; 4]),
             MaskShape::Subject { .. } => (5, [0.0; 4], [0.0; 4]),
             // AI masks have a storage format, but nothing creates them yet.
@@ -311,8 +317,8 @@ pub struct PieceParams {
 }
 
 impl PieceParams {
-    /// Parameters and points of all brushes, and the values of pictures as pairs between
-    /// the points. Never empty, like the shapes.
+    /// Parameters and points of all brushes, and the values of pictures and colors
+    /// as pairs between the points. Never empty, like the shapes.
     pub fn prepared(
         prepared: &[Prepared],
         [width, height]: [f32; 2],
@@ -323,6 +329,10 @@ impl PieceParams {
         for prepared in prepared {
             let brush = match prepared {
                 Prepared::Nothing => continue,
+                Prepared::Colors(colors) => {
+                    points.extend(colors.iter().flat_map(|[x, y, z]| [[*x, *y], [*z, 0.0]]));
+                    continue;
+                }
                 Prepared::Picture(picture) => {
                     let pairs = picture.values.chunks(2);
                     points.extend(pairs.map(|pair| [pair[0], pair.last().copied().unwrap_or(0.0)]));

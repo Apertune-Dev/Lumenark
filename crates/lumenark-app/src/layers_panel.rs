@@ -10,8 +10,8 @@ use lumenark_services::{
     ImageSession, ServiceError, clear_brush_strokes, duplicate_layer, group_layers, move_layer_to,
     remove_layer, remove_mask_component, rename_layer, reorder_layer, set_layer_adjustments,
     set_layer_blend_mode, set_layer_color_tag, set_layer_enabled, set_layer_opacity,
-    set_mask_component_combine, set_mask_component_shape, set_mask_density, set_mask_feather,
-    set_mask_inverted, ungroup_layers,
+    set_mask_component_combine, set_mask_component_shape, set_mask_density,
+    set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
 
 use crate::app::LumenarkApp;
@@ -35,11 +35,12 @@ const BLEND_MODES: [BlendMode; 13] = [
 ];
 
 /// Tools that choose the area of a layer.
-const AREA_TOOLS: [(CanvasTool, &str); 5] = [
+const AREA_TOOLS: [(CanvasTool, &str); 6] = [
     (CanvasTool::Brush, "Brush"),
     (CanvasTool::DrawLinear, "Linear gradient"),
     (CanvasTool::DrawRadial, "Radial gradient"),
     (CanvasTool::PickLuminance, "Brightness range"),
+    (CanvasTool::PickRangeColor, "Color range"),
     (CanvasTool::DrawSubject, "Subject"),
 ];
 
@@ -753,6 +754,17 @@ impl LumenarkApp {
                 set_mask_feather(session, layer, feather)
             });
         }
+        if mask.has_ranges() {
+            let smoothness = ui.scope(|ui| slider(ui, "Edge smoothness", mask.edge_smoothness));
+            smoothness
+                .response
+                .on_hover_text("Ignore noise and fine texture in brightness and color ranges");
+            if let Some(smoothness) = smoothness.inner {
+                self.edit("Failed to set edge smoothness", |session| {
+                    set_mask_edge_smoothness(session, layer, smoothness)
+                });
+            }
+        }
         if let Some(density) = slider(ui, "Density", mask.density) {
             self.edit("Failed to set density", |session| {
                 set_mask_density(session, layer, density)
@@ -818,9 +830,8 @@ impl LumenarkApp {
                      Subject tool, or paint with the brush.",
                 );
             }
-            MaskShape::ColorRange { .. }
-            | MaskShape::AiSubject { .. }
-            | MaskShape::AiSky { .. } => {}
+            MaskShape::ColorRange { .. } => self.ui_color_range(ui, layer, shape),
+            MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => {}
         }
     }
 
@@ -875,7 +886,7 @@ impl LumenarkApp {
 }
 
 /// A slider from 0 to 1. Returns the new value if the user changed it.
-fn slider(ui: &mut egui::Ui, name: &str, mut value: f32) -> Option<f32> {
+pub(crate) fn slider(ui: &mut egui::Ui, name: &str, mut value: f32) -> Option<f32> {
     ui.horizontal(|ui| {
         ui.label(name);
         ui.add(egui::Slider::new(&mut value, 0.0..=1.0).step_by(0.01))

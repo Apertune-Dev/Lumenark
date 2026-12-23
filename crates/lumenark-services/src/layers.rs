@@ -283,6 +283,21 @@ pub fn set_mask_feather(
     Ok(())
 }
 
+/// Set how much noise the ranges of a layer's mask ignore. Clamped to 0.0–1.0.
+pub fn set_mask_edge_smoothness(
+    session: &mut ImageSession,
+    layer_id: LayerId,
+    edge_smoothness: f32,
+) -> Result<(), ServiceError> {
+    let layer = find_layer_mut(session, layer_id)?;
+    let mask = layer
+        .mask
+        .as_mut()
+        .ok_or(ServiceError::MaskIndexOutOfBounds(0))?;
+    mask.edge_smoothness = edge_smoothness.clamp(0.0, 1.0);
+    Ok(())
+}
+
 /// Set the density (overall strength) of a layer's mask. Clamped to 0.0–1.0.
 pub fn set_mask_density(
     session: &mut ImageSession,

@@ -9,6 +9,7 @@ mod mask;
 use half::f16;
 
 use crate::color::Rgb;
+use crate::detail::Filter;
 use crate::effects::Place;
 use crate::linear_image::{LinearImage, Pixel};
 use crate::plan::{Combine, Operation, Plan, Step};
@@ -116,8 +117,9 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
         ..plan.clone()
     };
     let original = render_pixels(source, &unedited, view);
-    let input = |x, y| {
-        let [r, g, b, _] = original.get(x, y);
+    let mut smoothed: Vec<(Filter, LinearImage)> = Vec::new();
+    let input = |guide: &LinearImage, x, y| {
+        let [r, g, b, _] = guide.get(x, y);
         Input {
             mask: MaskInput {
                 position: sampling.position(x, y),
@@ -133,6 +135,21 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
     let mut steps = plan.steps.as_slice();
     while let Some(step) = steps.first() {
         let mut count = 1;
+        let smoothing = match step {
+            Step::Apply(_, how) | Step::EndGroup(how) => how.smoothing,
+            Step::Filter(_) | Step::BeginGroup => None,
+        };
+        if let Some(filter) = smoothing
+            && !smoothed.iter().any(|(other, _)| *other == filter)
+        {
+            let mut guide = original.clone();
+            filter::apply(&mut guide, &filter, pixel_step);
+            smoothed.push((filter, guide));
+        }
+        let guide = smoothed
+            .iter()
+            .find(|(filter, _)| Some(*filter) == smoothing)
+            .map_or(&original, |(_, guide)| guide);
         match step {
             Step::Filter(filter) => filter::apply(&mut current, filter, pixel_step),
             Step::BeginGroup => backdrops.push(current.clone()),
@@ -142,7 +159,8 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
                         for (x, pixel) in (0..).zip(row) {
                             let [r, g, b, alpha] = pixel.map(f16::to_f32);
                             let [red, green, blue, _] = below.get(x, y);
-                            let color = combine(how, input(x, y), [red, green, blue], [r, g, b]);
+                            let color =
+                                combine(how, input(guide, x, y), [red, green, blue], [r, g, b]);
                             *pixel = to_pixel(color, alpha);
                         }
                     });
@@ -150,13 +168,14 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
             }
             Step::Apply(..) => {
                 // All that follow each other at once, which is faster.
-                let is_simple = |step: &&Step| matches!(step, Step::Apply(..));
+                let is_simple = |step: &&Step| matches!(step, Step::Apply(_, how) if how.smoothing == smoothing);
                 count = steps.iter().take_while(is_simple).count();
                 let steps = &steps[..count];
                 current.for_each_row(|y, row, backdrops| {
                     for (x, pixel) in (0..).zip(row) {
                         let [r, g, b, alpha] = pixel.map(f16::to_f32);
-                        *pixel = to_pixel(run(steps, input(x, y), [r, g, b], backdrops), alpha);
+                        *pixel =
+                            to_pixel(run(steps, input(guide, x, y), [r, g, b], backdrops), alpha);
                     }
                 });
             }
