@@ -435,6 +435,9 @@ impl LumenarkApp {
                 TaskResult::Thumbnail { id, result } => {
                     self.library.thumbnails.finish(ctx, id, result);
                 }
+                TaskResult::AiTagged { id, result } => {
+                    self.finish_auto_tag(id, result);
+                }
             }
         }
     }

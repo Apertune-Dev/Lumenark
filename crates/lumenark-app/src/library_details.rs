@@ -49,6 +49,13 @@ impl LumenarkApp {
         if ui.button("Open").on_hover_text("Edit this photo").clicked() {
             action = Some(PhotoAction::Open);
         }
+        if ui
+            .button("Auto-Tag")
+            .on_hover_text("Suggest keywords using the assigned AI provider")
+            .clicked()
+        {
+            action = Some(PhotoAction::AutoTag);
+        }
 
         // Shows a value only if all photos have it.
         let same = |equal: &dyn Fn(&&lumenark_core::ImageRef) -> bool| images.iter().all(equal);

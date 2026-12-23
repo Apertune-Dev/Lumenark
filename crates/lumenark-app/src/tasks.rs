@@ -55,6 +55,11 @@ pub enum TaskResult {
         id: ImageId,
         result: Result<LoadedThumbnail, TaskError>,
     },
+    /// AI auto-tagging result for one photo.
+    AiTagged {
+        id: ImageId,
+        result: Result<Vec<String>, TaskError>,
+    },
 }
 
 /// Runs tasks and collects their results.
@@ -99,6 +104,25 @@ impl Tasks {
                 Ok(result) => result.map_err(TaskError::from),
                 Err(e) => Err(e.into()),
             };
+            // Fails only if the app is closing.
+            let _ = sender.send(to_result(result));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Run async `work` on the tokio runtime. For AI providers and other
+    /// async operations. `ctx` shows a new frame when it is done.
+    pub fn run_async<T: Send + 'static>(
+        &mut self,
+        ctx: &egui::Context,
+        work: impl std::future::Future<Output = Result<T, TaskError>> + Send + 'static,
+        to_result: impl FnOnce(Result<T, TaskError>) -> TaskResult + Send + 'static,
+    ) {
+        self.running += 1;
+        let sender = self.sender.clone();
+        let ctx = ctx.clone();
+        self.runtime.spawn(async move {
+            let result = work.await;
             // Fails only if the app is closing.
             let _ = sender.send(to_result(result));
             ctx.request_repaint();

@@ -120,6 +120,8 @@ pub(crate) enum PhotoAction {
     Export,
     /// Use the repairs that were copied in Develop.
     PasteRepairs,
+    /// Auto-tag the selected photos using the assigned AI provider.
+    AutoTag,
 }
 
 impl LibraryView {
@@ -993,6 +995,9 @@ impl LumenarkApp {
             PhotoAction::PasteRepairs => self.paste_repairs_to(ctx, &ids),
             PhotoAction::Export => {
                 self.mass_export.open(ids);
+            }
+            PhotoAction::AutoTag => {
+                self.start_auto_tag(ctx, &ids);
             }
         }
     }
