@@ -9,6 +9,7 @@ mod brush;
 mod color;
 mod cpu;
 mod decode;
+mod detail;
 mod display;
 mod encode;
 mod error;

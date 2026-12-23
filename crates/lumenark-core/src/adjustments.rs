@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-/// Range of all values except exposure. They are neutral at 0.
+/// Range of most values. They are neutral at 0.
 pub const ADJUSTMENT_RANGE: RangeInclusive<f32> = -100.0..=100.0;
 
 /// All adjustments. The background and every layer have their own.
@@ -12,10 +12,12 @@ pub const ADJUSTMENT_RANGE: RangeInclusive<f32> = -100.0..=100.0;
 /// They are applied in the order of the fields.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Adjustments {
+    pub noise_reduction: NoiseReduction,
     pub white_balance: WhiteBalance,
     pub light: Light,
     pub curves: ToneCurves,
     pub color: ColorStrength,
+    pub sharpening: Sharpening,
 }
 
 impl Adjustments {
@@ -36,23 +38,95 @@ impl Adjustments {
 /// A group of settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AdjustmentKind {
+    NoiseReduction,
     WhiteBalance,
     Light,
     Curves,
     Color,
+    Sharpening,
 }
 
 impl AdjustmentKind {
     /// In the order in which they are applied.
-    pub const ALL: [Self; 4] = [Self::WhiteBalance, Self::Light, Self::Curves, Self::Color];
+    pub const ALL: [Self; 6] = [
+        Self::NoiseReduction,
+        Self::WhiteBalance,
+        Self::Light,
+        Self::Curves,
+        Self::Color,
+        Self::Sharpening,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::NoiseReduction => "Noise Reduction",
             Self::WhiteBalance => "White Balance",
             Self::Light => "Light",
             Self::Curves => "Curves",
             Self::Color => "Color",
+            Self::Sharpening => "Sharpening",
         }
+    }
+}
+
+/// Range of settings that cannot be negative.
+pub const STRENGTH_RANGE: RangeInclusive<f32> = 0.0..=100.0;
+
+/// Removes noise. See [`STRENGTH_RANGE`] for all values.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct NoiseReduction {
+    /// How strong differences in brightness can be and still count as noise.
+    pub luminance: f32,
+    /// How carefully structures are kept that are hardly stronger than noise.
+    pub detail: f32,
+    /// How strong differences in color can be and still count as noise.
+    pub color: f32,
+}
+
+impl Default for NoiseReduction {
+    fn default() -> Self {
+        Self {
+            luminance: 0.0,
+            detail: 50.0,
+            color: 0.0,
+        }
+    }
+}
+
+impl NoiseReduction {
+    /// Whether this changes nothing.
+    pub fn is_neutral(&self) -> bool {
+        self.luminance <= 0.0 && self.color <= 0.0
+    }
+}
+
+/// Makes edges steeper.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Sharpening {
+    /// See [`STRENGTH_RANGE`].
+    pub amount: f32,
+    /// Size of the details in photo pixels. See [`RADIUS_RANGE`](Self::RADIUS_RANGE).
+    pub radius: f32,
+    /// Leaves out areas with less contrast. See [`STRENGTH_RANGE`].
+    pub threshold: f32,
+}
+
+impl Default for Sharpening {
+    fn default() -> Self {
+        Self {
+            amount: 0.0,
+            radius: 1.0,
+            threshold: 20.0,
+        }
+    }
+}
+
+impl Sharpening {
+    pub const RADIUS_RANGE: RangeInclusive<f32> = 0.5..=3.0;
+
+    /// Whether this changes nothing.
+    pub fn is_neutral(&self) -> bool {
+        self.amount <= 0.0
     }
 }
 

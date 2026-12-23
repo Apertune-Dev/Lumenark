@@ -27,6 +27,7 @@ use crate::import_dialog::Import;
 use crate::layers_panel::LayerSelection;
 use crate::lens_panel::LensPanel;
 use crate::library_view::LibraryView;
+use crate::loupe::Loupe;
 use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::preview::PreviewTexture;
 use crate::screen_map::ScreenMap;
@@ -111,6 +112,8 @@ pub struct LumenarkApp {
     pub(crate) renderer: Arc<Renderer>,
     /// The rendered preview of the session.
     preview: PreviewTexture,
+    /// A part of the photo at 100%.
+    pub(crate) loupe: Loupe,
     /// Histogram of the session.
     histogram: HistogramView,
     /// Zoom and pan of the canvas.
@@ -179,6 +182,7 @@ impl LumenarkApp {
             module: Module::Library,
             renderer: Arc::new(create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref())),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
+            loupe: Loupe::new(cc.wgpu_render_state.clone()),
             histogram: HistogramView::default(),
             canvas: ImageCanvas::default(),
             status_message: "Ready".to_string(),
@@ -220,7 +224,7 @@ impl LumenarkApp {
             Default::default()
         });
         self.renderer.set_display(display);
-        self.preview.invalidate();
+        self.invalidate_previews();
         self.library.thumbnails.invalidate_all();
     }
 
@@ -382,9 +386,15 @@ impl LumenarkApp {
         }
     }
 
+    /// Render everything that shows the photo again.
+    fn invalidate_previews(&mut self) {
+        self.preview.invalidate();
+        self.loupe.texture.invalidate();
+    }
+
     /// Update everything that depends on the edits of the previous image or variant.
     fn show_other_edits(&mut self) {
-        self.preview.invalidate();
+        self.invalidate_previews();
         self.histogram.invalidate();
         self.show_before = false;
         self.lens_panel.reset();
@@ -918,7 +928,7 @@ impl LumenarkApp {
     pub(crate) fn mark_edits_dirty(&mut self) {
         self.unsaved_edits = true;
         self.show_before = false;
-        self.preview.invalidate();
+        self.invalidate_previews();
         self.histogram.invalidate();
     }
 
@@ -1058,7 +1068,7 @@ impl LumenarkApp {
         let image_size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
-        self.canvas.ui(ui, image_size, |view| {
+        let clicked = self.canvas.ui(ui, image_size, |view| {
             result = self
                 .preview
                 .update(&ctx, &self.renderer, session, view, shown);
@@ -1075,6 +1085,7 @@ impl LumenarkApp {
         } else if self.module == Module::Develop && !self.show_before {
             self.ui_canvas_tools(ui, area, &map);
         }
+        self.ui_loupe_on_canvas(ui, area, drawn, clicked);
         self.ui_canvas_note(ui, area);
         self.canvas.ui_zoom(ui, area, image_size);
     }
@@ -1126,7 +1137,11 @@ impl LumenarkApp {
                 ui.add_space(6.0);
                 self.ui_develop_tabs(ui);
                 self.ui_variant_selector(ui);
-                self.ui_histogram(ui);
+                if self.develop_tab() == DevelopTab::Detail && self.session.is_some() {
+                    self.ui_loupe(ui);
+                } else {
+                    self.ui_histogram(ui);
+                }
                 self.ui_develop_tab(ui);
             });
         egui::Panel::top("tool_bar").show(ui, |ui| {
@@ -1286,7 +1301,7 @@ impl eframe::App for LumenarkApp {
         #[cfg(debug_assertions)]
         {
             if self.renderer.reload_changed_shaders() {
-                self.preview.invalidate();
+                self.invalidate_previews();
                 self.histogram.invalidate();
             }
             // Check again even without user input.

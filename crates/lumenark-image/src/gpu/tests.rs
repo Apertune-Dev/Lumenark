@@ -6,7 +6,7 @@ use image::{Rgba, RgbaImage};
 use lumenark_core::{
     Adjustments, BlendMode, BrushStroke, ColorSpace, ColorStrength, EditGraph, Fringes, Geometry,
     Layer, LensCorrection, LensProfile, Light, ManualLens, Mask, MaskCombine, MaskComponent,
-    MaskImage, MaskShape, WhiteBalance,
+    MaskImage, MaskShape, NoiseReduction, Sharpening, WhiteBalance,
 };
 
 use super::*;
@@ -73,13 +73,17 @@ fn assert_close(name: &str, case: &str, gpu: &LinearImage, cpu: &RgbaImage, tole
 ///
 /// Results may differ by 1, because a tie can round either way.
 fn compare(case: &str, image: &RgbaImage, graph: &EditGraph, view: View) {
+    compare_within(1, case, image, graph, view);
+}
+
+fn compare_within(tolerance: u8, case: &str, image: &RgbaImage, graph: &EditGraph, view: View) {
     let expected = render_view(&Source::new(image.clone()), graph, view).unwrap();
     for (name, renderer) in RENDERERS.iter() {
         let source = renderer.upload(&image.clone().into()).unwrap();
         let actual = renderer
             .render_to_image(&source, &plan(graph), view)
             .unwrap();
-        assert_close(name, case, &actual, &expected, 1);
+        assert_close(name, case, &actual, &expected, tolerance);
     }
 }
 
@@ -829,5 +833,109 @@ fn test_lens_correction() {
         let mut small = View::full(size);
         small.output = [30, 20];
         compare(&format!("{case} small"), &image, &graph, small);
+    }
+}
+
+/// Both filters, for a whole photo and in a layer with a mask.
+fn filtered_graph() -> EditGraph {
+    let noise_reduction = NoiseReduction {
+        luminance: 40.0,
+        detail: 60.0,
+        color: 50.0,
+    };
+    let sharpening = Sharpening {
+        amount: 70.0,
+        radius: 1.4,
+        threshold: 30.0,
+    };
+    let mut layer = Layer::exposure(0.7);
+    if let lumenark_core::LayerType::Adjustments(adjustments) = &mut layer.layer_type {
+        adjustments.noise_reduction = noise_reduction;
+        adjustments.sharpening = sharpening;
+        adjustments.light.contrast = 30.0;
+    }
+    layer.opacity = 0.8;
+    layer.mask = Some(Mask::new(vec![MaskComponent {
+        combine: MaskCombine::Add,
+        shape: MaskShape::LinearGradient {
+            start: [0.1, 0.2],
+            end: [0.9, 0.7],
+        },
+    }]));
+    let mut graph = graph(vec![Layer::group("Group", vec![layer])]);
+    graph.base.noise_reduction = noise_reduction;
+    graph.base.sharpening = sharpening;
+    graph
+}
+
+/// Without channels that are nearly black next to bright ones. Filters use many textures, whose
+/// limited precision is visible there.
+fn muted_photo(width: u32, height: u32) -> RgbaImage {
+    let mut photo = photo(width, height);
+    for pixel in photo.pixels_mut() {
+        for value in &mut pixel.0[..3] {
+            *value = 60 + *value / 2;
+        }
+    }
+    photo
+}
+
+#[test]
+fn test_filters() {
+    let filtered = filtered_graph();
+    // Sharpening twice makes the rounding of textures stronger as well.
+    let compare = |case, image: &RgbaImage, graph: &EditGraph, view| {
+        compare_within(2, case, image, graph, view);
+    };
+    let small = muted_photo(61, 47);
+    let whole = View::full([61, 47]);
+    compare("filters", &small, &filtered, whole);
+    for change in [
+        |a: &mut Adjustments| a.noise_reduction.luminance = 80.0,
+        |a: &mut Adjustments| a.noise_reduction.color = 80.0,
+        |a: &mut Adjustments| a.sharpening.amount = 100.0,
+        |a: &mut Adjustments| {
+            a.sharpening = Sharpening {
+                amount: 100.0,
+                radius: 3.0,
+                threshold: 0.0,
+            }
+        },
+    ] {
+        let mut graph = graph(vec![]);
+        change(&mut graph.base);
+        compare("one filter", &small, &graph, whole);
+    }
+
+    // Reduced, enlarged, and straightened.
+    let image = muted_photo(300, 200);
+    for (origin, size, output) in [
+        ([0.0, 0.0], [300.0, 200.0], [90, 60]),
+        ([31.3, 40.8], [50.0, 30.0], [150, 90]),
+        ([31.0, 40.0], [100.0, 80.0], [100, 80]),
+        ([-20.0, 150.0], [100.0, 80.0], [100, 80]),
+    ] {
+        let view = View {
+            origin,
+            size,
+            output,
+            full_detail: false,
+        };
+        compare("view with filters", &image, &filtered, view);
+        let mut straightened = filtered.clone();
+        straightened.geometry.angle = 3.0;
+        compare("straightened with filters", &image, &straightened, view);
+    }
+}
+
+#[test]
+fn test_filters_have_no_seams_between_tiles() {
+    let image: LinearImage = photo(300, 200).into();
+    let plan = plan(&filtered_graph());
+    for (name, renderer) in RENDERERS.iter() {
+        let source = renderer.upload(&image).unwrap();
+        let whole = renderer.render_tiles(&source, &plan, 512).unwrap();
+        let tiles = renderer.render_tiles(&source, &plan, 64).unwrap();
+        assert_close(name, "tiles", &tiles, &whole.to_rgba8(), 1);
     }
 }

@@ -12,11 +12,12 @@ use lumenark_core::{
 use crate::adjust::Adjust;
 use crate::brush::{self, Prepared};
 use crate::color::Rgb;
+use crate::detail::{Denoise, Filter, Sharpen};
 use crate::error::ImageError;
 use crate::look::Look;
 
 /// Steps to run in order for every pixel.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     /// What to correct before all steps.
     pub lens: LensCorrection,
@@ -33,6 +34,8 @@ pub enum Step {
     BeginGroup,
     /// Combine the current color with the remembered backdrop.
     EndGroup(Combine),
+    /// Change every pixel depending on the pixels around it.
+    Filter(Filter),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,7 +53,13 @@ pub enum Operation {
 }
 
 impl From<&Adjustments> for Operation {
+    /// Everything except the filters.
     fn from(adjustments: &Adjustments) -> Self {
+        let adjustments = &Adjustments {
+            noise_reduction: Default::default(),
+            sharpening: Default::default(),
+            ..adjustments.clone()
+        };
         // Much faster, and steps like this can be combined.
         if adjustments.is_only_exposure() {
             Self::Gain(adjustments.light.exposure.exp2())
@@ -97,8 +106,8 @@ impl Plan {
     /// Build the plan for a graph and the look of the photo, if it has one. Fails if it
     /// contains an unsupported edit.
     pub fn new(graph: &EditGraph, look: Option<&Arc<Look>>) -> Result<Self, ImageError> {
-        let base = Operation::from(&graph.base);
-        let mut steps = vec![Step::Apply(base, Combine::REPLACE)];
+        let mut steps = Vec::new();
+        add_adjustments(&mut steps, &graph.base, Combine::REPLACE);
         add_layers(&mut steps, &graph.layers)?;
         if let Some(look) = look {
             let operation = Operation::Look(Arc::clone(look));
@@ -119,6 +128,24 @@ impl Plan {
         let combine = Combine::new(BlendMode::Normal, 1.0, Some(mask.clone()));
         self.steps
             .push(Step::Apply(Operation::Tint(COLOR), combine));
+    }
+
+    /// Whether pixels change depending on the pixels around them.
+    pub fn has_filters(&self) -> bool {
+        self.filters().next().is_some()
+    }
+
+    /// How far away pixels can be that change a result, in a view with `step` photo pixels
+    /// per pixel.
+    pub fn reach(&self, step: f32) -> u32 {
+        self.filters().map(|filter| filter.reach(step)).sum()
+    }
+
+    fn filters(&self) -> impl Iterator<Item = &Filter> {
+        self.steps.iter().filter_map(|step| match step {
+            Step::Filter(filter) => Some(filter),
+            _ => None,
+        })
     }
 
     /// Whether pixels of the result are not those of the photo at the same place.
@@ -144,10 +171,35 @@ impl Plan {
                     let below = backdrops.pop()?;
                     gain = below + (gain - below) * combine.opacity;
                 }
-                Step::Apply(..) | Step::EndGroup(_) => return None,
+                Step::Apply(..) | Step::EndGroup(_) | Step::Filter(_) => return None,
             }
         }
         Some(gain)
+    }
+}
+
+/// Noise is reduced before the other adjustments, which could make it stronger. Sharpening
+/// comes last, since they could change its strength.
+fn add_adjustments(steps: &mut Vec<Step>, adjustments: &Adjustments, combine: Combine) {
+    let denoise = Denoise::new(&adjustments.noise_reduction).map(Filter::Denoise);
+    let sharpen = Sharpen::new(&adjustments.sharpening).map(Filter::Sharpen);
+    let operation = Operation::from(adjustments);
+    if denoise.is_none() && sharpen.is_none() {
+        steps.push(Step::Apply(operation, combine));
+        return;
+    }
+    // A group combines the result of all steps with what is below.
+    let is_group = combine != Combine::REPLACE;
+    if is_group {
+        steps.push(Step::BeginGroup);
+    }
+    steps.extend(denoise.map(Step::Filter));
+    if operation != Operation::Gain(1.0) {
+        steps.push(Step::Apply(operation, Combine::REPLACE));
+    }
+    steps.extend(sharpen.map(Step::Filter));
+    if is_group {
+        steps.push(Step::EndGroup(combine));
     }
 }
 
@@ -160,8 +212,7 @@ fn add_layers(steps: &mut Vec<Step>, layers: &[Layer]) -> Result<(), ImageError>
         let combine = Combine::new(layer.blend_mode, layer.opacity.min(1.0), layer.mask.clone());
         match &layer.layer_type {
             LayerType::Adjustments(adjustments) => {
-                let operation = Operation::from(adjustments);
-                steps.push(Step::Apply(operation, combine));
+                add_adjustments(steps, adjustments, combine);
             }
             LayerType::Group { layers } => {
                 steps.push(Step::BeginGroup);
