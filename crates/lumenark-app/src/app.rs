@@ -3,7 +3,7 @@
 //! This module only handles widgets, dialogs, and status messages. Workflows
 //! live in `lumenark-services` so other frontends can share them.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::{egui, egui_wgpu};
@@ -11,8 +11,8 @@ use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
-    AppFiles, ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, Place, Renderer,
-    ServiceError, Shown, Thumbnails, load_photo, open_loaded,
+    AppFiles, ExportOutcome, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError,
+    Shown, Thumbnails, load_photo, open_loaded,
 };
 use tracing::{error, warn};
 
@@ -168,8 +168,8 @@ pub struct LumenarkApp {
     pub(crate) repair_sharing: RepairSharing,
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
-    /// Mass export dialog for selected library photos.
-    pub(crate) mass_export: crate::mass_export::MassExportDialog,
+    /// State of the Export module: the queue and the destination.
+    pub(crate) export_state: crate::export_view::ExportState,
     /// Adjustments copied from a photo, ready to paste.
     pub(crate) copied_adjustments: Option<lumenark_services::CopiedAdjustments>,
     /// Saved develop presets.
@@ -252,7 +252,7 @@ impl LumenarkApp {
             repair_tool: RepairTool::default(),
             repair_sharing: RepairSharing::default(),
             lens_panel: LensPanel::default(),
-            mass_export: crate::mass_export::MassExportDialog::new(),
+            export_state: crate::export_view::ExportState::default(),
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),
             preset_name_input: String::new(),
@@ -733,52 +733,6 @@ impl LumenarkApp {
         std::process::exit(1)
     }
 
-    /// Ask for a destination and export the image with edits applied.
-    fn export_with_dialog(&mut self, ctx: &egui::Context) {
-        let Some(session) = &self.session else {
-            return;
-        };
-
-        let stem = Path::new(&session.image_ref().filename)
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy();
-        let file = rfd::FileDialog::new()
-            .add_filter("JPEG", &["jpg", "jpeg"])
-            .add_filter("PNG", &["png"])
-            .add_filter("TIFF", &["tif", "tiff"])
-            .add_filter("WebP", &["webp"])
-            .add_filter("AVIF", &["avif"])
-            .add_filter("DNG (copy original)", &["dng"])
-            .set_file_name(format!("{stem}_edited.jpg"))
-            .save_file();
-        let Some(path) = file else { return };
-
-        // The file dialog asks before replacing a file. The overwrite policy
-        // adds rename and skip on top of that.
-        let watermark = self.current_watermark();
-        let job = ExportJob::new(
-            self.catalog.as_ref(),
-            session,
-            &path,
-            self.settings.encode_options(),
-            self.settings.export_overwrite_policy,
-        )
-        .map(|job| {
-            job.with_output_sharpening(self.settings.output_sharpening())
-                .with_watermark(watermark)
-        });
-        match job {
-            Ok(job) => {
-                self.show_status(format!("Exporting {}…", path.display()));
-                let renderer = Arc::clone(&self.renderer);
-                self.tasks
-                    .run(ctx, move || job.run(&renderer), TaskResult::Exported);
-            }
-            Err(e) => self.show_error("Export failed", &e),
-        }
-    }
-
     /// Render the toolbar with the module switcher on the right.
     fn ui_toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
@@ -893,10 +847,6 @@ impl LumenarkApp {
                             }
                         }
                     });
-
-                    ui.separator();
-                    ui.strong("Export");
-                    self.settings.ui_export(ui, "settings");
 
                     ui.separator();
                     ui.strong("Watermark");
@@ -1292,17 +1242,6 @@ impl LumenarkApp {
     }
 
     /// Render the Export panel.
-    fn ui_export_panel(&mut self, ui: &mut egui::Ui) {
-        ui.strong("File");
-        ui.add_enabled_ui(self.session.is_some(), |ui| {
-            self.settings.ui_export(ui, "panel");
-            ui.add_space(8.0);
-            if ui.button("Export…").clicked() {
-                self.export_with_dialog(ui.ctx());
-            }
-        });
-    }
-
     /// Handle global keyboard shortcuts.
     fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         use crate::shortcuts::ShortcutAction;
@@ -1488,7 +1427,7 @@ impl LumenarkApp {
     }
 
     /// Render the canvas with the visible part of the image, and the tools on top.
-    fn ui_canvas(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn ui_canvas(&mut self, ui: &mut egui::Ui) {
         let (geometry, is_cropping) = self.shown_geometry();
         let comparing = self.canvas.compare_position.is_some()
             && !is_cropping
@@ -1785,17 +1724,6 @@ impl LumenarkApp {
     }
 
     /// Render the photo with the settings for exporting it.
-    fn ui_export(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::right("export_panel")
-            .default_size(300.0)
-            .size_range(240.0..=500.0)
-            .show(ui, |ui| {
-                ui.add_space(8.0);
-                self.ui_export_panel(ui);
-            });
-        egui::CentralPanel::default().show(ui, |ui| self.ui_canvas(ui));
-    }
-
     /// Render the status bar.
     fn ui_status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {

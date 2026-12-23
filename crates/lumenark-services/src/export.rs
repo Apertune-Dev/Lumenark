@@ -247,10 +247,28 @@ impl BatchExportReport {
     }
 }
 
-/// Export multiple photos from the catalog to a folder using a preset.
+/// Everything a batch export run needs, except the photos and the folder.
+#[derive(Debug, Clone)]
+pub struct ExportRun {
+    /// Encoding options: color space, JPEG quality, bit depth.
+    pub options: EncodeOptions,
+    /// File format to encode to; DNG copies the original file.
+    pub format: ImageFormat,
+    /// Optional resize applied before encoding.
+    pub resize: Option<ResizeTarget>,
+    /// Optional output sharpening applied after resizing, before encoding.
+    pub output_sharpening: Option<OutputSharpening>,
+    /// What to do when the destination file exists.
+    pub overwrite_policy: OverwritePolicy,
+    /// Optional text watermark applied before encoding.
+    pub watermark: Option<WatermarkConfig>,
+}
+
+/// Export multiple photos from the catalog to a folder.
 ///
-/// Each photo is loaded, its saved edits are restored, and it is exported.
-/// This is slow for many photos; call it on a background thread.
+/// Each photo is loaded, its saved edits are restored, and it is exported
+/// with the given run settings. This is slow for many photos; call it on a
+/// background thread.
 ///
 /// Returns a report even when some photos fail; only a catalog error that
 /// prevents reading the photo list at all is returned as `Err`.
@@ -259,30 +277,11 @@ pub fn export_photos(
     renderer: &Renderer,
     image_ids: &[ImageId],
     destination_folder: &Path,
-    preset: &crate::export_preset::ExportPreset,
-    policy: OverwritePolicy,
-    watermark: Option<WatermarkConfig>,
+    run: &ExportRun,
 ) -> Result<BatchExportReport, ServiceError> {
-    use lumenark_image::EncodeOptions;
-
-    let options = EncodeOptions {
-        color_space: preset.color_space,
-        jpeg_quality: preset.jpeg_quality,
-        bit_depth: preset.bit_depth,
-    };
-
     let mut entries = Vec::with_capacity(image_ids.len());
     for &id in image_ids {
-        let result = export_one_photo(
-            catalog,
-            renderer,
-            id,
-            destination_folder,
-            preset,
-            options,
-            policy,
-            watermark.as_ref(),
-        );
+        let result = export_one_photo(catalog, renderer, id, destination_folder, run);
         let (filename, outcome) = match result {
             Ok((filename, outcome)) => (filename, Ok(outcome)),
             Err(e) => {
@@ -308,10 +307,7 @@ fn export_one_photo(
     renderer: &Renderer,
     id: ImageId,
     destination_folder: &Path,
-    preset: &crate::export_preset::ExportPreset,
-    options: EncodeOptions,
-    policy: OverwritePolicy,
-    watermark: Option<&WatermarkConfig>,
+    run: &ExportRun,
 ) -> Result<(String, ExportOutcome), ServiceError> {
     use crate::import::open_loaded;
 
@@ -322,23 +318,23 @@ fn export_one_photo(
     let loaded = load_photo(renderer, &image_ref.path)?;
     let session = open_loaded(Some(catalog), loaded, Some(id))?;
 
-    // Build the destination path from the folder + filename + preset extension.
+    // Build the destination path from the folder + filename + format extension.
     let stem = Path::new(&filename)
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("export");
-    let destination = destination_folder.join(format!("{stem}.{}", preset.extension()));
+    let destination = destination_folder.join(format!("{stem}.{}", run.format.as_str()));
 
     let job = ExportJob::with_resize(
         Some(catalog),
         &session,
         &destination,
-        options,
-        preset.resize,
-        policy,
+        run.options,
+        run.resize,
+        run.overwrite_policy,
     )?
-    .with_output_sharpening(preset.output_sharpening)
-    .with_watermark(watermark.cloned());
+    .with_output_sharpening(run.output_sharpening)
+    .with_watermark(run.watermark.clone());
     let outcome = job.run(renderer)?;
     Ok((filename, outcome))
 }

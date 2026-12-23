@@ -12,7 +12,6 @@ use lumenark_services::{Library, ServiceError};
 use crate::app::LumenarkApp;
 use crate::library_details::KeywordEditor;
 use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
-use crate::tasks::TaskResult;
 use crate::thumbnail_textures::ThumbnailTextures;
 
 /// Space between photos in the grid.
@@ -262,7 +261,6 @@ impl LumenarkApp {
         }
         self.ui_delete_node(ui.ctx());
         self.ui_remove_photos(ui.ctx());
-        self.ui_mass_export(ui.ctx());
     }
 
     /// Render the compare view: two photos side by side with synchronized zoom.
@@ -695,30 +693,6 @@ impl LumenarkApp {
         self.compare_last_right_zoom = self.compare_canvas.zoom();
     }
 
-    /// Render the mass export dialog and start the export when confirmed.
-    fn ui_mass_export(&mut self, ctx: &egui::Context) {
-        let Some((ids, preset, folder, policy)) = self.mass_export.ui(ctx) else {
-            return;
-        };
-        let Some(catalog_path) = self.catalog.as_ref().map(|c| c.path().to_path_buf()) else {
-            self.show_error("Export failed", &ServiceError::Cancelled);
-            return;
-        };
-        let renderer = Arc::clone(&self.renderer);
-        let watermark = self.current_watermark();
-        self.show_status(format!("Exporting {} photos…", ids.len()));
-        self.tasks.run(
-            ctx,
-            move || {
-                let catalog = Catalog::open(&catalog_path)?;
-                lumenark_services::export_photos(
-                    &catalog, &renderer, &ids, &folder, &preset, policy, watermark,
-                )
-            },
-            TaskResult::MassExported,
-        );
-    }
-
     /// Change the library and the catalog, and update what is shown.
     pub(crate) fn change_library<T>(
         &mut self,
@@ -1011,8 +985,8 @@ impl LumenarkApp {
             PhotoAction::Export => {
                 let preset_name = self
                     .current_project_settings()
-                    .and_then(|s| s.export_preset);
-                self.mass_export.open(ids, preset_name.as_deref());
+                    .and_then(|s| s.export_preset.clone());
+                self.queue_export(ids, preset_name.as_deref());
             }
             PhotoAction::AutoTag => {
                 self.start_auto_tag(ctx, &ids);

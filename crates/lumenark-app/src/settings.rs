@@ -8,7 +8,8 @@ use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
 use lumenark_ai::ProviderConfig;
 use lumenark_core::{
-    ColorSpace, OutputSharpening, SharpenPreset, WatermarkColor, WatermarkConfig, WatermarkPosition,
+    ColorSpace, ImageFormat, OutputSharpening, ResizeTarget, SharpenPreset, WatermarkColor,
+    WatermarkConfig, WatermarkPosition,
 };
 use lumenark_image::{Display, ImageError, Profile};
 use lumenark_services::{BackupSettings, BitDepth, EncodeOptions};
@@ -31,12 +32,16 @@ pub enum Tab {
 #[serde(default)]
 pub struct Settings {
     pub theme: ThemePreset,
+    /// File format of exports.
+    pub export_format: ImageFormat,
     /// JPEG quality of exports, from 1 to 100.
     #[serde(deserialize_with = "quality")]
     pub export_quality: u8,
     /// Whether PNG and TIFF exports have 16 bits per channel instead of 8.
     pub export_16_bits: bool,
     pub export_color_space: ColorSpace,
+    /// Optional resize applied on export, before encoding.
+    pub export_resize: Option<ResizeTarget>,
     /// Output sharpening preset for exports; None turns it off.
     pub export_sharpen_preset: Option<SharpenPreset>,
     /// Strength of output sharpening, from 0 to 100.
@@ -170,9 +175,11 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemePreset::default(),
+            export_format: ImageFormat::Jpeg,
             export_quality: 90,
             export_16_bits: true,
             export_color_space: ColorSpace::Srgb,
+            export_resize: None,
             export_sharpen_preset: None,
             export_sharpen_amount: 30.0,
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
@@ -191,100 +198,6 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Controls for the format of exports. `place` tells apart the panels that show them.
-    pub fn ui_export(&mut self, ui: &mut egui::Ui, place: &str) {
-        ui.horizontal(|ui| {
-            ui.label("Color space");
-            egui::ComboBox::from_id_salt(("export color space", place))
-                .selected_text(self.export_color_space.name())
-                .show_ui(ui, |ui| {
-                    for color_space in ColorSpace::ALL {
-                        ui.selectable_value(
-                            &mut self.export_color_space,
-                            color_space,
-                            color_space.name(),
-                        );
-                    }
-                })
-                .response
-                .on_hover_text(
-                    "sRGB looks right everywhere. The others contain more colors, for \
-                     printing or editing. Use 16 bits for ProPhoto RGB.",
-                );
-        });
-        ui.horizontal(|ui| {
-            ui.label("JPEG quality");
-            ui.add(egui::Slider::new(&mut self.export_quality, 1..=100));
-        });
-        ui.horizontal(|ui| {
-            ui.label("PNG and TIFF");
-            ui.radio_value(&mut self.export_16_bits, true, "16 bits")
-                .on_hover_text("For editing in another app. Large files.");
-            ui.radio_value(&mut self.export_16_bits, false, "8 bits")
-                .on_hover_text("For sharing. Smaller files.");
-        });
-        ui.horizontal(|ui| {
-            ui.label("Output sharpening");
-            let mut preset = self.export_sharpen_preset;
-            egui::ComboBox::from_id_salt(("export sharpening", place))
-                .selected_text(preset.map_or("Off", SharpenPreset::name))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut preset, None, "Off");
-                    for option in [
-                        SharpenPreset::Screen,
-                        SharpenPreset::PrintGlossy,
-                        SharpenPreset::PrintMatte,
-                    ] {
-                        ui.selectable_value(&mut preset, Some(option), option.name());
-                    }
-                })
-                .response
-                .on_hover_text(
-                    "Sharpens the exported image for its output medium, after resizing. \
-                     Screen is for viewing at 100% zoom, the print presets for paper.",
-                );
-            self.export_sharpen_preset = preset;
-        });
-        ui.horizontal(|ui| {
-            ui.label("Sharpening amount");
-            ui.add_enabled(
-                self.export_sharpen_preset.is_some(),
-                egui::Slider::new(&mut self.export_sharpen_amount, 0.0..=100.0),
-            );
-        });
-        ui.horizontal(|ui| {
-            ui.label("If the file exists");
-            egui::ComboBox::from_id_salt(("export overwrite policy", place))
-                .selected_text(match self.export_overwrite_policy {
-                    lumenark_services::OverwritePolicy::Error => "Ask",
-                    lumenark_services::OverwritePolicy::Rename => "Rename",
-                    lumenark_services::OverwritePolicy::Skip => "Skip",
-                    lumenark_services::OverwritePolicy::Overwrite => "Overwrite",
-                })
-                .show_ui(ui, |ui| {
-                    use lumenark_services::OverwritePolicy;
-                    ui.selectable_value(
-                        &mut self.export_overwrite_policy,
-                        OverwritePolicy::Overwrite,
-                        "Overwrite",
-                    )
-                    .on_hover_text("Replace the existing file");
-                    ui.selectable_value(
-                        &mut self.export_overwrite_policy,
-                        OverwritePolicy::Rename,
-                        "Rename",
-                    )
-                    .on_hover_text("Add _1, _2, etc. to the file name");
-                    ui.selectable_value(
-                        &mut self.export_overwrite_policy,
-                        OverwritePolicy::Skip,
-                        "Skip",
-                    )
-                    .on_hover_text("Do not export if the file exists");
-                });
-        });
-    }
-
     /// Controls for soft proofing. Returns whether the user changed them.
     pub fn ui_soft_proof(&mut self, ui: &mut egui::Ui) -> bool {
         let before = self.soft_proof.clone();
