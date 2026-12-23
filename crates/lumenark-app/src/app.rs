@@ -922,7 +922,6 @@ impl LumenarkApp {
         } else if let Some((session, layer)) = self.session.as_mut().zip(self.selection.primary()) {
             match self.mask_tools.ui(ui, area, map, session, layer) {
                 Ok(outcome) => {
-                    self.canvas.pan_by(outcome.pan);
                     if outcome.changed {
                         self.mark_edits_dirty();
                         // The photo was drawn before the change.

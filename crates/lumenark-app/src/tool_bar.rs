@@ -52,8 +52,8 @@ impl LumenarkApp {
             (
                 CanvasTool::None,
                 Icon::Move,
-                "Move",
-                "Move the photo, or the handles of a mask (H)".to_string(),
+                "Cursor",
+                "Select layers and drag mask handles (H)".to_string(),
             ),
             (
                 CanvasTool::Crop,
@@ -227,12 +227,18 @@ impl Icon {
         };
         match self {
             Self::Move => {
-                line(&[(9.0, 1.5), (9.0, 16.5)]);
-                line(&[(1.5, 9.0), (16.5, 9.0)]);
-                line(&[(6.5, 4.0), (9.0, 1.5), (11.5, 4.0)]);
-                line(&[(6.5, 14.0), (9.0, 16.5), (11.5, 14.0)]);
-                line(&[(4.0, 6.5), (1.5, 9.0), (4.0, 11.5)]);
-                line(&[(14.0, 6.5), (16.5, 9.0), (14.0, 11.5)]);
+                // Cursor arrow pointer.
+                let arrow = [
+                    (3.0, 1.5),
+                    (3.0, 14.0),
+                    (7.0, 10.5),
+                    (10.0, 16.5),
+                    (12.5, 15.5),
+                    (9.5, 9.5),
+                    (15.0, 9.0),
+                ];
+                let arrow = arrow.map(|(x, y)| at(x, y)).to_vec();
+                painter.add(Shape::convex_polygon(arrow, color, Stroke::NONE));
             }
             Self::Crop => {
                 line(&[(4.5, 1.0), (4.5, 13.5), (17.0, 13.5)]);

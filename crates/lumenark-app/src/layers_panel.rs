@@ -832,10 +832,7 @@ impl LumenarkApp {
             if let Some(strength) = slider(ui, "Strength", brush.strength) {
                 brush.strength = strength;
             }
-            ui.weak(
-                "Drag on the photo to paint. [ and ] change the size. \
-                 Move the photo with the right mouse button.",
-            );
+            ui.weak("Drag on the photo to paint. [ and ] change the size.");
         }
     }
 }
