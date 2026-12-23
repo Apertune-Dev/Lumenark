@@ -34,6 +34,9 @@ pub enum CatalogError {
     #[error("A smart folder contains the photos that match its rule, nothing else")]
     SmartFolder,
 
+    #[error("A project must stay at the top level, it cannot be moved into a folder")]
+    ProjectNesting,
+
     #[error("Cannot read or write the rule of a smart folder: {0}")]
     Rule(#[from] serde_json::Error),
 

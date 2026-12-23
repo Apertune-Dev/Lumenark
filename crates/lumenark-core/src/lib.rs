@@ -46,7 +46,7 @@ pub use image_ref::{
 pub use lens::{Fringes, LensCorrection, LensProfile, ManualLens};
 pub use library::{
     ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place,
-    SmartRule,
+    ProjectSettings, SmartRule,
 };
 pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};
 pub use mask_image::MaskImage;

@@ -7,7 +7,7 @@ use chrono::{Days, Local, NaiveDate};
 use lumenark_catalog::Catalog;
 use lumenark_core::{
     ColorLabel, Flag, Folder, FolderId, ImageId, ImageRef, Keyword, KeywordId, PhotoFilter, Place,
-    SmartRule,
+    ProjectSettings, SmartRule,
 };
 
 use crate::error::ServiceError;
@@ -295,6 +295,26 @@ impl Library {
             .iter()
             .filter(|folder| folder.is_project)
             .collect()
+    }
+
+    /// Read the settings of a project.
+    pub fn project_settings(
+        &self,
+        catalog: &Catalog,
+        id: FolderId,
+    ) -> Result<Option<ProjectSettings>, ServiceError> {
+        Ok(catalog.project_settings(id)?)
+    }
+
+    /// Write the settings of a project.
+    pub fn set_project_settings(
+        &mut self,
+        catalog: &Catalog,
+        id: FolderId,
+        settings: &ProjectSettings,
+    ) -> Result<(), ServiceError> {
+        catalog.set_project_settings(id, settings)?;
+        Ok(())
     }
 
     pub fn set_rule(

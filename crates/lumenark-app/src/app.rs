@@ -1790,6 +1790,7 @@ impl eframe::App for LumenarkApp {
         }
         self.ui_import(ctx);
         self.ui_backups(ctx);
+        self.ui_project_settings_dialog(ctx);
 
         // Settings overlay window
         self.ui_settings(ctx);
