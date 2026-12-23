@@ -7,9 +7,11 @@
 //! See `docs/ai-integration.md` for the full design document and
 //! `openspec/specs/ai-integration/spec.md` for the requirements.
 
+mod ollama;
 mod registry;
 mod stub;
 
+pub use ollama::OllamaProvider;
 pub use registry::ProviderRegistry;
 pub use stub::StubProvider;
 

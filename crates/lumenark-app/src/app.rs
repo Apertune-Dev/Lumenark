@@ -1669,15 +1669,13 @@ fn create_renderer(ctx: &egui::Context, state: Option<&egui_wgpu::RenderState>) 
 }
 
 /// Create the AI provider registry with built-in providers.
-///
-/// Real providers (Ollama, Mistral, candle) are added in follow-up changes.
-/// For now, a stub provider demonstrates the routing and settings UI.
 fn create_ai_registry() -> lumenark_ai::ProviderRegistry {
     let registry = lumenark_ai::ProviderRegistry::new();
     registry.register(lumenark_ai::StubProvider::new(
         "stub-local",
         &lumenark_ai::AiCapability::ALL,
     ));
+    registry.register(lumenark_ai::OllamaProvider::new());
     registry
 }
 
