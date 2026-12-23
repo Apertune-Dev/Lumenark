@@ -194,6 +194,23 @@ impl LumenarkApp {
                 .clicked()
             {
                 self.show_before = !self.show_before;
+                if self.show_before {
+                    self.canvas.compare_position = None;
+                }
+            }
+            let hint = self
+                .settings
+                .shortcuts
+                .get(ShortcutAction::ToggleCompare)
+                .format();
+            let comparing = self.canvas.compare_position.is_some();
+            if tool_button(ui, (Icon::Before, "Compare"), comparing, has_names)
+                .on_hover_text(format!(
+                    "Split view: unedited left, edited right. Drag the divider ({hint})"
+                ))
+                .clicked()
+            {
+                self.toggle_compare();
             }
         });
     }

@@ -30,6 +30,7 @@ pub enum ShortcutAction {
     NextPhoto,
     // View
     ShowBefore,
+    ToggleCompare,
     ToggleFilmstrip,
     ToggleMaskOverlay,
     // Tools
@@ -70,6 +71,7 @@ impl ShortcutAction {
         Self::PreviousPhoto,
         Self::NextPhoto,
         Self::ShowBefore,
+        Self::ToggleCompare,
         Self::ToggleFilmstrip,
         Self::ToggleMaskOverlay,
         Self::ToolCursor,
@@ -106,6 +108,7 @@ impl ShortcutAction {
             Self::PreviousPhoto => "Previous photo",
             Self::NextPhoto => "Next photo",
             Self::ShowBefore => "Show before (hold)",
+            Self::ToggleCompare => "Before/after compare",
             Self::ToggleFilmstrip => "Toggle filmstrip",
             Self::ToggleMaskOverlay => "Toggle mask overlay",
             Self::ToolCursor => "Cursor tool",
@@ -135,7 +138,10 @@ impl ShortcutAction {
             }
             Self::BrushSizeDown | Self::BrushSizeUp => "Brush",
             Self::PreviousPhoto | Self::NextPhoto => "Navigation",
-            Self::ShowBefore | Self::ToggleFilmstrip | Self::ToggleMaskOverlay => "View",
+            Self::ShowBefore
+            | Self::ToggleCompare
+            | Self::ToggleFilmstrip
+            | Self::ToggleMaskOverlay => "View",
             Self::ToolCursor | Self::ToolCrop | Self::ToolBrush => "Tools",
             Self::SelectAll
             | Self::OpenPhoto
@@ -323,6 +329,7 @@ fn default_binding(action: ShortcutAction) -> KeyBinding {
         ShortcutAction::PreviousPhoto => KeyBinding::new(Key::ArrowLeft),
         ShortcutAction::NextPhoto => KeyBinding::new(Key::ArrowRight),
         ShortcutAction::ShowBefore => KeyBinding::new(Key::Backslash),
+        ShortcutAction::ToggleCompare => KeyBinding::new(Key::Y),
         ShortcutAction::ToggleFilmstrip => KeyBinding::new(Key::T),
         ShortcutAction::ToggleMaskOverlay => KeyBinding::new(Key::O),
         ShortcutAction::ToolCursor => KeyBinding::new(Key::H),
