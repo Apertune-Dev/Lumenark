@@ -5,27 +5,25 @@
 use serde_json::{Value, json};
 
 use crate::color_grade::{ColorGrading, ColorMixer};
-use crate::edit_graph::EditGraph as CurrentGraph;
 use crate::edit_graph_v5::for_all_adjustments;
 use crate::error::CoreError;
 
-/// Convert to the current format.
-pub fn upgrade(mut graph: Value) -> Result<CurrentGraph, CoreError> {
+/// Convert to version 7.
+pub fn upgrade(mut graph: Value) -> Result<Value, CoreError> {
     let mixer = serde_json::to_value(ColorMixer::default())?;
     let grading = serde_json::to_value(ColorGrading::default())?;
     for_all_adjustments(&mut graph, &|adjustments| {
         adjustments["mixer"] = mixer.clone();
         adjustments["grading"] = grading.clone();
     });
-    graph["version"] = json!(CurrentGraph::CURRENT_VERSION);
-    Ok(serde_json::from_value(graph)?)
+    graph["version"] = json!(7);
+    Ok(graph)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::adjustments::Adjustments;
-    use crate::edit_graph::LayerType;
+    use crate::edit_graph::{EditGraph as CurrentGraph, LayerType};
 
     #[test]
     fn test_upgrade_from_saved_json() {

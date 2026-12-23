@@ -37,6 +37,7 @@ pub enum ShortcutAction {
     ToolCursor,
     ToolCrop,
     ToolBrush,
+    ToolRepair,
     // Library
     SelectAll,
     OpenPhoto,
@@ -49,7 +50,7 @@ pub enum ShortcutAction {
     FlagPick,
     FlagReject,
     FlagNone,
-    // General (context-dependent: deletes layers in Develop, photos in Library)
+    // General (context-dependent: deletes layers or repairs in Develop, photos in Library)
     Delete,
     Cancel,
 }
@@ -77,6 +78,7 @@ impl ShortcutAction {
         Self::ToolCursor,
         Self::ToolCrop,
         Self::ToolBrush,
+        Self::ToolRepair,
         Self::SelectAll,
         Self::OpenPhoto,
         Self::Rating0,
@@ -102,7 +104,7 @@ impl ShortcutAction {
             Self::GroupLayers => "Group layers",
             Self::UngroupLayers => "Ungroup layers",
             Self::DuplicateLayer => "Duplicate layer",
-            Self::Delete => "Delete (layer or photo)",
+            Self::Delete => "Delete (layer, repair, or photo)",
             Self::BrushSizeDown => "Brush size down",
             Self::BrushSizeUp => "Brush size up",
             Self::PreviousPhoto => "Previous photo",
@@ -114,6 +116,7 @@ impl ShortcutAction {
             Self::ToolCursor => "Cursor tool",
             Self::ToolCrop => "Crop tool",
             Self::ToolBrush => "Brush tool",
+            Self::ToolRepair => "Repair tool",
             Self::SelectAll => "Select all photos",
             Self::OpenPhoto => "Open photo",
             Self::Rating0 => "Rating: no stars",
@@ -142,7 +145,7 @@ impl ShortcutAction {
             | Self::ToggleCompare
             | Self::ToggleFilmstrip
             | Self::ToggleMaskOverlay => "View",
-            Self::ToolCursor | Self::ToolCrop | Self::ToolBrush => "Tools",
+            Self::ToolCursor | Self::ToolCrop | Self::ToolBrush | Self::ToolRepair => "Tools",
             Self::SelectAll
             | Self::OpenPhoto
             | Self::Rating0
@@ -335,6 +338,7 @@ fn default_binding(action: ShortcutAction) -> KeyBinding {
         ShortcutAction::ToolCursor => KeyBinding::new(Key::H),
         ShortcutAction::ToolCrop => KeyBinding::new(Key::C),
         ShortcutAction::ToolBrush => KeyBinding::new(Key::B),
+        ShortcutAction::ToolRepair => KeyBinding::new(Key::Q),
         ShortcutAction::SelectAll => KeyBinding::primary(Key::A),
         ShortcutAction::OpenPhoto => KeyBinding::new(Key::Enter),
         ShortcutAction::Rating0 => KeyBinding::new(Key::Num0),

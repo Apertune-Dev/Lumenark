@@ -27,6 +27,7 @@ mod plan;
 mod profile;
 mod raw;
 mod renderer;
+mod repair;
 mod resize;
 mod source;
 mod subject;

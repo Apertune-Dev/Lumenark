@@ -1,6 +1,9 @@
 //! A photo uploaded to the GPU.
 
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
 use crate::linear_image::{LinearImage, Pixel};
+use crate::repair::{Area, Patch, Patched, changed_areas};
 
 use super::pipelines::{Pipelines, WORKING_FORMAT};
 
@@ -13,7 +16,12 @@ pub struct GpuSource {
     pub(super) texture: wgpu::Texture,
     pub(super) size: [u32; 2],
     pub(super) tile_size: [u32; 2],
+    /// The patches that the texture contains.
+    patches: RwLock<Vec<Arc<Patch>>>,
 }
+
+/// Keeps the patches of a photo as they are.
+pub type ShownPatches<'a> = RwLockReadGuard<'a, Vec<Arc<Patch>>>;
 
 /// Tile size for photos that do not fit into one texture.
 const TILE_SIZE: u32 = 4096;
@@ -111,14 +119,102 @@ impl GpuSource {
             texture,
             size,
             tile_size,
+            patches: RwLock::default(),
         };
-        source.draw_mipmaps(device, queue, pipelines);
+        source.draw_mipmaps(device, queue, pipelines, None);
         source
     }
 
-    fn draw_mipmaps(&self, device: &wgpu::Device, queue: &wgpu::Queue, pipelines: &Pipelines) {
+    /// Make the texture contain exactly these patches of the photo `original`.
+    ///
+    /// Work that is submitted while the result is kept sees them.
+    pub(super) fn show_patches(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &Pipelines,
+        original: &LinearImage,
+        patches: &[Arc<Patch>],
+    ) -> ShownPatches<'_> {
+        let shown = self.patches.read().unwrap_or_else(PoisonError::into_inner);
+        if changed_areas(&shown, patches).is_empty() {
+            return shown;
+        }
+        drop(shown);
+        let mut shown = self.patches.write().unwrap_or_else(PoisonError::into_inner);
+        for area in changed_areas(&shown, patches) {
+            let patched = Patched::new(original, patches, &area);
+            for (layer, tile) in (0..).zip(self.tiles()) {
+                if let Some(part) = area.intersection(&tile) {
+                    let place = Area {
+                        start: [0, 1].map(|axis| part.start[axis] - tile.start[axis]),
+                        end: [0, 1].map(|axis| part.end[axis] - tile.start[axis]),
+                    };
+                    self.write(queue, layer, &place, &patched.copy(&part));
+                    self.draw_mipmaps(device, queue, pipelines, Some((layer, place)));
+                }
+            }
+        }
+        *shown = patches.to_vec();
+        RwLockWriteGuard::downgrade(shown)
+    }
+
+    /// The parts of the photo in the layers of the texture.
+    fn tiles(&self) -> impl Iterator<Item = Area> {
+        let [columns, rows] = [0, 1].map(|axis| self.size[axis].div_ceil(self.tile_size[axis]));
+        (0..rows).flat_map(move |row| {
+            (0..columns).map(move |column| {
+                let start = [column * self.tile_size[0], row * self.tile_size[1]];
+                let end =
+                    [0, 1].map(|axis| (start[axis] + self.tile_size[axis]).min(self.size[axis]));
+                Area { start, end }
+            })
+        })
+    }
+
+    fn write(&self, queue: &wgpu::Queue, layer: u32, place: &Area, content: &LinearImage) {
+        let [width, height] = place.size();
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: place.start[0],
+                    y: place.start[1],
+                    z: layer,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(content.pixels()),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * size_of::<Pixel>() as u32),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
+    /// Average the levels above for all smaller ones. `changed` is a layer, and the part of
+    /// it that is different from before.
+    fn draw_mipmaps(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &Pipelines,
+        changed: Option<(u32, Area)>,
+    ) {
         let mut encoder = device.create_command_encoder(&Default::default());
-        for layer in 0..self.texture.depth_or_array_layers() {
+        let layers = match changed {
+            Some((layer, _)) => layer..layer + 1,
+            None => 0..self.texture.depth_or_array_layers(),
+        };
+        for layer in layers {
+            let mut area = changed.map(|(_, area)| area);
             let view = |level| {
                 self.texture.create_view(&wgpu::TextureViewDescriptor {
                     dimension: Some(wgpu::TextureViewDimension::D2),
@@ -145,12 +241,21 @@ impl GpuSource {
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            load: match area {
+                                Some(_) => wgpu::LoadOp::Load,
+                                None => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            },
                             store: wgpu::StoreOp::Store,
                         },
                     })],
                     ..Default::default()
                 });
+                if let Some(area) = &mut area {
+                    let size = self.tile_size.map(|side| (side >> level).max(1));
+                    *area = area.halved(size.into());
+                    let [width, height] = area.size();
+                    pass.set_scissor_rect(area.start[0], area.start[1], width, height);
+                }
                 pass.set_pipeline(&pipelines.halve);
                 pass.set_bind_group(0, &bind_group, &[]);
                 pass.draw(0..3, 0..1);

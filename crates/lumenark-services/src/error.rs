@@ -57,6 +57,12 @@ pub enum ServiceError {
     #[error("A smart folder cannot be based on another smart folder")]
     NestedRule,
 
+    #[error("There is no other part of the photo that is large enough. Use a smaller size")]
+    NoRepairSource,
+
+    #[error("The repair does not exist anymore")]
+    RepairNotFound,
+
     #[error("Cancelled")]
     Cancelled,
 

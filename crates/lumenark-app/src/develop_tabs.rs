@@ -116,14 +116,17 @@ impl LumenarkApp {
         }
         self.settings.develop_tab = tab;
         // These have their settings in the tab that closes.
-        if self.mask_tools.tool.is_crop() || self.mask_tools.tool.is_for_color() {
+        let tool = self.mask_tools.tool;
+        if tool.is_crop() || tool.is_for_color() || tool == CanvasTool::Repair {
             self.choose_tool(CanvasTool::None);
         }
     }
 
     /// Render the row of tabs.
     pub(crate) fn ui_develop_tabs(&mut self, ui: &mut egui::Ui) {
-        let current = self.develop_tab();
+        // The repair tool shows its own settings below.
+        let is_repairing = self.mask_tools.tool == CanvasTool::Repair;
+        let current = (!is_repairing).then(|| self.develop_tab());
         let count = DevelopTab::ALL.len() as f32;
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             ui.horizontal(|ui| {
@@ -137,7 +140,7 @@ impl LumenarkApp {
                         let key = self.settings.shortcuts.get(ShortcutAction::ToolCrop);
                         help += &format!(" ({})", key.format());
                     }
-                    let button = tab_button(ui, tab, size, tab == current, is_edited);
+                    let button = tab_button(ui, tab, size, Some(tab) == current, is_edited);
                     if button.on_hover_text(help).clicked() {
                         self.choose_tab(tab);
                     }
