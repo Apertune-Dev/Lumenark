@@ -40,7 +40,7 @@ Presets SHALL be organizable into user-defined categories/folders and SHALL
 support import and export as files for sharing.
 
 #### Scenario: Export preset for sharing
-- **WHEN** a user exports a preset as a `.appreset` file
+- **WHEN** a user exports a preset as a `.lumpreset` file
 - **THEN** another user SHALL be able to import it
 - **THEN** compatible settings SHALL be applied; incompatible ones SHALL be
   reported
