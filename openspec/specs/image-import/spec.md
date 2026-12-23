@@ -108,3 +108,32 @@ explicit user consent.
 - **WHEN** a user imports files without choosing "copy to destination"
 - **THEN** the original files SHALL remain untouched at their original paths
 - **THEN** the catalog SHALL reference the original paths
+
+### Requirement: Default Import Destination in Settings
+
+The application settings SHALL include a configurable default import
+destination folder and import mode. These settings SHALL apply to all
+import sources (disk, camera, watch folder) unless overridden per-import.
+
+#### Scenario: Configure default destination
+- **WHEN** a user sets a default import destination folder in settings
+- **THEN** all subsequent imports SHALL copy files to that folder by default
+- **THEN** the import dialog SHALL show the destination with an option to
+  change it for that import only
+
+#### Scenario: Import mode — reference vs. copy
+- **WHEN** the import mode is set to "reference" (default)
+- **THEN** files SHALL be cataloged in-place without copying
+- **THEN** the original files SHALL NOT be modified
+
+#### Scenario: Import mode — copy
+- **WHEN** the import mode is set to "copy"
+- **THEN** files SHALL be copied to the destination folder before cataloging
+- **THEN** the catalog SHALL reference the copied files
+- **THEN** the original files SHALL remain untouched
+
+#### Scenario: Organize by date
+- **WHEN** "organize by date" is enabled in import settings
+- **THEN** copied files SHALL be placed in a `YYYY/MM/DD` subfolder hierarchy
+  under the destination
+- **THEN** the date SHALL be derived from EXIF capture time

@@ -185,3 +185,116 @@ and compare view (two images side by side) with synchronized zoom.
 - **WHEN** a user selects two images and enters compare view
 - **THEN** both images SHALL be displayed side by side with synchronized
   zoom and pan
+
+### Requirement: Library as Default View on Startup
+
+The application SHALL open to the Library module by default, displaying all
+imported photos in the grid view. The user SHALL be able to change the
+default module in settings.
+
+#### Scenario: First launch
+- **WHEN** the application starts for the first time
+- **THEN** the Library module SHALL be displayed with an empty state
+  prompting the user to import photos
+
+#### Scenario: Subsequent launches
+- **WHEN** the application starts and the catalog contains images
+- **THEN** the Library module SHALL be displayed showing all imported photos
+  in the grid view
+- **THEN** the most recently used filter and sort order SHALL be restored
+
+### Requirement: Drag-and-Drop Tag and Collection Assignment
+
+The system SHALL support dragging photos from the grid view onto keywords
+and collections in the sidebar to assign them.
+
+#### Scenario: Drag photo to keyword
+- **WHEN** a user drags one or more photos from the grid onto a keyword
+  in the keyword tree
+- **THEN** the keyword SHALL be added to all dragged photos
+- **THEN** a visual indication SHALL confirm the assignment
+
+#### Scenario: Drag photo to collection
+- **WHEN** a user drags one or more photos from the grid onto a collection
+  in the collections panel
+- **THEN** the photos SHALL be added to the collection
+- **THEN** dragging onto a smart collection SHALL NOT be allowed (membership
+  is rule-based)
+
+#### Scenario: Drag photo to folder
+- **WHEN** a user drags one or more photos from the grid onto a folder
+  in the folder tree
+- **THEN** the photos SHALL be moved to that folder on disk (with user
+  confirmation)
+- **THEN** the catalog SHALL update the file paths
+
+### Requirement: Projects
+
+The system SHALL support projects as a top-level organizational unit above
+collections. A project SHALL group related collections, folders, and settings
+for a body of work (e.g. a client engagement or personal series).
+
+#### Scenario: Create project
+- **WHEN** a user creates a project "Wedding — Smith 2025"
+- **THEN** the project SHALL appear in the sidebar above collections
+- **THEN** collections and smart collections SHALL be assignable to the project
+
+#### Scenario: Project-scoped view
+- **WHEN** a user selects a project in the sidebar
+- **THEN** the grid SHALL show only photos belonging to that project's
+  collections and folders
+- **THEN** the filter bar SHALL scope its facets to the project
+
+#### Scenario: Project settings
+- **WHEN** a user configures a project
+- **THEN** the project SHALL support its own default develop preset,
+  export preset, and watermark
+- **THEN** these settings SHALL apply when working within the project
+
+### Requirement: Library Filter Bar
+
+The library SHALL provide a filter bar above the grid view with quick-access
+controls for the most common filters.
+
+#### Scenario: Filter by rating
+- **WHEN** a user clicks a star rating in the filter bar
+- **THEN** the grid SHALL show only photos with that rating or higher
+- **THEN** clicking again SHALL clear the filter
+
+#### Scenario: Filter by color label
+- **WHEN** a user clicks a color label dot in the filter bar
+- **THEN** the grid SHALL show only photos with that color label
+
+#### Scenario: Filter by flag
+- **WHEN** a user clicks the pick/reject flag icons in the filter bar
+- **THEN** the grid SHALL show only photos with that flag state
+
+#### Scenario: Combined filters
+- **WHEN** a user applies multiple filters (e.g. 4+ stars AND green label)
+- **THEN** the grid SHALL show only photos matching ALL active filters
+- **THEN** the active filter count SHALL be displayed
+- **THEN** a "clear all filters" button SHALL reset the view
+
+#### Scenario: Filter by date range
+- **WHEN** a user selects a date range in the filter bar
+- **THEN** the grid SHALL show only photos captured within that range
+
+### Requirement: Folder Tree Panel
+
+The library SHALL provide a navigable folder tree panel in the sidebar
+showing the filesystem folder structure of imported photos.
+
+#### Scenario: Browse by folder
+- **WHEN** a user clicks a folder in the folder tree
+- **THEN** the grid SHALL show only photos in that folder
+- **THEN** subfolders SHALL be expandable and collapsible
+
+#### Scenario: Missing folder
+- **WHEN** a folder in the tree no longer exists on disk
+- **THEN** it SHALL be displayed with a missing indicator
+- **THEN** clicking it SHALL offer to relocate the folder
+
+#### Scenario: Folder context menu
+- **WHEN** a user right-clicks a folder in the tree
+- **THEN** options SHALL include: import into folder, export folder,
+  find missing photos, remove from catalog
