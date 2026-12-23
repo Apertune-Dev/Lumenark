@@ -494,6 +494,20 @@ impl LumenarkApp {
             .flatten()
     }
 
+    /// The watermark configured on the current project, parsed from its JSON
+    /// storage. `None` outside a project, without a watermark, or when the
+    /// stored JSON is damaged (a warning is logged).
+    pub(crate) fn current_project_watermark(&self) -> Option<lumenark_core::WatermarkConfig> {
+        let json = self.current_project_settings()?.watermark?;
+        match serde_json::from_str(&json) {
+            Ok(config) => Some(config),
+            Err(e) => {
+                tracing::warn!(error = %e, "Damaged project watermark JSON, ignoring");
+                None
+            }
+        }
+    }
+
     /// Apply the current project's default develop preset to a photo that has
     /// no edits yet. Does nothing outside a project, without a configured
     /// preset, when the preset name is unknown, or when the photo already
@@ -727,6 +741,7 @@ impl LumenarkApp {
 
         // The file dialog asks before replacing a file. The overwrite policy
         // adds rename and skip on top of that.
+        let watermark = self.current_project_watermark();
         let job = ExportJob::new(
             self.catalog.as_ref(),
             session,
@@ -734,7 +749,10 @@ impl LumenarkApp {
             self.settings.encode_options(),
             self.settings.export_overwrite_policy,
         )
-        .map(|job| job.with_output_sharpening(self.settings.output_sharpening()));
+        .map(|job| {
+            job.with_output_sharpening(self.settings.output_sharpening())
+                .with_watermark(watermark)
+        });
         match job {
             Ok(job) => {
                 self.show_status(format!("Exporting {}…", path.display()));

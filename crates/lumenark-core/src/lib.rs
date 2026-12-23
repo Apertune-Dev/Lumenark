@@ -28,6 +28,7 @@ mod mask;
 mod mask_image;
 mod perspective;
 mod repair;
+mod watermark;
 
 pub use adjustments::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, NoiseReduction,
@@ -52,3 +53,4 @@ pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};
 pub use mask_image::MaskImage;
 pub use perspective::{Guide, Perspective, Upright};
 pub use repair::{Repair, RepairKind};
+pub use watermark::{WatermarkColor, WatermarkConfig, WatermarkPosition};

@@ -77,7 +77,13 @@ pub(crate) struct ProjectSettingsDialog {
     pub folder_id: FolderId,
     pub develop_preset: String,
     pub export_preset: String,
-    pub watermark: String,
+    /// Whether a watermark is configured (false = none).
+    pub watermark_enabled: bool,
+    pub watermark_text: String,
+    pub watermark_position: lumenark_core::WatermarkPosition,
+    pub watermark_scale: f32,
+    pub watermark_opacity: f32,
+    pub watermark_color: lumenark_core::WatermarkColor,
 }
 
 /// Selected photos in the grid.
@@ -703,13 +709,14 @@ impl LumenarkApp {
             return;
         };
         let renderer = Arc::clone(&self.renderer);
+        let watermark = self.current_project_watermark();
         self.show_status(format!("Exporting {} photos…", ids.len()));
         self.tasks.run(
             ctx,
             move || {
                 let catalog = Catalog::open(&catalog_path)?;
                 lumenark_services::export_photos(
-                    &catalog, &renderer, &ids, &folder, &preset, policy,
+                    &catalog, &renderer, &ids, &folder, &preset, policy, watermark,
                 )
             },
             TaskResult::MassExported,

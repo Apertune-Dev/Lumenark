@@ -40,6 +40,7 @@ mod test_support;
 mod tiff_file;
 mod upright;
 mod view;
+mod watermark;
 
 pub use decode::{DecodedImage, PhotoInfo, decode_image, decode_reduced, photo_info};
 pub use detail::{apply_denoise, sharpen_for_export};
@@ -57,3 +58,4 @@ pub use profile::{Profile, ProofIntent, ProofTransform};
 pub use renderer::{HistogramTask, Photo, Preview, Renderer};
 pub use resize::resize_image;
 pub use view::View;
+pub use watermark::apply_watermark;
