@@ -3,10 +3,11 @@
 ### Requirement: Catalog Backup and Restore
 
 The system SHALL support creating timestamped backups of the catalog file and
-restoring from backup. Backups SHALL be checked after they are created.
+restoring from backup. Backups SHALL be checked after they are created, and
+SHALL contain the settings and presets of the application.
 
 #### Scenario: Close the application
-- **WHEN** the user closes the application, the catalog changed since the last backup, and the
+- **WHEN** the user closes the application, the catalog or the presets changed since the last backup, and the
   chosen interval has passed
 - **THEN** the application SHALL ask whether to create a backup
 - **THEN** it SHALL close after the backup is created, or without one if the user chooses that
@@ -14,7 +15,7 @@ restoring from backup. Backups SHALL be checked after they are created.
   except for manual ones
 
 #### Scenario: No reason to ask
-- **WHEN** the catalog did not change since the last backup, contains no photos, or the user turned
+- **WHEN** neither the catalog nor the presets changed since the last backup, contains no photos, or the user turned
   the question off
 - **THEN** the application SHALL close without asking
 
@@ -34,6 +35,15 @@ restoring from backup. Backups SHALL be checked after they are created.
 - **WHEN** a user restores a backup
 - **THEN** the current catalog SHALL be backed up first
 - **THEN** the library and all edits SHALL be those of the backup
+
+#### Scenario: Restore settings and presets
+- **WHEN** a user restores a backup and chooses to restore settings and presets as well
+- **THEN** those of the backup SHALL be used without a restart, except for the settings of backups
+- **THEN** the files from before SHALL be kept
+
+#### Scenario: Keep settings and presets
+- **WHEN** a user restores a backup without them, or the backup does not contain any
+- **THEN** the current settings and presets SHALL NOT change
 
 #### Scenario: Unusable backup
 - **WHEN** a user tries to restore a file that is damaged or not a catalog

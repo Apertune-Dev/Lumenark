@@ -23,7 +23,10 @@ mod thumbnails;
 mod upright;
 mod usb_camera;
 
-pub use backup::{BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport};
+pub use backup::{
+    AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
+    RestoredSettings,
+};
 pub use builtin_denoise::BuiltinDenoiseProvider;
 pub use develop_preset::{CopiedAdjustments, DevelopPreset, PresetStore};
 pub use error::ServiceError;

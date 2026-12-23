@@ -7,10 +7,11 @@ use eframe::egui;
 use lumenark_catalog::Catalog;
 use lumenark_services::{
     BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
+    RestoredSettings,
 };
 
 use crate::app::LumenarkApp;
-use crate::library_sidebar::ui_confirm;
+use crate::library_sidebar::ui_confirm_with;
 use crate::tasks::{TaskError, TaskResult};
 
 #[derive(Default)]
@@ -31,6 +32,13 @@ struct Question {
     path: PathBuf,
     /// Names the backup in the question.
     name: String,
+    with_settings: bool,
+}
+
+impl BackupWindow {
+    pub fn is_restoring(&self) -> bool {
+        self.is_restoring
+    }
 }
 
 /// What happens before the app closes.
@@ -57,9 +65,16 @@ enum Action {
     Ask(Question),
 }
 
+const CONTENT: &str = "A backup contains your library, all edits, presets, and settings, but not \
+                       the photos themselves.";
+
 impl LumenarkApp {
     fn backups(&self) -> Backups {
-        Backups::new(crate::app::default_catalog(), &self.settings.backup)
+        Backups::new(
+            crate::app::default_catalog(),
+            crate::app::backup_files(),
+            &self.settings.backup,
+        )
     }
 
     /// Open the catalog. If that fails, show the backups.
@@ -119,7 +134,7 @@ impl LumenarkApp {
             }
             Closing::Asking => (
                 "Back up the catalog before closing?",
-                "It contains your library and all edits, but not the photos themselves.".into(),
+                CONTENT.into(),
                 "Back up and close",
                 "Close without backup",
             ),
@@ -160,6 +175,7 @@ impl LumenarkApp {
         if let Some(answer) = answer {
             match answer {
                 Closing::BackingUp => {
+                    self.save_settings();
                     let (backups, settings) = (self.backups(), self.settings.backup.clone());
                     let work = move || backups.create_on_exit(&settings);
                     self.tasks.run(ctx, work, TaskResult::BackedUp);
@@ -202,34 +218,60 @@ impl LumenarkApp {
         }));
     }
 
-    fn restore(&mut self, ctx: &egui::Context, backup: PathBuf) {
+    fn restore(&mut self, ctx: &egui::Context, question: Question) {
         if !self.may_close_session() {
             return;
         }
+        // They are backed up first.
+        self.save_settings();
         self.close_everything();
         // Another connection must not change the catalog meanwhile.
         self.catalog = None;
         self.backup_window.is_restoring = true;
         let backups = self.backups();
-        let work = move || backups.restore(&backup);
+        let work = move || backups.restore(&question.path, question.with_settings);
         self.tasks.run(ctx, work, TaskResult::Restored);
     }
 
-    pub(crate) fn finish_restore(&mut self, result: Result<RestoreReport, TaskError>) {
+    pub(crate) fn finish_restore(
+        &mut self,
+        ctx: &egui::Context,
+        result: Result<RestoreReport, TaskError>,
+    ) {
         self.backup_window.is_restoring = false;
         self.backup_window.files = None;
         // A photo that was opened meanwhile would not be saved.
         self.close_everything();
         self.open_catalog();
         self.library.thumbnails.invalidate_all();
+        let settings = result.as_ref().map(|report| &report.settings);
+        // A failure can leave some of them restored.
+        let is_new = matches!(
+            settings,
+            Ok(RestoredSettings::Restored | RestoredSettings::Failed(_))
+        );
+        let mut problem = if is_new {
+            self.reload_settings(ctx)
+        } else {
+            None
+        };
         match result {
             Ok(_) if self.catalog.is_none() => {} // already shown
             Ok(report) => {
+                if let RestoredSettings::Failed(e) = &report.settings {
+                    problem = Some(format!("The settings and presets were not restored: {e}"));
+                }
                 let count = report.image_count;
                 let plural = if count == 1 { "" } else { "s" };
                 let mut text = format!("Catalog restored, with {count} photo{plural}");
                 if let Some(damaged) = report.damaged {
                     text += &format!(". The damaged one is kept as {}", damaged.display());
+                }
+                if report.settings == RestoredSettings::Missing {
+                    text += ". The backup contains no settings and presets";
+                }
+                if let Some(problem) = problem {
+                    text += &format!(". {problem}");
                 }
                 self.show_status(text);
             }
@@ -246,15 +288,23 @@ impl LumenarkApp {
         if self.ui_closing(ctx) {
             return;
         }
-        if let Some(question) = &self.backup_window.question {
+        if let Some(question) = &mut self.backup_window.question {
             let text = "The library and all edits go back to how they were then. Changes since \
                         then are lost, unless you restore the backup that is created now. Photo \
                         files do not change.";
             let title = format!("Restore {}?", question.name);
-            if let Some(answer) = ui_confirm(ctx, &title, text, "Restore") {
+            let answer = ui_confirm_with(ctx, &title, text, "Restore", |ui| {
+                ui.add_space(4.0);
+                ui.checkbox(
+                    &mut question.with_settings,
+                    "Also restore settings and presets",
+                )
+                .on_hover_text("Except for the settings of backups");
+            });
+            if let Some(answer) = answer {
                 let question = self.backup_window.question.take();
                 if let Some(question) = question.filter(|_| answer) {
-                    self.restore(ctx, question.path);
+                    self.restore(ctx, question);
                 }
             }
             return;
@@ -305,6 +355,7 @@ impl LumenarkApp {
             Action::BackUp => {
                 self.backup_window.is_backing_up = true;
                 self.show_status("Backing up the catalog…");
+                self.save_settings();
                 let backups = self.backups();
                 let work = move || backups.create(BackupKind::Manual);
                 self.tasks.run(ctx, work, TaskResult::BackedUp);
@@ -321,7 +372,11 @@ impl LumenarkApp {
                 if let Some(path) = dialog.pick_file() {
                     let name = path.file_name().unwrap_or_default();
                     let name = name.to_string_lossy().into_owned();
-                    self.backup_window.question = Some(Question { path, name });
+                    self.backup_window.question = Some(Question {
+                        path,
+                        name,
+                        with_settings: true,
+                    });
                 }
             }
             Action::Ask(question) => self.backup_window.question = Some(question),
@@ -358,7 +413,7 @@ fn ui_settings(
     can_back_up: bool,
 ) -> Option<Action> {
     let mut action = None;
-    ui.label("The catalog contains your library and all edits, but not the photos themselves.");
+    ui.label(CONTENT);
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.label("Ask when closing");
@@ -414,6 +469,7 @@ fn ui_files(ui: &mut egui::Ui, files: &[BackupFile]) -> Option<Action> {
                             action = Some(Action::Ask(Question {
                                 path: file.path.clone(),
                                 name: format!("the backup from {time}"),
+                                with_settings: true,
                             }));
                         }
                         ui.end_row();

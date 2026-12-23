@@ -11,7 +11,9 @@ mod schema;
 mod store;
 mod tree;
 
-pub use backup::{check_catalog, copy_catalog, image_count, is_intact, replace_catalog};
+pub use backup::{
+    ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, replace_catalog,
+};
 pub use error::CatalogError;
 pub use history::{HistoryEntry, HistorySave};
 pub use library::NewPhoto;
