@@ -5,7 +5,7 @@ use std::sync::Arc;
 use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{
     ADJUSTMENT_RANGE, Adjustments, EditGraph, Geometry, ImageRef, LayerId, LayerType,
-    LensCorrection, MaskShape, MixerColor, WhiteBalance,
+    LensCorrection, MaskShape, MixerColor, Repair, WhiteBalance,
 };
 use lumenark_image::{
     Histogram, HistogramTask, LensDatabase, LinearImage, Metadata, Photo, Preview, Renderer, Shot,
@@ -47,12 +47,15 @@ pub struct SubjectSearch {
     photo: Arc<Photo>,
     area: [[f32; 2]; 2],
     lens: LensCorrection,
+    repairs: Vec<Repair>,
 }
 
 impl SubjectSearch {
     /// The mask of the subject. This is slow.
     pub fn run(self) -> Result<MaskShape, ServiceError> {
-        let image = self.photo.find_subject(self.area, &self.lens);
+        let image = self
+            .photo
+            .find_subject(self.area, &self.lens, &self.repairs);
         Ok(MaskShape::Subject {
             area: self.area,
             image: image.ok_or(ServiceError::NoSubject)?.into(),
@@ -106,14 +109,6 @@ impl ImageSession {
     /// Width and height of the whole photo in pixels.
     pub fn photo_size(&self) -> [u32; 2] {
         self.photo.size()
-    }
-
-    /// The prepared photo, for analysis like dust detection.
-    ///
-    /// Cloning the `Arc` is cheap; move it to a background thread for
-    /// expensive operations.
-    pub fn photo(&self) -> &Arc<Photo> {
-        &self.photo
     }
 
     /// Crop, straighten, turn, or flip the photo. A crop that reaches beyond the photo is
@@ -207,13 +202,14 @@ impl ImageSession {
             photo: Arc::clone(&self.photo),
             area,
             lens: self.graph.lens.clone(),
+            repairs: self.graph.repairs.clone(),
         }
     }
 
-    /// Brightness of the unedited photo at a position given as fractions of its
+    /// Brightness of the photo without adjustments at a position given as fractions of its
     /// size, for setting up luminance range masks.
     pub fn luminance_at(&self, position: [f32; 2]) -> f32 {
-        self.photo.luminance_at(position, &self.graph.lens)
+        self.photo.luminance_at(position, &self.graph)
     }
 
     /// Render the whole image at full resolution with all edits applied.
@@ -250,7 +246,7 @@ impl ImageSession {
     ///
     /// `layer` gets what is missing after the white balance of the background.
     pub fn pick_white_balance(&mut self, position: [f32; 2], layer: Option<LayerId>) -> bool {
-        let white_balance = self.photo.neutral_white_balance(position, &self.graph.lens);
+        let white_balance = self.photo.neutral_white_balance(position, &self.graph);
         let Some([temperature, tint]) = white_balance else {
             return false;
         };
@@ -279,10 +275,10 @@ impl ImageSession {
         let (photo, graph) = (&self.photo, &self.graph);
         match layer.and_then(|id| graph.layer(id)).map(|l| &l.layer_type) {
             Some(LayerType::Adjustments(adjustments)) => {
-                photo.mixer_color_at(position, &graph.lens, Some(&graph.base), adjustments)
+                photo.mixer_color_at(position, graph, Some(&graph.base), adjustments)
             }
             Some(LayerType::Group { .. }) => None,
-            None => photo.mixer_color_at(position, &graph.lens, None, &graph.base),
+            None => photo.mixer_color_at(position, graph, None, &graph.base),
         }
     }
 

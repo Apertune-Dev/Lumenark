@@ -22,6 +22,7 @@ mod loupe;
 mod mask_tools;
 mod mass_export;
 mod preview;
+mod repair_search;
 mod repair_tool;
 mod screen_map;
 mod settings;

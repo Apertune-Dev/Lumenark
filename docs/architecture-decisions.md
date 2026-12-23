@@ -855,7 +855,10 @@ the photo, while all other steps change each pixel on its own or with close ones
 ### Consequences
 - The edit graph has version 8. Older versions of the app cannot read it
 - Without a graphics card, photos with repairs need twice as much memory
-- Subject selection, color pickers, and layer thumbnails still read the photo without repairs
+- Subject selection, color pickers, and layer thumbnails read the photo with repairs. Small views
+  only need a repaired copy of one smaller size, so they need little memory
+- Copied repairs refer to the sensor, since dust stays there however the camera is held. Every
+  photo gets its own sources
 
 ---
 

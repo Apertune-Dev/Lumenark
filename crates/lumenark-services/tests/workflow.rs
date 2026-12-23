@@ -11,9 +11,10 @@ use lumenark_core::{
     MixerColor,
 };
 use lumenark_services::{
-    BitDepth, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer, RepairSettings,
-    ServiceError, add_layer, add_repair, clear_repairs, export_image, export_image_with_policy,
-    move_repair_source, open_image, remove_repair,
+    BitDepth, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer,
+    RepairCopyJob, RepairSettings, ServiceError, add_found_repairs, add_layer, add_repair,
+    clear_repairs, export_image, export_image_with_policy, finish_repair_copy, move_repair_source,
+    open_image, remove_repair, render_layer_thumbnail,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
@@ -521,4 +522,123 @@ fn repaired_dust_is_saved_undone_and_exported() {
         Err(ServiceError::RepairNotFound)
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+/// A photo with dust at one place of the sensor. The camera stored how it was held.
+fn write_dusty_photo(path: &Path, exif_orientation: u8) {
+    use image::ImageEncoder;
+
+    let pixels = image::RgbImage::from_fn(600, 400, |x, y| {
+        let is_dust = (x as f32 - 150.0).hypot(y as f32 - 100.0) < 5.0;
+        let value = if is_dust { 70 } else { 130 + (x / 20) as u8 };
+        image::Rgb([value, value, value + 10])
+    });
+    let mut exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".to_vec();
+    exif.extend([exif_orientation, 0, 0, 0, 0, 0, 0, 0]);
+    let file = std::fs::File::create(path).unwrap();
+    let mut encoder = image::codecs::png::PngEncoder::new(file);
+    encoder.set_exif_metadata(exif).unwrap();
+    encoder
+        .write_image(pixels.as_raw(), 600, 400, image::ExtendedColorType::Rgb8)
+        .unwrap();
+}
+
+#[test]
+fn dust_is_found_and_repairs_are_copied_to_photos_held_differently() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = [(1, "a.png"), (6, "b.png"), (3, "c.png"), (8, "d.png")];
+    let paths = paths.map(|(orientation, name)| {
+        let path = dir.path().join(name);
+        write_dusty_photo(&path, orientation);
+        path
+    });
+    let catalog = Catalog::in_memory().unwrap();
+    let open = |path: &Path| open_image(Some(&catalog), &Renderer::cpu(), path).unwrap();
+    // The dust is what differs much from its surroundings.
+    let has_dust = |session: &lumenark_services::ImageSession| {
+        let result = session.render_full(&Renderer::cpu()).unwrap().to_rgba8();
+        result.pixels().any(|pixel| pixel[0] < 110)
+    };
+
+    let mut first = open(&paths[0]);
+    assert!(CopiedRepairs::from_session(&first).is_none());
+    assert!(has_dust(&first));
+    let found = first.dust_search(0.5).run();
+    assert_eq!(add_found_repairs(&mut first, found), 1);
+    assert!(!has_dust(&first));
+    // Nothing is left to find.
+    let found = first.dust_search(0.5).run();
+    assert_eq!(add_found_repairs(&mut first, found), 0);
+    let copied = CopiedRepairs::from_session(&first).unwrap();
+
+    let mut second = open(&paths[1]);
+    assert_eq!(second.photo_size(), [400, 600]);
+    let found = second.copied_repair_search(&copied).run();
+    assert_eq!(add_found_repairs(&mut second, found.clone()), 1);
+    assert_eq!(add_found_repairs(&mut second, found), 0);
+    assert!(!has_dust(&second));
+
+    // Photos that are not open.
+    let ids = [&paths[2], &paths[3]].map(|path| open(path).image_ref().id);
+    std::fs::remove_file(&paths[3]).unwrap();
+    for expected in [1, 0] {
+        let job = RepairCopyJob::new(&catalog, copied.clone(), &ids).unwrap();
+        let report = job.run();
+        assert_eq!((report.copies.len(), report.failed), (1, 1));
+        for copy in report.copies {
+            assert_eq!(finish_repair_copy(&catalog, copy).unwrap(), expected);
+        }
+    }
+    let mut third = open(&paths[2]);
+    assert!(!has_dust(&third));
+    assert!(third.undo() && has_dust(&third));
+}
+
+#[test]
+fn pickers_subjects_and_layer_thumbnails_see_repairs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.png");
+    let photo = RgbaImage::from_fn(800, 400, |x, y| {
+        let is_blemish = (x as f32 - 400.0).hypot(y as f32 - 200.0) < 50.0;
+        let is_subject = (470..510).contains(&x) && (150..250).contains(&y);
+        Rgba(match (is_blemish, is_subject) {
+            (true, _) => [200, 20, 20, 255],
+            (_, true) => [20, 90, 200, 255],
+            _ => [120, 120, 120, 255],
+        })
+    });
+    photo.save(&path).unwrap();
+    let mut session = open_image(None, &Renderer::cpu(), &path).unwrap();
+    let middle = [0.5, 0.5];
+    let area = [[0.35, 0.2], [0.65, 0.8]];
+    // How much of the blemish and of the blue subject belongs to the mask.
+    let subject = |session: &lumenark_services::ImageSession| {
+        let MaskShape::Subject { image, .. } = session.subject_search(area).run().unwrap() else {
+            panic!("wrong kind of mask");
+        };
+        let (width, height) = (image.width() as usize, image.height() as usize);
+        let at = |x: f32| image.values()[height / 2 * width + (x * width as f32) as usize];
+        [at(0.5), at(0.61)]
+    };
+    let thumbnail = |session: &lumenark_services::ImageSession| {
+        let count = session.graph().layers.len();
+        let image = render_layer_thumbnail(&Renderer::cpu(), session, count).unwrap();
+        *image.get_pixel(image.width() / 2, image.height() / 2)
+    };
+    assert!(session.mixer_color_at(middle, None).is_some());
+    assert!(subject(&session)[0] > 200);
+    assert!(thumbnail(&session)[1] < 60);
+    let red = session.luminance_at(middle);
+
+    let settings = RepairSettings {
+        radius: 0.075,
+        ..RepairSettings::default()
+    };
+    add_repair(&mut session, &[middle], settings).unwrap();
+    assert_eq!(session.mixer_color_at(middle, None), None);
+    assert!((session.luminance_at(middle) - 120.0 / 255.0).abs() < 0.01);
+    assert!((red - 120.0 / 255.0).abs() > 0.05);
+    assert!(thumbnail(&session)[1].abs_diff(120) <= 1);
+    let [blemish, blue] = subject(&session);
+    assert!(blemish < 50 && blue > 200, "{blemish}, {blue}");
 }
