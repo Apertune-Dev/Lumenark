@@ -5,6 +5,7 @@ use std::io::{BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use image::codecs::avif::AvifEncoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::codecs::webp::WebPEncoder;
@@ -34,7 +35,7 @@ pub enum BitDepth {
 pub struct EncodeOptions {
     /// Colors that the file does not contain are clipped.
     pub color_space: ColorSpace,
-    /// Quality of JPEG files, from 1 to 100.
+    /// Quality of JPEG and AVIF files, from 1 to 100.
     pub jpeg_quality: u8,
     /// Bits per channel of PNG and TIFF files. JPEG files always have 8.
     pub bit_depth: BitDepth,
@@ -42,8 +43,8 @@ pub struct EncodeOptions {
 
 /// Encode an image to a file.
 ///
-/// The format is determined from the file extension. JPEG, PNG, TIFF, and
-/// WebP (lossless) are supported. DNG export is handled separately in
+/// The format is determined from the file extension. JPEG, PNG, TIFF, WebP
+/// (lossless), and AVIF (8-bit) are supported. DNG export is handled separately in
 /// `lumenark-services` as a file copy, not an encode. The image is written
 /// to a temporary file in the same folder, which replaces `path` only once
 /// it is complete. If anything fails, a file that was already at `path`
@@ -116,6 +117,18 @@ fn write_image(
             let mut webp = WebPEncoder::new_lossless(writer);
             add_metadata(&mut webp, metadata.exif(), profile)?;
             rgba.write_with_encoder(webp)
+        }
+        ImageFormat::Avif => {
+            // AVIF is encoded at 8 bits; the image crate's encoder does not
+            // support 16-bit input or ICC profile embedding. EXIF is kept.
+            // Speed 4 matches the `cavif` default: a reasonable size/time tradeoff.
+            let rgba = image.encode_8(&encoder);
+            let mut avif = AvifEncoder::new_with_speed_quality(writer, 4, options.jpeg_quality);
+            if let Some(exif) = metadata.exif() {
+                avif.set_exif_metadata(exif)
+                    .map_err(image::ImageError::Unsupported)?;
+            }
+            rgba.write_with_encoder(avif)
         }
         ImageFormat::Tiff => tiff_file::write(
             image,
@@ -280,6 +293,29 @@ mod tests {
         let rgba = decoded.to_rgba8();
         let pixel = rgba.get_pixel(0, 0);
         assert_eq!(pixel[2], 255, "blue channel should be preserved");
+    }
+
+    #[test]
+    fn test_encode_avif() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("output.avif");
+
+        let img = RgbaImage::from_pixel(50, 50, Rgba([0, 0, 255, 255]));
+        encode_image(
+            &img.clone().into(),
+            &Metadata::default(),
+            &path,
+            with_quality(80),
+        )
+        .unwrap();
+
+        assert!(path.exists());
+        // AVIF is lossy; just verify the file is non-trivial and has the AVIF signature.
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.len() > 100, "AVIF file should not be empty");
+        // ISOBMFF box: bytes 4..8 are "ftyp", bytes 8..12 are the brand.
+        assert_eq!(&bytes[4..8], b"ftyp", "missing ftyp box");
+        assert_eq!(&bytes[8..12], b"avif", "missing avif brand");
     }
 
     #[test]

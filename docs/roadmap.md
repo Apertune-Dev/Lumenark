@@ -12,7 +12,7 @@ that parts of milestones 4 to 6 did not work. Those are fixed in
 [fix-review-findings](../openspec/changes/fix-review-findings/).
 
 The desktop app can organize RAW, JPEG, and PNG photos, edit them, and export them as
-JPEG, PNG, TIFF, or WebP with their metadata, with 16 bits per channel from start to end.
+JPEG, PNG, TIFF, WebP, or AVIF (8-bit) with their metadata, with 16 bits per channel from start to end.
 DNG export copies the original RAW file. Mass export from the Library supports presets
 (Instagram, Web, Print, Email, DNG Archive) with resize and overwrite policies:
 
@@ -30,7 +30,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Masks:** gradients, brush, brightness range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies
-- **Export:** single and mass export with presets, WebP and DNG formats, resize on export
+- **Export:** single and mass export with presets, WebP, AVIF, and DNG formats, resize on export
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
 - **Compare:** before/after slider (Y key) with draggable divider on the canvas
