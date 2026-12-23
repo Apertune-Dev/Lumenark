@@ -7,17 +7,20 @@
 
 ## What Changes
 
-- **Automatic backups**, every day by default, while the app is open. The latest 10 are kept
+- **When the app closes**, it asks whether to create a backup, if something changed. It can ask every
+  time, once a day, once a week, or never. The latest 10 are kept
 - **Backups by hand**, which the app never deletes
+- There are no backups without asking, except for the one before restoring
+- Every backup also contains the **settings and presets** of the app. Restoring them is optional
 - **Restoring** from the list or from any file. The current catalog is backed up first
-- A backup is also created before an update of the app changes the format of the catalog
 - If the catalog cannot be opened, the app shows the backups. A damaged file is kept
 - Settings > Catalog > Backups, with a choice of folder
 
 ## Not Included
 
-- Photos, settings, and presets. Photos are large and are never changed by the app
-- Backups at a certain time of the day. Weekly and daily intervals are enough for one user
+- Photos, because they are large and are never changed by the app
+- Keys for AI services, because they are in the keychain of the system
+- Backups in the background while the app is open
 
 ## Impact
 

@@ -11,8 +11,8 @@ use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
-    ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError,
-    Shown, Thumbnails, load_photo, open_loaded,
+    AppFiles, ExportJob, ExportOutcome, History, ImageSession, LoadedPhoto, Place, Renderer,
+    ServiceError, Shown, Thumbnails, load_photo, open_loaded,
 };
 use tracing::{error, warn};
 
@@ -431,9 +431,9 @@ impl LumenarkApp {
                     self.show_error("Mass export failed", e.as_ref());
                 }
                 TaskResult::Imported(result) => self.finish_import(result),
-                TaskResult::BackedUp(result) => self.finish_backup(result),
+                TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
                 TaskResult::BackupList(result) => self.show_backup_list(result),
-                TaskResult::Restored(result) => self.finish_restore(result),
+                TaskResult::Restored(result) => self.finish_restore(ctx, result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
                 TaskResult::Upright { id, result } => self.finish_upright(id, result),
@@ -478,12 +478,65 @@ impl LumenarkApp {
                     info.filename, info.width, info.height
                 ));
                 self.show_session(session);
+                self.apply_project_develop_preset();
                 if self.module == Module::Library && !self.loupe_active && !self.compare_active {
                     self.set_module(Module::Develop);
                 }
             }
             Err(e) => self.show_error("Failed to open image", &e),
         }
+    }
+
+    /// The settings of the project that contains the currently selected
+    /// library place, if any.
+    pub(crate) fn current_project_settings(&self) -> Option<lumenark_core::ProjectSettings> {
+        let catalog = self.catalog.as_ref()?;
+        let place = self.library.place;
+        self.library
+            .library
+            .project_settings_for_place(catalog, &place)
+            .ok()
+            .flatten()
+    }
+
+    /// The watermark configured on the current project, parsed from its JSON
+    /// storage. `None` outside a project, without a watermark, or when the
+    /// stored JSON is damaged (a warning is logged).
+    pub(crate) fn current_project_watermark(&self) -> Option<lumenark_core::WatermarkConfig> {
+        let json = self.current_project_settings()?.watermark?;
+        match serde_json::from_str(&json) {
+            Ok(config) => Some(config),
+            Err(e) => {
+                tracing::warn!(error = %e, "Damaged project watermark JSON, ignoring");
+                None
+            }
+        }
+    }
+
+    /// Apply the current project's default develop preset to a photo that has
+    /// no edits yet. Does nothing outside a project, without a configured
+    /// preset, when the preset name is unknown, or when the photo already
+    /// has edits — existing edits always win.
+    fn apply_project_develop_preset(&mut self) {
+        let Some(preset_name) = self
+            .current_project_settings()
+            .and_then(|s| s.default_develop_preset)
+        else {
+            return;
+        };
+        let Some(preset) = self.preset_store.find(&preset_name).cloned() else {
+            return;
+        };
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if !session.graph().base.non_neutral_categories().is_empty() {
+            return;
+        }
+        preset.apply_to_graph(session.graph_mut());
+        session.finish_step();
+        self.mark_edits_dirty();
+        self.show_status(format!("Applied project preset \"{preset_name}\""));
     }
 
     /// Show a photo loaded for the compare view's right side.
@@ -600,7 +653,7 @@ impl LumenarkApp {
     }
 
     /// Write pending edits to the catalog. On failure they stay pending.
-    fn save_edits(&mut self) -> Result<(), ServiceError> {
+    pub(crate) fn save_edits(&mut self) -> Result<(), ServiceError> {
         if self.unsaved_edits
             && let (Some(catalog), Some(session)) = (&self.catalog, &mut self.session)
         {
@@ -693,6 +746,7 @@ impl LumenarkApp {
 
         // The file dialog asks before replacing a file. The overwrite policy
         // adds rename and skip on top of that.
+        let watermark = self.current_project_watermark();
         let job = ExportJob::new(
             self.catalog.as_ref(),
             session,
@@ -700,7 +754,10 @@ impl LumenarkApp {
             self.settings.encode_options(),
             self.settings.export_overwrite_policy,
         )
-        .map(|job| job.with_output_sharpening(self.settings.output_sharpening()));
+        .map(|job| {
+            job.with_output_sharpening(self.settings.output_sharpening())
+                .with_watermark(watermark)
+        });
         match job {
             Ok(job) => {
                 self.show_status(format!("Exporting {}…", path.display()));
@@ -764,7 +821,31 @@ impl LumenarkApp {
         });
     }
 
-    fn save_settings(&mut self) {
+    /// Use the settings and presets that were restored from a backup. Returns what does not work
+    /// with them, for example if this computer does not have the color profile of the screen.
+    pub(crate) fn reload_settings(&mut self, ctx: &egui::Context) -> Option<String> {
+        let (file, settings) = SettingsFile::load(settings_path());
+        let backup = std::mem::take(&mut self.settings.backup);
+        self.settings_file = file;
+        // The folder can be on another computer, and the user would not find the backups that
+        // were created since.
+        self.settings = Settings { backup, ..settings };
+        self.preset_store = lumenark_services::PresetStore::load(presets_path());
+        theme::apply_preset(ctx, self.settings.theme);
+        let before = std::mem::take(&mut self.status_message);
+        let was_error = std::mem::replace(&mut self.status_is_error, false);
+        self.apply_screen();
+        self.apply_soft_proof();
+        self.save_settings();
+        let message = std::mem::replace(&mut self.status_message, before);
+        std::mem::replace(&mut self.status_is_error, was_error).then_some(message)
+    }
+
+    pub(crate) fn save_settings(&mut self) {
+        if self.backup_window.is_restoring() {
+            // It would replace the restored ones.
+            return;
+        }
         if let Err(e) = self.settings_file.save(&self.settings) {
             // Not worth a message on every click.
             warn!(error = %e, "Failed to save settings");
@@ -1763,6 +1844,14 @@ fn create_ai_registry() -> lumenark_ai::ProviderRegistry {
     registry
 }
 
+/// Files that backups contain in addition to the catalog.
+pub(crate) fn backup_files() -> AppFiles {
+    AppFiles {
+        settings: settings_path(),
+        presets: presets_path(),
+    }
+}
+
 /// Location of the catalog.
 pub(crate) fn default_catalog() -> PathBuf {
     catalog_path("lumenark", "lumcat")
@@ -1842,6 +1931,7 @@ impl eframe::App for LumenarkApp {
         }
         self.ui_import(ctx);
         self.ui_backups(ctx);
+        self.ui_project_settings_dialog(ctx);
 
         // Settings overlay window
         self.ui_settings(ctx);

@@ -35,6 +35,8 @@ wrappers but are flagged below.
 | Reading the lens database | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
 | Fast resize | `fast_image_resize` | MIT OR Apache-2.0 | SIMD-optimized resizing |
 | Blur / convolution | `imgproc` / custom wgpu | MIT OR Apache-2.0 | GPU-accelerated preferred |
+| Font rasterization (watermarks) | `ab_glyph` | Apache-2.0 | Pure-Rust glyph rasterization for text watermarks on export |
+| Watermark font | Roboto Regular in `assets/fonts/` | Apache-2.0 | Bundled via `include_bytes!` so rendering is identical on every platform. (c) Google; see `assets/fonts/LICENSE-Roboto.txt` |
 
 ## Data & Storage
 

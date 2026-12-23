@@ -66,6 +66,10 @@ impl LinearImage {
         &self.pixels
     }
 
+    pub(crate) fn pixels_mut(&mut self) -> &mut [Pixel] {
+        &mut self.pixels
+    }
+
     /// Call `f` with the number and pixels of every row, using all CPU cores.
     pub(crate) fn for_each_row<S: Default>(
         &mut self,

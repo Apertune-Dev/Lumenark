@@ -2,7 +2,7 @@
 //!
 //! Both are trees that work in the same way, so they share this code.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use eframe::egui::{self, Align2, FontId, Rect, Sense, pos2, vec2};
@@ -10,7 +10,7 @@ use lumenark_core::{FolderId, ImageId, KeywordId, Place};
 use lumenark_services::Library;
 
 use crate::app::LumenarkApp;
-use crate::library_view::{DraggedPhotos, LibraryView, photo_count};
+use crate::library_view::{DraggedPhotos, LibraryView, ProjectSettingsDialog, photo_count};
 
 /// A folder or a keyword.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -46,6 +46,7 @@ pub(crate) struct Entry {
     pub node: Node,
     pub name: String,
     pub is_smart: bool,
+    pub is_project: bool,
 }
 
 /// Folders or keywords by their parent, in the order in which they are shown.
@@ -53,6 +54,7 @@ pub(crate) struct Entry {
 pub(crate) struct NodeTree {
     children: HashMap<Option<Node>, Vec<Entry>>,
     parents: HashMap<Node, (Option<Node>, String)>,
+    projects: HashSet<Node>,
 }
 
 impl NodeTree {
@@ -63,6 +65,7 @@ impl NodeTree {
                 node: Node::Folder(folder.id),
                 name: folder.name.clone(),
                 is_smart: folder.rule.is_some(),
+                is_project: folder.is_project,
             };
             tree.insert(folder.parent.map(Node::Folder), entry);
         }
@@ -76,6 +79,7 @@ impl NodeTree {
                 node: Node::Keyword(keyword.id),
                 name: keyword.name.clone(),
                 is_smart: false,
+                is_project: false,
             };
             tree.insert(keyword.parent.map(Node::Keyword), entry);
         }
@@ -85,6 +89,9 @@ impl NodeTree {
     fn insert(&mut self, parent: Option<Node>, entry: Entry) {
         self.parents
             .insert(entry.node, (parent, entry.name.clone()));
+        if entry.is_project {
+            self.projects.insert(entry.node);
+        }
         self.children.entry(parent).or_default().push(entry);
     }
 
@@ -133,6 +140,10 @@ impl NodeTree {
 
     /// Whether `node` can be put into `target`, where `None` is the top level.
     fn accepts(&self, node: Node, target: Option<&Entry>) -> bool {
+        // Projects must stay at the top level.
+        if self.projects.contains(&node) && target.is_some() {
+            return false;
+        }
         target.is_none_or(|target| {
             target.node.is_folder() == node.is_folder()
                 && !target.is_smart
@@ -148,12 +159,14 @@ struct DraggedNode(Node);
 enum Action {
     Show(Place),
     CreateFolder(Option<FolderId>),
+    CreateProject,
     CreateKeyword(Option<KeywordId>),
     StartRenaming(Node),
     Rename(Node, String),
     AskToDelete(Node),
     Import(Option<FolderId>),
     EditRule(FolderId),
+    ProjectSettings(FolderId),
     Toggle(Node),
     AddPhotos(Node, Vec<ImageId>),
     Move(Node, Option<Node>),
@@ -188,16 +201,24 @@ impl LumenarkApp {
             .auto_shrink(false)
             .show(ui, |ui| {
                 let folders = Rc::clone(&view.folders);
+                // Projects section: top-level folders with is_project = true.
+                let create = Action::CreateProject;
+                view.ui_header(ui, &folders, "Projects", create, &mut action);
+                view.ui_nodes(ui, &folders, None, 0, &mut action, Some(true));
+                if folders.children(None).iter().all(|e| !e.is_project) {
+                    ui.weak("Create a project to group a body of work.");
+                }
+                // Folders section: top-level folders with is_project = false.
                 let create = Action::CreateFolder(None);
                 view.ui_header(ui, &folders, "Folders", create, &mut action);
-                view.ui_nodes(ui, &folders, None, 0, &mut action);
-                if folders.children(None).is_empty() {
+                view.ui_nodes(ui, &folders, None, 0, &mut action, Some(false));
+                if folders.children(None).iter().all(|e| e.is_project) {
                     ui.weak("Create a folder, then drag photos onto it.");
                 }
                 let keywords = Rc::clone(&view.keywords);
                 let create = Action::CreateKeyword(None);
                 view.ui_header(ui, &keywords, "Keywords", create, &mut action);
-                view.ui_nodes(ui, &keywords, None, 0, &mut action);
+                view.ui_nodes(ui, &keywords, None, 0, &mut action, None);
                 if keywords.children(None).is_empty() {
                     ui.weak("Select photos to add keywords to them.");
                 }
@@ -223,6 +244,14 @@ impl LumenarkApp {
                     self.library.start_renaming(Node::Folder(id));
                 }
             }
+            Action::CreateProject => {
+                let id = self.change_library(|library, catalog| {
+                    library.create_project(catalog, "New project")
+                });
+                if let Some(id) = id {
+                    self.library.start_renaming(Node::Folder(id));
+                }
+            }
             Action::CreateKeyword(parent) => {
                 let id = self.change_library(|library, catalog| {
                     library.create_keyword(catalog, parent, "New keyword")
@@ -241,6 +270,7 @@ impl LumenarkApp {
             Action::AskToDelete(node) => view.node_to_delete = Some(node),
             Action::Import(folder) => self.open_import_dialog(ctx, folder),
             Action::EditRule(id) => view.start_editing_rule(id),
+            Action::ProjectSettings(id) => self.start_editing_project_settings(id),
             Action::Toggle(node) => {
                 if !view.closed_nodes.remove(&node) {
                     view.closed_nodes.insert(node);
@@ -269,6 +299,178 @@ impl LumenarkApp {
             && let Some(parent) = parent
         {
             self.library.closed_nodes.remove(&parent);
+        }
+    }
+
+    /// Open the settings dialog of a project.
+    fn start_editing_project_settings(&mut self, id: FolderId) {
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+        let settings = self
+            .library
+            .library
+            .project_settings(catalog, id)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        // Parse the stored watermark JSON into editable fields.
+        let watermark = settings
+            .watermark
+            .as_deref()
+            .and_then(|json| serde_json::from_str::<lumenark_core::WatermarkConfig>(json).ok());
+        let watermark = watermark.unwrap_or_default();
+        self.library.project_settings_dialog = Some(ProjectSettingsDialog {
+            folder_id: id,
+            develop_preset: settings.default_develop_preset.unwrap_or_default(),
+            export_preset: settings.export_preset.unwrap_or_default(),
+            watermark_enabled: !watermark.is_empty(),
+            watermark_text: watermark.text,
+            watermark_position: watermark.position,
+            watermark_scale: watermark.scale,
+            watermark_opacity: watermark.opacity,
+            watermark_color: watermark.color,
+        });
+    }
+
+    /// Render the project settings dialog.
+    pub(crate) fn ui_project_settings_dialog(&mut self, ctx: &egui::Context) {
+        if self.library.project_settings_dialog.is_none() {
+            return;
+        }
+        // Collect the choices before borrowing the dialog state.
+        let develop_presets: Vec<String> = self
+            .preset_store
+            .presets()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        let export_presets: Vec<&'static str> = lumenark_services::builtin_presets()
+            .iter()
+            .map(|p| p.name)
+            .collect();
+
+        let mut open = true;
+        let mut save = false;
+        let mut cancel = false;
+
+        {
+            let Some(dialog) = &mut self.library.project_settings_dialog else {
+                return;
+            };
+            egui::Window::new("Project settings")
+                .collapsible(false)
+                .resizable(false)
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.label("Default develop preset");
+                    ui_optional_choice(
+                        ui,
+                        "develop_preset",
+                        &mut dialog.develop_preset,
+                        &develop_presets,
+                    )
+                    .on_hover_text(
+                        "Applied when a photo without edits is opened within this project",
+                    );
+                    ui.label("Export preset");
+                    ui_optional_choice(
+                        ui,
+                        "export_preset",
+                        &mut dialog.export_preset,
+                        &export_presets,
+                    )
+                    .on_hover_text("Preselected in the mass export dialog");
+
+                    ui.separator();
+                    ui.checkbox(&mut dialog.watermark_enabled, "Watermark on export");
+                    if dialog.watermark_enabled {
+                        ui.horizontal(|ui| {
+                            ui.label("Text");
+                            ui.text_edit_singleline(&mut dialog.watermark_text);
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Position");
+                            egui::ComboBox::from_id_salt("watermark_position")
+                                .selected_text(dialog.watermark_position.name())
+                                .show_ui(ui, |ui| {
+                                    for position in lumenark_core::WatermarkPosition::ALL {
+                                        ui.selectable_value(
+                                            &mut dialog.watermark_position,
+                                            position,
+                                            position.name(),
+                                        );
+                                    }
+                                });
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Size");
+                            ui.add(
+                                egui::Slider::new(&mut dialog.watermark_scale, 0.01..=0.15)
+                                    .suffix(" of width"),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Opacity");
+                            ui.add(egui::Slider::new(&mut dialog.watermark_opacity, 0.0..=1.0));
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Color");
+                            for color in [
+                                lumenark_core::WatermarkColor::White,
+                                lumenark_core::WatermarkColor::Black,
+                            ] {
+                                ui.selectable_value(
+                                    &mut dialog.watermark_color,
+                                    color,
+                                    color.name(),
+                                );
+                            }
+                        });
+                    }
+
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Save").clicked() {
+                            save = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            cancel = true;
+                        }
+                    });
+                });
+        }
+
+        if save {
+            let Some(dialog) = self.library.project_settings_dialog.take() else {
+                return;
+            };
+            // Serialize the watermark to JSON when enabled with text.
+            let watermark = if dialog.watermark_enabled && !dialog.watermark_text.trim().is_empty()
+            {
+                let config = lumenark_core::WatermarkConfig {
+                    text: dialog.watermark_text,
+                    position: dialog.watermark_position,
+                    scale: dialog.watermark_scale,
+                    opacity: dialog.watermark_opacity,
+                    color: dialog.watermark_color,
+                };
+                serde_json::to_string(&config).ok()
+            } else {
+                None
+            };
+            let cleaned = lumenark_core::ProjectSettings {
+                default_develop_preset: (!dialog.develop_preset.is_empty())
+                    .then_some(dialog.develop_preset),
+                export_preset: (!dialog.export_preset.is_empty()).then_some(dialog.export_preset),
+                watermark,
+            };
+            self.change_library(|library, catalog| {
+                library.set_project_settings(catalog, dialog.folder_id, &cleaned)
+            });
+        }
+        if !open || save || cancel {
+            self.library.project_settings_dialog = None;
         }
     }
 
@@ -420,8 +622,17 @@ impl LibraryView {
         parent: Option<Node>,
         depth: usize,
         action: &mut Option<Action>,
+        root_project_filter: Option<bool>,
     ) {
         for entry in tree.children(parent) {
+            // At the root level, optionally filter by is_project.
+            // Children of a node are always shown regardless of the filter.
+            if depth == 0
+                && let Some(filter) = root_project_filter
+                && entry.is_project != filter
+            {
+                continue;
+            }
             let node = entry.node;
             if let Some((_, name)) = self.renamed_node.as_mut().filter(|(r, _)| *r == node) {
                 if let Some(is_accepted) = ui_node_name(ui, node, name) {
@@ -435,7 +646,7 @@ impl LibraryView {
                 self.ui_node(ui, tree, entry, depth, action);
             }
             if !self.closed_nodes.contains(&node) {
-                self.ui_nodes(ui, tree, Some(node), depth + 1, action);
+                self.ui_nodes(ui, tree, Some(node), depth + 1, action, None);
             }
         }
     }
@@ -453,7 +664,9 @@ impl LibraryView {
         let row = Row::new(ui, depth, is_selected, Sense::click_and_drag());
         let count = self.counts.nodes.get(&node).copied().unwrap_or_default();
         let arrow = row.arrow;
-        let response = if entry.is_smart {
+        let response = if entry.is_project {
+            row.paint(ui, &format!("★ {}", entry.name), count)
+        } else if entry.is_smart {
             row.paint(ui, &format!("⚡ {}", entry.name), count)
         } else {
             row.paint(ui, &entry.name, count)
@@ -561,6 +774,30 @@ fn paint_target(ui: &egui::Ui, rect: Rect) {
     ui.painter().rect_stroke(rect, 3.0, stroke, inside);
 }
 
+/// A dropdown with a "none" choice (empty string) and one entry per name.
+fn ui_optional_choice(
+    ui: &mut egui::Ui,
+    id: &str,
+    value: &mut String,
+    choices: &[impl AsRef<str>],
+) -> egui::Response {
+    let text = if value.is_empty() {
+        "— none —".to_string()
+    } else {
+        value.clone()
+    };
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(text)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(value, String::new(), "— none —");
+            for choice in choices {
+                let name = choice.as_ref();
+                ui.selectable_value(value, name.to_string(), name);
+            }
+        })
+        .response
+}
+
 fn ui_node_menu(ui: &mut egui::Ui, tree: &NodeTree, entry: &Entry, action: &mut Option<Action>) {
     let node = entry.node;
     match node {
@@ -570,6 +807,9 @@ fn ui_node_menu(ui: &mut egui::Ui, tree: &NodeTree, entry: &Entry, action: &mut 
             }
         }
         Node::Folder(id) => {
+            if entry.is_project && ui.button("Project settings…").clicked() {
+                *action = Some(Action::ProjectSettings(id));
+            }
             if ui.button("Import into folder…").clicked() {
                 *action = Some(Action::Import(Some(id)));
             }
@@ -682,11 +922,23 @@ pub(crate) fn ui_confirm(
     text: &str,
     accept: &str,
 ) -> Option<bool> {
+    ui_confirm_with(ctx, title, text, accept, |_| {})
+}
+
+/// Like [`ui_confirm`], with more controls between the text and the buttons.
+pub(crate) fn ui_confirm_with(
+    ctx: &egui::Context,
+    title: &str,
+    text: &str,
+    accept: &str,
+    ui_more: impl FnOnce(&mut egui::Ui),
+) -> Option<bool> {
     let mut answer = None;
     let modal = egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
         ui.set_width(340.0);
         ui.heading(title);
         ui.label(text);
+        ui_more(ui);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui.button(accept).clicked() {
@@ -718,6 +970,7 @@ mod tests {
                 node: node(id),
                 name: name.into(),
                 is_smart,
+                is_project: false,
             };
             tree.insert(parent.map(node), entry);
         }
@@ -733,5 +986,46 @@ mod tests {
         assert!(tree.accepts(node(4), None));
         let keyword = Node::Keyword(KeywordId(9));
         assert!(!tree.accepts(keyword, Some(tree.all()[1])));
+    }
+
+    #[test]
+    fn test_project_cannot_nest() {
+        let node = |id| Node::Folder(FolderId(id));
+        let mut tree = NodeTree::default();
+        for (id, parent, name, is_project) in [
+            (1, None, "Wedding", true),
+            (2, None, "Trips", false),
+            (3, Some(2), "Italy", false),
+        ] {
+            let entry = Entry {
+                node: node(id),
+                name: name.into(),
+                is_smart: false,
+                is_project,
+            };
+            tree.insert(parent.map(node), entry);
+        }
+
+        // A project cannot be moved into a folder.
+        assert!(
+            !tree.accepts(node(1), Some(tree.all()[1])),
+            "project into folder"
+        );
+        assert!(
+            !tree.accepts(node(1), Some(tree.all()[2])),
+            "project into subfolder"
+        );
+        // But it can stay at the top level.
+        assert!(tree.accepts(node(1), None));
+        // A regular folder can be moved into a project.
+        assert!(
+            tree.accepts(node(2), Some(tree.all()[0])),
+            "folder into project"
+        );
+        // A regular folder can be moved into another regular folder.
+        assert!(
+            tree.accepts(node(3), Some(tree.all()[1])),
+            "folder into folder"
+        );
     }
 }

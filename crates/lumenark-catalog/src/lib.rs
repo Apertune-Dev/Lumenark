@@ -12,7 +12,7 @@ mod store;
 mod tree;
 
 pub use backup::{
-    CatalogInfo, catalog_info, check_catalog, copy_catalog, is_intact, replace_catalog,
+    ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, replace_catalog,
 };
 pub use error::CatalogError;
 pub use history::{HistoryEntry, HistorySave};

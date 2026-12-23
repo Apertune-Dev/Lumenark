@@ -1,23 +1,20 @@
-//! Backups of the catalog: the window for them, and creating them in the background.
+//! Backups of the catalog: the window for them, and the question when the app closes.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use chrono::{DateTime, Local, Utc};
 use eframe::egui;
+use lumenark_catalog::Catalog;
 use lumenark_services::{
     BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
+    RestoredSettings,
 };
 
 use crate::app::LumenarkApp;
-use crate::library_sidebar::ui_confirm;
+use crate::library_sidebar::ui_confirm_with;
 use crate::tasks::{TaskError, TaskResult};
 
-/// When to look for the first time whether a backup is due, in seconds since the start.
-const FIRST_CHECK: f64 = 5.0;
-/// Seconds between checks. The app can stay open for days.
-const CHECK_INTERVAL: f64 = 3600.0;
-
+#[derive(Default)]
 pub(crate) struct BackupWindow {
     is_open: bool,
     /// `None` while they are read.
@@ -26,7 +23,7 @@ pub(crate) struct BackupWindow {
     question: Option<Question>,
     is_backing_up: bool,
     is_restoring: bool,
-    next_check: f64,
+    closing: Closing,
     /// Why there is no catalog.
     problem: Option<String>,
 }
@@ -35,20 +32,27 @@ struct Question {
     path: PathBuf,
     /// Names the backup in the question.
     name: String,
+    with_settings: bool,
 }
 
-impl Default for BackupWindow {
-    fn default() -> Self {
-        Self {
-            is_open: false,
-            files: None,
-            question: None,
-            is_backing_up: false,
-            is_restoring: false,
-            next_check: FIRST_CHECK,
-            problem: None,
-        }
+impl BackupWindow {
+    pub fn is_restoring(&self) -> bool {
+        self.is_restoring
     }
+}
+
+/// What happens before the app closes.
+#[derive(Default)]
+enum Closing {
+    #[default]
+    No,
+    /// Whether to create a backup first.
+    Asking,
+    BackingUp,
+    /// The backup failed, for this reason.
+    Failed(String),
+    /// Nothing is left to ask.
+    Ready,
 }
 
 /// What the user wants to do in the window.
@@ -61,14 +65,22 @@ enum Action {
     Ask(Question),
 }
 
+const CONTENT: &str = "A backup contains your library, all edits, presets, and settings, but not \
+                       the photos themselves.";
+
 impl LumenarkApp {
     fn backups(&self) -> Backups {
-        Backups::new(crate::app::default_catalog(), &self.settings.backup)
+        Backups::new(
+            crate::app::default_catalog(),
+            crate::app::backup_files(),
+            &self.settings.backup,
+        )
     }
 
     /// Open the catalog. If that fails, show the backups.
     pub(crate) fn open_catalog(&mut self) {
-        match self.backups().open_catalog(&crate::app::previous_catalog()) {
+        let path = crate::app::default_catalog();
+        match Catalog::open_or_copy(&path, &crate::app::previous_catalog()) {
             Ok(catalog) => {
                 self.catalog = Some(catalog);
                 self.backup_window.problem = None;
@@ -87,33 +99,114 @@ impl LumenarkApp {
         self.backup_window.files = None;
     }
 
-    /// Create a backup in the background if it is time for one.
-    fn back_up_automatically(&mut self, ctx: &egui::Context) {
-        let window = &mut self.backup_window;
-        let now = ctx.input(|i| i.time);
-        if self.catalog.is_none() || window.is_backing_up {
+    /// When the user closes the app, ask whether to create a backup first.
+    fn ask_before_closing(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.viewport().close_requested()) {
             return;
         }
-        if now >= window.next_check {
-            window.next_check = now + CHECK_INTERVAL;
-            window.is_backing_up = true;
-            let (backups, settings) = (self.backups(), self.settings.backup.clone());
-            let work = move || backups.run_automatic(&settings);
-            self.tasks.run(ctx, work, TaskResult::BackedUp);
+        match self.backup_window.closing {
+            Closing::Ready => return,
+            Closing::No => {
+                // Saving again on exit reports a failure. It would then be too early to ask.
+                if self.catalog.is_none() || self.save_edits().is_err() {
+                    return;
+                }
+                match self.backups().is_due(&self.settings.backup) {
+                    Ok(true) => self.backup_window.closing = Closing::Asking,
+                    Ok(false) => return,
+                    Err(e) => self.backup_window.closing = Closing::Failed(e.to_string()),
+                }
+            }
+            // The question is still open.
+            Closing::Asking | Closing::BackingUp | Closing::Failed(_) => {}
         }
-        let wait = self.backup_window.next_check - now;
-        ctx.request_repaint_after(Duration::from_secs_f64(wait.max(0.0)));
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
     }
 
-    pub(crate) fn finish_backup(&mut self, result: Result<Option<BackupFile>, TaskError>) {
+    /// Render the question before the app closes. Returns whether it is shown.
+    fn ui_closing(&mut self, ctx: &egui::Context) -> bool {
+        self.ask_before_closing(ctx);
+        let (title, text, accept, close) = match &self.backup_window.closing {
+            Closing::No | Closing::Ready => return false,
+            Closing::BackingUp => {
+                ui_progress(ctx, "Backing up the catalog…");
+                return true;
+            }
+            Closing::Asking => (
+                "Back up the catalog before closing?",
+                CONTENT.into(),
+                "Back up and close",
+                "Close without backup",
+            ),
+            Closing::Failed(reason) => (
+                "The catalog was not backed up",
+                reason.clone(),
+                "Try again",
+                "Close anyway",
+            ),
+        };
+        let is_question = matches!(self.backup_window.closing, Closing::Asking);
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::unique("closing")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(title);
+            ui.label(text);
+            if is_question {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label("Ask me");
+                    ui_interval(ui, &mut self.settings.backup.interval);
+                });
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(accept).clicked() {
+                    answer = Some(Closing::BackingUp);
+                }
+                if ui.button(close).clicked() {
+                    answer = Some(Closing::Ready);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(Closing::No);
+                }
+            });
+        });
+        let answer = answer.or(modal.should_close().then_some(Closing::No));
+        if let Some(answer) = answer {
+            match answer {
+                Closing::BackingUp => {
+                    self.save_settings();
+                    let (backups, settings) = (self.backups(), self.settings.backup.clone());
+                    let work = move || backups.create_on_exit(&settings);
+                    self.tasks.run(ctx, work, TaskResult::BackedUp);
+                }
+                Closing::Ready => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                _ => {}
+            }
+            self.backup_window.closing = answer;
+        }
+        true
+    }
+
+    pub(crate) fn finish_backup(
+        &mut self,
+        ctx: &egui::Context,
+        result: Result<BackupFile, TaskError>,
+    ) {
+        if matches!(self.backup_window.closing, Closing::BackingUp) {
+            self.backup_window.closing = match result {
+                Ok(_) => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    Closing::Ready
+                }
+                Err(e) => Closing::Failed(e.to_string()),
+            };
+            return;
+        }
         self.backup_window.is_backing_up = false;
         self.backup_window.files = None;
         match result {
-            Ok(Some(backup)) if backup.kind == BackupKind::Manual => {
-                self.show_status(format!("Backed up to {}", backup.path.display()));
-            }
-            // Nobody asked for it.
-            Ok(_) => {}
+            Ok(backup) => self.show_status(format!("Backed up to {}", backup.path.display())),
             Err(e) => self.show_error("Failed to back up the catalog", e.as_ref()),
         }
     }
@@ -125,34 +218,60 @@ impl LumenarkApp {
         }));
     }
 
-    fn restore(&mut self, ctx: &egui::Context, backup: PathBuf) {
+    fn restore(&mut self, ctx: &egui::Context, question: Question) {
         if !self.may_close_session() {
             return;
         }
+        // They are backed up first.
+        self.save_settings();
         self.close_everything();
         // Another connection must not change the catalog meanwhile.
         self.catalog = None;
         self.backup_window.is_restoring = true;
         let backups = self.backups();
-        let work = move || backups.restore(&backup);
+        let work = move || backups.restore(&question.path, question.with_settings);
         self.tasks.run(ctx, work, TaskResult::Restored);
     }
 
-    pub(crate) fn finish_restore(&mut self, result: Result<RestoreReport, TaskError>) {
+    pub(crate) fn finish_restore(
+        &mut self,
+        ctx: &egui::Context,
+        result: Result<RestoreReport, TaskError>,
+    ) {
         self.backup_window.is_restoring = false;
         self.backup_window.files = None;
         // A photo that was opened meanwhile would not be saved.
         self.close_everything();
         self.open_catalog();
         self.library.thumbnails.invalidate_all();
+        let settings = result.as_ref().map(|report| &report.settings);
+        // A failure can leave some of them restored.
+        let is_new = matches!(
+            settings,
+            Ok(RestoredSettings::Restored | RestoredSettings::Failed(_))
+        );
+        let mut problem = if is_new {
+            self.reload_settings(ctx)
+        } else {
+            None
+        };
         match result {
             Ok(_) if self.catalog.is_none() => {} // already shown
             Ok(report) => {
+                if let RestoredSettings::Failed(e) = &report.settings {
+                    problem = Some(format!("The settings and presets were not restored: {e}"));
+                }
                 let count = report.image_count;
                 let plural = if count == 1 { "" } else { "s" };
                 let mut text = format!("Catalog restored, with {count} photo{plural}");
                 if let Some(damaged) = report.damaged {
                     text += &format!(". The damaged one is kept as {}", damaged.display());
+                }
+                if report.settings == RestoredSettings::Missing {
+                    text += ". The backup contains no settings and presets";
+                }
+                if let Some(problem) = problem {
+                    text += &format!(". {problem}");
                 }
                 self.show_status(text);
             }
@@ -160,27 +279,32 @@ impl LumenarkApp {
         }
     }
 
-    /// Render the window if it is open, and create automatic backups.
+    /// Render the window if it is open, or the question before the app closes.
     pub(crate) fn ui_backups(&mut self, ctx: &egui::Context) {
-        self.back_up_automatically(ctx);
         if self.backup_window.is_restoring {
-            egui::Modal::new(egui::Id::unique("restoring")).show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Restoring the catalog…");
-                });
-            });
+            ui_progress(ctx, "Restoring the catalog…");
             return;
         }
-        if let Some(question) = &self.backup_window.question {
+        if self.ui_closing(ctx) {
+            return;
+        }
+        if let Some(question) = &mut self.backup_window.question {
             let text = "The library and all edits go back to how they were then. Changes since \
                         then are lost, unless you restore the backup that is created now. Photo \
                         files do not change.";
             let title = format!("Restore {}?", question.name);
-            if let Some(answer) = ui_confirm(ctx, &title, text, "Restore") {
+            let answer = ui_confirm_with(ctx, &title, text, "Restore", |ui| {
+                ui.add_space(4.0);
+                ui.checkbox(
+                    &mut question.with_settings,
+                    "Also restore settings and presets",
+                )
+                .on_hover_text("Except for the settings of backups");
+            });
+            if let Some(answer) = answer {
                 let question = self.backup_window.question.take();
                 if let Some(question) = question.filter(|_| answer) {
-                    self.restore(ctx, question.path);
+                    self.restore(ctx, question);
                 }
             }
             return;
@@ -231,8 +355,9 @@ impl LumenarkApp {
             Action::BackUp => {
                 self.backup_window.is_backing_up = true;
                 self.show_status("Backing up the catalog…");
+                self.save_settings();
                 let backups = self.backups();
-                let work = move || backups.create(BackupKind::Manual).map(Some);
+                let work = move || backups.create(BackupKind::Manual);
                 self.tasks.run(ctx, work, TaskResult::BackedUp);
             }
             Action::Refresh => self.backup_window.files = None,
@@ -247,12 +372,38 @@ impl LumenarkApp {
                 if let Some(path) = dialog.pick_file() {
                     let name = path.file_name().unwrap_or_default();
                     let name = name.to_string_lossy().into_owned();
-                    self.backup_window.question = Some(Question { path, name });
+                    self.backup_window.question = Some(Question {
+                        path,
+                        name,
+                        with_settings: true,
+                    });
                 }
             }
             Action::Ask(question) => self.backup_window.question = Some(question),
         }
     }
+}
+
+/// Show that the user has to wait.
+fn ui_progress(ctx: &egui::Context, text: &str) {
+    egui::Modal::new(egui::Id::unique("progress")).show(ctx, |ui| {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(text);
+        });
+    });
+}
+
+fn ui_interval(ui: &mut egui::Ui, interval: &mut BackupInterval) {
+    egui::ComboBox::from_id_salt("backup interval")
+        .selected_text(interval.name())
+        .show_ui(ui, |ui| {
+            for value in BackupInterval::ALL {
+                ui.selectable_value(interval, value, value.name());
+            }
+        })
+        .response
+        .on_hover_text("Only if something changed since the last backup");
 }
 
 fn ui_settings(
@@ -262,22 +413,14 @@ fn ui_settings(
     can_back_up: bool,
 ) -> Option<Action> {
     let mut action = None;
-    ui.label("The catalog contains your library and all edits, but not the photos themselves.");
+    ui.label(CONTENT);
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.label("Back up");
-        egui::ComboBox::from_id_salt("backup interval")
-            .selected_text(settings.interval.name())
-            .show_ui(ui, |ui| {
-                for interval in BackupInterval::ALL {
-                    ui.selectable_value(&mut settings.interval, interval, interval.name());
-                }
-            })
-            .response
-            .on_hover_text("While Lumenark is open, and only if something changed");
+        ui.label("Ask when closing");
+        ui_interval(ui, &mut settings.interval);
         ui.label("and keep");
         ui.add(egui::DragValue::new(&mut settings.keep).range(BackupSettings::KEEP_RANGE))
-            .on_hover_text("Older ones are deleted, except for those you create yourself");
+            .on_hover_text("Older ones are deleted, except for those you create here");
     });
     ui.horizontal(|ui| {
         if ui
@@ -326,6 +469,7 @@ fn ui_files(ui: &mut egui::Ui, files: &[BackupFile]) -> Option<Action> {
                             action = Some(Action::Ask(Question {
                                 path: file.path.clone(),
                                 name: format!("the backup from {time}"),
+                                with_settings: true,
                             }));
                         }
                         ui.end_row();

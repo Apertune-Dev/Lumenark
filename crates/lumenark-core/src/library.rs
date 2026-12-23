@@ -90,6 +90,24 @@ pub struct Folder {
     pub name: String,
     /// Set for a smart folder, which contains all photos that match.
     pub rule: Option<SmartRule>,
+    /// True for top-level projects. Projects are folders at the top level
+    /// (parent = None) with this flag set. They group a body of work and
+    /// appear in a dedicated sidebar section.
+    pub is_project: bool,
+}
+
+/// Per-project settings, stored separately from the folder itself.
+/// All fields are optional; `None` means "inherit from application settings".
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectSettings {
+    /// Name of the develop preset to apply by default when opening a photo
+    /// in this project.
+    pub default_develop_preset: Option<String>,
+    /// Name of the export preset to use by default when exporting from
+    /// this project.
+    pub export_preset: Option<String>,
+    /// Watermark configuration as a JSON string, applied on export.
+    pub watermark: Option<String>,
 }
 
 /// Unique identifier for a keyword in the catalog.

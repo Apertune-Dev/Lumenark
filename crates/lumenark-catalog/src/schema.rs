@@ -14,6 +14,8 @@ const MIGRATIONS: &[&str] = &[
     LIBRARY,
     KEYWORDS_AND_RULES,
     HISTORY,
+    PROJECTS,
+    PROJECT_SETTINGS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -135,6 +137,21 @@ INSERT INTO history_entries (image_id, position, name, edit_graph, created_at)
 SELECT id, 0, NULL, edit_graph, imported_at FROM images;
 ";
 
+/// Version 6: projects, which are top-level folders with their own settings.
+const PROJECTS: &str = "
+ALTER TABLE folders ADD COLUMN is_project INTEGER NOT NULL DEFAULT 0;
+";
+
+/// Version 7: per-project settings (default develop preset, export preset, watermark).
+const PROJECT_SETTINGS: &str = "
+CREATE TABLE IF NOT EXISTS project_settings (
+    folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
+    default_develop_preset TEXT,
+    export_preset TEXT,
+    watermark TEXT
+);
+";
+
 /// Initialize a new catalog database with the current schema.
 pub fn initialize(conn: &Connection) -> Result<(), CatalogError> {
     apply(conn, MIGRATIONS, 0)
@@ -145,14 +162,14 @@ pub fn migrate(conn: &Connection) -> Result<(), CatalogError> {
     apply(conn, MIGRATIONS, check_version(conn)?)
 }
 
-/// Whether an existing database has an older version. Fails if it is too new.
-pub fn needs_upgrade(conn: &Connection) -> Result<bool, CatalogError> {
+/// Fail if an existing database is from a newer version of the app.
+pub fn check_supported(conn: &Connection) -> Result<(), CatalogError> {
     let found = check_version(conn)?;
     let supported = MIGRATIONS.len() as i64;
     if found > supported {
         return Err(CatalogError::UnsupportedVersion { found, supported });
     }
-    Ok(found < supported)
+    Ok(())
 }
 
 /// Read the schema version of an existing database.

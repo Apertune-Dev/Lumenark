@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use lumenark_core::{
     ColorLabel, EditGraph, Flag, Folder, FolderId, ImageId, ImageRef, Keyword, KeywordId,
-    MAX_RATING, SmartRule,
+    MAX_RATING, ProjectSettings, SmartRule,
 };
 use rusqlite::{OptionalExtension, ToSql, params};
 
@@ -61,7 +61,7 @@ impl Catalog {
     /// All virtual folders, sorted by name.
     pub fn folders(&self) -> Result<Vec<Folder>, CatalogError> {
         let mut statement = self.conn.prepare(
-            "SELECT id, parent_id, name, rule FROM folders ORDER BY name COLLATE NOCASE, id",
+            "SELECT id, parent_id, name, rule, is_project FROM folders ORDER BY name COLLATE NOCASE, id",
         )?;
         let mut rows = statement.query([])?;
         let mut folders = Vec::new();
@@ -72,6 +72,7 @@ impl Catalog {
                 parent: row.get::<_, Option<i64>>(1)?.map(FolderId),
                 name: row.get(2)?,
                 rule: rule.map(|rule| serde_json::from_str(&rule)).transpose()?,
+                is_project: row.get::<_, i64>(4)? != 0,
             });
         }
         Ok(folders)
@@ -95,6 +96,72 @@ impl Catalog {
         let id = self.insert_folder(parent, name)?;
         tx.commit()?;
         Ok(id)
+    }
+
+    /// Create a top-level project. Projects are folders with `is_project = 1`
+    /// and no parent. Adds a number if the name is taken.
+    pub fn create_project(&self, name: &str) -> Result<FolderId, CatalogError> {
+        let tx = self.write_transaction()?;
+        let mut free_name = name.to_string();
+        let mut number = 2;
+        while FOLDERS.find(self, None, &free_name)?.is_some() {
+            free_name = format!("{name} {number}");
+            number += 1;
+        }
+        self.conn.execute(
+            "INSERT INTO folders (parent_id, name, is_project) VALUES (NULL, ?1, 1)",
+            params![free_name],
+        )?;
+        let id = FolderId(self.conn.last_insert_rowid());
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Read the settings of a project. Returns `None` if the folder is not
+    /// a project or has no settings row yet.
+    pub fn project_settings(&self, id: FolderId) -> Result<Option<ProjectSettings>, CatalogError> {
+        if !self.is_project(id)? {
+            return Ok(None);
+        }
+        let sql = "SELECT default_develop_preset, export_preset, watermark
+                   FROM project_settings WHERE folder_id = ?1";
+        let mut statement = self.conn.prepare_cached(sql)?;
+        let row = statement.query_row([id.0], |row| {
+            Ok(ProjectSettings {
+                default_develop_preset: row.get(0)?,
+                export_preset: row.get(1)?,
+                watermark: row.get(2)?,
+            })
+        });
+        Ok(row.optional()?)
+    }
+
+    /// Write the settings of a project. Creates or replaces the row.
+    pub fn set_project_settings(
+        &self,
+        id: FolderId,
+        settings: &ProjectSettings,
+    ) -> Result<(), CatalogError> {
+        if !self.is_project(id)? {
+            return Err(CatalogError::EntryNotFound);
+        }
+        let tx = self.write_transaction()?;
+        self.conn.execute(
+            "INSERT INTO project_settings (folder_id, default_develop_preset, export_preset, watermark)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(folder_id) DO UPDATE SET
+                 default_develop_preset = excluded.default_develop_preset,
+                 export_preset = excluded.export_preset,
+                 watermark = excluded.watermark",
+            params![
+                id.0,
+                settings.default_develop_preset,
+                settings.export_preset,
+                settings.watermark
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Create a smart folder. Adds a number if the name is taken.
@@ -154,6 +221,13 @@ impl Catalog {
         is_smart.optional()?.ok_or(CatalogError::EntryNotFound)
     }
 
+    fn is_project(&self, id: FolderId) -> Result<bool, CatalogError> {
+        let sql = "SELECT is_project FROM folders WHERE id = ?1";
+        let mut statement = self.conn.prepare_cached(sql)?;
+        let is_project = statement.query_row([id.0], |row| row.get(0));
+        is_project.optional()?.ok_or(CatalogError::EntryNotFound)
+    }
+
     /// Nothing can be put into a smart folder.
     fn check_accepts_content(&self, folder: Option<FolderId>) -> Result<(), CatalogError> {
         match folder {
@@ -171,6 +245,9 @@ impl Catalog {
     pub fn move_folder(&self, id: FolderId, parent: Option<FolderId>) -> Result<(), CatalogError> {
         let tx = self.write_transaction()?;
         self.check_accepts_content(parent)?;
+        if parent.is_some() && self.is_project(id)? {
+            return Err(CatalogError::ProjectNesting);
+        }
         FOLDERS.move_to(self, id.0, parent.map(|id| id.0))?;
         tx.commit()?;
         Ok(())
@@ -563,6 +640,62 @@ mod tests {
         assert_eq!(folders.len(), 3);
         assert_eq!(folders[1].name, "Best 2");
         assert_eq!(photos_in(&catalog, folders[1].id).len(), 2);
+    }
+
+    #[test]
+    fn test_projects_stay_at_the_top_level() {
+        let (catalog, _ids) = catalog_with(&["a.jpg"]);
+        let project = catalog.create_project("Wedding").unwrap();
+        let folder = catalog.create_folder(None, "Trips").unwrap();
+        let subfolder = catalog.create_folder(Some(folder), "Italy").unwrap();
+
+        // A project cannot be moved into a folder.
+        for target in [folder, subfolder] {
+            let result = catalog.move_folder(project, Some(target));
+            assert!(matches!(result, Err(CatalogError::ProjectNesting)));
+        }
+        // A project can be moved to the top level (no-op, already there).
+        assert!(catalog.move_folder(project, None).is_ok());
+        // A regular folder can be moved into a project.
+        assert!(catalog.move_folder(folder, Some(project)).is_ok());
+        // A regular folder can still be moved into another regular folder.
+        let another = catalog.create_folder(None, "Another").unwrap();
+        assert!(catalog.move_folder(subfolder, Some(another)).is_ok());
+    }
+
+    #[test]
+    fn test_project_settings_round_trip() {
+        let (catalog, _ids) = catalog_with(&["a.jpg"]);
+        let project = catalog.create_project("Wedding").unwrap();
+        let folder = catalog.create_folder(None, "Trips").unwrap();
+
+        // No settings yet.
+        assert_eq!(catalog.project_settings(project).unwrap(), None);
+
+        // Non-project folders have no settings.
+        assert_eq!(catalog.project_settings(folder).unwrap(), None);
+        let settings = ProjectSettings {
+            default_develop_preset: Some("Portrait".into()),
+            export_preset: Some("Web".into()),
+            watermark: Some("{\"text\":\"© 2025\"}".into()),
+        };
+        assert!(catalog.set_project_settings(folder, &settings).is_err());
+
+        // Write and read back.
+        catalog.set_project_settings(project, &settings).unwrap();
+        assert_eq!(
+            catalog.project_settings(project).unwrap(),
+            Some(settings.clone())
+        );
+
+        // Update (upsert).
+        let updated = ProjectSettings {
+            default_develop_preset: Some("Landscape".into()),
+            export_preset: None,
+            watermark: None,
+        };
+        catalog.set_project_settings(project, &updated).unwrap();
+        assert_eq!(catalog.project_settings(project).unwrap(), Some(updated));
     }
 
     /// Paths of all keywords with their number of photos.

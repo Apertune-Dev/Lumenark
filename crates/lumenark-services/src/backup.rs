@@ -1,14 +1,15 @@
-//! Backups of the catalog: when to create them, which ones to keep, and restoring.
+//! Backups of the catalog: when to offer them, which ones to keep, and restoring.
 //!
-//! A backup is a complete catalog. Its name says when and why it was created, so nothing else
+//! A backup is a complete catalog that also contains the settings and presets of the app. Its name says when and why it was created, so nothing else
 //! has to be stored, and backups can be moved or deleted at any time.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
 use lumenark_catalog::{
-    Catalog, CatalogInfo, catalog_info, check_catalog, copy_catalog, is_intact, replace_catalog,
+    ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, replace_catalog,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -20,12 +21,12 @@ const PREFIX: &str = "catalog-";
 /// In UTC, so that names stay in order when the clocks change.
 const TIME: &str = "%Y-%m-%d-%H%M%S";
 
-/// Settings for automatic backups.
+/// Settings for backups when the app closes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BackupSettings {
     pub interval: BackupInterval,
-    /// How many backups to keep that the user did not ask for.
+    /// How many backups to keep, without those that the user created in the window for them.
     pub keep: usize,
     /// `None` is a folder next to the catalog.
     pub folder: Option<PathBuf>,
@@ -34,7 +35,7 @@ pub struct BackupSettings {
 impl Default for BackupSettings {
     fn default() -> Self {
         Self {
-            interval: BackupInterval::Daily,
+            interval: BackupInterval::Always,
             keep: 10,
             folder: None,
         }
@@ -47,25 +48,29 @@ impl BackupSettings {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// How often to ask for a backup when the app closes.
 pub enum BackupInterval {
-    Never,
+    Always,
     Daily,
     Weekly,
+    Never,
 }
 
 impl BackupInterval {
-    pub const ALL: [Self; 3] = [Self::Never, Self::Daily, Self::Weekly];
+    pub const ALL: [Self; 4] = [Self::Always, Self::Daily, Self::Weekly, Self::Never];
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Always => "Every time",
+            Self::Daily => "Once a day",
+            Self::Weekly => "Once a week",
             Self::Never => "Never",
-            Self::Daily => "Every day",
-            Self::Weekly => "Every week",
         }
     }
 
     fn length(self) -> Option<TimeDelta> {
         match self {
+            Self::Always => Some(TimeDelta::zero()),
             Self::Never => None,
             Self::Daily => Some(TimeDelta::days(1)),
             Self::Weekly => Some(TimeDelta::weeks(1)),
@@ -76,37 +81,30 @@ impl BackupInterval {
 /// Why a backup was created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackupKind {
-    Automatic,
-    /// The user asked for it. Never deleted by the app.
+    /// The user agreed to it when the app closed.
+    OnExit,
+    /// Created in the window for backups. Never deleted by the app.
     Manual,
     BeforeRestore,
-    /// Before the format of the catalog changed.
-    BeforeUpgrade,
 }
 
 impl BackupKind {
-    const ALL: [Self; 4] = [
-        Self::Automatic,
-        Self::Manual,
-        Self::BeforeRestore,
-        Self::BeforeUpgrade,
-    ];
+    const ALL: [Self; 3] = [Self::OnExit, Self::Manual, Self::BeforeRestore];
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Automatic => "Automatic",
+            Self::OnExit => "When closing",
             Self::Manual => "Manual",
             Self::BeforeRestore => "Before restoring",
-            Self::BeforeUpgrade => "Before an update",
         }
     }
 
     fn in_file_name(self) -> &'static str {
         match self {
-            Self::Automatic => "automatic",
+            // The first backups were created without asking.
+            Self::OnExit => "automatic",
             Self::Manual => "manual",
             Self::BeforeRestore => "before-restore",
-            Self::BeforeUpgrade => "before-upgrade",
         }
     }
 }
@@ -147,44 +145,114 @@ pub struct RestoreReport {
     pub image_count: usize,
     /// Where the damaged catalog is, if it was one.
     pub damaged: Option<PathBuf>,
+    pub settings: RestoredSettings,
+}
+
+/// What happened to the settings and presets when a backup was restored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RestoredSettings {
+    /// They are still the ones from before, as the user wanted.
+    Kept,
+    /// The backup does not contain any usable ones.
+    Missing,
+    Restored,
+    /// Some or all of them could not be written, for this reason.
+    Failed(String),
+}
+
+/// Files of the app that belong into a backup.
+#[derive(Debug, Clone)]
+pub struct AppFiles {
+    pub settings: PathBuf,
+    pub presets: PathBuf,
+}
+
+impl AppFiles {
+    /// Names in the backup, which do not depend on the system.
+    fn named(&self) -> [(&'static str, &Path); 2] {
+        [
+            ("settings.json", &self.settings),
+            ("presets.json", &self.presets),
+        ]
+    }
+
+    fn read(&self) -> Result<Vec<ExtraFile>, ServiceError> {
+        let mut files = Vec::new();
+        for (name, path) in self.named() {
+            match std::fs::read(path) {
+                Ok(content) => files.push(ExtraFile {
+                    name: name.into(),
+                    content,
+                }),
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(files)
+    }
+
+    /// Replace the files with those of a backup. The current ones are kept as `*.previous.json`,
+    /// because there is no backup of them if the catalog is damaged.
+    fn restore(&self, files: &[ExtraFile]) -> RestoredSettings {
+        let mut result = RestoredSettings::Missing;
+        for (name, path) in self.named() {
+            let Some(file) = files.iter().find(|file| file.name == name) else {
+                continue;
+            };
+            // The app would use defaults instead.
+            if serde_json::from_slice::<serde_json::Value>(&file.content).is_err() {
+                warn!(name, "The backup contains a damaged file");
+                continue;
+            }
+            if let Err(e) = replace_file(path, &file.content) {
+                return RestoredSettings::Failed(e.to_string());
+            }
+            result = RestoredSettings::Restored;
+        }
+        result
+    }
+}
+
+fn replace_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    if path.exists() {
+        std::fs::copy(path, path.with_extension("previous.json"))?;
+    }
+    let partial = path.with_extension("partial");
+    std::fs::write(&partial, content)?;
+    std::fs::rename(partial, path)
 }
 
 /// The backups of one catalog.
 #[derive(Debug, Clone)]
 pub struct Backups {
     catalog: PathBuf,
+    files: AppFiles,
     folder: PathBuf,
 }
 
 impl Backups {
-    pub fn new(catalog: PathBuf, settings: &BackupSettings) -> Self {
+    pub fn new(catalog: PathBuf, files: AppFiles, settings: &BackupSettings) -> Self {
         let folder = settings.folder.clone();
         let folder = folder.unwrap_or_else(|| catalog.with_file_name("backups"));
-        Self { catalog, folder }
+        Self {
+            catalog,
+            files,
+            folder,
+        }
     }
 
     pub fn folder(&self) -> &Path {
         &self.folder
     }
 
-    /// Open the catalog, or create it. `previous` is where it was in older versions of the app.
-    ///
-    /// A catalog in an older format is backed up before it is changed.
-    pub fn open_catalog(&self, previous: &Path) -> Result<Catalog, ServiceError> {
-        if self.catalog.exists() && catalog_info(&self.catalog)?.needs_upgrade {
-            // The upgrade itself is safe, so this must not lock the user out.
-            if let Err(e) = self.create(BackupKind::BeforeUpgrade) {
-                warn!(error = %e, "Failed to back up the catalog before upgrading it");
-            }
-        }
-        Ok(Catalog::open_or_copy(&self.catalog, previous)?)
-    }
-
     /// All backups, starting with the latest one.
     pub fn list(&self) -> Result<Vec<BackupFile>, ServiceError> {
         let entries = match std::fs::read_dir(&self.folder) {
             Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e.into()),
         };
         let mut backups = Vec::new();
@@ -218,7 +286,7 @@ impl Backups {
             time += TimeDelta::seconds(1);
         }
         let path = path_at(kind, time);
-        copy_catalog(&self.catalog, &path)?;
+        copy_catalog(&self.catalog, &path, &self.files.read()?)?;
         if !is_intact(&path)? {
             // It would look like a good one.
             let _ = std::fs::remove_file(&path);
@@ -228,34 +296,37 @@ impl Backups {
         BackupFile::read(path.clone()).ok_or(ServiceError::BackupMissing(path))
     }
 
-    /// Create a backup if it is time for one, and then delete old ones. Returns the new one.
-    pub fn run_automatic(
-        &self,
-        settings: &BackupSettings,
-    ) -> Result<Option<BackupFile>, ServiceError> {
-        self.run_automatic_at(settings, Utc::now())
+    /// Create a backup because the app closes, and then delete old ones.
+    pub fn create_on_exit(&self, settings: &BackupSettings) -> Result<BackupFile, ServiceError> {
+        self.create_on_exit_at(settings, Utc::now())
     }
 
-    fn run_automatic_at(
+    fn create_on_exit_at(
         &self,
         settings: &BackupSettings,
         now: DateTime<Utc>,
-    ) -> Result<Option<BackupFile>, ServiceError> {
-        if !self.is_due(settings.interval, now)? {
-            return Ok(None);
-        }
-        let backup = self.create_at(BackupKind::Automatic, now)?;
+    ) -> Result<BackupFile, ServiceError> {
+        let backup = self.create_at(BackupKind::OnExit, now)?;
         self.delete_old(settings.keep)?;
-        Ok(Some(backup))
+        Ok(backup)
     }
 
-    fn is_due(&self, interval: BackupInterval, now: DateTime<Utc>) -> Result<bool, ServiceError> {
+    /// Whether to ask for a backup when the app closes.
+    pub fn is_due(&self, settings: &BackupSettings) -> Result<bool, ServiceError> {
+        self.is_due_at(settings.interval, Utc::now())
+    }
+
+    fn is_due_at(
+        &self,
+        interval: BackupInterval,
+        now: DateTime<Utc>,
+    ) -> Result<bool, ServiceError> {
         let Some(interval) = interval.length() else {
             return Ok(false);
         };
         // An empty catalog may have taken the place of a lost one. Its backups must not
         // replace good ones.
-        if catalog_info(&self.catalog)?.image_count == 0 {
+        if image_count(&self.catalog)? == 0 {
             return Ok(false);
         }
         let backups = self.list()?;
@@ -263,12 +334,17 @@ impl Backups {
         let Some(last) = backups.iter().find(|backup| backup.created <= now) else {
             return Ok(true);
         };
-        let changed = self.catalog.metadata()?.modified()?;
-        let is_changed = changed > SystemTime::from(last.created);
+        let mut changed = self.catalog.metadata()?.modified()?;
+        // Settings do not count. They also contain the size of panels, which changes all the time.
+        if let Ok(presets) = self.files.presets.metadata() {
+            changed = changed.max(presets.modified()?);
+        }
+        // File names have whole seconds, and edits are often saved right before a backup.
+        let is_changed = changed >= SystemTime::from(last.created + TimeDelta::seconds(1));
         Ok(is_changed && now - last.created >= interval)
     }
 
-    /// Delete the oldest backups that the user did not ask for.
+    /// Delete the oldest backups, except for manual ones.
     fn delete_old(&self, keep: usize) -> Result<(), ServiceError> {
         let range = BackupSettings::KEEP_RANGE;
         let keep = keep.clamp(*range.start(), *range.end());
@@ -282,26 +358,38 @@ impl Backups {
     }
 
     /// Replace the catalog with a backup. The current one is backed up first, or moved aside
-    /// if it is damaged.
-    pub fn restore(&self, backup: &Path) -> Result<RestoreReport, ServiceError> {
+    /// if it is damaged. `with_settings` also restores the settings and presets.
+    pub fn restore(
+        &self,
+        backup: &Path,
+        with_settings: bool,
+    ) -> Result<RestoreReport, ServiceError> {
         let is_catalog = same_file::is_same_file(backup, &self.catalog).unwrap_or(false);
         if is_catalog {
             return Err(ServiceError::RestoreFromItself);
         }
-        let CatalogInfo { image_count, .. } = check_catalog(backup)?;
+        let image_count = check_catalog(backup)?;
+        let files = extra_files(backup)?;
         if self.catalog.exists() && is_intact(&self.catalog)? {
             self.create(BackupKind::BeforeRestore)?;
         }
         let damaged = replace_catalog(&self.catalog, backup)?;
+        let settings = if with_settings {
+            self.files.restore(&files)
+        } else {
+            RestoredSettings::Kept
+        };
         Ok(RestoreReport {
             image_count,
             damaged,
+            settings,
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use lumenark_catalog::Catalog;
     use lumenark_core::{ImageFormat, ImageRef};
 
     use super::*;
@@ -317,9 +405,14 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let settings = BackupSettings {
                 keep: 3,
-                ..BackupSettings::default()
+                interval: BackupInterval::Daily,
+                folder: None,
             };
-            let backups = Backups::new(dir.path().join("default.lumcat"), &settings);
+            let files = AppFiles {
+                settings: dir.path().join("config/settings.json"),
+                presets: dir.path().join("config/presets.json"),
+            };
+            let backups = Backups::new(dir.path().join("default.lumcat"), files, &settings);
             Self {
                 dir,
                 backups,
@@ -328,8 +421,7 @@ mod tests {
         }
 
         fn open(&self) -> Catalog {
-            let previous = self.dir.path().join("none");
-            self.backups.open_catalog(&previous).unwrap()
+            Catalog::open_or_create(&self.backups.catalog).unwrap()
         }
 
         fn add_photo(&self, name: &str) {
@@ -342,10 +434,15 @@ mod tests {
             self.open().count().unwrap()
         }
 
-        /// Whether an automatic backup is created at a time.
+        /// Create a backup if one is due at a time. Returns whether it was.
         fn run(&self, time: DateTime<Utc>) -> bool {
-            let result = self.backups.run_automatic_at(&self.settings, time);
-            result.unwrap().is_some()
+            let interval = self.settings.interval;
+            let is_due = self.backups.is_due_at(interval, time).unwrap();
+            if is_due {
+                let result = self.backups.create_on_exit_at(&self.settings, time);
+                result.unwrap();
+            }
+            is_due
         }
 
         fn kinds(&self) -> Vec<BackupKind> {
@@ -355,7 +452,7 @@ mod tests {
     }
 
     #[test]
-    fn test_automatic_backups() {
+    fn test_backups_on_exit() {
         let setup = Setup::new();
         // The catalog changes after all these times.
         let start = Utc::now() - TimeDelta::days(100);
@@ -372,8 +469,8 @@ mod tests {
         setup.backups.create_at(BackupKind::Manual, start).unwrap();
         std::fs::write(folder.join("catalog-automatic.lumcat"), "").unwrap();
         assert!(setup.run(day(2)) && setup.run(day(3)) && setup.run(day(4)));
-        let (automatic, manual) = (BackupKind::Automatic, BackupKind::Manual);
-        assert_eq!(setup.kinds(), [automatic, automatic, automatic, manual]);
+        let (on_exit, manual) = (BackupKind::OnExit, BackupKind::Manual);
+        assert_eq!(setup.kinds(), [on_exit, on_exit, on_exit, manual]);
         assert_eq!(setup.backups.list().unwrap()[0].created, {
             let time = day(4).format(TIME).to_string();
             NaiveDateTime::parse_from_str(&time, TIME)
@@ -398,6 +495,9 @@ mod tests {
         assert!(setup.run(start));
         assert!(!setup.run(start + TimeDelta::days(6)));
         assert!(setup.run(start + TimeDelta::days(8)));
+        setup.settings.interval = BackupInterval::Always;
+        assert!(setup.run(start + TimeDelta::days(9)));
+        assert!(setup.run(start + TimeDelta::days(9) + TimeDelta::seconds(1)));
     }
 
     #[test]
@@ -406,20 +506,81 @@ mod tests {
         setup.add_photo("a");
         let backup = setup.backups.create(BackupKind::Manual).unwrap();
         setup.add_photo("b");
-        let report = setup.backups.restore(&backup.path).unwrap();
+        let report = setup.backups.restore(&backup.path, true).unwrap();
         assert_eq!((report.image_count, report.damaged), (1, None));
         assert_eq!(setup.count(), 1);
 
         // The state before can be restored as well.
         let before = setup.backups.list().unwrap();
         let before = before.iter().find(|b| b.kind == BackupKind::BeforeRestore);
-        setup.backups.restore(&before.unwrap().path).unwrap();
+        setup.backups.restore(&before.unwrap().path, true).unwrap();
         assert_eq!(setup.count(), 2);
 
         let catalog = setup.dir.path().join("default.lumcat");
-        let result = setup.backups.restore(&catalog);
+        let result = setup.backups.restore(&catalog, true);
         assert!(matches!(result, Err(ServiceError::RestoreFromItself)));
         assert_eq!(setup.count(), 2);
+    }
+
+    #[test]
+    fn test_settings_and_presets() {
+        let setup = Setup::new();
+        setup.add_photo("a");
+        let AppFiles { settings, presets } = &setup.backups.files;
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+        let write = |text: &str| {
+            std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+            std::fs::write(settings, format!("\"settings {text}\"")).unwrap();
+            std::fs::write(presets, format!("\"presets {text}\"")).unwrap();
+        };
+        let without = setup.backups.create(BackupKind::Manual).unwrap();
+        write("old");
+        let backup = setup.backups.create(BackupKind::Manual).unwrap();
+        write("new");
+
+        let restore = |backup: &BackupFile, with_settings| {
+            let report = setup.backups.restore(&backup.path, with_settings);
+            report.unwrap().settings
+        };
+        assert_eq!(restore(&backup, false), RestoredSettings::Kept);
+        assert_eq!(restore(&without, true), RestoredSettings::Missing);
+        assert_eq!(read(presets), "\"presets new\"");
+        assert_eq!(restore(&backup, true), RestoredSettings::Restored);
+        assert_eq!(read(settings), "\"settings old\"");
+        assert_eq!(read(presets), "\"presets old\"");
+        let previous = settings.with_file_name("settings.previous.json");
+        assert_eq!(read(&previous), "\"settings new\"");
+
+        // The backup from before restoring contains them as well.
+        let before = &setup.backups.list().unwrap()[0];
+        assert_eq!(restore(before, true), RestoredSettings::Restored);
+        assert_eq!(read(presets), "\"presets new\"");
+
+        // Damaged files are not restored.
+        write("damaged\"");
+        let damaged = setup.backups.create(BackupKind::Manual).unwrap();
+        write("new");
+        assert_eq!(restore(&damaged, true), RestoredSettings::Missing);
+        assert_eq!(read(settings), "\"settings new\"");
+    }
+
+    #[test]
+    fn test_new_presets_are_a_change() {
+        let setup = Setup::new();
+        setup.add_photo("a");
+        let later = Utc::now() + TimeDelta::seconds(5);
+        assert!(setup.run(later));
+        let is_due = || {
+            let time = later + TimeDelta::days(5);
+            setup.backups.is_due_at(BackupInterval::Daily, time)
+        };
+        assert!(!is_due().unwrap());
+        let presets = &setup.backups.files.presets;
+        std::fs::create_dir_all(presets.parent().unwrap()).unwrap();
+        let file = std::fs::File::create(presets).unwrap();
+        file.set_modified((later + TimeDelta::days(1)).into())
+            .unwrap();
+        assert!(is_due().unwrap());
     }
 
     #[test]
@@ -434,9 +595,9 @@ mod tests {
             .execute("UPDATE schema_version SET version = 1000", [])
             .unwrap();
         drop(newer);
-        assert!(setup.backups.open_catalog(Path::new("none")).is_err());
+        assert!(Catalog::open(&catalog).is_err());
 
-        let report = setup.backups.restore(&backup.path).unwrap();
+        let report = setup.backups.restore(&backup.path, true).unwrap();
         assert_eq!(report.damaged, None);
         assert_eq!(setup.count(), 1);
         assert_eq!(
@@ -449,16 +610,17 @@ mod tests {
     fn test_damaged_catalog() {
         let setup = Setup::new();
         setup.add_photo("a");
-        let backup = setup.backups.create(BackupKind::Automatic).unwrap();
+        let backup = setup.backups.create(BackupKind::OnExit).unwrap();
         let catalog = setup.dir.path().join("default.lumcat");
         std::fs::write(&catalog, "damaged").unwrap();
 
         let later = Utc::now() + TimeDelta::days(50);
-        let result = setup.backups.run_automatic_at(&setup.settings, later);
+        let result = setup.backups.create_on_exit_at(&setup.settings, later);
         assert!(result.is_err());
-        assert_eq!(setup.kinds(), [BackupKind::Automatic]);
+        assert!(setup.backups.is_due(&setup.settings).is_err());
+        assert_eq!(setup.kinds(), [BackupKind::OnExit]);
 
-        let report = setup.backups.restore(&backup.path).unwrap();
+        let report = setup.backups.restore(&backup.path, true).unwrap();
         let damaged = std::fs::read_to_string(report.damaged.unwrap()).unwrap();
         assert_eq!(damaged, "damaged");
         assert_eq!(setup.count(), 1);
