@@ -83,6 +83,31 @@ data). When the photo has a position, a "Location" row is added after
 the place name, and the map is embedded below the grid at a fixed height
 (about 200 px). Photos without GPS data look exactly as they do today.
 
+## Attribution
+
+Three layers, answering where each obligation is discharged:
+
+1. **Map tiles (OSM tile usage policy).** Interactive maps must carry
+   "© OpenStreetMap contributors" visibly on the map itself, without
+   requiring interaction. The Info tab renders the credit in a corner of
+   the embedded map whenever the map is shown. The HTTP client sends an
+   identifying User-Agent, as the policy also requires.
+2. **Place-name dataset (CC BY 4.0 if GeoNames-derived, ODbL if
+   OSM-derived; decided with the crate choice).** A credit line in the
+   Info tab next to the place name, e.g. "Place data © GeoNames,
+   CC BY 4.0" with a link — GeoNames explicitly accepts a credit line
+   accessible within one click. Repo level, following the
+   `assets/lensfun/README.md` precedent for the CC BY-SA lens database:
+   a README next to any bundled data file (license, credit, changes,
+   version) with the license text alongside, plus an entry in
+   `docs/dependencies.md`.
+3. **Crates (MIT/Apache-2.0/BSD).** License texts in distributions,
+   as ADR-007 already requires; registered in `docs/dependencies.md`.
+
+The app has no About or credits dialog today. A future change could
+centralize all credits there — it would also give the lensfun database
+an in-app credit, which currently exists only in the repo.
+
 ## Testing
 
 - Parsing: EXIF with GPS tags yields the expected signed coordinates;

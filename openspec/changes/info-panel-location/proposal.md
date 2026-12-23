@@ -54,3 +54,8 @@ a marker, writing GPS tags back). That is a possible later change.
   tile caching. No exact coordinates are transmitted for place names.
 - **Network:** the map needs network access for tiles it has not cached
   yet; everything else (coordinates, place names) works offline.
+- **Attribution:** credit lines in the Info tab for the map tiles
+  (on the map, per the OSM tile policy) and the place-name data (next
+  to the place name), plus repo-level documentation following the
+  `assets/lensfun/README.md` precedent. See the "Attribution" section
+  of `design.md`.
