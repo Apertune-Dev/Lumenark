@@ -5,15 +5,19 @@ use std::path::{Path, PathBuf};
 use image::RgbaImage;
 use lumenark_core::{ColorSpace, EditGraph, ImageId, ImageRef};
 use lumenark_image::{
-    BitDepth, DecodedImage, EncodeOptions, LinearImage, Metadata, Renderer, decode_image,
+    BitDepth, DecodedImage, EncodeOptions, LinearImage, Metadata, Renderer, View, decode_image,
     decode_reduced, encode_image,
 };
 use tracing::warn;
 
 use crate::error::ServiceError;
+use crate::session::ImageSession;
 
 /// Length of the longer side in pixels.
 pub const THUMBNAIL_SIZE: u32 = 384;
+
+/// Length of the longer side of a layer thumbnail in pixels.
+pub const LAYER_THUMBNAIL_SIZE: u32 = 48;
 
 const OPTIONS: EncodeOptions = EncodeOptions {
     jpeg_quality: 85,
@@ -106,6 +110,44 @@ fn store(thumbnail: &LinearImage, folder: &Path, path: &Path) -> Result<(), Serv
     }
     encode_image(thumbnail, &Metadata::default(), path, OPTIONS)?;
     Ok(())
+}
+
+/// Render a small preview of the cumulative edit effect up to and including
+/// the layer at `layer_index` in the graph's layer stack.
+///
+/// The result shows what the photo looks like with the base adjustments and
+/// all layers from the bottom up to `layer_index` applied. Layers above are
+/// left out. Used for layer thumbnails in the layer stack panel.
+///
+/// `layer_index` equal to `graph.layers.len()` renders the base without any
+/// layers (the background).
+///
+/// Rendering is done on the CPU at a small size, which is fast enough to do
+/// synchronously.
+pub fn render_layer_thumbnail(
+    renderer: &Renderer,
+    session: &ImageSession,
+    layer_index: usize,
+) -> Result<RgbaImage, ServiceError> {
+    let graph = session.graph();
+    let mut truncated = graph.clone();
+    truncated.layers.truncate(layer_index);
+
+    let photo_size = session.photo_size();
+    let output_size = graph.geometry.output_size(photo_size);
+    let long_edge = output_size[0].max(output_size[1]).max(1) as f32;
+    let scale = LAYER_THUMBNAIL_SIZE as f32 / long_edge;
+    let width = ((output_size[0] as f32 * scale).round() as u32).max(1);
+    let height = ((output_size[1] as f32 * scale).round() as u32).max(1);
+
+    let view = View {
+        origin: [0.0, 0.0],
+        size: [photo_size[0] as f32, photo_size[1] as f32],
+        output: [width, height],
+        full_detail: false,
+    };
+
+    Ok(renderer.preview_cpu(&session.photo, &truncated, view)?)
 }
 
 #[cfg(test)]

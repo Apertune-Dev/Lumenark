@@ -161,6 +161,22 @@ impl Renderer {
         })
     }
 
+    /// Render a preview on the CPU, regardless of GPU availability.
+    ///
+    /// Used for small thumbnails where the GPU round-trip overhead exceeds
+    /// the benefit. Returns display-ready pixels.
+    pub fn preview_cpu(
+        &self,
+        photo: &Photo,
+        graph: &EditGraph,
+        view: View,
+    ) -> Result<RgbaImage, ImageError> {
+        let plan = photo.plan(graph)?;
+        let image = cpu::render_plan(&photo.source, &plan, view);
+        let display = self.display();
+        Ok(display.convert(&image))
+    }
+
     /// Render everything the crop contains at full resolution.
     pub fn render_full(&self, photo: &Photo, graph: &EditGraph) -> Result<LinearImage, ImageError> {
         let plan = photo.plan(graph)?;

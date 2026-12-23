@@ -25,6 +25,12 @@ impl LayerId {
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
+
+    /// A sentinel ID for the background (which has no layer).
+    /// Never assigned to a real layer.
+    pub const fn nil() -> Self {
+        Self(Uuid::nil())
+    }
 }
 
 impl Default for LayerId {

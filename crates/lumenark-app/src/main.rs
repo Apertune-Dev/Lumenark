@@ -11,6 +11,7 @@ mod filmstrip;
 mod histogram;
 mod icon;
 mod import_dialog;
+mod layer_thumbnails;
 mod layers_panel;
 mod lens_panel;
 mod library_details;

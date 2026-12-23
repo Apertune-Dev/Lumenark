@@ -41,5 +41,5 @@ pub use photo_import::{
     find_devices, is_on_camera,
 };
 pub use session::{ImageSession, Shown, SubjectSearch};
-pub use thumbnails::{THUMBNAIL_SIZE, Thumbnails};
+pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};
 pub use usb_camera::UsbCamera;
