@@ -8,16 +8,20 @@ Every backup is read completely before it counts.
 The file name contains the time in UTC and the reason, so there is no list that could be wrong.
 Files with other names in the folder are ignored and never deleted.
 
-## Automatic Backups
+## When the App Closes
 
-They are created in the background a few seconds after the start, and then checked every hour. The
-spec suggested backups on exit, but closing the app would then take longer, and there would be none
-after a crash.
+The app asks "Back up the catalog before closing?" and closes when the backup is finished. The user
+can also close without a backup, cancel, or change how often the question appears. If the backup
+fails, the app stays open and shows the reason, with the choice to try again or close anyway.
 
-There is no backup:
+The first version created backups in the background without asking. This was changed on request: the
+user decides about each backup.
 
-- if nothing changed, because copies of the same state would replace older ones
+The app does not ask:
+
+- if nothing changed since the last backup
 - if the catalog is empty, because it may have taken the place of one that was lost
+- if the last backup is more recent than the chosen interval
 
 Old backups are deleted only after a new one was created and read successfully.
 

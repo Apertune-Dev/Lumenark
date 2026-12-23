@@ -151,14 +151,14 @@ pub fn migrate(conn: &Connection) -> Result<(), CatalogError> {
     apply(conn, MIGRATIONS, check_version(conn)?)
 }
 
-/// Whether an existing database has an older version. Fails if it is too new.
-pub fn needs_upgrade(conn: &Connection) -> Result<bool, CatalogError> {
+/// Fail if an existing database is from a newer version of the app.
+pub fn check_supported(conn: &Connection) -> Result<(), CatalogError> {
     let found = check_version(conn)?;
     let supported = MIGRATIONS.len() as i64;
     if found > supported {
         return Err(CatalogError::UnsupportedVersion { found, supported });
     }
-    Ok(found < supported)
+    Ok(())
 }
 
 /// Read the schema version of an existing database.
