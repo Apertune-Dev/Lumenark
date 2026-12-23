@@ -270,6 +270,9 @@ impl LumenarkApp {
         let layers = session.graph().layers.clone();
         let base_exposure = session.graph().base.light.exposure;
 
+        // Drop thumbnails of layers that no longer exist.
+        self.layer_thumbnails.retain(session.graph());
+
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -281,6 +284,9 @@ impl LumenarkApp {
                 ui.horizontal(|ui| {
                     ui.add_space(20.0); // indent to align with layer rows
                     ui.label("🔒");
+                    // Thumbnail of the base adjustments without any layers.
+                    // Uses a sentinel LayerId since the background has no ID.
+                    self.ui_layer_thumbnail(ui, LayerId::nil(), 0);
                     let is_selected = self.selection.layers.is_empty();
                     if ui
                         .selectable_label(is_selected, "Background")
@@ -393,6 +399,12 @@ impl LumenarkApp {
                     set_layer_enabled(session, layer.id, !layer.enabled)
                 });
             }
+
+            // Thumbnail for top-level layers, showing the cumulative effect.
+            if indent == 0.0 {
+                self.ui_layer_thumbnail(ui, layer.id, index + 1);
+            }
+
             self.ui_color_tag(ui, layer);
             if let LayerType::Group { .. } = layer.layer_type {
                 self.ui_collapse_button(ui, layer.id);
@@ -468,6 +480,32 @@ impl LumenarkApp {
             self.edit("Failed to set color tag", |session| {
                 set_layer_color_tag(session, layer.id, next)
             });
+        }
+    }
+
+    /// Render the thumbnail of a layer's cumulative effect.
+    ///
+    /// `layer_index` is how many layers from the bottom to include
+    /// (0 for the background, `index + 1` for the layer at `index`).
+    fn ui_layer_thumbnail(&mut self, ui: &mut egui::Ui, layer_id: LayerId, layer_index: usize) {
+        use crate::layer_thumbnails::LAYER_THUMB_SIZE;
+
+        let size = egui::vec2(LAYER_THUMB_SIZE, LAYER_THUMB_SIZE);
+        let Some(session) = &self.session else {
+            ui.allocate_exact_size(size, egui::Sense::hover());
+            return;
+        };
+        let texture =
+            self.layer_thumbnails
+                .get(ui.ctx(), &self.renderer, session, layer_id, layer_index);
+        if let Some(texture) = texture {
+            let sized = egui::load::SizedTexture::new(texture.id(), size);
+            ui.add(egui::Image::from_texture(sized).corner_radius(3.0));
+        } else {
+            // Placeholder while the thumbnail is unavailable.
+            let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            ui.painter()
+                .rect_filled(rect, 3.0, ui.visuals().faint_bg_color);
         }
     }
 

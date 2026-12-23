@@ -147,6 +147,8 @@ pub struct LumenarkApp {
     pub(crate) shown_in_filmstrip: Option<ImageId>,
     /// Selected layers in the layer stack.
     pub(crate) selection: LayerSelection,
+    /// Cached thumbnails for the layer stack panel.
+    pub(crate) layer_thumbnails: crate::layer_thumbnails::LayerThumbnailCache,
     /// Controls for adjustments.
     pub(crate) adjustment_tools: AdjustmentTools,
     /// Tools for editing masks on the canvas.
@@ -212,6 +214,7 @@ impl LumenarkApp {
             opening: None,
             shown_in_filmstrip: None,
             selection: LayerSelection::default(),
+            layer_thumbnails: crate::layer_thumbnails::LayerThumbnailCache::new(),
             adjustment_tools: AdjustmentTools::default(),
             mask_tools: MaskTools::default(),
             crop_tool: CropTool::default(),
@@ -389,6 +392,7 @@ impl LumenarkApp {
     fn show_session(&mut self, session: ImageSession) {
         self.canvas.reset_view();
         self.histogram.reset();
+        self.layer_thumbnails.clear();
         self.session = Some(session);
         self.show_other_edits();
     }
