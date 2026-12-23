@@ -11,24 +11,38 @@
   version, license text alongside), `docs/dependencies.md` (license
   registry), and ADR-007's consequence that distributions carry license
   texts and attribution.
-- The active `info-panel-location` change specifies credit lines in the
-  Info tab as the interim placement, and records central in-app credits
-  (for example an About dialog) as the agreed future direction.
+- The active `info-panel-location` change first specified credit lines
+  in the Info tab as the interim placement; this change moved the
+  place-name credit to the About dialog and records central in-app
+  credits as the agreed direction.
 
 ## Form
 
 - A dedicated `egui::Window` titled "About Lumenark", following the
   Settings window pattern exactly (overlay window, an `about_open`
   flag, non-collapsible, scrollable content).
-- **Opening it:** a small menu next to the "Lumenark" logo in the
-  top-left corner of the main window's toolbar (an egui menu button).
-  The menu holds two entries: "Settings…" and "About…". The "⚙"
-  button on the right side of the toolbar is removed, so the menu
-  becomes the single entry point for both windows. The Settings window
-  itself is unchanged apart from losing its bottom credits block (see
-  below); it no longer needs an About button of its own.
+- **Opening it:** a menu button with a hamburger icon where the "⚙"
+  settings button sits today (right side of the toolbar). The "⚙"
+  button is removed. The menu holds three entries, each opening its
+  window:
+  - "Settings…" — the Settings window, as today.
+  - "Catalog backup…" — the backup window of the `catalog-backup`
+    change (merged as PR #93): automatic daily backups, manual
+    backups, and restore. The menu item is only the entry point; this
+    change adds no backup code.
+  - "About…" — the About dialog.
+
+  The Settings window itself is unchanged apart from losing its bottom
+  credits block (see below). Its "Backups…" button in the Catalog
+  section is removed as well, so the menu is the single entry point
+  for all three windows.
 - Content: the app name and version (`env!("CARGO_PKG_VERSION")`), the
   Apache-2.0 license with a link, and the credits list.
+
+History: the menu was first specified next to the logo in the top-left
+corner with two entries (Settings, About). It moved to a hamburger
+button replacing the gear button and gained the catalog backup entry
+once that feature landed.
 
 ## Credits as data
 
@@ -66,7 +80,7 @@
 
 - Unit test: the credits list contains the Lumenark entry (version,
   Apache-2.0) and the Lensfun entry (CC BY-SA 3.0 with license link).
-- Manual check: the dialog opens from Settings, shows the correct
-  version, and the license links open in the browser.
+- Manual check: the dialog opens from the hamburger menu, shows the
+  correct version, and the license links open in the browser.
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets
   -- -D warnings`, `cargo test --workspace --all-targets`.

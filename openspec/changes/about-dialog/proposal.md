@@ -25,11 +25,14 @@ centralized in the UI, for example in an About dialog.
    one entry. The first entries are the application itself and the
    Lensfun lens database (with its CC BY-SA 3.0 license, link, and
    database date, like the Settings window shows today).
-3. **Application menu** — a small menu next to the "Lumenark" logo in
-   the top-left corner of the main window holds "Settings…" and
-   "About…". The "⚙" toolbar button is removed, and the Settings
-   window's bottom credits block (version, Lensfun links) is removed
-   with it, so credits live in the dialog only.
+3. **Application menu** — a menu button with a hamburger icon replaces
+   the "⚙" settings button in the toolbar. Its menu holds "Settings…",
+   "Catalog backup…", and "About…", each opening its window. The
+   catalog backup entry opens the backup window of the `catalog-backup`
+   change (merged as PR #93); this change adds no backup code. The
+   Settings window's bottom credits block (version, Lensfun links) and
+   its "Backups…" button are removed, so credits live in the dialog
+   only and each window has one entry point.
 4. **Info panel location** — the active `info-panel-location` change is
    amended in this proposal: the credit of the place-name data moves
    from an Info-tab credit line to the About dialog. The Info tab keeps
@@ -41,9 +44,10 @@ centralized in the UI, for example in an About dialog.
 - **Specs:** adds one requirement ("About Dialog") to the `ui-framework`
   spec, and amends the delta of the active `info-panel-location`
   change (its "Data source credits" scenario moves to the About dialog).
-- **Toolbar and Settings window:** the toolbar gains a menu next to the
-  logo and loses the "⚙" button; the Settings window loses its bottom
-  credits block. Everything else is unchanged.
+- **Toolbar and Settings window:** the toolbar's "⚙" button becomes a
+  hamburger menu button with three entries; the Settings window loses
+  its bottom credits block and its "Backups…" button. Everything else
+  is unchanged.
 - **Roadmap:** resolves the known-gaps row about the missing central
   credits UI (removed when this change is implemented).
 - **No new dependencies.**
