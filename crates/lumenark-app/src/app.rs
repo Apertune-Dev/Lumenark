@@ -9,22 +9,25 @@ use std::sync::Arc;
 use eframe::{egui, egui_wgpu};
 use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::{Catalog, CatalogError};
-use lumenark_core::{AdjustmentKind, ImageRef};
+use lumenark_core::{AdjustmentKind, ImageId, ImageRef};
 use lumenark_services::{
-    ExportJob, ExportOutcome, ImageSession, OverwritePolicy, Renderer, ServiceError, load_photo,
-    open_loaded,
+    ExportJob, ExportOutcome, ImageSession, OverwritePolicy, Place, Renderer, ServiceError,
+    Thumbnails, load_photo, open_loaded,
 };
 use tracing::{error, warn};
 
 use crate::adjustments_panel::AdjustmentTools;
 use crate::canvas::ImageCanvas;
 use crate::histogram::HistogramView;
+use crate::import_dialog::Import;
 use crate::layers_panel::LayerSelection;
+use crate::library_view::LibraryView;
 use crate::mask_tools::{MaskTools, picked_position};
 use crate::preview::PreviewTexture;
 use crate::settings::{Settings, SettingsFile, Tab, default_dock};
 use crate::tasks::{TaskResult, Tasks};
 use crate::theme::{self, ThemePreset};
+use crate::thumbnail_textures::ThumbnailTextures;
 
 /// Seconds until edits that could not be saved are saved again.
 const SAVE_RETRY_SECONDS: f64 = 5.0;
@@ -32,6 +35,7 @@ const SAVE_RETRY_SECONDS: f64 = 5.0;
 /// A main view, chosen with the module switcher.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Module {
+    Library,
     Develop,
     Layers,
     Export,
@@ -74,6 +78,8 @@ impl TabViewer for AppTabViewer<'_> {
                     Module::Develop => self.app.ui_develop_panel(ui),
                     Module::Layers => self.app.ui_layer_module(ui),
                     Module::Export => self.app.ui_export_panel(ui),
+                    // It has panels of its own.
+                    Module::Library => {}
                 }
             }
             Tab::Layers => {
@@ -86,7 +92,10 @@ impl TabViewer for AppTabViewer<'_> {
 /// Main application state.
 pub struct LumenarkApp {
     /// The catalog database. `None` if it could not be opened.
-    catalog: Option<Catalog>,
+    pub(crate) catalog: Option<Catalog>,
+    /// The Library module.
+    pub(crate) library: LibraryView,
+    pub(crate) import: Import,
     /// The image being edited.
     pub(crate) session: Option<ImageSession>,
     /// Whether the session has edits that are not in the catalog yet.
@@ -100,7 +109,7 @@ pub struct LumenarkApp {
     /// The active module.
     module: Module,
     /// Renders previews and exports.
-    renderer: Arc<Renderer>,
+    pub(crate) renderer: Arc<Renderer>,
     /// The rendered preview of the session.
     preview: PreviewTexture,
     /// Histogram of the session.
@@ -111,14 +120,16 @@ pub struct LumenarkApp {
     status_message: String,
     /// Whether a status message is an error.
     status_is_error: bool,
-    settings: Settings,
+    pub(crate) settings: Settings,
     settings_file: SettingsFile,
     /// Whether the settings panel is open.
     settings_open: bool,
     /// Loads and exports photos in the background (ADR-006).
-    tasks: Tasks,
+    pub(crate) tasks: Tasks,
     /// Number of the latest request to open a photo.
     latest_request: u64,
+    /// The virtual copy to open with this request.
+    requested_variant: Option<ImageId>,
     /// Selected layers in the layer stack.
     pub(crate) selection: LayerSelection,
     /// Controls for adjustments.
@@ -136,12 +147,14 @@ impl LumenarkApp {
 
         let mut app = Self {
             catalog: None,
+            library: LibraryView::new(ThumbnailTextures::new(Thumbnails::new(thumbnail_path()))),
+            import: Import::default(),
             session: None,
             unsaved_edits: false,
             save_retry_at: None,
             variants: Vec::new(),
             image_count: 0,
-            module: Module::Develop,
+            module: Module::Library,
             renderer: Arc::new(create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref())),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
             histogram: HistogramView::default(),
@@ -153,6 +166,7 @@ impl LumenarkApp {
             settings_open: false,
             tasks: Tasks::new()?,
             latest_request: 0,
+            requested_variant: None,
             selection: LayerSelection::default(),
             adjustment_tools: AdjustmentTools::default(),
             mask_tools: MaskTools::default(),
@@ -186,14 +200,23 @@ impl LumenarkApp {
             .pick_file();
 
         if let Some(path) = file {
-            self.open(ctx, path);
+            self.open(ctx, path, None);
         }
     }
 
     /// Load an image in the background and show it when it is ready. Until then,
-    /// and if it fails, the current image stays open.
-    fn open(&mut self, ctx: &egui::Context, path: PathBuf) {
+    /// and if it fails, the current image stays open. `variant` chooses one of its
+    /// virtual copies.
+    pub(crate) fn open(&mut self, ctx: &egui::Context, path: PathBuf, variant: Option<ImageId>) {
         self.latest_request += 1;
+        if let Some(open) = self.session.as_ref().map(ImageSession::image_ref)
+            && open.path == path
+            && variant == Some(open.id)
+        {
+            self.set_module(Module::Develop);
+            return;
+        }
+        self.requested_variant = variant;
         let request = self.latest_request;
         self.show_status(format!("Opening {}…", path.display()));
 
@@ -206,7 +229,7 @@ impl LumenarkApp {
     }
 
     /// Show results of background tasks.
-    fn handle_finished_tasks(&mut self) {
+    fn handle_finished_tasks(&mut self, ctx: &egui::Context) {
         while let Some(result) = self.tasks.next_result() {
             match result {
                 // The user opened another photo in the meantime.
@@ -219,7 +242,7 @@ impl LumenarkApp {
                         self.show_status("Ready");
                         continue;
                     }
-                    match open_loaded(self.catalog.as_ref(), *photo) {
+                    match open_loaded(self.catalog.as_ref(), *photo, self.requested_variant) {
                         Ok(session) => {
                             let info = session.image_ref();
                             self.show_status(format!(
@@ -227,6 +250,9 @@ impl LumenarkApp {
                                 info.filename, info.width, info.height
                             ));
                             self.show_session(session);
+                            if self.module == Module::Library {
+                                self.set_module(Module::Develop);
+                            }
                         }
                         Err(e) => self.show_error("Failed to open image", &e),
                     }
@@ -241,6 +267,11 @@ impl LumenarkApp {
                     }
                 }),
                 TaskResult::Exported(Err(e)) => self.show_error("Export failed", e.as_ref()),
+                TaskResult::Imported(result) => self.finish_import(result),
+                TaskResult::MemoryCards(result) => self.show_memory_cards(result),
+                TaskResult::Thumbnail { id, result } => {
+                    self.library.thumbnails.finish(ctx, id, result);
+                }
             }
         }
     }
@@ -262,7 +293,8 @@ impl LumenarkApp {
     }
 
     /// Read what the UI shows about the catalog. Not needed in every frame.
-    fn refresh_catalog_info(&mut self) {
+    pub(crate) fn refresh_catalog_info(&mut self) {
+        self.library.is_outdated = true;
         let Some(catalog) = &self.catalog else { return };
         let path = self.session.as_ref().map(|s| s.image_ref().path.clone());
         let variants = path.map_or(Ok(Vec::new()), |path| catalog.list_variants(&path));
@@ -281,6 +313,7 @@ impl LumenarkApp {
         self.module = module;
         self.adjustment_tools.picks_grey = false;
         let tab = match module {
+            Module::Library => return,
             Module::Layers => Tab::Layers,
             Module::Develop | Module::Export => Tab::Tools,
         };
@@ -296,6 +329,7 @@ impl LumenarkApp {
             && let (Some(catalog), Some(session)) = (&self.catalog, &self.session)
         {
             session.save(catalog)?;
+            self.library.thumbnails.invalidate(session.image_ref().id);
             self.unsaved_edits = false;
         }
         Ok(())
@@ -408,7 +442,9 @@ impl LumenarkApp {
             }
 
             let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
+            // In the library, the user would not see what changes.
             let session = self.session.as_ref();
+            let session = session.filter(|_| self.module != Module::Library);
             let can_undo = session.is_some_and(ImageSession::can_undo);
             let can_redo = session.is_some_and(ImageSession::can_redo);
             if ui
@@ -435,12 +471,12 @@ impl LumenarkApp {
                     (Module::Export, "Export"),
                     (Module::Layers, "Layers"),
                     (Module::Develop, "Develop"),
+                    (Module::Library, "Library"),
                 ] {
                     if ui.selectable_label(self.module == module, name).clicked() {
                         self.set_module(module);
                     }
                 }
-                ui_planned_module(ui, "Library");
             });
         });
     }
@@ -688,6 +724,10 @@ impl LumenarkApp {
             self.show_mask_overlay = false;
             return;
         }
+        if self.module == Module::Library {
+            self.handle_library_shortcuts(ctx);
+            return;
+        }
         self.show_mask_overlay = ctx.input(|i| i.key_down(egui::Key::Backslash));
 
         let shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
@@ -739,7 +779,7 @@ impl LumenarkApp {
         let image_size = session.size();
         let edited_layer = match self.module {
             Module::Layers => self.selection.primary(),
-            Module::Develop | Module::Export => None,
+            Module::Library | Module::Develop | Module::Export => None,
         };
         let shown_mask =
             edited_layer.filter(|_| self.show_mask_overlay || self.mask_tools.show_mask);
@@ -793,6 +833,32 @@ impl LumenarkApp {
         }
     }
 
+    /// Render the photo with the panels for editing it.
+    fn ui_editor(&mut self, ui: &mut egui::Ui) {
+        // Right side dock: Tools and Layers panels (resizable, dockable within).
+        egui::Panel::right("side_dock")
+            .default_size(300.0)
+            .size_range(200.0..=500.0)
+            .resizable(true)
+            .show(ui, |ui| {
+                let mut dock_state = std::mem::replace(&mut self.settings.dock, default_dock());
+                {
+                    let mut viewer = AppTabViewer { app: self };
+                    DockArea::new(&mut dock_state)
+                        .show_close_buttons(false)
+                        .show_leaf_close_all_buttons(false)
+                        .show_inside(ui, &mut viewer);
+                }
+                self.settings.dock = dock_state;
+            });
+
+        // Central panel: the image canvas. Fixed — never moves or closes.
+        // Must be added LAST, after all other panels.
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.ui_canvas(ui);
+        });
+    }
+
     /// Render the status bar.
     fn ui_status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
@@ -807,8 +873,11 @@ impl LumenarkApp {
                 if self.tasks.is_busy() {
                     ui.spinner();
                 }
+                self.ui_import_progress(ui);
                 if self.catalog.is_some() {
-                    let count = self.image_count;
+                    let count = self
+                        .image_count
+                        .max(self.library.library.count(Place::AllPhotos));
                     ui.label(format!(
                         "{} image{}",
                         count,
@@ -841,12 +910,6 @@ fn create_renderer(ctx: &egui::Context, state: Option<&egui_wgpu::RenderState>) 
     )
 }
 
-/// Show a module that is designed but not built yet.
-fn ui_planned_module(ui: &mut egui::Ui, name: &str) {
-    ui.add_enabled(false, egui::Button::selectable(false, name))
-        .on_disabled_hover_text("Not available yet");
-}
-
 /// Open the default catalog. The app was called Apertune before, so edits saved
 /// under that name are copied on the first start.
 fn open_default_catalog() -> Result<Catalog, CatalogError> {
@@ -863,6 +926,13 @@ fn catalog_path(app: &str, extension: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(format!("{app}.{extension}")))
 }
 
+/// Location of thumbnails in the user's cache directory.
+fn thumbnail_path() -> PathBuf {
+    directories::ProjectDirs::from("dev", "lumenark", "lumenark")
+        .map(|dirs| dirs.cache_dir().join("thumbnails"))
+        .unwrap_or_else(|| std::env::temp_dir().join("lumenark-thumbnails"))
+}
+
 /// Location of the settings in the user's configuration directory.
 fn settings_path() -> PathBuf {
     directories::ProjectDirs::from("dev", "lumenark", "lumenark")
@@ -874,7 +944,7 @@ impl eframe::App for LumenarkApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
 
-        self.handle_finished_tasks();
+        self.handle_finished_tasks(ctx);
 
         // Keyboard shortcuts.
         self.handle_keyboard_shortcuts(ctx);
@@ -903,28 +973,12 @@ impl eframe::App for LumenarkApp {
             ui.add_space(2.0);
         });
 
-        // Right side dock: Tools and Layers panels (resizable, dockable within).
-        egui::Panel::right("side_dock")
-            .default_size(300.0)
-            .size_range(200.0..=500.0)
-            .resizable(true)
-            .show(ui, |ui| {
-                let mut dock_state = std::mem::replace(&mut self.settings.dock, default_dock());
-                {
-                    let mut viewer = AppTabViewer { app: self };
-                    DockArea::new(&mut dock_state)
-                        .show_close_buttons(false)
-                        .show_leaf_close_all_buttons(false)
-                        .show_inside(ui, &mut viewer);
-                }
-                self.settings.dock = dock_state;
-            });
-
-        // Central panel: the image canvas. Fixed — never moves or closes.
-        // Must be added LAST, after all other panels.
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.ui_canvas(ui);
-        });
+        if self.module == Module::Library {
+            self.ui_library(ui);
+        } else {
+            self.ui_editor(ui);
+        }
+        self.ui_import(ctx);
 
         // Settings overlay window
         self.ui_settings(ctx);
@@ -951,6 +1005,8 @@ impl eframe::App for LumenarkApp {
     }
 
     fn on_exit(&mut self) {
+        // The app ends once all tasks have.
+        self.import.cancel();
         self.save_settings();
         if let Err(e) = self.save_edits() {
             error!(error = %e, "Failed to save edits");

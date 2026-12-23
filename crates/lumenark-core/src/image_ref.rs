@@ -1,9 +1,11 @@
 //! Image reference types — metadata about an image file in the catalog.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+
+use crate::library::{ColorLabel, Flag};
 
 /// Compute a BLAKE3 content hash of a file.
 ///
@@ -143,6 +145,13 @@ pub struct ImageRef {
     pub file_hash: String,
     /// When the image was imported into the catalog.
     pub imported_at: DateTime<Utc>,
+    /// When the photo was taken, in the time zone of the camera. The modification
+    /// time of the file if the camera did not store it.
+    pub captured_at: Option<NaiveDateTime>,
+    /// 0 to 5 stars.
+    pub rating: u8,
+    pub label: Option<ColorLabel>,
+    pub flag: Flag,
 }
 
 impl ImageRef {
@@ -169,6 +178,10 @@ impl ImageRef {
             format,
             file_hash,
             imported_at: Utc::now(),
+            captured_at: None,
+            rating: 0,
+            label: None,
+            flag: Flag::default(),
         }
     }
 }

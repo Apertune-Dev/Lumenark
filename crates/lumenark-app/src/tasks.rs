@@ -3,11 +3,15 @@
 //! Results come back through a channel that the app reads in every frame.
 
 use std::error::Error;
+use std::path::PathBuf;
 
 use eframe::egui;
-use lumenark_services::{ExportOutcome, LoadedPhoto, ServiceError};
+use lumenark_core::ImageId;
+use lumenark_services::{ExportOutcome, ImportReport, LoadedPhoto, ServiceError};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
+
+use crate::thumbnail_textures::LoadedThumbnail;
 
 /// Why a task has no result: it failed, or it ended because of a bug.
 pub type TaskError = Box<dyn Error + Send + Sync>;
@@ -21,6 +25,13 @@ pub enum TaskResult {
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
     Exported(Result<ExportOutcome, TaskError>),
+    Imported(Result<ImportReport, TaskError>),
+    /// Folders with photos on connected cameras and memory cards.
+    MemoryCards(Result<Vec<PathBuf>, TaskError>),
+    Thumbnail {
+        id: ImageId,
+        result: Result<LoadedThumbnail, TaskError>,
+    },
 }
 
 /// Runs tasks and collects their results.
@@ -85,8 +96,6 @@ impl Tasks {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
 
     fn result_of(
@@ -98,7 +107,7 @@ mod tests {
         let result = tasks.receiver.blocking_recv().unwrap();
         match result {
             TaskResult::Exported(result) => result,
-            TaskResult::Loaded { .. } => panic!("wrong kind of result"),
+            _ => panic!("wrong kind of result"),
         }
     }
 

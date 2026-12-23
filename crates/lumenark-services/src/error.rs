@@ -24,6 +24,21 @@ pub enum ServiceError {
     #[error("Destination file already exists: {0}")]
     DestinationExists(PathBuf),
 
+    #[error("Photos on a camera or memory card must be copied to a folder")]
+    DestinationRequired,
+
+    #[error("The destination folder is on a camera or memory card")]
+    DestinationOnCamera,
+
+    #[error("The destination folder needs a complete path")]
+    RelativeDestination,
+
+    #[error("The copy differs from the original file")]
+    DamagedCopy,
+
+    #[error("Cancelled")]
+    Cancelled,
+
     #[error("Layer not found: {0:?}")]
     LayerNotFound(LayerId),
 

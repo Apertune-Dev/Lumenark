@@ -8,7 +8,7 @@ use crate::error::CatalogError;
 ///
 /// To change the schema, append a step. Never edit an existing one, because
 /// catalogs in the wild have already run it.
-const MIGRATIONS: &[&str] = &[SCHEMA_V1, VIRTUAL_COPIES];
+const MIGRATIONS: &[&str] = &[SCHEMA_V1, VIRTUAL_COPIES, LIBRARY];
 
 /// SQL statements to create the initial schema.
 const SCHEMA_V1: &str = "
@@ -60,6 +60,32 @@ ALTER TABLE images_new RENAME TO images;
 CREATE INDEX idx_images_filename ON images(filename);
 ";
 
+/// Version 3: ratings, labels, flags, capture time, and virtual folders.
+///
+/// `captured_at` is NULL for photos that were added before.
+const LIBRARY: &str = "
+ALTER TABLE images ADD COLUMN captured_at TEXT;
+ALTER TABLE images ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE images ADD COLUMN label TEXT;
+ALTER TABLE images ADD COLUMN flag INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX idx_images_hash ON images(file_hash);
+
+CREATE TABLE folders (
+    id INTEGER PRIMARY KEY,
+    parent_id INTEGER REFERENCES folders(id) ON DELETE CASCADE,
+    name TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_folders_name ON folders(IFNULL(parent_id, 0), name);
+CREATE INDEX idx_folders_parent ON folders(parent_id);
+
+CREATE TABLE folder_images (
+    folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    image_id TEXT NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+    PRIMARY KEY (folder_id, image_id)
+) WITHOUT ROWID;
+CREATE INDEX idx_folder_images_image ON folder_images(image_id);
+";
+
 /// Initialize a new catalog database with the current schema.
 pub fn initialize(conn: &Connection) -> Result<(), CatalogError> {
     apply(conn, MIGRATIONS, 0)
@@ -100,6 +126,12 @@ fn apply(conn: &Connection, migrations: &[&str], current: i64) -> Result<(), Cat
         [supported],
     )?;
     tx.commit()?;
+    Ok(())
+}
+
+/// Delete rows that refer to a deleted one. Set per connection, not per catalog.
+pub fn enforce_references(conn: &Connection) -> Result<(), CatalogError> {
+    conn.pragma_update(None, "foreign_keys", true)?;
     Ok(())
 }
 
@@ -157,6 +189,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(row, ("/a.jpg".into(), 0, "t".into(), "edits".into()));
+        let query = "SELECT rating, flag, label IS NULL AND captured_at IS NULL FROM images";
+        let row: (u8, i8, bool) = conn
+            .query_row(query, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap();
+        assert_eq!(row, (0, 0, true));
     }
 
     #[test]

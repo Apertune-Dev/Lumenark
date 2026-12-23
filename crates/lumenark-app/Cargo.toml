@@ -19,6 +19,8 @@ lumenark-catalog = { path = "../lumenark-catalog" }
 lumenark-core = { path = "../lumenark-core" }
 lumenark-image = { path = "../lumenark-image" }
 lumenark-services = { path = "../lumenark-services" }
+chrono = { workspace = true }
+image = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true }
 egui_dock = { workspace = true }

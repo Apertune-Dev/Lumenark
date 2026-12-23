@@ -5,12 +5,15 @@ mod app;
 mod canvas;
 mod histogram;
 mod icon;
+mod import_dialog;
 mod layers_panel;
+mod library_view;
 mod mask_tools;
 mod preview;
 mod settings;
 mod tasks;
 mod theme;
+mod thumbnail_textures;
 
 use std::sync::Arc;
 

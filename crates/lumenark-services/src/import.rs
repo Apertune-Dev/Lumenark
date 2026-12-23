@@ -2,9 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, Local, NaiveDateTime};
 use lumenark_catalog::Catalog;
-use lumenark_core::{EditGraph, ImageFormat, ImageRef, compute_file_hash};
-use lumenark_image::{DecodedImage, ImageError, Metadata, Photo, Renderer, decode_image};
+use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash};
+use lumenark_image::{
+    DecodedImage, ImageError, Metadata, Photo, Renderer, decode_image, photo_info,
+};
 use tracing::info;
 
 use crate::error::ServiceError;
@@ -15,6 +18,7 @@ pub struct LoadedPhoto {
     path: PathBuf,
     format: ImageFormat,
     file_hash: String,
+    captured_at: Option<NaiveDateTime>,
     photo: Photo,
     metadata: Metadata,
 }
@@ -29,7 +33,7 @@ pub fn open_image(
     renderer: &Renderer,
     path: &Path,
 ) -> Result<ImageSession, ServiceError> {
-    open_loaded(catalog, load_photo(renderer, path)?)
+    open_loaded(catalog, load_photo(renderer, path)?, None)
 }
 
 /// Read and decode a photo. This is the slow part of opening it.
@@ -42,6 +46,7 @@ pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, Servi
         path: path.to_path_buf(),
         format,
         file_hash: compute_file_hash(path)?,
+        captured_at: capture_time(path, photo_info(path)?.captured_at),
         photo: renderer.prepare(image),
         metadata,
     })
@@ -49,9 +54,12 @@ pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, Servi
 
 /// Start editing a loaded photo. Adds it to the catalog or restores its saved
 /// edits. This is fast.
+///
+/// `variant` chooses one of its virtual copies. The default is the first entry.
 pub fn open_loaded(
     catalog: Option<&Catalog>,
     loaded: LoadedPhoto,
+    variant: Option<ImageId>,
 ) -> Result<ImageSession, ServiceError> {
     let LoadedPhoto { path, format, .. } = loaded;
     let [width, height] = loaded.photo.size();
@@ -64,13 +72,17 @@ pub fn open_loaded(
         (Some(catalog), Some(existing)) => {
             // Differs when the file was replaced, or was added by a version that
             // did not turn photos upright.
-            if (existing.width, existing.height) != (width, height) {
-                catalog.update_image_size(&path, width, height)?;
+            // The capture time was not stored by earlier versions.
+            if (existing.width, existing.height) != (width, height)
+                || existing.captured_at.is_none()
+            {
+                catalog.update_file_info(&path, [width, height], loaded.captured_at)?;
             }
-            catalog.get_image(existing.id)?
+            catalog.get_image(variant.unwrap_or(existing.id))?
         }
         (catalog, _) => {
-            let image_ref = ImageRef::new(path, width, height, format, loaded.file_hash);
+            let mut image_ref = ImageRef::new(path, width, height, format, loaded.file_hash);
+            image_ref.captured_at = loaded.captured_at;
             if let Some(catalog) = catalog {
                 catalog.insert_image(&image_ref)?;
             }
@@ -86,7 +98,17 @@ pub fn open_loaded(
     ))
 }
 
-fn supported_format(path: &Path) -> Result<ImageFormat, ImageError> {
+/// When a photo was taken. Uses the modification time of the file if the camera did
+/// not store it.
+pub(crate) fn capture_time(path: &Path, stored: Option<NaiveDateTime>) -> Option<NaiveDateTime> {
+    let modified = || {
+        let time = std::fs::metadata(path).ok()?.modified().ok()?;
+        Some(DateTime::<Local>::from(time).naive_local())
+    };
+    stored.or_else(modified)
+}
+
+pub(crate) fn supported_format(path: &Path) -> Result<ImageFormat, ImageError> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())

@@ -4,12 +4,13 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
+use chrono::NaiveDateTime;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use tracing::debug;
 
 use crate::error::ImageError;
-use crate::metadata::Metadata;
+use crate::metadata::{Metadata, capture_time};
 
 /// A decoded image file.
 #[derive(Debug)]
@@ -46,16 +47,30 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     Ok(DecodedImage { image, metadata })
 }
 
-/// Get the dimensions of an upright image without fully decoding it.
-pub fn image_dimensions(path: &Path) -> Result<(u32, u32), ImageError> {
+/// Facts about an image file that can be read without decoding the pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhotoInfo {
+    /// Width and height of the upright image.
+    pub size: (u32, u32),
+    /// Capture time stored by the camera, in its time zone.
+    pub captured_at: Option<NaiveDateTime>,
+}
+
+/// Read size and capture time. This is much faster than decoding the image.
+pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     let mut decoder = open_decoder(path)?;
+    let exif = decoder.exif_metadata().ok().flatten();
     let (width, height) = decoder.dimensions();
-    Ok(match read_orientation(&mut decoder) {
+    let size = match read_orientation(&mut decoder) {
         Orientation::Rotate90
         | Orientation::Rotate270
         | Orientation::Rotate90FlipH
         | Orientation::Rotate270FlipH => (height, width),
         _ => (width, height),
+    };
+    Ok(PhotoInfo {
+        size,
+        captured_at: exif.and_then(capture_time),
     })
 }
 
@@ -156,19 +171,19 @@ mod tests {
 
         let upright = decode_image(&path).unwrap().image;
         assert_eq!(upright.dimensions(), (40, 60));
-        assert_eq!(image_dimensions(&path).unwrap(), (40, 60));
+        assert_eq!(photo_info(&path).unwrap().size, (40, 60));
         assert_eq!(upright.get_pixel(20, 5), &image::Rgba([255, 0, 0, 255]));
         assert_eq!(upright.get_pixel(20, 55), &image::Rgba([0, 0, 255, 255]));
     }
 
     #[test]
-    fn test_image_dimensions() {
+    fn test_photo_info() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("dimensions.jpg");
         create_test_jpeg(&path, 200, 150);
 
-        let (w, h) = image_dimensions(&path).unwrap();
-        assert_eq!(w, 200);
-        assert_eq!(h, 150);
+        let info = photo_info(&path).unwrap();
+        assert_eq!(info.size, (200, 150));
+        assert_eq!(info.captured_at, None);
     }
 }
