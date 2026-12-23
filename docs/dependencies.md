@@ -25,6 +25,7 @@ wrappers but are flagged below.
 | Shader parameters | `bytemuck` | Zlib OR Apache-2.0 OR MIT | Typed data to GPU buffers |
 | Waiting for GPU setup | `pollster` | Apache-2.0 OR MIT | Runs `wgpu` async calls without a runtime |
 | Image types & basic ops | `image` | MIT OR Apache-2.0 | Decode/encode JPEG, PNG, WebP, TIFF, AVIF, etc. |
+| AVIF encoding (via `image`) | `ravif` + `rav1e` | BSD-3-Clause / BSD-2-Clause | Pure-Rust AVIF encoder. Pulled in by the `avif` feature of `image`. 8-bit encode only; no ICC profile embedding |
 | 16-bit floating point | `half` | MIT OR Apache-2.0 | Pixels of photos (ADR-018). Also used by `wgpu` |
 | RAW decoding | `flashraw` (`rayon`, `simd`) | MIT OR Apache-2.0 | Decodes and develops RAW files. Pure Rust (ADR-016) |
 | Color science | `palette` | MIT OR Apache-2.0 | Color spaces, conversions, LAB/LCH |
