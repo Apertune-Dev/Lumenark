@@ -113,7 +113,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Missing files are found again only by importing their new folder | Unassigned |
 | Removing photos from the library cannot be undone | Unassigned |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
-| Keywords are not written to exports or read from files | With metadata support |
+| Keywords and flat metadata are not written to exports or read from files. The hybrid model (catalog wins, XMP read on import / written on export / optional sidecar) is specified in [hybrid-xmp](../openspec/changes/hybrid-xmp/) and ADR-027; implementation is unassigned | With metadata support |
 | Project watermarks are rendered on export (text only, bundled Roboto font, 9-grid position). Image watermarks, custom offsets, font selection, and a global (non-project) watermark are missing. Project-scoped filter facets and project templates are missing | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |
