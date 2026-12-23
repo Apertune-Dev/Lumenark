@@ -48,60 +48,76 @@ impl LumenarkApp {
     }
 
     fn ui_tools(&mut self, ui: &mut egui::Ui, has_names: bool, command: &str) {
-        let tools = [
+        use crate::shortcuts::ShortcutAction;
+
+        let shortcuts = self.settings.shortcuts.clone();
+        // (tool, icon, name, help, optional shortcut action)
+        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 8] = [
             (
                 CanvasTool::None,
                 Icon::Move,
                 "Cursor",
-                "Select layers and drag mask handles (H)".to_string(),
+                "Select layers and drag mask handles",
+                Some(ShortcutAction::ToolCursor),
             ),
             (
                 CanvasTool::Crop,
                 Icon::Crop,
                 "Crop",
-                "Crop, straighten, turn, or flip the photo (C)".to_string(),
+                "Crop, straighten, turn, or flip the photo",
+                Some(ShortcutAction::ToolCrop),
             ),
             (
                 CanvasTool::Level,
                 Icon::Level,
                 "Straighten",
-                "Draw a line along the horizon or a wall to level the photo".to_string(),
+                "Draw a line along the horizon or a wall to level the photo",
+                None,
             ),
             (
                 CanvasTool::Brush,
                 Icon::Brush,
                 "Brush",
-                "Paint the area that a layer changes (B)".to_string(),
+                "Paint the area that a layer changes",
+                Some(ShortcutAction::ToolBrush),
             ),
             (
                 CanvasTool::DrawLinear,
                 Icon::Linear,
                 "Linear",
-                "Drag on the photo for a gradient from one side to another".to_string(),
+                "Drag on the photo for a gradient from one side to another",
+                None,
             ),
             (
                 CanvasTool::DrawRadial,
                 Icon::Radial,
                 "Radial",
-                "Drag on the photo for a round gradient".to_string(),
+                "Drag on the photo for a round gradient",
+                None,
             ),
             (
                 CanvasTool::PickLuminance,
                 Icon::Brightness,
                 "Brightness",
-                "Click on the photo to select everything with that brightness".to_string(),
+                "Click on the photo to select everything with that brightness",
+                None,
             ),
             (
                 CanvasTool::DrawSubject,
                 Icon::Subject,
                 "Subject",
-                "Draw a box around something to select it".to_string(),
+                "Draw a box around something to select it",
+                None,
             ),
         ];
-        for (index, (tool, icon, name, mut help)) in tools.into_iter().enumerate() {
+        for (index, (tool, icon, name, help, action)) in tools.into_iter().enumerate() {
             // Tools for the whole photo, then those for layers.
             if index == 3 {
                 ui.separator();
+            }
+            let mut help = help.to_string();
+            if let Some(action) = action {
+                help += &format!(" ({})", shortcuts.get(action).format());
             }
             if index >= 3 {
                 help += &format!(
@@ -122,21 +138,22 @@ impl LumenarkApp {
 
         // Undo and redo, separated from the tools.
         ui.separator();
-        let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
         let session = self.session.as_ref();
         let can_undo = session.is_some_and(ImageSession::can_undo);
         let can_redo = session.is_some_and(ImageSession::can_redo);
         ui.add_enabled_ui(can_undo, |ui| {
+            let hint = self.settings.shortcuts.get(ShortcutAction::Undo).format();
             if tool_button(ui, (Icon::Undo, "Undo"), false, has_names)
-                .on_hover_text(format!("Undo ({command}+Z)"))
+                .on_hover_text(format!("Undo ({hint})"))
                 .clicked()
             {
                 self.travel(ImageSession::undo);
             }
         });
         ui.add_enabled_ui(can_redo, |ui| {
+            let hint = self.settings.shortcuts.get(ShortcutAction::Redo).format();
             if tool_button(ui, (Icon::Redo, "Redo"), false, has_names)
-                .on_hover_text(format!("Redo ({command}+Shift+Z)"))
+                .on_hover_text(format!("Redo ({hint})"))
                 .clicked()
             {
                 self.travel(ImageSession::redo);
@@ -146,26 +163,43 @@ impl LumenarkApp {
 
     /// From right to left.
     fn ui_view_buttons(&mut self, ui: &mut egui::Ui, has_names: bool) {
+        use crate::shortcuts::ShortcutAction;
+
         let is_shown = self.settings.show_filmstrip;
+        let hint = self
+            .settings
+            .shortcuts
+            .get(ShortcutAction::ToggleFilmstrip)
+            .format();
         if tool_button(ui, (Icon::Filmstrip, "Filmstrip"), is_shown, has_names)
-            .on_hover_text("Show the photos of the library below (T)")
+            .on_hover_text(format!("Show the photos of the library below ({hint})"))
             .clicked()
         {
             self.settings.show_filmstrip = !is_shown;
         }
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             let is_shown = self.mask_tools.show_mask;
+            let hint = self
+                .settings
+                .shortcuts
+                .get(ShortcutAction::ToggleMaskOverlay)
+                .format();
             if tool_button(ui, (Icon::Mask, "Mask"), is_shown, has_names)
-                .on_hover_text(
-                    "Color the mask of the selected layer red (O).\n\
-                     Layers without any changes always show it.",
-                )
+                .on_hover_text(format!(
+                    "Color the mask of the selected layer red ({hint}).\n\
+                     Layers without any changes always show it."
+                ))
                 .clicked()
             {
                 self.mask_tools.show_mask = !is_shown;
             }
+            let hint = self
+                .settings
+                .shortcuts
+                .get(ShortcutAction::ShowBefore)
+                .format();
             if tool_button(ui, (Icon::Before, "Before"), self.show_before, has_names)
-                .on_hover_text("Show the photo without edits (\\)")
+                .on_hover_text(format!("Show the photo without edits ({hint})"))
                 .clicked()
             {
                 self.show_before = !self.show_before;

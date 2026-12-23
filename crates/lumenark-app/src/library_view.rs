@@ -260,12 +260,16 @@ impl LumenarkApp {
     }
 
     pub(crate) fn handle_library_shortcuts(&mut self, ctx: &egui::Context) {
-        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
-        let none = egui::Modifiers::NONE;
+        use crate::shortcuts::ShortcutAction;
 
-        if pressed(egui::Modifiers::COMMAND, egui::Key::A) {
+        let shortcuts = self.settings.shortcuts.clone();
+        let none = egui::Modifiers::NONE;
+        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+
+        if shortcuts.consume(ShortcutAction::SelectAll, ctx) {
             self.library.selection.ids = self.library.visible.iter().copied().collect();
         }
+        // Grid navigation with arrow keys (not customizable — spatial navigation).
         let columns = self.library.columns as isize;
         for (key, distance) in [
             (egui::Key::ArrowLeft, -1),
@@ -283,10 +287,10 @@ impl LumenarkApp {
             return;
         }
         self.handle_mark_shortcuts(ctx, &ids);
-        if pressed(none, egui::Key::Delete) {
+        if shortcuts.consume(ShortcutAction::Delete, ctx) {
             self.library.photos_to_remove.clone_from(&ids);
         }
-        if pressed(none, egui::Key::Enter)
+        if shortcuts.consume(ShortcutAction::OpenPhoto, ctx)
             && let Some(id) = self.library.selection.current.or(ids.first().copied())
         {
             self.open_from_library(ctx, id);
@@ -295,27 +299,28 @@ impl LumenarkApp {
 
     /// Rate photos with number keys, and flag them.
     pub(crate) fn handle_mark_shortcuts(&mut self, ctx: &egui::Context, ids: &[ImageId]) {
-        const NUMBERS: [egui::Key; 6] = [
-            egui::Key::Num0,
-            egui::Key::Num1,
-            egui::Key::Num2,
-            egui::Key::Num3,
-            egui::Key::Num4,
-            egui::Key::Num5,
-        ];
-        let none = egui::Modifiers::NONE;
-        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
-        for (rating, key) in (0..).zip(NUMBERS) {
-            if pressed(none, key) {
+        use crate::shortcuts::ShortcutAction;
+
+        let shortcuts = self.settings.shortcuts.clone();
+
+        for (rating, action) in [
+            (0, ShortcutAction::Rating0),
+            (1, ShortcutAction::Rating1),
+            (2, ShortcutAction::Rating2),
+            (3, ShortcutAction::Rating3),
+            (4, ShortcutAction::Rating4),
+            (5, ShortcutAction::Rating5),
+        ] {
+            if shortcuts.consume(action, ctx) {
                 self.change_library(|library, catalog| library.set_rating(catalog, ids, rating));
             }
         }
-        for (key, flag) in [
-            (egui::Key::P, Flag::Pick),
-            (egui::Key::X, Flag::Reject),
-            (egui::Key::U, Flag::None),
+        for (action, flag) in [
+            (ShortcutAction::FlagPick, Flag::Pick),
+            (ShortcutAction::FlagReject, Flag::Reject),
+            (ShortcutAction::FlagNone, Flag::None),
         ] {
-            if pressed(none, key) {
+            if shortcuts.consume(action, ctx) {
                 self.change_library(|library, catalog| library.set_flag(catalog, ids, flag));
             }
         }
