@@ -253,6 +253,18 @@ impl LumenarkApp {
                 self.toggle_compare();
             }
         });
+
+        ui.add_enabled_ui(self.session.is_some(), |ui| {
+            if ui
+                .button("Export…")
+                .on_hover_text("Queue the open photo for export")
+                .clicked()
+                && let Some(session) = &self.session
+            {
+                let id = session.image_ref().id;
+                self.queue_export(vec![id], None);
+            }
+        });
     }
 }
 
