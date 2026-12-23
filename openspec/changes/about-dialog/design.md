@@ -20,10 +20,13 @@
 - A dedicated `egui::Window` titled "About Lumenark", following the
   Settings window pattern exactly (overlay window, an `about_open`
   flag, non-collapsible, scrollable content).
-- Opened from an "About…" button in the Settings window, which replaces
-  the current bottom credits block. Version and credits live in the
-  dialog only, so they are not duplicated. (A toolbar button could be
-  added later; not in scope.)
+- **Opening it:** a small menu next to the "Lumenark" logo in the
+  top-left corner of the main window's toolbar (an egui menu button).
+  The menu holds two entries: "Settings…" and "About…". The "⚙"
+  button on the right side of the toolbar is removed, so the menu
+  becomes the single entry point for both windows. The Settings window
+  itself is unchanged apart from losing its bottom credits block (see
+  below); it no longer needs an About button of its own.
 - Content: the app name and version (`env!("CARGO_PKG_VERSION")`), the
   Apache-2.0 license with a link, and the credits list.
 
