@@ -26,6 +26,7 @@ use crate::develop_tabs::DevelopTab;
 use crate::filmstrip;
 use crate::histogram::HistogramView;
 use crate::import::Import;
+use crate::layer_templates::LayerTemplates;
 use crate::layers_panel::LayerSelection;
 use crate::lens_panel::LensPanel;
 use crate::library_view::LibraryView;
@@ -192,6 +193,7 @@ pub struct LumenarkApp {
     pub(crate) preset_store: lumenark_services::PresetStore<lumenark_services::DevelopPreset>,
     pub(crate) export_presets: lumenark_services::PresetStore<lumenark_services::ExportPreset>,
     pub(crate) import_presets: lumenark_services::PresetStore<lumenark_services::ImportPreset>,
+    pub(crate) layer_templates: LayerTemplates,
     /// Name typed for a new preset.
     preset_name_input: String,
     /// Whether the preset name input is shown.
@@ -283,6 +285,7 @@ impl LumenarkApp {
             preset_store: lumenark_services::PresetStore::load(presets_path()),
             export_presets: lumenark_services::PresetStore::load(export_presets_path()),
             import_presets: lumenark_services::PresetStore::load(import_presets_path()),
+            layer_templates: LayerTemplates::load(),
             preset_name_input: String::new(),
             preset_save_open: false,
             show_before: false,
@@ -297,6 +300,7 @@ impl LumenarkApp {
             snapshot_name: String::new(),
         };
 
+        app.library.layer_templates = app.layer_templates.names();
         app.open_catalog();
         app.apply_screen();
         app.apply_soft_proof();
@@ -457,6 +461,10 @@ impl LumenarkApp {
                 TaskResult::Upright { id, result } => self.finish_upright(id, result),
                 TaskResult::Repairs { id, result } => self.finish_repair_search(id, result),
                 TaskResult::RepairsCopied(result) => self.finish_repair_copies(result),
+                TaskResult::TemplatePlaced { id, result } => {
+                    self.finish_placing_template(id, result);
+                }
+                TaskResult::TemplatesPlaced(result) => self.finish_placing_templates(result),
                 TaskResult::Thumbnail { id, result } => {
                     if let Ok(loaded) = &result {
                         self.library.set_missing(id, loaded.is_missing);
@@ -847,6 +855,8 @@ impl LumenarkApp {
         self.preset_store = lumenark_services::PresetStore::load(presets_path());
         self.export_presets = lumenark_services::PresetStore::load(export_presets_path());
         self.import_presets = lumenark_services::PresetStore::load(import_presets_path());
+        self.layer_templates = LayerTemplates::load();
+        self.library.layer_templates = self.layer_templates.names();
         theme::apply_preset(ctx, self.settings.theme);
         let before = std::mem::take(&mut self.status_message);
         let was_error = std::mem::replace(&mut self.status_is_error, false);
@@ -1846,6 +1856,7 @@ pub(crate) fn backup_files() -> AppFiles {
         presets: presets_path(),
         export_presets: export_presets_path(),
         import_presets: import_presets_path(),
+        layer_templates: layer_templates_path(),
     }
 }
 
@@ -1903,6 +1914,11 @@ fn import_presets_path() -> PathBuf {
     presets_path().with_file_name("import-presets.json")
 }
 
+/// Location of the user's layer templates.
+pub(crate) fn layer_templates_path() -> PathBuf {
+    presets_path().with_file_name("layer-templates.json")
+}
+
 impl eframe::App for LumenarkApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
@@ -1949,6 +1965,7 @@ impl eframe::App for LumenarkApp {
         self.ui_pair_question(ctx);
         self.ui_description_question(ctx);
         self.ui_time_dialog(ctx);
+        self.ui_template_dialog(ctx);
         self.ui_watch_dialog(ctx);
         self.ui_tether_dialogs(ctx);
         self.ui_project_settings_dialog(ctx);

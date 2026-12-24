@@ -25,6 +25,7 @@ mod icon;
 mod import;
 mod import_presets;
 mod import_view;
+mod layer_templates;
 mod layer_thumbnails;
 mod layers_panel;
 mod lens_panel;

@@ -10,7 +10,8 @@ use lumenark_ai::ProviderConfig;
 use lumenark_core::{Geometry, ImageId, MaskShape};
 use lumenark_services::{
     BackupFile, BatchExportReport, FileSearchReport, FoundRepairs, ImportReport, ImportSource,
-    LoadedPhoto, RepairCopyReport, RestoreReport, SavedSidecars, ServiceError, SidecarReport,
+    LoadedPhoto, PlacedLayers, RepairCopyReport, RestoreReport, SavedSidecars, ServiceError,
+    SidecarReport, TemplateReport,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -65,6 +66,13 @@ pub enum TaskResult {
     },
     /// Repairs for photos of the library.
     RepairsCopied(Result<RepairCopyReport, TaskError>),
+    /// Layers of a template for the open photo.
+    TemplatePlaced {
+        id: ImageId,
+        result: Result<PlacedLayers, TaskError>,
+    },
+    /// Layers of a template for photos of the library.
+    TemplatesPlaced(Result<TemplateReport, TaskError>),
     Thumbnail {
         id: ImageId,
         result: Result<LoadedThumbnail, TaskError>,

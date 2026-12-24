@@ -44,6 +44,10 @@ const AREA_TOOLS: [(CanvasTool, &str); 6] = [
     (CanvasTool::DrawSubject, "Subject"),
 ];
 
+/// Space for the name of a layer, and for each value behind it.
+const MIN_NAME_WIDTH: f32 = 80.0;
+const VALUE_WIDTH: f32 = 60.0;
+
 const COLOR_TAGS: [Option<ColorTag>; 7] = [
     None,
     Some(ColorTag::Red),
@@ -158,7 +162,7 @@ impl LumenarkApp {
     }
 
     /// Selected layers from bottom to top, without layers inside selected groups.
-    fn outermost_selected(&self) -> Vec<LayerId> {
+    pub(crate) fn outermost_selected(&self) -> Vec<LayerId> {
         self.session
             .as_ref()
             .map(|session| session.graph().outermost(&self.selection.layers))
@@ -344,6 +348,7 @@ impl LumenarkApp {
             if button(ui, "Del", "Delete selected layers (Delete)".to_string()) {
                 self.delete_selected_layers();
             }
+            self.ui_template_menu(ui);
         });
     }
 
@@ -410,6 +415,7 @@ impl LumenarkApp {
             if let LayerType::Group { .. } = layer.layer_type {
                 self.ui_collapse_button(ui, layer.id);
             }
+            self.ui_mask_doubt(ui, layer.id);
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.ui_layer_row_end(ui, layer, index);
@@ -525,11 +531,15 @@ impl LumenarkApp {
             });
         }
 
+        // The name is more important than these.
+        if ui.available_width() < MIN_NAME_WIDTH + VALUE_WIDTH {
+            return;
+        }
         ui.label(match &layer.layer_type {
             LayerType::Adjustments(adjustments) => exposure_label(adjustments.light.exposure),
             LayerType::Group { layers } => format!("({})", layers.len()),
         });
-        if layer.opacity < 1.0 {
+        if layer.opacity < 1.0 && ui.available_width() >= MIN_NAME_WIDTH + VALUE_WIDTH {
             ui.label(format!("{:.0}%", layer.opacity * 100.0));
         }
     }
@@ -617,6 +627,9 @@ impl LumenarkApp {
         }
         if matches!(layer.layer_type, LayerType::Group { .. }) && item(ui, "Ungroup", ungroup) {
             self.ungroup_selected_layers();
+        }
+        if item(ui, "Save as template…", String::new()) {
+            self.ask_to_save_template(true);
         }
         ui.separator();
         if item(ui, "Delete", delete) {
