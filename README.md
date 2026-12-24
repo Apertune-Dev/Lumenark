@@ -56,6 +56,7 @@ Linux needs a few system packages, listed in
 |---|---|
 | [`docs/ai-onboarding.md`](docs/ai-onboarding.md) | **Start here for AI agents** — reading order |
 | [`docs/roadmap.md`](docs/roadmap.md) | **Current status**, milestones, known gaps |
+| [`docs/release-checklist.md`](docs/release-checklist.md) | Trying a build by hand before a release |
 | [`docs/vision.md`](docs/vision.md) | Project vision, principles, success criteria |
 | [`docs/feature-comparison.md`](docs/feature-comparison.md) | Feature analysis of Capture One, Lightroom, darktable, RawTherapee |
 | [`docs/architecture.md`](docs/architecture.md) | Technical architecture and crate layout |

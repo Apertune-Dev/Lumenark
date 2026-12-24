@@ -120,3 +120,9 @@ targets = [
 installers = ["shell", "powershell", "npm", "homebrew"]
 install-path = "CARGO_HOME"
 install-updater = false
+
+[workspace.metadata.dist.github-custom-runners]
+# Dist would use a container with an outdated Rust
+aarch64-pc-windows-msvc = "windows-11-arm"
+# GitHub often has no free Mac with Apple Silicon. An Intel Mac can build for it, but not start it
+aarch64-apple-darwin = { runner = "macos-15-intel", host = "x86_64-apple-darwin" }
