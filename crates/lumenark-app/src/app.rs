@@ -671,6 +671,9 @@ impl LumenarkApp {
     /// Switch to another module.
     pub(crate) fn set_module(&mut self, module: Module) {
         self.finish_descriptions(&[]);
+        if module == Module::Export && self.module != module {
+            self.suggest_export();
+        }
         self.module = module;
         if module != Module::Develop {
             self.choose_tool(CanvasTool::None);

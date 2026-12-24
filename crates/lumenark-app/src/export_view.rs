@@ -115,18 +115,19 @@ impl LumenarkApp {
         self.export_state.preset_index = Some(index);
     }
 
-    /// Render the Export module: presets left, photos center, settings right.
-    pub(crate) fn ui_export(&mut self, ui: &mut egui::Ui) {
-        // Seed the queue from the open photo when empty, so the module is
-        // useful when opened straight from the module switcher.
+    /// Queue the open photo if the queue is empty, so that the module is useful when it is opened
+    /// without choosing photos. Not done later, because the user can remove all photos.
+    pub(crate) fn suggest_export(&mut self) {
         if self.export_state.queue.is_empty()
             && let Some(session) = &self.session
         {
-            let id = session.image_ref().id;
-            let name = photo_name(session.image_ref());
-            self.export_state.queue.push((id, name));
+            let image = session.image_ref();
+            self.export_state.queue.push((image.id, photo_name(image)));
         }
+    }
 
+    /// Render the Export module: presets left, photos center, settings right.
+    pub(crate) fn ui_export(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("export_presets")
             .default_size(190.0)
             .show(ui, |ui| self.ui_export_presets(ui));
@@ -186,11 +187,13 @@ impl LumenarkApp {
             }
         });
         ui.add_space(4.0);
+        // The button above may have removed all photos.
+        let count = self.export_state.queue.len();
         if count == 0 {
             ui.weak("No photos queued. Choose Export in Develop or the Library.");
             return;
         }
-        let mut shown = Vec::new();
+        let (mut shown, mut removed) = (Vec::new(), None);
         let layout = GridLayout::new(ui.available_width(), PHOTO_WIDTH, count);
         egui::ScrollArea::vertical()
             .id_salt("export_queue")
@@ -202,14 +205,19 @@ impl LumenarkApp {
                 for index in layout.shown(viewport) {
                     let (id, name) = &self.export_state.queue[index];
                     shown.push(*id);
-                    self.ui_queued_photo(ui, *id, name, layout.rect(origin, index));
+                    if self.ui_queued_photo(ui, *id, name, layout.rect(origin, index)) {
+                        removed = Some(index);
+                    }
                 }
             });
         self.request_thumbnails(ui.ctx(), &shown);
+        if let Some(index) = removed {
+            self.export_state.queue.remove(index);
+        }
     }
 
-    /// Render the thumbnail and the name of a queued photo.
-    fn ui_queued_photo(&self, ui: &mut egui::Ui, id: ImageId, name: &str, rect: Rect) {
+    /// Render the thumbnail and the name of a queued photo. Returns whether to remove it.
+    fn ui_queued_photo(&self, ui: &mut egui::Ui, id: ImageId, name: &str, rect: Rect) -> bool {
         let visuals = ui.visuals();
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 4.0, visuals.widgets.inactive.weak_bg_fill);
@@ -226,6 +234,15 @@ impl LumenarkApp {
         // Shows the whole name when hovered if it is too long.
         let mut line = ui.new_child(egui::UiBuilder::new().max_rect(line.shrink2(vec2(8.0, 0.0))));
         line.horizontal_centered(|ui| ui.add(label.truncate()));
+
+        let size = vec2(20.0, 20.0);
+        let corner = Rect::from_min_size(pos2(photo.right() - size.x, photo.top()), size);
+        let button = egui::Button::new(egui::RichText::new("✖").size(11.0).color(Color32::WHITE))
+            .fill(Color32::from_black_alpha(190));
+        ui.push_id(id, |ui| ui.put(corner, button))
+            .inner
+            .on_hover_text("Remove from the queue. The photo stays in the library")
+            .clicked()
     }
 
     fn ui_export_settings(&mut self, ui: &mut egui::Ui) {

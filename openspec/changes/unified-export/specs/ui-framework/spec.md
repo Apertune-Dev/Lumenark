@@ -17,7 +17,13 @@ job, like today.
 
 Photos reach the module through a queue: an export action in Develop
 queues the open photo, and an export action in the Library queues the
-selected photos.
+selected photos. The user SHALL be able to remove single photos from the
+queue, or all of them, without removing them from the library.
+
+#### Scenario: Remove a photo from the queue
+- **WHEN** a user removes a photo from the queue
+- **THEN** the other queued photos SHALL stay queued
+- **AND** the removed photo SHALL stay in the library
 
 #### Scenario: Export one photo from Develop
 - **WHEN** a user chooses to export the photo open in the Develop module
