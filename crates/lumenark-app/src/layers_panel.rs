@@ -90,9 +90,18 @@ impl LayerSelection {
         self.renaming.take_if(|renaming| !exists(renaming.layer));
     }
 
+    pub(crate) fn contains(&self, id: LayerId) -> bool {
+        self.layers.contains(&id)
+    }
+
+    /// The visible layers from top to bottom, as shown in the panel.
+    pub(crate) fn shown_order(&self, layers: &[Layer]) -> Vec<LayerId> {
+        shown_order(layers, &self.collapsed)
+    }
+
     /// Select by click. Ctrl adds or removes one layer, Shift selects all layers
     /// up to the clicked one. `visible` lists all layers in their shown order.
-    fn click(&mut self, id: LayerId, ctrl: bool, shift: bool, visible: &[LayerId]) {
+    pub(crate) fn click(&mut self, id: LayerId, ctrl: bool, shift: bool, visible: &[LayerId]) {
         let index_of = |id| visible.iter().position(|other| *other == id);
         if ctrl {
             let count = self.layers.len();
@@ -128,12 +137,23 @@ fn shown_order(layers: &[Layer], collapsed: &HashSet<LayerId>) -> Vec<LayerId> {
 }
 
 /// Exposure for the layer list. Empty if there is none.
-fn exposure_label(ev: f32) -> String {
+pub(crate) fn exposure_label(ev: f32) -> String {
     if ev == 0.0 {
         String::new()
     } else {
         format!("{ev:+.2} EV")
     }
+}
+
+pub(crate) fn tag_color(tag: Option<ColorTag>) -> Option<Color32> {
+    tag.map(|tag| match tag {
+        ColorTag::Gray => Color32::GRAY,
+        ColorTag::Red => Color32::RED,
+        ColorTag::Orange => Color32::from_rgb(255, 165, 0),
+        ColorTag::Green => Color32::GREEN,
+        ColorTag::Blue => Color32::BLUE,
+        ColorTag::Purple => Color32::from_rgb(128, 0, 128),
+    })
 }
 
 fn plural(count: usize) -> &'static str {
@@ -281,7 +301,7 @@ impl LumenarkApp {
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
-                let order = shown_order(&layers, &self.selection.collapsed);
+                let order = self.selection.shown_order(&layers);
                 self.ui_layer_rows(ui, &layers, &order, 0.0);
                 ui.separator();
 
@@ -349,6 +369,10 @@ impl LumenarkApp {
                 self.delete_selected_layers();
             }
             self.ui_template_menu(ui);
+            ui.toggle_value(&mut self.node_view_open, "Nodes")
+                .on_hover_text(
+                    "Show the layers and masks as connected nodes, to move masks between layers",
+                );
         });
     }
 
@@ -469,15 +493,7 @@ impl LumenarkApp {
     /// Dot with the layer's color. A click chooses the next one.
     fn ui_color_tag(&mut self, ui: &mut egui::Ui, layer: &Layer) {
         let line = ui.visuals().widgets.noninteractive.bg_stroke.color;
-        let color = match layer.color_tag {
-            Some(ColorTag::Gray) => Color32::GRAY,
-            Some(ColorTag::Red) => Color32::RED,
-            Some(ColorTag::Orange) => Color32::from_rgb(255, 165, 0),
-            Some(ColorTag::Green) => Color32::GREEN,
-            Some(ColorTag::Blue) => Color32::BLUE,
-            Some(ColorTag::Purple) => Color32::from_rgb(128, 0, 128),
-            None => line,
-        };
+        let color = tag_color(layer.color_tag).unwrap_or(line);
         let (rect, response) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::click());
         ui.painter()
             .circle(rect.center(), 5.0, color, egui::Stroke::new(1.0_f32, line));
@@ -601,7 +617,7 @@ impl LumenarkApp {
 
     /// Right-click menu of a layer. Except for renaming, it acts on all selected
     /// layers.
-    fn ui_layer_menu(&mut self, ui: &mut egui::Ui, layer: &Layer) {
+    pub(crate) fn ui_layer_menu(&mut self, ui: &mut egui::Ui, layer: &Layer) {
         let shortcut = |modifiers, key| {
             ui.ctx()
                 .format_shortcut(&egui::KeyboardShortcut::new(modifiers, key))

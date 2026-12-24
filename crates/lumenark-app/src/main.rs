@@ -40,6 +40,7 @@ mod library_view;
 mod loupe;
 mod mask_tools;
 mod missing_files;
+mod node_view;
 mod preview;
 mod repair_search;
 mod repair_tool;

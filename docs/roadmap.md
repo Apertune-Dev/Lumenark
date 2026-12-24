@@ -95,6 +95,7 @@ fallback. There is no release yet.
 | Focus mode | Shows only the photo in the whole window, with F or a button, and the most important tools at the bottom | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/focus-mode/)) |
 | Second window | Shows the open photo, or the selected one of the Library, in a window for another screen, with its own zoom | 🔍 Implemented, needs checking with a second screen ([change](../openspec/changes/second-window/)) |
 | Settings profiles | Saves all settings under a name, switches between them, and exchanges them as files | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/settings-profiles/)) |
+| Node view | Shows layers and masks as connected nodes, and moves masks between layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/node-view/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in

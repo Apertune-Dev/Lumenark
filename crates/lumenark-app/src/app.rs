@@ -227,6 +227,8 @@ pub struct LumenarkApp {
     /// Exists while only the photo is shown.
     pub(crate) focus_mode: Option<FocusMode>,
     pub(crate) second_window: SecondWindow,
+    /// Whether the layers are also shown as nodes.
+    pub(crate) node_view_open: bool,
     pub(crate) settings_profiles: SettingsProfiles,
 }
 
@@ -317,6 +319,7 @@ impl LumenarkApp {
             focus_points: FocusPoints::default(),
             focus_mode: None,
             settings_profiles,
+            node_view_open: false,
             second_window: SecondWindow::new(cc.wgpu_render_state.clone()),
         };
 
@@ -2058,6 +2061,7 @@ impl eframe::App for LumenarkApp {
         self.ui_description_question(ctx);
         self.ui_time_dialog(ctx);
         self.ui_template_dialog(ctx);
+        self.ui_node_view(ctx);
         self.ui_watch_dialog(ctx);
         self.ui_tether_dialogs(ctx);
         self.ui_project_settings_dialog(ctx);
