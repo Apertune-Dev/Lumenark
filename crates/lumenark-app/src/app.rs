@@ -183,6 +183,7 @@ pub struct LumenarkApp {
     /// Saved develop presets.
     pub(crate) preset_store: lumenark_services::PresetStore<lumenark_services::DevelopPreset>,
     pub(crate) export_presets: lumenark_services::PresetStore<lumenark_services::ExportPreset>,
+    pub(crate) import_presets: lumenark_services::PresetStore<lumenark_services::ImportPreset>,
     /// Name typed for a new preset.
     preset_name_input: String,
     /// Whether the preset name input is shown.
@@ -269,6 +270,7 @@ impl LumenarkApp {
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),
             export_presets: lumenark_services::PresetStore::load(export_presets_path()),
+            import_presets: lumenark_services::PresetStore::load(import_presets_path()),
             preset_name_input: String::new(),
             preset_save_open: false,
             show_before: false,
@@ -827,6 +829,7 @@ impl LumenarkApp {
         self.settings = Settings { backup, ..settings };
         self.preset_store = lumenark_services::PresetStore::load(presets_path());
         self.export_presets = lumenark_services::PresetStore::load(export_presets_path());
+        self.import_presets = lumenark_services::PresetStore::load(import_presets_path());
         theme::apply_preset(ctx, self.settings.theme);
         let before = std::mem::take(&mut self.status_message);
         let was_error = std::mem::replace(&mut self.status_is_error, false);
@@ -1837,6 +1840,7 @@ pub(crate) fn backup_files() -> AppFiles {
         settings: settings_path(),
         presets: presets_path(),
         export_presets: export_presets_path(),
+        import_presets: import_presets_path(),
     }
 }
 
@@ -1887,6 +1891,11 @@ fn presets_path() -> PathBuf {
 /// Location of the user's export presets, next to the develop presets.
 fn export_presets_path() -> PathBuf {
     presets_path().with_file_name("export-presets.json")
+}
+
+/// Location of the user's import presets.
+fn import_presets_path() -> PathBuf {
+    presets_path().with_file_name("import-presets.json")
 }
 
 impl eframe::App for LumenarkApp {

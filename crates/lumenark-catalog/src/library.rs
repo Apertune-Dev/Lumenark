@@ -9,6 +9,7 @@ use lumenark_core::{
 use rusqlite::{OptionalExtension, ToSql, params};
 
 use crate::error::CatalogError;
+use crate::history::HistorySave;
 use crate::sidecars::PhotoMetadata;
 use crate::store::Catalog;
 use crate::tree::{FOLDERS, KEYWORDS};
@@ -25,6 +26,10 @@ pub struct NewPhoto {
     pub has_sidecar: bool,
     /// Whether `metadata` has a description that neither of them contains.
     pub has_own_description: bool,
+    /// Keywords that the import adds, like those of `metadata`.
+    pub added_keywords: Vec<Vec<String>>,
+    /// Edits that the import adds, as a step that the user can undo.
+    pub added_edits: Option<EditGraph>,
 }
 
 impl Catalog {
@@ -434,6 +439,7 @@ impl Catalog {
                     if photo.has_own_description {
                         self.mark_description_as_own(image.id)?;
                     }
+                    self.add_to_new_photo(photo)?;
                     image.id
                 }
             };
@@ -446,6 +452,30 @@ impl Catalog {
             }
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Add the keywords and edits of the import, which its sidecar does not contain.
+    fn add_to_new_photo(&self, photo: &NewPhoto) -> Result<(), CatalogError> {
+        let id = photo.image.id;
+        for names in &photo.added_keywords {
+            let names = names.iter().map(String::as_str);
+            if let Some(keyword) = self.keyword_with_names(None, names)? {
+                self.link_keyword(keyword, id)?;
+            }
+        }
+        if let Some(edits) = &photo.added_edits {
+            let mut edits = edits.clone();
+            edits.image_id = id;
+            let save = HistorySave {
+                graph: &edits,
+                position: 1,
+                // The first entry is how the photo was before.
+                new_entries: &[(1, None, edits.clone())],
+                renamed: &[],
+            };
+            self.write_history(id, &save)?;
+        }
         Ok(())
     }
 
@@ -599,6 +629,8 @@ mod tests {
             metadata: PhotoMetadata::default(),
             has_sidecar: false,
             has_own_description: false,
+            added_keywords: Vec::new(),
+            added_edits: None,
         };
         let photos = [
             new_photo("a.jpg", &["Italy"]), // in the library already
@@ -681,6 +713,8 @@ mod tests {
                 metadata: PhotoMetadata::default(),
                 has_sidecar: false,
                 has_own_description: false,
+                added_keywords: Vec::new(),
+                added_edits: None,
             };
             catalog.add_photos(&[photo], None).unwrap();
         }

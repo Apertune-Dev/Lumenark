@@ -166,15 +166,17 @@ pub struct AppFiles {
     pub settings: PathBuf,
     pub presets: PathBuf,
     pub export_presets: PathBuf,
+    pub import_presets: PathBuf,
 }
 
 impl AppFiles {
     /// Names in the backup, which do not depend on the system.
-    fn named(&self) -> [(&'static str, &Path); 3] {
+    fn named(&self) -> [(&'static str, &Path); 4] {
         [
             ("settings.json", &self.settings),
             ("presets.json", &self.presets),
             ("export-presets.json", &self.export_presets),
+            ("import-presets.json", &self.import_presets),
         ]
     }
 
@@ -338,7 +340,10 @@ impl Backups {
         };
         let mut changed = self.catalog.metadata()?.modified()?;
         // Settings do not count. They also contain the size of panels, which changes all the time.
-        for path in [&self.files.presets, &self.files.export_presets] {
+        for (name, path) in self.files.named() {
+            if name == "settings.json" {
+                continue;
+            }
             if let Ok(presets) = path.metadata() {
                 changed = changed.max(presets.modified()?);
             }
@@ -416,6 +421,7 @@ mod tests {
                 settings: dir.path().join("config/settings.json"),
                 presets: dir.path().join("config/presets.json"),
                 export_presets: dir.path().join("config/export-presets.json"),
+                import_presets: dir.path().join("config/import-presets.json"),
             };
             let backups = Backups::new(dir.path().join("default.lumcat"), files, &settings);
             Self {
@@ -535,6 +541,7 @@ mod tests {
             settings,
             presets,
             export_presets,
+            import_presets,
         } = &setup.backups.files;
         let read = |path: &Path| std::fs::read_to_string(path).unwrap();
         let write = |text: &str| {
@@ -542,6 +549,7 @@ mod tests {
             std::fs::write(settings, format!("\"settings {text}\"")).unwrap();
             std::fs::write(presets, format!("\"presets {text}\"")).unwrap();
             std::fs::write(export_presets, format!("\"exports {text}\"")).unwrap();
+            std::fs::write(import_presets, format!("\"imports {text}\"")).unwrap();
         };
         let without = setup.backups.create(BackupKind::Manual).unwrap();
         write("old");
@@ -559,6 +567,7 @@ mod tests {
         assert_eq!(read(settings), "\"settings old\"");
         assert_eq!(read(presets), "\"presets old\"");
         assert_eq!(read(export_presets), "\"exports old\"");
+        assert_eq!(read(import_presets), "\"imports old\"");
         let previous = settings.with_file_name("settings.previous.json");
         assert_eq!(read(&previous), "\"settings new\"");
 
@@ -588,7 +597,7 @@ mod tests {
         assert!(!is_due().unwrap());
         let files = &setup.backups.files;
         std::fs::create_dir_all(files.presets.parent().unwrap()).unwrap();
-        for path in [&files.presets, &files.export_presets] {
+        for path in [&files.presets, &files.export_presets, &files.import_presets] {
             let file = std::fs::File::create(path).unwrap();
             file.set_modified((later + TimeDelta::days(1)).into())
                 .unwrap();

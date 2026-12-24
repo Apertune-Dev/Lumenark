@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumenark_catalog::{Catalog, CatalogError, PhotoMetadata};
-use lumenark_core::Description;
+use lumenark_core::{Description, EditGraph};
 use lumenark_image::{PhotoInfo, photo_info};
 use tracing::warn;
 
@@ -19,6 +19,9 @@ pub(crate) struct FoundMetadata {
     pub has_sidecar: bool,
     /// Whether a template added something.
     pub has_own_description: bool,
+    /// What the user chose for the photos of an import.
+    pub added_keywords: Vec<Vec<String>>,
+    pub added_edits: Option<EditGraph>,
     /// Applications with edits that cannot be used here.
     pub foreign_edits: Vec<&'static str>,
     /// A sidecar that could not be read.

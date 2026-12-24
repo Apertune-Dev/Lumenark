@@ -84,6 +84,14 @@ impl DevelopPreset {
         })
     }
 
+    /// The adjustments of this preset, ready to paste.
+    pub fn to_copied(&self) -> CopiedAdjustments {
+        CopiedAdjustments {
+            categories: self.categories.clone(),
+            adjustments: self.adjustments.clone(),
+        }
+    }
+
     /// Apply this preset to an edit graph's base.
     /// Only the preset's categories are modified.
     pub fn apply_to_graph(&self, graph: &mut EditGraph) {

@@ -37,7 +37,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings and presets, and restoring them
 - **Metadata editing:** title, caption, creator, copyright, location, and capture time of one or many photos.
-  Creator and copyright can be filled in when importing
+  Creator and copyright can be filled in when importing, and new photos can get a preset and keywords
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
   locations of other applications from sidecars and photos, include them in exports by choice, and
   write them back for selected photos, or after every change if turned on in the settings
@@ -87,6 +87,7 @@ fallback. There is no release yet.
 | Keep the export queue | Photos that are not exported yet stay queued after closing the app, which asks whether to stop or finish a running export | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/keep-export-queue/)) |
 | Edit capture times | Corrects a wrong clock or time zone by moving times, or by the exact time of one photo | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/edit-capture-times/)) |
 | Watched folder | Imports photos as soon as they appear in a folder, for example from the software of a camera, and shows each one large | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/watched-folder/)) |
+| Presets and keywords on import | New photos get a develop preset and keywords, also from a watched folder, where they can start with the edits of the previous photo. Choices can be saved as import presets | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-presets/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -128,6 +129,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Photos on a USB camera are recognized by name, size, and time only. Those that are imported again are downloaded to find duplicates. Their previews can be sideways, and some cameras have none | Unassigned |
 | The JPEG of a RAW and JPEG pair cannot be shown or exported without separating the photos | Unassigned |
 | Tethering is missing: controlling a camera, live view, and sessions. A watched folder works with the software of the manufacturer instead | Needs a decision about the library for cameras |
+| New photos in a watched folder take on the adjustments of the photo before them, but not its layers, repairs, crop, and lens corrections. If the user keeps editing an older photo, the changes do not reach the next one | Unassigned |
 | One folder can be watched at a time, and only until the app closes. A transfer that pauses for more than two seconds can be imported incomplete. Copied photos are then added once more when they are complete | Unassigned |
 | Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |

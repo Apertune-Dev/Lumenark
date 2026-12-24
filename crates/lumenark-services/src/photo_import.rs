@@ -11,10 +11,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use chrono::{Datelike, NaiveDateTime};
 use lumenark_catalog::{Catalog, Companion, NewPhoto};
-use lumenark_core::{DescriptionTemplate, FolderId, ImageRef, compute_file_hash};
+use lumenark_core::{DescriptionTemplate, EditGraph, FolderId, ImageRef, compute_file_hash};
 use lumenark_image::photo_info;
 use tracing::{info, warn};
 
+use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
 use crate::import::{capture_time, supported_format};
 use crate::pairs::{fill_missing, pair_files};
@@ -56,6 +57,10 @@ pub struct ImportOptions {
     pub template: DescriptionTemplate,
     /// Make JPEG files a part of the RAW photo with the same name.
     pub combines_pairs: bool,
+    /// Edits for new photos that have none.
+    pub adjustments: Option<CopiedAdjustments>,
+    /// Keywords for new photos, each with the names of those that contain it.
+    pub keywords: Vec<Vec<String>>,
 }
 
 /// A folder on disk that photos are copied to.
@@ -551,6 +556,14 @@ impl ImportJob {
             let year = captured_at.map(|time| time.year());
             let description = &mut found.metadata.description;
             found.has_own_description = self.options.template.apply(description, year);
+            found.added_keywords.clone_from(&self.options.keywords);
+            if found.metadata.edits.is_none()
+                && let Some(adjustments) = &self.options.adjustments
+            {
+                let mut graph = EditGraph::new(image.id);
+                adjustments.paste_to_graph(&mut graph);
+                found.added_edits = Some(graph).filter(|graph| *graph != EditGraph::new(image.id));
+            }
             self.add_to_library(image, folders, found)
         };
         if let Err(e) = result {
@@ -606,6 +619,8 @@ impl ImportJob {
             metadata: found.metadata,
             has_sidecar: found.has_sidecar,
             has_own_description: found.has_own_description,
+            added_keywords: found.added_keywords,
+            added_edits: found.added_edits,
         };
         self.catalog.add_photos(&[photo], self.options.folder)?;
         Ok(())
@@ -951,6 +966,8 @@ mod tests {
                 recreate_folders: false,
                 template: DescriptionTemplate::default(),
                 combines_pairs: true,
+                adjustments: None,
+                keywords: Vec::new(),
             }
         }
 
@@ -977,6 +994,63 @@ mod tests {
             paths.sort();
             paths
         }
+    }
+
+    #[test]
+    fn test_keywords_and_edits_for_new_photos() {
+        let setup = Setup::new();
+        let known = setup.photo("in/known.png", 1);
+        assert_eq!(setup.import(setup.options("in")).added, 1);
+        let new = setup.photo("in/new.png", 2);
+        let edited = setup.photo("in/edited.png", 3);
+        let mut own = EditGraph::new(lumenark_core::ImageId::new());
+        own.base.light.exposure = -1.0;
+        let metadata = lumenark_catalog::PhotoMetadata {
+            keywords: vec![vec!["own".into()]],
+            edits: Some(own),
+            ..Default::default()
+        };
+        let text = crate::xmp::update(None, &metadata, lumenark_core::ImageId::new()).unwrap();
+        std::fs::write(setup.path("in/edited.png.xmp"), text).unwrap();
+
+        let mut adjusted = EditGraph::new(lumenark_core::ImageId::new());
+        adjusted.base.light.exposure = 1.0;
+        let options = ImportOptions {
+            adjustments: CopiedAdjustments::from_graph(&adjusted),
+            keywords: crate::parse_keywords("Client/X, own"),
+            ..setup.options("in")
+        };
+        let report = setup.import(options);
+        assert_eq!((report.added, report.duplicates), (2, 1), "{report:?}");
+
+        let photo = |path: &Path| {
+            let id = setup.catalog.find_by_path(path).unwrap().unwrap().id;
+            let (image, graph) = setup.catalog.get_image(id).unwrap();
+            let metadata = metadata_of(Some(&setup.catalog), (&image, &graph)).unwrap();
+            (id, graph, metadata.keywords)
+        };
+        let expected = [vec!["Client".to_string(), "X".into()], vec!["own".into()]];
+        let (id, graph, keywords) = photo(&new);
+        assert_eq!(
+            (graph.base.light.exposure, &keywords[..]),
+            (1.0, &expected[..])
+        );
+        let mut history = crate::History::load_from(&setup.catalog, id, &graph).unwrap();
+        let before = history.undo().unwrap();
+        assert_eq!(before, EditGraph::new(id));
+
+        let (id, graph, keywords) = photo(&edited);
+        assert_eq!(
+            (graph.base.light.exposure, &keywords[..]),
+            (-1.0, &expected[..])
+        );
+        // Its file does not contain the new keyword.
+        let pending = setup.catalog.pending_sidecars(9).unwrap();
+        assert!(pending.iter().any(|sidecar| sidecar.image == id));
+
+        let (id, graph, keywords) = photo(&known);
+        assert_eq!(graph, EditGraph::new(id));
+        assert!(keywords.is_empty());
     }
 
     fn sidecar_with_rating(rating: u8) -> String {

@@ -11,6 +11,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::ImageId;
 use tracing::warn;
 
+use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
 use crate::pairs::pair_files;
 use crate::photo_import::{
@@ -23,6 +24,15 @@ const PAIR_WAIT: Duration = Duration::from_secs(30);
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
 /// How many photos are imported before the next update.
 const BATCH: usize = 20;
+
+/// What is special about importing from a watched folder.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WatchOptions {
+    /// Also import the photos that are there already.
+    pub imports_existing: bool,
+    /// New photos start with the adjustments of the photo before them, if there is one.
+    pub copies_previous: bool,
+}
 
 /// What happened in a watched folder.
 #[derive(Debug, Default)]
@@ -56,17 +66,16 @@ impl WatchedFolder {
     /// Watch the source of `options`, which must be a folder. Its files are never removed, and the
     /// selection does not matter.
     ///
-    /// Photos that are there already are imported only with `imports_existing`. Calls `on_change`
-    /// from another thread whenever there is an update.
+    /// Calls `on_change` from another thread whenever there is an update.
     pub fn start(
         catalog: &Catalog,
         options: ImportOptions,
-        imports_existing: bool,
+        watch: WatchOptions,
         on_change: impl Fn() + Send + 'static,
     ) -> Result<Self, ServiceError> {
         let settle = Duration::from_secs(2);
         let interval = Duration::from_secs(1);
-        let watcher = Watcher::new(catalog, options, imports_existing, settle)?;
+        let watcher = Watcher::new(catalog, options, watch, settle)?;
         let progress = Arc::clone(&watcher.progress);
         let (sender, updates) = channel();
         let (stop, stopped) = channel();
@@ -142,6 +151,9 @@ struct Watcher {
     files: HashMap<PathBuf, FileState>,
     /// The folder was not read yet, and its photos are not new.
     ignores_next: bool,
+    copies_previous: bool,
+    /// The last new photo, as its path in the library.
+    previous: Option<PathBuf>,
     /// How long a file must stay the same before it is imported.
     settle: Duration,
     problem: Option<String>,
@@ -155,7 +167,7 @@ impl Watcher {
     fn new(
         catalog: &Catalog,
         mut options: ImportOptions,
-        imports_existing: bool,
+        watch: WatchOptions,
         settle: Duration,
     ) -> Result<Self, ServiceError> {
         let ImportSource::Folder(folder) = &options.source else {
@@ -178,7 +190,9 @@ impl Watcher {
             options,
             progress: Arc::default(),
             files: HashMap::new(),
-            ignores_next: !imports_existing,
+            ignores_next: !watch.imports_existing,
+            copies_previous: watch.copies_previous,
+            previous: None,
             settle,
             problem: None,
             reported_problem: None,
@@ -358,6 +372,9 @@ impl Watcher {
             }
         }
         let repeated = selection.len() - batch.len();
+        if self.copies_previous {
+            self.read_previous();
+        }
         let options = ImportOptions {
             selection: Some(selection),
             ..self.options.clone()
@@ -375,6 +392,11 @@ impl Watcher {
             }
         });
         self.update_files(batch, &report);
+        let newest = report.photos.iter().filter(|photo| photo.is_new);
+        let newest = newest.max_by_key(|photo| batch.iter().position(|path| *path == photo.source));
+        if let Some(newest) = newest {
+            self.previous = Some(newest.path.clone());
+        }
 
         let id_of = |file: &Path| {
             let photo = self.photo_of(file)?;
@@ -405,6 +427,23 @@ impl Watcher {
             late_pairs: late_pairs.flatten().collect(),
             failed: self.failed(),
             problem: self.problem.clone(),
+        }
+    }
+
+    /// Use the current adjustments of the previous photo for the next ones. If it is not in the
+    /// library any more, the last known ones stay.
+    fn read_previous(&mut self) {
+        let Some(path) = &self.previous else { return };
+        let photo = self.catalog.find_by_path(path).and_then(|image| {
+            let photo = image.map(|image| self.catalog.get_image(image.id));
+            photo.transpose()
+        });
+        match photo {
+            Ok(Some((_, graph))) => {
+                self.options.adjustments = CopiedAdjustments::from_graph(&graph)
+            }
+            Ok(None) => {}
+            Err(e) => warn!(error = %e, "Failed to read the edits of the previous photo"),
         }
     }
 
@@ -495,11 +534,19 @@ mod tests {
                 recreate_folders: false,
                 template: DescriptionTemplate::default(),
                 combines_pairs: true,
+                adjustments: None,
+                keywords: Vec::new(),
             }
         }
 
         fn watcher(&self, options: ImportOptions) -> Watcher {
-            let mut watcher = Watcher::new(&self.catalog, options, false, Duration::ZERO).unwrap();
+            let mut watcher = Watcher::new(
+                &self.catalog,
+                options,
+                WatchOptions::default(),
+                Duration::ZERO,
+            )
+            .unwrap();
             assert!(poll(&mut watcher).is_none());
             watcher
         }
@@ -611,6 +658,48 @@ mod tests {
     }
 
     #[test]
+    fn test_new_photos_start_like_the_previous_one() {
+        let setup = Setup::new();
+        let mut watcher = setup.watcher(setup.options());
+        watcher.copies_previous = true;
+        let graph = |id| setup.catalog.get_image(id).unwrap().1;
+        let adjust = |id, exposure| {
+            let mut edits = graph(id);
+            edits.base.light.exposure = exposure;
+            setup.catalog.update_edit_graph(id, &edits).unwrap();
+        };
+        setup.jpeg("1.jpg", 40);
+        let first = poll(&mut watcher).unwrap().latest.unwrap();
+        assert_eq!(graph(first).base.light.exposure, 0.0);
+        adjust(first, 1.0);
+
+        // The JPEG of a shot, and then its RAW file.
+        setup.jpeg("2.jpg", 80);
+        let jpeg = poll(&mut watcher).unwrap().latest.unwrap();
+        assert_eq!(graph(jpeg).base.light.exposure, 1.0);
+        setup.raw("2.dng");
+        let update = poll(&mut watcher).unwrap();
+        let raw = update.latest.unwrap();
+        let pairs = crate::find_pairs(&setup.catalog, &update.late_pairs).unwrap();
+        assert!(!pairs.pairs[0].has_conflict);
+        crate::combine_pairs(&setup.catalog, &pairs.pairs, crate::PairChoice::Raw).unwrap();
+        assert_eq!(graph(raw).base.light.exposure, 1.0);
+
+        adjust(raw, 2.0);
+        setup.jpeg("3.jpg", 120);
+        let third = poll(&mut watcher).unwrap().latest.unwrap();
+        assert_eq!(graph(third).base.light.exposure, 2.0);
+        setup.catalog.remove_images(&[third]).unwrap();
+        setup.jpeg("4.jpg", 160);
+        let fourth = poll(&mut watcher).unwrap().latest.unwrap();
+        assert_eq!(graph(fourth).base.light.exposure, 2.0);
+        adjust(fourth, 0.0);
+        setup.jpeg("5.jpg", 200);
+        let fifth = poll(&mut watcher).unwrap().latest.unwrap();
+        assert_eq!(graph(fifth).base.light.exposure, 0.0);
+    }
+
+    #[test]
     fn test_jpeg_waits_for_its_raw_file() {
         let setup = Setup::new();
         let mut watcher = setup.watcher(setup.options());
@@ -683,7 +772,8 @@ mod tests {
                 source: ImportSource::Folder(path),
                 ..setup.options()
             };
-            WatchedFolder::start(&setup.catalog, options, false, || {}).map(|_| ())
+            WatchedFolder::start(&setup.catalog, options, WatchOptions::default(), || {})
+                .map(|_| ())
         };
         let missing = start(setup.file("missing"));
         assert!(matches!(missing, Err(ServiceError::FolderMissing(_))));
@@ -698,8 +788,12 @@ mod tests {
         setup.jpeg("old.jpg", 1);
         let (sender, changes) = channel();
         let on_change = move || sender.send(()).unwrap();
+        let watch = WatchOptions {
+            imports_existing: true,
+            ..WatchOptions::default()
+        };
         let mut watched =
-            WatchedFolder::start(&setup.catalog, setup.options(), true, on_change).unwrap();
+            WatchedFolder::start(&setup.catalog, setup.options(), watch, on_change).unwrap();
         changes.recv_timeout(Duration::from_secs(20)).unwrap();
         assert_eq!(watched.next_update().unwrap().added, 1);
         assert!(!watched.has_ended());
