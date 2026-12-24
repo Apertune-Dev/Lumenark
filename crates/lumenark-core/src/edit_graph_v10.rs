@@ -4,14 +4,11 @@
 
 use serde_json::{Value, json};
 
-use crate::edit_graph::EditGraph as CurrentGraph;
-use crate::error::CoreError;
-
-/// Convert to the current format.
-pub fn upgrade(mut graph: Value) -> Result<CurrentGraph, CoreError> {
+/// Convert to version 11.
+pub fn upgrade(mut graph: Value) -> Value {
     upgrade_layers(&mut graph["layers"]);
-    graph["version"] = json!(CurrentGraph::CURRENT_VERSION);
-    Ok(serde_json::from_value(graph)?)
+    graph["version"] = json!(11);
+    graph
 }
 
 fn upgrade_layers(layers: &mut Value) {
@@ -38,8 +35,7 @@ fn upgrade_layers(layers: &mut Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::edit_graph::Layer;
+    use crate::edit_graph::{EditGraph as CurrentGraph, Layer};
     use crate::image_ref::ImageId;
     use crate::mask::{Mask, MaskCombine, MaskComponent, MaskShape};
 
@@ -60,7 +56,7 @@ mod tests {
 
         let current = serde_json::to_string(&expected).unwrap();
         let saved = current
-            .replace("\"version\":12", "\"version\":10")
+            .replace("\"version\":13", "\"version\":10")
             .replace("\"colors\":[[1.0,0.5,0.25]]", "\"color\":[1.0,0.5,0.25]")
             .replace(",\"smoothness\":0.0", "");
         assert!(!saved.contains("\"smoothness\"") && !saved.contains("colors"));

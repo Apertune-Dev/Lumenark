@@ -45,6 +45,32 @@ pub fn multiply(matrix: &Matrix, color: Rgb) -> Rgb {
     matrix.map(|row| row[0] * color[0] + row[1] * color[1] + row[2] * color[2])
 }
 
+/// The matrix that applies `second` first, and then `first`.
+pub(crate) fn product(first: &Matrix, second: &Matrix) -> Matrix {
+    std::array::from_fn(|row| {
+        std::array::from_fn(|column| (0..3).map(|k| first[row][k] * second[k][column]).sum())
+    })
+}
+
+/// `None` if there is none.
+pub(crate) fn inverse(matrix: &Matrix) -> Option<Matrix> {
+    let [a, b, c] = *matrix;
+    let cross = |u: Rgb, v: Rgb| -> Rgb {
+        std::array::from_fn(|i| {
+            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+            u[j] * v[k] - u[k] * v[j]
+        })
+    };
+    let columns = [cross(b, c), cross(c, a), cross(a, b)];
+    let determinant: f32 = (0..3).map(|i| a[i] * columns[0][i]).sum();
+    if determinant.abs() < 1e-6 {
+        return None;
+    }
+    Some(std::array::from_fn(|row| {
+        std::array::from_fn(|column| columns[column][row] / determinant)
+    }))
+}
+
 /// Perceived brightness of a color in linear light (Rec. 709).
 pub fn luminance([red, green, blue]: Rgb) -> f32 {
     0.2126 * red + 0.7152 * green + 0.0722 * blue

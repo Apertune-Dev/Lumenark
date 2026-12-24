@@ -7,15 +7,16 @@ use std::path::{Path, PathBuf};
 use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
 use lumenark_core::{
-    Adjustments, ColorSpace, EditGraph, ExportMetadata, Layer, Mask, MaskCombine, MaskComponent,
-    MaskShape, MetadataChoice, MetadataParts, MixerColor, OutputSharpening, SharpenPreset,
+    Adjustments, CameraProfile, ColorSpace, DescriptionTemplate, EditGraph, ExportMetadata, Layer,
+    Mask, MaskCombine, MaskComponent, MaskShape, MetadataChoice, MetadataParts, MixerColor,
+    OutputSharpening, SharpenPreset,
 };
 use lumenark_services::{
-    BitDepth, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome, Library, OverwritePolicy,
-    Renderer, RepairCopyJob, RepairSettings, ServiceError, SidecarNaming, add_found_repairs,
-    add_layer, add_repair, clear_repairs, export_image, export_image_with_policy,
-    finish_repair_copy, move_repair_source, open_image, reimport_sidecars, remove_repair,
-    render_layer_thumbnail, write_sidecars,
+    BitDepth, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome, ImportJob, ImportOptions,
+    ImportProgress, ImportSource, Library, LookLibrary, OverwritePolicy, Renderer, RepairCopyJob,
+    RepairSettings, ServiceError, SidecarNaming, add_found_repairs, add_layer, add_repair,
+    clear_repairs, export_image, export_image_with_policy, finish_repair_copy, move_repair_source,
+    open_image, reimport_sidecars, remove_repair, render_layer_thumbnail, write_sidecars,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
@@ -30,6 +31,63 @@ fn write_png(dir: &Path, name: &str) -> PathBuf {
         .save(&path)
         .unwrap();
     path
+}
+
+/// The only test here that uses camera profiles, because they are the same for the whole process.
+#[test]
+fn new_photos_start_with_the_profile_of_their_camera() {
+    let dir = tempfile::tempdir().unwrap();
+    let write_raw = |name: &str, content: u8| {
+        let path = dir.path().join(name);
+        let mut file = include_bytes!("data/sample-dng.bin").to_vec();
+        // After everything that is read, so that the photos are different.
+        file.push(content);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, file).unwrap();
+        path
+    };
+    let catalog = Catalog::create(&dir.path().join("test.lumcat")).unwrap();
+    let renderer = Renderer::cpu();
+    let first = open_image(Some(&catalog), &renderer, &write_raw("a.dng", 1)).unwrap();
+    assert_eq!(first.graph().profile, CameraProfile::Standard);
+    assert!(first.camera_profiles().contains(&CameraProfile::Flat));
+
+    let mut library = LookLibrary::load(dir.path().join("looks"));
+    library
+        .set_default_profile(first.shot(), CameraProfile::Flat)
+        .unwrap();
+    let opened = open_image(Some(&catalog), &renderer, &write_raw("b.dng", 2)).unwrap();
+    assert_eq!(opened.graph().profile, CameraProfile::Flat);
+    assert_ne!(
+        first.render_full(&renderer).unwrap().get(2, 2),
+        opened.render_full(&renderer).unwrap().get(2, 2)
+    );
+
+    let raw = write_raw("in/c.dng", 3);
+    let png = write_png(&dir.path().join("in"), "d.png");
+    let options = ImportOptions {
+        source: ImportSource::Folder(dir.path().join("in")),
+        include_subfolders: false,
+        selection: None,
+        destination: None,
+        folder: None,
+        new_folder: None,
+        recreate_folders: false,
+        template: DescriptionTemplate::default(),
+        combines_pairs: false,
+        adjustments: None,
+        keywords: Vec::new(),
+    };
+    let import = ImportJob::new(&catalog, options).unwrap();
+    assert_eq!(import.run(&ImportProgress::default()).unwrap().added, 2);
+    for (path, expected) in [(raw, CameraProfile::Flat), (png, CameraProfile::Standard)] {
+        let image = catalog.find_by_path(&path).unwrap().unwrap();
+        let (_, graph) = catalog.get_image(image.id).unwrap();
+        assert_eq!(graph.profile, expected);
+    }
+    // Photos that are in the library do not change.
+    let first = open_image(Some(&catalog), &renderer, &dir.path().join("a.dng")).unwrap();
+    assert_eq!(first.graph().profile, CameraProfile::Standard);
 }
 
 #[test]

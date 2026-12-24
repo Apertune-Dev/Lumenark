@@ -37,6 +37,7 @@ mod library_pairs;
 mod library_sidebar;
 mod library_undo;
 mod library_view;
+mod look_panel;
 mod loupe;
 mod mask_tools;
 mod missing_files;

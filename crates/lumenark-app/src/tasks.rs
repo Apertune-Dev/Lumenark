@@ -6,12 +6,13 @@ use std::collections::HashSet;
 use std::error::Error;
 
 use eframe::egui;
+use image::RgbaImage;
 use lumenark_ai::ProviderConfig;
-use lumenark_core::{Geometry, ImageId, MaskShape};
+use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_services::{
-    BackupFile, BatchExportReport, FileSearchReport, FoundRepairs, ImportReport, ImportSource,
-    LoadedPhoto, PlacedLayers, Plugin, RepairCopyReport, RestoreReport, SavedSidecars,
-    ServiceError, SidecarReport, TemplateReport,
+    BackupFile, BatchExportReport, CheckedLook, FileSearchReport, FoundRepairs, ImportReport,
+    ImportSource, LoadedPhoto, PlacedLayers, Plugin, RepairCopyReport, RestoreReport,
+    SavedSidecars, ServiceError, SidecarReport, TemplateReport,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -79,6 +80,10 @@ pub enum TaskResult {
     },
     /// A plugin that the user wants to install, and that works.
     PluginChecked(Result<Box<Plugin>, TaskError>),
+    /// Pictures of the open photo with different looks.
+    LooksRendered(Result<Vec<(CreativeLook, RgbaImage)>, TaskError>),
+    /// A look or camera profile that the user wants to import, and that works.
+    LookChecked(Result<Box<CheckedLook>, TaskError>),
     /// Whether an AI provider with this configuration can be used, and a message about it.
     AiChecked {
         config: ProviderConfig,

@@ -40,6 +40,9 @@ pub enum ImageError {
     #[error("The effect “{name}” cannot be used: {message}")]
     Effect { name: String, message: String },
 
+    #[error("The profile or look “{name}” cannot be used: {message}")]
+    LookFile { name: String, message: String },
+
     #[error("GPU error: {0}")]
     Gpu(String),
 

@@ -6,17 +6,21 @@
 use std::sync::Arc;
 
 use lumenark_core::{
-    Adjustments, BlendMode, EditGraph, Geometry, Layer, LayerType, LensCorrection, Mask,
-    NoiseReduction,
+    Adjustments, BlendMode, CreativeLook, EditGraph, Geometry, Layer, LayerType, LensCorrection,
+    LookStyle, Mask, NoiseReduction,
 };
 
 use crate::adjust::Adjust;
 use crate::brush::{self, Prepared};
+use crate::camera_profile::Development;
 use crate::color::Rgb;
+use crate::color_table::ColorTable;
 use crate::detail::{Denoise, Filter, Sharpen};
 use crate::effects::Effects;
 use crate::error::ImageError;
+use crate::hue_table::HueTable;
 use crate::look::Look;
+use crate::look_files;
 use crate::plugin::PreparedEffect;
 
 /// Steps to run in order for every pixel.
@@ -53,6 +57,10 @@ pub enum Operation {
     Effects(Effects),
     /// Apply the curve of a RAW photo, after which light is for a display.
     Look(Arc<Look>),
+    /// Correct the colors of a camera.
+    HueTable(Arc<HueTable>),
+    /// Replace every color, which must be for a display.
+    ColorTable(Arc<ColorTable>),
     /// Mix the visible color with the same amount of another one, in linear
     /// light. Colors brighter than white count as white, so that overexposed
     /// areas get the same tint as others.
@@ -136,7 +144,7 @@ impl Plan {
         Self::build(graph, look, false)
     }
 
-    /// Like [`new`](Self::new), but without the effects that cannot be used. Only for previews,
+    /// Like [`new`](Self::new), but without the effects, profile, and look that cannot be used. Only for previews,
     /// because the user must know about it.
     pub fn for_preview(graph: &EditGraph, look: Option<&Arc<Look>>) -> Result<Self, ImageError> {
         Self::build(graph, look, true)
@@ -147,12 +155,31 @@ impl Plan {
         look: Option<&Arc<Look>>,
         skips_missing: bool,
     ) -> Result<Self, ImageError> {
+        let development = match look {
+            None => Development::default(),
+            Some(look) => match Development::new(look, &graph.profile) {
+                Ok(development) => development,
+                Err(_) if skips_missing => Development::standard(look),
+                Err(message) => {
+                    let name = graph.profile.name().to_string();
+                    return Err(ImageError::LookFile { name, message });
+                }
+            },
+        };
+        let change_colors = |table| {
+            let operation = Operation::HueTable(Arc::new(table));
+            Step::Apply(operation, Combine::REPLACE)
+        };
         let mut steps = Vec::new();
+        steps.extend(development.before.map(change_colors));
         add_adjustments(&mut steps, &graph.base, Combine::REPLACE);
         add_layers(&mut steps, &graph.layers, skips_missing)?;
-        if let Some(look) = look {
-            let operation = Operation::Look(Arc::clone(look));
-            steps.push(Step::Apply(operation, Combine::REPLACE));
+        steps.extend(development.after.map(change_colors));
+        if let Some(curve) = development.curve {
+            steps.push(Step::Apply(Operation::Look(curve), Combine::REPLACE));
+        }
+        if let Some(look) = &graph.look {
+            add_look(&mut steps, look, skips_missing)?;
         }
         Ok(Self {
             lens: graph.lens.clone(),
@@ -277,6 +304,30 @@ fn add_adjustments(steps: &mut Vec<Step>, adjustments: &Adjustments, combine: Co
     if is_group {
         steps.push(Step::EndGroup(combine));
     }
+}
+
+fn add_look(
+    steps: &mut Vec<Step>,
+    look: &CreativeLook,
+    skips_missing: bool,
+) -> Result<(), ImageError> {
+    let opacity = (look.amount / 100.0).clamp(0.0, 1.0);
+    if opacity <= 0.0 {
+        return Ok(());
+    }
+    let combine = Combine::new(BlendMode::Normal, opacity, None);
+    match &look.style {
+        LookStyle::Adjustments(adjustments) => add_adjustments(steps, adjustments, combine),
+        LookStyle::Table { file } => match look_files::table(file) {
+            Ok(table) => steps.push(Step::Apply(Operation::ColorTable(table), combine)),
+            Err(_) if skips_missing => {}
+            Err(message) => {
+                let name = look.name.clone();
+                return Err(ImageError::LookFile { name, message });
+            }
+        },
+    }
+    Ok(())
 }
 
 fn add_layers(

@@ -92,6 +92,7 @@ mod tests {
             name: "Warm".into(),
             categories: vec![AdjustmentKind::Light],
             adjustments: Adjustments::default(),
+            look: None,
         });
         assert!(warm.adjustments(&presets).unwrap().is_some());
         for edits in [StartingEdits::None, StartingEdits::Previous] {

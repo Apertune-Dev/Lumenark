@@ -38,6 +38,8 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] Sliders react without delay, also with three layers with masks
 - [ ] Brush and gradients follow the pointer exactly, also after zooming in
 - [ ] Crop, perspective, repair, and lens correction look right and stay after a restart
+- [ ] Looks change the photo as their previews show, and stay after a restart
+- [ ] A camera profile (`.dcp`) from another app gives the same colors as there
 - [ ] Colors look like in another color-managed app. On a wide-gamut screen, choose its profile first
 
 ## Export

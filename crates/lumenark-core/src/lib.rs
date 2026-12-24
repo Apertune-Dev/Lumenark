@@ -27,6 +27,8 @@ mod geometry;
 mod image_ref;
 mod lens;
 mod library;
+mod look;
+mod look_list;
 mod mask;
 mod mask_image;
 mod perspective;
@@ -59,6 +61,8 @@ pub use library::{
     ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place,
     ProjectSettings, SmartRule,
 };
+pub use look::{CameraProfile, CreativeLook, LookStyle};
+pub use look_list::LookGroup;
 pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};
 pub use mask_image::MaskImage;
 pub use perspective::{Guide, Perspective, Upright};

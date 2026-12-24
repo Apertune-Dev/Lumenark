@@ -12,6 +12,7 @@ use crate::error::CoreError;
 use crate::geometry::Geometry;
 use crate::image_ref::ImageId;
 use crate::lens::LensCorrection;
+use crate::look::{CameraProfile, CreativeLook};
 use crate::mask::Mask;
 use crate::plugin_effect::PluginEffect;
 use crate::repair::Repair;
@@ -182,6 +183,10 @@ pub struct EditGraph {
     pub base: Adjustments,
     /// Ordered list of layers. Index 0 is the bottom layer.
     pub layers: Vec<Layer>,
+    /// How a RAW photo is read, before all edits.
+    pub profile: CameraProfile,
+    /// A style on top of everything.
+    pub look: Option<CreativeLook>,
 }
 
 impl EditGraph {
@@ -190,7 +195,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 12;
+    pub const CURRENT_VERSION: u32 = 13;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -202,6 +207,8 @@ impl EditGraph {
             geometry: Geometry::default(),
             base: Adjustments::default(),
             layers: Vec::new(),
+            profile: CameraProfile::default(),
+            look: None,
         }
     }
 
@@ -306,9 +313,10 @@ impl EditGraph {
                     graph = edit_graph_v9::upgrade(graph)?;
                 }
                 if version <= 10 {
-                    return edit_graph_v10::upgrade(graph);
+                    graph = edit_graph_v10::upgrade(graph);
                 }
-                // Version 11 had no effects of plugins.
+                // Version 11 had no effects of plugins, and version 12 no profiles and looks.
+                graph["profile"] = serde_json::to_value(CameraProfile::Standard)?;
                 graph["version"] = Self::CURRENT_VERSION.into();
                 Ok(serde_json::from_value(graph)?)
             }
@@ -325,6 +333,26 @@ impl EditGraph {
 mod tests {
     use super::*;
     use crate::mask::{MaskCombine, MaskComponent, MaskShape};
+
+    #[test]
+    fn test_graphs_without_looks_are_upgraded() {
+        let mut expected = EditGraph::new(ImageId::new());
+        expected.base.light.contrast = 12.0;
+        let mut saved = serde_json::to_value(&expected).unwrap();
+        for name in ["profile", "look"] {
+            saved.as_object_mut().unwrap().remove(name).unwrap();
+        }
+        saved["version"] = 12.into();
+        assert_eq!(EditGraph::from_json(&saved.to_string()).unwrap(), expected);
+
+        expected.look = crate::LookGroup::Film.looks().pop();
+        expected.profile = CameraProfile::File {
+            name: "Studio".into(),
+            file: "1234".into(),
+        };
+        let restored = EditGraph::from_json(&expected.to_json().unwrap()).unwrap();
+        assert_eq!(restored, expected);
+    }
 
     #[test]
     fn test_new_graph_has_no_edits() {

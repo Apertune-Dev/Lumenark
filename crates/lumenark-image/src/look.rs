@@ -4,13 +4,16 @@
 //! curve for this reason. It comes after all edits, so that they work on the light of
 //! the scene, and can still use what the curve would turn into white.
 
-use crate::color::Rgb;
+use std::sync::Arc;
+
+use crate::camera_profile::CameraResponse;
+use crate::color::{Matrix, Rgb};
 
 /// Table entries for a range of 1.
 const STEPS: usize = 1024;
 /// Linear sRGB to linear ProPhoto RGB. The curve is applied to these larger primaries,
 /// so that saturated colors are not cut off. Must match `combine.wgsl`.
-const TO_WIDE: [Rgb; 3] = [
+pub(crate) const TO_WIDE: Matrix = [
     [0.529_312_5, 0.330_136_2, 0.140_551_3],
     [0.098_361_75, 0.873_470_1, 0.028_168_16],
     [0.016_875, 0.117_671_5, 0.865_453_5],
@@ -22,6 +25,8 @@ pub struct Look {
     /// Results for values with evenly spaced square roots, because dark tones need
     /// more precision.
     pub(crate) table: Vec<f32>,
+    /// For applying other camera profiles.
+    pub(crate) camera: Option<Arc<CameraResponse>>,
 }
 
 impl Look {
@@ -43,7 +48,38 @@ impl Look {
         let table = (0..=STEPS).map(|step| at((step as f32 / STEPS as f32).powi(2)));
         Some(Self {
             table: table.collect(),
+            camera: None,
         })
+    }
+
+    /// Whether the photo contains a camera profile.
+    pub fn has_embedded_profile(&self) -> bool {
+        let camera = self.camera.as_ref();
+        camera.is_some_and(|camera| camera.has_embedded())
+    }
+
+    /// Whether imported camera profiles can be used.
+    pub fn can_use_profiles(&self) -> bool {
+        self.camera.is_some()
+    }
+
+    /// The same curve with less contrast. Middle tones stay as bright as they are, and with
+    /// an `amount` of 1, nothing is left but what is needed for that.
+    pub(crate) fn flattened(&self, amount: f32) -> Self {
+        /// The light of a grey card.
+        const MIDDLE: f32 = 0.18;
+
+        let middle = self.look_up(MIDDLE).clamp(0.01, 0.99);
+        let gain = middle * (1.0 - MIDDLE) / (MIDDLE * (1.0 - middle));
+        let entries = (0..).zip(&self.table).map(|(step, value)| {
+            let light = (step as f32 / STEPS as f32).powi(2);
+            let flat = gain * light / (1.0 + (gain - 1.0) * light);
+            value + (flat - value) * amount
+        });
+        Self {
+            table: entries.collect(),
+            camera: None,
+        }
     }
 
     /// Apply to linear light. Must match `apply_look` in `combine.wgsl`.

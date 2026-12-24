@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
-use lumenark_core::{ColorSpace, EditGraph, ImageId, ImageRef, Layer, LayerType};
+use lumenark_core::{ColorSpace, CreativeLook, EditGraph, ImageId, ImageRef, Layer, LayerType};
 use lumenark_image::{
     BitDepth, DecodedImage, EncodeOptions, LinearImage, Metadata, Renderer, View, decode_image,
-    decode_reduced, effect_version, encode_image,
+    decode_reduced, effect_version, encode_image, look_file_problem,
 };
 use tracing::warn;
 
@@ -86,6 +86,11 @@ fn key(image: &ImageRef, graph: &EditGraph) -> Result<String, ServiceError> {
             .as_bytes(),
     );
     add_effects(&mut hasher, &graph.layers);
+    // The thumbnail is rendered without files that are missing.
+    let look = graph.look.as_ref().and_then(CreativeLook::file);
+    for file in [graph.profile.file(), look].into_iter().flatten() {
+        hasher.update(&[look_file_problem(file).is_none().into()]);
+    }
     Ok(hasher.finalize().to_hex()[..16].to_string())
 }
 
@@ -149,6 +154,7 @@ pub fn render_layer_thumbnail(
     let graph = session.graph();
     let mut truncated = graph.clone();
     truncated.layers.truncate(layer_index);
+    truncated.look = None;
 
     let photo_size = session.photo_size();
     let output_size = graph.geometry.output_size(photo_size);

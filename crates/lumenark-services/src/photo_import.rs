@@ -18,6 +18,7 @@ use tracing::{info, warn};
 use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
 use crate::import::{capture_time, supported_format};
+use crate::look_library::starting_profile;
 use crate::pairs::{fill_missing, pair_files};
 use crate::photo_metadata::{FoundMetadata, find_metadata};
 use crate::sidecar::{self, metadata_of};
@@ -557,11 +558,15 @@ impl ImportJob {
             let description = &mut found.metadata.description;
             found.has_own_description = self.options.template.apply(description, year);
             found.added_keywords.clone_from(&self.options.keywords);
-            if found.metadata.edits.is_none()
-                && let Some(adjustments) = &self.options.adjustments
-            {
+            if found.metadata.edits.is_none() {
                 let mut graph = EditGraph::new(image.id);
-                adjustments.paste_to_graph(&mut graph);
+                if format.is_raw() {
+                    let camera = (&info.exif.camera_maker, &info.exif.camera);
+                    graph.profile = starting_profile(camera.0.as_deref(), camera.1.as_deref());
+                }
+                if let Some(adjustments) = &self.options.adjustments {
+                    adjustments.paste_to_graph(&mut graph);
+                }
                 found.added_edits = Some(graph).filter(|graph| *graph != EditGraph::new(image.id));
             }
             let added = self.add_to_library(image, folders, found);

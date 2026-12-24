@@ -12,7 +12,9 @@ use lumenark_core::{
 
 use super::*;
 use crate::color::encode;
+use crate::color_table::{ColorTable, tests::cube};
 use crate::display::Display;
+use crate::hue_table::HueTable;
 use crate::look::Look;
 use crate::profile::Profile;
 use crate::renderer::{Photo, Preview, Renderer};
@@ -425,6 +427,50 @@ fn test_raw_photos() {
     let view = View::full([64, 40]);
     for (case, graph) in [("unedited", graph(vec![])), ("edited", edited)] {
         let plan = Plan::new(&graph, Some(&look)).unwrap();
+        let expected = crate::cpu::render_full(&Source::new(image.clone()), &plan)
+            .unwrap()
+            .to_rgba8();
+        for (name, renderer) in RENDERERS.iter() {
+            let source = renderer.upload(&image).unwrap();
+            let actual = renderer.render_to_image(&source, &plan, view).unwrap();
+            assert_close(name, case, &actual, &expected, 1);
+        }
+    }
+}
+
+#[test]
+fn test_profiles_and_color_tables() {
+    let image = scene(64, 40);
+    let view = View::full([64, 40]);
+    let mut hues = HueTable::new(crate::look::TO_WIDE);
+    hues.matrix[0][1] += 0.05;
+    let entry = |i: u32| {
+        let shift = (i % 7) as f32 * 5.0 - 15.0;
+        [
+            shift,
+            1.2 - (i % 5) as f32 * 0.1,
+            0.8 + (i % 3) as f32 * 0.2,
+            0.0,
+        ]
+    };
+    let only_matrix = hues.clone();
+    hues.steps = [6, 4, 5];
+    hues.entries = (0..120).map(entry).collect();
+    let mut encoded = hues.clone();
+    encoded.is_encoded = true;
+    encoded.steps = [120, 1, 1];
+    let content = cube(9, |[r, g, b]| [b * b, 1.0 - r, (g + r * b) / 2.0]);
+    let content = format!("DOMAIN_MIN -0.1 0 0.05\n{content}");
+    let (table, _) = ColorTable::parse(&content).unwrap();
+    for (case, operation) in [
+        ("matrix", Operation::HueTable(Arc::new(only_matrix))),
+        ("hues", Operation::HueTable(Arc::new(hues))),
+        ("encoded", Operation::HueTable(Arc::new(encoded))),
+        ("colors", Operation::ColorTable(Arc::new(table))),
+    ] {
+        let combine = Combine::new(BlendMode::Normal, 0.8, None);
+        let mut plan = plan(&graph(vec![]));
+        plan.steps = vec![Step::Apply(operation, combine)];
         let expected = crate::cpu::render_full(&Source::new(image.clone()), &plan)
             .unwrap()
             .to_rgba8();

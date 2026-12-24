@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, NaiveDateTime};
 use lumenark_catalog::{Catalog, NewPhoto};
-use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash};
+use lumenark_core::{CameraProfile, EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash};
 use lumenark_image::{
     DecodedImage, ImageError, LensDatabase, Metadata, Photo, Renderer, decode_image, photo_info,
 };
@@ -12,6 +12,7 @@ use tracing::{info, warn};
 
 use crate::error::ServiceError;
 use crate::history::History;
+use crate::look_library::starting_profile;
 use crate::photo_metadata::{FoundMetadata, find_metadata};
 use crate::session::ImageSession;
 
@@ -117,10 +118,20 @@ pub fn open_loaded(
             catalog.get_image(variant.unwrap_or(existing.id))?
         }
         (catalog, _) => {
+            let shot = loaded.metadata.shot();
+            let profile = if format.is_raw() {
+                starting_profile(shot.camera_maker.as_deref(), shot.camera.as_deref())
+            } else {
+                CameraProfile::Standard
+            };
             let mut image_ref = ImageRef::new(path, width, height, format, loaded.file_hash);
             image_ref.captured_at = loaded.captured_at;
             if let Some(catalog) = catalog {
                 let id = image_ref.id;
+                let mut graph = EditGraph::new(id);
+                graph.profile = profile;
+                let is_changed = graph.profile != CameraProfile::Standard;
+                let has_edits = loaded.found.metadata.edits.is_some();
                 let photo = NewPhoto {
                     image: image_ref,
                     subfolders: Vec::new(),
@@ -128,14 +139,15 @@ pub fn open_loaded(
                     has_sidecar: loaded.found.has_sidecar,
                     has_own_description: false,
                     added_keywords: Vec::new(),
-                    added_edits: None,
+                    added_edits: (is_changed && !has_edits).then_some(graph),
                 };
                 catalog.add_photos(&[photo], None)?;
                 catalog.get_image(id)?
             } else {
                 image_ref.description = loaded.found.metadata.description;
                 image_ref.has_capture_time = loaded.found.metadata.captured_at.is_some();
-                let graph = EditGraph::new(image_ref.id);
+                let mut graph = EditGraph::new(image_ref.id);
+                graph.profile = profile;
                 (image_ref, graph)
             }
         }
