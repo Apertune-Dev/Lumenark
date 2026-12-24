@@ -13,11 +13,13 @@ use lumenark_ai::{
     AiCapability, AiError, AiProvider, AiRequest, AiResponse, LinearAiRequest, LinearAiResponse,
     ModelAdapter, ProviderConfig, ProviderHealth,
 };
+use tokio_util::sync::CancellationToken;
 use tract_onnx::prelude::*;
 
-use crate::onnx_cache::{ModelCache, clear_cache, prepare_cached};
-use crate::onnx_image::{decode_output, encode_tile};
-use crate::onnx_runtime::{HEALTH_CHECK_DIMENSIONS, RuntimeChoice, prepare};
+use crate::onnx_cache::{ModelCache, clear_cache};
+use crate::onnx_execute::execute;
+use crate::onnx_image::{decode_output, encode_tile, health_tile};
+use crate::onnx_runtime::{HEALTH_CHECK_DIMENSIONS, PreparedModel, RuntimeChoice, prepare};
 
 const CAPABILITIES: &[AiCapability] = &[AiCapability::Denoise, AiCapability::SuperResolution];
 pub(crate) const DENOISE_MODEL_KEY: &str = "denoise_model";
@@ -43,6 +45,87 @@ fn validate_capability_adapter(
             "{capability} model expected_scale must be {required_scale}, got {}",
             adapter.expected_scale
         )));
+    }
+    Ok(())
+}
+
+fn prepare_and_check(
+    path: &Path,
+    adapter: &ModelAdapter,
+    width: u32,
+    height: u32,
+    cancellation: &CancellationToken,
+) -> Result<PreparedModel, AiError> {
+    if cancellation.is_cancelled() {
+        return Err(AiError::Cancelled);
+    }
+    let prepared = prepare(path, adapter, width, height, RuntimeChoice::Auto)?;
+    if cancellation.is_cancelled() {
+        return Err(AiError::Cancelled);
+    }
+    run_health_inference(&prepared, adapter, width, height, cancellation)?;
+    Ok(prepared)
+}
+
+pub(crate) fn check_onnx_model(
+    path: &Path,
+    capability: AiCapability,
+    adapter: &ModelAdapter,
+    cancellation: &CancellationToken,
+) -> Result<String, AiError> {
+    validate_capability_adapter(capability, adapter)?;
+    check_onnx_model_validated(path, capability, adapter, cancellation)
+}
+
+fn check_onnx_model_validated(
+    path: &Path,
+    capability: AiCapability,
+    adapter: &ModelAdapter,
+    cancellation: &CancellationToken,
+) -> Result<String, AiError> {
+    if cancellation.is_cancelled() {
+        return Err(AiError::Cancelled);
+    }
+    let [height, width] = adapter.input_dimensions.unwrap_or(HEALTH_CHECK_DIMENSIONS);
+    let prepared = prepare_and_check(path, adapter, width, height, cancellation)?;
+    if cancellation.is_cancelled() {
+        return Err(AiError::Cancelled);
+    }
+    Ok(format!(
+        "{capability}: {} — {}",
+        path.display(),
+        prepared.description()
+    ))
+}
+
+fn run_health_inference(
+    prepared: &PreparedModel,
+    adapter: &ModelAdapter,
+    width: u32,
+    height: u32,
+    cancellation: &CancellationToken,
+) -> Result<(), AiError> {
+    let tile = health_tile(adapter, width, height)?;
+    let input = encode_tile(&tile, adapter)?;
+    if cancellation.is_cancelled() {
+        return Err(AiError::Cancelled);
+    }
+    let outputs = prepared
+        .runnable
+        .run(tvec!(input.into_tvalue()))
+        .map_err(|error| AiError::Provider(format!("ONNX health inference failed: {error:#}")))?;
+    if cancellation.is_cancelled() {
+        return Err(AiError::Cancelled);
+    }
+    if outputs.len() != 1 {
+        return Err(AiError::Provider(format!(
+            "health inference returned {} outputs, expected 1",
+            outputs.len()
+        )));
+    }
+    decode_output(&outputs[0], &tile, adapter)?;
+    if cancellation.is_cancelled() {
+        return Err(AiError::Cancelled);
     }
     Ok(())
 }
@@ -171,13 +254,8 @@ impl AiProvider for OnnxProvider {
                         format!("{capability}: model file not found: {}", path.display()),
                     );
                 }
-                let [height, width] = adapter.input_dimensions.unwrap_or(HEALTH_CHECK_DIMENSIONS);
-                match prepare(&path, &adapter, width, height, RuntimeChoice::Auto) {
-                    Ok(prepared) => messages.push(format!(
-                        "{capability}: {} — {}",
-                        path.display(),
-                        prepared.description()
-                    )),
+                match check_onnx_model(&path, capability, &adapter, &CancellationToken::new()) {
+                    Ok(message) => messages.push(message),
                     Err(error) => return (false, format!("{capability}: {error}")),
                 }
             }
@@ -266,35 +344,16 @@ impl AiProvider for OnnxProvider {
                     path.display()
                 ))
             })?;
-            let prepared = prepare_cached(
+            execute(
                 &cache,
                 capability,
                 &path,
                 &bytes,
                 &adapter,
-                tile.width(),
-                tile.height(),
+                &tile,
+                &cancellation,
                 RuntimeChoice::Auto,
-            )?;
-            let input = encode_tile(&tile, &adapter)?;
-            if cancellation.is_cancelled() {
-                return Err(AiError::Cancelled);
-            }
-            let outputs = prepared
-                .runnable
-                .run(tvec!(input.into_tvalue()))
-                .map_err(|error| AiError::Provider(format!("ONNX inference failed: {error}")))?;
-            if cancellation.is_cancelled() {
-                return Err(AiError::Cancelled);
-            }
-            if outputs.len() != 1 {
-                return Err(AiError::Provider(format!(
-                    "model returned {} outputs, expected 1",
-                    outputs.len()
-                )));
-            }
-            let output = decode_output(&outputs[0], &tile, &adapter)?;
-            Ok((output, prepared.runtime))
+            )
         })
         .await
         .map_err(|error| AiError::Provider(format!("ONNX inference task failed: {error}")))?;

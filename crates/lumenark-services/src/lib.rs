@@ -23,12 +23,30 @@ mod library;
 mod library_steps;
 mod look_library;
 mod missing_files;
+// Dormant until a compiled curated registry consumes this workflow. Keeping the
+// modules crate-private is intentional; only their dead-code lint is allowed.
+#[allow(dead_code)]
+mod model_download;
+#[allow(dead_code)]
+mod model_download_health;
+#[cfg(test)]
+mod model_download_tests;
+#[allow(dead_code)]
+mod model_download_transport;
+#[cfg(unix)]
+mod model_download_unix;
+#[cfg(test)]
+mod model_download_windows_tests;
 mod onnx_cache;
+mod onnx_compat;
+mod onnx_execute;
 #[cfg(test)]
 mod onnx_fixtures;
 mod onnx_image;
 #[cfg(test)]
 mod onnx_operator_tests;
+mod onnx_pad;
+mod onnx_pixel_shuffle;
 mod onnx_provider;
 mod onnx_runtime;
 mod pairs;

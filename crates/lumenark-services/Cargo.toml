@@ -21,10 +21,12 @@ chrono = { workspace = true }
 image = { workspace = true }
 mtp-rs = { workspace = true }
 pollster = { workspace = true }
+reqwest = { workspace = true }
 same-file = { workspace = true }
 roxmltree = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = "3"
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
@@ -35,11 +37,11 @@ tract-wgpu = { workspace = true }
 # Tethering is not available on Windows (ADR-030).
 [target.'cfg(unix)'.dependencies]
 lumenark-tether = { path = "../lumenark-tether" }
+rustix = { workspace = true }
 
 [dev-dependencies]
 # Simulates a camera with a folder.
 mtp-rs = { workspace = true, features = ["virtual-device"] }
 prost = "0.14"
 rusqlite = { workspace = true }
-tempfile = "3"
 wat = "1"

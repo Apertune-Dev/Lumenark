@@ -208,6 +208,39 @@ async fn test_health_check_does_not_use_cached_model() {
 }
 
 #[tokio::test]
+async fn test_health_check_executes_encoded_srgb_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let model_path = dir.path().join("identity.onnx");
+    write_identity(&model_path).unwrap();
+    let provider = capability_provider(AiCapability::Denoise, model_path, ModelAdapter::default());
+
+    let health = provider.health_check().await.unwrap();
+
+    assert!(health.available, "{}", health.message);
+}
+
+#[tokio::test]
+async fn test_health_check_rejects_runtime_output_outside_adapter_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let model_path = dir.path().join("identity.onnx");
+    write_identity(&model_path).unwrap();
+    let adapter = ModelAdapter {
+        output_range: [1.0, 2.0],
+        ..linear_adapter(1)
+    };
+    let provider = capability_provider(AiCapability::Denoise, model_path, adapter);
+
+    let health = provider.health_check().await.unwrap();
+
+    assert!(!health.available, "{}", health.message);
+    assert!(
+        health.message.contains("outside the model range"),
+        "{}",
+        health.message
+    );
+}
+
+#[tokio::test]
 async fn test_health_check_loads_identity_model() {
     let dir = tempfile::tempdir().unwrap();
     let model_path = dir.path().join("identity.onnx");
@@ -363,6 +396,32 @@ async fn test_run_linear_identity() {
     assert!(!response.was_remote);
     assert_samples_close(&response.tile, &input_tile());
     println!("identity inference runtime: {}", response.runtime.name());
+}
+
+#[tokio::test]
+async fn test_run_linear_uses_configured_tiling() {
+    let dir = tempfile::tempdir().unwrap();
+    let model_path = dir.path().join("identity.onnx");
+    write_identity(&model_path).unwrap();
+    let whole = provider(model_path.clone(), linear_adapter(1));
+    let expected = whole
+        .run_linear(request(AiCapability::Denoise, input_tile()))
+        .await
+        .unwrap();
+    let tiled = provider(
+        model_path,
+        ModelAdapter {
+            tile_size: Some(1),
+            ..linear_adapter(1)
+        },
+    );
+
+    let actual = tiled
+        .run_linear(request(AiCapability::Denoise, input_tile()))
+        .await
+        .unwrap();
+
+    assert_samples_close(&actual.tile, &expected.tile);
 }
 
 #[tokio::test]
