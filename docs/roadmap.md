@@ -142,5 +142,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Metadata of a JPEG export is limited to 64 KB, which edits with painted masks can exceed | Unassigned |
 | Virtual copies have no sidecar | Unassigned |
 | Watermarks are rendered on export (text only, bundled Roboto font, 9-grid position), both globally and per project (project overrides global). Image watermarks, custom offsets, font selection, and a canvas preview are missing. Project-scoped filter facets and project templates are missing | Unassigned |
+| An MCP server exists as a headless read-only stdio binary (`lumenark-mcp`) exposing three library tools (search, get image, list folders). Embedded mode in the desktop app, write/develop/export/import/AI tools, HTTP transport with auth, resources, and prompts are missing | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |

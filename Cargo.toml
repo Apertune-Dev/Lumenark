@@ -7,6 +7,7 @@ members = [
     "crates/lumenark-ai",
     "crates/lumenark-services",
     "crates/lumenark-app",
+    "crates/lumenark-mcp",
 ]
 
 [workspace.package]
@@ -70,6 +71,11 @@ async-trait = "0.1"
 # HTTP client (for hosted AI providers and Ollama)
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 base64 = "0.22"
+
+# MCP server (ADR-009): official Rust SDK. `server` + stdio transport + macros.
+rmcp = { version = "3.17", features = ["server", "macros", "transport-async-rw", "transport-io"] }
+# JSON Schema for MCP tool input/output types (matches rmcp's schemars).
+schemars = "1.0"
 
 # Build scripts
 winresource = "0.1"
