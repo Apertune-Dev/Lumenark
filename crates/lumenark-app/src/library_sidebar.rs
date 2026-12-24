@@ -473,6 +473,9 @@ impl LumenarkApp {
                     Node::Folder(id) => library.delete_folder(catalog, id),
                     Node::Keyword(id) => library.delete_keyword(catalog, id),
                 });
+                // Another project can get the same ID.
+                let project = &mut self.export_state.project;
+                *project = project.filter(|id| self.library.library.has_place(Place::Folder(*id)));
             }
         }
     }

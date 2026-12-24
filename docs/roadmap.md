@@ -82,6 +82,7 @@ fallback. There is no release yet.
 | RAW and JPEG pairs | Both files of a shot are one photo, combined when importing or later in the library, and separated on request | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/raw-jpeg-pairs/)) |
 | Finding missing files | Shows photos without a file, and connects them with moved files by choosing one of them or searching a folder | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/find-missing-files/)) |
 | Undo in the Library | Takes back changes of ratings, labels, flags, texts, locations, keywords, and folder contents, and restores removed photos with their edits | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/library-undo/)) |
+| Keep the export queue | Photos that are not exported yet stay queued after closing the app, which asks whether to stop or finish a running export | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/keep-export-queue/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -128,7 +129,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Undo in the Library does not include creating, renaming, moving, merging, and deleting folders and keywords, or imports, and ends when the app closes | Unassigned |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
 | Capture times and custom metadata fields cannot be edited, and there is only one metadata template | Unassigned |
-| The export queue is lost when the app closes. A running export is finished before the app ends, without a window | Unassigned |
 | Exports contain XMP and EXIF data, but not the older IPTC format (IIM) | Unassigned |
 | Metadata of a JPEG export is limited to 64 KB, which edits with painted masks can exceed | Unassigned |
 | Virtual copies have no sidecar | Unassigned |

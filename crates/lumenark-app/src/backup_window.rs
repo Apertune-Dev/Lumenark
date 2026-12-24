@@ -12,6 +12,7 @@ use lumenark_services::{
 
 use crate::app::LumenarkApp;
 use crate::description_editor::DescriptionReader;
+use crate::export_run::progress_bar;
 use crate::library_sidebar::ui_confirm_with;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -53,6 +54,10 @@ impl BackupWindow {
 enum Closing {
     #[default]
     No,
+    /// Whether to stop the running export.
+    Exporting,
+    /// Close when the export has ended.
+    WaitingForExport,
     /// Whether to create a backup first.
     Asking,
     BackingUp,
@@ -93,6 +98,7 @@ impl LumenarkApp {
                 // What could be undone belongs to the previous catalog.
                 self.library.library = lumenark_services::Library::default();
                 self.library.is_outdated = true;
+                self.load_export_queue(crate::app::export_queue_path());
                 self.backup_window.problem = None;
                 self.retry_sidecars();
                 self.description_reader = DescriptionReader::default();
@@ -118,6 +124,9 @@ impl LumenarkApp {
         }
         match self.backup_window.closing {
             Closing::Ready => return,
+            Closing::No if self.export_state.is_running() => {
+                self.backup_window.closing = Closing::Exporting;
+            }
             Closing::No => {
                 // Saving again on exit reports a failure. It would then be too early to ask.
                 if self.catalog.is_none() || self.save_edits().is_err() {
@@ -133,7 +142,11 @@ impl LumenarkApp {
                 }
             }
             // The question is still open.
-            Closing::Asking | Closing::BackingUp | Closing::Failed(_) => {}
+            Closing::Exporting
+            | Closing::WaitingForExport
+            | Closing::Asking
+            | Closing::BackingUp
+            | Closing::Failed(_) => {}
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
     }
@@ -143,6 +156,10 @@ impl LumenarkApp {
         self.ask_before_closing(ctx);
         let (title, text, accept, close) = match &self.backup_window.closing {
             Closing::No | Closing::Ready => return false,
+            Closing::Exporting | Closing::WaitingForExport => {
+                self.ui_closing_export(ctx);
+                return true;
+            }
             Closing::BackingUp => {
                 ui_progress(ctx, "Backing up the catalog…");
                 return true;
@@ -201,6 +218,47 @@ impl LumenarkApp {
             self.backup_window.closing = answer;
         }
         true
+    }
+
+    /// Ask what to do with the running export, or show its progress until the app closes.
+    fn ui_closing_export(&mut self, ctx: &egui::Context) {
+        let Some(progress) = self.export_state.progress() else {
+            // It has ended. The next question may be about a backup.
+            self.backup_window.closing = Closing::No;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        };
+        let is_waiting = matches!(self.backup_window.closing, Closing::WaitingForExport);
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::unique("closing export")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(match (is_waiting, progress.is_cancelled()) {
+                (false, _) => "Photos are still being exported",
+                (true, false) => "Lumenark closes after the export",
+                (true, true) => "Lumenark closes after the current photo",
+            });
+            ui.add_space(4.0);
+            ui.add(progress_bar(progress));
+            ui.add_space(4.0);
+            ui.label("If you stop now, you can continue with the rest the next time.");
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if !is_waiting && ui.button("Finish, then close").clicked() {
+                    answer = Some(Closing::WaitingForExport);
+                }
+                if !progress.is_cancelled() && ui.button("Stop and close").clicked() {
+                    progress.cancel();
+                    answer = Some(Closing::WaitingForExport);
+                }
+                if ui.button("Cancel").on_hover_text("Do not close").clicked() {
+                    answer = Some(Closing::No);
+                }
+            });
+        });
+        let answer = answer.or(modal.should_close().then_some(Closing::No));
+        if let Some(answer) = answer {
+            self.backup_window.closing = answer;
+        }
     }
 
     pub(crate) fn finish_backup(

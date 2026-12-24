@@ -46,7 +46,7 @@ mod watermark;
 pub use decode::{DecodedImage, PhotoInfo, decode_image, decode_reduced, photo_info};
 pub use detail::{apply_denoise, sharpen_for_export};
 pub use display::Display;
-pub use encode::{BitDepth, EncodeOptions, encode_image};
+pub use encode::{BitDepth, EncodeOptions, copy_file, encode_image};
 pub use error::ImageError;
 pub use gpu::GpuRenderer;
 pub use grade::hue_color;

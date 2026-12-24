@@ -510,12 +510,12 @@ impl LumenarkApp {
             .flatten()
     }
 
-    /// The watermark configured on the current project, parsed from its JSON
-    /// storage. `None` outside a project, without a watermark, when the text
-    /// is empty, or when the stored JSON is damaged (a warning is logged).
-    pub(crate) fn current_project_watermark(&self) -> Option<lumenark_core::WatermarkConfig> {
-        let json = self.current_project_settings()?.watermark?;
-        match serde_json::from_str::<lumenark_core::WatermarkConfig>(&json) {
+    /// The watermark of the project whose photos are exported. `None` without a project or a
+    /// watermark, when the text is empty, or when it is damaged (a warning is logged).
+    pub(crate) fn export_project_watermark(&self) -> Option<lumenark_core::WatermarkConfig> {
+        let project = self.export_state.project?;
+        let settings = self.catalog.as_ref()?.project_settings(project).ok()??;
+        match serde_json::from_str::<lumenark_core::WatermarkConfig>(&settings.watermark?) {
             Ok(config) if !config.is_empty() => Some(config),
             Ok(_) => None,
             Err(e) => {
@@ -525,13 +525,11 @@ impl LumenarkApp {
         }
     }
 
-    /// The watermark to apply on export: the current project's watermark when
-    /// it has one, otherwise the global watermark from the settings.
-    pub(crate) fn current_watermark(&self) -> Option<lumenark_core::WatermarkConfig> {
-        crate::settings::resolve_watermark(
-            self.current_project_watermark(),
-            &self.settings.watermark,
-        )
+    /// The watermark to apply on export: that of the project when it has one, otherwise the
+    /// global watermark from the settings.
+    pub(crate) fn export_watermark(&self) -> Option<lumenark_core::WatermarkConfig> {
+        let project = self.export_project_watermark();
+        crate::settings::resolve_watermark(project, &self.settings.watermark)
     }
 
     /// Apply the current project's default develop preset to a photo that has
@@ -730,6 +728,7 @@ impl LumenarkApp {
 
     /// Save edits, tell the user, and exit, because the window cannot be drawn.
     fn exit_after_device_loss(&mut self) -> ! {
+        self.save_last_export_queue();
         let saved = match self.save_edits() {
             Ok(()) if !self.unsaved_edits => "Your edits are saved.",
             _ => "Your latest edits could not be saved.",
@@ -1842,6 +1841,11 @@ pub(crate) fn default_catalog() -> PathBuf {
     catalog_path("lumenark", "lumcat")
 }
 
+/// Location of the photos that are not exported yet.
+pub(crate) fn export_queue_path() -> PathBuf {
+    default_catalog().with_file_name("export-queue.json")
+}
+
 /// The app was called Apertune before. Edits saved under that name are copied on the first
 /// start.
 pub(crate) fn previous_catalog() -> PathBuf {
@@ -1948,6 +1952,7 @@ impl eframe::App for LumenarkApp {
             self.check_files(ctx);
             self.read_descriptions_automatically(ctx);
         }
+        self.save_export_queue(ctx);
         // Every setting is changed with the mouse.
         if ctx.input(|i| i.pointer.any_released()) {
             self.save_settings();
@@ -1969,6 +1974,7 @@ impl eframe::App for LumenarkApp {
                 .set_description(format!("Your latest edits could not be saved: {e}"))
                 .show();
         }
+        self.end_export();
     }
 }
 

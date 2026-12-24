@@ -11,6 +11,7 @@ mod error;
 mod export;
 mod export_batch;
 mod export_preset;
+mod export_queue;
 mod history;
 mod import;
 mod import_scan;
@@ -47,6 +48,7 @@ pub use export_batch::{
     export_names,
 };
 pub use export_preset::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
+pub use export_queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path};
 pub use import_scan::{ImportCandidate, ImportScan, ScanOptions, ScanUpdate};
