@@ -7,8 +7,8 @@ use std::error::Error;
 use eframe::egui;
 use lumenark_core::{Geometry, ImageId, MaskShape};
 use lumenark_services::{
-    BackupFile, BatchExportReport, ExportOutcome, FoundRepairs, ImportReport, ImportSource,
-    LoadedPhoto, RepairCopyReport, RestoreReport, ServiceError, SidecarReport,
+    BackupFile, BatchExportReport, FoundRepairs, ImportReport, ImportSource, LoadedPhoto,
+    RepairCopyReport, RestoreReport, ServiceError, SidecarReport,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -28,9 +28,7 @@ pub enum TaskResult {
         id: ImageId,
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
-    Exported(Result<ExportOutcome, TaskError>),
-    /// A batch export of multiple photos finished.
-    MassExported(Result<BatchExportReport, TaskError>),
+    Exported(Result<BatchExportReport, TaskError>),
     Imported(Result<ImportReport, TaskError>),
     /// A new backup of the catalog.
     BackedUp(Result<BackupFile, TaskError>),
@@ -151,13 +149,11 @@ impl Tasks {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
 
     fn result_of(
-        work: impl FnOnce() -> Result<ExportOutcome, ServiceError> + Send + 'static,
-    ) -> Result<ExportOutcome, TaskError> {
+        work: impl FnOnce() -> Result<BatchExportReport, ServiceError> + Send + 'static,
+    ) -> Result<BatchExportReport, TaskError> {
         let mut tasks = Tasks::new().unwrap();
         tasks.run(&egui::Context::default(), work, TaskResult::Exported);
         assert!(tasks.is_busy());
@@ -170,9 +166,11 @@ mod tests {
 
     #[test]
     fn test_results_and_errors_are_delivered() {
-        let outcome = ExportOutcome::Written(PathBuf::from("a.jpg"));
-        let expected = outcome.clone();
-        assert_eq!(result_of(|| Ok(outcome)).unwrap(), expected);
+        let report = BatchExportReport {
+            remaining: 3,
+            ..Default::default()
+        };
+        assert_eq!(result_of(|| Ok(report)).unwrap().remaining, 3);
         let error = result_of(|| Err(ServiceError::NothingToGroup)).unwrap_err();
         assert_eq!(error.to_string(), "No layers to group");
     }
@@ -191,7 +189,7 @@ mod tests {
             started.send(()).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(100));
             sender.send(()).unwrap();
-            Ok(ExportOutcome::Written(PathBuf::new()))
+            Ok(BatchExportReport::default())
         };
         tasks.run(&egui::Context::default(), work, TaskResult::Exported);
         has_started.recv().unwrap();

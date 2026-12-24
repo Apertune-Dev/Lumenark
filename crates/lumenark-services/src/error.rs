@@ -25,6 +25,9 @@ pub enum ServiceError {
     #[error("The photo is missing, or its drive is not connected")]
     PhotoMissing,
 
+    #[error("The file is missing, or its drive is not connected: {0}")]
+    FileMissing(PathBuf),
+
     #[error("The sidecar contains metadata that is not in the library")]
     UnreadSidecar(PathBuf),
 

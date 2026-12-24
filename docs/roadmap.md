@@ -40,7 +40,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
   locations of other applications from sidecars and photos, include them in exports by choice, and
   write them back if turned on in the settings
-- **Export:** one export module for single photos and batches, with presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print, and project watermarks
+- **Export:** one export module for single photos and batches, with presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print, and project watermarks. Shows the progress of every photo, with cancel and retry
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
 - **Compare:** before/after slider (Y key) with draggable divider on the canvas
@@ -126,6 +126,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
 | Capture times and custom metadata fields cannot be edited, and there is only one metadata template | Unassigned |
 | Changes of titles, captions, and other metadata cannot be undone | Unassigned |
+| The export queue is lost when the app closes. A running export is finished before the app ends, without a window | Unassigned |
 | Exports contain XMP and EXIF data, but not the older IPTC format (IIM) | Unassigned |
 | Metadata of a JPEG export is limited to 64 KB, which edits with painted masks can exceed | Unassigned |
 | Virtual copies have no sidecar | Unassigned |

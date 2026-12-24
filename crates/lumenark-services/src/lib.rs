@@ -9,6 +9,7 @@ mod builtin_denoise;
 mod develop_preset;
 mod error;
 mod export;
+mod export_batch;
 mod export_preset;
 mod history;
 mod import;
@@ -35,8 +36,11 @@ pub use builtin_denoise::BuiltinDenoiseProvider;
 pub use develop_preset::{CopiedAdjustments, DevelopPreset, PresetStore};
 pub use error::ServiceError;
 pub use export::{
-    BatchExportEntry, BatchExportReport, ExportJob, ExportOutcome, ExportRun, OverwritePolicy,
-    export_image, export_image_with_policy, export_photos,
+    ExportJob, ExportOutcome, OverwritePolicy, export_image, export_image_with_policy,
+};
+pub use export_batch::{
+    BatchExportReport, ExportBatch, ExportItem, ExportProgress, ExportRun, PhotoExport,
+    export_names,
 };
 pub use export_preset::{ExportPreset, builtin_presets};
 pub use history::History;

@@ -2,24 +2,18 @@
 //!
 //! Photos arrive through a queue: an export action in Develop queues the
 //! open photo, and one in the Library queues the selection. The module
-//! shows the queue, the export settings, and the builtin presets, and runs
-//! the export as a background task.
+//! shows the queue, the export settings, and the builtin presets.
+//! [`crate::export_run`] runs the export.
 
-use std::path::PathBuf;
-use std::sync::Arc;
-
-use eframe::egui::{self, Color32, Rect, pos2, vec2};
-use lumenark_catalog::Catalog;
+use eframe::egui::{self, Align2, Color32, Rect, Sense, pos2, vec2};
 use lumenark_core::{
-    ColorSpace, ImageFormat, ImageId, ImageRef, MetadataChoice, ResizeTarget, SharpenPreset,
+    ColorSpace, ImageFormat, ImageId, MetadataChoice, ResizeTarget, SharpenPreset,
 };
-use lumenark_services::{
-    BitDepth, ExportJob, ExportRun, OverwritePolicy, ServiceError, builtin_presets,
-};
+use lumenark_services::{BitDepth, OverwritePolicy, builtin_presets};
 
 use crate::app::{LumenarkApp, Module};
-use crate::library_view::{FOOTER, GridLayout, paint_no_preview, paint_texture};
-use crate::tasks::TaskResult;
+use crate::export_run::{QueuedPhoto, describe};
+use crate::library_view::{FOOTER, GridLayout, paint_badge, paint_no_preview, paint_texture};
 
 /// File formats offered in the Export module, with their labels.
 const FORMATS: [(ImageFormat, &str); 6] = [
@@ -53,52 +47,27 @@ const PHOTO_WIDTH: f32 = 150.0;
 /// Height of the queue below the preview. Shows one row and the start of the next one.
 const QUEUE_HEIGHT: f32 = 210.0;
 
-/// State of the Export module: what is queued and where it goes.
-#[derive(Default)]
-pub(crate) struct ExportState {
-    /// Photos to export, with file names resolved at handoff.
-    queue: Vec<(ImageId, String)>,
-    /// Index of the last applied preset in `builtin_presets()`.
-    preset_index: Option<usize>,
-    /// Destination folder chosen by the user.
-    destination: Option<PathBuf>,
-}
-
-impl ExportState {
-    /// Forget photos that are not in the library any more.
-    pub fn remove(&mut self, ids: &[ImageId]) {
-        self.queue.retain(|(id, _)| !ids.contains(id));
-    }
-
-    pub fn clear(&mut self) {
-        self.queue.clear();
-        self.preset_index = None;
-    }
-}
-
 impl LumenarkApp {
     /// Queue photos for export and switch to the Export module.
     ///
     /// `preset` names a builtin preset to apply, e.g. the project's default.
     pub(crate) fn queue_export(&mut self, ids: Vec<ImageId>, preset: Option<&str>) {
-        self.export_state.queue = ids
-            .into_iter()
-            .map(|id| {
-                let name = self
-                    .catalog
-                    .as_ref()
-                    .and_then(|catalog| catalog.get_image(id).ok())
-                    .map(|(image, _)| photo_name(&image))
-                    .or_else(|| {
-                        self.session
-                            .as_ref()
-                            .filter(|session| session.image_ref().id == id)
-                            .map(|session| photo_name(session.image_ref()))
-                    })
-                    .unwrap_or_else(|| format!("{id}"));
-                (id, name)
-            })
-            .collect();
+        if self.export_state.is_running() {
+            self.show_status("Wait until the current export is finished, or stop it");
+            self.set_module(Module::Export);
+            return;
+        }
+        let session = self.session.as_ref().map(|session| session.image_ref());
+        let queued = |id: ImageId| {
+            let catalog = self.catalog.as_ref();
+            let stored = catalog.and_then(|catalog| catalog.get_image(id).ok());
+            match (&stored, session) {
+                (Some((image, _)), _) => QueuedPhoto::new(image),
+                (None, Some(image)) if image.id == id => QueuedPhoto::new(image),
+                _ => QueuedPhoto::unknown(id),
+            }
+        };
+        self.export_state.queue = ids.into_iter().map(queued).collect();
         self.export_state.preset_index = None;
         if let Some(name) = preset
             && let Some(index) = builtin_presets().iter().position(|p| p.name == name)
@@ -176,12 +145,7 @@ impl LumenarkApp {
         egui::CentralPanel::default().show(ui, |ui| {
             // Another photo would look like it is exported.
             let open = self.session.as_ref().map(|session| session.image_ref().id);
-            let is_queued = |id| {
-                self.export_state
-                    .queue
-                    .iter()
-                    .any(|(queued, _)| *queued == id)
-            };
+            let is_queued = |id| self.export_state.queue.iter().any(|photo| photo.id == id);
             if open.is_some_and(is_queued) {
                 let height = (ui.available_height() - QUEUE_HEIGHT).max(120.0);
                 ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
@@ -219,7 +183,9 @@ impl LumenarkApp {
         };
         ui.horizontal(|ui| {
             ui.strong(header);
-            if count > 0 && ui.button("Clear").clicked() {
+            let button = egui::Button::new("Clear");
+            let is_running = self.export_state.is_running();
+            if count > 0 && ui.add_enabled(!is_running, button).clicked() {
                 self.export_state.clear();
             }
         });
@@ -240,9 +206,9 @@ impl LumenarkApp {
                 ui.set_width(ui.available_width());
                 let origin = ui.max_rect().min;
                 for index in layout.shown(viewport) {
-                    let (id, name) = &self.export_state.queue[index];
-                    shown.push(*id);
-                    if self.ui_queued_photo(ui, *id, name, layout.rect(origin, index)) {
+                    let photo = &self.export_state.queue[index];
+                    shown.push(photo.id);
+                    if self.ui_queued_photo(ui, photo, layout.rect(origin, index)) {
                         removed = Some(index);
                     }
                 }
@@ -254,7 +220,8 @@ impl LumenarkApp {
     }
 
     /// Render the thumbnail and the name of a queued photo. Returns whether to remove it.
-    fn ui_queued_photo(&self, ui: &mut egui::Ui, id: ImageId, name: &str, rect: Rect) -> bool {
+    fn ui_queued_photo(&self, ui: &mut egui::Ui, queued: &QueuedPhoto, rect: Rect) -> bool {
+        let id = queued.id;
         let visuals = ui.visuals();
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 4.0, visuals.widgets.inactive.weak_bg_fill);
@@ -267,10 +234,24 @@ impl LumenarkApp {
             paint_no_preview(&painter, photo, visuals.weak_text_color());
         }
         let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER), rect.max);
-        let label = egui::Label::new(egui::RichText::new(name).size(12.0));
+        let label = egui::Label::new(egui::RichText::new(&queued.label).size(12.0));
         // Shows the whole name when hovered if it is too long.
         let mut line = ui.new_child(egui::UiBuilder::new().max_rect(line.shrink2(vec2(8.0, 0.0))));
         line.horizontal_centered(|ui| ui.add(label.truncate()));
+
+        let is_running = self.export_state.is_running();
+        if let Some(state) = &queued.state {
+            let (text, color, details) = describe(state, is_running);
+            let (corner, align) = (photo.left_bottom(), Align2::LEFT_BOTTOM);
+            paint_badge(&painter, corner, align, text, color);
+            if let Some(details) = details {
+                let response = ui.interact(photo, ui.scope_id().with(id), Sense::hover());
+                response.on_hover_text(details);
+            }
+        }
+        if is_running {
+            return false;
+        }
 
         let size = vec2(20.0, 20.0);
         let corner = Rect::from_min_size(pos2(photo.right() - size.x, photo.top()), size);
@@ -301,6 +282,10 @@ impl LumenarkApp {
             ui.add_space(12.0);
             ui.separator();
             ui.add_space(4.0);
+            if self.export_state.is_running() {
+                self.ui_running_export(ui);
+                return;
+            }
             let ready =
                 !self.export_state.queue.is_empty() && self.export_state.destination.is_some();
             let button = ui.add_enabled(ready, egui::Button::new("Export"));
@@ -310,8 +295,9 @@ impl LumenarkApp {
                 button.on_hover_text("Queue photos and choose a destination folder first")
             };
             if button.clicked() {
-                self.run_export(ui.ctx());
+                self.run_export(ui.ctx(), false);
             }
+            self.ui_export_problems(ui, self.export_state.destination.is_some());
         });
     }
 
@@ -502,83 +488,6 @@ impl LumenarkApp {
                 self.export_state.preset_index = None;
             }
         });
-    }
-
-    /// Start the export of the queued photos as a background task.
-    fn run_export(&mut self, ctx: &egui::Context) {
-        let Some(folder) = self.export_state.destination.clone() else {
-            return;
-        };
-        let ids: Vec<ImageId> = self.export_state.queue.iter().map(|(id, _)| *id).collect();
-        let run = ExportRun {
-            options: self.settings.encode_options(),
-            format: self.settings.export_format,
-            resize: self.settings.export_resize,
-            output_sharpening: self.settings.output_sharpening(),
-            overwrite_policy: self.settings.export_overwrite_policy,
-            watermark: self.current_watermark(),
-            metadata: self.settings.export_metadata,
-        };
-
-        // Exporting the open photo uses the live session, so unsaved edits
-        // are included, like the old single export did.
-        if ids.len() == 1
-            && let Some(session) = &self.session
-            && session.image_ref().id == ids[0]
-        {
-            let stem = std::path::Path::new(&session.image_ref().filename)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("export")
-                .to_string();
-            let destination = folder.join(format!("{stem}.{}", run.format.as_str()));
-            let job = ExportJob::with_resize(
-                self.catalog.as_ref(),
-                session,
-                &destination,
-                run.options,
-                run.resize,
-                run.overwrite_policy,
-            )
-            .map(|job| {
-                job.with_output_sharpening(run.output_sharpening)
-                    .with_watermark(run.watermark.clone())
-                    .with_metadata(run.metadata)
-            });
-            match job {
-                Ok(job) => {
-                    self.show_status(format!("Exporting {}…", destination.display()));
-                    let renderer = Arc::clone(&self.renderer);
-                    self.tasks
-                        .run(ctx, move || job.run(&renderer), TaskResult::Exported);
-                }
-                Err(e) => self.show_error("Export failed", &e),
-            }
-            return;
-        }
-
-        let Some(catalog_path) = self.catalog.as_ref().map(|c| c.path().to_path_buf()) else {
-            self.show_error("Export failed", &ServiceError::Cancelled);
-            return;
-        };
-        let renderer = Arc::clone(&self.renderer);
-        self.show_status(format!("Exporting {} photos…", ids.len()));
-        self.tasks.run(
-            ctx,
-            move || {
-                let catalog = Catalog::open(&catalog_path)?;
-                lumenark_services::export_photos(&catalog, &renderer, &ids, &folder, &run)
-            },
-            TaskResult::MassExported,
-        );
-    }
-}
-
-/// The file name. Virtual copies have the same one, so they get a number.
-fn photo_name(image: &ImageRef) -> String {
-    match image.variant {
-        0 => image.filename.clone(),
-        number => format!("{}, copy {number}", image.filename),
     }
 }
 
