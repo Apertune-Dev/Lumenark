@@ -15,7 +15,7 @@ pub(crate) struct OperatorFixture {
     pub scale: u32,
 }
 
-pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 12] = [
+pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 16] = [
     OperatorFixture {
         name: "conv",
         file_name: "conv.onnx",
@@ -59,6 +59,26 @@ pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 12] = [
     OperatorFixture {
         name: "reflect_pad",
         file_name: "reflect-pad.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "reflect_pad_raw",
+        file_name: "reflect-pad-raw.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "constant_pad",
+        file_name: "constant-pad.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "constant_pad_attribute",
+        file_name: "constant-pad-attribute.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "edge_pad_attribute",
+        file_name: "edge-pad-attribute.onnx",
         scale: 2,
     },
     OperatorFixture {
@@ -193,6 +213,29 @@ fn float_tensor(name: &str, dims: Vec<i64>, values: Vec<f32>) -> TensorProto {
     }
 }
 
+fn int64_tensor(name: &str, values: &[i64]) -> TensorProto {
+    TensorProto {
+        dims: vec![values.len() as i64],
+        data_type: 6,
+        int64_data: values.to_vec(),
+        name: name.into(),
+        ..Default::default()
+    }
+}
+
+fn int64_raw_tensor(name: &str, values: &[i64]) -> TensorProto {
+    TensorProto {
+        dims: vec![values.len() as i64],
+        data_type: 6,
+        raw_data: values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect(),
+        name: name.into(),
+        ..Default::default()
+    }
+}
+
 fn identity_model() -> ModelProto {
     graph(
         "identity",
@@ -313,7 +356,11 @@ fn layer_norm_model() -> ModelProto {
     )
 }
 
-fn reflect_pad_model() -> ModelProto {
+fn pad_values() -> [i64; 8] {
+    [0, 0, 1, 1, 0, 0, 1, 1]
+}
+
+fn reflect_pad_model_with_tensor(pads: TensorProto) -> ModelProto {
     graph(
         "reflect_pad",
         node(
@@ -322,13 +369,108 @@ fn reflect_pad_model() -> ModelProto {
             &["output"],
             vec![string_attribute("mode", "reflect")],
         ),
-        vec![TensorProto {
-            dims: vec![8],
-            data_type: 6,
-            int64_data: vec![0, 0, 1, 1, 0, 0, 1, 1],
-            name: "pads".into(),
-            ..Default::default()
-        }],
+        vec![pads],
+    )
+}
+
+fn reflect_pad_model() -> ModelProto {
+    reflect_pad_model_with_tensor(int64_tensor("pads", &pad_values()))
+}
+
+fn reflect_pad_raw_model() -> ModelProto {
+    reflect_pad_model_with_tensor(int64_raw_tensor("pads", &pad_values()))
+}
+
+fn constant_pad_model() -> ModelProto {
+    graph(
+        "constant_pad",
+        node(
+            "Pad",
+            &["input", "pads", "constant_value"],
+            &["output"],
+            vec![string_attribute("mode", "constant")],
+        ),
+        vec![
+            int64_tensor("pads", &pad_values()),
+            float_tensor("constant_value", vec![], vec![0.25]),
+        ],
+    )
+}
+
+fn constant_pad_attribute_model() -> ModelProto {
+    graph_with_opset(
+        "constant_pad_attribute",
+        vec![node(
+            "Pad",
+            &["input"],
+            &["output"],
+            vec![
+                ints_attribute("pads", &pad_values()),
+                string_attribute("mode", "constant"),
+                float_attribute("value", 0.25),
+            ],
+        )],
+        vec![],
+        11,
+    )
+}
+
+fn edge_pad_attribute_model() -> ModelProto {
+    graph_with_opset(
+        "edge_pad_attribute",
+        vec![node(
+            "Pad",
+            &["input"],
+            &["output"],
+            vec![
+                ints_attribute("pads", &pad_values()),
+                string_attribute("mode", "edge"),
+            ],
+        )],
+        vec![],
+        11,
+    )
+}
+
+fn negative_pad_model() -> ModelProto {
+    reflect_pad_model_with_tensor(int64_tensor("pads", &[0, 0, -1, 1, 0, 0, 1, 1]))
+}
+
+fn shared_pad_model() -> ModelProto {
+    graph_with_nodes(
+        "shared_pad",
+        vec![
+            node(
+                "Pad",
+                &["input", "pads"],
+                &["padded"],
+                vec![string_attribute("mode", "reflect")],
+            ),
+            node(
+                "Pad",
+                &["padded", "pads"],
+                &["output"],
+                vec![string_attribute("mode", "reflect")],
+            ),
+        ],
+        vec![int64_tensor("pads", &pad_values())],
+    )
+}
+
+fn axes_pad_model() -> ModelProto {
+    graph_with_opset(
+        "axes_pad",
+        vec![node(
+            "Pad",
+            &["input", "pads", "", "axes"],
+            &["output"],
+            vec![string_attribute("mode", "reflect")],
+        )],
+        vec![
+            int64_tensor("pads", &[1, 1, 1, 1]),
+            int64_tensor("axes", &[2, 3]),
+        ],
+        18,
     )
 }
 
@@ -482,6 +624,18 @@ pub(crate) fn write_conv3x3_depth_to_space(path: &Path) -> std::io::Result<()> {
     std::fs::write(path, conv3x3_depth_to_space_model().encode_to_vec())
 }
 
+pub(crate) fn write_negative_pad(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, negative_pad_model().encode_to_vec())
+}
+
+pub(crate) fn write_shared_pad(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, shared_pad_model().encode_to_vec())
+}
+
+pub(crate) fn write_axes_pad(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, axes_pad_model().encode_to_vec())
+}
+
 pub(crate) fn write_operator_fixtures(dir: &Path) -> std::io::Result<()> {
     for fixture in OPERATOR_FIXTURES {
         let model = match fixture.name {
@@ -494,6 +648,10 @@ pub(crate) fn write_operator_fixtures(dir: &Path) -> std::io::Result<()> {
             "softmax" => softmax_model(),
             "layer_norm" => layer_norm_model(),
             "reflect_pad" => reflect_pad_model(),
+            "reflect_pad_raw" => reflect_pad_raw_model(),
+            "constant_pad" => constant_pad_model(),
+            "constant_pad_attribute" => constant_pad_attribute_model(),
+            "edge_pad_attribute" => edge_pad_attribute_model(),
             "conv_pixel_shuffle" => conv_pixel_shuffle_model(),
             "conv_depth_to_space" => conv_depth_to_space_model(),
             "conv_depth_to_space_crd" => conv_depth_to_space_crd_model(),

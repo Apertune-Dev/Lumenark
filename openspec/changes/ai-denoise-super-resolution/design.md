@@ -79,9 +79,15 @@ Identity and fixed-×2 generated ONNX models are the first coverage gate.
 Generated representative fixtures provide the second gate; no real weights are
 downloaded.
 
-Lumenark registers a public parser expansion for direct PixelShuffle using the
-CRD-equivalent axis order. It validates checked block-area arithmetic and
-channel divisibility and does not rewrite or reserialize the user's model.
+Lumenark registers public parser expansions for direct PixelShuffle and Pad.
+PixelShuffle uses the CRD-equivalent axis order, checked block-area arithmetic,
+and channel divisibility validation. Pad supports opset-11 attributes and
+opset-13 initializers in constant, reflection, and edge modes. Uniquely used
+opset-13 int64 pads initializers (`int64_data` or little-endian `raw_data`) are
+converted to attributes in tract's public in-memory `ModelProto`; source bytes
+are never edited or reserialized. Constant inputs are consumed explicitly by
+the expansion. Negative/cropping pads, axes inputs, malformed initializers,
+and shared pads initializers are rejected before inference.
 
 | Generated fixture | CPU tract | wgpu on RTX 5070 | Result |
 |---|---|---|---|
@@ -89,13 +95,14 @@ channel divisibility and does not rewrite or reserialize the user's model.
 | Conv+DepthToSpace, DCR, opset 11 | Pass | Pass | Exact-output DCR ordering |
 | Conv+DepthToSpace, CRD, opset 11 | Pass | Pass | Exact-output PixelShuffle-equivalent ordering |
 | Conv+PixelShuffle | Pass | Pass | Lumenark public CRD axis expansion |
-| Reflection Pad, opset 13 | Import error | Import error | `ShapeError/OutOfBounds`; not executed |
+| Pad: reflection (opset 13 `int64_data` and `raw_data`), constant (opset 13 initializer and opset 11 attribute), edge (opset 11) | Pass | Pass | Five exact-output matches |
 
-**Decision:** direct PixelShuffle and both DepthToSpace modes now have generated
-exact-output coverage on CPU and wgpu. The tested Pad import remains a gap.
-The runtime is still an experimental foundation whose real models must pass
-executable health checks; do not expose it as a general working option in the
-UI. These fixtures do not replace validation with real models.
+**Decision:** all 16 generated fixtures now have exact-output coverage on CPU
+and wgpu: direct PixelShuffle, both DepthToSpace modes, and five Pad forms.
+Unsupported Pad forms fail explicitly rather than disappearing from the
+coverage report. The runtime is still an experimental foundation whose real
+models must pass executable health checks; do not expose it as a general
+working option in the UI. These fixtures do not replace validation with real models.
 
 ## 5. Execution and cancellation
 
@@ -141,9 +148,10 @@ Real-model tiling validation and performance tuning remain follow-up work.
 - Generate small ONNX identity, fixed-×2, and representative operator models in
   tests; download no weights.
 - Verify real ONNX loading and inference, not only configuration structs.
-- Record the Pad import gap explicitly; never hide it behind a fallback or a
-  passing configuration-only test. Keep direct PixelShuffle and CRD outputs
-  checked against independent expected values.
+- Keep direct PixelShuffle, CRD, and every supported Pad form checked against
+  independent expected values. Test negative pads, axes inputs, and shared
+  initializer rejection explicitly; never hide a failure behind a fallback or
+  a passing configuration-only test.
 - Exercise CPU fallback deterministically and detect/report actual wgpu execution
   separately on GPU-equipped machines.
 - Test invalid ONNX, missing images, unsupported capabilities, output-shape

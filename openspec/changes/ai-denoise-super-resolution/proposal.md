@@ -54,5 +54,6 @@ represent that, so no Develop-layer or export UI is included in this foundation.
 - Develop layers, dimension-changing edit-graph changes, and export integration
 - Batch processing, hosted providers, model downloads, and a model zoo
 - Real-model tiling validation and performance tuning
-- General tested Pad support until its import gap is resolved; real direct PixelShuffle and DepthToSpace exports still need validation
+- Negative/cropping Pad, Pad axes inputs, and shared pads initializers
+- Real direct PixelShuffle and DepthToSpace export validation
 - Claiming that the alpha wgpu backend supports every ONNX operator

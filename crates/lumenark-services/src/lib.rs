@@ -22,12 +22,14 @@ mod library;
 mod library_steps;
 mod missing_files;
 mod onnx_cache;
+mod onnx_compat;
 mod onnx_execute;
 #[cfg(test)]
 mod onnx_fixtures;
 mod onnx_image;
 #[cfg(test)]
 mod onnx_operator_tests;
+mod onnx_pad;
 mod onnx_pixel_shuffle;
 mod onnx_provider;
 mod onnx_runtime;

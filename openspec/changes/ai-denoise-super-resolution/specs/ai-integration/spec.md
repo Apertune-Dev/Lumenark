@@ -81,7 +81,7 @@ clearly.
 
 The system SHALL support ONNX PixelShuffle through public axis operations
 equivalent to DepthToSpace CRD without modifying or reserializing the source
-model. Block size SHALL be non-zero and its square SHALL be representable,
+model bytes. Block size SHALL be non-zero and its square SHALL be representable,
 input SHALL be rank 4, and input channels SHALL be divisible by the squared
 block size. Invalid models SHALL produce a clear preparation error.
 
@@ -91,6 +91,35 @@ block size. Invalid models SHALL produce a clear preparation error.
 
 #### Scenario: Invalid PixelShuffle model
 - **WHEN** block size is zero, its square overflows, or input channels are not divisible by the squared block size
+- **THEN** model preparation SHALL fail with a clear error
+- **THEN** no inference SHALL run
+
+### Requirement: Pad Compatibility
+
+The system SHALL support ONNX Pad through Lumenark's public typed-padding
+expansion for opset-11 attribute pads and opset-13 initializer pads. Constant
+mode (zero by default, an opset-11 `value` attribute, or an opset-13 scalar
+initializer), reflection, and edge mode SHALL be supported. Opset-13 pad
+initializers SHALL accept int64 values in `int64_data` or little-endian
+`raw_data`.
+
+Source ONNX bytes SHALL NOT be edited or reserialized. Opset-13 compatibility
+normalization SHALL use tract's public in-memory `ModelProto` and SHALL convert
+a uniquely used pads initializer to an attribute before removing it. Negative
+or cropping pads, axes inputs, malformed pad counts, non-int64 or misaligned
+initializers, and shared pads initializers SHALL produce clear preparation
+errors.
+
+#### Scenario: Reflection Pad inference
+- **WHEN** a valid opset-13 reflection Pad model with `int64_data` or `raw_data` pads runs on CPU or a compatible wgpu adapter
+- **THEN** its output SHALL match independently calculated reflected indices
+
+#### Scenario: Constant and edge Pad inference
+- **WHEN** valid opset-11 attribute or opset-13 initializer Pad models use constant or edge mode
+- **THEN** their output SHALL match independently calculated constant borders, attribute values, and clamped edge indices
+
+#### Scenario: Unsupported Pad form
+- **WHEN** a Pad model has negative pads, an axes input, a malformed initializer, or a shared pads initializer
 - **THEN** model preparation SHALL fail with a clear error
 - **THEN** no inference SHALL run
 

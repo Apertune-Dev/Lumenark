@@ -14,7 +14,7 @@
 - [x] Generate tiny identity and fixed-×2 ONNX fixtures without external weights
 - [x] Prove real ONNX loading and CPU inference
 - [x] Prove wgpu transform, operator coverage, and actual GPU execution where available
-- [x] Record unsupported operators and decide whether the alpha backend is viable (11 generated fixtures pass; tested Pad remains)
+- [x] Record unsupported operators and decide whether the alpha backend is viable (16 generated fixtures pass on CPU and wgpu; unsupported forms fail explicitly)
 
 ## Provider foundation
 
@@ -30,11 +30,11 @@
 - [x] Add bounded prepared-model caching with content-based invalidation and fresh health checks
 - [x] Add halo-aware, scale-aware tiling with whole-versus-tiled tests
 - [x] Support direct PixelShuffle through a public CRD-equivalent axis expansion
+- [x] Support tested opset-11/13 Pad modes through public typed padding and in-memory initializer normalization; reject negative pads, axes, and shared initializers explicitly
 
 ## Deliberately deferred
 
 - [ ] Validate real super-resolution models using direct PixelShuffle or DepthToSpace CRD/DCR exports
-- [ ] Resolve the tested Pad import gap through an upstream fix, alternative model export, or an approved alternative runtime
 - [ ] App registration, settings exposure, and AI operation buttons
 - [ ] Develop-layer representation and dimension-changing super-resolution edits
 - [ ] Export workflow integration and batch processing

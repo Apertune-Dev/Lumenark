@@ -114,12 +114,10 @@ fn parse_pixel_shuffle(
     ))
 }
 
-pub(crate) fn framework() -> Onnx {
-    let mut framework = tract_onnx::onnx();
+pub(crate) fn register(framework: &mut Onnx) {
     framework
         .op_register
         .insert("PixelShuffle", parse_pixel_shuffle);
-    framework
 }
 
 #[cfg(test)]
