@@ -161,6 +161,13 @@ Key ADRs:
   licenses (MIT, Apache-2.0, BSD, CC0). C/C++ dependencies (LibRaw,
   libgphoto2) are acceptable behind safe wrapper crates but must be documented
   in `docs/dependencies.md`.
+- **Commercial use of user works:** Every third-party library and other component
+  bundled or automatically downloaded by Lumenark (including AI model weights,
+  fonts, and data assets) MUST allow works created, edited, or exported with it
+  to be used and sold commercially. Licenses restricting commercial use of the
+  resulting works are prohibited. This does not itself require commercial
+  redistribution rights for the software; that remains a separate policy check.
+  See `docs/dependencies.md`.
 - **Non-destructive:** Original image files must never be modified. Edits are stored
   in a catalog database and/or XMP sidecar files.
 - **Privacy:** AI features must support fully local models. No image data leaves the
@@ -177,6 +184,8 @@ Key ADRs:
 - Do not put workflow logic in `lumenark-app`. Other frontends cannot reuse it.
 - Do not record project status outside `docs/roadmap.md`.
 - Do not add new dependencies without updating `docs/dependencies.md`.
+- Do not add a library or bundled component whose license prevents users from
+  selling works created, edited, or exported with it.
 - Do not deviate from ADRs without creating a superseding ADR.
 - Do not commit API keys, tokens, or secrets. AI provider credentials are configured
   by the end user at runtime, never hardcoded.
