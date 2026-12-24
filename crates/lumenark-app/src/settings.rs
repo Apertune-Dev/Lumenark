@@ -19,6 +19,7 @@ use tracing::warn;
 use crate::develop_tabs::DevelopTab;
 use crate::import::ImportSettings;
 use crate::theme::ThemePreset;
+use crate::watch::WatchSettings;
 
 /// Dockable panel tabs. Canvas is NOT a dock tab — it is a fixed central panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -56,6 +57,7 @@ pub struct Settings {
     pub watermark: WatermarkSettings,
     pub ai: AiSettings,
     pub import: ImportSettings,
+    pub watch: WatchSettings,
     pub backup: BackupSettings,
     pub sidecars: SidecarSettings,
     /// For imported photos.
@@ -183,6 +185,7 @@ impl Default for Settings {
             watermark: WatermarkSettings::default(),
             ai: AiSettings::default(),
             import: ImportSettings::default(),
+            watch: WatchSettings::default(),
             backup: BackupSettings::default(),
             sidecars: SidecarSettings::default(),
             description_template: Default::default(),

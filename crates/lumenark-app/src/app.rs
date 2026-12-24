@@ -40,6 +40,7 @@ use crate::sidecar_writer::SidecarWriter;
 use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::theme::{self, ThemePreset};
 use crate::thumbnail_textures::ThumbnailTextures;
+use crate::watch::Watch;
 
 /// Seconds until edits that could not be saved are saved again.
 const SAVE_RETRY_SECONDS: f64 = 5.0;
@@ -101,6 +102,7 @@ pub struct LumenarkApp {
     /// The Library module.
     pub(crate) library: LibraryView,
     pub(crate) import: Import,
+    pub(crate) watch: Watch,
     pub(crate) backup_window: BackupWindow,
     pub(crate) sidecars: SidecarWriter,
     pub(crate) missing_files: MissingFiles,
@@ -222,6 +224,7 @@ impl LumenarkApp {
             catalog: None,
             library: LibraryView::new(ThumbnailTextures::new(Thumbnails::new(thumbnail_path()))),
             import: Import::default(),
+            watch: Watch::default(),
             backup_window: BackupWindow::default(),
             sidecars: SidecarWriter::default(),
             missing_files: MissingFiles::default(),
@@ -1776,6 +1779,7 @@ impl LumenarkApp {
                     ui.spinner();
                 }
                 self.ui_import_progress(ui);
+                self.ui_watch_status(ui);
                 self.ui_search_progress(ui);
                 self.ui_export_status(ui);
                 if self.catalog.is_some() {
@@ -1890,6 +1894,7 @@ impl eframe::App for LumenarkApp {
         let ctx = &ui.ctx().clone();
 
         self.handle_finished_tasks(ctx);
+        self.handle_watched_photos(ctx);
 
         // Keyboard shortcuts.
         self.handle_keyboard_shortcuts(ctx);
@@ -1929,6 +1934,7 @@ impl eframe::App for LumenarkApp {
         self.ui_pair_question(ctx);
         self.ui_description_question(ctx);
         self.ui_time_dialog(ctx);
+        self.ui_watch_dialog(ctx);
         self.ui_project_settings_dialog(ctx);
 
         // Settings overlay window
@@ -1963,6 +1969,7 @@ impl eframe::App for LumenarkApp {
     fn on_exit(&mut self) {
         // The app ends once all tasks have.
         self.import.cancel();
+        self.watch.stop();
         self.missing_files.cancel();
         self.description_reader.cancel();
         self.finish_descriptions(&[]);
@@ -1976,6 +1983,7 @@ impl eframe::App for LumenarkApp {
                 .show();
         }
         self.end_export();
+        self.watch.end();
     }
 }
 

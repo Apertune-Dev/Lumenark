@@ -100,6 +100,16 @@ pub struct FailedFile {
     pub reason: String,
 }
 
+/// A file of an import, and the photo that it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedPhoto {
+    pub source: PathBuf,
+    /// The file of the photo in the library.
+    pub path: PathBuf,
+    /// Whether the library did not have the photo before.
+    pub is_new: bool,
+}
+
 /// What an import did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImportReport {
@@ -112,6 +122,8 @@ pub struct ImportReport {
     pub found_again: usize,
     /// Files in formats that are not supported.
     pub unsupported: usize,
+    /// Every file that is in the library now. Only for folders.
+    pub photos: Vec<ImportedPhoto>,
     pub failed: Vec<FailedFile>,
     /// Files that were imported but could not be deleted from the source.
     pub not_removed: Vec<FailedFile>,
@@ -267,6 +279,11 @@ impl ImportJob {
             let imported = self.import_one(&path, pairs.raw_of(&path), folders, progress, report);
             match imported {
                 Ok(ImportedFile { photo, stored }) => {
+                    report.photos.push(ImportedPhoto {
+                        source: path.clone(),
+                        path: photo.path.clone(),
+                        is_new: photo.is_new,
+                    });
                     pairs.add(&path, photo);
                     if let Some(stored) = stored
                         && self.removes_source()

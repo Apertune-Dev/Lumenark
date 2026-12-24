@@ -150,6 +150,69 @@ impl PhotoList {
     }
 }
 
+/// The virtual folder for new photos.
+#[derive(Default)]
+pub(crate) struct FolderChoice {
+    pub folder: Option<FolderId>,
+    /// Name of a new folder inside of `folder`.
+    new_folder: Option<String>,
+}
+
+impl FolderChoice {
+    pub fn new(folder: Option<FolderId>) -> Self {
+        Self {
+            folder,
+            new_folder: None,
+        }
+    }
+
+    /// Whether the user wants a new folder, but did not enter its name.
+    pub fn has_missing_name(&self) -> bool {
+        let name = self.new_folder.as_ref();
+        name.is_some_and(|name| name.trim().is_empty())
+    }
+
+    pub fn new_name(&self) -> Option<String> {
+        let name = self.new_folder.as_ref();
+        name.map(|name| name.trim().to_string())
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, folders: &NodeTree) {
+        ui.strong("Folder in the library");
+        let selected = self.folder.map(|id| folders.path(Node::Folder(id)));
+        egui::ComboBox::from_id_salt("import_folder")
+            .selected_text(selected.unwrap_or_else(|| "None".to_string()))
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.folder, None, "None");
+                for entry in folders.all() {
+                    if let Node::Folder(id) = entry.node
+                        && !entry.is_smart
+                    {
+                        let name = folders.path(entry.node);
+                        ui.selectable_value(&mut self.folder, Some(id), name);
+                    }
+                }
+            });
+        let mut creates_folder = self.new_folder.is_some();
+        let text = if self.folder.is_some() {
+            "Create a new folder in it"
+        } else {
+            "Create a new folder"
+        };
+        if ui.checkbox(&mut creates_folder, text).changed() {
+            self.new_folder = creates_folder.then(String::new);
+        }
+        if let Some(name) = &mut self.new_folder {
+            ui.add(
+                egui::TextEdit::singleline(name)
+                    .hint_text("Name of the folder")
+                    .desired_width(f32::INFINITY),
+            );
+        }
+    }
+}
+
 /// What the user chose so far.
 #[derive(Default)]
 pub(crate) struct ImportView {
@@ -163,9 +226,7 @@ pub(crate) struct ImportView {
     devices: Option<Vec<ImportSource>>,
     /// Whether the user wants to search again.
     searches: bool,
-    folder: Option<FolderId>,
-    /// Name of a new folder inside of `folder`.
-    new_folder: Option<String>,
+    library_folder: FolderChoice,
     recreates_folders: bool,
     error: Option<String>,
     /// What the list shows.
@@ -252,11 +313,7 @@ impl ImportView {
             Some("Select the photos to import first")
         } else if copies_files && settings.destination.trim().is_empty() {
             Some("Choose the folder for the photos first")
-        } else if self
-            .new_folder
-            .as_ref()
-            .is_some_and(|name| name.trim().is_empty())
-        {
+        } else if self.library_folder.has_missing_name() {
             Some("Enter a name for the new folder first")
         } else {
             None
@@ -359,38 +416,7 @@ impl ImportView {
     }
 
     fn ui_library_folder(&mut self, ui: &mut egui::Ui, folders: &NodeTree) {
-        ui.strong("Folder in the library");
-        let selected = self.folder.map(|id| folders.path(Node::Folder(id)));
-        egui::ComboBox::from_id_salt("import_folder")
-            .selected_text(selected.unwrap_or_else(|| "None".to_string()))
-            .width(ui.available_width())
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.folder, None, "None");
-                for entry in folders.all() {
-                    if let Node::Folder(id) = entry.node
-                        && !entry.is_smart
-                    {
-                        let name = folders.path(entry.node);
-                        ui.selectable_value(&mut self.folder, Some(id), name);
-                    }
-                }
-            });
-        let mut creates_folder = self.new_folder.is_some();
-        let text = if self.folder.is_some() {
-            "Create a new folder in it"
-        } else {
-            "Create a new folder"
-        };
-        if ui.checkbox(&mut creates_folder, text).changed() {
-            self.new_folder = creates_folder.then(String::new);
-        }
-        if let Some(name) = &mut self.new_folder {
-            ui.add(
-                egui::TextEdit::singleline(name)
-                    .hint_text("Name of the folder")
-                    .desired_width(f32::INFINITY),
-            );
-        }
+        self.library_folder.ui(ui, folders);
         ui.checkbox(
             &mut self.recreates_folders,
             "Create the folders of the source",
@@ -578,7 +604,7 @@ fn ui_photo(ui: &egui::Ui, item: &Item, index: usize, rect: Rect) -> egui::Respo
 
 /// Render a field for the path of a folder, with a button to choose it. Returns whether the user
 /// is typing.
-fn ui_folder_field(ui: &mut egui::Ui, path: &mut String, hint: &str) -> bool {
+pub(crate) fn ui_folder_field(ui: &mut egui::Ui, path: &mut String, hint: &str) -> bool {
     ui.horizontal(|ui| {
         let field = ui.add(
             egui::TextEdit::singleline(path)
@@ -615,7 +641,7 @@ impl LumenarkApp {
         }
         self.finish_descriptions(&[]);
         self.import.view = Some(ImportView {
-            folder,
+            library_folder: FolderChoice::new(folder),
             ..Default::default()
         });
         self.search_devices(ctx);
@@ -764,14 +790,13 @@ impl LumenarkApp {
             by_date: settings.by_date,
             remove_source: settings.removes_source,
         };
-        let new_folder = view.new_folder.as_ref();
         let options = ImportOptions {
             source: scanned.source,
             include_subfolders: scanned.include_subfolders,
             selection: Some(selection),
             destination: copies_files.then_some(destination),
-            folder: view.folder,
-            new_folder: new_folder.map(|name| name.trim().to_string()),
+            folder: view.library_folder.folder,
+            new_folder: view.library_folder.new_name(),
             recreate_folders: view.recreates_folders,
             template: self.settings.description_template.clone(),
             combines_pairs: scanned.combines_pairs,
