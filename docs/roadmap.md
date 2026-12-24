@@ -17,7 +17,8 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 (Instagram, Web, Print, Email, DNG Archive) with resize and overwrite policies:
 
 - **Import:** see the photos of a folder, memory card, or USB camera before importing them, select
-  some, hide those that are in the library, and put them into a new folder
+  some, hide those that are in the library, and put them into a new folder. Or watch a folder,
+  and see each new photo large as soon as it appears there
 - **Library:** thumbnails, virtual
   folders, smart folders, keywords, ratings, color labels, flags, a filter, a loupe
   view (L key) for culling, and a compare view (C key) with synchronized zoom
@@ -85,6 +86,7 @@ fallback. There is no release yet.
 | Undo for folders and keywords | Takes back creating, renaming, moving, merging, and deleting them, and changes of smart folders and project settings | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/undo-folders-keywords/)) |
 | Keep the export queue | Photos that are not exported yet stay queued after closing the app, which asks whether to stop or finish a running export | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/keep-export-queue/)) |
 | Edit capture times | Corrects a wrong clock or time zone by moving times, or by the exact time of one photo | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/edit-capture-times/)) |
+| Watched folder | Imports photos as soon as they appear in a folder, for example from the software of a camera, and shows each one large | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/watched-folder/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -125,6 +127,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
 | Photos on a USB camera are recognized by name, size, and time only. Those that are imported again are downloaded to find duplicates. Their previews can be sideways, and some cameras have none | Unassigned |
 | The JPEG of a RAW and JPEG pair cannot be shown or exported without separating the photos | Unassigned |
+| Tethering is missing: controlling a camera, live view, and sessions. A watched folder works with the software of the manufacturer instead | Needs a decision about the library for cameras |
+| One folder can be watched at a time, and only until the app closes. A transfer that pauses for more than two seconds can be imported incomplete. Copied photos are then added once more when they are complete | Unassigned |
 | Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
