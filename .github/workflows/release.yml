@@ -242,7 +242,10 @@ jobs:
           URL:            https://github.com/Apertune-Dev/Lumenark
           Source0:        %{name}-%{version}.tar.gz
           BuildArch:      x86_64
-          Requires:       libxcb, libxkbcommon, openssl, hicolor-icon-theme
+          # Loaded while running, so rpmbuild does not find them in the program
+          Requires:       libX11, libX11-xcb, libXcursor, libXi
+          Requires:       libxkbcommon, libxkbcommon-x11, libwayland-client
+          Requires:       vulkan-loader, hicolor-icon-theme
 
           %description
           Lumenark is an open-source, cross-platform RAW photo editor
