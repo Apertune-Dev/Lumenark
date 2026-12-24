@@ -72,6 +72,11 @@ async-trait = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 base64 = "0.22"
 
+# Local ONNX inference (MIT OR Apache-2.0). The wgpu backend is alpha and
+# uses its own wgpu 31 runtime, independent of the app's wgpu 30 renderer.
+tract-onnx = { version = "=0.23.12", default-features = false }
+tract-wgpu = "=0.23.12"
+
 # MCP server (ADR-009): official Rust SDK. `server` + stdio transport + macros.
 rmcp = { version = "3.17", features = ["server", "macros", "transport-async-rw", "transport-io"] }
 # JSON Schema for MCP tool input/output types (matches rmcp's schemars).

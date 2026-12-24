@@ -43,6 +43,10 @@ mod upright;
 mod view;
 mod watermark;
 
+pub use color::{
+    Matrix as ColorMatrix, Rgb as ColorRgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode as decode_srgb,
+    encode as encode_srgb, multiply as multiply_color,
+};
 pub use decode::{DecodedImage, PhotoInfo, decode_image, decode_reduced, photo_info};
 pub use detail::{apply_denoise, sharpen_for_export};
 pub use display::Display;

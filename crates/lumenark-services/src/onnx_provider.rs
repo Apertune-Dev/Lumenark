@@ -1,46 +1,101 @@
-//! ONNX provider — runs pre-trained ONNX models for image-to-image AI tasks.
+//! Local ONNX inference for image-to-image AI capabilities.
 //!
-//! This provider establishes the pattern for ONNX-based inference. The actual
-//! inference engine integration (tract) is planned as a follow-up change.
-//! Currently, the provider supports configuration and health checks, and
-//! returns a clear error when inference is requested.
-//!
-//! Planned engine: `tract` (pure Rust ONNX inference, MIT/Apache-2.0).
-//! Alternative considered: `ort` (ONNX Runtime bindings, but 2.x is RC only).
-//!
-//! Users configure the model path in settings. Models are downloaded
-//! separately (e.g. Real-ESRGAN from HuggingFace).
+//! Models are user-selected local files. Denoise and SuperResolution can have
+//! different paths and adapter metadata. Inference uses wgpu when available and
+//! CPU tract only as a fallback; unsupported GPU operators are errors.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use async_trait::async_trait;
 use lumenark_ai::{
-    AiCapability, AiError, AiProvider, AiRequest, AiResponse, ProviderConfig, ProviderHealth,
+    AiCapability, AiError, AiProvider, AiRequest, AiResponse, LinearAiRequest, LinearAiResponse,
+    ModelAdapter, ProviderConfig, ProviderHealth,
 };
+use tract_onnx::prelude::*;
 
-/// Capabilities supported by this provider.
+use crate::onnx_image::{decode_output, encode_tile};
+use crate::onnx_runtime::{HEALTH_CHECK_DIMENSIONS, RuntimeChoice, prepare};
+
 const CAPABILITIES: &[AiCapability] = &[AiCapability::Denoise, AiCapability::SuperResolution];
+pub(crate) const DENOISE_MODEL_KEY: &str = "denoise_model";
+pub(crate) const SUPER_RESOLUTION_MODEL_KEY: &str = "super_resolution_model";
+pub(crate) const ADAPTER_KEY: &str = "adapter";
+pub(crate) const DENOISE_ADAPTER_KEY: &str = "denoise_adapter";
+pub(crate) const SUPER_RESOLUTION_ADAPTER_KEY: &str = "super_resolution_adapter";
 
-/// ONNX provider — loads and runs pre-trained ONNX models.
-///
-/// The model path is configured via [`ProviderConfig::model`].
-/// Inference is not yet implemented; `run()` returns a clear error.
+fn validate_capability_adapter(
+    capability: AiCapability,
+    adapter: &ModelAdapter,
+) -> Result<(), AiError> {
+    adapter.validate()?;
+    let required_scale = match capability {
+        AiCapability::Denoise if adapter.expected_scale != 1 => Some("1"),
+        AiCapability::SuperResolution if !(2..=8).contains(&adapter.expected_scale) => {
+            Some("between 2 and 8")
+        }
+        _ => None,
+    };
+    if let Some(required_scale) = required_scale {
+        return Err(AiError::NotConfigured(format!(
+            "{capability} model expected_scale must be {required_scale}, got {}",
+            adapter.expected_scale
+        )));
+    }
+    Ok(())
+}
+
+#[derive(Clone)]
+struct CapabilityConfig {
+    model_path: PathBuf,
+    adapter: ModelAdapter,
+}
+
+/// ONNX provider with shared and capability-specific model configuration.
 pub struct OnnxProvider {
     model_path: Option<PathBuf>,
+    adapter: ModelAdapter,
+    denoise: Option<CapabilityConfig>,
+    super_resolution: Option<CapabilityConfig>,
 }
 
 impl OnnxProvider {
-    /// Create a new ONNX provider without a configured model.
     pub fn new() -> Self {
-        Self { model_path: None }
+        Self {
+            model_path: None,
+            adapter: ModelAdapter::default(),
+            denoise: None,
+            super_resolution: None,
+        }
     }
 
-    /// Create a new ONNX provider with a model path.
     pub fn with_model(path: PathBuf) -> Self {
         Self {
             model_path: Some(path),
+            ..Self::new()
         }
+    }
+
+    fn configuration(&self, capability: AiCapability) -> Option<(&Path, &ModelAdapter)> {
+        let specific = match capability {
+            AiCapability::Denoise => &self.denoise,
+            AiCapability::SuperResolution => &self.super_resolution,
+            _ => return None,
+        };
+        specific
+            .as_ref()
+            .map(|config| (config.model_path.as_path(), &config.adapter))
+            .or_else(|| self.model_path.as_deref().map(|path| (path, &self.adapter)))
+    }
+
+    fn configured(&self) -> Vec<(AiCapability, PathBuf, ModelAdapter)> {
+        CAPABILITIES
+            .iter()
+            .filter_map(|capability| {
+                self.configuration(*capability)
+                    .map(|(path, adapter)| (*capability, path.to_path_buf(), adapter.clone()))
+            })
+            .collect()
     }
 }
 
@@ -69,37 +124,70 @@ impl AiProvider for OnnxProvider {
     }
 
     fn configure(&mut self, config: &ProviderConfig) -> Result<(), AiError> {
-        if let Some(model) = &config.model {
-            self.model_path = Some(PathBuf::from(model));
-        }
+        let adapter = parse_adapter(config, ADAPTER_KEY)?.unwrap_or_default();
+        let denoise = parse_capability(config, DENOISE_MODEL_KEY, DENOISE_ADAPTER_KEY, &adapter)?;
+        let super_resolution = parse_capability(
+            config,
+            SUPER_RESOLUTION_MODEL_KEY,
+            SUPER_RESOLUTION_ADAPTER_KEY,
+            &adapter,
+        )?;
+        self.model_path = config
+            .model
+            .as_deref()
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+        self.adapter = adapter;
+        self.denoise = denoise;
+        self.super_resolution = super_resolution;
         Ok(())
     }
 
     async fn health_check(&self) -> Result<ProviderHealth, AiError> {
         let start = Instant::now();
-        let Some(path) = &self.model_path else {
+        let configured = self.configured();
+        if configured.is_empty() {
             return Ok(ProviderHealth {
                 available: false,
                 latency: Some(start.elapsed()),
                 message: "No model configured. Set the model path in AI settings.".to_string(),
             });
-        };
-
-        if !path.exists() {
-            return Ok(ProviderHealth {
-                available: false,
-                latency: Some(start.elapsed()),
-                message: format!("Model file not found: {}", path.display()),
-            });
         }
 
+        let outcome = tokio::task::spawn_blocking(move || {
+            let mut messages = Vec::new();
+            for (capability, path, adapter) in configured {
+                if let Err(error) = validate_capability_adapter(capability, &adapter) {
+                    return (false, error.to_string());
+                }
+                if !path.exists() {
+                    return (
+                        false,
+                        format!("{capability}: model file not found: {}", path.display()),
+                    );
+                }
+                let [height, width] = adapter.input_dimensions.unwrap_or(HEALTH_CHECK_DIMENSIONS);
+                match prepare(&path, &adapter, width, height, RuntimeChoice::Auto) {
+                    Ok(prepared) => messages.push(format!(
+                        "{capability}: {} — {}",
+                        path.display(),
+                        prepared.description()
+                    )),
+                    Err(error) => return (false, format!("{capability}: {error}")),
+                }
+            }
+            (true, messages.join("; "))
+        })
+        .await;
+
+        let (available, message) = match outcome {
+            Ok(outcome) => outcome,
+            Err(error) => (false, format!("health check task failed: {error}")),
+        };
         Ok(ProviderHealth {
-            available: true,
+            available,
             latency: Some(start.elapsed()),
-            message: format!(
-                "Model found: {}. Inference engine integration pending.",
-                path.display()
-            ),
+            message,
         })
     }
 
@@ -110,17 +198,51 @@ impl AiProvider for OnnxProvider {
                 request.capability,
             ));
         }
-
         if request.cancellation.is_cancelled() {
             return Err(AiError::Cancelled);
         }
-
-        let Some(path) = &self.model_path else {
+        let Some((path, _)) = self.configuration(request.capability) else {
             return Err(AiError::NotConfigured(
                 "No ONNX model configured. Set the model path in AI settings.".to_string(),
             ));
         };
+        if !path.exists() {
+            return Err(AiError::NotConfigured(format!(
+                "Model file not found: {}",
+                path.display()
+            )));
+        }
+        Err(AiError::Provider(
+            "PNG requests are not used by this foundation; use run_linear with a LinearImageTile"
+                .to_string(),
+        ))
+    }
 
+    async fn run_linear(&self, request: LinearAiRequest) -> Result<LinearAiResponse, AiError> {
+        let LinearAiRequest {
+            capability,
+            tile,
+            cancellation,
+        } = request;
+        if !CAPABILITIES.contains(&capability) {
+            return Err(AiError::UnsupportedCapability(
+                self.id().to_string(),
+                capability,
+            ));
+        }
+        if cancellation.is_cancelled() {
+            return Err(AiError::Cancelled);
+        }
+        let start = Instant::now();
+        let Some((path, adapter)) = self
+            .configuration(capability)
+            .map(|(path, adapter)| (path.to_path_buf(), adapter.clone()))
+        else {
+            return Err(AiError::NotConfigured(format!(
+                "No ONNX model configured for {capability}"
+            )));
+        };
+        validate_capability_adapter(capability, &adapter)?;
         if !path.exists() {
             return Err(AiError::NotConfigured(format!(
                 "Model file not found: {}",
@@ -128,154 +250,95 @@ impl AiProvider for OnnxProvider {
             )));
         }
 
-        // Inference engine integration (tract) is planned as a follow-up.
-        // The provider structure, configuration, and health checks are in place.
-        Err(AiError::Provider(format!(
-            "ONNX inference is not yet implemented. Model '{}' was found, \
-             but the inference engine (tract) integration is planned for a \
-             future release. Track progress at \
-             https://github.com/Apertune-Dev/Lumenark",
-            path.display()
-        )))
+        let outcome = tokio::task::spawn_blocking(move || {
+            if cancellation.is_cancelled() {
+                return Err(AiError::Cancelled);
+            }
+            let prepared = prepare(
+                &path,
+                &adapter,
+                tile.width(),
+                tile.height(),
+                RuntimeChoice::Auto,
+            )?;
+            let input = encode_tile(&tile, &adapter)?;
+            if cancellation.is_cancelled() {
+                return Err(AiError::Cancelled);
+            }
+            let outputs = prepared
+                .runnable
+                .run(tvec!(input.into_tvalue()))
+                .map_err(|error| AiError::Provider(format!("ONNX inference failed: {error}")))?;
+            if cancellation.is_cancelled() {
+                return Err(AiError::Cancelled);
+            }
+            if outputs.len() != 1 {
+                return Err(AiError::Provider(format!(
+                    "model returned {} outputs, expected 1",
+                    outputs.len()
+                )));
+            }
+            let output = decode_output(&outputs[0], &tile, &adapter)?;
+            Ok((output, prepared.runtime))
+        })
+        .await
+        .map_err(|error| AiError::Provider(format!("ONNX inference task failed: {error}")))?;
+        let (tile, runtime) = outcome?;
+
+        Ok(LinearAiResponse {
+            tile,
+            provider_id: self.id().to_string(),
+            duration: start.elapsed(),
+            was_remote: false,
+            runtime,
+        })
     }
+}
+
+fn parse_capability(
+    config: &ProviderConfig,
+    model_key: &str,
+    adapter_key: &str,
+    shared_adapter: &ModelAdapter,
+) -> Result<Option<CapabilityConfig>, AiError> {
+    let model_path = parse_path(config, model_key)?;
+    let adapter = parse_adapter(config, adapter_key)?;
+    match (model_path, adapter) {
+        (Some(model_path), adapter) => Ok(Some(CapabilityConfig {
+            model_path,
+            adapter: adapter.unwrap_or_else(|| shared_adapter.clone()),
+        })),
+        (None, Some(_)) => Err(AiError::NotConfigured(format!(
+            "{adapter_key} requires {model_key}"
+        ))),
+        (None, None) => Ok(None),
+    }
+}
+
+fn parse_path(config: &ProviderConfig, key: &str) -> Result<Option<PathBuf>, AiError> {
+    match config.extra.get(key) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(path)) if path.is_empty() => Ok(None),
+        Some(serde_json::Value::String(path)) => Ok(Some(PathBuf::from(path))),
+        Some(_) => Err(AiError::NotConfigured(format!(
+            "{key} must be a filesystem path string"
+        ))),
+    }
+}
+
+fn parse_adapter(config: &ProviderConfig, key: &str) -> Result<Option<ModelAdapter>, AiError> {
+    let Some(value) = config.extra.get(key) else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let adapter: ModelAdapter = serde_json::from_value(value.clone())
+        .map_err(|error| AiError::NotConfigured(format!("invalid {key}: {error}")))?;
+    adapter.validate()?;
+    Ok(Some(adapter))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tokio_util::sync::CancellationToken;
-
-    #[test]
-    fn test_provider_info() {
-        let provider = OnnxProvider::new();
-        assert_eq!(provider.id(), "onnx-local");
-        assert_eq!(provider.display_name(), "ONNX (local)");
-        assert!(!provider.is_remote());
-        assert!(provider.capabilities().contains(&AiCapability::Denoise));
-        assert!(
-            provider
-                .capabilities()
-                .contains(&AiCapability::SuperResolution)
-        );
-        assert!(!provider.capabilities().contains(&AiCapability::AutoTagging));
-    }
-
-    #[test]
-    fn test_configure() {
-        let mut provider = OnnxProvider::new();
-        let config = ProviderConfig {
-            model: Some("/tmp/model.onnx".to_string()),
-            ..ProviderConfig::default()
-        };
-        provider.configure(&config).unwrap();
-        assert_eq!(provider.model_path, Some(PathBuf::from("/tmp/model.onnx")));
-    }
-
-    #[tokio::test]
-    async fn test_health_check_no_model() {
-        let provider = OnnxProvider::new();
-        let health = provider.health_check().await.unwrap();
-        assert!(!health.available);
-        assert!(health.message.contains("No model configured"));
-    }
-
-    #[tokio::test]
-    async fn test_health_check_missing_file() {
-        let provider = OnnxProvider::with_model(PathBuf::from("/nonexistent/model.onnx"));
-        let health = provider.health_check().await.unwrap();
-        assert!(!health.available);
-        assert!(health.message.contains("not found"));
-    }
-
-    #[tokio::test]
-    async fn test_health_check_model_exists() {
-        let dir = tempfile::tempdir().unwrap();
-        let model_path = dir.path().join("model.onnx");
-        std::fs::write(&model_path, b"fake onnx data").unwrap();
-
-        let provider = OnnxProvider::with_model(model_path);
-        let health = provider.health_check().await.unwrap();
-        assert!(health.available);
-        assert!(
-            health
-                .message
-                .contains("Inference engine integration pending")
-        );
-    }
-
-    #[tokio::test]
-    async fn test_run_no_model() {
-        let provider = OnnxProvider::new();
-        let request = AiRequest {
-            capability: AiCapability::Denoise,
-            image: None,
-            parameters: serde_json::Value::Null,
-            cancellation: CancellationToken::new(),
-        };
-        let result = provider.run(request).await;
-        assert!(matches!(result, Err(AiError::NotConfigured(_))));
-    }
-
-    #[tokio::test]
-    async fn test_run_missing_file() {
-        let provider = OnnxProvider::with_model(PathBuf::from("/nonexistent/model.onnx"));
-        let request = AiRequest {
-            capability: AiCapability::Denoise,
-            image: None,
-            parameters: serde_json::Value::Null,
-            cancellation: CancellationToken::new(),
-        };
-        let result = provider.run(request).await;
-        assert!(matches!(result, Err(AiError::NotConfigured(_))));
-    }
-
-    #[tokio::test]
-    async fn test_run_not_yet_implemented() {
-        let dir = tempfile::tempdir().unwrap();
-        let model_path = dir.path().join("model.onnx");
-        std::fs::write(&model_path, b"fake onnx data").unwrap();
-
-        let provider = OnnxProvider::with_model(model_path);
-        let request = AiRequest {
-            capability: AiCapability::Denoise,
-            image: None,
-            parameters: serde_json::Value::Null,
-            cancellation: CancellationToken::new(),
-        };
-        let result = provider.run(request).await;
-        assert!(matches!(result, Err(AiError::Provider(_))));
-        let err = result.unwrap_err();
-        assert!(err.to_string().contains("not yet implemented"));
-    }
-
-    #[tokio::test]
-    async fn test_run_unsupported_capability() {
-        let provider = OnnxProvider::new();
-        let request = AiRequest {
-            capability: AiCapability::AutoTagging,
-            image: None,
-            parameters: serde_json::Value::Null,
-            cancellation: CancellationToken::new(),
-        };
-        let result = provider.run(request).await;
-        assert!(matches!(
-            result,
-            Err(AiError::UnsupportedCapability(_, AiCapability::AutoTagging))
-        ));
-    }
-
-    #[tokio::test]
-    async fn test_run_cancelled() {
-        let provider = OnnxProvider::new();
-        let token = CancellationToken::new();
-        token.cancel();
-        let request = AiRequest {
-            capability: AiCapability::Denoise,
-            image: None,
-            parameters: serde_json::Value::Null,
-            cancellation: token,
-        };
-        let result = provider.run(request).await;
-        assert!(matches!(result, Err(AiError::Cancelled)));
-    }
-}
+#[path = "onnx_provider_tests.rs"]
+mod tests;

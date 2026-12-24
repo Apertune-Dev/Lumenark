@@ -7,10 +7,15 @@
 //! See `docs/ai-integration.md` for the full design document and
 //! `openspec/specs/ai-integration/spec.md` for the requirements.
 
+mod linear;
 mod ollama;
 mod registry;
 mod stub;
 
+pub use linear::{
+    ChannelOrder, ColorEncoding, ColorPrimaries, InferenceRuntime, LinearAiRequest,
+    LinearAiResponse, LinearImageTile, ModelAdapter, TensorLayout,
+};
 pub use ollama::{DEFAULT_ENDPOINT, DEFAULT_MODEL, OllamaProvider};
 pub use registry::ProviderRegistry;
 pub use stub::StubProvider;
@@ -233,4 +238,17 @@ pub trait AiProvider: Send + Sync {
 
     /// Execute an AI operation.
     async fn run(&self, request: AiRequest) -> Result<AiResponse, AiError>;
+
+    /// Execute an image operation on canonical linear samples.
+    ///
+    /// Providers that only support encoded payloads can keep the default
+    /// error. Image-inference providers override this without changing the
+    /// existing PNG-based request used by vision-language models.
+    async fn run_linear(&self, request: LinearAiRequest) -> Result<LinearAiResponse, AiError> {
+        let _ = request;
+        Err(AiError::Provider(format!(
+            "provider '{}' does not support linear image requests",
+            self.id()
+        )))
+    }
 }

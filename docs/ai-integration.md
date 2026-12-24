@@ -95,7 +95,18 @@ pub struct AiResponse {
 - **Hardware:** CPU, CUDA, DirectML (Windows), CoreML (macOS), NNAPI
 - **License:** MIT bindings; ONNX Runtime is MIT
 
-### 3. Local — Ollama (LLM server)
+### 3. Local — tract + tract-wgpu (image inference foundation)
+
+- **Crates:** `tract-onnx`, `tract-wgpu`
+- **Models:** User-selected local ONNX image-to-image models; no weights are bundled or downloaded automatically
+- **Best for:** Denoise and super-resolution inference foundation
+- **Hardware:** wgpu on Vulkan, Metal, or DX12 when available; CPU tract only when no compatible GPU exists. The wgpu backend is alpha, so model operator coverage is validated during health checks
+- **License:** MIT OR Apache-2.0
+- **Color contract:** Canonical linear sRGB `f32` tiles preserve negative and above-white samples. Model adapters declare tensor layout, channel order, color encoding, primaries, and accepted ranges. Unsupported values produce an error instead of silent clipping
+
+Denoise and super-resolution can use different model paths and adapter metadata through the same provider. Existing PNG payloads for vision-language providers remain separate from this linear image-inference contract.
+
+### 4. Local — Ollama (LLM server)
 
 - **Crate:** `ollama-rs`
 - **Models:** LLaVA, BakLLaVA, or other vision-language models for natural-language
@@ -104,7 +115,7 @@ pub struct AiResponse {
   descriptions
 - **Hardware:** Runs on user's Ollama instance (localhost)
 
-### 4. Hosted — Mistral AI
+### 5. Hosted — Mistral AI
 
 - **API:** `https://api.mistral.ai/v1/`
 - **Models:** Pixtral (vision), Mistral Large (text)
@@ -112,14 +123,14 @@ pub struct AiResponse {
   smart folder suggestions
 - **Auth:** User-supplied API key stored in OS keychain (via `keyring` crate)
 
-### 5. Hosted — Anthropic Claude
+### 6. Hosted — Anthropic Claude
 
 - **API:** `https://api.anthropic.com/v1/`
 - **Models:** Claude with vision
 - **Best for:** Natural-language editing, culling assistance, metadata generation
 - **Auth:** User-supplied API key in OS keychain
 
-### 6. Hosted — OpenAI-compatible
+### 7. Hosted — OpenAI-compatible
 
 - **API:** Any OpenAI-compatible endpoint (OpenAI, Groq, Together, self-hosted
   vLLM, etc.)
@@ -175,4 +186,5 @@ client respects the user's provider preferences.
   must acknowledge a dialog explaining that image data will leave the machine.
 - **Local model sandbox:** local inference runs in-process but models are
   loaded from user-specified paths; no auto-download without consent.
+- **Model licenses:** user-selected local models remain the user's responsibility. Any future bundled or automatically downloaded weights require a commercial-output license review under the platform policy.
 - **No telemetry:** Lumenark collects zero telemetry. AI usage never phones home.

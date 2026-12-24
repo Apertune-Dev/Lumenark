@@ -1,5 +1,9 @@
 # AI Integration Spec Changes
 
+> **Superseded:** Replaced by `openspec/changes/ai-denoise-super-resolution/`.
+> The PNG-only result and CPU-first flow below are historical and must not be
+> implemented. The new change requires GPU-first inference and linear/HDR tiles.
+
 ## ADDED Requirements
 
 ### Requirement: ONNX Provider (tract)
