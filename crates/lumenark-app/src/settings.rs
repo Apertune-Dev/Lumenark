@@ -1,12 +1,10 @@
 //! Settings and panel layout that are kept until the next start.
 
-use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
-use lumenark_ai::ProviderConfig;
 use lumenark_core::{
     ColorSpace, ImageFormat, OutputSharpening, ResizeTarget, SharpenPreset, WatermarkColor,
     WatermarkConfig, WatermarkPosition, WatermarkSettings,
@@ -16,6 +14,7 @@ use lumenark_services::{BackupSettings, BitDepth, EncodeOptions, ExportPreset, S
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
+use crate::ai_settings::AiSettings;
 use crate::develop_tabs::DevelopTab;
 use crate::import::ImportSettings;
 use crate::theme::ThemePreset;
@@ -126,20 +125,6 @@ pub(crate) fn resolve_watermark(
         return Some(project);
     }
     global.active().cloned()
-}
-
-/// AI integration settings: provider routing and configuration.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AiSettings {
-    /// Maps capability name (snake_case) → provider ID.
-    /// Empty means no provider is assigned for that capability.
-    pub routing: HashMap<String, String>,
-    /// Provider-specific configuration, keyed by provider ID.
-    /// API keys are NOT stored here — they go in the OS keychain.
-    pub providers: HashMap<String, ProviderConfig>,
-    /// Whether the user has acknowledged the cloud data warning.
-    pub cloud_warning_acknowledged: bool,
 }
 
 /// How the screen shows colors.
@@ -300,69 +285,6 @@ impl Settings {
             ui_watermark_fields(ui, "global_watermark", &mut self.watermark.config);
         }
         self.watermark != before
-    }
-
-    /// Controls for AI provider routing. Returns whether the user changed them.
-    ///
-    /// `providers` is the list of registered providers from the registry.
-    pub fn ui_ai(
-        &mut self,
-        ui: &mut egui::Ui,
-        providers: &[std::sync::Arc<dyn lumenark_ai::AiProvider>],
-    ) -> bool {
-        let before = self.ai.clone();
-
-        if providers.is_empty() {
-            ui.label("No AI providers registered.");
-            ui.label("Providers are added in a future update.");
-            return false;
-        }
-
-        ui.label("Assign a provider to each AI capability:");
-        ui.separator();
-
-        egui::Grid::new("ai_routing")
-            .num_columns(providers.len() + 1)
-            .spacing([8.0, 4.0])
-            .show(ui, |ui| {
-                // Header row: capability name + provider names.
-                ui.label("");
-                for provider in providers {
-                    let cloud = if provider.is_remote() { " ☁" } else { "" };
-                    ui.label(format!("{}{}", provider.display_name(), cloud));
-                }
-                ui.end_row();
-
-                // One row per capability.
-                for capability in lumenark_ai::AiCapability::ALL {
-                    ui.label(capability.name());
-                    let key = format!("{capability:?}").to_lowercase();
-                    for provider in providers {
-                        let selected =
-                            self.ai.routing.get(&key) == Some(&provider.id().to_string());
-                        let supports = provider.capabilities().contains(&capability);
-                        if supports {
-                            if ui.radio(selected, "").clicked() {
-                                self.ai
-                                    .routing
-                                    .insert(key.clone(), provider.id().to_string());
-                            }
-                        } else {
-                            ui.add_enabled(false, egui::Button::new("–"));
-                        }
-                    }
-                    ui.end_row();
-                }
-            });
-
-        ui.separator();
-        ui.checkbox(
-            &mut self.ai.cloud_warning_acknowledged,
-            "I understand that hosted providers send image data off this machine",
-        );
-
-        self.ai.routing != before.routing
-            || self.ai.cloud_warning_acknowledged != before.cloud_warning_acknowledged
     }
 
     /// Controls for how the screen shows colors. Returns whether the user changed them.
@@ -533,7 +455,7 @@ impl SettingsFile {
             }
             String::new()
         });
-        let settings = if content.is_empty() {
+        let mut settings = if content.is_empty() {
             Settings::default()
         } else {
             serde_json::from_str(&content).unwrap_or_else(|e| {
@@ -541,6 +463,7 @@ impl SettingsFile {
                 Settings::default()
             })
         };
+        settings.ai.update_names();
         (Self { path, content }, settings)
     }
 

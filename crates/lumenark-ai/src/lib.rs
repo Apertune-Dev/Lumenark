@@ -11,7 +11,7 @@ mod ollama;
 mod registry;
 mod stub;
 
-pub use ollama::OllamaProvider;
+pub use ollama::{DEFAULT_ENDPOINT, DEFAULT_MODEL, OllamaProvider};
 pub use registry::ProviderRegistry;
 pub use stub::StubProvider;
 
@@ -77,6 +77,22 @@ impl AiCapability {
             Self::CullingAssist => "Culling Assist",
             Self::ContentAwareRemove => "Content-Aware Remove",
             Self::NaturalLanguageEdit => "Natural Language Edit",
+        }
+    }
+
+    /// Name in the routing table of the settings. The same as when serialized.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Denoise => "denoise",
+            Self::Sharpen => "sharpen",
+            Self::SuperResolution => "super_resolution",
+            Self::SubjectMasking => "subject_masking",
+            Self::SkyMasking => "sky_masking",
+            Self::BackgroundMasking => "background_masking",
+            Self::AutoTagging => "auto_tagging",
+            Self::CullingAssist => "culling_assist",
+            Self::ContentAwareRemove => "content_aware_remove",
+            Self::NaturalLanguageEdit => "natural_language_edit",
         }
     }
 
@@ -159,7 +175,8 @@ pub struct ProviderHealth {
 
 /// Configuration for a provider. API keys are NOT stored here — they go in
 /// the OS keychain via the `keyring` crate.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ProviderConfig {
     /// Base URL for hosted providers, e.g. "https://api.mistral.ai/v1".
     pub endpoint: Option<String>,
@@ -182,7 +199,7 @@ pub enum AiError {
     Provider(String),
     #[error("operation cancelled")]
     Cancelled,
-    #[error("health check failed: {0}")]
+    #[error("{0}")]
     HealthCheck(String),
     #[error("no provider assigned for capability {0}")]
     NoProvider(AiCapability),

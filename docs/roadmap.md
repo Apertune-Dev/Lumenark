@@ -88,6 +88,7 @@ fallback. There is no release yet.
 | Edit capture times | Corrects a wrong clock or time zone by moving times, or by the exact time of one photo | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/edit-capture-times/)) |
 | Watched folder | Imports photos as soon as they appear in a folder, for example from the software of a camera, and shows each one large | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/watched-folder/)) |
 | Presets and keywords on import | New photos get a develop preset and keywords, also from a watched folder, where they can start with the edits of the previous photo. Choices can be saved as import presets | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-presets/)) |
+| AI settings | Show only AI features that work. Address, model, and a connection check for Ollama, which suggests keywords. Photos are sent to other computers only if the user allows it | 🔍 Implemented, needs checking with a real model ([change](../openspec/changes/ai-settings/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -112,6 +113,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
 | AI masks can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings | Unassigned |
+| Keywords by Ollama are the only AI feature. AI denoise, sharpening, super-resolution, object removal, culling, and edits by text are missing. There is code for running ONNX models, but it cannot run them yet | Unassigned |
+| Suggesting keywords for many photos shows no progress and cannot be canceled | Unassigned |
 | Perspective is corrected as for a common wide-angle lens, not the one of the photo, so proportions can be off by about a percent, and more for strong corrections. Finding lines was tested with few photos | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
 | Purple and green fringes at bright edges cannot be removed. Own lens profiles cannot be imported | Unassigned |

@@ -64,7 +64,7 @@ roxmltree = "0.21"
 mtp-rs = "0.43"
 
 # Async runtime (ADR-006)
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 tokio-util = "0.7"
 async-trait = "0.1"
 

@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::error::Error;
 
 use eframe::egui;
+use lumenark_ai::ProviderConfig;
 use lumenark_core::{Geometry, ImageId, MaskShape};
 use lumenark_services::{
     BackupFile, BatchExportReport, FileSearchReport, FoundRepairs, ImportReport, ImportSource,
@@ -68,6 +69,11 @@ pub enum TaskResult {
         id: ImageId,
         result: Result<LoadedThumbnail, TaskError>,
     },
+    /// Whether an AI provider with this configuration can be used, and a message about it.
+    AiChecked {
+        config: ProviderConfig,
+        result: Result<(bool, String), TaskError>,
+    },
     /// AI auto-tagging result for one photo.
     AiTagged {
         id: ImageId,
@@ -90,6 +96,8 @@ impl Tasks {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             // It only waits. The work runs on separate threads for blocking tasks.
             .worker_threads(1)
+            // AI providers use the network and time limits.
+            .enable_all()
             .build()?;
         let (sender, receiver) = mpsc::unbounded_channel();
         Ok(Self {
@@ -134,8 +142,10 @@ impl Tasks {
         self.running += 1;
         let sender = self.sender.clone();
         let ctx = ctx.clone();
+        let work = self.runtime.spawn(work);
         self.runtime.spawn(async move {
-            let result = work.await;
+            // Also reports a panic, like `run`.
+            let result = work.await.unwrap_or_else(|e| Err(e.into()));
             // Fails only if the app is closing.
             let _ = sender.send(to_result(result));
             ctx.request_repaint();
@@ -185,6 +195,29 @@ mod tests {
     #[test]
     fn test_a_panic_is_reported_as_error() {
         assert!(result_of(|| panic!("bug")).is_err());
+    }
+
+    #[test]
+    fn test_async_work_can_use_the_network() {
+        let mut tasks = Tasks::new().unwrap();
+        let mut run = |has_bug: bool| {
+            let work = async move {
+                let time = std::time::Duration::from_secs(5);
+                let server = tokio::net::TcpListener::bind("127.0.0.1:0");
+                let server = tokio::time::timeout(time, server).await??;
+                assert!(!has_bug);
+                Ok(vec![server.local_addr()?.ip().to_string()])
+            };
+            let id = ImageId::new();
+            let to_result = move |result| TaskResult::AiTagged { id, result };
+            tasks.run_async(&egui::Context::default(), work, to_result);
+            match tasks.receiver.blocking_recv().unwrap() {
+                TaskResult::AiTagged { result, .. } => result,
+                _ => panic!("wrong kind of result"),
+            }
+        };
+        assert_eq!(run(false).unwrap(), ["127.0.0.1"]);
+        assert!(run(true).is_err());
     }
 
     #[test]
