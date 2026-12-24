@@ -191,5 +191,6 @@ Real-model tiling validation and performance tuning remain follow-up work.
 sources, software distribution terms, and lack of restrictions on commercial
 user output in `docs/dependencies.md` when added.
 
-No model weights are included. Any future bundled or automatically downloaded
-model requires a separate commercial-output review under the platform policy.
+No model weights are included. Any future bundled or downloaded model requires
+a separate commercial-output review under the platform policy. Explicit curated
+user-initiated downloads are specified separately in `ai-model-downloads`.

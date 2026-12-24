@@ -46,13 +46,14 @@ represent that, so no Develop-layer or export UI is included in this foundation.
    model files and adapter metadata through the same provider.
 6. **No weights distributed.** Tests generate tiny ONNX models locally. Real
    models remain user-selected local files and require commercial-output license
-   review before any future bundling or automatic download.
+   review before any future bundling or model download. Explicit curated downloads
+   are proposed separately in `ai-model-downloads`.
 
 ## Out of scope
 
 - Denoise or super-resolution buttons, settings exposure, and other UI
 - Develop layers, dimension-changing edit-graph changes, and export integration
-- Batch processing, hosted providers, model downloads, and a model zoo
+- Batch processing, hosted providers, automatic model downloads, and an uncurated model zoo
 - Real-model tiling validation and performance tuning
 - Negative/cropping Pad, Pad axes inputs, and shared pads initializers
 - Real direct PixelShuffle and DepthToSpace export validation
