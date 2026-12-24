@@ -284,7 +284,9 @@ fn model_error(path: &Path, action: &str, error: impl std::fmt::Display) -> AiEr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::onnx_fixtures::{expected_values, input_values, write_identity, write_resize_x2};
+    use crate::onnx_fixtures::{
+        expected_values, input_values, runtime_unavailable, write_identity, write_resize_x2,
+    };
     use lumenark_ai::ColorEncoding;
     use tract_onnx::prelude::IntoTValue;
 
@@ -359,10 +361,7 @@ mod tests {
                     assert_values(&values, &expected_values(scale as usize));
                     println!("wgpu runtime passed for {}", path.display());
                 }
-                Err(error)
-                    if error.to_string().contains("wgpu runtime is unavailable")
-                        || error.to_string().contains("runtime is not registered") =>
-                {
+                Err(error) if runtime_unavailable(error.as_ref()) => {
                     eprintln!("skipping wgpu test: {error}");
                     return Ok(());
                 }

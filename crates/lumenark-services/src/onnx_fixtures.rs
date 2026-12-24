@@ -718,3 +718,11 @@ pub(crate) fn tile_samples(values: &[f32], side: usize) -> Vec<[f32; 3]> {
         })
         .collect()
 }
+
+/// Whether a test failed only because this computer has no graphics adapter for wgpu.
+pub(crate) fn runtime_unavailable(error: &dyn std::error::Error) -> bool {
+    let message = error.to_string();
+    message.contains("wgpu runtime is unavailable")
+        || message.contains("runtime is not registered")
+        || message.contains("cannot find runtime wgpu")
+}
