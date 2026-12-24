@@ -90,6 +90,9 @@ impl LumenarkApp {
         match Catalog::open_or_copy(&path, &crate::app::previous_catalog()) {
             Ok(catalog) => {
                 self.catalog = Some(catalog);
+                // What could be undone belongs to the previous catalog.
+                self.library.library = lumenark_services::Library::default();
+                self.library.is_outdated = true;
                 self.backup_window.problem = None;
                 self.retry_sidecars();
                 self.description_reader = DescriptionReader::default();

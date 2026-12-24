@@ -13,10 +13,10 @@ use crate::store::{Catalog, image_id};
 /// The tables of a tree.
 pub(crate) struct Tree {
     /// Table with `id`, `parent_id`, and `name`.
-    nodes: &'static str,
+    pub(crate) nodes: &'static str,
     /// Table with `node_column` and `image_id`.
-    links: &'static str,
-    node_column: &'static str,
+    pub(crate) links: &'static str,
+    pub(crate) node_column: &'static str,
     /// How names are compared.
     collation: &'static str,
 }
@@ -192,7 +192,7 @@ impl Tree {
              ON CONFLICT DO NOTHING"
         );
         catalog.conn.execute(&sql, [into, from])?;
-        Ok(())
+        self.merge_removed(catalog, from, into)
     }
 
     /// Does not start a transaction.

@@ -4,13 +4,14 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use chrono::{Datelike, Days, Local, NaiveDate};
-use lumenark_catalog::Catalog;
+use lumenark_catalog::{Catalog, LibraryChange, PhotoValue};
 use lumenark_core::{
     ColorLabel, Description, DescriptionTemplate, DescriptionText, Flag, Folder, FolderId, ImageId,
-    ImageRef, Keyword, KeywordId, PhotoFilter, Place, ProjectSettings, SmartRule,
+    ImageRef, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place, ProjectSettings, SmartRule,
 };
 
 use crate::error::ServiceError;
+use crate::library_steps::{Steps, UndoneStep, description_changes};
 
 /// Everything in the catalog except for edits, kept in memory to show it quickly.
 ///
@@ -24,6 +25,7 @@ pub struct Library {
     contents: HashMap<FolderId, HashSet<ImageId>>,
     keywords: Vec<Keyword>,
     keyword_contents: HashMap<KeywordId, HashSet<ImageId>>,
+    steps: Steps,
 }
 
 impl Library {
@@ -53,7 +55,85 @@ impl Library {
             contents: catalog.folder_contents()?,
             keywords: catalog.keywords()?,
             keyword_contents: catalog.keyword_contents()?,
+            steps: Steps::default(),
         })
+    }
+
+    /// Read everything again. What can be undone stays, so this must be the same catalog.
+    pub fn reload(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
+        let library = Self::load(catalog)?;
+        let steps = std::mem::take(&mut self.steps);
+        *self = Self { steps, ..library };
+        self.forget_deleted_nodes();
+        Ok(())
+    }
+
+    /// What [`Self::undo`] would undo, for example "Rating".
+    pub fn name_of_undo(&self) -> Option<&'static str> {
+        self.steps.name_of_undo()
+    }
+
+    /// What [`Self::redo`] would redo.
+    pub fn name_of_redo(&self) -> Option<&'static str> {
+        self.steps.name_of_redo()
+    }
+
+    /// Undo the last change of photos. Returns `None` if there is none.
+    pub fn undo(&mut self, catalog: &Catalog) -> Result<Option<UndoneStep>, ServiceError> {
+        let step = self.steps.undo(catalog)?;
+        self.read_changes(catalog, step)
+    }
+
+    /// Redo the change that was undone last. Returns `None` if there is none.
+    pub fn redo(&mut self, catalog: &Catalog) -> Result<Option<UndoneStep>, ServiceError> {
+        let step = self.steps.redo(catalog)?;
+        self.read_changes(catalog, step)
+    }
+
+    /// Read what a step changed. Reading everything takes long if the library is large.
+    fn read_changes(
+        &mut self,
+        catalog: &Catalog,
+        step: Option<UndoneStep>,
+    ) -> Result<Option<UndoneStep>, ServiceError> {
+        let Some(step) = step else { return Ok(None) };
+        if step.restored.is_empty() && step.removed.is_empty() {
+            for id in &step.changed {
+                let image = catalog.image(*id)?;
+                self.update(&[*id], |known| known.clone_from(&image));
+            }
+            self.contents = catalog.folder_contents()?;
+            self.keyword_contents = catalog.keyword_contents()?;
+        } else {
+            self.reload(catalog)?;
+        }
+        Ok(Some(step))
+    }
+
+    fn forget_deleted_nodes(&mut self) {
+        let folders: HashSet<_> = self.folders.iter().map(|folder| folder.id).collect();
+        let keywords: HashSet<_> = self.keywords.iter().map(|keyword| keyword.id).collect();
+        self.steps
+            .retain(|id| folders.contains(&id), |id| keywords.contains(&id));
+    }
+
+    /// The change of one value of each photo that has another one.
+    fn value_changes(
+        &self,
+        ids: &[ImageId],
+        value: impl Fn(&ImageRef) -> PhotoValue,
+        after: &PhotoValue,
+    ) -> Vec<LibraryChange> {
+        let images = ids.iter().filter_map(|id| self.image(*id));
+        images
+            .map(|image| (image.id, value(image)))
+            .filter(|(_, before)| before != after)
+            .map(|(image, before)| LibraryChange::Value {
+                image,
+                before,
+                after: after.clone(),
+            })
+            .collect()
     }
 
     pub fn image(&self, id: ImageId) -> Option<&ImageRef> {
@@ -173,15 +253,17 @@ impl Library {
     }
 
     /// Remove photos from the library with their edits, ratings, and keywords. Their
-    /// files stay on disk.
+    /// files stay on disk. This can be undone.
     pub fn remove_photos(
         &mut self,
         catalog: &Catalog,
         ids: &[ImageId],
     ) -> Result<(), ServiceError> {
-        catalog.delete_images(ids)?;
-        *self = Self::load(catalog)?;
-        Ok(())
+        catalog.remove_images(ids)?;
+        let changes = vec![LibraryChange::Removed(ids.to_vec())];
+        self.steps
+            .record(catalog, "Removing from the library", changes, false);
+        self.reload(catalog)
     }
 
     pub fn set_rating(
@@ -190,8 +272,12 @@ impl Library {
         ids: &[ImageId],
         rating: u8,
     ) -> Result<(), ServiceError> {
+        let rating = rating.min(MAX_RATING);
+        let value = |image: &ImageRef| PhotoValue::Rating(image.rating);
+        let changes = self.value_changes(ids, value, &PhotoValue::Rating(rating));
         catalog.set_rating(ids, rating)?;
         self.update(ids, |image| image.rating = rating);
+        self.steps.record(catalog, "Rating", changes, false);
         Ok(())
     }
 
@@ -201,8 +287,11 @@ impl Library {
         ids: &[ImageId],
         label: Option<ColorLabel>,
     ) -> Result<(), ServiceError> {
+        let value = |image: &ImageRef| PhotoValue::Label(image.label);
+        let changes = self.value_changes(ids, value, &PhotoValue::Label(label));
         catalog.set_label(ids, label)?;
         self.update(ids, |image| image.label = label);
+        self.steps.record(catalog, "Label", changes, false);
         Ok(())
     }
 
@@ -212,8 +301,11 @@ impl Library {
         ids: &[ImageId],
         flag: Flag,
     ) -> Result<(), ServiceError> {
+        let value = |image: &ImageRef| PhotoValue::Flag(image.flag);
+        let changes = self.value_changes(ids, value, &PhotoValue::Flag(flag));
         catalog.set_flag(ids, flag)?;
         self.update(ids, |image| image.flag = flag);
+        self.steps.record(catalog, "Flag", changes, false);
         Ok(())
     }
 
@@ -225,7 +317,7 @@ impl Library {
         text: DescriptionText,
         value: &str,
     ) -> Result<(), ServiceError> {
-        self.change_descriptions(catalog, ids, |_, description| {
+        self.change_descriptions(catalog, text.name(), ids, |_, description| {
             description.set_text(text, value);
         })?;
         Ok(())
@@ -239,7 +331,7 @@ impl Library {
         ids: &[ImageId],
         location: Option<[f64; 2]>,
     ) -> Result<(), ServiceError> {
-        self.change_descriptions(catalog, ids, |_, description| {
+        self.change_descriptions(catalog, "Location", ids, |_, description| {
             description.set_location(location);
         })?;
         Ok(())
@@ -253,7 +345,8 @@ impl Library {
         ids: &[ImageId],
         template: &DescriptionTemplate,
     ) -> Result<usize, ServiceError> {
-        self.change_descriptions(catalog, ids, |image, description| {
+        let name = "Creator and copyright";
+        self.change_descriptions(catalog, name, ids, |image, description| {
             let year = image.captured_at.map(|time| time.year());
             template.apply(description, year);
         })
@@ -262,14 +355,20 @@ impl Library {
     fn change_descriptions(
         &mut self,
         catalog: &Catalog,
+        name: &'static str,
         ids: &[ImageId],
         change: impl Fn(&ImageRef, &mut Description),
     ) -> Result<usize, ServiceError> {
         let changed = catalog.change_descriptions(ids, change)?;
         let count = changed.len();
+        let mut changes = Vec::new();
         for (id, description) in changed {
+            if let Some(image) = self.image(id) {
+                changes.extend(description_changes(id, &image.description, &description));
+            }
             self.update(&[id], |image| image.description = description.clone());
         }
+        self.steps.record(catalog, name, changes, false);
         Ok(count)
     }
 
@@ -288,8 +387,12 @@ impl Library {
         folder: FolderId,
         ids: &[ImageId],
     ) -> Result<(), ServiceError> {
+        let images = photos_without(self.contents.get(&folder), ids);
         catalog.add_to_folder(folder, ids)?;
         self.contents.entry(folder).or_default().extend(ids);
+        let changes = folder_changes([(folder, images)], true);
+        self.steps
+            .record(catalog, "Adding to a folder", changes, false);
         Ok(())
     }
 
@@ -302,8 +405,12 @@ impl Library {
         ids: &[ImageId],
     ) -> Result<(), ServiceError> {
         let folders = self.with_subfolders(folder);
+        let images = photos_in(&self.contents, &folders, ids);
         catalog.remove_from_folders(&folders, ids)?;
         remove(&mut self.contents, &folders, ids);
+        let changes = folder_changes(images, false);
+        self.steps
+            .record(catalog, "Removing from a folder", changes, false);
         Ok(())
     }
 
@@ -448,6 +555,7 @@ impl Library {
         catalog.delete_folder(id)?;
         self.folders = catalog.folders()?;
         self.contents = catalog.folder_contents()?;
+        self.forget_deleted_nodes();
         Ok(())
     }
 
@@ -462,6 +570,29 @@ impl Library {
         let id = self.create_keyword(catalog, None, path)?;
         self.add_keyword(catalog, id, ids)?;
         Ok(id)
+    }
+
+    /// Add several keywords to photos, which are undone together. See
+    /// [`Self::add_keyword_path`]. Returns how many were added, without those that failed.
+    pub fn add_keyword_paths(
+        &mut self,
+        catalog: &Catalog,
+        paths: &[&str],
+        ids: &[ImageId],
+    ) -> usize {
+        let mut count = 0;
+        let mut has_step = false;
+        for path in paths {
+            let id = self.create_keyword(catalog, None, path);
+            match id.and_then(|id| self.link_keyword(catalog, id, ids, has_step)) {
+                Ok(is_step) => {
+                    has_step |= is_step;
+                    count += 1;
+                }
+                Err(e) => tracing::warn!(error = %e, path, "Failed to add a keyword"),
+            }
+        }
+        count
     }
 
     /// Get or create a keyword inside of another one.
@@ -482,9 +613,26 @@ impl Library {
         id: KeywordId,
         ids: &[ImageId],
     ) -> Result<(), ServiceError> {
+        self.link_keyword(catalog, id, ids, false)?;
+        Ok(())
+    }
+
+    /// Returns whether any photo did not have the keyword.
+    fn link_keyword(
+        &mut self,
+        catalog: &Catalog,
+        id: KeywordId,
+        ids: &[ImageId],
+        joins_last: bool,
+    ) -> Result<bool, ServiceError> {
+        let images = photos_without(self.keyword_contents.get(&id), ids);
         catalog.add_keyword(id, ids)?;
         self.keyword_contents.entry(id).or_default().extend(ids);
-        Ok(())
+        let changes = keyword_changes([(id, images)], true);
+        let is_step = !changes.is_empty();
+        self.steps
+            .record(catalog, "Adding a keyword", changes, joins_last);
+        Ok(is_step)
     }
 
     /// Remove a keyword and all keywords inside of it from photos.
@@ -495,8 +643,12 @@ impl Library {
         ids: &[ImageId],
     ) -> Result<(), ServiceError> {
         let keywords = self.with_inner_keywords(&[id]);
+        let images = photos_in(&self.keyword_contents, &keywords, ids);
         catalog.remove_keywords(&keywords, ids)?;
         remove(&mut self.keyword_contents, &keywords, ids);
+        let changes = keyword_changes(images, false);
+        self.steps
+            .record(catalog, "Removing a keyword", changes, false);
         Ok(())
     }
 
@@ -540,6 +692,7 @@ impl Library {
     fn reload_keywords(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
         self.keywords = catalog.keywords()?;
         self.keyword_contents = catalog.keyword_contents()?;
+        self.forget_deleted_nodes();
         Ok(())
     }
 }
@@ -699,6 +852,55 @@ fn count_in(contents: Option<&HashSet<ImageId>>, ids: &[ImageId]) -> usize {
     contents.map_or(0, |contents| {
         ids.iter().filter(|id| contents.contains(id)).count()
     })
+}
+
+/// Those of the photos that a node does not contain.
+fn photos_without(contents: Option<&HashSet<ImageId>>, ids: &[ImageId]) -> Vec<ImageId> {
+    let is_new = |id: &&ImageId| contents.is_none_or(|contents| !contents.contains(id));
+    ids.iter().filter(is_new).copied().collect()
+}
+
+/// Which of the photos each node contains.
+fn photos_in<Id: Copy + Eq + Hash>(
+    contents: &HashMap<Id, HashSet<ImageId>>,
+    nodes: &[Id],
+    ids: &[ImageId],
+) -> Vec<(Id, Vec<ImageId>)> {
+    let nodes = nodes.iter().filter_map(|id| Some((*id, contents.get(id)?)));
+    nodes
+        .map(|(id, contents)| {
+            let images = ids.iter().filter(|image| contents.contains(image));
+            (id, images.copied().collect())
+        })
+        .collect()
+}
+
+fn folder_changes(
+    images: impl IntoIterator<Item = (FolderId, Vec<ImageId>)>,
+    is_added: bool,
+) -> Vec<LibraryChange> {
+    let images = images.into_iter().filter(|(_, images)| !images.is_empty());
+    images
+        .map(|(folder, images)| LibraryChange::Folder {
+            folder,
+            images,
+            is_added,
+        })
+        .collect()
+}
+
+fn keyword_changes(
+    images: impl IntoIterator<Item = (KeywordId, Vec<ImageId>)>,
+    is_added: bool,
+) -> Vec<LibraryChange> {
+    let images = images.into_iter().filter(|(_, images)| !images.is_empty());
+    images
+        .map(|(keyword, images)| LibraryChange::Keyword {
+            keyword,
+            images,
+            is_added,
+        })
+        .collect()
 }
 
 fn remove<Id: Eq + Hash>(
@@ -1158,5 +1360,189 @@ mod tests {
             assert_eq!(description(&again), description(&library));
             assert_eq!(description(&library).copyright.as_deref(), Some("© Me"));
         }
+    }
+
+    /// Everything that a step can change, as text.
+    fn state(library: &Library, catalog: &Catalog) -> String {
+        fn nodes<Id: std::fmt::Debug>(contents: &HashMap<Id, HashSet<ImageId>>) -> Vec<String> {
+            let contents = contents.iter().filter(|(_, images)| !images.is_empty());
+            let mut nodes: Vec<_> = contents
+                .map(|(id, images)| {
+                    let mut images: Vec<_> = images.iter().map(ToString::to_string).collect();
+                    images.sort();
+                    format!("{id:?} {images:?}")
+                })
+                .collect();
+            nodes.sort();
+            nodes
+        }
+        let read = |library: &Library| {
+            let contents = nodes(&library.contents);
+            let keywords = nodes(&library.keyword_contents);
+            format!("{:?} {contents:?} {keywords:?}", library.images)
+        };
+        let state = read(library);
+        assert_eq!(read(&Library::load(catalog).unwrap()), state);
+        state
+    }
+
+    #[test]
+    fn test_undo_and_redo_every_change() {
+        let (catalog, mut library, ids) = library(&["a.jpg", "b.jpg", "c.jpg"]);
+        let folder = library.create_folder(&catalog, None, "Trips").unwrap();
+        let inner = library
+            .create_folder(&catalog, Some(folder), "Rome")
+            .unwrap();
+        let italy = library.create_keyword(&catalog, None, "Italy").unwrap();
+        let rome = library
+            .create_keyword(&catalog, Some(italy), "Rome")
+            .unwrap();
+        let template = DescriptionTemplate {
+            creator: "Ana".into(),
+            copyright: "© Ana".into(),
+        };
+
+        type Change = Box<dyn Fn(&mut Library, &Catalog, &[ImageId])>;
+        let changes: Vec<(&str, Change)> = vec![
+            (
+                "Rating",
+                Box::new(|l, c, ids| l.set_rating(c, &ids[1..], 4).unwrap()),
+            ),
+            (
+                "Rating",
+                Box::new(|l, c, ids| l.set_rating(c, ids, 2).unwrap()),
+            ),
+            (
+                "Label",
+                Box::new(|l, c, ids| l.set_label(c, ids, Some(ColorLabel::Red)).unwrap()),
+            ),
+            (
+                "Flag",
+                Box::new(|l, c, ids| l.set_flag(c, &ids[..1], Flag::Reject).unwrap()),
+            ),
+            (
+                "Title",
+                Box::new(|l, c, ids| {
+                    let text = DescriptionText::Title;
+                    l.set_text(c, &ids[..2], text, "Rome").unwrap();
+                }),
+            ),
+            (
+                "Location",
+                Box::new(|l, c, ids| l.set_location(c, ids, Some([41.9, 12.5])).unwrap()),
+            ),
+            (
+                "Location",
+                Box::new(|l, c, ids| l.set_location(c, &ids[..1], None).unwrap()),
+            ),
+            (
+                "Creator and copyright",
+                Box::new(move |l, c, ids| {
+                    l.apply_template(c, ids, &template).unwrap();
+                }),
+            ),
+            (
+                "Adding to a folder",
+                Box::new(move |l, c, ids| l.add_to_folder(c, folder, &ids[..2]).unwrap()),
+            ),
+            (
+                "Adding to a folder",
+                Box::new(move |l, c, ids| l.add_to_folder(c, inner, &ids[1..]).unwrap()),
+            ),
+            (
+                "Removing from a folder",
+                Box::new(move |l, c, ids| l.remove_from_folder(c, folder, &ids[1..]).unwrap()),
+            ),
+            (
+                "Adding a keyword",
+                Box::new(move |l, c, ids| l.add_keyword(c, rome, ids).unwrap()),
+            ),
+            (
+                "Adding a keyword",
+                Box::new(|l, c, ids| {
+                    assert_eq!(l.add_keyword_paths(c, &["Sea", "Italy", "Boat"], ids), 3);
+                }),
+            ),
+            (
+                "Removing a keyword",
+                Box::new(move |l, c, ids| l.remove_keyword(c, italy, &ids[..2]).unwrap()),
+            ),
+            (
+                "Removing from the library",
+                Box::new(|l, c, ids| l.remove_photos(c, &ids[1..]).unwrap()),
+            ),
+        ];
+
+        let mut states = vec![state(&library, &catalog)];
+        for (name, change) in &changes {
+            change(&mut library, &catalog, &ids);
+            assert_eq!(library.name_of_undo(), Some(*name));
+            states.push(state(&library, &catalog));
+        }
+        for _ in 0..2 {
+            for (index, (name, _)) in changes.iter().enumerate().rev() {
+                let step = library.undo(&catalog).unwrap().unwrap();
+                assert_eq!(step.name, *name);
+                assert!(!step.changed.is_empty());
+                assert!(state(&library, &catalog) == states[index], "undo {name}");
+            }
+            assert_eq!(library.undo(&catalog).unwrap(), None);
+            for (index, (name, _)) in changes.iter().enumerate() {
+                let step = library.redo(&catalog).unwrap().unwrap();
+                assert_eq!(step.name, *name);
+                assert!(
+                    state(&library, &catalog) == states[index + 1],
+                    "redo {name}"
+                );
+            }
+            assert_eq!(library.redo(&catalog).unwrap(), None);
+        }
+        let step = library.undo(&catalog).unwrap().unwrap();
+        assert_eq!(step.restored, ids[1..]);
+        let step = library.redo(&catalog).unwrap().unwrap();
+        assert_eq!(step.removed, ids[1..]);
+    }
+
+    #[test]
+    fn test_steps() {
+        let (catalog, mut library, ids) = library(&["a.jpg"]);
+        // This changes nothing.
+        library.set_rating(&catalog, &ids, 0).unwrap();
+        assert_eq!(library.name_of_undo(), None);
+
+        library.set_rating(&catalog, &ids, 1).unwrap();
+        library.undo(&catalog).unwrap();
+        library.set_flag(&catalog, &ids, Flag::Pick).unwrap();
+        // A new change clears what could be redone.
+        assert_eq!(library.name_of_redo(), None);
+
+        for step in 0..150 {
+            library.set_rating(&catalog, &ids, step % 5).unwrap();
+        }
+        let mut count = 0;
+        while library.undo(&catalog).unwrap().is_some() {
+            count += 1;
+        }
+        assert_eq!(count, 100);
+    }
+
+    #[test]
+    fn test_steps_forget_deleted_folders_and_keywords() {
+        let (catalog, mut library, ids) = library(&["a.jpg"]);
+        let folder = library.create_folder(&catalog, None, "Old").unwrap();
+        library.add_to_folder(&catalog, folder, &ids).unwrap();
+        library.remove_from_folder(&catalog, folder, &ids).unwrap();
+        let keyword = library.add_keyword_path(&catalog, "Old", &ids).unwrap();
+        library.remove_keyword(&catalog, keyword, &ids).unwrap();
+
+        library.delete_folder(&catalog, folder).unwrap();
+        library.delete_keyword(&catalog, keyword).unwrap();
+        // They get the IDs of the deleted ones.
+        assert_eq!(
+            library.create_folder(&catalog, None, "New").unwrap(),
+            folder
+        );
+        library.create_keyword(&catalog, None, "New").unwrap();
+        assert_eq!(library.name_of_undo(), None);
     }
 }

@@ -269,7 +269,7 @@ impl LumenarkApp {
 }
 
 /// A button with an icon, and its name if there is room for it.
-fn tool_button(
+pub(crate) fn tool_button(
     ui: &mut egui::Ui,
     (icon, name): (Icon, &str),
     is_active: bool,

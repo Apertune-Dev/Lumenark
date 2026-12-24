@@ -32,7 +32,8 @@ impl Catalog {
         Ok(changed)
     }
 
-    pub(crate) fn image(&self, id: ImageId) -> Result<ImageRef, CatalogError> {
+    /// A photo without its edits, which [`Self::get_image`] returns as well.
+    pub fn image(&self, id: ImageId) -> Result<ImageRef, CatalogError> {
         let sql = format!("SELECT {IMAGE_COLUMNS} FROM images WHERE id = ?1");
         let mut statement = self.conn.prepare_cached(&sql)?;
         let image = statement.query_row([id.to_string()], image_from_row);

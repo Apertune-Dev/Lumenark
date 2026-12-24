@@ -275,7 +275,7 @@ impl LibraryView {
     /// Read everything again.
     fn reload(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
         self.is_outdated = false;
-        self.library = Library::load(catalog)?;
+        self.library.reload(catalog)?;
         self.refresh();
         Ok(())
     }
@@ -858,6 +858,8 @@ impl LumenarkApp {
             return;
         }
 
+        self.handle_undo_shortcuts(ctx);
+
         // Compare view has its own navigation.
         if self.compare_active {
             if pressed(none, egui::Key::Escape) {
@@ -1022,8 +1024,8 @@ impl LumenarkApp {
             return;
         }
         let title = format!("Remove {} from the library?", photo_count(count));
-        let text = "Their edits, ratings, and keywords are deleted. This cannot be undone. \
-                    The files stay on disk. To hide photos only here, remove them from the \
+        let text = "Their edits, ratings, and keywords are deleted. You can undo this until you \
+                    close Lumenark. The files stay on disk. To hide photos only here, remove them from the \
                     folder instead.";
         let Some(is_confirmed) = ui_confirm(ctx, &title, text, "Remove from the library") else {
             return;
@@ -1032,13 +1034,28 @@ impl LumenarkApp {
         if !is_confirmed {
             return;
         }
+        // They can come back.
+        if let Err(e) = self.save_edits() {
+            return self.show_error("Failed to save the edits", &e);
+        }
         let result = self.change_library(|library, catalog| library.remove_photos(catalog, &ids));
         if result.is_some() {
-            self.close_removed_photo(&ids);
-            self.library.thumbnails.remove(&ids);
-            self.refresh_catalog_info();
+            self.forget_removed_photos(&ids);
             self.show_status(format!("Removed {} from the library", photo_count(count)));
         }
+    }
+
+    /// Close photos that are not in the library any more.
+    pub(crate) fn forget_removed_photos(&mut self, ids: &[ImageId]) {
+        self.close_removed_photo(ids);
+        if self.compare_photo_id.is_some_and(|id| ids.contains(&id)) {
+            self.compare_active = false;
+            self.compare_session = None;
+            self.compare_photo_id = None;
+        }
+        self.loupe_active &= self.session.is_some();
+        self.library.thumbnails.remove(ids);
+        self.refresh_catalog_info();
     }
 
     fn ui_empty_grid(&mut self, ui: &mut egui::Ui) {
