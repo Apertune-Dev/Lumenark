@@ -1123,9 +1123,7 @@ impl LumenarkApp {
             PhotoAction::SearchFolder => self.search_folder(ctx),
             PhotoAction::AddToNewFolder => {
                 let id = self.change_library(|library, catalog| {
-                    let id = library.create_folder(catalog, None, "New folder")?;
-                    library.add_to_folder(catalog, id, &ids)?;
-                    Ok(id)
+                    library.add_to_new_folder(catalog, "New folder", &ids)
                 });
                 if let Some(id) = id {
                     self.library.start_renaming(Node::Folder(id));

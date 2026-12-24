@@ -466,16 +466,14 @@ impl LumenarkApp {
                  The photos stay in the library.",
             ),
         };
-        if let Some(is_confirmed) = ui_confirm(ctx, &title, text, "Delete") {
+        let text = format!("{text} You can undo this until you close Lumenark.");
+        if let Some(is_confirmed) = ui_confirm(ctx, &title, &text, "Delete") {
             self.library.node_to_delete = None;
             if is_confirmed {
                 self.change_library(|library, catalog| match node {
                     Node::Folder(id) => library.delete_folder(catalog, id),
                     Node::Keyword(id) => library.delete_keyword(catalog, id),
                 });
-                // Another project can get the same ID.
-                let project = &mut self.export_state.project;
-                *project = project.filter(|id| self.library.library.has_place(Place::Folder(*id)));
             }
         }
     }
