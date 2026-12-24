@@ -42,3 +42,20 @@ even if the app ends before that. Writing SHALL NOT block the window.
 #### Scenario: The drive is not connected
 - **WHEN** a photo changes while its drive is not connected
 - **THEN** the system SHALL write its sidecar later, when the user tries again or starts the app
+
+### Requirement: Sources of Metadata
+
+The system SHALL use the sidecar of a photo before XMP inside of the photo, and XMP before EXIF
+data. The system SHALL NOT combine ratings, labels, flags, keywords, or edits of several sources.
+
+#### Scenario: Sidecar and embedded XMP
+- **WHEN** a photo has a sidecar with a rating, and XMP inside with another rating and a title
+- **THEN** the catalog SHALL contain the rating of the sidecar and the title of the photo
+
+#### Scenario: Import an export with edits
+- **WHEN** a user imports a photo that Lumenark exported together with its edits
+- **THEN** the edits SHALL NOT be applied again
+
+#### Scenario: First entry was removed
+- **WHEN** a user re-imports the sidecar for a virtual copy whose first entry was removed
+- **THEN** the copy SHALL keep its own edits

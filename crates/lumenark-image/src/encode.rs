@@ -8,12 +8,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use image::codecs::avif::AvifEncoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
-use image::codecs::webp::WebPEncoder;
 use image::error::EncodingError;
 use image::{ImageEncoder, RgbImage};
+use image_webp::WebPEncoder;
 use lumenark_core::{ColorSpace, ImageFormat};
 use tracing::debug;
 
+use crate::embed_xmp;
 use crate::error::ImageError;
 use crate::linear_image::LinearImage;
 use crate::metadata::Metadata;
@@ -108,17 +109,24 @@ fn write_image(
             // JPEG has no alpha channel.
             let rgb: RgbImage =
                 image::DynamicImage::ImageRgba8(image.encode_8(&encoder)).into_rgb8();
-            let mut jpeg = JpegEncoder::new_with_quality(writer, options.jpeg_quality);
+            let mut file = Vec::new();
+            let mut jpeg = JpegEncoder::new_with_quality(&mut file, options.jpeg_quality);
             add_metadata(&mut jpeg, metadata.jpeg_exif(), profile)?;
-            rgb.write_with_encoder(jpeg)
+            rgb.write_with_encoder(jpeg)?;
+            write_with_xmp(file, &metadata, format, writer)
         }
         ImageFormat::Webp => {
             // The image crate's WebP encoder is lossless-only (VP8L).
             // Lossy WebP would need libwebp bindings; tracked as a future enhancement.
             let rgba = image.encode_8(&encoder);
-            let mut webp = WebPEncoder::new_lossless(writer);
-            add_metadata(&mut webp, metadata.exif(), profile)?;
-            rgba.write_with_encoder(webp)
+            let mut webp = WebPEncoder::new(writer);
+            // Empty blocks are not written.
+            webp.set_icc_profile(profile.unwrap_or_default());
+            webp.set_exif_metadata(metadata.exif().unwrap_or_default());
+            webp.set_xmp_metadata(metadata.xmp().unwrap_or_default());
+            let (width, height) = rgba.dimensions();
+            webp.encode(&rgba, width, height, image_webp::ColorType::Rgba8)
+                .map_err(|e| encoding_error(image::ImageFormat::WebP, e))
         }
         ImageFormat::Avif => {
             // Accepted limitation: the image crate's AVIF encoder is 8-bit only
@@ -127,12 +135,14 @@ fn write_image(
             // libavif bindings for 16-bit and ICC support.
             // Speed 4 matches the `cavif` default: a reasonable size/time tradeoff.
             let rgba = image.encode_8(&encoder);
-            let mut avif = AvifEncoder::new_with_speed_quality(writer, 4, options.jpeg_quality);
+            let mut file = Vec::new();
+            let mut avif = AvifEncoder::new_with_speed_quality(&mut file, 4, options.jpeg_quality);
             if let Some(exif) = metadata.exif() {
                 avif.set_exif_metadata(exif)
                     .map_err(image::ImageError::Unsupported)?;
             }
-            rgba.write_with_encoder(avif)
+            rgba.write_with_encoder(avif)?;
+            write_with_xmp(file, &metadata, format, writer)
         }
         ImageFormat::Tiff => tiff_file::write(
             image,
@@ -142,19 +152,47 @@ fn write_image(
             profile,
             writer,
         )
-        .map_err(|e| {
-            let format = image::ImageFormat::Tiff.into();
-            image::ImageError::Encoding(EncodingError::new(format, e))
-        }),
+        .map_err(|e| encoding_error(image::ImageFormat::Tiff, e)),
         _ => {
-            let mut png = PngEncoder::new(writer);
+            let mut file = Vec::new();
+            let mut png = PngEncoder::new(&mut file);
             add_metadata(&mut png, metadata.exif(), profile)?;
             match options.bit_depth {
                 BitDepth::Eight => image.encode_8(&encoder).write_with_encoder(png),
                 BitDepth::Sixteen => image.encode_16(&encoder).write_with_encoder(png),
-            }
+            }?;
+            write_with_xmp(file, &metadata, format, writer)
         }
     }
+}
+
+/// Write a finished file and add XMP to it.
+fn write_with_xmp(
+    file: Vec<u8>,
+    metadata: &Metadata,
+    format: ImageFormat,
+    writer: &mut impl Write,
+) -> image::ImageResult<()> {
+    let Some(xmp) = metadata.xmp() else {
+        return Ok(writer.write_all(&file)?);
+    };
+    let (result, kind) = match format {
+        ImageFormat::Jpeg => (embed_xmp::into_jpeg(&file, &xmp), image::ImageFormat::Jpeg),
+        ImageFormat::Avif => (embed_xmp::into_avif(&file, &xmp), image::ImageFormat::Avif),
+        _ => (embed_xmp::into_png(&file, &xmp), image::ImageFormat::Png),
+    };
+    let result = result.ok_or_else(|| {
+        let reason = "the metadata is too large for this format, try without edits or keywords";
+        encoding_error(kind, reason)
+    })?;
+    Ok(writer.write_all(&result)?)
+}
+
+fn encoding_error(
+    format: image::ImageFormat,
+    error: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+) -> image::ImageError {
+    image::ImageError::Encoding(EncodingError::new(format.into(), error))
 }
 
 fn add_metadata(
@@ -224,7 +262,10 @@ fn detect_format(path: &Path) -> Result<ImageFormat, ImageError> {
 
 #[cfg(test)]
 mod tests {
+    use lumenark_core::MetadataParts;
+
     use super::*;
+    use crate::metadata::ExifInfo;
 
     fn with_quality(jpeg_quality: u8) -> EncodeOptions {
         EncodeOptions {
@@ -606,5 +647,136 @@ mod tests {
             panic!("not 8 bits");
         };
         assert_eq!(pixels[..4], [10, 20, 30, 128]);
+    }
+
+    /// EXIF data with maker, copyright, and position.
+    fn exif_with_location() -> Vec<u8> {
+        use exif::{Field, In, Rational, Tag, Value};
+        let text = |text: &str| Value::Ascii(vec![text.into()]);
+        let degrees = |values: [u32; 3]| {
+            let values = values.map(|num| Rational { num, denom: 1 });
+            Value::Rational(values.to_vec())
+        };
+        let fields = [
+            (Tag::Make, text("Cam")),
+            (Tag::Copyright, text("Someone")),
+            (Tag::GPSLatitudeRef, text("S")),
+            (Tag::GPSLatitude, degrees([48, 30, 0])),
+            (Tag::GPSLongitudeRef, text("E")),
+            (Tag::GPSLongitude, degrees([2, 15, 36])),
+        ];
+        let fields = fields.map(|(tag, value)| Field {
+            tag,
+            ifd_num: In::PRIMARY,
+            value,
+        });
+        let mut writer = exif::experimental::Writer::new();
+        fields.iter().for_each(|field| writer.push_field(field));
+        let mut content = std::io::Cursor::new(Vec::new());
+        writer.write(&mut content, true).unwrap();
+        content.into_inner()
+    }
+
+    #[test]
+    fn test_metadata_of_exports() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = LinearImage::from(RgbaImage::from_pixel(9, 7, Rgba([200, 90, 30, 255])));
+        let orientation = crate::Orientation::default();
+        let metadata = Metadata::new(Some(exif_with_location()), orientation);
+        let xmp = format!("<x>{}</x>", "ä".repeat(1000));
+        let current = ExifInfo::default();
+        let without_location = MetadataParts {
+            location: false,
+            ..MetadataParts::ALL
+        };
+        for name in ["a.jpg", "a.png", "a.tiff", "a.webp", "a.avif"] {
+            let path = dir.path().join(name);
+            let encode = |metadata: &Metadata| {
+                encode_image(&image, metadata, &path, with_quality(90)).unwrap();
+                std::fs::read(&path).unwrap()
+            };
+            let all = metadata.for_export(MetadataParts::ALL, &current, Some(xmp.clone()));
+            let file = encode(&all);
+            let contains = |file: &[u8], text: &[u8]| file.windows(text.len()).any(|w| w == text);
+            assert!(contains(&file, xmp.as_bytes()), "{name}");
+            // There is no decoder for AVIF files here.
+            if name != "a.avif" {
+                let info = crate::photo_info(&path).unwrap();
+                assert_eq!(info.xmp.as_ref(), Some(&xmp), "{name}");
+                assert_eq!(info.exif.location, Some([-48.5, 2.26]), "{name}");
+                assert_eq!(info.exif.copyright.as_deref(), Some("Someone"));
+                let image = crate::decode_image(&path).unwrap().image;
+                assert_eq!(image.dimensions(), (9, 7), "{name}");
+
+                encode(&metadata.for_export(without_location, &current, None));
+                let info = crate::photo_info(&path).unwrap();
+                assert_eq!((info.exif.location, info.xmp), (None, None), "{name}");
+                assert_eq!(info.exif.copyright.as_deref(), Some("Someone"));
+            }
+            let file = encode(&metadata.for_export(MetadataParts::NONE, &current, None));
+            assert!(!contains(&file, b"Someone") && !contains(&file, b"Cam\0"));
+        }
+    }
+
+    #[test]
+    fn test_other_metadata_in_exif_is_not_exported() {
+        use exif::{Field, In, Tag, Value};
+        let (secret, notes) = (b"XMP with a location", b"Notes of the camera");
+        let field = |tag, value| Field {
+            tag,
+            ifd_num: In::PRIMARY,
+            value,
+        };
+        let fields = [
+            field(Tag::Make, Value::Ascii(vec![b"Cam".into()])),
+            field(Tag(exif::Context::Tiff, 700), Value::Byte(secret.to_vec())),
+            field(Tag::Copyright, Value::Ascii(vec![b"Someone".into()])),
+            field(Tag::MakerNote, Value::Undefined(notes.to_vec(), 0)),
+        ];
+        for is_little in [false, true] {
+            let mut writer = exif::experimental::Writer::new();
+            fields.iter().for_each(|field| writer.push_field(field));
+            let mut content = std::io::Cursor::new(Vec::new());
+            writer.write(&mut content, is_little).unwrap();
+            let content = content.into_inner();
+            let find = |data: &[u8], text: &[u8]| data.windows(text.len()).position(|w| w == text);
+            assert!(find(&content, secret).is_some());
+            let metadata = Metadata::new(Some(content.clone()), crate::Orientation::default());
+            let current = ExifInfo::default();
+            let export = metadata.for_export(MetadataParts::ALL, &current, None);
+            let export = export.exif().unwrap();
+            assert_eq!(find(&export, secret), None);
+            // At the same position.
+            assert_eq!(find(&export, notes), find(&content, notes));
+            let info = ExifInfo::read(export);
+            assert_eq!(info.copyright.as_deref(), Some("Someone"));
+        }
+        for damaged in [
+            &b"II"[..],
+            b"II*\0\xff\xff\xff\xff",
+            b"II*\0\x08\0\0\0\xff\xff",
+        ] {
+            let metadata = Metadata::new(Some(damaged.into()), crate::Orientation::default());
+            let export = metadata.for_export(MetadataParts::ALL, &ExifInfo::default(), None);
+            assert_eq!(export, Metadata::default());
+        }
+    }
+
+    #[test]
+    fn test_outdated_exif_is_not_exported() {
+        let orientation = crate::Orientation::default();
+        let metadata = Metadata::new(Some(exif_with_location()), orientation);
+        let stored = ExifInfo::read(metadata.exif().unwrap());
+        let same = metadata.for_export(MetadataParts::ALL, &stored, None);
+        assert_eq!(same, metadata);
+        let current = ExifInfo {
+            copyright: Some("Another".into()),
+            location: Some([1.0, 2.0]),
+            ..ExifInfo::default()
+        };
+        let export = metadata.for_export(MetadataParts::ALL, &current, None);
+        let info = ExifInfo::read(export.exif().unwrap());
+        assert_eq!((info.copyright, info.location), (None, None));
+        assert_eq!(export.shot().camera_maker.as_deref(), Some("Cam"));
     }
 }

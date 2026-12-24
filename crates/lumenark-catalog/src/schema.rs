@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     PROJECTS,
     PROJECT_SETTINGS,
     SIDECARS,
+    DESCRIPTIONS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -200,6 +201,28 @@ END;
 CREATE TRIGGER sidecar_image_deleted AFTER DELETE ON images
 BEGIN
     DELETE FROM sidecars WHERE image_id = OLD.id;
+END;
+";
+
+/// Version 9: texts and the place that describe photos, and whether the capture time is known.
+const DESCRIPTIONS: &str = "
+ALTER TABLE images ADD COLUMN title TEXT;
+ALTER TABLE images ADD COLUMN caption TEXT;
+ALTER TABLE images ADD COLUMN copyright TEXT;
+ALTER TABLE images ADD COLUMN creator TEXT;
+ALTER TABLE images ADD COLUMN latitude REAL;
+ALTER TABLE images ADD COLUMN longitude REAL;
+ALTER TABLE images ADD COLUMN has_capture_time INTEGER NOT NULL DEFAULT 0;
+
+CREATE TRIGGER sidecar_description
+AFTER UPDATE OF title, caption, copyright, creator, latitude, longitude, captured_at ON images
+WHEN (OLD.title, OLD.caption, OLD.copyright, OLD.creator, OLD.latitude, OLD.longitude,
+      OLD.captured_at)
+    IS NOT (NEW.title, NEW.caption, NEW.copyright, NEW.creator, NEW.latitude, NEW.longitude,
+      NEW.captured_at)
+BEGIN
+    INSERT INTO sidecars (image_id) VALUES (NEW.id)
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
 END;
 ";
 

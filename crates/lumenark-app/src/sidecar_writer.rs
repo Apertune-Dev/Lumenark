@@ -183,6 +183,12 @@ impl LumenarkApp {
         if report.without_sidecar > 0 {
             parts.push(format!("{} without a sidecar", report.without_sidecar));
         }
+        if report.edits_of_others > 0 {
+            let count = report.edits_of_others;
+            parts.push(format!(
+                "{count} without edits, which belong to a removed copy"
+            ));
+        }
         let text = format!("Metadata: {}", parts.join(", "));
         match report.failed.first() {
             Some(first) => {

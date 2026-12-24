@@ -48,6 +48,7 @@ pub struct Settings {
     pub export_sharpen_amount: f32,
     /// What to do when the export destination already exists.
     pub export_overwrite_policy: lumenark_services::OverwritePolicy,
+    pub export_metadata: lumenark_core::ExportMetadata,
     pub screen: Screen,
     pub soft_proof: SoftProofSettings,
     pub watermark: WatermarkSettings,
@@ -184,6 +185,7 @@ impl Default for Settings {
             export_sharpen_preset: None,
             export_sharpen_amount: 30.0,
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
+            export_metadata: lumenark_core::ExportMetadata::default(),
             screen: Screen::default(),
             soft_proof: SoftProofSettings::default(),
             watermark: WatermarkSettings::default(),

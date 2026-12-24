@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+use crate::description::Description;
 use crate::library::{ColorLabel, Flag};
 
 /// Compute a BLAKE3 content hash of a file.
@@ -193,6 +194,11 @@ pub struct ImageRef {
     /// When the photo was taken, in the time zone of the camera. The modification
     /// time of the file if the camera did not store it.
     pub captured_at: Option<NaiveDateTime>,
+    /// Whether the camera or another application stored the capture time.
+    #[serde(default)]
+    pub has_capture_time: bool,
+    #[serde(default)]
+    pub description: Description,
     /// 0 to 5 stars.
     pub rating: u8,
     pub label: Option<ColorLabel>,
@@ -226,6 +232,8 @@ impl ImageRef {
             file_hash,
             imported_at: Utc::now(),
             captured_at: None,
+            has_capture_time: false,
+            description: Description::default(),
             rating: 0,
             label: None,
             flag: Flag::default(),

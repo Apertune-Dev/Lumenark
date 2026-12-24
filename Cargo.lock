@@ -2572,6 +2572,7 @@ dependencies = [
  "flate2",
  "half",
  "image",
+ "image-webp",
  "kamadak-exif",
  "lumenark-core",
  "moxcms",

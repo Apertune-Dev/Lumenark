@@ -4,11 +4,12 @@
 
 use std::collections::HashMap;
 
-use lumenark_core::{EditGraph, Flag, ImageId, Keyword, KeywordId};
+use chrono::NaiveDateTime;
+use lumenark_core::{Description, EditGraph, Flag, ImageId, Keyword, KeywordId};
 use rusqlite::params;
 
 use crate::error::CatalogError;
-use crate::store::{Catalog, image_id};
+use crate::store::{CAPTURE_TIME, Catalog, image_id};
 
 /// What the catalog knows about a photo and an XMP file can contain.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -20,11 +21,25 @@ pub struct PhotoMetadata {
     pub keywords: Vec<Vec<String>>,
     /// `None` if there are none.
     pub edits: Option<EditGraph>,
+    pub description: Description,
+    /// `None` if neither the camera nor another application stored it.
+    pub captured_at: Option<NaiveDateTime>,
 }
 
 impl PhotoMetadata {
+    /// Whether there is nothing that people decide while they edit and sort photos. Cameras
+    /// describe most photos, which is not a reason for a sidecar.
     pub fn is_empty(&self) -> bool {
-        *self == Self::default()
+        let Self {
+            rating,
+            label,
+            flag,
+            keywords,
+            edits,
+            ..
+        } = self;
+        let is_unsorted = *rating == 0 && label.is_none() && *flag == Flag::None;
+        is_unsorted && keywords.is_empty() && edits.is_none()
     }
 }
 
@@ -127,10 +142,27 @@ impl Catalog {
         metadata: &PhotoMetadata,
     ) -> Result<(), CatalogError> {
         let label = metadata.label.map(lumenark_core::ColorLabel::as_str);
+        let (description, captured_at) = (&metadata.description, metadata.captured_at);
         let rating = metadata.rating.min(lumenark_core::MAX_RATING);
         let changed = self.conn.execute(
-            "UPDATE images SET rating = ?1, label = ?2, flag = ?3 WHERE id = ?4",
-            params![rating, label, metadata.flag.as_number(), id.to_string()],
+            "UPDATE images SET rating = ?1, label = ?2, flag = ?3, title = ?4, caption = ?5,
+                 copyright = ?6, creator = ?7, latitude = ?8, longitude = ?9,
+                 captured_at = COALESCE(?10, captured_at),
+                 has_capture_time = has_capture_time OR ?10 IS NOT NULL
+             WHERE id = ?11",
+            params![
+                rating,
+                label,
+                metadata.flag.as_number(),
+                description.title,
+                description.caption,
+                description.copyright,
+                description.creator,
+                description.location.map(|[latitude, _]| latitude),
+                description.location.map(|[_, longitude]| longitude),
+                captured_at.map(|time| time.format(CAPTURE_TIME).to_string()),
+                id.to_string()
+            ],
         )?;
         if changed == 0 {
             return Err(CatalogError::ImageNotFound(id.to_string()));
@@ -163,8 +195,18 @@ impl Catalog {
         Ok(())
     }
 
-    /// The catalog contains everything of the sidecar now, so there is nothing to write.
-    pub(crate) fn mark_sidecar_as_read(&self, id: ImageId) -> Result<(), CatalogError> {
+    /// The catalog contains everything of the files now, so there is nothing to write.
+    pub(crate) fn mark_sidecar_as_current(
+        &self,
+        id: ImageId,
+        has_sidecar: bool,
+    ) -> Result<(), CatalogError> {
+        if !has_sidecar {
+            // One that appears later is not known.
+            let sql = "DELETE FROM sidecars WHERE image_id = ?1";
+            self.conn.execute(sql, [id.to_string()])?;
+            return Ok(());
+        }
         self.conn.execute(
             "INSERT INTO sidecars (image_id, change, written, is_known) VALUES (?1, 0, 0, 1)
              ON CONFLICT (image_id) DO UPDATE SET written = change, is_known = 1",
@@ -276,6 +318,12 @@ mod tests {
             flag: Flag::Pick,
             keywords: vec![vec!["Italy".into(), "a/b".into()], vec![]],
             edits: None,
+            description: Description {
+                title: Some("Title".into()),
+                location: Some([-48.5, 2.25]),
+                ..Description::default()
+            },
+            captured_at: chrono::DateTime::UNIX_EPOCH.naive_utc().into(),
         };
         catalog.replace_metadata(id, &metadata).unwrap();
         let (image, _) = catalog.get_image(id).unwrap();

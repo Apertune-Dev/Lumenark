@@ -9,13 +9,14 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use chrono::NaiveDateTime;
-use lumenark_catalog::{Catalog, NewPhoto, PhotoMetadata};
+use lumenark_catalog::{Catalog, NewPhoto};
 use lumenark_core::{FolderId, ImageRef, compute_file_hash};
 use lumenark_image::photo_info;
 use tracing::{info, warn};
 
 use crate::error::ServiceError;
 use crate::import::{capture_time, supported_format};
+use crate::photo_metadata::{FoundMetadata, find_metadata};
 use crate::sidecar;
 use crate::usb_camera::{CameraConnection, CameraFile, StagingFolder, UsbCamera, find_usb_cameras};
 
@@ -394,19 +395,20 @@ impl ImportJob {
         report: &mut ImportReport,
     ) -> Result<Option<ImportedFile>, ServiceError> {
         if let Some(existing) = self.catalog.find_by_path(source)? {
-            self.add_to_library(existing, folders, None)?;
+            self.add_to_library(existing, folders, FoundMetadata::default())?;
             report.duplicates += 1;
             return Ok(None);
         }
 
         let format = supported_format(source)?;
         let info = photo_info(source)?;
-        let captured_at = capture_time(source, info.captured_at);
+        let mut found = find_metadata(source, &info);
+        let captured_at = capture_time(source, found.metadata.captured_at);
         let file_hash = compute_file_hash(source)?;
 
         let same = self.catalog.find_by_hash(&file_hash)?;
         if let Some(existing) = same.iter().find(|image| image.path.exists()) {
-            self.add_to_library(existing.clone(), folders, None)?;
+            self.add_to_library(existing.clone(), folders, FoundMetadata::default())?;
             report.duplicates += 1;
             return Ok(None);
         }
@@ -422,21 +424,12 @@ impl ImportJob {
                 let path = stored.path.clone();
                 let mut image = ImageRef::new(path, width, height, format, file_hash);
                 image.captured_at = captured_at;
-                let sidecar = match sidecar::read_for(source) {
-                    Ok(Some(sidecar)) => {
-                        report.with_sidecar += 1;
-                        for name in sidecar.foreign_edits {
-                            *report.foreign_edits.entry(name).or_default() += 1;
-                        }
-                        Some(sidecar.metadata)
-                    }
-                    Ok(None) => None,
-                    Err(e) => {
-                        report.failed_sidecars.push(e);
-                        None
-                    }
-                };
-                self.add_to_library(image, folders.clone(), sidecar)
+                report.with_sidecar += usize::from(found.has_sidecar);
+                report.failed_sidecars.extend(found.failed.take());
+                for name in &found.foreign_edits {
+                    *report.foreign_edits.entry(name).or_default() += 1;
+                }
+                self.add_to_library(image, folders.clone(), found)
             }
         };
         if let Err(e) = result {
@@ -448,7 +441,7 @@ impl ImportJob {
         }
         if let Some(mut found_again) = same.first().cloned() {
             found_again.path.clone_from(&stored.path);
-            self.add_to_library(found_again, folders, None)?;
+            self.add_to_library(found_again, folders, FoundMetadata::default())?;
         }
         if same.is_empty() {
             report.added += 1;
@@ -477,7 +470,7 @@ impl ImportJob {
         &self,
         image: ImageRef,
         folders: Vec<String>,
-        sidecar: Option<PhotoMetadata>,
+        found: FoundMetadata,
     ) -> Result<(), ServiceError> {
         let subfolders = if self.options.recreate_folders {
             folders
@@ -487,7 +480,8 @@ impl ImportJob {
         let photo = NewPhoto {
             image,
             subfolders,
-            sidecar,
+            metadata: found.metadata,
+            has_sidecar: found.has_sidecar,
         };
         self.catalog.add_photos(&[photo], self.options.folder)?;
         Ok(())

@@ -16,6 +16,7 @@ mod layers;
 mod library;
 mod onnx_provider;
 mod photo_import;
+mod photo_metadata;
 mod repair_search;
 mod repairs;
 mod session;

@@ -28,6 +28,9 @@ const MAIN_TAGS: [exif::Tag; 8] = [
     exif::Tag(Context::Tiff, 0x4746),
 ];
 
+/// The tag of XMP.
+pub const XMP: u16 = 700;
+
 pub fn write(
     image: &LinearImage,
     colors: &Encoder,
@@ -43,6 +46,7 @@ pub fn write(
         gps: write_directory(&mut file, &fields, Context::Gps)?,
         fields,
         profile,
+        xmp: metadata.xmp(),
     };
     let size = image.dimensions();
     match (bit_depth, image.is_opaque()) {
@@ -70,6 +74,7 @@ struct MainTags {
     exif: Option<u32>,
     gps: Option<u32>,
     profile: Option<Vec<u8>>,
+    xmp: Option<Vec<u8>>,
 }
 
 fn without_alpha<T: Copy>(pixels: &[T]) -> Vec<T> {
@@ -106,6 +111,9 @@ where
     }
     if let Some(profile) = &tags.profile {
         write_bytes(directory, Tag::IccProfile, Type::UNDEFINED, profile)?;
+    }
+    if let Some(xmp) = &tags.xmp {
+        write_bytes(directory, Tag::Unknown(XMP), Type::BYTE, xmp)?;
     }
     if C::BITS_PER_SAMPLE.len() == 4 {
         let alpha = [ExtraSamples::UnassociatedAlpha];

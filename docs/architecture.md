@@ -138,8 +138,9 @@ power-user feature — the underlying data model supports both representations.
 - Schema versioned with migrations. Catalog file is self-contained and
   backed up as a unit.
 - **XMP sidecars** written alongside originals for portability (opt-in
-  in the settings). The catalog wins (ADR-027). Ratings, labels, and keywords
-  of Lightroom/darktable are read when importing, but not their edits.
+  in the settings). The catalog wins (ADR-027). Metadata of
+  Lightroom/darktable is read from sidecars and photos when importing, but not
+  their edits. Exports contain the metadata of the catalog, or a part of it.
 
 ### 4. AI provider abstraction
 

@@ -12,13 +12,15 @@ use std::time::Instant;
 
 use lumenark_catalog::{Catalog, HistorySave, PendingSidecar, PhotoMetadata};
 use lumenark_core::{EditGraph, Flag, ImageFormat, ImageId, ImageRef};
+use lumenark_image::photo_info;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 
 use crate::error::ServiceError;
 use crate::history::History;
 use crate::photo_import::FailedFile;
-use crate::xmp::{Sidecar, read, update};
+use crate::photo_metadata::fill_from_photo;
+use crate::xmp::{Sidecar, contains_description, read, update};
 
 /// How many photos are recorded as written at once.
 const BATCH: usize = 50;
@@ -71,6 +73,8 @@ pub struct ReimportReport {
     pub replaced: Vec<ImageId>,
     /// Photos without a sidecar, and virtual copies, which never have one.
     pub without_sidecar: usize,
+    /// Photos whose sidecar has edits of another virtual copy, which were not used.
+    pub edits_of_others: usize,
     pub failed: Vec<FailedFile>,
 }
 
@@ -160,8 +164,13 @@ pub fn reimport_sidecars(
             report.without_sidecar += 1;
             continue;
         }
-        let metadata = match read_for(&image.path) {
-            Ok(Some(sidecar)) => sidecar.metadata,
+        let mut metadata = match read_for(&image.path) {
+            Ok(Some(mut sidecar)) => {
+                if is_of_other_copy(&image, &sidecar) && sidecar.metadata.edits.take().is_some() {
+                    report.edits_of_others += 1;
+                }
+                sidecar.metadata
+            }
             Ok(None) => {
                 report.without_sidecar += 1;
                 continue;
@@ -171,6 +180,11 @@ pub fn reimport_sidecars(
                 continue;
             }
         };
+        // Like when importing it.
+        match photo_info(&image.path) {
+            Ok(info) => fill_from_photo(&mut metadata, &image.path, &info),
+            Err(_) => metadata.description.fill(image.description),
+        }
         if let Some(mut edits) = metadata.edits.clone() {
             edits.image_id = *id;
             let mut history = History::load_from(catalog, *id, &graph)?;
@@ -195,6 +209,13 @@ pub fn reimport_sidecars(
 fn is_first(catalog: &Catalog, image: &ImageRef) -> Result<bool, ServiceError> {
     let first = catalog.find_by_path(&image.path)?;
     Ok(first.is_some_and(|first| first.id == image.id))
+}
+
+/// Whether a sidecar was written for the first entry of a photo, which was removed since then.
+/// Those of other catalogs have unknown IDs, too, but belong to first entries.
+fn is_of_other_copy(image: &ImageRef, sidecar: &Sidecar) -> bool {
+    let id = image.id.to_string();
+    image.variant > 0 && sidecar.variant.as_ref().is_some_and(|other| *other != id)
 }
 
 fn read_file(path: &Path) -> Result<Sidecar, ServiceError> {
@@ -324,7 +345,7 @@ fn write_photo(
     if !path.is_file() {
         return Err(ServiceError::PhotoMissing);
     }
-    let metadata = metadata_of(catalog, photo)?;
+    let metadata = metadata_of(Some(catalog), photo)?;
     let mut targets = find(path);
     if !pending.is_known {
         for target in &targets {
@@ -375,14 +396,16 @@ fn has_more(file: &PhotoMetadata, catalog: &PhotoMetadata) -> bool {
     let is_unflagged = file.flag == Flag::None || file.flag == catalog.flag;
     let is_unedited = file.edits.is_none() || edits(file) == edits(catalog);
     let has_same = is_unrated && is_unlabeled && is_unflagged && is_unedited;
-    !has_same || !file.keywords.iter().all(is_known)
+    !has_same || !file.keywords.iter().all(is_known) || !contains_description(catalog, file)
 }
 
-fn metadata_of(
-    catalog: &Catalog,
+/// What the catalog knows about a photo.
+pub(crate) fn metadata_of(
+    catalog: Option<&Catalog>,
     (image, graph): (&ImageRef, &EditGraph),
 ) -> Result<PhotoMetadata, ServiceError> {
-    let mut keywords = catalog.keyword_names(image.id)?;
+    let keywords = catalog.map(|catalog| catalog.keyword_names(image.id));
+    let mut keywords = keywords.transpose()?.unwrap_or_default();
     keywords.sort();
     Ok(PhotoMetadata {
         rating: image.rating,
@@ -390,6 +413,8 @@ fn metadata_of(
         flag: image.flag,
         keywords,
         edits: (*graph != EditGraph::new(image.id)).then(|| graph.clone()),
+        description: image.description.clone(),
+        captured_at: image.captured_at.filter(|_| image.has_capture_time),
     })
 }
 
@@ -593,6 +618,35 @@ mod tests {
         std::fs::write(setup.path("a.cr3.xmp"), sidecar(3, "Rome")).unwrap();
         reimport_sidecars(&setup.catalog, &[id]).unwrap();
         assert_eq!(setup.catalog.get_image(id).unwrap().1, edited);
+    }
+
+    #[test]
+    fn test_copies_do_not_get_edits_of_the_removed_first_entry() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        let mut graph = EditGraph::new(id);
+        graph.base.light.exposure = 1.0;
+        setup.catalog.update_edit_graph(id, &graph).unwrap();
+        setup.catalog.set_rating(&[id], 4).unwrap();
+        setup.write(LONG);
+        let copy = setup.catalog.create_variant(id).unwrap().id;
+        let own = EditGraph::new(copy);
+        setup.catalog.update_edit_graph(copy, &own).unwrap();
+        setup.catalog.set_rating(&[copy], 1).unwrap();
+        setup.catalog.delete_images(&[id]).unwrap();
+
+        let report = reimport_sidecars(&setup.catalog, &[copy]).unwrap();
+        assert_eq!((report.replaced, report.edits_of_others), (vec![copy], 1));
+        let (image, graph) = setup.catalog.get_image(copy).unwrap();
+        assert_eq!((image.rating, graph), (4, own));
+
+        // The first entry in another catalog has another ID, but uses all of it.
+        setup.catalog.delete_images(&[copy]).unwrap();
+        let id = setup.photo("a.cr3");
+        let report = reimport_sidecars(&setup.catalog, &[id]).unwrap();
+        assert_eq!(report.edits_of_others, 0);
+        let (_, graph) = setup.catalog.get_image(id).unwrap();
+        assert_eq!(graph.base.light.exposure, 1.0);
     }
 
     #[test]

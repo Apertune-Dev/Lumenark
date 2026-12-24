@@ -4,13 +4,14 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lumenark_catalog::Catalog;
+use lumenark_catalog::{Catalog, PhotoMetadata};
 use lumenark_core::{
-    EditGraph, ImageFormat, ImageId, OutputSharpening, ResizeTarget, WatermarkConfig,
+    EditGraph, ExportMetadata, ImageFormat, ImageId, MetadataParts, OutputSharpening, ResizeTarget,
+    WatermarkConfig,
 };
 use lumenark_image::{
-    EncodeOptions, Metadata, Photo, Renderer, apply_watermark, encode_image, resize_image,
-    sharpen_for_export,
+    EncodeOptions, ExifInfo, Metadata, Photo, Renderer, apply_watermark, encode_image,
+    resize_image, sharpen_for_export,
 };
 use same_file::Handle;
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,8 @@ use tracing::info;
 use crate::error::ServiceError;
 use crate::import::load_photo;
 use crate::session::ImageSession;
+use crate::sidecar::metadata_of;
+use crate::xmp;
 
 /// How to handle the case where the export destination already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -97,6 +100,11 @@ pub struct ExportJob {
     output_sharpening: Option<OutputSharpening>,
     /// Optional text watermark applied after sharpening, before encoding.
     watermark: Option<WatermarkConfig>,
+    /// Which of the metadata the file contains.
+    parts: MetadataParts,
+    /// What the catalog knows about the photo.
+    current: PhotoMetadata,
+    id: ImageId,
     policy: OverwritePolicy,
 }
 
@@ -126,7 +134,15 @@ impl ExportJob {
             let images = catalog.list_images()?;
             originals.extend(images.into_iter().map(|image| image.path));
         }
+        let id = session.image_ref.id;
+        // The rating and others could have changed in the library in the meantime.
+        let stored = catalog.map(|catalog| catalog.get_image(id)).transpose()?;
+        let image = stored.map_or_else(|| session.image_ref.clone(), |(image, _)| image);
+        let current = metadata_of(catalog, (&image, &session.graph))?;
         Ok(Self {
+            parts: MetadataParts::ALL,
+            current,
+            id,
             photo: Arc::clone(&session.photo),
             metadata: Arc::clone(&session.metadata),
             graph: session.graph.clone(),
@@ -145,6 +161,12 @@ impl ExportJob {
     /// Set output sharpening to apply after resizing, before encoding.
     pub fn with_output_sharpening(mut self, sharpening: Option<OutputSharpening>) -> Self {
         self.output_sharpening = sharpening;
+        self
+    }
+
+    /// Choose which metadata the file contains. The default is everything except for edits.
+    pub fn with_metadata(mut self, metadata: ExportMetadata) -> Self {
+        self.parts = metadata.parts();
         self
     }
 
@@ -184,9 +206,23 @@ impl ExportJob {
         if let Some(watermark) = &self.watermark {
             apply_watermark(&mut image, watermark)?;
         }
-        encode_image(&image, &self.metadata, &path, self.options)?;
+        encode_image(&image, &self.exported_metadata()?, &path, self.options)?;
         info!(path = %path.display(), "Exported image");
         Ok(ExportOutcome::Written(path))
+    }
+
+    fn exported_metadata(&self) -> Result<Metadata, ServiceError> {
+        let xmp = xmp::for_export(&self.current, self.parts, self.id)?;
+        let description = self.current.description.clone();
+        let current = ExifInfo {
+            captured_at: self.current.captured_at,
+            location: description.location,
+            creator: description.creator,
+            copyright: description.copyright,
+            description: description.caption,
+            rating: Some(self.current.rating),
+        };
+        Ok(self.metadata.for_export(self.parts, &current, xmp))
     }
 
     /// Copy the original RAW file to the destination as a DNG export.
@@ -262,6 +298,8 @@ pub struct ExportRun {
     pub overwrite_policy: OverwritePolicy,
     /// Optional text watermark applied before encoding.
     pub watermark: Option<WatermarkConfig>,
+    /// Which metadata the files contain. Copies of originals always have all of theirs.
+    pub metadata: ExportMetadata,
 }
 
 /// Export multiple photos from the catalog to a folder.
@@ -334,6 +372,7 @@ fn export_one_photo(
         run.overwrite_policy,
     )?
     .with_output_sharpening(run.output_sharpening)
+    .with_metadata(run.metadata)
     .with_watermark(run.watermark.clone());
     let outcome = job.run(renderer)?;
     Ok((filename, outcome))

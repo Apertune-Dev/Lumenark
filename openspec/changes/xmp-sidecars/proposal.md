@@ -2,10 +2,12 @@
 
 ## Summary
 
-Read ratings, labels, flags, keywords, and Lumenark edits from XMP sidecars when importing, write
-them after changes if the user turns that on, and re-import them on request.
+Read ratings, labels, flags, keywords, titles, captions, copyright, creators, locations, capture
+times, and Lumenark edits from XMP sidecars and from XMP inside of photos when importing. Write
+sidecars after changes if the user turns that on, and re-import them on request. Let users choose
+which metadata exports contain.
 
-This implements phase C and the sidecar part of phase A of [hybrid-xmp](../hybrid-xmp/) (ADR-027).
+This implements phases A, B, and C of [hybrid-xmp](../hybrid-xmp/) (ADR-027).
 
 ## Why
 
@@ -14,6 +16,6 @@ both cannot see in one application what they did in the other.
 
 ## Out of scope
 
-- XMP inside of photos and exports (phase B, and the rest of phase A)
-- Caption, copyright, creator, and location. The catalog has no fields for them yet
+- Editing titles, captions, copyright, creators, and locations
+- The older IPTC format (IIM). Its fields are written as XMP, which is what IPTC recommends
 - Using edits of other applications (rejected in ADR-027)

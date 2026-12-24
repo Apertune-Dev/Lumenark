@@ -59,6 +59,18 @@ impl<'a> Properties<'a> {
         })
     }
 
+    /// A text that can have translations.
+    pub fn text(&self, property: Property) -> Option<&'a str> {
+        const LANGUAGE: (&str, &str) = ("http://www.w3.org/XML/1998/namespace", "lang");
+        let element = self.element(property)?;
+        let items = element.descendants();
+        let mut items: Vec<_> = items.filter(|n| n.has_tag_name((RDF, "li"))).collect();
+        items.sort_by_key(|item| item.attribute(LANGUAGE) != Some("x-default"));
+        let text = items.iter().find_map(|item| item.text().map(str::trim));
+        let text = text.or_else(|| self.value(property));
+        text.filter(|text| !text.is_empty())
+    }
+
     /// The texts in a list.
     pub fn list(&self, property: Property) -> Vec<&'a str> {
         let Some(element) = self.element(property) else {
@@ -158,11 +170,21 @@ pub(super) struct NewProperties {
     pub namespaces: Vec<(&'static str, &'static str)>,
     pub values: Vec<(&'static str, String)>,
     pub lists: Vec<(&'static str, Vec<String>)>,
+    /// Texts that can have translations.
+    pub translated: Vec<(&'static str, String)>,
+    /// Lists with an order.
+    pub sequences: Vec<(&'static str, Vec<String>)>,
     /// Like values, for long texts.
     pub texts: Vec<(&'static str, String)>,
 }
 
 impl NewProperties {
+    pub fn add_namespace(&mut self, prefix: &'static str, namespace: &'static str) {
+        if !self.namespaces.contains(&(prefix, namespace)) {
+            self.namespaces.push((prefix, namespace));
+        }
+    }
+
     fn description(&self, about: &str, rdf: &str) -> String {
         let mut xml = format!("<{rdf}Description");
         // Attributes without a prefix do not belong to the default namespace.
@@ -178,12 +200,19 @@ impl NewProperties {
             xml += &format!("\n    {name}=\"{}\"", escape(value));
         }
         xml += ">\n";
-        for (name, items) in &self.lists {
-            xml += &format!("   <{name}>\n    <{rdf}Bag>\n");
+        for (name, text) in &self.translated {
+            let text = escape(text);
+            let item = format!("<{rdf}li xml:lang=\"x-default\">{text}</{rdf}li>");
+            xml += &format!("   <{name}><{rdf}Alt>{item}</{rdf}Alt></{name}>\n");
+        }
+        let lists = self.lists.iter().map(|list| ("Bag", list));
+        let lists = lists.chain(self.sequences.iter().map(|list| ("Seq", list)));
+        for (kind, (name, items)) in lists {
+            xml += &format!("   <{name}>\n    <{rdf}{kind}>\n");
             for item in items {
                 xml += &format!("     <{rdf}li>{}</{rdf}li>\n", escape(item));
             }
-            xml += &format!("    </{rdf}Bag>\n   </{name}>\n");
+            xml += &format!("    </{rdf}{kind}>\n   </{name}>\n");
         }
         for (name, text) in &self.texts {
             xml += &format!("   <{name}>{}</{name}>\n", escape(text));
@@ -200,6 +229,8 @@ fn escape(text: &str) -> String {
             '<' => result.push_str("&lt;"),
             '>' => result.push_str("&gt;"),
             '"' => result.push_str("&quot;"),
+            // Without this, attributes would lose them.
+            '\n' | '\r' | '\t' => result.push_str(&format!("&#{};", u32::from(c))),
             // XML cannot contain others.
             c if c.is_control() => result.push(' '),
             '\u{FFFE}' | '\u{FFFF}' => {}

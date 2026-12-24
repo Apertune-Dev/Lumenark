@@ -10,6 +10,8 @@ dependency already, and replaces only their text. Everything else stays byte for
 
 - Replaced: `xmp:Rating`, `xmp:Label`, `dc:subject`, `lr:hierarchicalSubject`, and everything in
   the namespace `lumenark:`
+- Replaced only if the catalog has another value: title, caption, copyright, creator, location, and
+  capture time. Files can contain more than the catalog, such as translations and time zones
 - The result is read again before it is written. If it does not contain what it should, or the
   existing file is damaged, the file does not change and the user is told
 - Files are replaced completely or not at all, and only if their content changes
@@ -42,5 +44,43 @@ it stays as it is and the settings list it. The user can re-import it or overwri
 
 ## Re-import
 
-Replaces rating, label, flag, and keywords. Edits are replaced only by those of Lumenark, as a new
+Replaces all metadata, like a new import of the photo. Edits are replaced only by those of Lumenark, as a new
 step in the history. Virtual copies have no sidecar, so nothing happens to them.
+
+If the first entry of a photo was removed, a virtual copy takes its place. `lumenark:VariantId`
+shows that the sidecar has the edits of the removed entry, so the copy keeps its own.
+
+## Sources of an import
+
+1. The sidecar
+2. XMP inside of the photo
+3. EXIF data: creator, copyright, location, capture time, and the rating if there is no XMP
+
+The first file with XMP provides rating, label, flag, keywords, and edits, even if it has none.
+Otherwise, a keyword that was removed in Lightroom would come back from the photo. Texts, location,
+and capture time are filled from the next source, because darktable and others leave them out.
+
+The caption of EXIF data is ignored, because many cameras write their own name there. The
+modification time of a file, which replaces a missing capture time, is never written to XMP.
+
+Photos without a sidecar do not get one because of an import. Later changes write everything.
+
+## Exports
+
+| Choice | Content |
+|---|---|
+| All (default) | EXIF data of the camera and the metadata of the catalog |
+| None | Only the color profile |
+| Custom | Camera and date, location, title and caption, copyright and creator, keywords, rating and label, edits |
+
+- The catalog wins: EXIF data that contradicts it is left out
+- XMP, IPTC data, and resources of Photoshop inside of the original are never copied. They could
+  contain a location that the user excluded, or old values
+- Notes of the camera manufacturer have an unknown format, so they are only kept with all metadata
+- Flags are only useful in the library and are not exported
+- Edits are not part of all metadata. Exported ones are marked with `lumenark:AlreadyApplied`,
+  because importing the photo must not apply them twice
+- A copy of the original (DNG) stays unchanged. The app says that it includes the location
+
+`image` supports XMP in none of its encoders. TIFF and WebP use `tiff` and `image-webp` directly.
+JPEG, PNG, and AVIF files are completed after encoding.

@@ -4,7 +4,6 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
-use chrono::NaiveDateTime;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader};
 use lumenark_core::ImageFormat;
@@ -13,7 +12,7 @@ use tracing::debug;
 use crate::error::ImageError;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
-use crate::metadata::{Metadata, capture_time, read_exif};
+use crate::metadata::{ExifInfo, Metadata, read_exif, tiff_xmp};
 use crate::profile::{FileProfile, Profile};
 use crate::raw::{decode_raw, raw_info};
 
@@ -87,15 +86,17 @@ fn is_raw(path: &Path) -> bool {
 }
 
 /// Facts about an image file that can be read without decoding the pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PhotoInfo {
     /// Width and height of the upright image.
     pub size: (u32, u32),
     /// Capture time stored by the camera, in its time zone.
-    pub captured_at: Option<NaiveDateTime>,
+    pub exif: ExifInfo,
+    /// XMP inside of the file.
+    pub xmp: Option<String>,
 }
 
-/// Read size and capture time. This is much faster than decoding the image.
+/// Read size and metadata. This is much faster than decoding the image.
 pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     if is_raw(path) {
         return raw_info(path);
@@ -112,8 +113,20 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     };
     Ok(PhotoInfo {
         size,
-        captured_at: exif.and_then(capture_time),
+        exif: exif.map(ExifInfo::read).unwrap_or_default(),
+        xmp: decoder
+            .xmp_metadata()
+            .ok()
+            .flatten()
+            .or_else(|| tiff_xmp(path))
+            .and_then(to_text),
     })
+}
+
+/// Files can fill unused space with zeros.
+pub(crate) fn to_text(bytes: Vec<u8>) -> Option<String> {
+    let text = String::from_utf8(bytes).ok()?;
+    Some(text.trim_end_matches('\0').to_string())
 }
 
 /// `None` for sRGB, which is also assumed if the profile is damaged.
@@ -232,6 +245,6 @@ mod tests {
 
         let info = photo_info(&path).unwrap();
         assert_eq!(info.size, (200, 150));
-        assert_eq!(info.captured_at, None);
+        assert_eq!(info.exif.captured_at, None);
     }
 }

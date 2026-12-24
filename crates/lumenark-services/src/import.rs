@@ -12,9 +12,8 @@ use tracing::info;
 
 use crate::error::ServiceError;
 use crate::history::History;
+use crate::photo_metadata::{FoundMetadata, find_metadata};
 use crate::session::ImageSession;
-use crate::sidecar;
-use crate::xmp::Sidecar;
 
 /// A decoded photo that is not registered in the catalog yet.
 pub struct LoadedPhoto {
@@ -25,16 +24,14 @@ pub struct LoadedPhoto {
     photo: Photo,
     metadata: Metadata,
     lens: Option<String>,
-    sidecar: Option<Sidecar>,
+    found: FoundMetadata,
 }
 
 impl LoadedPhoto {
-    /// Applications with edits in the sidecar that cannot be used, if the photo is new.
+    /// Applications with edits that cannot be used, if the photo is new.
     pub fn foreign_edits(&self, catalog: &Catalog) -> &[&'static str] {
-        match &self.sidecar {
-            Some(sidecar) if matches!(catalog.find_by_path(&self.path), Ok(None)) => {
-                &sidecar.foreign_edits
-            }
+        match catalog.find_by_path(&self.path) {
+            Ok(None) => &self.found.foreign_edits,
             _ => &[],
         }
     }
@@ -65,15 +62,16 @@ pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, Servi
     } = decode_image(path)?;
     // Here, because reading the database takes a moment the first time.
     let lens = LensDatabase::shared().find(&metadata.shot());
-    // A damaged one is not a reason not to open the photo.
-    let sidecar = sidecar::read_for(path).ok().flatten();
+    let info = photo_info(path)?;
+    // A damaged sidecar is not a reason not to open the photo.
+    let found = find_metadata(path, &info);
     Ok(LoadedPhoto {
-        sidecar,
         lens: lens.map(|lens| lens.name.clone()),
         path: path.to_path_buf(),
         format,
         file_hash: compute_file_hash(path)?,
-        captured_at: capture_time(path, photo_info(path)?.captured_at),
+        captured_at: capture_time(path, found.metadata.captured_at),
+        found,
         photo: renderer.prepare(image, look),
         metadata,
     })
@@ -103,7 +101,9 @@ pub fn open_loaded(
             if (existing.width, existing.height) != (width, height)
                 || existing.captured_at.is_none()
             {
-                catalog.update_file_info(&path, [width, height], loaded.captured_at)?;
+                let is_known = loaded.found.metadata.captured_at.is_some();
+                let time = (loaded.captured_at, is_known);
+                catalog.update_file_info(&path, [width, height], time)?;
             }
             catalog.get_image(variant.unwrap_or(existing.id))?
         }
@@ -115,11 +115,14 @@ pub fn open_loaded(
                 let photo = NewPhoto {
                     image: image_ref,
                     subfolders: Vec::new(),
-                    sidecar: loaded.sidecar.map(|sidecar| sidecar.metadata),
+                    metadata: loaded.found.metadata,
+                    has_sidecar: loaded.found.has_sidecar,
                 };
                 catalog.add_photos(&[photo], None)?;
                 catalog.get_image(id)?
             } else {
+                image_ref.description = loaded.found.metadata.description;
+                image_ref.has_capture_time = loaded.found.metadata.captured_at.is_some();
                 let graph = EditGraph::new(image_ref.id);
                 (image_ref, graph)
             }

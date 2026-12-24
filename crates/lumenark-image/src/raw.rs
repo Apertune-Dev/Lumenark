@@ -8,12 +8,12 @@ use half::f16;
 use image::RgbaImage;
 
 use crate::color::Rgb;
-use crate::decode::{DecodedImage, PhotoInfo};
+use crate::decode::{DecodedImage, PhotoInfo, to_text};
 use crate::error::ImageError;
 use crate::highlights::CameraColors;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
-use crate::metadata::{Metadata, capture_time};
+use crate::metadata::{ExifInfo, Metadata};
 use crate::parallel::for_each_part;
 
 /// Develop a RAW file with the white balance that the camera chose. The result is upright
@@ -194,7 +194,8 @@ pub(crate) fn raw_info(path: &Path) -> Result<PhotoInfo, ImageError> {
         let exif = raw.exif_bytes().map(<[u8]>::to_vec);
         Ok(PhotoInfo {
             size,
-            captured_at: exif.and_then(capture_time),
+            exif: exif.map(ExifInfo::read).unwrap_or_default(),
+            xmp: raw.xmp_bytes().map(<[u8]>::to_vec).and_then(to_text),
         })
     })
 }
@@ -248,7 +249,7 @@ mod tests {
 
         let info = photo_info(&path).unwrap();
         assert_eq!(info.size, (64, 48));
-        let time = info.captured_at.unwrap().to_string();
+        let time = info.exif.captured_at.unwrap().to_string();
         assert_eq!(time, "2025-03-14 19:12:05");
     }
 
@@ -271,7 +272,7 @@ mod tests {
         encode_image(&decoded.image, &decoded.metadata, &export, options).unwrap();
         let info = photo_info(&export).unwrap();
         assert_eq!(info.size, (48, 64));
-        assert!(info.captured_at.is_some());
+        assert!(info.exif.captured_at.is_some());
     }
 
     /// The color of a RAW file whose colors are balanced with 2, 1, and 4/3. Also checks
@@ -379,7 +380,7 @@ mod tests {
             let decoded = decoded.unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             let info = photo_info(&path).unwrap();
             assert_eq!(decoded.image.dimensions(), info.size, "{}", path.display());
-            assert!(info.captured_at.is_some(), "{}", path.display());
+            assert!(info.exif.captured_at.is_some(), "{}", path.display());
             assert!(decoded.metadata.jpeg_exif().is_some(), "{}", path.display());
         }
     }

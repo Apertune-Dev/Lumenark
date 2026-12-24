@@ -20,8 +20,9 @@ pub struct NewPhoto {
     /// Names of nested virtual folders to put it in, inside the folder chosen for
     /// the import. They are created if necessary.
     pub subfolders: Vec<String>,
-    /// What its sidecar contains, if there is one. Only for photos that are new.
-    pub sidecar: Option<PhotoMetadata>,
+    /// What its sidecar and the file itself say. Only for photos that are new.
+    pub metadata: PhotoMetadata,
+    pub has_sidecar: bool,
 }
 
 impl Catalog {
@@ -414,17 +415,13 @@ impl Catalog {
             let id = match self.find_by_path(&image.path)? {
                 Some(existing) => existing.id,
                 None => {
-                    let sidecar = photo.sidecar.as_ref();
-                    let mut graph = sidecar
-                        .and_then(|sidecar| sidecar.edits.clone())
-                        .unwrap_or_else(|| EditGraph::new(image.id));
+                    let edits = photo.metadata.edits.clone();
+                    let mut graph = edits.unwrap_or_else(|| EditGraph::new(image.id));
                     // It can come from the catalog of another computer.
                     graph.image_id = image.id;
                     self.insert_image_with_graph(image, &graph)?;
-                    if let Some(sidecar) = sidecar {
-                        self.set_metadata(image.id, sidecar)?;
-                        self.mark_sidecar_as_read(image.id)?;
-                    }
+                    self.set_metadata(image.id, &photo.metadata)?;
+                    self.mark_sidecar_as_current(image.id, photo.has_sidecar)?;
                     image.id
                 }
             };
@@ -587,7 +584,8 @@ mod tests {
         let new_photo = |name, subfolders: &[&str]| NewPhoto {
             image: image(name),
             subfolders: subfolders.iter().map(ToString::to_string).collect(),
-            sidecar: None,
+            metadata: PhotoMetadata::default(),
+            has_sidecar: false,
         };
         let photos = [
             new_photo("a.jpg", &["Italy"]), // in the library already
@@ -667,7 +665,8 @@ mod tests {
             let photo = NewPhoto {
                 image: image(name),
                 subfolders: vec!["Best".into()],
-                sidecar: None,
+                metadata: PhotoMetadata::default(),
+                has_sidecar: false,
             };
             catalog.add_photos(&[photo], None).unwrap();
         }
