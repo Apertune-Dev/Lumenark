@@ -33,3 +33,12 @@
 - [x] Cancel after the current photo, and retry photos that failed or were not started
 - [x] Photos with the same file name do not replace each other
 - [x] Tests for the names, failures, cancelling, and the open photo
+
+## Own presets
+
+- [x] Save all export settings with a name, by choice with the folder; replace, update, rename, and delete them
+- [x] The module shows whether the settings still match the applied preset
+- [x] Projects can use them, and follow when they are renamed
+- [x] Backups contain them
+- [x] The watermark is shown in the module, because presets can change it
+- [x] The export folder is remembered, and a missing one is reported before the export starts

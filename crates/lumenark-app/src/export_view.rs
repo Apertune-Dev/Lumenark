@@ -9,7 +9,7 @@ use eframe::egui::{self, Align2, Color32, Rect, Sense, pos2, vec2};
 use lumenark_core::{
     ColorSpace, ImageFormat, ImageId, MetadataChoice, ResizeTarget, SharpenPreset,
 };
-use lumenark_services::{BitDepth, OverwritePolicy, builtin_presets};
+use lumenark_services::OverwritePolicy;
 
 use crate::app::{LumenarkApp, Module};
 use crate::export_run::{QueuedPhoto, describe};
@@ -50,7 +50,7 @@ const QUEUE_HEIGHT: f32 = 210.0;
 impl LumenarkApp {
     /// Queue photos for export and switch to the Export module.
     ///
-    /// `preset` names a builtin preset to apply, e.g. the project's default.
+    /// `preset` names a preset to apply, e.g. the project's default.
     pub(crate) fn queue_export(&mut self, ids: Vec<ImageId>, preset: Option<&str>) {
         if self.export_state.is_running() {
             self.show_status("Wait until the current export is finished, or stop it");
@@ -68,32 +68,14 @@ impl LumenarkApp {
             }
         };
         self.export_state.queue = ids.into_iter().map(queued).collect();
-        self.export_state.preset_index = None;
-        if let Some(name) = preset
-            && let Some(index) = builtin_presets().iter().position(|p| p.name == name)
-        {
-            self.apply_export_preset(index);
-        }
         self.set_module(Module::Export);
-    }
-
-    /// Copy a builtin preset's values into the export settings.
-    fn apply_export_preset(&mut self, index: usize) {
-        let presets = builtin_presets();
-        let Some(preset) = presets.get(index) else {
-            return;
-        };
-        self.settings.export_format = preset.format;
-        self.settings.export_quality = preset.jpeg_quality;
-        self.settings.export_16_bits = matches!(preset.bit_depth, BitDepth::Sixteen);
-        self.settings.export_color_space = preset.color_space;
-        self.settings.export_resize = preset.resize;
-        self.settings.export_sharpen_preset = preset.output_sharpening.map(|s| s.preset);
-        if let Some(sharpening) = preset.output_sharpening {
-            self.settings.export_sharpen_amount = sharpening.amount;
+        if let Some(name) = preset
+            && !self.apply_export_preset(name)
+        {
+            self.show_status(format!(
+                "The export preset \"{name}\" of the project does not exist any more"
+            ));
         }
-        self.settings.export_overwrite_policy = preset.overwrite_policy;
-        self.export_state.preset_index = Some(index);
     }
 
     /// Whether there is anything to export: queued photos, or those that would be queued.
@@ -155,23 +137,6 @@ impl LumenarkApp {
             }
             self.ui_export_queue(ui);
         });
-    }
-
-    fn ui_export_presets(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(8.0);
-        ui.strong("Presets");
-        ui.add_space(4.0);
-        for (index, preset) in builtin_presets().iter().enumerate() {
-            let selected = self.export_state.preset_index == Some(index);
-            if ui
-                .selectable_label(selected, preset.name)
-                .on_hover_text(preset.description)
-                .clicked()
-            {
-                self.apply_export_preset(index);
-            }
-            ui.add_space(2.0);
-        }
     }
 
     fn ui_export_queue(&mut self, ui: &mut egui::Ui) {
@@ -278,6 +243,10 @@ impl LumenarkApp {
             ui.add_space(8.0);
             ui.separator();
             ui.add_space(4.0);
+            self.ui_export_watermark_section(ui);
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(4.0);
             self.ui_export_save_section(ui);
             ui.add_space(12.0);
             ui.separator();
@@ -287,7 +256,7 @@ impl LumenarkApp {
                 return;
             }
             let ready =
-                !self.export_state.queue.is_empty() && self.export_state.destination.is_some();
+                !self.export_state.queue.is_empty() && self.settings.export_folder.is_some();
             let button = ui.add_enabled(ready, egui::Button::new("Export"));
             let button = if ready {
                 button.on_hover_text("Export the queued photos to the chosen folder")
@@ -297,7 +266,7 @@ impl LumenarkApp {
             if button.clicked() {
                 self.run_export(ui.ctx(), false);
             }
-            self.ui_export_problems(ui, self.export_state.destination.is_some());
+            self.ui_export_problems(ui, self.settings.export_folder.is_some());
         });
     }
 
@@ -305,7 +274,6 @@ impl LumenarkApp {
         ui.strong("File");
         ui.horizontal(|ui| {
             ui.label("Format");
-            let before = self.settings.export_format;
             egui::ComboBox::from_id_salt("export format")
                 .selected_text(format_label(self.settings.export_format))
                 .show_ui(ui, |ui| {
@@ -313,9 +281,6 @@ impl LumenarkApp {
                         ui.selectable_value(&mut self.settings.export_format, format, label);
                     }
                 });
-            if self.settings.export_format != before {
-                self.export_state.preset_index = None;
-            }
         });
         if matches!(
             self.settings.export_format,
@@ -323,14 +288,10 @@ impl LumenarkApp {
         ) {
             ui.horizontal(|ui| {
                 ui.label("Quality");
-                let before = self.settings.export_quality;
                 ui.add(egui::Slider::new(
                     &mut self.settings.export_quality,
                     1..=100,
                 ));
-                if self.settings.export_quality != before {
-                    self.export_state.preset_index = None;
-                }
             });
         }
         if matches!(
@@ -339,17 +300,12 @@ impl LumenarkApp {
         ) {
             ui.horizontal(|ui| {
                 ui.label("Bit depth");
-                let before = self.settings.export_16_bits;
                 ui.radio_value(&mut self.settings.export_16_bits, true, "16 bits");
                 ui.radio_value(&mut self.settings.export_16_bits, false, "8 bits");
-                if self.settings.export_16_bits != before {
-                    self.export_state.preset_index = None;
-                }
             });
         }
         ui.horizontal(|ui| {
             ui.label("Color space");
-            let before = self.settings.export_color_space;
             egui::ComboBox::from_id_salt("export color space")
                 .selected_text(self.settings.export_color_space.name())
                 .show_ui(ui, |ui| {
@@ -361,9 +317,6 @@ impl LumenarkApp {
                         );
                     }
                 });
-            if self.settings.export_color_space != before {
-                self.export_state.preset_index = None;
-            }
         });
     }
 
@@ -371,7 +324,6 @@ impl LumenarkApp {
         ui.strong("Size");
         ui.horizontal(|ui| {
             ui.label("Resize");
-            let before = self.settings.export_resize;
             egui::ComboBox::from_id_salt("export resize")
                 .selected_text(resize_label(self.settings.export_resize))
                 .show_ui(ui, |ui| {
@@ -379,13 +331,9 @@ impl LumenarkApp {
                         ui.selectable_value(&mut self.settings.export_resize, target, label);
                     }
                 });
-            if self.settings.export_resize != before {
-                self.export_state.preset_index = None;
-            }
         });
         ui.horizontal(|ui| {
             ui.label("Sharpen for");
-            let before = self.settings.export_sharpen_preset;
             egui::ComboBox::from_id_salt("export sharpening")
                 .selected_text(
                     self.settings
@@ -406,20 +354,13 @@ impl LumenarkApp {
                         );
                     }
                 });
-            if self.settings.export_sharpen_preset != before {
-                self.export_state.preset_index = None;
-            }
         });
         ui.horizontal(|ui| {
             ui.label("Amount");
-            let before = self.settings.export_sharpen_amount;
             ui.add_enabled(
                 self.settings.export_sharpen_preset.is_some(),
                 egui::Slider::new(&mut self.settings.export_sharpen_amount, 0.0..=100.0),
             );
-            if self.settings.export_sharpen_amount != before {
-                self.export_state.preset_index = None;
-            }
         });
     }
 
@@ -454,15 +395,28 @@ impl LumenarkApp {
             .on_hover_text("Others could see how you edited the photo");
     }
 
+    fn ui_export_watermark_section(&mut self, ui: &mut egui::Ui) {
+        ui.strong("Watermark");
+        if self.settings.export_format == ImageFormat::Dng {
+            ui.weak("A copy of the original has no watermark.");
+        } else if self.current_project_watermark().is_some() {
+            ui.weak("The current project has its own watermark, which is used instead.");
+        } else {
+            self.settings.ui_watermark(ui);
+        }
+    }
+
     fn ui_export_save_section(&mut self, ui: &mut egui::Ui) {
         ui.strong("Save to");
         ui.horizontal(|ui| {
             ui.label("Folder");
-            if ui.button("Choose…").clicked() {
-                self.export_state.destination = rfd::FileDialog::new().pick_folder();
+            if ui.button("Choose…").clicked()
+                && let Some(folder) = rfd::FileDialog::new().pick_folder()
+            {
+                self.settings.export_folder = Some(folder);
             }
         });
-        match &self.export_state.destination {
+        match &self.settings.export_folder {
             Some(path) => {
                 ui.label(path.display().to_string());
             }
@@ -472,7 +426,6 @@ impl LumenarkApp {
         }
         ui.horizontal(|ui| {
             ui.label("If the file exists");
-            let before = self.settings.export_overwrite_policy;
             egui::ComboBox::from_id_salt("export overwrite policy")
                 .selected_text(policy_label(self.settings.export_overwrite_policy))
                 .show_ui(ui, |ui| {
@@ -484,21 +437,18 @@ impl LumenarkApp {
                         );
                     }
                 });
-            if self.settings.export_overwrite_policy != before {
-                self.export_state.preset_index = None;
-            }
         });
     }
 }
 
-fn format_label(format: ImageFormat) -> &'static str {
+pub(crate) fn format_label(format: ImageFormat) -> &'static str {
     FORMATS
         .iter()
         .find(|(f, _)| *f == format)
         .map_or("Unknown", |(_, label)| *label)
 }
 
-fn resize_label(target: Option<ResizeTarget>) -> &'static str {
+pub(crate) fn resize_label(target: Option<ResizeTarget>) -> &'static str {
     RESIZES
         .iter()
         .find(|(t, _)| *t == target)

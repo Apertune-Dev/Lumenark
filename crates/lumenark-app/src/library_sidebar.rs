@@ -341,10 +341,9 @@ impl LumenarkApp {
             .iter()
             .map(|p| p.name.clone())
             .collect();
-        let export_presets: Vec<&'static str> = lumenark_services::builtin_presets()
-            .iter()
-            .map(|p| p.name)
-            .collect();
+        let mut export_presets = lumenark_services::builtin_presets();
+        export_presets.extend_from_slice(self.export_presets.presets());
+        let export_presets: Vec<String> = export_presets.into_iter().map(|p| p.name).collect();
 
         let mut open = true;
         let mut save = false;
@@ -376,7 +375,7 @@ impl LumenarkApp {
                         &mut dialog.export_preset,
                         &export_presets,
                     )
-                    .on_hover_text("Preselected in the mass export dialog");
+                    .on_hover_text("Applied when photos of this project are exported");
 
                     ui.separator();
                     ui.checkbox(&mut dialog.watermark_enabled, "Watermark on export");

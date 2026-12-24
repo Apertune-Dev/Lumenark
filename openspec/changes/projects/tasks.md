@@ -34,7 +34,7 @@
 - [x] Apply default develop preset on photo open (`apply_project_develop_preset` in finish_loading): only when the photo has no edits yet, the place is inside a project, and the preset name exists in the preset store
 - [x] Preselect project export preset in mass export dialog (`MassExportDialog::open` takes optional preset name)
 - [x] Fix Phase 2 dialog bug: editable state now persists between frames (`ProjectSettingsDialog` struct with String fields instead of per-frame clones)
-- [x] Project settings dialog uses dropdowns for develop presets (from preset store) and export presets (built-in), not free text
+- [x] Project settings dialog uses dropdowns for develop presets (from preset store) and export presets (built-in and own), not free text
 - [x] Add `current_project_settings()` helper on LumenarkApp
 - [x] Tests: `test_project_for_place` (services)
 - [x] Update spec delta, tasks, roadmap

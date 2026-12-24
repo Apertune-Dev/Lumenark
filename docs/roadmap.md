@@ -40,7 +40,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
   locations of other applications from sidecars and photos, include them in exports by choice, and
   write them back for selected photos, or after every change if turned on in the settings
-- **Export:** one export module for single photos and batches, with presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print, and project watermarks. Shows the progress of every photo, with cancel and retry
+- **Export:** one export module for single photos and batches, with built-in and own presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print, and project watermarks. Shows the progress of every photo, with cancel and retry
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
 - **Compare:** before/after slider (Y key) with draggable divider on the canvas

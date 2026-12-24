@@ -115,6 +115,23 @@ impl WatermarkConfig {
     }
 }
 
+/// Global watermark applied on export when no project watermark overrides it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WatermarkSettings {
+    /// Whether the global watermark is applied on export.
+    pub enabled: bool,
+    /// The watermark text and appearance.
+    pub config: WatermarkConfig,
+}
+
+impl WatermarkSettings {
+    /// The watermark if it is turned on and has a text.
+    pub fn active(&self) -> Option<&WatermarkConfig> {
+        (self.enabled && !self.config.is_empty()).then_some(&self.config)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -60,4 +60,4 @@ pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};
 pub use mask_image::MaskImage;
 pub use perspective::{Guide, Perspective, Upright};
 pub use repair::{Repair, RepairKind};
-pub use watermark::{WatermarkColor, WatermarkConfig, WatermarkPosition};
+pub use watermark::{WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings};

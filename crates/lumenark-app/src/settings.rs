@@ -9,10 +9,10 @@ use egui_dock::{DockState, NodeIndex};
 use lumenark_ai::ProviderConfig;
 use lumenark_core::{
     ColorSpace, ImageFormat, OutputSharpening, ResizeTarget, SharpenPreset, WatermarkColor,
-    WatermarkConfig, WatermarkPosition,
+    WatermarkConfig, WatermarkPosition, WatermarkSettings,
 };
 use lumenark_image::{Display, ImageError, Profile};
-use lumenark_services::{BackupSettings, BitDepth, EncodeOptions, SidecarSettings};
+use lumenark_services::{BackupSettings, BitDepth, EncodeOptions, ExportPreset, SidecarSettings};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
@@ -49,6 +49,8 @@ pub struct Settings {
     /// What to do when the export destination already exists.
     pub export_overwrite_policy: lumenark_services::OverwritePolicy,
     pub export_metadata: lumenark_core::ExportMetadata,
+    /// Where exports are saved. It may not exist any more, for example on a removed drive.
+    pub export_folder: Option<PathBuf>,
     pub screen: Screen,
     pub soft_proof: SoftProofSettings,
     pub watermark: WatermarkSettings,
@@ -112,16 +114,6 @@ pub struct SoftProofSettings {
     pub gamut_warning: bool,
 }
 
-/// Global watermark applied on export when no project watermark overrides it.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct WatermarkSettings {
-    /// Whether the global watermark is applied on export.
-    pub enabled: bool,
-    /// The watermark text and appearance.
-    pub config: WatermarkConfig,
-}
-
 /// Resolve which watermark applies on export: the project's when it has one,
 /// otherwise the global one when enabled with text.
 pub(crate) fn resolve_watermark(
@@ -131,10 +123,7 @@ pub(crate) fn resolve_watermark(
     if let Some(project) = project {
         return Some(project);
     }
-    if global.enabled && !global.config.is_empty() {
-        return Some(global.config.clone());
-    }
-    None
+    global.active().cloned()
 }
 
 /// AI integration settings: provider routing and configuration.
@@ -188,6 +177,7 @@ impl Default for Settings {
             export_sharpen_amount: 30.0,
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
             export_metadata: lumenark_core::ExportMetadata::default(),
+            export_folder: None,
             screen: Screen::default(),
             soft_proof: SoftProofSettings::default(),
             watermark: WatermarkSettings::default(),
@@ -205,6 +195,52 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The current export settings as a preset.
+    pub fn export_preset(&self, name: String) -> ExportPreset {
+        ExportPreset {
+            name,
+            description: String::new(),
+            format: self.export_format,
+            jpeg_quality: self.export_quality,
+            is_16_bits: self.export_16_bits,
+            color_space: self.export_color_space,
+            resize: self.export_resize,
+            output_sharpening: self.output_sharpening(),
+            overwrite_policy: self.export_overwrite_policy,
+            metadata: Some(self.export_metadata),
+            watermark: Some(self.watermark.clone()),
+            folder: self.export_folder.clone(),
+        }
+    }
+
+    /// Use the values of a preset. What it does not contain stays.
+    pub fn apply_export_preset(&mut self, preset: &ExportPreset) {
+        self.export_format = preset.format;
+        self.export_quality = preset.jpeg_quality;
+        self.export_16_bits = preset.is_16_bits;
+        self.export_color_space = preset.color_space;
+        self.export_resize = preset.resize;
+        self.export_sharpen_preset = preset.output_sharpening.map(|s| s.preset);
+        if let Some(sharpening) = preset.output_sharpening {
+            self.export_sharpen_amount = sharpening.amount;
+        }
+        self.export_overwrite_policy = preset.overwrite_policy;
+        if let Some(metadata) = preset.metadata {
+            self.export_metadata = metadata;
+        }
+        if let Some(watermark) = &preset.watermark {
+            if watermark.active().is_some() {
+                self.watermark = watermark.clone();
+            } else {
+                // Keeps the text for the next time.
+                self.watermark.enabled = false;
+            }
+        }
+        if let Some(folder) = &preset.folder {
+            self.export_folder = Some(folder.clone());
+        }
+    }
+
     /// Controls for soft proofing. Returns whether the user changed them.
     pub fn ui_soft_proof(&mut self, ui: &mut egui::Ui) -> bool {
         let before = self.soft_proof.clone();
@@ -522,6 +558,38 @@ impl SettingsFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_export_presets() {
+        let mut settings = Settings {
+            export_format: ImageFormat::Tiff,
+            export_sharpen_preset: Some(SharpenPreset::PrintMatte),
+            export_folder: Some("/prints".into()),
+            ..Settings::default()
+        };
+        settings.watermark.enabled = true;
+        settings.watermark.config.text = "Me".into();
+        let mut saved = settings.export_preset("Prints".into());
+        assert!(saved.is_used_in(&saved));
+
+        let mut other = Settings::default();
+        assert!(!saved.is_used_in(&other.export_preset(String::new())));
+        other.apply_export_preset(&saved);
+        assert!(saved.is_used_in(&other.export_preset(String::new())));
+        assert_eq!(other.export_folder, settings.export_folder);
+
+        // Built-in presets do not contain a watermark or folder.
+        other.apply_export_preset(&lumenark_services::builtin_presets()[1]);
+        assert_eq!(other.export_folder, settings.export_folder);
+        assert_eq!(other.watermark, settings.watermark);
+
+        // Turning the watermark off does not forget its text.
+        saved.watermark = Some(WatermarkSettings::default());
+        other.apply_export_preset(&saved);
+        assert!(!other.watermark.enabled);
+        assert_eq!(other.watermark.config.text, "Me");
+        assert!(saved.is_used_in(&other.export_preset(String::new())));
+    }
 
     #[test]
     fn test_settings_are_restored() {

@@ -89,9 +89,23 @@
   (`mass_export.rs`) are removed; `ExportJob`, `export_photos`,
   `builtin_presets`, and the services layer are reused unchanged.
 
+## Own presets
+
+- They are stored in `export-presets.json` next to the develop presets,
+  with the same `PresetStore`. Built-in presets have the same type, but
+  leave the metadata, watermark, and folder unset, which keeps the
+  current ones.
+- A preset with a watermark changes the global watermark, like it
+  changes the other settings. The watermark of a project still wins.
+  A preset without a watermark turns it off, but keeps the text.
+- The module remembers the name of the applied preset and compares its
+  values with the settings, instead of tracking changes of each control.
+- Projects refer to presets by name. Renaming changes the projects in
+  the open catalog as well. Built-in presets win if names are the same.
+
 ## Follow-ups (not in this change)
 
-Watermarking, metadata control, user-saved presets, resampling algorithm
+Resampling algorithm
 choice, size estimates, and a queue that survives a restart — all
 mandated by `openspec/specs/export/spec.md` and designed in the v2 mockup, none implemented yet.
 
