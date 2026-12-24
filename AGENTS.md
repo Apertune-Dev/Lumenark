@@ -22,7 +22,8 @@ gaps. New to the project? Read [`docs/ai-onboarding.md`](docs/ai-onboarding.md).
 
 ## Commands
 
-Run all three before calling a change done. CI runs the same checks.
+Run all three before calling a change done. CI runs the same checks
+on Linux and Windows. macOS is only checked after merging, because GitHub has few runners.
 
 ```bash
 cargo fmt --all -- --check

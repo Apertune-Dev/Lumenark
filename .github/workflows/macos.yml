@@ -1,0 +1,51 @@
+# Tests and builds on macOS after merging.
+#
+# GitHub has few macOS runners, and cancels jobs that wait too long for one. So this is a single
+# job, and it does not run for pull requests. To check a branch before merging, start this
+# workflow by hand on the Actions page and choose the branch.
+#
+# If GitHub cancelled the job before it started, "Re-run jobs" tries again.
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A run that has started is finished. Of those that wait, only the newest stays.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  macos:
+    name: Test and build (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --workspace --all-targets --no-fail-fast
+
+      # Also after failed tests, because both results are needed.
+      - name: Build release
+        if: ${{ !cancelled() }}
+        run: cargo build --release --workspace
+
+      - name: Upload binary
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lumenark-macos-latest
+          path: target/release/lumenark
+          if-no-files-found: warn

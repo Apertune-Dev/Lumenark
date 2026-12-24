@@ -6,6 +6,7 @@
 # Lumenark
 
 [![CI](https://github.com/Apertune-Dev/Lumenark/actions/workflows/ci.yml/badge.svg)](https://github.com/Apertune-Dev/Lumenark/actions/workflows/ci.yml)
+[![macOS](https://github.com/Apertune-Dev/Lumenark/actions/workflows/macos.yml/badge.svg)](https://github.com/Apertune-Dev/Lumenark/actions/workflows/macos.yml)
 [![Release](https://github.com/Apertune-Dev/Lumenark/actions/workflows/release.yml/badge.svg)](https://github.com/Apertune-Dev/Lumenark/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024%20edition-orange.svg)](https://www.rust-lang.org/)
