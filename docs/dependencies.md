@@ -1,8 +1,11 @@
 # Dependencies — Open Source Libraries
 
 All dependencies must be open-source and license-compatible with the project's
-license: **Apache-2.0**. C/C++ libraries are acceptable behind safe Rust
-wrappers but are flagged below.
+license (**Apache-2.0**). Their licenses must also allow photographs and other
+works created, edited, or exported with Lumenark to be used and sold
+**commercially**. This output-use requirement is separate from the rights to
+sell or redistribute the software itself. C/C++ libraries are acceptable behind
+safe Rust wrappers but are flagged below.
 
 > **Note:** The "License" column shows each crate's own license, not the
 > project license. All listed crates are compatible with Apache-2.0 distribution.
@@ -118,11 +121,20 @@ Items marked **⚠️** require license review before inclusion:
 
 ## Dependency Policy
 
-1. Prefer pure-Rust crates with Apache-2.0-compatible licenses
+1. Every third-party library and other component bundled or automatically
+   downloaded by Lumenark (including AI model weights, fonts, and data assets)
+   MUST allow works created, edited, or exported with it to be used and sold
+   commercially. Licenses that prohibit or restrict commercial use of the
+   resulting works are prohibited. This requirement concerns user output, not
+   commercial redistribution of the software or component itself.
+2. Prefer pure-Rust crates with Apache-2.0-compatible licenses
    (MIT, Apache-2.0, BSD-*, CC0, Zlib).
-2. C/C++ dependencies must be behind a safe wrapper crate, dynamically linked,
+3. C/C++ dependencies must be behind a safe wrapper crate, dynamically linked,
    and documented here.
-3. All dependencies must be listed in this file with their license.
-4. New dependencies require a PR that updates this file.
-5. Copyleft licenses (GPL, AGPL) are not accepted. LGPL is accepted only for
+4. All dependencies must be listed in this file with their license. License
+   reviews for new components must also record the authoritative source,
+   commercial-output permission, software distribution terms, and other
+   distribution obligations.
+5. New dependencies require a PR that updates this file.
+6. Copyleft licenses (GPL, AGPL) are not accepted. LGPL is accepted only for
    dynamically-linked C libraries with no pure-Rust alternative.
