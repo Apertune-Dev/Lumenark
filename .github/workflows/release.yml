@@ -114,6 +114,30 @@ jobs:
             "${{ needs.plan.outputs.version }}" \
             "target/distrib/Lumenark-${{ matrix.targets[0] }}.app.zip"
 
+      # What users download, not what the build left behind.
+      - name: Test package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0
+          mkdir package
+          tar -xf target/distrib/*.tar.xz -C package --strip-components=1
+          xvfb-run -a packaging/smoke-test.sh package/lumenark
+
+      - name: Test package (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          mkdir package
+          unzip -q target/distrib/*.zip -d package
+          packaging/smoke-test.sh "$(find package -name lumenark.exe)"
+
+      - name: Test package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir package
+          ditto -x -k target/distrib/*.app.zip package
+          codesign --verify --strict --verbose package/Lumenark.app
+          packaging/smoke-test.sh package/Lumenark.app/Contents/MacOS/lumenark
+
       - name: Upload files
         uses: actions/upload-artifact@v7
         with:
@@ -260,12 +284,50 @@ jobs:
           if-no-files-found: error
 
   # ────────────────────────────────────────────
+  # Test: install the RPM on a system without build tools
+  # ────────────────────────────────────────────
+  test-fedora-rpm:
+    name: Test Fedora RPM
+    needs: build-fedora-rpm
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:41
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download RPM
+        uses: actions/download-artifact@v8
+        with:
+          name: artifacts-fedora-rpm
+          path: rpm/
+
+      - name: Install
+        run: |
+          dnf install -y "$(find "$PWD/rpm" -name '*.x86_64.rpm')"
+          rpm -ql lumenark
+          if ldd /usr/bin/lumenark | grep "not found"; then exit 1; fi
+
+      - name: Check menu entry and icon
+        run: |
+          dnf install -y desktop-file-utils
+          desktop-file-validate /usr/share/applications/lumenark.desktop
+          test -f /usr/share/icons/hicolor/256x256/apps/lumenark.png
+
+      # These libraries belong to every desktop, but not to the container.
+      - name: Start
+        run: |
+          dnf install -y xorg-x11-server-Xvfb mesa-vulkan-drivers
+          Xvfb :9 -screen 0 1280x800x24 &
+          sleep 3
+          DISPLAY=:9 packaging/smoke-test.sh /usr/bin/lumenark
+
+  # ────────────────────────────────────────────
   # Release: create GitHub release with all artifacts
   # ────────────────────────────────────────────
   release:
     name: Create GitHub Release
-    # Runs only if every build succeeded.
-    needs: [plan, build, build-installers, build-fedora-rpm]
+    # Runs only if every build and test succeeded.
+    needs: [plan, build, build-installers, build-fedora-rpm, test-fedora-rpm]
     runs-on: ubuntu-latest
     permissions:
       contents: write
