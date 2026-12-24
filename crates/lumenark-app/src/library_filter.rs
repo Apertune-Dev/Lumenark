@@ -80,22 +80,7 @@ impl LumenarkApp {
             }
         });
         ui.horizontal(|ui| {
-            let total = match view.place {
-                Place::AllPhotos => view.counts.all,
-                Place::Unsorted => view.counts.unsorted,
-                Place::Folder(id) => view
-                    .counts
-                    .nodes
-                    .get(&Node::Folder(id))
-                    .copied()
-                    .unwrap_or_default(),
-                Place::Keyword(id) => view
-                    .counts
-                    .nodes
-                    .get(&Node::Keyword(id))
-                    .copied()
-                    .unwrap_or_default(),
-            };
+            let total = view.count_in_place();
             let selected = view.selection.ids.len();
             let shown = view.visible.len();
             ui.weak(format!("{shown} of {total} shown, {selected} selected"));
@@ -148,9 +133,13 @@ impl LumenarkApp {
                 }
             });
         });
+        let searches_files = view.ui_missing_filter(ui);
         if filter != view.filter {
             view.filter = filter;
             view.refresh();
+        }
+        if searches_files {
+            self.search_folder(ui.ctx());
         }
         if is_saving {
             self.apply_rule_action(RuleAction::Create);
@@ -232,6 +221,17 @@ impl LumenarkApp {
 }
 
 impl LibraryView {
+    /// Number of photos in the current place, without the filter.
+    fn count_in_place(&self) -> usize {
+        let node = match self.place {
+            Place::AllPhotos => return self.counts.all,
+            Place::Unsorted => return self.counts.unsorted,
+            Place::Folder(id) => Node::Folder(id),
+            Place::Keyword(id) => Node::Keyword(id),
+        };
+        self.counts.nodes.get(&node).copied().unwrap_or_default()
+    }
+
     fn set_filter(&mut self, filter: PhotoFilter) {
         let text = |day: Option<NaiveDate>| day.map(|day| day.to_string()).unwrap_or_default();
         self.dates = [text(filter.from), text(filter.to)];

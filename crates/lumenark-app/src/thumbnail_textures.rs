@@ -30,7 +30,6 @@ struct Entry {
     /// Whether the thumbnail was requested since the last change of the photo.
     is_current: bool,
     has_failed: bool,
-    is_missing: bool,
     /// When it was last shown.
     last_use: u64,
 }
@@ -59,11 +58,6 @@ impl ThumbnailTextures {
     /// Whether there is no thumbnail because creating it failed.
     pub fn has_failed(&self, id: ImageId) -> bool {
         self.entries.get(&id).is_some_and(|entry| entry.has_failed)
-    }
-
-    /// Whether the file of a photo does not exist.
-    pub fn is_missing(&self, id: ImageId) -> bool {
-        self.entries.get(&id).is_some_and(|entry| entry.is_missing)
     }
 
     /// Forget photos that are not in the library any more.
@@ -100,7 +94,6 @@ impl ThumbnailTextures {
             image: None,
             is_missing: false,
         });
-        entry.is_missing = loaded.is_missing;
         entry.has_failed = loaded.image.is_none();
         if let Some(image) = loaded.image {
             let size = [image.width() as usize, image.height() as usize];

@@ -30,6 +30,7 @@ use crate::lens_panel::LensPanel;
 use crate::library_view::LibraryView;
 use crate::loupe::Loupe;
 use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
+use crate::missing_files::MissingFiles;
 use crate::preview::PreviewTexture;
 use crate::repair_search::RepairSharing;
 use crate::repair_tool::RepairTool;
@@ -102,6 +103,7 @@ pub struct LumenarkApp {
     pub(crate) import: Import,
     pub(crate) backup_window: BackupWindow,
     pub(crate) sidecars: SidecarWriter,
+    pub(crate) missing_files: MissingFiles,
     pub(crate) description_reader: DescriptionReader,
     /// The image being edited.
     pub(crate) session: Option<ImageSession>,
@@ -222,6 +224,7 @@ impl LumenarkApp {
             import: Import::default(),
             backup_window: BackupWindow::default(),
             sidecars: SidecarWriter::default(),
+            missing_files: MissingFiles::default(),
             description_reader: DescriptionReader::default(),
             session: None,
             unsaved_edits: false,
@@ -424,6 +427,8 @@ impl LumenarkApp {
                 }
                 TaskResult::Exported(result) => self.finish_export(result),
                 TaskResult::Imported(result) => self.finish_import(result),
+                TaskResult::FilesChecked(result) => self.finish_checking_files(result),
+                TaskResult::FilesFound(result) => self.finish_finding_files(ctx, result),
                 TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
                 TaskResult::BackupList(result) => self.show_backup_list(result),
                 TaskResult::Restored(result) => self.finish_restore(ctx, result),
@@ -436,6 +441,9 @@ impl LumenarkApp {
                 TaskResult::Repairs { id, result } => self.finish_repair_search(id, result),
                 TaskResult::RepairsCopied(result) => self.finish_repair_copies(result),
                 TaskResult::Thumbnail { id, result } => {
+                    if let Ok(loaded) = &result {
+                        self.library.set_missing(id, loaded.is_missing);
+                    }
                     self.library.thumbnails.finish(ctx, id, result);
                 }
                 TaskResult::AiTagged { id, result } => {
@@ -1769,6 +1777,7 @@ impl LumenarkApp {
                     ui.spinner();
                 }
                 self.ui_import_progress(ui);
+                self.ui_search_progress(ui);
                 self.ui_export_status(ui);
                 if self.catalog.is_some() {
                     let count = self
@@ -1936,6 +1945,7 @@ impl eframe::App for LumenarkApp {
             }
             self.save_automatically(ctx);
             self.write_sidecars_automatically(ctx);
+            self.check_files(ctx);
             self.read_descriptions_automatically(ctx);
         }
         // Every setting is changed with the mouse.
@@ -1947,6 +1957,7 @@ impl eframe::App for LumenarkApp {
     fn on_exit(&mut self) {
         // The app ends once all tasks have.
         self.import.cancel();
+        self.missing_files.cancel();
         self.description_reader.cancel();
         self.finish_descriptions(&[]);
         self.save_settings();

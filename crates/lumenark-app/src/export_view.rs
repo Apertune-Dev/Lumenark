@@ -84,9 +84,8 @@ impl LumenarkApp {
             return true;
         }
         if self.module == Module::Library {
-            let thumbnails = &self.library.thumbnails;
             let mut selected = self.library.selection.ids.iter();
-            return selected.any(|id| !thumbnails.is_missing(*id));
+            return selected.any(|id| !self.library.is_missing(*id));
         }
         self.session.is_some()
     }
@@ -101,7 +100,7 @@ impl LumenarkApp {
             self.set_module(Module::Export);
         } else if self.module == Module::Library {
             let mut ids = self.library.selected();
-            ids.retain(|id| !self.library.thumbnails.is_missing(*id));
+            ids.retain(|id| !self.library.is_missing(*id));
             self.export_from_library(ids);
         } else if let Some(session) = &self.session {
             self.queue_export(vec![session.image_ref().id], None);

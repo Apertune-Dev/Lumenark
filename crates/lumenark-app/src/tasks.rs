@@ -2,13 +2,14 @@
 //!
 //! Results come back through a channel that the app reads in every frame.
 
+use std::collections::HashSet;
 use std::error::Error;
 
 use eframe::egui;
 use lumenark_core::{Geometry, ImageId, MaskShape};
 use lumenark_services::{
-    BackupFile, BatchExportReport, FoundRepairs, ImportReport, ImportSource, LoadedPhoto,
-    RepairCopyReport, RestoreReport, SavedSidecars, ServiceError, SidecarReport,
+    BackupFile, BatchExportReport, FileSearchReport, FoundRepairs, ImportReport, ImportSource,
+    LoadedPhoto, RepairCopyReport, RestoreReport, SavedSidecars, ServiceError, SidecarReport,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -30,6 +31,10 @@ pub enum TaskResult {
     },
     Exported(Result<BatchExportReport, TaskError>),
     Imported(Result<ImportReport, TaskError>),
+    /// Photos without a file.
+    FilesChecked(Result<HashSet<ImageId>, TaskError>),
+    /// Missing files that were found again.
+    FilesFound(Result<FileSearchReport, TaskError>),
     /// A new backup of the catalog.
     BackedUp(Result<BackupFile, TaskError>),
     BackupList(Result<Vec<BackupFile>, TaskError>),

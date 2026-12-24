@@ -110,9 +110,8 @@ impl LumenarkApp {
 
         if let Some(first) = single {
             ui.separator();
-            if self.library.thumbnails.is_missing(first.id) {
-                ui.colored_label(ui.visuals().error_fg_color, "The file is missing")
-                    .on_hover_text("Import the folder it is in now to find it again");
+            if self.library.is_missing(first.id) {
+                ui.colored_label(ui.visuals().error_fg_color, "The file is missing");
             }
             ui.weak("Location");
             ui.label(first.path.display().to_string());
@@ -129,6 +128,7 @@ impl LumenarkApp {
         }
 
         ui.separator();
+        self.library.ui_missing_actions(ui, &ids, &mut action);
         crate::sidecar_writer::ui_sidecar_actions(ui, &mut action);
         self.library.ui_pair_actions(ui, &ids, &mut action);
         if ui.button("Remove from the library…").clicked() {

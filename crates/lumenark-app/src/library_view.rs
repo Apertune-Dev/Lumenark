@@ -57,6 +57,11 @@ pub(crate) struct LibraryView {
     /// Photos to read sidecars for if the user agrees.
     pub(crate) photos_to_reimport: Vec<ImageId>,
     pub(crate) pair_question: Option<PairQuestion>,
+    /// Photos without a file, as far as it is known.
+    pub(crate) missing: HashSet<ImageId>,
+    pub(crate) shows_only_missing: bool,
+    /// Number of missing photos in the current place that match the filter.
+    pub(crate) missing_count: usize,
     pub(crate) descriptions: DescriptionEditor,
     /// The smart folder whose rule is shown in the filter bar.
     pub edited_rule: Option<FolderId>,
@@ -221,6 +226,10 @@ pub(crate) enum PhotoAction {
     /// Make JPEG photos a part of their RAW photos.
     CombinePairs,
     SeparatePairs,
+    /// Choose the new file of a missing photo.
+    FindFile,
+    /// Look for all missing files in a folder.
+    SearchFolder,
     /// Export the selected photos to a folder.
     Export,
     /// Use the repairs that were copied in Develop.
@@ -253,6 +262,9 @@ impl LibraryView {
             photos_to_remove: Vec::new(),
             photos_to_reimport: Vec::new(),
             pair_question: None,
+            missing: HashSet::new(),
+            shows_only_missing: false,
+            missing_count: 0,
             descriptions: DescriptionEditor::default(),
             edited_rule: None,
             project_settings_dialog: None,
@@ -291,6 +303,12 @@ impl LibraryView {
             self.edited_rule = None;
         }
         self.visible = self.library.photos(self.place, &self.filter);
+        let missing = self.visible.iter().filter(|id| self.is_missing(**id));
+        self.missing_count = missing.count();
+        self.shows_only_missing &= !self.missing.is_empty();
+        if self.shows_only_missing {
+            self.visible.retain(|id| self.missing.contains(id));
+        }
         self.selection.retain(&self.visible);
     }
 
@@ -1032,7 +1050,7 @@ impl LumenarkApp {
                 if ui.button("Open photo…").clicked() {
                     self.open_with_dialog(ui.ctx());
                 }
-            } else if self.library.filter.is_active() {
+            } else if self.library.filter.is_active() || self.library.shows_only_missing {
                 ui.label("No photo matches the filter.");
             } else if self.library.counts.all > 0 {
                 ui.label("No photos here. Drag some onto a folder to add them.");
@@ -1080,6 +1098,12 @@ impl LumenarkApp {
             PhotoAction::AskToReimport => self.library.photos_to_reimport = ids,
             PhotoAction::CombinePairs => self.combine_pairs(ctx, &ids),
             PhotoAction::SeparatePairs => self.separate_pairs(&ids),
+            PhotoAction::FindFile => {
+                if let Some(id) = ids.first() {
+                    self.find_file(ctx, *id);
+                }
+            }
+            PhotoAction::SearchFolder => self.search_folder(ctx),
             PhotoAction::AddToNewFolder => {
                 let id = self.change_library(|library, catalog| {
                     let id = library.create_folder(catalog, None, "New folder")?;
@@ -1140,7 +1164,7 @@ impl LibraryView {
         if image.companion.is_some() {
             paint_pair_badge(&painter, area);
         }
-        if self.thumbnails.is_missing(id) {
+        if self.is_missing(id) {
             badge(
                 area.right_bottom(),
                 Align2::RIGHT_BOTTOM,
@@ -1239,6 +1263,7 @@ impl LibraryView {
             }
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
+            self.ui_missing_actions(ui, &ids, action);
             crate::sidecar_writer::ui_sidecar_actions(ui, action);
             self.ui_pair_actions(ui, &ids, action);
             if ui.button("Remove from the library…").clicked() {
