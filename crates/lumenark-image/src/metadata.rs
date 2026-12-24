@@ -350,10 +350,8 @@ impl ExifInfo {
             let exif::Value::Byte(bytes) = find(tag)? else {
                 return None;
             };
-            let units = bytes.chunks_exact(2);
-            let units: Vec<_> = units
-                .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
-                .collect();
+            let (units, _) = bytes.as_chunks();
+            let units: Vec<_> = units.iter().copied().map(u16::from_le_bytes).collect();
             let text = String::from_utf16_lossy(&units);
             let text = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
             (!text.is_empty()).then(|| text.to_string())
