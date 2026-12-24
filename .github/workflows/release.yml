@@ -126,8 +126,7 @@ jobs:
       - name: Test package (Windows)
         if: runner.os == 'Windows'
         run: |
-          mkdir package
-          unzip -q target/distrib/*.zip -d package
+          pwsh -c "Expand-Archive target/distrib/*.zip -DestinationPath package"
           packaging/smoke-test.sh "$(find package -name lumenark.exe)"
 
       - name: Test package (macOS)
