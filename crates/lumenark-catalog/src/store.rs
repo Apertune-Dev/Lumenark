@@ -372,7 +372,8 @@ impl Catalog {
 pub(crate) const IMAGE_COLUMNS: &str =
     "id, path, variant, filename, width, height, format, file_hash, imported_at, \
      captured_at, rating, label, flag, title, caption, copyright, creator, latitude, longitude,
-     has_capture_time, location_is_removed";
+     has_capture_time, location_is_removed, \
+     (SELECT c.path FROM companions AS c WHERE c.photo_path = images.path) AS companion";
 
 /// Format of capture times. They have no time zone, because cameras rarely store it.
 pub(crate) const CAPTURE_TIME: &str = "%Y-%m-%dT%H:%M:%S";
@@ -397,6 +398,9 @@ pub(crate) fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
         path: PathBuf::from(path),
         variant: row.get("variant")?,
         filename: row.get("filename")?,
+        companion: row
+            .get::<_, Option<String>>("companion")?
+            .map(PathBuf::from),
         width: row.get("width")?,
         height: row.get("height")?,
         format: ImageFormat::from_extension(&format)

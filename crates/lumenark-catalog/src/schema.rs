@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     SIDECARS,
     DESCRIPTIONS,
     DESCRIPTION_CHANGES,
+    COMPANIONS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -238,6 +239,30 @@ WHEN OLD.location_is_removed IS NOT NEW.location_is_removed
 BEGIN
     INSERT INTO sidecars (image_id) VALUES (NEW.id)
     ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+";
+
+/// Version 11: JPEG files that belong to a RAW photo.
+///
+/// They belong to the file, so all virtual copies of a photo share one.
+const COMPANIONS: &str = "
+CREATE TABLE companions (
+    photo_path TEXT PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    file_hash TEXT NOT NULL
+);
+CREATE INDEX idx_companions_hash ON companions(file_hash);
+
+CREATE TRIGGER companion_photo_moved AFTER UPDATE OF path ON images
+WHEN OLD.path IS NOT NEW.path
+BEGIN
+    UPDATE OR REPLACE companions SET photo_path = NEW.path WHERE photo_path = OLD.path;
+END;
+
+CREATE TRIGGER companion_photo_deleted AFTER DELETE ON images
+WHEN NOT EXISTS (SELECT 1 FROM images WHERE path = OLD.path)
+BEGIN
+    DELETE FROM companions WHERE photo_path = OLD.path;
 END;
 ";
 

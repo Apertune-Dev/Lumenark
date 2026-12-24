@@ -181,6 +181,9 @@ pub struct ImageRef {
     pub variant: u32,
     /// Filename without directory.
     pub filename: String,
+    /// The JPEG that the camera saved together with this RAW photo.
+    #[serde(default)]
+    pub companion: Option<PathBuf>,
     /// Image width in pixels.
     pub width: u32,
     /// Image height in pixels.
@@ -226,6 +229,7 @@ impl ImageRef {
             path,
             variant: 0,
             filename,
+            companion: None,
             width,
             height,
             format,
