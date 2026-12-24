@@ -660,6 +660,10 @@ mod tests {
         let fields = [
             (Tag::Make, text("Cam")),
             (Tag::Copyright, text("Someone")),
+            (
+                Tag(exif::Context::Tiff, 0x9c9b),
+                Value::Byte(b"M\0e\0\0\0".into()),
+            ),
             (Tag::GPSLatitudeRef, text("S")),
             (Tag::GPSLatitude, degrees([48, 30, 0])),
             (Tag::GPSLongitudeRef, text("E")),
@@ -769,7 +773,9 @@ mod tests {
         let stored = ExifInfo::read(metadata.exif().unwrap());
         let same = metadata.for_export(MetadataParts::ALL, &stored, None);
         assert_eq!(same, metadata);
+        assert_eq!(stored.title.as_deref(), Some("Me"));
         let current = ExifInfo {
+            title: Some(String::new()),
             copyright: Some("Another".into()),
             location: Some([1.0, 2.0]),
             ..ExifInfo::default()
@@ -777,6 +783,7 @@ mod tests {
         let export = metadata.for_export(MetadataParts::ALL, &current, None);
         let info = ExifInfo::read(export.exif().unwrap());
         assert_eq!((info.copyright, info.location), (None, None));
+        assert_eq!(info.title, None);
         assert_eq!(export.shot().camera_maker.as_deref(), Some("Cam"));
     }
 }

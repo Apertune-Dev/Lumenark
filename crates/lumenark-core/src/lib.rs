@@ -38,7 +38,10 @@ pub use adjustments::{
 };
 pub use color_grade::{BlackWhite, ColorChange, ColorGrading, ColorMixer, MixerColor, ToneTint};
 pub use color_space::ColorSpace;
-pub use description::{Description, is_same_location};
+pub use description::{
+    Description, DescriptionTemplate, DescriptionText, format_location, is_same_location,
+    parse_location,
+};
 pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use effects::{Grain, Vignette};
 pub use error::CoreError;

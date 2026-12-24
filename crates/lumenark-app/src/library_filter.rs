@@ -28,7 +28,7 @@ impl LumenarkApp {
         ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut filter.text)
-                    .hint_text("Name or keyword")
+                    .hint_text("Search")
                     .desired_width(120.0),
             );
             ui.label("At least");

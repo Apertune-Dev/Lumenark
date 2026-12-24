@@ -37,6 +37,8 @@ pub enum TaskResult {
     BackupList(Result<Vec<BackupFile>, TaskError>),
     /// The catalog was replaced with a backup.
     Restored(Result<RestoreReport, TaskError>),
+    /// How many photos of older versions have a description now.
+    DescriptionsRead(Result<usize, TaskError>),
     SidecarsWritten(Result<SidecarReport, TaskError>),
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),

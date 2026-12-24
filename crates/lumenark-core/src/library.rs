@@ -143,8 +143,8 @@ pub enum Place {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PhotoFilter {
-    /// Words that must all be part of the file name or of a keyword. Upper and lower
-    /// case are the same.
+    /// Words that must all be part of the file name, a keyword, the title, the caption, the
+    /// creator, or the copyright. Upper and lower case are the same.
     pub text: String,
     pub min_rating: u8,
     /// Shows photos with any of these labels, or all photos if empty.

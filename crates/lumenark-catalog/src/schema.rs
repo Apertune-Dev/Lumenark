@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     PROJECT_SETTINGS,
     SIDECARS,
     DESCRIPTIONS,
+    DESCRIPTION_CHANGES,
 ];
 
 /// SQL statements to create the initial schema.
@@ -220,6 +221,20 @@ WHEN (OLD.title, OLD.caption, OLD.copyright, OLD.creator, OLD.latitude, OLD.long
       OLD.captured_at)
     IS NOT (NEW.title, NEW.caption, NEW.copyright, NEW.creator, NEW.latitude, NEW.longitude,
       NEW.captured_at)
+BEGIN
+    INSERT INTO sidecars (image_id) VALUES (NEW.id)
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+";
+
+/// Version 10: which descriptions the user changed, and which ones were never read from the file.
+const DESCRIPTION_CHANGES: &str = "
+ALTER TABLE images ADD COLUMN location_is_removed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE images ADD COLUMN is_described INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE images ADD COLUMN has_own_description INTEGER NOT NULL DEFAULT 0;
+
+CREATE TRIGGER sidecar_location_removed AFTER UPDATE OF location_is_removed ON images
+WHEN OLD.location_is_removed IS NOT NEW.location_is_removed
 BEGIN
     INSERT INTO sidecars (image_id) VALUES (NEW.id)
     ON CONFLICT (image_id) DO UPDATE SET change = change + 1;

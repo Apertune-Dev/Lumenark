@@ -11,6 +11,7 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
+use crate::description_editor::DescriptionReader;
 use crate::library_sidebar::ui_confirm_with;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -91,6 +92,7 @@ impl LumenarkApp {
                 self.catalog = Some(catalog);
                 self.backup_window.problem = None;
                 self.retry_sidecars();
+                self.description_reader = DescriptionReader::default();
             }
             Err(e) => {
                 self.show_error("Catalog unavailable, edits will not be saved", &e);
@@ -119,6 +121,7 @@ impl LumenarkApp {
                     return;
                 }
                 // Before the question, because this changes the catalog.
+                self.finish_descriptions(&[]);
                 self.write_last_sidecars();
                 match self.backups().is_due(&self.settings.backup) {
                     Ok(true) => self.backup_window.closing = Closing::Asking,
@@ -332,6 +335,7 @@ impl LumenarkApp {
         let folder = self.backups().folder().to_path_buf();
         let can_restore = !self.import.is_running()
             && !self.sidecars.is_running()
+            && !self.description_reader.is_running()
             && !self.backup_window.is_backing_up;
         let mut is_open = true;
         let mut action = None;

@@ -1,7 +1,7 @@
 //! Details of the selected photos in the Library module, and controls to change them.
 
 use eframe::egui;
-use lumenark_core::{ColorLabel, Description, Flag, ImageId, Place};
+use lumenark_core::{ColorLabel, Flag, ImageId, Place};
 
 use crate::app::LumenarkApp;
 use crate::library_filter::{ui_label_button, ui_stars};
@@ -32,6 +32,7 @@ impl LumenarkApp {
     pub(crate) fn ui_details(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         let ids = self.library.selected();
+        self.finish_descriptions(&ids);
         let library = &self.library.library;
         let images: Vec<_> = ids.iter().filter_map(|id| library.image(*id)).collect();
         let Some(&first) = images.first() else {
@@ -103,7 +104,11 @@ impl LumenarkApp {
         self.library.ui_keywords(ui, &mut editor, &ids, &mut action);
         self.library.keyword_editor = editor;
 
-        if images.len() == 1 {
+        let single = (images.len() == 1).then(|| first.clone());
+        ui.separator();
+        self.ui_descriptions(ui, &ids);
+
+        if let Some(first) = single {
             ui.separator();
             if self.library.thumbnails.is_missing(first.id) {
                 ui.colored_label(ui.visuals().error_fg_color, "The file is missing")
@@ -117,7 +122,6 @@ impl LumenarkApp {
             }
             ui.weak("Size");
             ui.label(format!("{}×{}", first.width, first.height));
-            ui_description(ui, &first.description);
         }
 
         ui.separator();
@@ -139,25 +143,6 @@ impl LumenarkApp {
         }
         if let Some(action) = action {
             self.apply_photo_action(ui.ctx(), action);
-        }
-    }
-}
-
-fn ui_description(ui: &mut egui::Ui, description: &Description) {
-    let place = description.location.map(|[latitude, longitude]| {
-        // As maps on the web expect it.
-        format!("{latitude:.5}, {longitude:.5}")
-    });
-    for (name, value) in [
-        ("Title", &description.title),
-        ("Caption", &description.caption),
-        ("Creator", &description.creator),
-        ("Copyright", &description.copyright),
-        ("GPS", &place),
-    ] {
-        if let Some(value) = value {
-            ui.weak(name);
-            ui.label(value);
         }
     }
 }

@@ -212,6 +212,7 @@ impl LumenarkApp {
             destination: copies_files.then_some(destination),
             folder: dialog.folder,
             recreate_folders: dialog.recreates_folders,
+            template: self.settings.description_template.clone(),
         };
         let job = match ImportJob::new(catalog, options) {
             Ok(job) => job,

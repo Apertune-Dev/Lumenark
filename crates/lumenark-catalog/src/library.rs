@@ -23,6 +23,8 @@ pub struct NewPhoto {
     /// What its sidecar and the file itself say. Only for photos that are new.
     pub metadata: PhotoMetadata,
     pub has_sidecar: bool,
+    /// Whether `metadata` has a description that neither of them contains.
+    pub has_own_description: bool,
 }
 
 impl Catalog {
@@ -422,6 +424,9 @@ impl Catalog {
                     self.insert_image_with_graph(image, &graph)?;
                     self.set_metadata(image.id, &photo.metadata)?;
                     self.mark_sidecar_as_current(image.id, photo.has_sidecar)?;
+                    if photo.has_own_description {
+                        self.mark_description_as_own(image.id)?;
+                    }
                     image.id
                 }
             };
@@ -586,6 +591,7 @@ mod tests {
             subfolders: subfolders.iter().map(ToString::to_string).collect(),
             metadata: PhotoMetadata::default(),
             has_sidecar: false,
+            has_own_description: false,
         };
         let photos = [
             new_photo("a.jpg", &["Italy"]), // in the library already
@@ -667,6 +673,7 @@ mod tests {
                 subfolders: vec!["Best".into()],
                 metadata: PhotoMetadata::default(),
                 has_sidecar: false,
+                has_own_description: false,
             };
             catalog.add_photos(&[photo], None).unwrap();
         }

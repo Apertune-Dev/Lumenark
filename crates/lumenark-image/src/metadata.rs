@@ -130,7 +130,7 @@ impl Metadata {
             let kind = kind_of(tag);
             let is_chosen = match kind {
                 Kind::Camera | Kind::Time => parts.camera,
-                Kind::Description => parts.description,
+                Kind::Title | Kind::Description => parts.description,
                 Kind::Copyright | Kind::Creator => parts.copyright,
                 Kind::Keywords => parts.keywords,
                 Kind::Rating => parts.rating,
@@ -323,6 +323,8 @@ pub struct ExifInfo {
     pub captured_at: Option<NaiveDateTime>,
     /// Latitude and longitude in degrees.
     pub location: Option<[f64; 2]>,
+    /// Only Windows stores one.
+    pub title: Option<String>,
     pub creator: Option<String>,
     pub copyright: Option<String>,
     pub description: Option<String>,
@@ -340,6 +342,19 @@ impl ExifInfo {
                 return None;
             };
             let text = String::from_utf8_lossy(texts.first()?);
+            let text = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+            (!text.is_empty()).then(|| text.to_string())
+        };
+        // The names of Windows are in UTF-16.
+        let wide_text = |tag| {
+            let exif::Value::Byte(bytes) = find(tag)? else {
+                return None;
+            };
+            let units = bytes.chunks_exact(2);
+            let units: Vec<_> = units
+                .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
+                .collect();
+            let text = String::from_utf16_lossy(&units);
             let text = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
             (!text.is_empty()).then(|| text.to_string())
         };
@@ -363,6 +378,7 @@ impl ExifInfo {
         let location = latitude.zip(longitude).map(|(a, b)| [a, b]);
         Self {
             location: location.filter(is_real),
+            title: wide_text(TITLE),
             creator: text(exif::Tag::Artist),
             copyright: text(exif::Tag::Copyright),
             description: text(exif::Tag::ImageDescription),
@@ -375,6 +391,7 @@ impl ExifInfo {
     fn is_outdated(&self, kind: Kind, current: &Self) -> bool {
         let differs = |old: &Option<String>, new: &Option<String>| new.is_some() && old != new;
         match kind {
+            Kind::Title => differs(&self.title, &current.title),
             Kind::Creator => differs(&self.creator, &current.creator),
             Kind::Copyright => differs(&self.copyright, &current.copyright),
             Kind::Description => differs(&self.description, &current.description),
@@ -395,6 +412,7 @@ impl ExifInfo {
 
 /// The rating of Windows, which `exif` does not know.
 const RATING: exif::Tag = exif::Tag(exif::Context::Tiff, 0x4746);
+const TITLE: exif::Tag = exif::Tag(exif::Context::Tiff, 0x9c9b);
 
 /// What a value describes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -402,6 +420,7 @@ enum Kind {
     Camera,
     /// When the photo was taken.
     Time,
+    Title,
     Description,
     Copyright,
     Creator,
@@ -418,8 +437,9 @@ fn kind_of(tag: exif::Tag) -> Kind {
         // The last ones are the names of the camera's owner and of Windows.
         (_, 0x013b | 0xa430 | 0x9c9d) => Kind::Creator,
         (_, 0x8298) => Kind::Copyright,
-        // Image description, user comment, and title, comment, and subject of Windows.
-        (_, 0x010e | 0x9286 | 0x9c9b | 0x9c9c | 0x9c9f) => Kind::Description,
+        (_, 0x9c9b) => Kind::Title,
+        // Image description, user comment, and comment and subject of Windows.
+        (_, 0x010e | 0x9286 | 0x9c9c | 0x9c9f) => Kind::Description,
         (_, 0x9c9e) => Kind::Keywords,
         (_, 0x4746 | 0x4749) => Kind::Rating,
         _ => Kind::Camera,

@@ -152,8 +152,16 @@ const CAPTURE_TIMES: [Property; 3] = [
     (XMP, "CreateDate"),
 ];
 
+/// Names of what was removed on purpose, so that the photo does not provide it again.
+const REMOVED: Property = (LUMENARK, "Removed");
+
 fn read_description(properties: &Properties) -> Description {
-    let text = |property| properties.text(property).map(clean_text);
+    let removed = properties.value(REMOVED).unwrap_or_default();
+    let is_removed = |name: &str| removed.split_whitespace().any(|removed| removed == name);
+    let text = |property: Property| {
+        let text = properties.text(property).map(clean_text);
+        text.or_else(|| is_removed(property.1).then(String::new))
+    };
     let creators = properties.list((DC, "creator")).join("; ");
     let latitude = properties.value((EXIF, "GPSLatitude"));
     let longitude = properties.value((EXIF, "GPSLongitude"));
@@ -172,6 +180,7 @@ fn read_description(properties: &Properties) -> Description {
             .then_some(creators)
             .or_else(|| text((DC, "creator"))),
         location,
+        location_is_removed: location.is_none() && is_removed("location"),
     }
 }
 
@@ -302,6 +311,21 @@ pub fn update(
     new.add_namespace("lumenark", LUMENARK);
     new.values.push(("lumenark:Version", "1".into()));
     new.values.push(("lumenark:VariantId", variant.to_string()));
+    let description = &metadata.description;
+    let texts = [
+        ("title", &description.title),
+        ("description", &description.caption),
+        ("rights", &description.copyright),
+        ("creator", &description.creator),
+    ];
+    let removed = texts.iter().filter(|(_, text)| text.as_deref() == Some(""));
+    let mut removed: Vec<_> = removed.map(|(name, _)| *name).collect();
+    if description.location_is_removed {
+        removed.push("location");
+    }
+    if !removed.is_empty() {
+        new.values.push(("lumenark:Removed", removed.join(" ")));
+    }
     let result = replace(text, &OWN, &new)?;
     // Nobody should lose anything because of a file that is not expected here.
     let written = read(&result).map_err(|_| XmpError::Unsupported)?;
@@ -337,7 +361,10 @@ pub fn for_export(
     } = metadata;
     let described = parts.description;
     let copyright = parts.copyright;
-    let text = |is_included: bool, text: &Option<String>| text.clone().filter(|_| is_included);
+    let text = |is_included: bool, text: &Option<String>| {
+        let text = text.clone();
+        text.filter(|text| is_included && !text.is_empty())
+    };
     let included = PhotoMetadata {
         rating: if parts.rating { metadata.rating } else { 0 },
         label: metadata.label.filter(|_| parts.rating),
@@ -354,6 +381,7 @@ pub fn for_export(
             copyright: text(copyright, &description.copyright),
             creator: text(copyright, &description.creator),
             location: description.location.filter(|_| parts.location),
+            location_is_removed: false,
         },
         captured_at: metadata.captured_at.filter(|_| parts.camera),
     };
@@ -385,7 +413,7 @@ pub fn for_export(
 pub(crate) fn contains_description(file: &PhotoMetadata, catalog: &PhotoMetadata) -> bool {
     let has = |file: &Option<String>, catalog: &Option<String>| {
         let catalog = catalog.as_deref().map(clean_text);
-        catalog.is_none_or(|text| text.is_empty() || file.as_ref() == Some(&text))
+        catalog.is_none_or(|text| file.as_deref().unwrap_or_default() == text)
     };
     let (ours, theirs) = (&catalog.description, &file.description);
     let has_location = ours.location.is_none_or(|ours| {
@@ -397,6 +425,7 @@ pub(crate) fn contains_description(file: &PhotoMetadata, catalog: &PhotoMetadata
         && has(&theirs.copyright, &ours.copyright)
         && has(&theirs.creator, &ours.creator)
         && has_location
+        && !(ours.location_is_removed && theirs.location.is_some())
         && (catalog.captured_at.is_none() || has_time(file, catalog))
 }
 
@@ -404,6 +433,18 @@ fn has_time(file: &PhotoMetadata, catalog: &PhotoMetadata) -> bool {
     let seconds = |metadata: &PhotoMetadata| Some(metadata.captured_at?.and_utc().timestamp());
     seconds(file) == seconds(catalog)
 }
+
+/// Everything that belongs to a location, such as the altitude.
+const LOCATION: [Property; 8] = [
+    (EXIF, "GPSLatitude"),
+    (EXIF, "GPSLongitude"),
+    (EXIF, "GPSAltitude"),
+    (EXIF, "GPSAltitudeRef"),
+    (EXIF, "GPSTimeStamp"),
+    (EXIF, "GPSMapDatum"),
+    (EXIF, "GPSProcessingMethod"),
+    (EXIF, "GPSVersionID"),
+];
 
 /// Add what differs from the `existing` file, and what to remove for it.
 fn add_description(
@@ -415,7 +456,7 @@ fn add_description(
     let (ours, theirs) = (&metadata.description, &existing.description);
     let changed = |ours: &Option<String>, theirs: &Option<String>| {
         let ours = ours.as_deref().map(clean_text);
-        ours.filter(|text| !text.is_empty() && theirs.as_ref() != Some(text))
+        ours.filter(|text| theirs.as_deref().unwrap_or_default() != text)
     };
     let texts = [
         ("dc:title", "title", &ours.title, &theirs.title),
@@ -429,14 +470,19 @@ fn add_description(
     ];
     for (name, property, ours, theirs) in texts {
         if let Some(text) = changed(ours, theirs) {
-            new.translated.push((name, text));
+            if !text.is_empty() {
+                new.translated.push((name, text));
+            }
             replaced.push((DC, property));
         }
     }
     if let Some(names) = changed(&ours.creator, &theirs.creator) {
         let names = names.split(';').map(str::trim);
         let names = names.filter(|name| !name.is_empty()).map(String::from);
-        new.sequences.push(("dc:creator", names.collect()));
+        let names: Vec<_> = names.collect();
+        if !names.is_empty() {
+            new.sequences.push(("dc:creator", names));
+        }
         replaced.push((DC, "creator"));
     }
     if !new.translated.is_empty() || !new.sequences.is_empty() {
@@ -452,7 +498,9 @@ fn add_description(
         let longitude = degrees_to_text(longitude, ['E', 'W']);
         new.values.push(("exif:GPSLatitude", latitude));
         new.values.push(("exif:GPSLongitude", longitude));
-        replaced.extend([(EXIF, "GPSLatitude"), (EXIF, "GPSLongitude")]);
+        replaced.extend(LOCATION);
+    } else if ours.location_is_removed && theirs.location.is_some() {
+        replaced.extend(LOCATION);
     }
     if let Some(time) = metadata
         .captured_at
@@ -554,6 +602,7 @@ mod tests {
                 copyright: Some("© Someone".into()),
                 creator: Some("A. Photographer; B. Other".into()),
                 location: Some([-48.5, 2.260_001_2]),
+                location_is_removed: false,
             },
             captured_at: parse_time("2024-05-01T10:20:30"),
         }
@@ -830,5 +879,29 @@ mod tests {
         let text = text.unwrap();
         assert!(text.contains("EditGraph") && !text.contains("xmp:Rating"));
         assert_eq!(read(&text).unwrap().metadata, PhotoMetadata::default());
+    }
+
+    #[test]
+    fn test_removed_descriptions_stay_removed() {
+        let mut metadata = read(DESCRIBED).unwrap().metadata;
+        for text in lumenark_core::DescriptionText::ALL {
+            metadata.description.set_text(text, "");
+        }
+        metadata.description.set_location(None);
+        let text = write(Some(DESCRIBED), &metadata).unwrap();
+        for part in ["Meer", "Sea", "GPS", "<rdf:li>A</rdf:li>"] {
+            assert!(!text.contains(part), "{part}");
+        }
+        let mut again = read(&text).unwrap().metadata.description;
+        assert_eq!(again.title.as_deref(), Some(""));
+        assert!(again.location_is_removed);
+        // The photo still contains them.
+        again.fill(read(DESCRIBED).unwrap().metadata.description);
+        assert_eq!((again.title.as_deref(), again.location), (Some(""), None));
+        assert_eq!(write(Some(&text), &metadata).unwrap(), text);
+
+        let export = for_export(&metadata, MetadataParts::ALL, ImageId(Default::default()));
+        let export = export.unwrap().unwrap();
+        assert!(!export.contains("Removed") && !export.contains("dc:title"));
     }
 }

@@ -4,6 +4,7 @@
 //! edit graphs, and metadata. Uses SQLite via `rusqlite` with bundled feature.
 
 mod backup;
+mod descriptions;
 mod error;
 mod history;
 mod library;

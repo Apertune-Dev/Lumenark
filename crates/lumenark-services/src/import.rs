@@ -117,6 +117,7 @@ pub fn open_loaded(
                     subfolders: Vec::new(),
                     metadata: loaded.found.metadata,
                     has_sidecar: loaded.found.has_sidecar,
+                    has_own_description: false,
                 };
                 catalog.add_photos(&[photo], None)?;
                 catalog.get_image(id)?

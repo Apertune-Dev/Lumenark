@@ -11,10 +11,11 @@ use lumenark_core::{
     MaskShape, MetadataChoice, MetadataParts, MixerColor, OutputSharpening, SharpenPreset,
 };
 use lumenark_services::{
-    BitDepth, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer,
-    RepairCopyJob, RepairSettings, ServiceError, add_found_repairs, add_layer, add_repair,
-    clear_repairs, export_image, export_image_with_policy, finish_repair_copy, move_repair_source,
-    open_image, remove_repair, render_layer_thumbnail,
+    BitDepth, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome, Library, OverwritePolicy,
+    Renderer, RepairCopyJob, RepairSettings, ServiceError, SidecarNaming, add_found_repairs,
+    add_layer, add_repair, clear_repairs, export_image, export_image_with_policy,
+    finish_repair_copy, move_repair_source, open_image, reimport_sidecars, remove_repair,
+    render_layer_thumbnail, write_sidecars,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
@@ -772,4 +773,48 @@ fn metadata_travels_with_exports_and_is_imported_again() {
     assert_eq!(session.image_ref().rating, 1);
     let title = session.image_ref().description.title.as_deref();
     assert_eq!(title, Some("Forum"));
+}
+
+#[test]
+fn removed_metadata_does_not_come_back_from_the_photo() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = write_png(dir.path(), "a.png");
+    let sidecar = SIDECAR.replace("RATING", "4");
+    std::fs::write(dir.path().join("a.png.xmp"), sidecar).unwrap();
+    let export = |catalog: &Catalog, source: &Path, name: &str| {
+        let session = open_image(Some(catalog), &Renderer::cpu(), source).unwrap();
+        let path = dir.path().join(name);
+        let policy = OverwritePolicy::Error;
+        let job = ExportJob::new(Some(catalog), &session, &path, OPTIONS, policy).unwrap();
+        job.with_metadata(ExportMetadata::default())
+            .run(&Renderer::cpu())
+            .unwrap();
+        (session.image_ref().id, path)
+    };
+    let first = Catalog::in_memory().unwrap();
+    let (_, photo) = export(&first, &source, "b.jpg");
+
+    // The title and the location are now inside of the photo.
+    let catalog = Catalog::in_memory().unwrap();
+    let (id, _) = export(&catalog, &photo, "c.jpg");
+    let mut library = Library::load(&catalog).unwrap();
+    let image = library.image(id).unwrap();
+    assert_eq!(image.description.title.as_deref(), Some("Forum"));
+    let title = lumenark_core::DescriptionText::Title;
+    library.set_text(&catalog, &[id], title, "").unwrap();
+    library.set_location(&catalog, &[id], None).unwrap();
+
+    let (_, exported) = export(&catalog, &photo, "d.jpg");
+    let file = std::fs::read(exported).unwrap();
+    let file = String::from_utf8_lossy(&file);
+    assert!(file.contains("Rome") && !file.contains("Forum") && !file.contains("GPS"));
+
+    let naming = SidecarNaming::WithExtension;
+    let is_cancelled = std::sync::atomic::AtomicBool::new(false);
+    write_sidecars(&catalog, naming, &is_cancelled, None).unwrap();
+    reimport_sidecars(&catalog, &[id]).unwrap();
+    let library = Library::load(&catalog).unwrap();
+    let description = &library.image(id).unwrap().description;
+    assert_eq!(description.title.as_deref(), Some(""));
+    assert_eq!(description.location, None);
 }
