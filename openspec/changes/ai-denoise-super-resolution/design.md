@@ -73,8 +73,23 @@ The runtime spike uses `tract-onnx` and `tract-wgpu` 0.23.12:
 
 The alpha backend is an evaluation candidate, not a compatibility promise.
 Identity and fixed-×2 generated ONNX models are the first coverage gate.
-Representative denoise and Real-ESRGAN operator coverage must be checked before
-real models are recommended.
+Generated representative fixtures provide the second gate; no real weights are
+downloaded.
+
+| Generated fixture | CPU tract | wgpu on RTX 5070 | Result |
+|---|---|---|---|
+| Conv, LeakyReLU, Add, Concat+Conv, Transpose, MatMul, Softmax, LayerNormalization | Pass | Pass | Eight exact-output matches |
+| Conv+DepthToSpace, DCR, opset 11 | Pass | Pass | Exact-output alternative rearrangement |
+| Reflection Pad, opset 13 | Import error | Import error | `ShapeError/OutOfBounds`; not executed |
+| Conv+PixelShuffle | Translation error | Translation error | `Unimplemented(PixelShuffle)`; not executed |
+
+**Decision:** tract/tract-wgpu 0.23.12 is not yet viable as a general backend for
+direct PixelShuffle exports or models requiring the tested Pad path. DepthToSpace
+DCR is a proven alternative rearrangement to investigate in real model exports.
+The runtime remains an experimental foundation only for models whose health
+checks pass; do not expose it as a general working option in the UI. Re-evaluate
+after upstream fixes, alternative model exports, or an approved alternative
+runtime. These fixtures do not replace validation with real models.
 
 ## 5. Execution and cancellation
 
@@ -86,17 +101,21 @@ Models are loaded lazily. A four-entry least-recently-used cache reuses prepared
 CPU/GPU pipelines. Keys include capability, model path, BLAKE3 content hash,
 full adapter metadata, input dimensions, resolved runtime choice, and wgpu
 adapter identity. Runtime selection and adapter identity are refreshed before
-every lookup, so availability changes do not reuse an inappropriate pipeline. The provider reads and hashes the
-exact bytes used for preparation, avoiding a file-change race
-between cache lookup and model loading. Reconfiguration clears the cache.
+every lookup, so availability changes do not reuse an inappropriate pipeline.
+The provider reads and hashes the exact bytes used for preparation, avoiding a
+file-change race between cache lookup and model loading. Reconfiguration clears
+the cache.
 Preparation is serialized by a mutex; inference runs after the lock is released.
 Health checks bypass the cache and load the current files. Production tiling and
 performance tuning remain follow-up work.
 
 ## 6. Test strategy
 
-- Generate small ONNX identity and fixed-×2 models in tests; download no weights.
+- Generate small ONNX identity, fixed-×2, and representative operator models in
+  tests; download no weights.
 - Verify real ONNX loading and inference, not only configuration structs.
+- Record Pad import and PixelShuffle translation gaps explicitly; never hide
+  them behind a fallback or a passing configuration-only test.
 - Exercise CPU fallback deterministically and detect/report actual wgpu execution
   separately on GPU-equipped machines.
 - Test invalid ONNX, missing images, unsupported capabilities, output-shape

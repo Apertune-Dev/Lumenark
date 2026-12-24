@@ -14,7 +14,7 @@
 - [x] Generate tiny identity and fixed-×2 ONNX fixtures without external weights
 - [x] Prove real ONNX loading and CPU inference
 - [x] Prove wgpu transform, operator coverage, and actual GPU execution where available
-- [ ] Record unsupported operators and decide whether the alpha backend is viable
+- [x] Record unsupported operators and decide whether the alpha backend is viable (conditional: DepthToSpace DCR works; direct PixelShuffle and tested Pad do not)
 
 ## Provider foundation
 
@@ -30,6 +30,8 @@
 
 ## Deliberately deferred
 
+- [ ] Validate real super-resolution models exported with DepthToSpace DCR; direct PixelShuffle remains unsupported
+- [ ] Resolve the tested Pad import gap through an upstream fix, alternative model export, or an approved alternative runtime
 - [ ] App registration, settings exposure, and AI operation buttons
 - [ ] Develop-layer representation and dimension-changing super-resolution edits
 - [ ] Export workflow integration and batch processing

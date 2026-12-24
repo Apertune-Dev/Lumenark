@@ -101,6 +101,7 @@ pub struct AiResponse {
 - **Models:** User-selected local ONNX image-to-image models; no weights are bundled or downloaded automatically
 - **Best for:** Denoise and super-resolution inference foundation
 - **Hardware:** wgpu on Vulkan, Metal, or DX12 when available; CPU tract only when no compatible GPU exists. The wgpu backend is alpha, so model operator coverage is validated during health checks
+- **Coverage:** Nine generated operator fixtures pass with exact outputs on CPU and wgpu, including DepthToSpace DCR as an alternative rearrangement. The tested opset-13 Pad import and direct PixelShuffle translation fail in tract 0.23.12, so real exports using those paths are not yet supported
 - **License:** MIT OR Apache-2.0
 - **Color contract:** Canonical linear sRGB `f32` tiles preserve negative and above-white samples. Model adapters declare tensor layout, channel order, color encoding, primaries, and accepted ranges. Unsupported values produce an error instead of silent clipping
 - **Caching:** A four-entry LRU cache reuses prepared pipelines only for identical model content, capability, adapter metadata, input shape, resolved runtime choice, and wgpu adapter identity. Runtime selection and adapter identity are refreshed before every lookup. Reconfiguration clears the cache; health checks always load current model files

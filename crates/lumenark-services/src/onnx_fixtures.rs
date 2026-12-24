@@ -4,9 +4,74 @@ use std::path::Path;
 
 use prost::Message;
 use tract_onnx::pb::{
-    GraphProto, ModelProto, NodeProto, OperatorSetIdProto, TensorProto, TensorShapeProto,
-    TypeProto, ValueInfoProto, type_proto,
+    AttributeProto, GraphProto, ModelProto, NodeProto, OperatorSetIdProto, TensorProto,
+    TensorShapeProto, TypeProto, ValueInfoProto, attribute_proto, type_proto,
 };
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OperatorFixture {
+    pub name: &'static str,
+    pub file_name: &'static str,
+    pub scale: u32,
+}
+
+pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 11] = [
+    OperatorFixture {
+        name: "conv",
+        file_name: "conv.onnx",
+        scale: 1,
+    },
+    OperatorFixture {
+        name: "leaky_relu",
+        file_name: "leaky-relu.onnx",
+        scale: 1,
+    },
+    OperatorFixture {
+        name: "add",
+        file_name: "add.onnx",
+        scale: 1,
+    },
+    OperatorFixture {
+        name: "concat_conv",
+        file_name: "concat-conv.onnx",
+        scale: 1,
+    },
+    OperatorFixture {
+        name: "transpose",
+        file_name: "transpose.onnx",
+        scale: 1,
+    },
+    OperatorFixture {
+        name: "matmul",
+        file_name: "matmul.onnx",
+        scale: 1,
+    },
+    OperatorFixture {
+        name: "softmax",
+        file_name: "softmax.onnx",
+        scale: 1,
+    },
+    OperatorFixture {
+        name: "layer_norm",
+        file_name: "layer-norm.onnx",
+        scale: 1,
+    },
+    OperatorFixture {
+        name: "reflect_pad",
+        file_name: "reflect-pad.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "conv_pixel_shuffle",
+        file_name: "conv-pixel-shuffle.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "conv_depth_to_space",
+        file_name: "conv-depth-to-space.onnx",
+        scale: 2,
+    },
+];
 
 fn value_info(name: &str) -> ValueInfoProto {
     ValueInfoProto {
@@ -25,11 +90,28 @@ fn value_info(name: &str) -> ValueInfoProto {
 }
 
 fn graph(name: &str, node: NodeProto, initializer: Vec<TensorProto>) -> ModelProto {
+    graph_with_opset(name, vec![node], initializer, 13)
+}
+
+fn graph_with_nodes(
+    name: &str,
+    nodes: Vec<NodeProto>,
+    initializer: Vec<TensorProto>,
+) -> ModelProto {
+    graph_with_opset(name, nodes, initializer, 13)
+}
+
+fn graph_with_opset(
+    name: &str,
+    nodes: Vec<NodeProto>,
+    initializer: Vec<TensorProto>,
+    opset: i64,
+) -> ModelProto {
     ModelProto {
         ir_version: 8,
         producer_name: "lumenark-tests".into(),
         graph: Some(GraphProto {
-            node: vec![node],
+            node: nodes,
             name: name.into(),
             input: vec![value_info("input")],
             output: vec![value_info("output")],
@@ -38,8 +120,70 @@ fn graph(name: &str, node: NodeProto, initializer: Vec<TensorProto>) -> ModelPro
         }),
         opset_import: vec![OperatorSetIdProto {
             domain: String::new(),
-            version: 13,
+            version: opset,
         }],
+        ..Default::default()
+    }
+}
+
+fn node(
+    op_type: &str,
+    inputs: &[&str],
+    outputs: &[&str],
+    attribute: Vec<AttributeProto>,
+) -> NodeProto {
+    NodeProto {
+        input: inputs.iter().map(|value| (*value).into()).collect(),
+        output: outputs.iter().map(|value| (*value).into()).collect(),
+        name: op_type.into(),
+        op_type: op_type.into(),
+        attribute,
+        ..Default::default()
+    }
+}
+
+fn int_attribute(name: &str, value: i64) -> AttributeProto {
+    AttributeProto {
+        name: name.into(),
+        r#type: attribute_proto::AttributeType::Int as i32,
+        i: value,
+        ..Default::default()
+    }
+}
+
+fn ints_attribute(name: &str, values: &[i64]) -> AttributeProto {
+    AttributeProto {
+        name: name.into(),
+        r#type: attribute_proto::AttributeType::Ints as i32,
+        ints: values.to_vec(),
+        ..Default::default()
+    }
+}
+
+fn float_attribute(name: &str, value: f32) -> AttributeProto {
+    AttributeProto {
+        name: name.into(),
+        r#type: attribute_proto::AttributeType::Float as i32,
+        f: value,
+        ..Default::default()
+    }
+}
+
+fn string_attribute(name: &str, value: &str) -> AttributeProto {
+    AttributeProto {
+        name: name.into(),
+        r#type: attribute_proto::AttributeType::String as i32,
+        s: value.as_bytes().to_vec(),
+        ..Default::default()
+    }
+}
+
+fn float_tensor(name: &str, dims: Vec<i64>, values: Vec<f32>) -> TensorProto {
+    TensorProto {
+        dims,
+        data_type: 1,
+        float_data: values,
+        name: name.into(),
         ..Default::default()
     }
 }
@@ -47,13 +191,7 @@ fn graph(name: &str, node: NodeProto, initializer: Vec<TensorProto>) -> ModelPro
 fn identity_model() -> ModelProto {
     graph(
         "identity",
-        NodeProto {
-            input: vec!["input".into()],
-            output: vec!["output".into()],
-            name: "identity".into(),
-            op_type: "Identity".into(),
-            ..Default::default()
-        },
+        node("Identity", &["input"], &["output"], vec![]),
         vec![],
     )
 }
@@ -61,21 +199,214 @@ fn identity_model() -> ModelProto {
 fn resize_x2_model() -> ModelProto {
     graph(
         "resize_x2",
-        NodeProto {
-            input: vec!["input".into(), String::new(), "scales".into()],
-            output: vec!["output".into()],
-            name: "resize_x2".into(),
-            op_type: "Resize".into(),
-            ..Default::default()
-        },
+        node("Resize", &["input", "", "scales"], &["output"], vec![]),
+        vec![float_tensor("scales", vec![4], vec![1.0, 1.0, 2.0, 2.0])],
+    )
+}
+
+fn conv_model() -> ModelProto {
+    let mut weights = vec![0.0; 9];
+    for channel in 0..3 {
+        weights[channel * 3 + channel] = 1.0;
+    }
+    graph(
+        "conv",
+        node("Conv", &["input", "weight"], &["output"], vec![]),
+        vec![float_tensor("weight", vec![3, 3, 1, 1], weights)],
+    )
+}
+
+fn leaky_relu_model() -> ModelProto {
+    graph(
+        "leaky_relu",
+        node(
+            "LeakyRelu",
+            &["input"],
+            &["output"],
+            vec![float_attribute("alpha", 0.1)],
+        ),
+        vec![],
+    )
+}
+
+fn add_model() -> ModelProto {
+    graph(
+        "add",
+        node("Add", &["input", "input"], &["output"], vec![]),
+        vec![],
+    )
+}
+
+fn concat_conv_model() -> ModelProto {
+    let mut weights = vec![0.0; 18];
+    for channel in 0..3 {
+        weights[channel * 6 + channel] = 1.0;
+    }
+    graph_with_nodes(
+        "concat_conv",
+        vec![
+            node(
+                "Concat",
+                &["input", "input"],
+                &["concatenated"],
+                vec![int_attribute("axis", 1)],
+            ),
+            node("Conv", &["concatenated", "weight"], &["output"], vec![]),
+        ],
+        vec![float_tensor("weight", vec![3, 6, 1, 1], weights)],
+    )
+}
+
+fn transpose_model() -> ModelProto {
+    graph(
+        "transpose",
+        node(
+            "Transpose",
+            &["input"],
+            &["output"],
+            vec![ints_attribute("perm", &[0, 1, 3, 2])],
+        ),
+        vec![],
+    )
+}
+
+fn matmul_model() -> ModelProto {
+    graph(
+        "matmul",
+        node("MatMul", &["input", "input"], &["output"], vec![]),
+        vec![],
+    )
+}
+
+fn softmax_model() -> ModelProto {
+    graph(
+        "softmax",
+        node(
+            "Softmax",
+            &["input"],
+            &["output"],
+            vec![int_attribute("axis", 3)],
+        ),
+        vec![],
+    )
+}
+
+fn layer_norm_model() -> ModelProto {
+    graph_with_opset(
+        "layer_norm",
+        vec![node(
+            "LayerNormalization",
+            &["input", "scale", "bias"],
+            &["output"],
+            vec![int_attribute("axis", -1), float_attribute("epsilon", 1e-5)],
+        )],
+        vec![
+            float_tensor("scale", vec![1], vec![1.0]),
+            float_tensor("bias", vec![1], vec![0.0]),
+        ],
+        17,
+    )
+}
+
+fn reflect_pad_model() -> ModelProto {
+    graph(
+        "reflect_pad",
+        node(
+            "Pad",
+            &["input", "pads"],
+            &["output"],
+            vec![string_attribute("mode", "reflect")],
+        ),
         vec![TensorProto {
-            dims: vec![4],
-            data_type: 1,
-            float_data: vec![1.0, 1.0, 2.0, 2.0],
-            name: "scales".into(),
+            dims: vec![8],
+            data_type: 6,
+            int64_data: vec![0, 0, 1, 1, 0, 0, 1, 1],
+            name: "pads".into(),
             ..Default::default()
         }],
     )
+}
+
+fn rearrangement_weights() -> Vec<f32> {
+    let mut weights = vec![0.0; 36];
+    for output_channel in 0..12 {
+        for input_channel in 0..3 {
+            if output_channel % 3 == input_channel {
+                weights[output_channel * 3 + input_channel] = 1.0;
+            }
+        }
+    }
+    weights
+}
+
+fn conv_pixel_shuffle_model() -> ModelProto {
+    graph_with_nodes(
+        "conv_pixel_shuffle",
+        vec![
+            node("Conv", &["input", "weight"], &["convolved"], vec![]),
+            node(
+                "PixelShuffle",
+                &["convolved"],
+                &["output"],
+                vec![int_attribute("blocksize", 2)],
+            ),
+        ],
+        vec![float_tensor(
+            "weight",
+            vec![12, 3, 1, 1],
+            rearrangement_weights(),
+        )],
+    )
+}
+
+fn conv_depth_to_space_model() -> ModelProto {
+    graph_with_opset(
+        "conv_depth_to_space",
+        vec![
+            node("Conv", &["input", "weight"], &["convolved"], vec![]),
+            node(
+                "DepthToSpace",
+                &["convolved"],
+                &["output"],
+                vec![
+                    int_attribute("blocksize", 2),
+                    string_attribute("mode", "DCR"),
+                ],
+            ),
+        ],
+        vec![float_tensor(
+            "weight",
+            vec![12, 3, 1, 1],
+            rearrangement_weights(),
+        )],
+        11,
+    )
+}
+
+pub(crate) fn write_operator_fixtures(dir: &Path) -> std::io::Result<()> {
+    for fixture in OPERATOR_FIXTURES {
+        let model = match fixture.name {
+            "conv" => conv_model(),
+            "leaky_relu" => leaky_relu_model(),
+            "add" => add_model(),
+            "concat_conv" => concat_conv_model(),
+            "transpose" => transpose_model(),
+            "matmul" => matmul_model(),
+            "softmax" => softmax_model(),
+            "layer_norm" => layer_norm_model(),
+            "reflect_pad" => reflect_pad_model(),
+            "conv_pixel_shuffle" => conv_pixel_shuffle_model(),
+            "conv_depth_to_space" => conv_depth_to_space_model(),
+            _ => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("unknown operator fixture {}", fixture.name),
+                ));
+            }
+        };
+        std::fs::write(dir.join(fixture.file_name), model.encode_to_vec())?;
+    }
+    Ok(())
 }
 
 pub(crate) fn write_identity(path: &Path) -> std::io::Result<()> {

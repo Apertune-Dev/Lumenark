@@ -277,7 +277,7 @@ fn runtime_named(name: &str) -> Result<&'static dyn Runtime, AiError> {
 
 fn model_error(path: &Path, action: &str, error: impl std::fmt::Display) -> AiError {
     AiError::Provider(format!(
-        "cannot {action} ONNX model {}: {error}",
+        "cannot {action} ONNX model {}: {error:#}",
         path.display()
     ))
 }

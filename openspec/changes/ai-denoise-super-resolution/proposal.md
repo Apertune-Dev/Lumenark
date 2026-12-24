@@ -54,4 +54,5 @@ represent that, so no Develop-layer or export UI is included in this foundation.
 - Develop layers, dimension-changing edit-graph changes, and export integration
 - Batch processing, hosted providers, model downloads, and a model zoo
 - Production tiling and real-model performance validation
+- General direct PixelShuffle or tested Pad support until their coverage gaps are resolved; real DepthToSpace DCR exports still need validation
 - Claiming that the alpha wgpu backend supports every ONNX operator
