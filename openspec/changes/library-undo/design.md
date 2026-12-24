@@ -25,11 +25,12 @@ The catalog may have changed before the photos are restored:
 - **The file was imported again:** the restored photo becomes a virtual copy of it, so neither loses
   its edits
 - **A folder or keyword was deleted:** the photo is restored without it
-- **A keyword was merged into another one:** the photo gets the other one
+- **A keyword was merged into another one:** the photo is restored without it, and gets it back when
+  the merge is undone
 
 Sidecars are never deleted. After a photo was restored, its sidecar is written again.
 
 ## Deleted folders and keywords
 
-SQLite can give a new folder the number of a deleted one. Steps and removed photos forget folders
-and keywords when they are deleted, so undoing cannot put photos into another folder.
+Deleting them can be undone, too, and their IDs are never used again. See
+[Undo for Folders and Keywords](../undo-folders-keywords/design.md).

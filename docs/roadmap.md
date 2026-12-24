@@ -82,6 +82,7 @@ fallback. There is no release yet.
 | RAW and JPEG pairs | Both files of a shot are one photo, combined when importing or later in the library, and separated on request | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/raw-jpeg-pairs/)) |
 | Finding missing files | Shows photos without a file, and connects them with moved files by choosing one of them or searching a folder | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/find-missing-files/)) |
 | Undo in the Library | Takes back changes of ratings, labels, flags, texts, locations, keywords, and folder contents, and restores removed photos with their edits | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/library-undo/)) |
+| Undo for folders and keywords | Takes back creating, renaming, moving, merging, and deleting them, and changes of smart folders and project settings | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/undo-folders-keywords/)) |
 | Keep the export queue | Photos that are not exported yet stay queued after closing the app, which asks whether to stop or finish a running export | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/keep-export-queue/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
@@ -126,7 +127,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
-| Undo in the Library does not include creating, renaming, moving, merging, and deleting folders and keywords, or imports, and ends when the app closes | Unassigned |
+| Undo in the Library does not include imports, and ends when the app closes | Unassigned |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
 | Capture times and custom metadata fields cannot be edited, and there is only one metadata template | Unassigned |
 | Exports contain XMP and EXIF data, but not the older IPTC format (IIM) | Unassigned |

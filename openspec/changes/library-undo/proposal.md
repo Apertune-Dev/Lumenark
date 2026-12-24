@@ -12,6 +12,7 @@ caption, or removed photos could not be taken back.
 
 ## Out of scope
 
-- Creating, renaming, moving, merging, and deleting folders and keywords
+- Creating, renaming, moving, merging, and deleting folders and keywords, which
+  [another change](../undo-folders-keywords/proposal.md) adds
 - Imports, reading sidecars, combining and separating RAW and JPEG pairs, and finding files
 - Undoing after a restart
