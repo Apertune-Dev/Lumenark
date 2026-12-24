@@ -15,6 +15,7 @@ use crate::description_editor::DescriptionEditor;
 use crate::library_details::KeywordEditor;
 use crate::library_pairs::PairQuestion;
 use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
+use crate::screen_map::ScreenMap;
 use crate::thumbnail_textures::ThumbnailTextures;
 
 /// Space between photos in the grid.
@@ -687,6 +688,10 @@ impl LumenarkApp {
             self.show_error("Failed to update preview", &e);
         }
 
+        let drawn = self.canvas.image_rect(area, image_size);
+        let map = ScreenMap::new(drawn, &geometry, photo_size);
+        self.paint_focus_points(ui, area, &map);
+
         // Navigation bar at the bottom.
         self.ui_loupe_bar(ui, area, clicked);
         self.canvas.ui_zoom(ui, area, image_size);
@@ -739,6 +744,8 @@ impl LumenarkApp {
                 {
                     ui.label(format!("{} / {}", pos + 1, self.library.visible.len()));
                 }
+                ui.separator();
+                self.ui_focus_points_button(ui, true);
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let flag = self

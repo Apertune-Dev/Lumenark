@@ -52,6 +52,7 @@ pub enum Icon {
     Subject,
     Before,
     Mask,
+    Focus,
     Filmstrip,
     Undo,
     Redo,
@@ -208,6 +209,7 @@ impl LumenarkApp {
         {
             self.settings.show_filmstrip = !is_shown;
         }
+        self.ui_focus_points_button(ui, has_names);
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             let is_shown = self.mask_tools.show_mask;
             let hint = self
@@ -408,6 +410,7 @@ impl Icon {
                 painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
                 painter.circle_filled(at(9.0, 9.0), 3.5, color);
             }
+            Self::Focus => paint_focus(painter, rect, stroke),
             Self::Filmstrip => {
                 let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
                 painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
@@ -468,6 +471,21 @@ impl Icon {
             }
         }
     }
+}
+
+/// The corners of a photo with an area in the middle.
+fn paint_focus(painter: &Painter, rect: Rect, stroke: Stroke) {
+    let scale = rect.width() / 18.0;
+    let center = rect.center();
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let at = |across: f32, down: f32| center + vec2(x * across, y * down) * scale;
+        painter.add(Shape::line(
+            vec![at(4.0, 5.5), at(7.0, 5.5), at(7.0, 2.5)],
+            stroke,
+        ));
+    }
+    let area = Rect::from_center_size(center, Vec2::splat(4.5 * scale));
+    painter.rect_stroke(area, 0.0, stroke, StrokeKind::Middle);
 }
 
 /// The hamburger icon of the app menu: three bars on the same 18-point

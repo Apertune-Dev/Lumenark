@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     DESCRIPTION_CHANGES,
     COMPANIONS,
     UNIQUE_NODE_IDS,
+    FOCUS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -302,6 +303,11 @@ BEGIN
     ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
 END;
 ";
+
+/// Version 13: where the camera focused, as JSON.
+///
+/// NULL if the file was not read for it yet, and without areas if the camera stored nothing.
+const FOCUS: &str = "ALTER TABLE images ADD COLUMN focus TEXT;";
 
 /// Initialize a new catalog database with the current schema.
 pub fn initialize(conn: &Connection) -> Result<(), CatalogError> {

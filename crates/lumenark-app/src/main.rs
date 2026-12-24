@@ -20,6 +20,7 @@ mod export_presets;
 mod export_run;
 mod export_view;
 mod filmstrip;
+mod focus_points;
 mod histogram;
 mod icon;
 mod import;

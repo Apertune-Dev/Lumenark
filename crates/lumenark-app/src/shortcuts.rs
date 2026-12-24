@@ -33,6 +33,7 @@ pub enum ShortcutAction {
     ToggleCompare,
     ToggleFilmstrip,
     ToggleMaskOverlay,
+    ToggleFocusPoints,
     // Tools
     ToolCursor,
     ToolCrop,
@@ -78,6 +79,7 @@ impl ShortcutAction {
         Self::ToggleCompare,
         Self::ToggleFilmstrip,
         Self::ToggleMaskOverlay,
+        Self::ToggleFocusPoints,
         Self::ToolCursor,
         Self::ToolCrop,
         Self::ToolBrush,
@@ -119,6 +121,7 @@ impl ShortcutAction {
             Self::ToggleCompare => "Before/after compare",
             Self::ToggleFilmstrip => "Toggle filmstrip",
             Self::ToggleMaskOverlay => "Toggle mask overlay",
+            Self::ToggleFocusPoints => "Toggle focus points",
             Self::ToolCursor => "Cursor tool",
             Self::ToolCrop => "Crop tool",
             Self::ToolBrush => "Brush tool",
@@ -151,7 +154,8 @@ impl ShortcutAction {
             Self::ShowBefore
             | Self::ToggleCompare
             | Self::ToggleFilmstrip
-            | Self::ToggleMaskOverlay => "View",
+            | Self::ToggleMaskOverlay
+            | Self::ToggleFocusPoints => "View",
             Self::ToolCursor | Self::ToolCrop | Self::ToolBrush | Self::ToolRepair => "Tools",
             Self::SelectAll
             | Self::OpenPhoto
@@ -343,6 +347,10 @@ fn default_binding(action: ShortcutAction) -> KeyBinding {
         ShortcutAction::ToggleCompare => KeyBinding::new(Key::Y),
         ShortcutAction::ToggleFilmstrip => KeyBinding::new(Key::T),
         ShortcutAction::ToggleMaskOverlay => KeyBinding::new(Key::O),
+        ShortcutAction::ToggleFocusPoints => KeyBinding {
+            alt: true,
+            ..KeyBinding::primary(Key::F)
+        },
         ShortcutAction::ToolCursor => KeyBinding::new(Key::H),
         ShortcutAction::ToolCrop => KeyBinding::new(Key::C),
         ShortcutAction::ToolBrush => KeyBinding::new(Key::B),

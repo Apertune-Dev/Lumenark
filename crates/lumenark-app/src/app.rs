@@ -24,6 +24,7 @@ use crate::crop_tool::CropTool;
 use crate::description_editor::DescriptionReader;
 use crate::develop_tabs::DevelopTab;
 use crate::filmstrip;
+use crate::focus_points::FocusPoints;
 use crate::histogram::HistogramView;
 use crate::import::Import;
 use crate::layer_templates::LayerTemplates;
@@ -218,6 +219,7 @@ pub struct LumenarkApp {
     pub(crate) compare_last_right_zoom: f32,
     /// The name typed for a new snapshot in the history panel.
     pub(crate) snapshot_name: String,
+    pub(crate) focus_points: FocusPoints,
 }
 
 /// A photo that the user wants to open.
@@ -298,6 +300,7 @@ impl LumenarkApp {
             compare_last_left_zoom: 1.0,
             compare_last_right_zoom: 1.0,
             snapshot_name: String::new(),
+            focus_points: FocusPoints::default(),
         };
 
         app.library.layer_templates = app.layer_templates.names();
@@ -1329,6 +1332,7 @@ impl LumenarkApp {
             return;
         }
         self.handle_capture_shortcut(ctx);
+        self.handle_focus_points_shortcut(ctx);
         if self.module == Module::Library {
             self.handle_library_shortcuts(ctx);
             return;
@@ -1565,6 +1569,7 @@ impl LumenarkApp {
 
         let drawn = self.canvas.image_rect(area, image_size);
         let map = ScreenMap::new(drawn, &geometry, photo_size);
+        self.paint_focus_points(ui, area, &map);
         if is_cropping {
             self.ui_crop(ui, area, drawn, &map);
         } else if self.module == Module::Develop && !self.show_before && !comparing {

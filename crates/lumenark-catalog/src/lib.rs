@@ -7,6 +7,7 @@ mod backup;
 mod companions;
 mod descriptions;
 mod error;
+mod focus;
 mod history;
 mod library;
 mod schema;

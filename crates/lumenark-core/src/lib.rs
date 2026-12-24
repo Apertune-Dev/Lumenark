@@ -22,6 +22,7 @@ mod edit_graph_v9;
 mod effects;
 mod error;
 mod export_metadata;
+mod focus;
 mod geometry;
 mod image_ref;
 mod lens;
@@ -46,6 +47,7 @@ pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use effects::{Grain, Vignette};
 pub use error::CoreError;
 pub use export_metadata::{ExportMetadata, MetadataChoice, MetadataParts};
+pub use focus::{FocusArea, FocusInfo};
 pub use geometry::{Frame, Geometry};
 pub use image_ref::{
     ImageFormat, ImageId, ImageRef, OutputSharpening, ResizeTarget, SharpenPreset,

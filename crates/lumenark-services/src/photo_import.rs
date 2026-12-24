@@ -564,7 +564,14 @@ impl ImportJob {
                 adjustments.paste_to_graph(&mut graph);
                 found.added_edits = Some(graph).filter(|graph| *graph != EditGraph::new(image.id));
             }
-            self.add_to_library(image, folders, found)
+            let added = self.add_to_library(image, folders, found);
+            // Nobody misses a photo only because this is not known.
+            if added.is_ok()
+                && let Err(e) = self.catalog.set_focus(&stored.path, &info.focus)
+            {
+                warn!(error = %e, "Failed to store the autofocus points");
+            }
+            added
         };
         if let Err(e) = result {
             // Nothing refers to the copy.
@@ -1076,6 +1083,9 @@ mod tests {
         assert_eq!(report.failed[0].path, setup.path("photos/broken.jpg"));
         assert_eq!(setup.catalog_paths(), [first, second]);
         let images = setup.catalog.list_images().unwrap();
+        // It is known that these photos have no autofocus points.
+        let focus = setup.catalog.focus(images[0].id).unwrap();
+        assert_eq!(focus, Some(lumenark_core::FocusInfo::default()));
         assert!(images.iter().all(|image| image.captured_at.is_some()));
         assert_eq!((images[0].width, images[0].height), (6, 4));
 

@@ -8,7 +8,7 @@ use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash
 use lumenark_image::{
     DecodedImage, ImageError, LensDatabase, Metadata, Photo, Renderer, decode_image, photo_info,
 };
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::error::ServiceError;
 use crate::history::History;
@@ -140,6 +140,12 @@ pub fn open_loaded(
             }
         }
     };
+    if let Some(catalog) = catalog
+        && let Err(e) = catalog.set_focus(&image_ref.path, loaded.metadata.focus())
+    {
+        // Photos of earlier versions were not read for it. It is known for this session.
+        warn!(error = %e, "Failed to store the autofocus points");
+    }
     let history = match catalog {
         Some(catalog) => History::load_from(catalog, image_ref.id, &graph)?,
         None => History::fresh(&graph),
