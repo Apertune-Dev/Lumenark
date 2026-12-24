@@ -10,6 +10,7 @@ use lumenark_core::{ColorLabel, Flag, FolderId, ImageId, PhotoFilter, Place};
 use lumenark_services::{Library, ServiceError};
 
 use crate::app::LumenarkApp;
+use crate::capture_time_dialog::TimeDialog;
 use crate::description_editor::DescriptionEditor;
 use crate::library_details::KeywordEditor;
 use crate::library_pairs::PairQuestion;
@@ -57,6 +58,7 @@ pub(crate) struct LibraryView {
     /// Photos to read sidecars for if the user agrees.
     pub(crate) photos_to_reimport: Vec<ImageId>,
     pub(crate) pair_question: Option<PairQuestion>,
+    pub(crate) time_dialog: Option<TimeDialog>,
     /// Photos without a file, as far as it is known.
     pub(crate) missing: HashSet<ImageId>,
     pub(crate) shows_only_missing: bool,
@@ -219,6 +221,8 @@ pub(crate) enum PhotoAction {
     /// Add a keyword that may not exist yet.
     AddKeyword(String),
     AskToRemove,
+    /// Correct when the photos were taken.
+    AskForTime,
     /// Write the edits and metadata to sidecars.
     SaveSidecars,
     /// Replace the metadata with that of the sidecar.
@@ -262,6 +266,7 @@ impl LibraryView {
             photos_to_remove: Vec::new(),
             photos_to_reimport: Vec::new(),
             pair_question: None,
+            time_dialog: None,
             missing: HashSet::new(),
             shows_only_missing: false,
             missing_count: 0,
@@ -1111,6 +1116,7 @@ impl LumenarkApp {
                 });
             }
             PhotoAction::AskToRemove => self.library.photos_to_remove = ids,
+            PhotoAction::AskForTime => self.ask_for_time(ids),
             PhotoAction::SaveSidecars => self.save_sidecars(ctx, ids),
             PhotoAction::AskToReimport => self.library.photos_to_reimport = ids,
             PhotoAction::CombinePairs => self.combine_pairs(ctx, &ids),
@@ -1278,6 +1284,9 @@ impl LibraryView {
             }
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
+            if ui.button("Change capture time…").clicked() {
+                *action = Some(PhotoAction::AskForTime);
+            }
             self.ui_missing_actions(ui, &ids, action);
             crate::sidecar_writer::ui_sidecar_actions(ui, action);
             self.ui_pair_actions(ui, &ids, action);

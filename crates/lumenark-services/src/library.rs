@@ -37,8 +37,22 @@ impl Library {
     }
 
     fn read(catalog: &Catalog) -> Result<Self, ServiceError> {
-        let mut images = catalog.list_images()?;
-        images.sort_by(|a, b| {
+        let mut library = Self {
+            images: catalog.list_images()?,
+            positions: HashMap::new(),
+            folders: catalog.folders()?,
+            contents: catalog.folder_contents()?,
+            keywords: catalog.keywords()?,
+            keyword_contents: catalog.keyword_contents()?,
+            steps: Steps::default(),
+        };
+        library.sort();
+        Ok(library)
+    }
+
+    /// Put the latest photos first.
+    pub(crate) fn sort(&mut self) {
+        self.images.sort_by(|a, b| {
             let time = |image: &ImageRef| {
                 image
                     .captured_at
@@ -49,16 +63,23 @@ impl Library {
                 .then_with(|| a.path.cmp(&b.path))
                 .then_with(|| a.variant.cmp(&b.variant))
         });
-        let positions = images.iter().enumerate().map(|(i, image)| (image.id, i));
-        Ok(Self {
-            positions: positions.collect(),
-            images,
-            folders: catalog.folders()?,
-            contents: catalog.folder_contents()?,
-            keywords: catalog.keywords()?,
-            keyword_contents: catalog.keyword_contents()?,
-            steps: Steps::default(),
-        })
+        let positions = self.images.iter().enumerate();
+        self.positions = positions.map(|(i, image)| (image.id, i)).collect();
+    }
+
+    /// All photos, the latest first.
+    pub(crate) fn images(&self) -> &[ImageRef] {
+        &self.images
+    }
+
+    /// Add a step that can be undone.
+    pub(crate) fn record(
+        &mut self,
+        catalog: &Catalog,
+        name: &'static str,
+        changes: Vec<LibraryChange>,
+    ) {
+        self.steps.record(catalog, name, changes, false);
     }
 
     /// Read everything again. What can be undone stays, so this must be the same catalog.
@@ -99,9 +120,15 @@ impl Library {
     ) -> Result<Option<UndoneStep>, ServiceError> {
         let Some(step) = step else { return Ok(None) };
         if step.restored.is_empty() && step.removed.is_empty() {
+            let mut is_sorted = true;
             for id in &step.changed {
                 let image = catalog.image(*id)?;
+                let known = self.image(*id);
+                is_sorted &= known.is_none_or(|known| known.captured_at == image.captured_at);
                 self.update(&[*id], |known| known.clone_from(&image));
+            }
+            if !is_sorted {
+                self.sort();
             }
             if step.changes_nodes {
                 self.folders = catalog.folders()?;
@@ -406,7 +433,7 @@ impl Library {
         Ok(count)
     }
 
-    fn update(&mut self, ids: &[ImageId], change: impl Fn(&mut ImageRef)) {
+    pub(crate) fn update(&mut self, ids: &[ImageId], change: impl Fn(&mut ImageRef)) {
         for id in ids {
             if let Some(&position) = self.positions.get(id) {
                 change(&mut self.images[position]);

@@ -200,7 +200,9 @@ impl LumenarkApp {
         let Some(session) = &self.session else { return };
         let image = session.image_ref();
         let shot = session.shot();
-        let taken = image.captured_at;
+        // It may have changed in the library since the photo was opened.
+        let known = self.library.library.image(image.id);
+        let taken = known.unwrap_or(image).captured_at;
         let size = session.size();
         let rows = [
             ("File", Some(image.filename.clone())),

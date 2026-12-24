@@ -2,11 +2,12 @@
 //!
 //! Removed photos are kept in temporary tables, which SQLite deletes with the connection.
 
+use chrono::NaiveDateTime;
 use lumenark_core::{ColorLabel, DescriptionText, Flag, FolderId, ImageId, KeywordId};
 use rusqlite::{OptionalExtension, params};
 
 use crate::error::CatalogError;
-use crate::store::Catalog;
+use crate::store::{CAPTURE_TIME, Catalog};
 use crate::tree::{FOLDERS, KEYWORDS, Tree};
 use crate::tree_undo::NodesChange;
 
@@ -21,6 +22,11 @@ pub enum PhotoValue {
     Location {
         location: Option<[f64; 2]>,
         is_removed: bool,
+    },
+    CaptureTime {
+        time: Option<NaiveDateTime>,
+        /// Whether it is more than the date of the file.
+        is_known: bool,
     },
 }
 
@@ -245,6 +251,21 @@ impl Catalog {
                     was_removed,
                 ],
             )?,
+            (
+                PhotoValue::CaptureTime {
+                    time: from,
+                    is_known: was_known,
+                },
+                PhotoValue::CaptureTime { time: to, is_known },
+            ) => {
+                let [from, to] =
+                    [from, to].map(|time| time.map(|time| time.format(CAPTURE_TIME).to_string()));
+                self.conn.execute(
+                    "UPDATE images SET captured_at = ?1, has_capture_time = ?2
+                     WHERE id = ?3 AND captured_at IS ?4 AND has_capture_time IS ?5",
+                    params![to, is_known, id, from, was_known],
+                )?
+            }
             // Values of different kinds.
             _ => 0,
         };

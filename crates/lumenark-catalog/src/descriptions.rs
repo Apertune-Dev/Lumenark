@@ -7,7 +7,7 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::error::CatalogError;
 use crate::sidecars::PhotoMetadata;
-use crate::store::{Catalog, IMAGE_COLUMNS, image_from_row, image_id};
+use crate::store::{CAPTURE_TIME, Catalog, IMAGE_COLUMNS, image_from_row, image_id};
 
 impl Catalog {
     /// Change descriptions, all or none of them. Returns the new ones of those that changed.
@@ -40,6 +40,26 @@ impl Catalog {
         image
             .optional()?
             .ok_or_else(|| CatalogError::ImageNotFound(id.to_string()))
+    }
+
+    /// Set when photos were taken, all or none of them.
+    pub fn set_capture_times(
+        &self,
+        times: &[(ImageId, chrono::NaiveDateTime)],
+    ) -> Result<(), CatalogError> {
+        let tx = self.write_transaction()?;
+        for (id, time) in times {
+            let changed = tx.execute(
+                "UPDATE images SET captured_at = ?1, has_capture_time = 1 WHERE id = ?2",
+                params![time.format(CAPTURE_TIME).to_string(), id.to_string()],
+            )?;
+            if changed == 0 {
+                return Err(CatalogError::ImageNotFound(id.to_string()));
+            }
+            self.mark_description_as_own(*id)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     fn write_description(
@@ -123,10 +143,7 @@ impl Catalog {
                  captured_at = IIF(has_capture_time, captured_at, COALESCE(?1, captured_at)),
                  has_capture_time = has_capture_time OR ?1 IS NOT NULL
              WHERE id = ?2",
-            params![
-                time.map(|time| time.format(crate::store::CAPTURE_TIME).to_string()),
-                key
-            ],
+            params![time.map(|time| time.format(CAPTURE_TIME).to_string()), key],
         )?;
 
         match change {
@@ -180,6 +197,27 @@ mod tests {
         assert!(unknown.is_err());
         let (image, _) = catalog.get_image(id).unwrap();
         assert_eq!(image.description.title, None, "all or none");
+    }
+
+    #[test]
+    fn test_own_capture_time_is_kept() {
+        let (catalog, id) = catalog_with_photo();
+        let time = chrono::DateTime::UNIX_EPOCH.naive_utc();
+        let other = time + chrono::TimeDelta::days(1);
+        let update = |time| catalog.update_file_info("/a.jpg".as_ref(), [9, 9], (Some(time), true));
+        update(other).unwrap();
+        assert_eq!(catalog.image(id).unwrap().captured_at, Some(other));
+
+        catalog.set_capture_times(&[(id, time)]).unwrap();
+        update(other).unwrap();
+        let image = catalog.image(id).unwrap();
+        assert_eq!((image.captured_at, image.width), (Some(time), 9));
+        assert!(has_pending(&catalog));
+
+        let unknown = [(id, other), (ImageId::new(), other)];
+        assert!(catalog.set_capture_times(&unknown).is_err());
+        let time_now = catalog.image(id).unwrap().captured_at;
+        assert_eq!(time_now, Some(time), "all or none");
     }
 
     #[test]

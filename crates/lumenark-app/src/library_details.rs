@@ -121,13 +121,20 @@ impl LumenarkApp {
             }
             if let Some(time) = first.captured_at {
                 ui.weak("Date");
-                ui.label(time.format("%Y-%m-%d %H:%M").to_string());
+                ui.label(time.format("%Y-%m-%d %H:%M:%S").to_string());
             }
             ui.weak("Size");
             ui.label(format!("{}×{}", first.width, first.height));
         }
 
         ui.separator();
+        if ui
+            .button("Change capture time…")
+            .on_hover_text("If the clock of the camera was wrong")
+            .clicked()
+        {
+            action = Some(PhotoAction::AskForTime);
+        }
         self.library.ui_missing_actions(ui, &ids, &mut action);
         crate::sidecar_writer::ui_sidecar_actions(ui, &mut action);
         self.library.ui_pair_actions(ui, &ids, &mut action);

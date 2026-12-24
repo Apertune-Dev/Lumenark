@@ -14,7 +14,7 @@ use chrono::NaiveDateTime;
 use image::RgbaImage;
 use lumenark_catalog::Catalog;
 use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash};
-use lumenark_image::Renderer;
+use lumenark_image::{Renderer, photo_info};
 use tracing::warn;
 
 use crate::error::ServiceError;
@@ -427,6 +427,11 @@ fn read_thumbnail(bytes: &[u8]) -> Result<RgbaImage, ServiceError> {
     Ok(thumbnail.to_rgba8())
 }
 
+/// The time in the file of a photo.
+fn original_time(path: &Path) -> Option<NaiveDateTime> {
+    photo_info(path).ok()?.exif.captured_at
+}
+
 /// Photos of the library by their name, to recognize those on a camera. Comparing the content
 /// would take as long as importing everything.
 struct KnownPhotos(HashMap<String, Vec<(PathBuf, NaiveDateTime)>>);
@@ -456,9 +461,12 @@ impl KnownPhotos {
             return false;
         };
         same_name.into_iter().flatten().any(|(path, time)| {
-            let difference = (file_time - *time).num_seconds().abs();
-            difference <= TIME_TOLERANCE_SECONDS
-                && std::fs::metadata(path).is_ok_and(|data| data.len() == file.size())
+            let is_same = |time: NaiveDateTime| {
+                (file_time - time).num_seconds().abs() <= TIME_TOLERANCE_SECONDS
+            };
+            std::fs::metadata(path).is_ok_and(|data| data.len() == file.size())
+                // The user may have changed the time in the library.
+                && (is_same(*time) || original_time(path).is_some_and(is_same))
         })
     }
 }

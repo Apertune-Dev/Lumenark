@@ -1928,6 +1928,7 @@ impl eframe::App for LumenarkApp {
         self.ui_sidecar_questions(ctx);
         self.ui_pair_question(ctx);
         self.ui_description_question(ctx);
+        self.ui_time_dialog(ctx);
         self.ui_project_settings_dialog(ctx);
 
         // Settings overlay window

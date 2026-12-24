@@ -241,7 +241,7 @@ impl Catalog {
     }
 
     /// Correct what is stored about a file, including its virtual copies. The capture time comes
-    /// with whether it was stored in the file.
+    /// with whether it was stored in the file. It stays if the user described the photo.
     pub fn update_file_info(
         &self,
         path: &Path,
@@ -249,8 +249,10 @@ impl Catalog {
         (captured_at, is_known): (Option<chrono::NaiveDateTime>, bool),
     ) -> Result<(), CatalogError> {
         self.conn.execute(
-            "UPDATE images SET width = ?1, height = ?2, captured_at = ?3,
-                 has_capture_time = ?4 WHERE path = ?5",
+            "UPDATE images SET width = ?1, height = ?2,
+                 captured_at = IIF(has_own_description AND has_capture_time, captured_at, ?3),
+                 has_capture_time = ?4 OR (has_own_description AND has_capture_time)
+             WHERE path = ?5",
             params![
                 width,
                 height,
