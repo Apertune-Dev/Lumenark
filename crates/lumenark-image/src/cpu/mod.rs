@@ -11,8 +11,10 @@ use half::f16;
 use crate::color::Rgb;
 use crate::detail::Filter;
 use crate::effects::Place;
+use crate::error::ImageError;
 use crate::linear_image::{LinearImage, Pixel};
 use crate::plan::{Combine, Operation, Plan, Step};
+use crate::plugin::EffectPart;
 use crate::source::Source;
 use crate::view::{Sampling, View};
 use mask::MaskInput;
@@ -27,14 +29,14 @@ struct Input<'a> {
 }
 
 /// Render everything the crop contains at full resolution.
-pub fn render_full(source: &Source, plan: &Plan) -> LinearImage {
+pub fn render_full(source: &Source, plan: &Plan) -> Result<LinearImage, ImageError> {
     let image = source.image();
     if let Some(gain) = plan.uniform_gain() {
         let mut result = image.clone();
         if gain != 1.0 {
             apply_gain(&mut result, gain);
         }
-        return result;
+        return Ok(result);
     }
 
     let size = plan.geometry.output_size(image.dimensions().into());
@@ -63,11 +65,15 @@ pub fn render_full(source: &Source, plan: &Plan) -> LinearImage {
             *pixel = to_pixel(run(&plan.steps, input, [r, g, b], backdrops), alpha);
         }
     });
-    result
+    Ok(result)
 }
 
 /// Render in parts, because filters need memory for several copies.
-fn render_tiles(source: &Source, plan: &Plan, [width, height]: [u32; 2]) -> LinearImage {
+fn render_tiles(
+    source: &Source,
+    plan: &Plan,
+    [width, height]: [u32; 2],
+) -> Result<LinearImage, ImageError> {
     const TILE_SIZE: u32 = 2048;
 
     let mut result = LinearImage::new(width, height);
@@ -77,21 +83,21 @@ fn render_tiles(source: &Source, plan: &Plan, [width, height]: [u32; 2]) -> Line
                 origin: [x as f32, y as f32],
                 ..View::full([(width - x).min(TILE_SIZE), (height - y).min(TILE_SIZE)])
             };
-            result.copy_tile(&render_plan(source, plan, view), [x, y]);
+            result.copy_tile(&render_plan(source, plan, view)?, [x, y]);
         }
     }
-    result
+    Ok(result)
 }
 
 /// Render part of a photo at a given size.
 ///
 /// Areas outside the photo repeat its edge pixels.
-pub fn render_plan(source: &Source, plan: &Plan, view: View) -> LinearImage {
+pub fn render_plan(source: &Source, plan: &Plan, view: View) -> Result<LinearImage, ImageError> {
     let Some((inner, start, step)) = view.before_filters(plan) else {
         // Filters are left out if they cannot be calculated.
-        return render_pixels(source, plan, view);
+        return Ok(render_pixels(source, plan, view));
     };
-    let rendered = render_filtered(source, plan, inner);
+    let rendered = render_filtered(source, plan, inner)?;
     let mut output = LinearImage::new(view.output[0], view.output[1]);
     output.for_each_row(|y, row, _: &mut ()| {
         for (x, pixel) in (0..).zip(row) {
@@ -101,16 +107,19 @@ pub fn render_plan(source: &Source, plan: &Plan, view: View) -> LinearImage {
             *pixel = to_pixel([r, g, b], alpha);
         }
     });
-    output
+    Ok(output)
 }
 
-/// Run a plan with filters. Every step changes the whole image before the next one starts.
-fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
+/// Run a plan with filters or effects. Every step changes the whole image before the next one
+/// starts.
+fn render_filtered(source: &Source, plan: &Plan, view: View) -> Result<LinearImage, ImageError> {
     let photo: [u32; 2] = source.image().dimensions().into();
     let image_size = photo.map(|side| side as f32);
     let sampling = view.sampling(plan, photo);
     let [x, y] = view.pixel_step();
     let pixel_step = x.min(y);
+    // Filters are left out if they cannot be calculated.
+    let smoothing_of = |how: &Combine| how.smoothing.filter(|_| !view.full_detail);
 
     let unedited = Plan {
         steps: Vec::new(),
@@ -136,8 +145,8 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
     while let Some(step) = steps.first() {
         let mut count = 1;
         let smoothing = match step {
-            Step::Apply(_, how) | Step::EndGroup(how) => how.smoothing,
-            Step::Filter(_) | Step::BeginGroup => None,
+            Step::Apply(_, how) | Step::EndGroup(how) => smoothing_of(how),
+            Step::Filter(_) | Step::Effect(_) | Step::BeginGroup => None,
         };
         if let Some(filter) = smoothing
             && !smoothed.iter().any(|(other, _)| *other == filter)
@@ -151,7 +160,18 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
             .find(|(filter, _)| Some(*filter) == smoothing)
             .map_or(&original, |(_, guide)| guide);
         match step {
+            Step::Filter(_) if view.full_detail => {}
             Step::Filter(filter) => filter::apply(&mut current, filter, pixel_step),
+            Step::Effect(effect) => {
+                let part = EffectPart {
+                    width: view.output[0],
+                    height: view.output[1],
+                    scale: 1.0 / pixel_step,
+                    origin: view.origin,
+                    photo: sampling.place.crop,
+                };
+                effect.apply(&mut current, part)?;
+            }
             Step::BeginGroup => backdrops.push(current.clone()),
             Step::EndGroup(how) => {
                 if let Some(below) = backdrops.pop() {
@@ -168,7 +188,7 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
             }
             Step::Apply(..) => {
                 // All that follow each other at once, which is faster.
-                let is_simple = |step: &&Step| matches!(step, Step::Apply(_, how) if how.smoothing == smoothing);
+                let is_simple = |step: &&Step| matches!(step, Step::Apply(_, how) if smoothing_of(how) == smoothing);
                 count = steps.iter().take_while(is_simple).count();
                 let steps = &steps[..count];
                 current.for_each_row(|y, row, backdrops| {
@@ -182,11 +202,11 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> LinearImage {
         }
         steps = &steps[count..];
     }
-    current
+    Ok(current)
 }
 
-/// Run a plan for every pixel, without filters.
-fn render_pixels(source: &Source, plan: &Plan, view: View) -> LinearImage {
+/// Run a plan for every pixel, without filters and effects.
+pub fn render_pixels(source: &Source, plan: &Plan, view: View) -> LinearImage {
     let image = source.image();
     let image_size = [image.width() as f32, image.height() as f32];
 
@@ -252,7 +272,7 @@ fn run(steps: &[Step], input: Input, mut color: Rgb, backdrops: &mut Vec<Rgb>) -
                 }
             }
             // These need whole images, see `render_filtered`.
-            Step::Filter(_) => {}
+            Step::Filter(_) | Step::Effect(_) => {}
         }
     }
     color

@@ -1,13 +1,15 @@
 //! Choosing the edits and keywords of photos that will be imported.
 
 use eframe::egui;
+#[cfg(not(windows))]
+use lumenark_services::NewPhotoOptions;
 use lumenark_services::{
     CopiedAdjustments, DevelopPreset, ImportPreset, PresetStore, ServiceError, StartingEdits,
     parse_keywords,
 };
 
 /// What new photos get. Not remembered, because keywords of another client would be easy to miss.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct NewPhotoChoice {
     pub edits: StartingEdits,
     keywords: String,
@@ -27,6 +29,19 @@ impl NewPhotoChoice {
         presets: &PresetStore<DevelopPreset>,
     ) -> Result<Option<CopiedAdjustments>, ServiceError> {
         self.edits.adjustments(presets)
+    }
+
+    /// The choices for a folder that is watched already.
+    #[cfg(not(windows))]
+    pub fn options(
+        &self,
+        presets: &PresetStore<DevelopPreset>,
+    ) -> Result<NewPhotoOptions, ServiceError> {
+        Ok(NewPhotoOptions {
+            adjustments: self.adjustments(presets)?,
+            keywords: self.keywords(),
+            copies_previous: self.edits == StartingEdits::Previous,
+        })
     }
 
     fn is_empty(&self) -> bool {

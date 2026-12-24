@@ -135,6 +135,7 @@ impl LumenarkApp {
         {
             action = Some(PhotoAction::AskForTime);
         }
+        self.library.ui_template_choice(ui, &mut action);
         self.library.ui_missing_actions(ui, &ids, &mut action);
         crate::sidecar_writer::ui_sidecar_actions(ui, &mut action);
         self.library.ui_pair_actions(ui, &ids, &mut action);

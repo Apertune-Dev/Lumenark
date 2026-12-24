@@ -1,0 +1,22 @@
+{
+  "api": 1,
+  "id": "dev.lumenark.glow",
+  "name": "Glow",
+  "version": "1.0.0",
+  "author": "Lumenark contributors",
+  "description": "Lets bright areas shine into what is around them, like a soft-focus filter in front of the lens.",
+  "license": "Apache-2.0",
+  "kind": "effect",
+  "reach": { "per_parameter": { "radius": 1.0 } },
+  "parameters": [
+    { "id": "amount", "name": "Amount", "type": "number", "min": 0, "max": 100, "default": 40 },
+    {
+      "id": "radius", "name": "Radius", "type": "number", "min": 3, "max": 300, "default": 60,
+      "description": "How far the light spreads, in pixels of the photo"
+    },
+    {
+      "id": "threshold", "name": "Threshold", "type": "number", "min": 0, "max": 100, "default": 40,
+      "description": "Darker areas do not shine"
+    }
+  ]
+}

@@ -37,6 +37,9 @@ pub enum ImageError {
     #[error("Failed to render the watermark: {0}")]
     Watermark(String),
 
+    #[error("The effect “{name}” cannot be used: {message}")]
+    Effect { name: String, message: String },
+
     #[error("GPU error: {0}")]
     Gpu(String),
 

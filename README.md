@@ -31,7 +31,7 @@ Lumenark was called Apertune until December 2026.
 - **Catalog DAM** — Lightroom-style library with ratings, color labels,
   hierarchical keywords, virtual folders, smart folders, and full-text search
 - **Tethered capture** — control your camera from the app, with live view and
-  auto-import
+  auto-import (Linux and macOS, needs libgphoto2)
 - **Local-first AI** — denoise, sharpen, super-resolution, subject masking, and
   auto-tagging run on *your* hardware. Hosted providers (Mistral, Claude,
   OpenAI-compatible) are opt-in, configured per-feature
@@ -64,6 +64,7 @@ Linux needs a few system packages, listed in
 | [`docs/ui-framework-decision.md`](docs/ui-framework-decision.md) | UI framework evaluation (egui confirmed) |
 | [`docs/dependencies.md`](docs/dependencies.md) | Open-source libraries and license analysis |
 | [`docs/ai-integration.md`](docs/ai-integration.md) | AI provider system design |
+| [`docs/plugins.md`](docs/plugins.md) | How to write plugins |
 | [`AGENTS.md`](AGENTS.md) | Instructions for AI coding agents |
 | [`mockups/`](mockups/) | HTML UI mockups — open `index.html` in browser |
 

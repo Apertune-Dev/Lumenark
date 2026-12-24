@@ -18,7 +18,7 @@ pub fn graph(layers: Vec<Layer>) -> EditGraph {
 /// Edit an image on the CPU.
 pub fn apply_edit_graph(image: &mut RgbaImage, graph: &EditGraph) -> Result<(), ImageError> {
     let plan = Plan::new(graph, None)?;
-    *image = crate::cpu::render_full(&Source::new(image.clone()), &plan).to_rgba8();
+    *image = crate::cpu::render_full(&Source::new(image.clone()), &plan)?.to_rgba8();
     Ok(())
 }
 
@@ -29,7 +29,7 @@ pub fn render_view(
     view: View,
 ) -> Result<RgbaImage, ImageError> {
     let plan = Plan::new(graph, None)?;
-    Ok(crate::cpu::render_plan(source, &plan, view).to_rgba8())
+    Ok(crate::cpu::render_plan(source, &plan, view)?.to_rgba8())
 }
 
 /// A photo with different values everywhere.

@@ -22,6 +22,7 @@ mod edit_graph_v9;
 mod effects;
 mod error;
 mod export_metadata;
+mod focus;
 mod geometry;
 mod image_ref;
 mod lens;
@@ -29,6 +30,7 @@ mod library;
 mod mask;
 mod mask_image;
 mod perspective;
+mod plugin_effect;
 mod repair;
 mod watermark;
 
@@ -46,6 +48,7 @@ pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use effects::{Grain, Vignette};
 pub use error::CoreError;
 pub use export_metadata::{ExportMetadata, MetadataChoice, MetadataParts};
+pub use focus::{FocusArea, FocusInfo};
 pub use geometry::{Frame, Geometry};
 pub use image_ref::{
     ImageFormat, ImageId, ImageRef, OutputSharpening, ResizeTarget, SharpenPreset,
@@ -59,5 +62,6 @@ pub use library::{
 pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};
 pub use mask_image::MaskImage;
 pub use perspective::{Guide, Perspective, Upright};
+pub use plugin_effect::PluginEffect;
 pub use repair::{Repair, RepairKind};
 pub use watermark::{WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings};

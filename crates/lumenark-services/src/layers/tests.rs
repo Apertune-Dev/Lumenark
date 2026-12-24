@@ -32,7 +32,7 @@ fn outline(session: &ImageSession) -> String {
     fn describe(layers: &[Layer]) -> String {
         let names = layers.iter().map(|layer| match &layer.layer_type {
             LayerType::Group { layers } => format!("{}[{}]", layer.name, describe(layers)),
-            LayerType::Adjustments(_) => layer.name.clone(),
+            LayerType::Adjustments(_) | LayerType::Effect(_) => layer.name.clone(),
         });
         names.collect::<Vec<_>>().join(" ")
     }
@@ -357,7 +357,7 @@ fn test_layers_combine_adjustments_independently() {
 
     let adjustments = |id| match &session.graph().layer(id).unwrap().layer_type {
         LayerType::Adjustments(adjustments) => adjustments.clone(),
-        LayerType::Group { .. } => panic!("not a group"),
+        LayerType::Group { .. } | LayerType::Effect(_) => panic!("not a group"),
     };
     assert_eq!(adjustments(a), warm);
     assert_eq!(adjustments(b), Adjustments::with_exposure(-1.0));
@@ -385,4 +385,60 @@ fn test_crop_changes_the_size_and_can_be_undone() {
     session.undo();
     session.undo();
     assert_eq!(session.size(), [8, 4]);
+}
+
+#[test]
+fn test_move_mask() {
+    let mut session = session_with_group();
+    let (a, b) = (id(&session, "a"), id(&session, "b"));
+    let shape = |min| MaskShape::LuminanceRange {
+        min,
+        max: 1.0,
+        smoothness: 0.1,
+    };
+    add_mask_component(&mut session, a, MaskCombine::Add, shape(0.2)).unwrap();
+    set_mask_feather(&mut session, a, 0.7).unwrap();
+    let mask = |session: &ImageSession, id| session.graph().layer(id).unwrap().mask.clone();
+    let first = mask(&session, a);
+
+    // Also into a group.
+    assert!(!move_mask(&mut session, a, b).unwrap());
+    assert_eq!(
+        (mask(&session, a), mask(&session, b)),
+        (None, first.clone())
+    );
+
+    add_mask_component(&mut session, a, MaskCombine::Add, shape(0.5)).unwrap();
+    let second = mask(&session, a);
+    assert!(move_mask(&mut session, b, a).unwrap());
+    assert_eq!(
+        (mask(&session, a), mask(&session, b)),
+        (first.clone(), second.clone())
+    );
+
+    // A failure or the same layer changes nothing.
+    assert!(move_mask(&mut session, a, LayerId::new()).is_err());
+    assert!(move_mask(&mut session, LayerId::new(), b).is_err());
+    move_mask(&mut session, a, a).unwrap();
+    assert_eq!((mask(&session, a), mask(&session, b)), (first, second));
+}
+
+#[test]
+fn test_settings_of_effects() {
+    let mut session = session(&["a"]);
+    let effect = lumenark_core::PluginEffect {
+        plugin: "org.example.glow".into(),
+        name: "Glow".into(),
+        values: [("amount".to_string(), 1.0)].into(),
+    };
+    let glow = add_layer(&mut session, Layer::effect(effect.clone()));
+    set_effect_value(&mut session, glow, "radius", Some(2.0)).unwrap();
+    set_effect_value(&mut session, glow, "amount", None).unwrap();
+    let values = [("radius".to_string(), 2.0)].into();
+    let changed = LayerType::Effect(lumenark_core::PluginEffect { values, ..effect });
+    assert_eq!(session.graph().layer(glow).unwrap().layer_type, changed);
+
+    let other = id(&session, "a");
+    assert!(set_effect_value(&mut session, other, "radius", None).is_err());
+    assert!(set_layer_adjustments(&mut session, glow, Adjustments::default()).is_err());
 }

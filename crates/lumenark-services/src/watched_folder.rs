@@ -32,6 +32,26 @@ pub struct WatchOptions {
     pub imports_existing: bool,
     /// New photos start with the adjustments of the photo before them, if there is one.
     pub copies_previous: bool,
+    /// Files are complete as soon as they appear, so there is no need to wait.
+    pub has_complete_files: bool,
+}
+
+/// What new photos get from now on.
+#[derive(Debug, Clone, Default)]
+pub struct NewPhotoOptions {
+    pub adjustments: Option<CopiedAdjustments>,
+    /// Each one starts with the names of the keywords that contain it.
+    pub keywords: Vec<Vec<String>>,
+    /// See `WatchOptions`.
+    pub copies_previous: bool,
+}
+
+/// What to do before the next regular look at the folder.
+enum Request {
+    Look,
+    /// Import what is there, then end.
+    Finish,
+    Change(Box<NewPhotoOptions>),
 }
 
 /// What happened in a watched folder.
@@ -57,8 +77,8 @@ pub struct WatchUpdate {
 pub struct WatchedFolder {
     progress: Arc<ImportProgress>,
     updates: Receiver<WatchUpdate>,
-    /// Wakes up the thread when it is dropped.
-    stop: Option<Sender<()>>,
+    /// Ends the thread when it is dropped.
+    requests: Option<Sender<Request>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -73,24 +93,24 @@ impl WatchedFolder {
         watch: WatchOptions,
         on_change: impl Fn() + Send + 'static,
     ) -> Result<Self, ServiceError> {
-        let settle = Duration::from_secs(2);
+        let settle = Duration::from_secs(if watch.has_complete_files { 0 } else { 2 });
         let interval = Duration::from_secs(1);
         let watcher = Watcher::new(catalog, options, watch, settle)?;
         let progress = Arc::clone(&watcher.progress);
         let (sender, updates) = channel();
-        let (stop, stopped) = channel();
+        let (requests, receiver) = channel();
         let thread = std::thread::spawn(move || {
             let send = |update| {
                 // Nobody listens any more if the app is closing.
                 let _ = sender.send(update);
                 on_change();
             };
-            watcher.run(interval, &stopped, send);
+            watcher.run(interval, &receiver, send);
         });
         Ok(Self {
             progress,
             updates,
-            stop: Some(stop),
+            requests: Some(requests),
             thread: Some(thread),
         })
     }
@@ -99,10 +119,54 @@ impl WatchedFolder {
         self.updates.try_recv().ok()
     }
 
+    /// A function that makes this look at the folder now, because there is a new file.
+    pub fn waker(&self) -> impl Fn() + Send + Sync + use<> {
+        let requests = self.requests.clone();
+        move || {
+            if let Some(requests) = &requests {
+                // It may have ended before.
+                let _ = requests.send(Request::Look);
+            }
+        }
+    }
+
+    /// Choose what the next photos get.
+    pub fn change_new_photos(&self, options: NewPhotoOptions) {
+        self.request(Request::Change(Box::new(options)));
+    }
+
+    /// Import the photos that are there already, and stop then.
+    pub fn finish(&self) {
+        self.request(Request::Finish);
+    }
+
+    fn request(&self, request: Request) {
+        if let Some(requests) = &self.requests {
+            // As above.
+            let _ = requests.send(request);
+        }
+    }
+
+    /// Finish and wait for it.
+    pub fn finish_now(mut self) {
+        self.finish();
+        self.wait();
+    }
+
+    fn wait(&mut self) {
+        if let Some(thread) = self.thread.take()
+            && thread.join().is_err()
+        {
+            warn!("Watching a folder ended because of a bug");
+        }
+    }
+
     /// Stop soon. Photos that are imported already stay in the library.
     pub fn stop(&mut self) {
         self.progress.cancel();
-        self.stop = None;
+        // Others may still have a waker, so the thread would not notice otherwise.
+        self.finish();
+        self.requests = None;
     }
 
     /// Whether nothing is imported any more. There can be updates left.
@@ -114,11 +178,7 @@ impl WatchedFolder {
 impl Drop for WatchedFolder {
     fn drop(&mut self) {
         self.stop();
-        if let Some(thread) = self.thread.take()
-            && thread.join().is_err()
-        {
-            warn!("Watching a folder ended because of a bug");
-        }
+        self.wait();
     }
 }
 
@@ -203,9 +263,10 @@ impl Watcher {
     fn run(
         mut self,
         interval: Duration,
-        stopped: &Receiver<()>,
+        requests: &Receiver<Request>,
         mut send: impl FnMut(WatchUpdate),
     ) {
+        let mut is_last = false;
         loop {
             let start = Instant::now();
             let ready = self.find_ready();
@@ -213,8 +274,18 @@ impl Watcher {
             self.import(ready, &mut send);
             // Do not keep a slow drive busy.
             let wait = interval.max(duration * 4);
-            if stopped.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
+            if is_last {
                 return;
+            }
+            match requests.recv_timeout(wait) {
+                Ok(Request::Look) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Request::Finish) => is_last = true,
+                Ok(Request::Change(new)) => {
+                    self.options.adjustments = new.adjustments;
+                    self.options.keywords = new.keywords;
+                    self.copies_previous = new.copies_previous;
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
             }
         }
     }
@@ -267,7 +338,7 @@ impl Watcher {
                 _ => {
                     let state = FileState::Waiting { stamp, since: now };
                     self.files.insert(path.clone(), state);
-                    self.settle.is_zero()
+                    self.settle.is_zero() && stamp.0 > 0
                 }
             };
             if is_ready {
@@ -780,6 +851,38 @@ mod tests {
         std::fs::create_dir(setup.file("DCIM")).unwrap();
         let card = start(setup.file("DCIM"));
         assert!(matches!(card, Err(ServiceError::DestinationRequired)));
+    }
+
+    #[test]
+    fn test_new_files_of_a_session() {
+        let setup = Setup::new();
+        let (sender, changes) = channel();
+        let watch = WatchOptions {
+            has_complete_files: true,
+            ..WatchOptions::default()
+        };
+        let on_change = move || sender.send(()).unwrap();
+        let watched =
+            WatchedFolder::start(&setup.catalog, setup.options(), watch, on_change).unwrap();
+        let waker = watched.waker();
+        // Only photos that appear later are new.
+        std::thread::sleep(Duration::from_millis(300));
+        setup.jpeg("1.jpg", 40);
+        waker();
+        changes.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(watched.next_update().unwrap().added, 1);
+
+        watched.change_new_photos(NewPhotoOptions {
+            keywords: vec![vec!["Client".into()]],
+            ..NewPhotoOptions::default()
+        });
+        setup.jpeg("2.jpg", 80);
+        // Also imports the photos that were not noticed yet, although there is a waker.
+        watched.finish_now();
+        assert_eq!(setup.photos().len(), 2);
+        let keywords = setup.catalog.keywords().unwrap();
+        assert_eq!(keywords.len(), 1);
+        waker();
     }
 
     #[test]

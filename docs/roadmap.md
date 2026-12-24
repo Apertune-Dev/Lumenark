@@ -89,6 +89,14 @@ fallback. There is no release yet.
 | Watched folder | Imports photos as soon as they appear in a folder, for example from the software of a camera, and shows each one large | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/watched-folder/)) |
 | Presets and keywords on import | New photos get a develop preset and keywords, also from a watched folder, where they can start with the edits of the previous photo. Choices can be saved as import presets | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-presets/)) |
 | AI settings | Show only AI features that work. Address, model, and a connection check for Ollama, which suggests keywords. Photos are sent to other computers only if the user allows it | 🔍 Implemented, needs checking with a real model ([change](../openspec/changes/ai-settings/)) |
+| Tethering | Controls USB cameras on Linux and macOS: taking photos, settings, live view, and sessions with a folder | 🔍 Implemented, needs checking with a real camera ([change](../openspec/changes/tethering/)) |
+| Layer templates | Saves layers with their masks, and adds them to the open photo or to selected ones in the Library. Subjects are searched for again | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/layer-templates/)) |
+| Focus points | Shows where the camera focused, with a button or Ctrl+Alt+F, and its focus area and distance in the Info tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/focus-points/)) |
+| Focus mode | Shows only the photo in the whole window, with F or a button, and the most important tools at the bottom | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/focus-mode/)) |
+| Second window | Shows the open photo, or the selected one of the Library, in a window for another screen, with its own zoom | 🔍 Implemented, needs checking with a second screen ([change](../openspec/changes/second-window/)) |
+| Settings profiles | Saves all settings under a name, switches between them, and exchanges them as files | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/settings-profiles/)) |
+| Node view | Shows layers and masks as connected nodes, and moves masks between layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/node-view/)) |
+| Plugins | Effects from other people as layers, in a sandbox, with a window to manage them and a kit for authors ([guide](plugins.md)) | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/plugins/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -124,6 +132,9 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
 | AVIF exports are 8-bit only and cannot embed an ICC profile; viewers assume sRGB | Accepted limitation of the `image` crate's encoder |
+| Layer templates cannot be shared as files. Painted masks and subjects must be checked after using one, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
+| The second window uses the color profile of the main screen, so colors are wrong on a screen that shows others. It has to be opened and placed again after a restart | Unassigned |
+| Focus points were tested with photos from Canon, Sony, Fujifilm, Olympus, Panasonic, Leica, and Apple, but not from Nikon. Nikon cameras with a mirror store only the number of a point, whose position is not known. Pentax and Ricoh are not supported, and points cannot be shown for photos that another application cropped or turned | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
 | While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |
@@ -131,9 +142,12 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
 | Photos on a USB camera are recognized by name, size, and time only. Those that are imported again are downloaded to find duplicates. Their previews can be sideways, and some cameras have none | Unassigned |
 | The JPEG of a RAW and JPEG pair cannot be shown or exported without separating the photos | Unassigned |
-| Tethering is missing: controlling a camera, live view, and sessions. A watched folder works with the software of the manufacturer instead | Needs a decision about the library for cameras |
+| Tethering is missing on Windows, because there is no official libgphoto2 for it (ADR-030). A watched folder works there, together with the software of the manufacturer | Needs somebody who builds libgphoto2 for Windows, and a solution for its USB driver |
+| Tethering was tested with simulated cameras only. Live view, white balance, and the focus mode have never been used with a real camera | Before the first release (needs hardware) |
+| macOS claims USB cameras for itself, which can block tethering as well | Unassigned |
+| Tethering cannot move the focus, take videos, or use wireless cameras. A camera must be connected again by hand after it was unplugged | Unassigned |
 | New photos in a watched folder take on the adjustments of the photo before them, but not its layers, repairs, crop, and lens corrections. If the user keeps editing an older photo, the changes do not reach the next one | Unassigned |
-| One folder can be watched at a time, and only until the app closes. A transfer that pauses for more than two seconds can be imported incomplete. Copied photos are then added once more when they are complete | Unassigned |
+| One folder can be watched at a time, not during a tethered session, and only until the app closes. A transfer that pauses for more than two seconds can be imported incomplete. Copied photos are then added once more when they are complete | Unassigned |
 | Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
@@ -148,3 +162,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | An MCP server exists as a headless read-only stdio binary (`lumenark-mcp`) exposing three library tools (search, get image, list folders). Embedded mode in the desktop app, write/develop/export/import/AI tools, HTTP transport with auth, resources, and prompts are missing | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |
+| Plugins only add effects. Export formats, AI providers, and tools on the photo are missing | Unassigned |
+| Photos with effects of plugins are rendered on the CPU, so previews are slower | Unassigned |
+| Plugins are not a part of backups, and the example plugins are not a part of releases | Unassigned |

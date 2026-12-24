@@ -7,7 +7,7 @@ use std::path::Path;
 use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
 use image::metadata::Orientation as FileOrientation;
-use lumenark_core::{ColorSpace, MetadataParts, is_same_location};
+use lumenark_core::{ColorSpace, FocusInfo, MetadataParts, is_same_location};
 
 use crate::lens::Shot;
 
@@ -15,7 +15,7 @@ use crate::lens::Shot;
 const MAX_JPEG_EXIF: usize = 65535 - 2 - 6;
 
 /// Metadata of a photo that belongs into exported copies as well.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Metadata {
     /// Camera, lens, date, position, and more. Describes an upright photo
     /// without a preview image.
@@ -23,6 +23,8 @@ pub struct Metadata {
     orientation: Orientation,
     /// Complete XMP for an export. Not the one of the photo, which could be outdated.
     xmp: Option<String>,
+    /// Not written to exports, which can be cropped.
+    focus: FocusInfo,
 }
 
 /// How the camera was held, as the number that EXIF data uses.
@@ -84,12 +86,24 @@ impl Metadata {
             exif: exif.map(without_pixel_data),
             orientation,
             xmp: None,
+            focus: FocusInfo::default(),
         }
     }
 
     /// How the camera was held.
     pub fn orientation(&self) -> Orientation {
         self.orientation
+    }
+
+    /// Add where the camera focused.
+    pub(crate) fn with_focus(mut self, focus: FocusInfo) -> Self {
+        self.focus = focus;
+        self
+    }
+
+    /// Where the camera focused.
+    pub fn focus(&self) -> &FocusInfo {
+        &self.focus
     }
 
     /// EXIF data for a JPEG file. If it does not fit into one, the internal data of the

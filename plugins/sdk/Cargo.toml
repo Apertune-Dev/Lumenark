@@ -1,0 +1,6 @@
+[package]
+name = "lumenark-plugin-sdk"
+description = "For writing plugins for Lumenark in Rust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true

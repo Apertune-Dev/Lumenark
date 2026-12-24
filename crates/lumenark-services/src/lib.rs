@@ -17,6 +17,7 @@ mod history;
 mod import;
 mod import_preset;
 mod import_scan;
+mod layer_template;
 mod layers;
 mod library;
 mod library_steps;
@@ -50,11 +51,15 @@ mod onnx_runtime;
 mod pairs;
 mod photo_import;
 mod photo_metadata;
+mod plugins;
 mod preset_store;
 mod repair_search;
 mod repairs;
 mod session;
+mod settings_profile;
 mod sidecar;
+#[cfg(unix)]
+mod tethering;
 mod thumbnails;
 mod upright;
 mod usb_camera;
@@ -82,18 +87,27 @@ pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path};
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
 pub use import_scan::{ImportCandidate, ImportScan, ScanOptions, ScanUpdate};
+pub use layer_template::{
+    LayerTemplate, MaskDoubt, PlacedLayers, TemplateJob, TemplateReport, TemplateSearch,
+    add_placed_layers, finish_template,
+};
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,
-    extend_brush_stroke, group_layers, move_layer_to, remove_layer, remove_mask_component,
-    rename_layer, reorder_layer, set_layer_adjustments, set_layer_blend_mode, set_layer_color_tag,
-    set_layer_enabled, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
-    set_mask_density, set_mask_edge_smoothness, set_mask_feather, set_mask_inverted,
-    ungroup_layers,
+    extend_brush_stroke, group_layers, move_layer_to, move_mask, remove_layer,
+    remove_mask_component, rename_layer, reorder_layer, set_effect_value, set_layer_adjustments,
+    set_layer_blend_mode, set_layer_color_tag, set_layer_enabled, set_layer_opacity,
+    set_mask_component_combine, set_mask_component_shape, set_mask_density,
+    set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
 pub use library::Library;
 pub use library_steps::UndoneStep;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
-pub use lumenark_image::{BitDepth, EncodeOptions, Renderer};
+pub use lumenark_image::{BitDepth, EncodeOptions, Renderer, effect_problem};
+pub use lumenark_plugin::{Manifest, Parameter, ParameterKind, Plugin, PluginError};
+#[cfg(unix)]
+pub use lumenark_tether::{
+    CameraInfo, FoundCamera, Setting, SettingKind, TetherError, check_library,
+};
 pub use missing_files::{FileSearch, FileSearchReport, find_missing_files, missing_photos};
 pub use onnx_provider::OnnxProvider;
 pub use pairs::{
@@ -104,6 +118,7 @@ pub use photo_import::{
     ImportedPhoto, find_devices, is_on_camera,
 };
 pub use photo_metadata::read_missing_descriptions;
+pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
 pub use preset_store::{Preset, PresetStore};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,
@@ -114,11 +129,18 @@ pub use repairs::{
     move_repair, move_repair_source, remove_repair, set_repair_settings,
 };
 pub use session::{ImageSession, Shown, SubjectSearch};
+pub use settings_profile::{
+    PROFILE_EXTENSION, SettingsProfile, free_profile_name, set_default_profile,
+};
 pub use sidecar::{
     ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
     reimport_sidecars, save_sidecars, write_sidecars,
 };
+#[cfg(unix)]
+pub use tethering::{
+    ConnectedCamera, LiveFrame, SessionFolder, SessionSubfolders, Tethering, setting_text,
+};
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};
 pub use upright::UprightSearch;
 pub use usb_camera::UsbCamera;
-pub use watched_folder::{WatchOptions, WatchUpdate, WatchedFolder};
+pub use watched_folder::{NewPhotoOptions, WatchOptions, WatchUpdate, WatchedFolder};

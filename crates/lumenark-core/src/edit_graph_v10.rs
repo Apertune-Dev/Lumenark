@@ -60,7 +60,7 @@ mod tests {
 
         let current = serde_json::to_string(&expected).unwrap();
         let saved = current
-            .replace("\"version\":11", "\"version\":10")
+            .replace("\"version\":12", "\"version\":10")
             .replace("\"colors\":[[1.0,0.5,0.25]]", "\"color\":[1.0,0.5,0.25]")
             .replace(",\"smoothness\":0.0", "");
         assert!(!saved.contains("\"smoothness\"") && !saved.contains("colors"));

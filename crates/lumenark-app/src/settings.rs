@@ -15,8 +15,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
 use crate::ai_settings::AiSettings;
+use crate::app::Module;
 use crate::develop_tabs::DevelopTab;
 use crate::import::ImportSettings;
+use crate::tether::TetherSettings;
 use crate::theme::ThemePreset;
 use crate::watch::WatchSettings;
 
@@ -31,6 +33,10 @@ pub enum Tab {
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// The settings profile that was used last.
+    pub active_profile: Option<String>,
+    /// What the app shows first.
+    pub start_module: Module,
     pub theme: ThemePreset,
     /// File format of exports.
     pub export_format: ImageFormat,
@@ -57,6 +63,7 @@ pub struct Settings {
     pub ai: AiSettings,
     pub import: ImportSettings,
     pub watch: WatchSettings,
+    pub tether: TetherSettings,
     pub backup: BackupSettings,
     pub sidecars: SidecarSettings,
     /// For imported photos.
@@ -171,10 +178,13 @@ impl Default for Settings {
             ai: AiSettings::default(),
             import: ImportSettings::default(),
             watch: WatchSettings::default(),
+            tether: TetherSettings::default(),
             backup: BackupSettings::default(),
             sidecars: SidecarSettings::default(),
             description_template: Default::default(),
             show_filmstrip: true,
+            active_profile: None,
+            start_module: Module::Library,
             develop_tab: DevelopTab::default(),
             dock: default_dock(),
             shortcuts: crate::shortcuts::Shortcuts::default(),

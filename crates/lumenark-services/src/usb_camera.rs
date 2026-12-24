@@ -262,7 +262,7 @@ impl Drop for StagingFolder {
 }
 
 /// Make sure that a name from a camera is only a name, and valid on all systems.
-fn safe_file_name(name: &str) -> String {
+pub(crate) fn safe_file_name(name: &str) -> String {
     let is_unsafe = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
     let name = name.replace(is_unsafe, "_");
     match name.trim_end_matches(['.', ' ']) {

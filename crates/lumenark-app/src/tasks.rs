@@ -10,7 +10,8 @@ use lumenark_ai::ProviderConfig;
 use lumenark_core::{Geometry, ImageId, MaskShape};
 use lumenark_services::{
     BackupFile, BatchExportReport, FileSearchReport, FoundRepairs, ImportReport, ImportSource,
-    LoadedPhoto, RepairCopyReport, RestoreReport, SavedSidecars, ServiceError, SidecarReport,
+    LoadedPhoto, PlacedLayers, Plugin, RepairCopyReport, RestoreReport, SavedSidecars,
+    ServiceError, SidecarReport, TemplateReport,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -65,10 +66,19 @@ pub enum TaskResult {
     },
     /// Repairs for photos of the library.
     RepairsCopied(Result<RepairCopyReport, TaskError>),
+    /// Layers of a template for the open photo.
+    TemplatePlaced {
+        id: ImageId,
+        result: Result<PlacedLayers, TaskError>,
+    },
+    /// Layers of a template for photos of the library.
+    TemplatesPlaced(Result<TemplateReport, TaskError>),
     Thumbnail {
         id: ImageId,
         result: Result<LoadedThumbnail, TaskError>,
     },
+    /// A plugin that the user wants to install, and that works.
+    PluginChecked(Result<Box<Plugin>, TaskError>),
     /// Whether an AI provider with this configuration can be used, and a message about it.
     AiChecked {
         config: ProviderConfig,

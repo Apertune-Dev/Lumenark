@@ -162,8 +162,26 @@ pub fn set_layer_adjustments(
             *current = adjustments;
             Ok(())
         }
-        LayerType::Group { .. } => Err(ServiceError::LayerNotFound(id)),
+        LayerType::Group { .. } | LayerType::Effect(_) => Err(ServiceError::LayerNotFound(id)),
     }
+}
+
+/// Change a setting of a layer with the effect of a plugin. `None` is the default of the plugin.
+pub fn set_effect_value(
+    session: &mut ImageSession,
+    id: LayerId,
+    parameter: &str,
+    value: Option<f32>,
+) -> Result<(), ServiceError> {
+    let layer = find_layer_mut(session, id)?;
+    let LayerType::Effect(effect) = &mut layer.layer_type else {
+        return Err(ServiceError::LayerNotFound(id));
+    };
+    match value {
+        Some(value) => effect.values.insert(parameter.to_string(), value),
+        None => effect.values.remove(parameter),
+    };
+    Ok(())
 }
 
 // ─── Group operations ──────────────────────────────────────────────────
@@ -222,6 +240,21 @@ pub fn add_mask_component(
     let mask = layer.mask.get_or_insert_with(|| Mask::new(Vec::new()));
     mask.components.push(MaskComponent { combine, shape });
     Ok(())
+}
+
+/// Use the mask of one layer for another one. If that has a mask already, they are exchanged.
+/// Returns whether that was the case.
+pub fn move_mask(
+    session: &mut ImageSession,
+    from: LayerId,
+    to: LayerId,
+) -> Result<bool, ServiceError> {
+    // Nothing must be lost if one of them does not exist.
+    let other = find_layer_mut(session, to)?.mask.clone();
+    let has_other = other.is_some();
+    let mask = std::mem::replace(&mut find_layer_mut(session, from)?.mask, other);
+    find_layer_mut(session, to)?.mask = mask;
+    Ok(has_other)
 }
 
 /// Remove a mask component by index from a layer's mask.

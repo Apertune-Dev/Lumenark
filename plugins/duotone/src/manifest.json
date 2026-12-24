@@ -1,0 +1,22 @@
+{
+  "api": 1,
+  "id": "dev.lumenark.duotone",
+  "name": "Duotone",
+  "version": "1.0.0",
+  "author": "Lumenark contributors",
+  "description": "Replaces all colors with two: one for the shadows and one for the highlights.",
+  "license": "Apache-2.0",
+  "kind": "effect",
+  "parameters": [
+    {
+      "id": "colors", "name": "Colors", "type": "choice",
+      "options": ["Navy and cream", "Purple and orange", "Teal and pink", "Green and yellow"]
+    },
+    { "id": "amount", "name": "Amount", "type": "number", "min": 0, "max": 100, "default": 100 },
+    {
+      "id": "balance", "name": "Balance", "type": "number", "min": -100, "max": 100, "default": 0,
+      "description": "Which of the two colors gets more of the photo"
+    },
+    { "id": "swap", "name": "Swap the colors", "type": "switch" }
+  ]
+}

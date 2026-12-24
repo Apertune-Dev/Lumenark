@@ -49,7 +49,7 @@ MCP server, CLI, future web frontend) to share the same core.
 │  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
 │  │ RAW decoders   │  │ Image ops    │  │ Camera I/O      │ │
 │  │ flashraw       │  │ (GPU via     │  │ libgphoto2      │ │
-│  │                │  │  wgpu)       │  │ (gphoto2-rs)    │ │
+│  │                │  │  wgpu)       │  │ mtp-rs          │ │
 │  └────────────────┘  └──────────────┘  └─────────────────┘ │
 │  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
 │  │ Codecs         │  │ AI runtimes  │  │ File system     │ │
@@ -70,10 +70,11 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-core` | Domain types and edit graph. No I/O | Exists |
 | `lumenark-image` | Decode photos and RAW files, render on the GPU (`wgpu`) or CPU, encode | Exists |
 | `lumenark-catalog` | SQLite schema, migrations, queries | Exists |
-| `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, watched folders, memory cards, and USB cameras, and XMP sidecars | Exists |
+| `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, watched folders, memory cards, and USB cameras, tethered sessions, and XMP sidecars | Exists |
 | `lumenark-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
 | `lumenark-metadata` | EXIF/IPTC read and write | Planned |
-| `lumenark-tether` | Tethered capture (libgphoto2) | Planned |
+| `lumenark-plugin` | Reads plugins and runs them in a WebAssembly sandbox (ADR-031) | Exists |
+| `lumenark-tether` | Controls cameras with libgphoto2, which it loads when needed (ADR-030). Empty on Windows | Exists |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |
 | `lumenark-mcp` | MCP server frontend (rmcp) | Planned |
@@ -127,8 +128,8 @@ Each layer has: an **operation** (exposure, color, blur, etc.), an optional
 **mask** (brush, gradient, range, AI-generated), **opacity**, and a **blend mode**.
 Layers can be grouped, reordered, toggled, and saved as presets.
 
-A **node-based graph view** (alternative to the stack view) is planned as a
-power-user feature — the underlying data model supports both representations.
+A **node-based graph view** is an alternative to the stack view for power
+users. Both show the same data.
 
 ### 3. Catalog storage
 
@@ -185,8 +186,11 @@ See `openspec/specs/mcp-server/spec.md` for the full specification.
 - **Job queue:** persistent queue (SQLite-backed) for export batches, imports,
   and AI operations. Survives app restarts.
 
-### 7. Plugin system (post-v1.0)
+### 7. Plugin system
 
-WASM-based plugins (via `wasmtime`) for community-contributed image operations,
-export formats, and AI providers. Plugins run sandboxed and declare capabilities.
+Plugins are WebAssembly files, which `lumenark-plugin` runs with `wasmtime` in a sandbox
+(ADR-031). They add effects, which are layers. `lumenark-services` installs them and gives
+their effects to `lumenark-image`. See [`plugins.md`](plugins.md) for the interface.
+
+Export formats and AI providers as plugins are planned. They need permissions.
 Not required for v1.0 but the architecture keeps the door open.

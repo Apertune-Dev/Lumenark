@@ -1,0 +1,366 @@
+use image::{Rgba, RgbaImage};
+use lumenark_core::{BrushStroke, ImageFormat, ImageRef, MaskCombine, MaskComponent};
+use lumenark_image::Metadata;
+
+use super::*;
+use crate::layers::{add_brush_stroke, add_layer, add_mask_component, group_layers};
+use crate::preset_store::PresetStore;
+
+const CIRCLE: MaskShape = MaskShape::RadialGradient {
+    center: [0.25, 0.4],
+    radius: [0.1, 0.15],
+    rotation_degrees: 20.0,
+};
+
+/// A grey photo with a red square in the middle of the left half.
+fn picture([width, height]: [u32; 2], has_subject: bool) -> RgbaImage {
+    RgbaImage::from_fn(width, height, |x, y| {
+        let is_inside = |value: u32, from: f32, to: f32, side: u32| {
+            (from..to).contains(&(value as f32 / side as f32))
+        };
+        if has_subject && is_inside(x, 0.15, 0.35, width) && is_inside(y, 0.35, 0.65, height) {
+            Rgba([200, 30, 30, 255])
+        } else {
+            Rgba([120, 120, 120, 255])
+        }
+    })
+}
+
+fn session(size: [u32; 2], geometry: Geometry, has_subject: bool) -> ImageSession {
+    let image = picture(size, has_subject);
+    let image_ref = ImageRef::new(
+        "a.png".into(),
+        size[0],
+        size[1],
+        ImageFormat::Png,
+        String::new(),
+    );
+    let mut graph = EditGraph::new(image_ref.id);
+    graph.geometry = geometry;
+    ImageSession::new(
+        image_ref,
+        graph.clone(),
+        Renderer::cpu().prepare(image, None),
+        Metadata::default(),
+        None,
+        History::fresh(&graph),
+    )
+}
+
+fn turned(quarter_turns: u8, flipped: bool) -> Geometry {
+    Geometry {
+        quarter_turns,
+        flipped,
+        ..Geometry::default()
+    }
+}
+
+fn add_shape(session: &mut ImageSession, shape: MaskShape) -> LayerId {
+    let id = add_layer(session, Layer::exposure(1.0));
+    add_mask_component(session, id, MaskCombine::Add, shape).unwrap();
+    id
+}
+
+fn template(session: &ImageSession, ids: &[LayerId]) -> LayerTemplate {
+    LayerTemplate::from_session("Test".into(), session, ids)
+        .unwrap()
+        .unwrap()
+}
+
+fn apply(template: &LayerTemplate, session: &mut ImageSession) -> Vec<(LayerId, MaskDoubt)> {
+    let placed = session.template_search(template).unwrap().run();
+    let doubts = placed.doubts.clone();
+    add_placed_layers(session, placed);
+    doubts
+}
+
+fn shape(layer: &Layer) -> &MaskShape {
+    &layer.mask.as_ref().unwrap().components[0].shape
+}
+
+fn assert_near(a: [f32; 2], b: [f32; 2]) {
+    let is_near = (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
+    assert!(is_near, "{a:?} is not {b:?}");
+}
+
+#[test]
+fn test_whole_stack_is_recreated() {
+    let mut source = session([30, 20], Geometry::default(), false);
+    let circle = add_shape(&mut source, CIRCLE);
+    let other = add_layer(&mut source, Layer::exposure(-1.0));
+    let group = group_layers(&mut source, &[circle, other], "Skin").unwrap();
+    source.graph.layer_mut(group).unwrap().opacity = 0.5;
+    source.graph.layer_mut(other).unwrap().enabled = false;
+    add_layer(&mut source, Layer::exposure(2.0));
+
+    let template = template(&source, &[]);
+    assert_eq!(template.layer_count(), 4);
+    let mut target = session([60, 40], Geometry::default(), false);
+    add_layer(&mut target, Layer::exposure(0.1));
+    assert_eq!(apply(&template, &mut target), []);
+
+    // It is added above what is there, and has IDs of its own.
+    assert_eq!(target.graph.layers.len(), 3);
+    let mut added = target.graph.layers[1..].to_vec();
+    assert_ne!(added[0].id, group);
+    let same_ids = |layer: &mut Layer, id: LayerId| layer.id = id;
+    let expected = source.graph.layers.clone();
+    same_ids(&mut added[0], expected[0].id);
+    same_ids(&mut added[1], expected[1].id);
+    if let LayerType::Group { layers } = &mut added[0].layer_type {
+        same_ids(&mut layers[0], circle);
+        same_ids(&mut layers[1], other);
+        let MaskShape::RadialGradient { radius, .. } =
+            &mut layers[0].mask.as_mut().unwrap().components[0].shape
+        else {
+            panic!("another shape");
+        };
+        assert_near(*radius, [0.1, 0.15]);
+        *radius = [0.1, 0.15];
+    }
+    assert_eq!(added, expected);
+
+    // It can be undone in one step.
+    target.finish_step();
+    assert!(target.undo());
+    assert!(target.graph.layers.is_empty());
+}
+
+#[test]
+fn test_only_chosen_layers() {
+    let mut source = session([30, 20], Geometry::default(), false);
+    assert_eq!(
+        LayerTemplate::from_session("Empty".into(), &source, &[]).unwrap(),
+        None
+    );
+    let below = add_shape(&mut source, CIRCLE);
+    add_layer(&mut source, Layer::exposure(1.0));
+    let layers = template(&source, &[below]).layers().unwrap();
+    assert_eq!(layers.len(), 1);
+    assert_eq!(shape(&layers[0]), &CIRCLE);
+}
+
+#[test]
+fn test_circles_stay_circles() {
+    let mut source = session([400, 200], Geometry::default(), false);
+    let round = MaskShape::RadialGradient {
+        center: [0.25, 0.4],
+        radius: [0.1, 0.2],
+        rotation_degrees: 0.0,
+    };
+    add_shape(&mut source, round);
+    let mut target = session([200, 400], Geometry::default(), false);
+    apply(&template(&source, &[]), &mut target);
+    let MaskShape::RadialGradient { center, radius, .. } = shape(&target.graph.layers[0]) else {
+        panic!("another shape");
+    };
+    assert_near(*center, [0.25, 0.4]);
+    // 40 pixels in both directions.
+    assert_near(*radius, [0.2, 0.1]);
+}
+
+/// The strength of a mask at a place that is a fraction of what is shown.
+fn shown_strength(session: &ImageSession, place: [f32; 2]) -> f32 {
+    let photo = session.photo_size();
+    let [x, y] = session.graph.geometry.frame(photo).to_photo([
+        place[0] * session.size()[0] as f32,
+        place[1] * session.size()[1] as f32,
+    ]);
+    let size = photo.map(|side| side as f32);
+    match shape(&session.graph.layers[0]) {
+        MaskShape::LinearGradient { start, end } => {
+            let step = [0, 1].map(|axis| (end[axis] - start[axis]) * size[axis]);
+            let offset = [x - start[0] * size[0], y - start[1] * size[1]];
+            (offset[0] * step[0] + offset[1] * step[1]) / (step[0].powi(2) + step[1].powi(2))
+        }
+        MaskShape::RadialGradient {
+            center,
+            radius,
+            rotation_degrees,
+        } => {
+            let offset = [x - center[0] * size[0], y - center[1] * size[1]];
+            let (sin, cos) = rotation_degrees.to_radians().sin_cos();
+            let across = (offset[0] * cos + offset[1] * sin) / (radius[0] * size[0]);
+            let down = (offset[1] * cos - offset[0] * sin) / (radius[1] * size[1]);
+            across.hypot(down)
+        }
+        _ => panic!("another shape"),
+    }
+}
+
+#[test]
+fn test_masks_look_the_same_in_turned_photos() {
+    let sky = MaskShape::LinearGradient {
+        start: [0.1, 0.0],
+        end: [0.2, 0.5],
+    };
+    for shape in [sky, CIRCLE] {
+        let mut source = session([400, 300], Geometry::default(), false);
+        add_shape(&mut source, shape);
+        let original = template(&source, &[]);
+        for quarter_turns in 0..4 {
+            for flipped in [false, true] {
+                let geometry = turned(quarter_turns, flipped);
+                let size = geometry.turned_size([400, 300]).map(|side| side as u32);
+                let mut target = session(size, geometry, false);
+                apply(&original, &mut target);
+                // And back into a template.
+                let mut last = session([400, 300], Geometry::default(), false);
+                apply(&template(&target, &[]), &mut last);
+                for place in [[0.1, 0.2], [0.6, 0.3], [0.4, 0.9]] {
+                    let expected = shown_strength(&source, place);
+                    for session in [&target, &last] {
+                        let found = shown_strength(session, place);
+                        let difference = (found - expected).abs();
+                        assert!(difference < 0.02, "{geometry:?}: {found} is not {expected}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn test_painted_masks_should_be_checked() {
+    let mut source = session([400, 200], Geometry::default(), false);
+    let id = add_layer(&mut source, Layer::exposure(1.0));
+    let stroke = BrushStroke {
+        points: vec![[0.2, 0.3]],
+        radius: 0.05,
+        hardness: 0.5,
+        strength: 1.0,
+        erase: false,
+    };
+    add_mask_component(
+        &mut source,
+        id,
+        MaskCombine::Add,
+        MaskShape::Brush {
+            strokes: Vec::new(),
+        },
+    )
+    .unwrap();
+    add_brush_stroke(&mut source, id, 0, stroke).unwrap();
+    let mut target = session([200, 400], turned(1, false), false);
+    let doubts = apply(&template(&source, &[]), &mut target);
+    let layer = &target.graph.layers[0];
+    assert_eq!(doubts, [(layer.id, MaskDoubt::Painted)]);
+    let MaskShape::Brush { strokes } = shape(layer) else {
+        panic!("another shape");
+    };
+    assert_near(strokes[0].points[0], [0.3, 0.8]);
+    assert_near([strokes[0].radius, 0.0], [0.1, 0.0]);
+}
+
+fn session_with_subject() -> ImageSession {
+    let mut source = session([120, 80], Geometry::default(), true);
+    let subject = source.subject_search([[0.05, 0.2], [0.45, 0.8]]).run();
+    add_shape(&mut source, subject.unwrap());
+    source
+}
+
+/// Which part of the mask is selected at a fraction of the photo.
+fn selected(layer: &Layer, [x, y]: [f32; 2]) -> u8 {
+    let MaskShape::Subject { image, .. } = shape(layer) else {
+        panic!("another shape");
+    };
+    let column = (x * image.width() as f32) as usize;
+    let row = (y * image.height() as f32) as usize;
+    image.values()[row * image.width() as usize + column]
+}
+
+#[test]
+fn test_subjects_are_searched_for_again() {
+    let source = session_with_subject();
+    let template = template(&source, &[]);
+    // Nothing of the photo is in the template.
+    let layers = template.layers().unwrap();
+    assert_eq!(selected(&layers[0], [0.0, 0.0]), 0);
+
+    let mut target = session([240, 160], Geometry::default(), true);
+    let doubts = apply(&template, &mut target);
+    let layer = &target.graph.layers[0];
+    assert_eq!(doubts, [(layer.id, MaskDoubt::FoundSubject)]);
+    assert!(layer.enabled);
+    assert!(selected(layer, [0.25, 0.5]) > 200);
+    assert!(selected(layer, [0.75, 0.5]) < 50);
+}
+
+#[test]
+fn test_layer_without_subject_is_hidden() {
+    let source = session_with_subject();
+    let mut target = session([120, 80], Geometry::default(), false);
+    let doubts = apply(&template(&source, &[]), &mut target);
+    let layer = &target.graph.layers[0];
+    assert_eq!(doubts, [(layer.id, MaskDoubt::MissingSubject)]);
+    assert!(!layer.enabled);
+    assert_eq!(
+        layer.mask.as_ref().unwrap().components,
+        [] as [MaskComponent; 0]
+    );
+}
+
+#[test]
+fn test_photos_that_are_not_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = Catalog::open_or_create(&dir.path().join("a.lumcat")).unwrap();
+    let mut ids = Vec::new();
+    for (name, has_file) in [("a.png", true), ("b.png", false)] {
+        let path = dir.path().join(name);
+        if has_file {
+            picture([240, 160], true).save(&path).unwrap();
+        }
+        let image = ImageRef::new(path, 240, 160, ImageFormat::Png, name.into());
+        catalog
+            .insert_image_with_graph(&image, &EditGraph::new(image.id))
+            .unwrap();
+        ids.push(image.id);
+    }
+    let run = |template: LayerTemplate| {
+        let report = TemplateJob::new(&catalog, template, &ids).unwrap().run();
+        let result = (report.photos.len(), report.failed);
+        for (id, placed) in report.photos {
+            finish_template(&catalog, id, placed).unwrap();
+        }
+        result
+    };
+    let layers = |id| catalog.get_image(id).unwrap().1.layers;
+
+    // Subjects need the photo.
+    assert_eq!(run(template(&session_with_subject(), &[])), (1, 1));
+    assert!(selected(&layers(ids[0])[0], [0.25, 0.5]) > 200);
+    assert!(layers(ids[1]).is_empty());
+
+    let mut source = session([30, 20], Geometry::default(), false);
+    add_shape(&mut source, CIRCLE);
+    assert_eq!(run(template(&source, &[])), (2, 0));
+    assert_eq!(layers(ids[0]).len(), 2);
+    assert_eq!(layers(ids[1]).len(), 1);
+
+    // It is a step in the history.
+    let (_, graph) = catalog.get_image(ids[1]).unwrap();
+    let mut history = History::load_from(&catalog, ids[1], &graph).unwrap();
+    assert!(history.undo().unwrap().layers.is_empty());
+}
+
+#[test]
+fn test_template_of_a_newer_version_does_not_affect_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("layer-templates.json");
+    let mut source = session([30, 20], Geometry::default(), false);
+    add_shape(&mut source, CIRCLE);
+    let good = template(&source, &[]);
+    let mut newer = good.clone();
+    newer.name = "Newer".into();
+    newer.edits["version"] = 1000.into();
+
+    let mut store = PresetStore::load(path.clone());
+    store.upsert(good.clone());
+    store.upsert(newer.clone());
+    store.save().unwrap();
+    let store = PresetStore::<LayerTemplate>::load(path);
+    assert_eq!(store.presets(), [good, newer]);
+    let use_in = |name| source.template_search(store.find(name).unwrap()).is_ok();
+    assert!(use_in("Test"));
+    assert!(!use_in("Newer"));
+}

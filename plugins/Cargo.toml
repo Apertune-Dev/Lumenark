@@ -1,0 +1,15 @@
+# Example plugins, and what is needed to write others. See docs/plugins.md.
+[workspace]
+resolver = "2"
+members = ["sdk", "glow", "duotone"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

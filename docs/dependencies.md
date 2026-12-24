@@ -56,13 +56,21 @@ safe Rust wrappers but are flagged below.
 | Temporary model path types | `tempfile` | MIT OR Apache-2.0 | Cleanup-disabled `NamedTempFile`/`TempPath` for health-check paths and diagnostics; staging chmod, creation, and persistence use descriptor-relative operations |
 | Descriptor-relative staging (Unix) | `rustix` 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Safe `openat`/`fchmod`/`fstat`/`statat`, `renameat_with(NOREPLACE)`, and `unlinkat` wrappers for staging creation, persistence, temporary removal, and identity-checked directory cleanup; remaining pathname races are documented in the active change; no new unsafe code |
 
+## Plugins
+
+| Need | Crate | License | Notes |
+|---|---|---|---|
+| Running plugins | `wasmtime` 51 | Apache-2.0 WITH LLVM-exception | Sandbox for WebAssembly (ADR-031). Only the features for compiling and running, without WASI. Version 52 needs Rust 1.98 |
+| WebAssembly as text (tests only) | `wat` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dev-dependency |
+
 ## Camera & Import
 
 | Need | Crate | License | Notes |
 |---|---|---|---|
 | Import from USB cameras and phones | `mtp-rs` | MIT OR Apache-2.0 | MTP and PTP in pure Rust (ADR-017). The feature `virtual-device` simulates a camera in tests |
 | Waiting for camera requests | `pollster` | Apache-2.0 OR MIT | See above. Imports run on a thread of their own |
-| Tethered capture (planned) | `gphoto2` (gphoto2-rs) | LGPLv2.1 (libgphoto2) ⚠️ | C dep. |
+| Tethered capture | libgphoto2 2.5, loaded with `libloading` | LGPLv2.1 (libgphoto2) ⚠️, ISC (`libloading`) | Not linked and not shipped. Users install it. Not on Windows (ADR-030) |
+| Freeing memory of libgphoto2 | `libc` | MIT OR Apache-2.0 | Not on Windows. Already used by other dependencies |
 | Async runtime | `tokio` | MIT | All async I/O |
 
 ## AI Integration
@@ -113,8 +121,8 @@ Items marked **⚠️** require license review before inclusion:
 - **RAW decoders:** LibRaw, `rawloader`, `rawler`, and `quickraw` are under the LGPL.
   An earlier version of this file listed `rawloader` as MIT/Apache-2.0, which was wrong.
   They are not used (ADR-016).
-- **libgphoto2**: LGPLv2.1. Dynamic linking is standard practice and compatible
-  with Apache-2.0 distribution. Planned only for tethered capture. Importing uses
+- **libgphoto2**: LGPLv2.1. Loaded while the app runs if the user has installed it, and
+  not part of any download (ADR-030). Used only for tethered capture. Importing uses
   `mtp-rs`.
 - **lcms2**: MIT licensed — fully compatible with Apache-2.0.
 - **lensfun**: The library is under the LGPLv3 and not used. The database is under

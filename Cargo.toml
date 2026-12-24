@@ -5,10 +5,14 @@ members = [
     "crates/lumenark-catalog",
     "crates/lumenark-image",
     "crates/lumenark-ai",
+    "crates/lumenark-plugin",
+    "crates/lumenark-tether",
     "crates/lumenark-services",
     "crates/lumenark-app",
     "crates/lumenark-mcp",
 ]
+# Built for WebAssembly, with its own lock file.
+exclude = ["plugins"]
 
 [workspace.package]
 version = "0.1.0"
@@ -63,6 +67,9 @@ rustix = { version = "1.1.7", features = ["fs"] }
 kamadak-exif = "0.6"
 roxmltree = "0.21"
 mtp-rs = "0.43"
+# Loads libgphoto2 for tethering (ADR-030).
+libc = "0.2"
+libloading = "0.8"
 
 # Async runtime (ADR-006)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
@@ -77,6 +84,9 @@ base64 = "0.22"
 # uses its own wgpu 31 runtime, independent of the app's wgpu 30 renderer.
 tract-onnx = { version = "=0.23.12", default-features = false }
 tract-wgpu = "=0.23.12"
+
+# Plugins (ADR-031). Version 52 needs a newer Rust than some build machines have.
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 
 # MCP server (ADR-009): official Rust SDK. `server` + stdio transport + macros.
 rmcp = { version = "3.17", features = ["server", "macros", "transport-async-rw", "transport-io"] }

@@ -8,7 +8,7 @@ use eframe::egui;
 use lumenark_core::ImageId;
 use lumenark_services::{
     Destination, DevelopPreset, FailedFile, ImportOptions, ImportPreset, ImportSource, Place,
-    PresetStore, StartingEdits, WatchOptions, WatchUpdate, WatchedFolder,
+    PresetStore, ServiceError, StartingEdits, WatchOptions, WatchUpdate, WatchedFolder,
 };
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +65,8 @@ enum Answer {
 struct Running {
     watched: WatchedFolder,
     folder: PathBuf,
+    /// Whether the photos come from a tethered session, which decides when to stop.
+    is_session: bool,
     /// Photos that were added since the start.
     count: usize,
     failed: Vec<FailedFile>,
@@ -91,13 +93,34 @@ impl Watch {
         }
     }
 
-    /// Prepare for the end of the app. Waits for the photo that is being imported.
+    /// Stop after importing the photos that are there already.
+    #[cfg(not(windows))]
+    pub fn finish(&mut self) {
+        if let Some(running) = &mut self.running {
+            running.watched.finish();
+            running.is_stopping = true;
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn change_new_photos(&self, options: lumenark_services::NewPhotoOptions) {
+        if let Some(running) = &self.running {
+            running.watched.change_new_photos(options);
+        }
+    }
+
+    /// Prepare for the end of the app. Waits for the photo that is being imported, and for all
+    /// photos of a session.
     pub fn end(&mut self) {
-        self.running = None;
+        if let Some(running) = self.running.take()
+            && running.is_session
+        {
+            running.watched.finish_now();
+        }
     }
 }
 
-type Presets<'a> = (
+pub(crate) type Presets<'a> = (
     &'a PresetStore<DevelopPreset>,
     &'a mut PresetStore<ImportPreset>,
 );
@@ -219,7 +242,7 @@ impl LumenarkApp {
     }
 
     fn start_watching(&mut self, ctx: &egui::Context) {
-        let (Some(catalog), Some(dialog)) = (&self.catalog, &mut self.watch.dialog) else {
+        let Some(dialog) = &mut self.watch.dialog else {
             return;
         };
         let settings = &self.settings.watch;
@@ -258,31 +281,52 @@ impl LumenarkApp {
         let watch = WatchOptions {
             imports_existing: dialog.imports_existing,
             copies_previous: dialog.new_photos.edits == StartingEdits::Previous,
+            has_complete_files: false,
+        };
+        match self.import_new_photos(ctx, folder, options, watch, place) {
+            Ok(_) => self.watch.dialog = None,
+            Err(e) => {
+                if let Some(dialog) = &mut self.watch.dialog {
+                    dialog.error = Some(e.to_string());
+                }
+            }
+        }
+    }
+
+    /// Import the photos that appear in a folder, and show them in `place`. Returns a function
+    /// that tells about a new photo.
+    pub(crate) fn import_new_photos(
+        &mut self,
+        ctx: &egui::Context,
+        folder: PathBuf,
+        options: ImportOptions,
+        watch: WatchOptions,
+        place: Place,
+    ) -> Result<impl Fn() + Send + Sync + use<>, ServiceError> {
+        let Some(catalog) = &self.catalog else {
+            return Err(ServiceError::Cancelled);
         };
         let on_change = {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         };
-        let started = WatchedFolder::start(catalog, options, watch, on_change);
-        match started {
-            Ok(watched) => {
-                self.watch.dialog = None;
-                if settings.shows_photos {
-                    self.library.place = place;
-                    self.library.refresh();
-                }
-                self.show_status(format!("Watching {}", folder.display()));
-                self.watch.running = Some(Running {
-                    watched,
-                    folder,
-                    count: 0,
-                    failed: Vec::new(),
-                    problem: None,
-                    is_stopping: false,
-                });
-            }
-            Err(e) => dialog.error = Some(e.to_string()),
+        let watched = WatchedFolder::start(catalog, options, watch, on_change)?;
+        let waker = watched.waker();
+        if self.settings.watch.shows_photos {
+            self.library.place = place;
+            self.library.refresh();
         }
+        self.show_status(format!("Watching {}", folder.display()));
+        self.watch.running = Some(Running {
+            watched,
+            folder,
+            is_session: watch.has_complete_files,
+            count: 0,
+            failed: Vec::new(),
+            problem: None,
+            is_stopping: false,
+        });
+        Ok(waker)
     }
 
     /// Show what the watched folder imported.
@@ -300,7 +344,11 @@ impl LumenarkApp {
         if has_ended && let Some(running) = self.watch.running.take() {
             if running.is_stopping {
                 let count = photo_count(running.count);
-                self.show_status(format!("Stopped watching the folder: {count} added"));
+                self.show_status(if running.is_session {
+                    format!("The session has ended: {count} added")
+                } else {
+                    format!("Stopped watching the folder: {count} added")
+                });
             } else {
                 let reason = std::io::Error::other("there was an internal error");
                 self.show_error("Stopped watching the folder", &reason);
@@ -336,7 +384,7 @@ impl LumenarkApp {
         }
         if update.added > 0 {
             let count = photo_count(update.added);
-            self.show_status(format!("New in the watched folder: {count}"));
+            self.show_status(format!("New photos: {count}"));
         }
         if let Some(id) = update.latest {
             self.show_new_photo(ctx, id);
@@ -374,7 +422,8 @@ impl LumenarkApp {
         }
         // Notices if the thread ended without telling.
         ui.ctx().request_repaint_after(Duration::from_secs(5));
-        let stops = ui.small_button("Stop watching").clicked();
+        // The session has a button of its own next to the cameras.
+        let stops = !running.is_session && ui.small_button("Stop watching").clicked();
         ui.checkbox(&mut self.settings.watch.shows_photos, "Show new photos")
             .on_hover_text("Show each new photo large while the Library is open");
         let error = ui.visuals().error_fg_color;
@@ -387,8 +436,13 @@ impl LumenarkApp {
                 .on_hover_text(problem);
         }
         let name = running.folder.file_name().unwrap_or_default().display();
-        ui.label(format!("Watching {name}: {} new", running.count))
-            .on_hover_text(running.folder.display().to_string());
+        let count = running.count;
+        ui.label(if running.is_session {
+            format!("{name}: {count} new")
+        } else {
+            format!("Watching {name}: {count} new")
+        })
+        .on_hover_text(running.folder.display().to_string());
         ui.separator();
         if stops {
             self.watch.stop();

@@ -17,6 +17,7 @@ use crate::detail::{Denoise, Filter, Sharpen};
 use crate::effects::Effects;
 use crate::error::ImageError;
 use crate::look::Look;
+use crate::plugin::PreparedEffect;
 
 /// Steps to run in order for every pixel.
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +39,8 @@ pub enum Step {
     EndGroup(Combine),
     /// Change every pixel depending on the pixels around it.
     Filter(Filter),
+    /// Let a plugin change the current colors. Only the CPU renderer can do this.
+    Effect(PreparedEffect),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -130,9 +133,23 @@ impl Plan {
     /// Build the plan for a graph and the look of the photo, if it has one. Fails if it
     /// contains an unsupported edit.
     pub fn new(graph: &EditGraph, look: Option<&Arc<Look>>) -> Result<Self, ImageError> {
+        Self::build(graph, look, false)
+    }
+
+    /// Like [`new`](Self::new), but without the effects that cannot be used. Only for previews,
+    /// because the user must know about it.
+    pub fn for_preview(graph: &EditGraph, look: Option<&Arc<Look>>) -> Result<Self, ImageError> {
+        Self::build(graph, look, true)
+    }
+
+    fn build(
+        graph: &EditGraph,
+        look: Option<&Arc<Look>>,
+        skips_missing: bool,
+    ) -> Result<Self, ImageError> {
         let mut steps = Vec::new();
         add_adjustments(&mut steps, &graph.base, Combine::REPLACE);
-        add_layers(&mut steps, &graph.layers)?;
+        add_layers(&mut steps, &graph.layers, skips_missing)?;
         if let Some(look) = look {
             let operation = Operation::Look(Arc::clone(look));
             steps.push(Step::Apply(operation, Combine::REPLACE));
@@ -156,22 +173,35 @@ impl Plan {
 
     /// Whether pixels change depending on the pixels around them.
     pub fn has_filters(&self) -> bool {
-        self.filters().next().is_some() || self.smoothings().next().is_some()
+        self.filters().next().is_some() || self.smoothings().next().is_some() || self.has_effects()
+    }
+
+    /// Whether plugins are needed.
+    pub fn has_effects(&self) -> bool {
+        self.effects().next().is_some()
+    }
+
+    fn effects(&self) -> impl Iterator<Item = &PreparedEffect> {
+        self.steps.iter().filter_map(|step| match step {
+            Step::Effect(effect) => Some(effect),
+            _ => None,
+        })
     }
 
     /// How far away pixels can be that change a result, in a view with `step` photo pixels
     /// per pixel.
     pub fn reach(&self, step: f32) -> u32 {
-        let filters = self.filters().map(|filter| filter.reach(step)).sum();
+        let filters: u32 = self.filters().map(|filter| filter.reach(step)).sum();
+        let effects: u32 = self.effects().map(|effect| effect.reach(step)).sum();
         // These read the photo itself, not the result of other filters.
         let smoothings = self.smoothings().map(|filter| filter.reach(step));
-        smoothings.fold(filters, u32::max)
+        smoothings.fold(filters + effects, u32::max)
     }
 
     fn smoothings(&self) -> impl Iterator<Item = &Filter> {
         self.steps.iter().filter_map(|step| match step {
             Step::Apply(_, combine) | Step::EndGroup(combine) => combine.smoothing.as_ref(),
-            Step::BeginGroup | Step::Filter(_) => None,
+            Step::BeginGroup | Step::Filter(_) | Step::Effect(_) => None,
         })
     }
 
@@ -205,7 +235,9 @@ impl Plan {
                     let below = backdrops.pop()?;
                     gain = below + (gain - below) * combine.opacity;
                 }
-                Step::Apply(..) | Step::EndGroup(_) | Step::Filter(_) => return None,
+                Step::Apply(..) | Step::EndGroup(_) | Step::Filter(_) | Step::Effect(_) => {
+                    return None;
+                }
             }
         }
         Some(gain)
@@ -247,7 +279,11 @@ fn add_adjustments(steps: &mut Vec<Step>, adjustments: &Adjustments, combine: Co
     }
 }
 
-fn add_layers(steps: &mut Vec<Step>, layers: &[Layer]) -> Result<(), ImageError> {
+fn add_layers(
+    steps: &mut Vec<Step>,
+    layers: &[Layer],
+    skips_missing: bool,
+) -> Result<(), ImageError> {
     for layer in layers {
         if !layer.enabled || layer.opacity <= 0.0 {
             continue;
@@ -260,7 +296,17 @@ fn add_layers(steps: &mut Vec<Step>, layers: &[Layer]) -> Result<(), ImageError>
             }
             LayerType::Group { layers } => {
                 steps.push(Step::BeginGroup);
-                add_layers(steps, layers)?;
+                add_layers(steps, layers, skips_missing)?;
+                steps.push(Step::EndGroup(combine));
+            }
+            LayerType::Effect(effect) => {
+                let effect = match PreparedEffect::new(effect) {
+                    Ok(effect) => effect,
+                    Err(_) if skips_missing => continue,
+                    Err(e) => return Err(e),
+                };
+                steps.push(Step::BeginGroup);
+                steps.push(Step::Effect(effect));
                 steps.push(Step::EndGroup(combine));
             }
         }
@@ -376,7 +422,8 @@ mod tests {
         plan.show_mask(&everything);
         let white = image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]));
         let view = crate::View::full([1, 1]);
-        let shown = crate::cpu::render_plan(&crate::source::Source::new(white), &plan, view);
+        let shown =
+            crate::cpu::render_plan(&crate::source::Source::new(white), &plan, view).unwrap();
         let shown = shown.to_rgba8();
         assert_eq!(shown.get_pixel(0, 0).0, [255, 188, 188, 255]);
     }

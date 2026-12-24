@@ -1,0 +1,30 @@
+[package]
+name = "lumenark-tether"
+description = "Controlling cameras with libgphoto2, which is loaded while the app runs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Like the workspace, but `unsafe` is allowed in `ffi.rs` and `gphoto2.rs`.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+undocumented_unsafe_blocks = "warn"
+
+[dependencies]
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+# There is no official libgphoto2 for Windows, so the crate is empty there (ADR-030).
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+libloading = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
-use lumenark_core::{ColorSpace, EditGraph, ImageId, ImageRef};
+use lumenark_core::{ColorSpace, EditGraph, ImageId, ImageRef, Layer, LayerType};
 use lumenark_image::{
     BitDepth, DecodedImage, EncodeOptions, LinearImage, Metadata, Renderer, View, decode_image,
-    decode_reduced, encode_image,
+    decode_reduced, effect_version, encode_image,
 };
 use tracing::warn;
 
@@ -65,6 +65,8 @@ impl Thumbnails {
         }
 
         let thumbnail = create_thumbnail(renderer, &image.path, graph)?;
+        // Different if an effect failed for the first time.
+        let path = folder.join(format!("{}.jpg", key(image, graph)?));
         if let Err(e) = store(&thumbnail, &folder, &path) {
             warn!(error = %e, "Failed to store thumbnail");
         }
@@ -83,7 +85,21 @@ fn key(image: &ImageRef, graph: &EditGraph) -> Result<String, ServiceError> {
             .map_err(lumenark_catalog::CatalogError::from)?
             .as_bytes(),
     );
+    add_effects(&mut hasher, &graph.layers);
     Ok(hasher.finalize().to_hex()[..16].to_string())
+}
+
+/// Add the versions of all plugins that a thumbnail depends on. It is rendered without those that
+/// are not available.
+fn add_effects(hasher: &mut blake3::Hasher, layers: &[Layer]) {
+    for layer in layers {
+        if let LayerType::Effect(effect) = &layer.layer_type {
+            let version = effect_version(&effect.plugin).unwrap_or_default();
+            hasher.update(version.as_bytes());
+            hasher.update(b";");
+        }
+        add_effects(hasher, layer.children());
+    }
 }
 
 /// Render a small version of the photo at `path`.
@@ -100,7 +116,7 @@ pub(crate) fn create_thumbnail(
     let scaled = |length: u32| (f64::from(length) * scale).round() as u32;
     let thumbnail = image.reduced_to(scaled(width), scaled(height));
     drop(image);
-    Ok(renderer.render_full(&renderer.prepare(thumbnail, look), graph)?)
+    Ok(renderer.render_available(&renderer.prepare(thumbnail, look), graph)?)
 }
 
 /// Store a thumbnail and delete the outdated ones of the same photo.

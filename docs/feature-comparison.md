@@ -145,7 +145,7 @@ from RawTherapee, and **[AP]** are proposed as Lumenark differentiators.
 
 | Feature | C1 | Lr | dt | RT | Notes |
 |---|---|---|---|---|---|
-| Plugin SDK | ❌ | ✅ (SDK) | ❌ | ❌ | |
+| Plugin SDK | ❌ | ✅ (SDK) | ❌ | ❌ | Effects only, see [`plugins.md`](plugins.md) |
 | Scripting (Lua) | ❌ | ✅ | ✅ | ❌ | |
 | CLI / headless mode | ❌ | ❌ | ✅ (`darktable-cli`) | ✅ | |
 | **MCP server [AP]** | ❌ | ❌ | ❌ | ❌ | **Core differentiator** |

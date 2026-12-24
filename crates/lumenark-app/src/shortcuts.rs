@@ -33,6 +33,9 @@ pub enum ShortcutAction {
     ToggleCompare,
     ToggleFilmstrip,
     ToggleMaskOverlay,
+    ToggleFocusPoints,
+    ToggleFocusMode,
+    ToggleSecondWindow,
     // Tools
     ToolCursor,
     ToolCrop,
@@ -50,6 +53,9 @@ pub enum ShortcutAction {
     FlagPick,
     FlagReject,
     FlagNone,
+    /// Take a photo with a connected camera. Exists on all systems, so that settings can be
+    /// read everywhere.
+    Capture,
     // General (context-dependent: deletes layers or repairs in Develop, photos in Library)
     Delete,
     Cancel,
@@ -75,6 +81,9 @@ impl ShortcutAction {
         Self::ToggleCompare,
         Self::ToggleFilmstrip,
         Self::ToggleMaskOverlay,
+        Self::ToggleFocusPoints,
+        Self::ToggleFocusMode,
+        Self::ToggleSecondWindow,
         Self::ToolCursor,
         Self::ToolCrop,
         Self::ToolBrush,
@@ -90,6 +99,9 @@ impl ShortcutAction {
         Self::FlagPick,
         Self::FlagReject,
         Self::FlagNone,
+        // Tethering is not available on Windows.
+        #[cfg(not(windows))]
+        Self::Capture,
         Self::Cancel,
     ];
 
@@ -113,6 +125,9 @@ impl ShortcutAction {
             Self::ToggleCompare => "Before/after compare",
             Self::ToggleFilmstrip => "Toggle filmstrip",
             Self::ToggleMaskOverlay => "Toggle mask overlay",
+            Self::ToggleFocusPoints => "Toggle focus points",
+            Self::ToggleFocusMode => "Focus mode",
+            Self::ToggleSecondWindow => "Second window",
             Self::ToolCursor => "Cursor tool",
             Self::ToolCrop => "Crop tool",
             Self::ToolBrush => "Brush tool",
@@ -128,6 +143,7 @@ impl ShortcutAction {
             Self::FlagPick => "Flag: pick",
             Self::FlagReject => "Flag: reject",
             Self::FlagNone => "Flag: none",
+            Self::Capture => "Take a photo with the camera",
             Self::Cancel => "Cancel / close",
         }
     }
@@ -144,7 +160,10 @@ impl ShortcutAction {
             Self::ShowBefore
             | Self::ToggleCompare
             | Self::ToggleFilmstrip
-            | Self::ToggleMaskOverlay => "View",
+            | Self::ToggleMaskOverlay
+            | Self::ToggleFocusPoints
+            | Self::ToggleFocusMode
+            | Self::ToggleSecondWindow => "View",
             Self::ToolCursor | Self::ToolCrop | Self::ToolBrush | Self::ToolRepair => "Tools",
             Self::SelectAll
             | Self::OpenPhoto
@@ -157,6 +176,7 @@ impl ShortcutAction {
             | Self::FlagPick
             | Self::FlagReject
             | Self::FlagNone => "Library",
+            Self::Capture => "Tethering",
             Self::Delete | Self::Cancel => "General",
         }
     }
@@ -335,6 +355,12 @@ fn default_binding(action: ShortcutAction) -> KeyBinding {
         ShortcutAction::ToggleCompare => KeyBinding::new(Key::Y),
         ShortcutAction::ToggleFilmstrip => KeyBinding::new(Key::T),
         ShortcutAction::ToggleMaskOverlay => KeyBinding::new(Key::O),
+        ShortcutAction::ToggleFocusPoints => KeyBinding {
+            alt: true,
+            ..KeyBinding::primary(Key::F)
+        },
+        ShortcutAction::ToggleFocusMode => KeyBinding::new(Key::F),
+        ShortcutAction::ToggleSecondWindow => KeyBinding::primary_shift(Key::F),
         ShortcutAction::ToolCursor => KeyBinding::new(Key::H),
         ShortcutAction::ToolCrop => KeyBinding::new(Key::C),
         ShortcutAction::ToolBrush => KeyBinding::new(Key::B),
@@ -350,6 +376,7 @@ fn default_binding(action: ShortcutAction) -> KeyBinding {
         ShortcutAction::FlagPick => KeyBinding::new(Key::P),
         ShortcutAction::FlagReject => KeyBinding::new(Key::X),
         ShortcutAction::FlagNone => KeyBinding::new(Key::U),
+        ShortcutAction::Capture => KeyBinding::primary(Key::T),
         ShortcutAction::Cancel => KeyBinding::new(Key::Escape),
     }
 }

@@ -12,9 +12,11 @@ use lumenark_services::{Library, ServiceError};
 use crate::app::LumenarkApp;
 use crate::capture_time_dialog::TimeDialog;
 use crate::description_editor::DescriptionEditor;
+use crate::focus_mode::show_panel;
 use crate::library_details::KeywordEditor;
 use crate::library_pairs::PairQuestion;
 use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
+use crate::screen_map::ScreenMap;
 use crate::thumbnail_textures::ThumbnailTextures;
 
 /// Space between photos in the grid.
@@ -40,6 +42,8 @@ pub(crate) struct LibraryView {
     pub selection: PhotoSelection,
     /// Whether repairs were copied in Develop.
     pub(crate) can_paste_repairs: bool,
+    /// Names of the layer templates.
+    pub(crate) layer_templates: Vec<String>,
     /// Width of a photo in the grid.
     pub cell_width: f32,
     /// Photos next to each other, for moving with the arrow keys.
@@ -238,6 +242,8 @@ pub(crate) enum PhotoAction {
     Export,
     /// Use the repairs that were copied in Develop.
     PasteRepairs,
+    /// Add the layers of a template.
+    ApplyTemplate(String),
     /// Auto-tag the selected photos using the assigned AI provider.
     AutoTag,
 }
@@ -256,6 +262,7 @@ impl LibraryView {
             keywords: Rc::default(),
             selection: PhotoSelection::default(),
             can_paste_repairs: false,
+            layer_templates: Vec::new(),
             cell_width: 180.0,
             columns: 1,
             scroll_to_current: false,
@@ -362,24 +369,30 @@ impl LumenarkApp {
             return self.ui_import_view(ui);
         }
 
-        egui::Panel::left("library_folders")
+        let is_shown = !self.is_focused();
+        let panel = egui::Panel::left("library_folders")
             .default_size(220.0)
-            .size_range(160.0..=400.0)
-            .show(ui, |ui| self.ui_sidebar(ui));
-        egui::Panel::right("library_details")
+            .size_range(160.0..=400.0);
+        show_panel(ui, panel, is_shown, |ui| self.ui_sidebar(ui));
+        let panel = egui::Panel::right("library_details")
             .default_size(240.0)
-            .size_range(200.0..=400.0)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| self.ui_details(ui));
-            });
-        egui::Panel::top("library_filter").show(ui, |ui| {
+            .size_range(200.0..=400.0);
+        show_panel(ui, panel, is_shown, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .show(ui, |ui| self.ui_details(ui));
+        });
+        show_panel(ui, egui::Panel::top("library_filter"), is_shown, |ui| {
             ui.add_space(4.0);
             self.ui_filter(ui);
             ui.add_space(4.0);
         });
-        if self.compare_active {
+        self.ui_tether_panel(ui);
+        if self.is_focused() {
+            self.ui_focus_mode(ui);
+        } else if self.tether.is_live() {
+            egui::CentralPanel::default().show(ui, |ui| self.ui_live_view(ui));
+        } else if self.compare_active {
             egui::CentralPanel::default().show(ui, |ui| self.ui_library_compare(ui));
         } else if self.loupe_active {
             egui::CentralPanel::default().show(ui, |ui| self.ui_library_loupe(ui));
@@ -679,6 +692,10 @@ impl LumenarkApp {
             self.show_error("Failed to update preview", &e);
         }
 
+        let drawn = self.canvas.image_rect(area, image_size);
+        let map = ScreenMap::new(drawn, &geometry, photo_size);
+        self.paint_focus_points(ui, area, &map);
+
         // Navigation bar at the bottom.
         self.ui_loupe_bar(ui, area, clicked);
         self.canvas.ui_zoom(ui, area, image_size);
@@ -731,6 +748,8 @@ impl LumenarkApp {
                 {
                     ui.label(format!("{} / {}", pos + 1, self.library.visible.len()));
                 }
+                ui.separator();
+                self.ui_focus_points_button(ui, true);
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let flag = self
@@ -1136,6 +1155,7 @@ impl LumenarkApp {
                 }
             }
             PhotoAction::PasteRepairs => self.paste_repairs_to(ctx, &ids),
+            PhotoAction::ApplyTemplate(name) => self.apply_template_to(ctx, &name, &ids),
             PhotoAction::Export => self.export_from_library(ids),
             PhotoAction::AutoTag => {
                 self.start_auto_tag(ctx, &ids);
@@ -1282,6 +1302,7 @@ impl LibraryView {
             if self.can_paste_repairs && ui.button("Paste repairs").clicked() {
                 *action = Some(PhotoAction::PasteRepairs);
             }
+            self.ui_template_choice(ui, action);
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
             if ui.button("Change capture time…").clicked() {

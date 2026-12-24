@@ -185,6 +185,7 @@ impl LumenarkApp {
                 action = Some(Action::Import(self.library.folder_for_import()));
             }
             if !self.watch.is_running() {
+                self.ui_tether_button(ui);
                 let button = egui::Button::new("Watch a folder…");
                 let button = ui.add_sized([ui.available_width(), 22.0], button);
                 let hint = "Import new photos as soon as they appear in a folder, for example \
