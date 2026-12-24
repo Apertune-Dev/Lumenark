@@ -266,7 +266,7 @@ impl LumenarkApp {
         let Some(catalog) = &self.catalog else { return };
         let result = reimport_sidecars(catalog, ids);
         self.refresh_catalog_info();
-        self.show_reimported_edits(ctx);
+        self.show_changed_edits(ctx);
         let report = match result {
             Ok(report) => report,
             Err(e) => return self.show_error("Failed to re-import metadata", &e),
@@ -299,7 +299,7 @@ impl LumenarkApp {
     }
 
     /// Open the photo again if its edits changed in the catalog.
-    fn show_reimported_edits(&mut self, ctx: &egui::Context) {
+    pub(crate) fn show_changed_edits(&mut self, ctx: &egui::Context) {
         let (Some(catalog), Some(session)) = (&self.catalog, &self.session) else {
             return;
         };

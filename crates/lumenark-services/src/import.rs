@@ -50,6 +50,15 @@ pub fn open_image(
     open_loaded(catalog, load_photo(renderer, path)?, None)
 }
 
+/// The file to open for `path`. Companions open the RAW photo that they belong to.
+pub fn photo_path(catalog: &Catalog, path: PathBuf) -> Result<PathBuf, ServiceError> {
+    if catalog.find_by_path(&path)?.is_some() {
+        return Ok(path);
+    }
+    let photo = catalog.photo_with_companion(&path)?;
+    Ok(photo.map_or(path, |photo| photo.path))
+}
+
 /// Read and decode a photo. This is the slow part of opening it.
 pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, ServiceError> {
     info!(path = %path.display(), "Opening image");

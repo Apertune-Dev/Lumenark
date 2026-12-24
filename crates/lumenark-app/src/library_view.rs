@@ -12,6 +12,7 @@ use lumenark_services::{Library, ServiceError};
 use crate::app::LumenarkApp;
 use crate::description_editor::DescriptionEditor;
 use crate::library_details::KeywordEditor;
+use crate::library_pairs::PairQuestion;
 use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
 use crate::thumbnail_textures::ThumbnailTextures;
 
@@ -55,6 +56,7 @@ pub(crate) struct LibraryView {
     photos_to_remove: Vec<ImageId>,
     /// Photos to read sidecars for if the user agrees.
     pub(crate) photos_to_reimport: Vec<ImageId>,
+    pub(crate) pair_question: Option<PairQuestion>,
     pub(crate) descriptions: DescriptionEditor,
     /// The smart folder whose rule is shown in the filter bar.
     pub edited_rule: Option<FolderId>,
@@ -145,6 +147,12 @@ pub(crate) fn paint_badge(
     painter.galley(badge.min + vec2(4.0, 2.0), galley, color);
 }
 
+/// Show on top of a photo that it is a RAW and a JPEG file.
+pub(crate) fn paint_pair_badge(painter: &egui::Painter, area: Rect) {
+    let (corner, align) = (area.left_bottom(), Align2::LEFT_BOTTOM);
+    paint_badge(painter, corner, align, "RAW+JPEG", Color32::WHITE);
+}
+
 /// Photos that are dragged from the grid.
 pub(crate) struct DraggedPhotos(pub Vec<ImageId>);
 
@@ -210,6 +218,9 @@ pub(crate) enum PhotoAction {
     SaveSidecars,
     /// Replace the metadata with that of the sidecar.
     AskToReimport,
+    /// Make JPEG photos a part of their RAW photos.
+    CombinePairs,
+    SeparatePairs,
     /// Export the selected photos to a folder.
     Export,
     /// Use the repairs that were copied in Develop.
@@ -241,6 +252,7 @@ impl LibraryView {
             node_to_delete: None,
             photos_to_remove: Vec::new(),
             photos_to_reimport: Vec::new(),
+            pair_question: None,
             descriptions: DescriptionEditor::default(),
             edited_rule: None,
             project_settings_dialog: None,
@@ -1066,6 +1078,8 @@ impl LumenarkApp {
             PhotoAction::AskToRemove => self.library.photos_to_remove = ids,
             PhotoAction::SaveSidecars => self.save_sidecars(ctx, ids),
             PhotoAction::AskToReimport => self.library.photos_to_reimport = ids,
+            PhotoAction::CombinePairs => self.combine_pairs(ctx, &ids),
+            PhotoAction::SeparatePairs => self.separate_pairs(&ids),
             PhotoAction::AddToNewFolder => {
                 let id = self.change_library(|library, catalog| {
                     let id = library.create_folder(catalog, None, "New folder")?;
@@ -1122,6 +1136,9 @@ impl LibraryView {
         if image.variant > 0 {
             let text = format!("Copy {}", image.variant);
             badge(area.right_top(), Align2::RIGHT_TOP, &text, Color32::WHITE);
+        }
+        if image.companion.is_some() {
+            paint_pair_badge(&painter, area);
         }
         if self.thumbnails.is_missing(id) {
             badge(
@@ -1223,6 +1240,7 @@ impl LibraryView {
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
             crate::sidecar_writer::ui_sidecar_actions(ui, action);
+            self.ui_pair_actions(ui, &ids, action);
             if ui.button("Remove from the library…").clicked() {
                 *action = Some(PhotoAction::AskToRemove);
             }

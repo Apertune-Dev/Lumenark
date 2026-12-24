@@ -24,6 +24,7 @@ mod layers_panel;
 mod lens_panel;
 mod library_details;
 mod library_filter;
+mod library_pairs;
 mod library_sidebar;
 mod library_view;
 mod loupe;

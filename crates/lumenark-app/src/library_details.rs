@@ -116,6 +116,10 @@ impl LumenarkApp {
             }
             ui.weak("Location");
             ui.label(first.path.display().to_string());
+            if let Some(companion) = &first.companion {
+                ui.weak("JPEG");
+                ui.label(companion.display().to_string());
+            }
             if let Some(time) = first.captured_at {
                 ui.weak("Date");
                 ui.label(time.format("%Y-%m-%d %H:%M").to_string());
@@ -126,6 +130,7 @@ impl LumenarkApp {
 
         ui.separator();
         crate::sidecar_writer::ui_sidecar_actions(ui, &mut action);
+        self.library.ui_pair_actions(ui, &ids, &mut action);
         if ui.button("Remove from the library…").clicked() {
             action = Some(PhotoAction::AskToRemove);
         }
