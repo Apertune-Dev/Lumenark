@@ -383,6 +383,61 @@ fn conv_depth_to_space_model() -> ModelProto {
     )
 }
 
+fn conv3x3_shift_model() -> ModelProto {
+    let mut weights = vec![0.0; 81];
+    for channel in 0..3 {
+        weights[((channel * 3 + channel) * 3 + 1) * 3] = 1.0;
+    }
+    graph(
+        "conv3x3_shift",
+        node(
+            "Conv",
+            &["input", "weight"],
+            &["output"],
+            vec![ints_attribute("pads", &[1, 1, 1, 1])],
+        ),
+        vec![float_tensor("weight", vec![3, 3, 3, 3], weights)],
+    )
+}
+
+fn conv3x3_depth_to_space_model() -> ModelProto {
+    let mut weights = vec![0.0; 324];
+    for output_channel in 0..12 {
+        let input_channel = output_channel % 3;
+        weights[((output_channel * 3 + input_channel) * 3 + 1) * 3] = 1.0;
+    }
+    graph_with_opset(
+        "conv3x3_depth_to_space",
+        vec![
+            node(
+                "Conv",
+                &["input", "weight"],
+                &["convolved"],
+                vec![ints_attribute("pads", &[1, 1, 1, 1])],
+            ),
+            node(
+                "DepthToSpace",
+                &["convolved"],
+                &["output"],
+                vec![
+                    int_attribute("blocksize", 2),
+                    string_attribute("mode", "DCR"),
+                ],
+            ),
+        ],
+        vec![float_tensor("weight", vec![12, 3, 3, 3], weights)],
+        11,
+    )
+}
+
+pub(crate) fn write_conv3x3_shift(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, conv3x3_shift_model().encode_to_vec())
+}
+
+pub(crate) fn write_conv3x3_depth_to_space(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, conv3x3_depth_to_space_model().encode_to_vec())
+}
+
 pub(crate) fn write_operator_fixtures(dir: &Path) -> std::io::Result<()> {
     for fixture in OPERATOR_FIXTURES {
         let model = match fixture.name {

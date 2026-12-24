@@ -28,6 +28,7 @@
 - [x] Test negative/above-white samples, alpha, invalid models, and output shapes
 - [x] Update `docs/dependencies.md` and the roadmap accurately
 - [x] Add bounded prepared-model caching with content-based invalidation and fresh health checks
+- [x] Add halo-aware, scale-aware tiling with whole-versus-tiled tests
 
 ## Deliberately deferred
 
@@ -36,5 +37,5 @@
 - [ ] App registration, settings exposure, and AI operation buttons
 - [ ] Develop-layer representation and dimension-changing super-resolution edits
 - [ ] Export workflow integration and batch processing
-- [ ] Production tiling and real-model performance work
+- [ ] Real-model tiling validation and performance work
 - [ ] Real-model commercial-output review before any future distribution

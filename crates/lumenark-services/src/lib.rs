@@ -22,6 +22,7 @@ mod library;
 mod library_steps;
 mod missing_files;
 mod onnx_cache;
+mod onnx_execute;
 #[cfg(test)]
 mod onnx_fixtures;
 mod onnx_image;

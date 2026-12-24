@@ -44,8 +44,8 @@ Canonical tile properties:
   renderer's linear representation;
 - negative and greater-than-one color values preserved;
 - alpha represented separately as coverage in 0–1;
-- explicit width, height, and channel order (tile origin and halo are added
-  with production tiling);
+- explicit width, height, and channel order;
+- optional core tile size and halo metadata for local models that can be tiled;
 - explicit model input/output color encoding, primaries, and declared range.
 
 Typical ONNX image models expect encoded sRGB RGB in NCHW `f32` layout. The
@@ -100,6 +100,27 @@ Model loading and inference run outside the async UI worker. Cancellation is
 checked before loading, before inference, and before returning output. Initial
 coverage does not claim interruption of an already-dispatched GPU kernel.
 
+### Tiled execution
+
+Adapters for local dynamic-size models may declare a core `tile_size` and a
+`halo` in input pixels. Zero tile sizes, halo without a tile size, and tiling
+combined with fixed input dimensions are configuration errors. Tiling is only
+valid when the model's receptive field fits the declared halo; global models
+must use whole-image inference.
+
+When either image dimension exceeds the core tile size, the provider partitions
+the input into core tiles. Each inference tile extends the core by the halo,
+clipped only at the real image boundaries. The result is cropped at
+`(core origin - extended origin) * expected_scale` and copied to
+`core origin * expected_scale` in the output canvas. Samples and separate alpha
+are assembled without clamping. Edge tiles and odd core sizes are covered by
+whole-versus-tiled tests at scales 1 and 2.
+
+The existing model-side limit applies to each extended inference tile, not to
+the assembled canvas. Cancellation before or between tiles discards the partial
+canvas. A runtime change during one operation is an error rather than being
+hidden in the response metadata.
+
 Models are loaded lazily. A four-entry least-recently-used cache reuses prepared
 CPU/GPU pipelines. Keys include capability, model path, BLAKE3 content hash,
 full adapter metadata, input dimensions, resolved runtime choice, and wgpu
@@ -110,7 +131,7 @@ file-change race between cache lookup and model loading. Reconfiguration clears
 the cache.
 Preparation is serialized by a mutex; inference runs after the lock is released.
 Health checks bypass the cache, load the current files, and execute them.
-Production tiling and performance tuning remain follow-up work.
+Real-model tiling validation and performance tuning remain follow-up work.
 
 ## 6. Test strategy
 
@@ -125,6 +146,8 @@ Production tiling and performance tuning remain follow-up work.
   mismatches, and pre-cancelled requests.
 - Test executable health checks with encoded/Rec.2020 midpoint samples and
   runtime output-range failures.
+- Compare whole and tiled inference at scales 1 and 2, including odd edges,
+  alpha, and a missing-halo case that must produce a different result.
 - Test linear samples below zero and above one, alpha, explicit color transforms,
   and rejection of values outside a model's declared range.
 - Keep the app registry and `FEATURES` unchanged until an end-to-end operation is

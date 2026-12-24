@@ -105,6 +105,7 @@ pub struct AiResponse {
 - **License:** MIT OR Apache-2.0
 - **Color contract:** Canonical linear sRGB `f32` tiles preserve negative and above-white samples. Model adapters declare tensor layout, channel order, color encoding, primaries, and accepted ranges. Unsupported values produce an error instead of silent clipping
 - **Health checks:** Every configured model must complete a representative inference using adapter-valid midpoint samples. Execution failures and output-contract violations report the provider as unavailable
+- **Tiling:** Dynamic local models can declare a core tile size and sufficient input halo. Extended tiles are cropped using the declared output scale and assembled with their alpha channel; fixed-size and global models must use whole-image inference
 - **Caching:** A four-entry LRU cache reuses prepared pipelines only for identical model content, capability, adapter metadata, input shape, resolved runtime choice, and wgpu adapter identity. Runtime selection and adapter identity are refreshed before every lookup. Reconfiguration clears the cache; health checks always load and execute current model files
 
 Denoise and super-resolution can use different model paths and adapter metadata through the same provider. Existing PNG payloads for vision-language providers remain separate from this linear image-inference contract.

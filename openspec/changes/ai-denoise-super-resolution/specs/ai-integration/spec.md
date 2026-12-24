@@ -77,15 +77,50 @@ clearly.
 - **THEN** the health check or inference request SHALL report a configuration error
 - **THEN** no image result SHALL be returned
 
+### Requirement: Halo-Aware Tiled Inference
+
+The system SHALL support optional tiled inference for dynamic-size models.
+Adapters SHALL declare a non-zero core `tile_size` and sufficient `halo` in
+input pixels. `halo` SHALL require `tile_size`, and fixed `input_dimensions`
+SHALL NOT be combined with tiling. Tiling SHALL only be enabled when the model's
+receptive field fits the declared halo; other models SHALL use whole-image
+inference.
+
+For each core tile, the system SHALL include halo clipped to the real image
+boundaries, execute the model, crop the result using `expected_scale`, and
+assemble canonical samples and alpha without clamping. Cancellation SHALL
+discard partial output. Using multiple runtimes during one tiled operation
+SHALL produce an error.
+
+#### Scenario: Halo-aware denoise tiling
+- **WHEN** a dynamic model with sufficient halo processes an image larger than its core tile size
+- **THEN** internal tiles SHALL include the declared context
+- **THEN** the assembled output SHALL match whole-image inference within numerical tolerance
+
+#### Scenario: Super-resolution tiling
+- **WHEN** a scaled model processes core tiles with halo
+- **THEN** source crops and destination coordinates SHALL be multiplied by the declared scale
+- **THEN** output dimensions, samples, and alpha SHALL match whole-image inference within numerical tolerance
+
+#### Scenario: Invalid tiling configuration
+- **WHEN** tile size is zero, halo has no tile size, or tiling is combined with fixed input dimensions
+- **THEN** the adapter SHALL report a configuration error
+- **THEN** no inference SHALL run
+
+#### Scenario: Cancel tiled inference
+- **WHEN** cancellation arrives before or between inference tiles
+- **THEN** the operation SHALL stop
+- **THEN** no partial image SHALL be returned
+
 ### Requirement: Prepared Model Cache
 
 The system SHALL use a bounded least-recently-used cache for prepared local
 inference pipelines. A cached pipeline SHALL be reused only when the capability,
 model path and content hash, adapter metadata, input dimensions, resolved
 runtime choice, and wgpu adapter identity all match. Runtime selection and
-adapter identity SHALL be refreshed before every lookup. Reconfiguration SHALL clear the cache. Health checks SHALL
-load current model bytes and SHALL NOT report availability from cached pipelines
-alone.
+adapter identity SHALL be refreshed before every lookup. Reconfiguration SHALL
+clear the cache. Health checks SHALL load current model bytes and SHALL NOT
+report availability from cached pipelines alone.
 
 #### Scenario: Repeated identical inference
 - **WHEN** the same model content, capability, adapter, input shape, and runtime choice are requested again

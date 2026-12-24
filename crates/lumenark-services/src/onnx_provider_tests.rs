@@ -399,6 +399,32 @@ async fn test_run_linear_identity() {
 }
 
 #[tokio::test]
+async fn test_run_linear_uses_configured_tiling() {
+    let dir = tempfile::tempdir().unwrap();
+    let model_path = dir.path().join("identity.onnx");
+    write_identity(&model_path).unwrap();
+    let whole = provider(model_path.clone(), linear_adapter(1));
+    let expected = whole
+        .run_linear(request(AiCapability::Denoise, input_tile()))
+        .await
+        .unwrap();
+    let tiled = provider(
+        model_path,
+        ModelAdapter {
+            tile_size: Some(1),
+            ..linear_adapter(1)
+        },
+    );
+
+    let actual = tiled
+        .run_linear(request(AiCapability::Denoise, input_tile()))
+        .await
+        .unwrap();
+
+    assert_samples_close(&actual.tile, &expected.tile);
+}
+
+#[tokio::test]
 async fn test_run_linear_reuses_cache_and_configure_clears_it() {
     let dir = tempfile::tempdir().unwrap();
     let model_path = dir.path().join("identity.onnx");
