@@ -20,6 +20,17 @@ queues the open photo, and an export action in the Library queues the
 selected photos. The user SHALL be able to remove single photos from the
 queue, or all of them, without removing them from the library.
 
+The switch to the Export module SHALL be disabled while there is nothing
+to export, and SHALL tell the user why.
+
+#### Scenario: Nothing to export
+- **WHEN** the queue is empty and no photo is selected in the Library
+- **THEN** the switch to the Export module SHALL be disabled
+
+#### Scenario: Open the module with selected photos
+- **WHEN** the queue is empty and a user opens the module from the Library
+- **THEN** the selected photos SHALL be queued
+
 #### Scenario: Remove a photo from the queue
 - **WHEN** a user removes a photo from the queue
 - **THEN** the other queued photos SHALL stay queued

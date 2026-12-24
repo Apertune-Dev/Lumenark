@@ -54,6 +54,11 @@
   dialog.
 - The module keeps the queued photo IDs as UI state; re-opening the
   module keeps the last queue until a new handoff replaces it.
+- Opening the module with the switcher while the queue is empty queues
+  the photos selected in the Library, or the one open in Develop.
+- The switcher is disabled if there is nothing to export: the queue is
+  empty, and no photo with an existing file is selected or open.
+- Photos that are removed from the library also leave the queue.
 
 ## Settings
 

@@ -1074,12 +1074,7 @@ impl LumenarkApp {
                 }
             }
             PhotoAction::PasteRepairs => self.paste_repairs_to(ctx, &ids),
-            PhotoAction::Export => {
-                let preset_name = self
-                    .current_project_settings()
-                    .and_then(|s| s.export_preset.clone());
-                self.queue_export(ids, preset_name.as_deref());
-            }
+            PhotoAction::Export => self.export_from_library(ids),
             PhotoAction::AutoTag => {
                 self.start_auto_tag(ctx, &ids);
             }

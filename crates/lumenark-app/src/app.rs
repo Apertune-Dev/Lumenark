@@ -599,6 +599,7 @@ impl LumenarkApp {
 
     /// Close the open photo if it was removed from the library. Its edits are gone.
     pub(crate) fn close_removed_photo(&mut self, removed: &[ImageId]) {
+        self.export_state.remove(removed);
         let is_removed = |s: &ImageSession| removed.contains(&s.image_ref().id);
         if self.session.as_ref().is_some_and(is_removed) {
             self.session = None;
@@ -610,6 +611,7 @@ impl LumenarkApp {
 
     /// Close all photos without saving, before the catalog is replaced.
     pub(crate) fn close_everything(&mut self) {
+        self.export_state.clear();
         self.session = None;
         self.unsaved_edits = false;
         self.waiting = None;
@@ -671,9 +673,6 @@ impl LumenarkApp {
     /// Switch to another module.
     pub(crate) fn set_module(&mut self, module: Module) {
         self.finish_descriptions(&[]);
-        if module == Module::Export && self.module != module {
-            self.suggest_export();
-        }
         self.module = module;
         if module != Module::Develop {
             self.choose_tool(CanvasTool::None);
@@ -796,8 +795,23 @@ impl LumenarkApp {
                     (Module::Develop, "Develop"),
                     (Module::Library, "Library"),
                 ] {
-                    if ui.selectable_label(self.module == module, name).clicked() {
-                        self.set_module(module);
+                    let is_shown = self.module == module;
+                    if module != Module::Export {
+                        if ui.selectable_label(is_shown, name).clicked() {
+                            self.set_module(module);
+                        }
+                        continue;
+                    }
+                    let button = egui::Button::selectable(is_shown, name);
+                    let hint = if self.module == Module::Library {
+                        "Select the photos to export first"
+                    } else {
+                        "Open a photo first"
+                    };
+                    let is_enabled = is_shown || self.can_export();
+                    let button = ui.add_enabled(is_enabled, button);
+                    if button.on_disabled_hover_text(hint).clicked() {
+                        self.open_export();
                     }
                 }
             });

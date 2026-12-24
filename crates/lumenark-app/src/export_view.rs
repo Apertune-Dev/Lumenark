@@ -64,6 +64,18 @@ pub(crate) struct ExportState {
     destination: Option<PathBuf>,
 }
 
+impl ExportState {
+    /// Forget photos that are not in the library any more.
+    pub fn remove(&mut self, ids: &[ImageId]) {
+        self.queue.retain(|(id, _)| !ids.contains(id));
+    }
+
+    pub fn clear(&mut self) {
+        self.queue.clear();
+        self.preset_index = None;
+    }
+}
+
 impl LumenarkApp {
     /// Queue photos for export and switch to the Export module.
     ///
@@ -115,15 +127,41 @@ impl LumenarkApp {
         self.export_state.preset_index = Some(index);
     }
 
-    /// Queue the open photo if the queue is empty, so that the module is useful when it is opened
-    /// without choosing photos. Not done later, because the user can remove all photos.
-    pub(crate) fn suggest_export(&mut self) {
-        if self.export_state.queue.is_empty()
-            && let Some(session) = &self.session
-        {
-            let image = session.image_ref();
-            self.export_state.queue.push((image.id, photo_name(image)));
+    /// Whether there is anything to export: queued photos, or those that would be queued.
+    pub(crate) fn can_export(&self) -> bool {
+        if !self.export_state.queue.is_empty() {
+            return true;
         }
+        if self.module == Module::Library {
+            let thumbnails = &self.library.thumbnails;
+            let mut selected = self.library.selection.ids.iter();
+            return selected.any(|id| !thumbnails.is_missing(*id));
+        }
+        self.session.is_some()
+    }
+
+    /// Switch to the Export module. If the queue is empty, it gets the photos that are selected
+    /// in the Library, or the one that is open in Develop.
+    pub(crate) fn open_export(&mut self) {
+        if self.module == Module::Export {
+            return;
+        }
+        if !self.export_state.queue.is_empty() {
+            self.set_module(Module::Export);
+        } else if self.module == Module::Library {
+            let mut ids = self.library.selected();
+            ids.retain(|id| !self.library.thumbnails.is_missing(*id));
+            self.export_from_library(ids);
+        } else if let Some(session) = &self.session {
+            self.queue_export(vec![session.image_ref().id], None);
+        }
+    }
+
+    /// Queue photos with the export preset of the current project.
+    pub(crate) fn export_from_library(&mut self, ids: Vec<ImageId>) {
+        let settings = self.current_project_settings();
+        let preset = settings.and_then(|settings| settings.export_preset.clone());
+        self.queue_export(ids, preset.as_deref());
     }
 
     /// Render the Export module: presets left, photos center, settings right.
@@ -182,8 +220,7 @@ impl LumenarkApp {
         ui.horizontal(|ui| {
             ui.strong(header);
             if count > 0 && ui.button("Clear").clicked() {
-                self.export_state.queue.clear();
-                self.export_state.preset_index = None;
+                self.export_state.clear();
             }
         });
         ui.add_space(4.0);
