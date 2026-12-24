@@ -46,6 +46,7 @@ mod repair_tool;
 mod screen_map;
 mod second_window;
 mod settings;
+mod settings_profiles;
 mod shortcuts;
 mod sidecar_writer;
 mod tasks;

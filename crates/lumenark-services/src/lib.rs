@@ -37,6 +37,7 @@ mod preset_store;
 mod repair_search;
 mod repairs;
 mod session;
+mod settings_profile;
 mod sidecar;
 #[cfg(unix)]
 mod tethering;
@@ -107,6 +108,9 @@ pub use repairs::{
     move_repair, move_repair_source, remove_repair, set_repair_settings,
 };
 pub use session::{ImageSession, Shown, SubjectSearch};
+pub use settings_profile::{
+    PROFILE_EXTENSION, SettingsProfile, free_profile_name, set_default_profile,
+};
 pub use sidecar::{
     ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
     reimport_sidecars, save_sidecars, write_sidecars,

@@ -14,6 +14,7 @@ use lumenark_services::{
     AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown, Thumbnails,
     load_photo, open_loaded, photo_path,
 };
+use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
 
 use crate::adjustments_panel::AdjustmentTools;
@@ -41,6 +42,7 @@ use crate::repair_tool::RepairTool;
 use crate::screen_map::ScreenMap;
 use crate::second_window::SecondWindow;
 use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
+use crate::settings_profiles::SettingsProfiles;
 use crate::sidecar_writer::SidecarWriter;
 use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::tether::Tether;
@@ -52,8 +54,8 @@ use crate::watch::Watch;
 const SAVE_RETRY_SECONDS: f64 = 5.0;
 
 /// A main view, chosen with the module switcher.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Module {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Module {
     Library,
     Develop,
     Export,
@@ -225,6 +227,7 @@ pub struct LumenarkApp {
     /// Exists while only the photo is shown.
     pub(crate) focus_mode: Option<FocusMode>,
     pub(crate) second_window: SecondWindow,
+    pub(crate) settings_profiles: SettingsProfiles,
 }
 
 /// A photo that the user wants to open.
@@ -236,6 +239,8 @@ struct OpenRequest {
 impl LumenarkApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> std::io::Result<Self> {
         let (settings_file, settings) = SettingsFile::load(settings_path());
+        let settings_profiles = SettingsProfiles::load(settings_profiles_path());
+        let settings = settings_profiles.at_start(settings);
         theme::apply_preset(&cc.egui_ctx, settings.theme);
 
         let mut app = Self {
@@ -253,7 +258,11 @@ impl LumenarkApp {
             save_retry_at: None,
             variants: Vec::new(),
             image_count: 0,
-            module: Module::Library,
+            module: match settings.start_module {
+                // There is nothing to export yet.
+                Module::Export => Module::Library,
+                module => module,
+            },
             renderer: Arc::new(create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref())),
             ai_registry: settings.ai.registry(),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
@@ -307,6 +316,7 @@ impl LumenarkApp {
             snapshot_name: String::new(),
             focus_points: FocusPoints::default(),
             focus_mode: None,
+            settings_profiles,
             second_window: SecondWindow::new(cc.wgpu_render_state.clone()),
         };
 
@@ -832,6 +842,7 @@ impl LumenarkApp {
                     if ui.button("Settings…").clicked() {
                         self.settings_open = true;
                     }
+                    self.ui_profile_menu(ui);
                     if ui.button("Catalog backup…").clicked() {
                         self.open_backups();
                     }
@@ -883,14 +894,26 @@ impl LumenarkApp {
         self.settings_file = file;
         // The folder can be on another computer, and the user would not find the backups that
         // were created since.
-        self.settings = Settings { backup, ..settings };
-        self.ai_registry = self.settings.ai.registry();
-        self.ai_check = AiCheck::default();
+        let settings = Settings { backup, ..settings };
+        self.settings_profiles = SettingsProfiles::load(settings_profiles_path());
         self.preset_store = lumenark_services::PresetStore::load(presets_path());
         self.export_presets = lumenark_services::PresetStore::load(export_presets_path());
         self.import_presets = lumenark_services::PresetStore::load(import_presets_path());
         self.layer_templates = LayerTemplates::load();
         self.library.layer_templates = self.layer_templates.names();
+        self.use_settings(ctx, settings).1
+    }
+
+    /// Replace all settings. Returns the previous ones, and what does not work.
+    pub(crate) fn use_settings(
+        &mut self,
+        ctx: &egui::Context,
+        settings: Settings,
+    ) -> (Settings, Option<String>) {
+        let previous = std::mem::replace(&mut self.settings, settings);
+        self.rebinding_shortcut = None;
+        self.ai_registry = self.settings.ai.registry();
+        self.ai_check = AiCheck::default();
         theme::apply_preset(ctx, self.settings.theme);
         let before = std::mem::take(&mut self.status_message);
         let was_error = std::mem::replace(&mut self.status_is_error, false);
@@ -898,7 +921,8 @@ impl LumenarkApp {
         self.apply_soft_proof();
         self.save_settings();
         let message = std::mem::replace(&mut self.status_message, before);
-        std::mem::replace(&mut self.status_is_error, was_error).then_some(message)
+        let has_failed = std::mem::replace(&mut self.status_is_error, was_error);
+        (previous, has_failed.then_some(message))
     }
 
     pub(crate) fn save_settings(&mut self) {
@@ -931,6 +955,18 @@ impl LumenarkApp {
             .default_size(egui::vec2(420.0, 500.0))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.strong("Profile");
+                    self.ui_settings_profiles(ui);
+
+                    ui.separator();
+                    ui.strong("Start with");
+                    ui.horizontal(|ui| {
+                        let start = &mut self.settings.start_module;
+                        ui.selectable_value(start, Module::Library, "Library");
+                        ui.selectable_value(start, Module::Develop, "Develop");
+                    });
+
+                    ui.separator();
                     ui.strong("Theme");
                     ui.horizontal(|ui| {
                         for preset in ThemePreset::all() {
@@ -1905,6 +1941,7 @@ pub(crate) fn backup_files() -> AppFiles {
         export_presets: export_presets_path(),
         import_presets: import_presets_path(),
         layer_templates: layer_templates_path(),
+        settings_profiles: settings_profiles_path(),
     }
 }
 
@@ -1960,6 +1997,11 @@ fn export_presets_path() -> PathBuf {
 /// Location of the user's import presets.
 fn import_presets_path() -> PathBuf {
     presets_path().with_file_name("import-presets.json")
+}
+
+/// Location of the user's settings profiles.
+fn settings_profiles_path() -> PathBuf {
+    presets_path().with_file_name("settings-profiles.json")
 }
 
 /// Location of the user's layer templates.
