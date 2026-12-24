@@ -1,5 +1,10 @@
 # Tasks: ONNX Provider (tract)
 
+> **Superseded follow-up:** The unchecked tasks below are replaced by
+> `openspec/changes/ai-denoise-super-resolution/tasks.md`. Do not implement the
+> old CPU-only or PNG color path. Checked items describe the historical
+> foundation, not current app registration.
+
 - [x] Implement `OnnxProvider` in `lumenark-services`
 - [x] Support Denoise and SuperResolution capabilities
 - [x] Model path configuration via ProviderConfig

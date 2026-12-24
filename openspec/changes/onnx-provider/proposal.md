@@ -1,5 +1,11 @@
 # Proposal: ONNX Provider (tract)
 
+> **Superseded follow-up plan:** The CPU-first and PNG-only inference plan is
+> replaced by `openspec/changes/ai-denoise-super-resolution/`, which requires
+> GPU-first `tract-wgpu` and a linear/HDR color contract. The provider trait and
+> configuration code remain as foundation; later honest-AI-settings work removed
+> the historical app registration until real inference works.
+
 ## Why
 
 The Denoise and SuperResolution capabilities need true AI inference. ONNX is

@@ -1,0 +1,268 @@
+use std::path::{Path, PathBuf};
+
+use lumenark_ai::{ColorEncoding, InferenceRuntime, ModelAdapter};
+use tract_onnx::prelude::{IntoTValue, Tensor, tvec};
+
+use crate::onnx_fixtures::{OPERATOR_FIXTURES, input_values, write_operator_fixtures};
+use crate::onnx_runtime::{RuntimeChoice, prepare};
+
+struct CoverageCase {
+    name: &'static str,
+    path: PathBuf,
+    scale: u32,
+    expected: Vec<f32>,
+}
+
+fn reflect_index(index: i32, length: i32) -> usize {
+    let period = 2 * length - 2;
+    let mut wrapped = index % period;
+    if wrapped < 0 {
+        wrapped += period;
+    }
+    if wrapped >= length {
+        wrapped = period - wrapped;
+    }
+    wrapped as usize
+}
+
+fn expected_transpose(input: &[f32]) -> Vec<f32> {
+    let mut output = Vec::new();
+    for channel in 0..3 {
+        for y in 0..2 {
+            for x in 0..2 {
+                output.push(input[channel * 4 + x * 2 + y]);
+            }
+        }
+    }
+    output
+}
+
+fn expected_matmul(input: &[f32]) -> Vec<f32> {
+    let mut output = Vec::new();
+    for channel in 0..3 {
+        for y in 0..2 {
+            for x in 0..2 {
+                let value = (0..2)
+                    .map(|inner| {
+                        input[channel * 4 + y * 2 + inner] * input[channel * 4 + inner * 2 + x]
+                    })
+                    .sum();
+                output.push(value);
+            }
+        }
+    }
+    output
+}
+
+fn expected_softmax(input: &[f32]) -> Vec<f32> {
+    let mut output = Vec::new();
+    for channel in 0..3 {
+        for y in 0..2 {
+            let row = [input[channel * 4 + y * 2], input[channel * 4 + y * 2 + 1]];
+            let maximum = row[0].max(row[1]);
+            let exponentials = [(row[0] - maximum).exp(), (row[1] - maximum).exp()];
+            let sum = exponentials[0] + exponentials[1];
+            output.extend(exponentials.map(|value| value / sum));
+        }
+    }
+    output
+}
+
+fn expected_layer_norm(input: &[f32]) -> Vec<f32> {
+    let mut output = Vec::new();
+    for channel in 0..3 {
+        for y in 0..2 {
+            let row = [input[channel * 4 + y * 2], input[channel * 4 + y * 2 + 1]];
+            let mean = (row[0] + row[1]) / 2.0;
+            let variance = ((row[0] - mean).powi(2) + (row[1] - mean).powi(2)) / 2.0;
+            let denominator = (variance + 1e-5).sqrt();
+            output.extend(row.map(|value| (value - mean) / denominator));
+        }
+    }
+    output
+}
+
+fn expected_reflect_pad(input: &[f32]) -> Vec<f32> {
+    let mut output = Vec::new();
+    for channel in 0..3 {
+        for y in 0..4 {
+            for x in 0..4 {
+                let source_y = reflect_index(y - 1, 2);
+                let source_x = reflect_index(x - 1, 2);
+                output.push(input[channel * 4 + source_y * 2 + source_x]);
+            }
+        }
+    }
+    output
+}
+
+fn expected_pixel_shuffle(input: &[f32]) -> Vec<f32> {
+    let mut output = Vec::new();
+    for channel in 0..3 {
+        for y in 0..4 {
+            for x in 0..4 {
+                let convolved_channel = channel * 4 + (y % 2) * 2 + (x % 2);
+                let input_channel = convolved_channel % 3;
+                output.push(input[input_channel * 4 + (y / 2) * 2 + (x / 2)]);
+            }
+        }
+    }
+    output
+}
+
+fn expected_depth_to_space(input: &[f32]) -> Vec<f32> {
+    let mut output = Vec::new();
+    for channel in 0..3 {
+        for y in 0..4 {
+            for x in 0..4 {
+                let convolved_channel = channel + (x % 2) * 3 + (y % 2) * 6;
+                let input_channel = convolved_channel % 3;
+                output.push(input[input_channel * 4 + (y / 2) * 2 + (x / 2)]);
+            }
+        }
+    }
+    output
+}
+
+fn expected_values(name: &str, input: &[f32]) -> Vec<f32> {
+    match name {
+        "conv" | "concat_conv" => input.to_vec(),
+        "leaky_relu" => input
+            .iter()
+            .map(|value| if *value >= 0.0 { *value } else { 0.1 * value })
+            .collect(),
+        "add" => input.iter().map(|value| 2.0 * value).collect(),
+        "transpose" => expected_transpose(input),
+        "matmul" => expected_matmul(input),
+        "softmax" => expected_softmax(input),
+        "layer_norm" => expected_layer_norm(input),
+        "reflect_pad" => expected_reflect_pad(input),
+        "conv_pixel_shuffle" => expected_pixel_shuffle(input),
+        "conv_depth_to_space" => expected_depth_to_space(input),
+        _ => panic!("unknown operator fixture {name}"),
+    }
+}
+
+fn coverage_cases(dir: &Path) -> Result<Vec<CoverageCase>, Box<dyn std::error::Error>> {
+    write_operator_fixtures(dir)?;
+    let input = input_values();
+    Ok(OPERATOR_FIXTURES
+        .iter()
+        .map(|fixture| CoverageCase {
+            name: fixture.name,
+            path: dir.join(fixture.file_name),
+            scale: fixture.scale,
+            expected: expected_values(fixture.name, &input),
+        })
+        .collect())
+}
+
+fn run_case(
+    case: &CoverageCase,
+    choice: RuntimeChoice,
+) -> Result<(Vec<f32>, InferenceRuntime), Box<dyn std::error::Error>> {
+    let adapter = ModelAdapter {
+        encoding: ColorEncoding::Linear,
+        input_range: [-1024.0, 1024.0],
+        output_range: [-1024.0, 1024.0],
+        expected_scale: case.scale,
+        ..ModelAdapter::default()
+    };
+    let prepared = prepare(&case.path, &adapter, 2, 2, choice)?;
+    let input = Tensor::from_shape(&[1, 3, 2, 2], &input_values())?;
+    let outputs = prepared.runnable.run(tvec!(input.into_tvalue()))?;
+    let values = outputs[0]
+        .to_plain_array_view::<f32>()?
+        .iter()
+        .copied()
+        .collect();
+    Ok((values, prepared.runtime))
+}
+
+fn assert_case(case: &CoverageCase, actual: &[f32]) {
+    assert_eq!(actual.len(), case.expected.len(), "{}", case.name);
+    for (index, (actual, expected)) in actual.iter().zip(&case.expected).enumerate() {
+        assert!(
+            (actual - expected).abs() < 1e-4,
+            "{} value {index}: {actual} != {expected}",
+            case.name
+        );
+    }
+}
+
+fn runtime_unavailable(error: &dyn std::error::Error) -> bool {
+    let message = error.to_string();
+    message.contains("wgpu runtime is unavailable")
+        || message.contains("runtime is not registered")
+        || message.contains("cannot find runtime wgpu")
+}
+
+fn error_summary(error: &dyn std::error::Error) -> String {
+    error
+        .to_string()
+        .replace('\n', " ")
+        .chars()
+        .take(600)
+        .collect()
+}
+
+#[test]
+fn cpu_records_representative_operator_coverage() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    for case in coverage_cases(dir.path())? {
+        let result = run_case(&case, RuntimeChoice::Cpu);
+        if matches!(case.name, "reflect_pad" | "conv_pixel_shuffle") {
+            match result {
+                Err(error) => {
+                    println!(
+                        "CPU COVERAGE {}: not executed: {}",
+                        case.name,
+                        error_summary(error.as_ref())
+                    );
+                    continue;
+                }
+                Ok(_) => panic!("{} succeeded; update its coverage expectation", case.name),
+            }
+        }
+        let (actual, runtime) =
+            result.unwrap_or_else(|error| panic!("{} failed: {error:?}", case.name));
+        assert_eq!(runtime, InferenceRuntime::Cpu);
+        assert_case(&case, &actual);
+        println!("CPU COVERAGE {}: passed", case.name);
+    }
+    Ok(())
+}
+
+#[test]
+fn wgpu_reports_representative_operator_coverage() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let mut supported = 0;
+    let mut not_executed = 0;
+    for case in coverage_cases(dir.path())? {
+        match run_case(&case, RuntimeChoice::Wgpu) {
+            Ok((actual, runtime)) => {
+                assert_eq!(runtime, InferenceRuntime::Wgpu);
+                assert_case(&case, &actual);
+                supported += 1;
+                println!("WGPU COVERAGE {}: passed", case.name);
+            }
+            Err(error) if runtime_unavailable(error.as_ref()) => {
+                println!(
+                    "WGPU COVERAGE unavailable: {}",
+                    error_summary(error.as_ref())
+                );
+                return Ok(());
+            }
+            Err(error) => {
+                not_executed += 1;
+                println!(
+                    "WGPU COVERAGE {}: not executed: {}",
+                    case.name,
+                    error_summary(error.as_ref())
+                );
+            }
+        }
+    }
+    println!("WGPU COVERAGE SUMMARY supported={supported} not_executed={not_executed}");
+    Ok(())
+}

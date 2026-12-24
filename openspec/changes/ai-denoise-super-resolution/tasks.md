@@ -1,0 +1,39 @@
+# Tasks: AI Denoise and Super-Resolution Inference Foundation
+
+## Specification
+
+- [x] Record foundation-first scope and supersedure of the CPU-first/PNG-only plan
+- [x] Define capability-scoped model configuration and health validation
+- [x] Define the canonical linear sRGB f32 tile and explicit model color transforms
+- [x] Define GPU-first tract-wgpu selection with CPU fallback only when unavailable
+- [x] Add the AI integration delta spec
+
+## Engine spike
+
+- [x] Add `tract-onnx` and `tract-wgpu` with license documentation
+- [x] Generate tiny identity and fixed-×2 ONNX fixtures without external weights
+- [x] Prove real ONNX loading and CPU inference
+- [x] Prove wgpu transform, operator coverage, and actual GPU execution where available
+- [x] Record unsupported operators and decide whether the alpha backend is viable (conditional: DepthToSpace DCR works; direct PixelShuffle and tested Pad do not)
+
+## Provider foundation
+
+- [x] Add capability-scoped model paths and adapter metadata
+- [x] Replace existence-only health checks with model/signature/runtime validation
+- [x] Implement real offline inference for Denoise and SuperResolution
+- [x] Validate input/output layout, dimensions, scale, and cancellation
+- [x] Add the canonical linear sRGB f32 tile contract without silent clamping
+- [x] Add explicit model-boundary color transforms and out-of-range errors
+- [x] Test negative/above-white samples, alpha, invalid models, and output shapes
+- [x] Update `docs/dependencies.md` and the roadmap accurately
+- [x] Add bounded prepared-model caching with content-based invalidation and fresh health checks
+
+## Deliberately deferred
+
+- [ ] Validate real super-resolution models exported with DepthToSpace DCR; direct PixelShuffle remains unsupported
+- [ ] Resolve the tested Pad import gap through an upstream fix, alternative model export, or an approved alternative runtime
+- [ ] App registration, settings exposure, and AI operation buttons
+- [ ] Develop-layer representation and dimension-changing super-resolution edits
+- [ ] Export workflow integration and batch processing
+- [ ] Production tiling and real-model performance work
+- [ ] Real-model commercial-output review before any future distribution

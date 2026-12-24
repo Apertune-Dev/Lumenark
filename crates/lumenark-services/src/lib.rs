@@ -21,7 +21,14 @@ mod layers;
 mod library;
 mod library_steps;
 mod missing_files;
+mod onnx_cache;
+#[cfg(test)]
+mod onnx_fixtures;
+mod onnx_image;
+#[cfg(test)]
+mod onnx_operator_tests;
 mod onnx_provider;
+mod onnx_runtime;
 mod pairs;
 mod photo_import;
 mod photo_metadata;

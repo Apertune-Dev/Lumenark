@@ -113,7 +113,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
 | AI masks can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings | Unassigned |
-| Keywords by Ollama are the only AI feature. AI denoise, sharpening, super-resolution, object removal, culling, and edits by text are missing. There is code for running ONNX models, but it cannot run them yet | Unassigned |
+| Ollama keyword suggestions remain the only user-facing AI feature. The ONNX foundation has linear tiles and bounded prepared-model caching; nine generated operator fixtures pass on CPU and wgpu, including DepthToSpace DCR, but the tested Pad import and direct PixelShuffle translation fail in tract 0.23.12. Real-model export validation and performance work, app settings and buttons, Develop-layer/export integration, production tiling, and AI denoise, sharpening, super-resolution, object removal, culling, and text edits remain missing | Unassigned |
 | Suggesting keywords for many photos shows no progress and cannot be canceled | Unassigned |
 | Perspective is corrected as for a common wide-angle lens, not the one of the photo, so proportions can be off by about a percent, and more for strong corrections. Finding lines was tested with few photos | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |

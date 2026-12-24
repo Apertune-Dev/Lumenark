@@ -1,0 +1,135 @@
+# Design: AI Denoise and Super-Resolution Inference Foundation
+
+## 1. Scope and specification relationships
+
+This change implements the inference foundation only. It supersedes the
+CPU-first and PNG-only follow-up plan in `openspec/changes/onnx-provider/`;
+the existing provider trait, capability enum, and configuration tests remain
+valid.
+
+It does not change the requirement that user-facing AI image operations become
+non-destructive layers. That integration needs a separate design, especially for
+dimension-changing super-resolution. No provider is exposed as working in the
+app until its model and runtime health checks pass.
+
+## 2. Capability-scoped configuration
+
+`OnnxProvider` keeps the single provider ID `onnx-local`, but selects model
+configuration by `AiCapability`:
+
+- `ProviderConfig::model` is an optional shared fallback.
+- `ProviderConfig::extra["denoise_model"]` configures Denoise.
+- `ProviderConfig::extra["super_resolution_model"]` configures SuperResolution.
+- Capability-specific adapter metadata describes tensor layout, channel order,
+  color encoding/primaries, declared sample range, and expected output scale.
+
+A capability-specific path takes precedence over the shared fallback. Health
+checks cover every configured model, load each model, and validate its input and
+output signature and selected runtime. Missing files, invalid ONNX, unsupported
+layouts, and uncovered GPU operators report unavailable with a useful message.
+
+## 3. Canonical linear image contract
+
+The existing PNG `ImagePayload` remains for providers such as Ollama. Image
+inference introduces a separate provider-neutral tile contract rather than
+extending PNG with implicit color assumptions.
+
+Canonical tile properties:
+
+- linear light with **sRGB primaries**, matching ADR-019;
+- `f32` samples at the provider boundary, converted without clamping from the
+  renderer's linear representation;
+- negative and greater-than-one color values preserved;
+- alpha represented separately as coverage in 0–1;
+- explicit width, height, and channel order (tile origin and halo are added
+  with production tiling);
+- explicit model input/output color encoding, primaries, and declared range.
+
+Typical ONNX image models expect encoded sRGB RGB in NCHW `f32` layout. The
+adapter converts canonical linear sRGB to the declared model representation and
+back. Conversion functions reuse the project's color matrices and transfer
+functions rather than introducing a second color science implementation.
+
+A model declares its accepted range and gamut. If a tile cannot be represented
+without clipping or quantization, the provider returns a clear error. Silent
+clamping is forbidden. Gamut mapping and exposure normalization require explicit
+model metadata and separate validation before they can be enabled.
+
+## 4. Runtime selection
+
+The runtime spike uses `tract-onnx` and `tract-wgpu` 0.23.12:
+
+1. Load the user-selected ONNX file and concretize the input signature for the
+   supplied tile.
+2. Detect a usable wgpu adapter through the registered runtime's `check()`.
+3. When available, select the `wgpu` runtime. Its preparation applies
+   `WgpuTransform` and requires full operator coverage. Unsupported operators
+   return an error; they do not silently split the model between GPU and CPU.
+4. When no compatible adapter exists, select the default CPU tract runtime as
+   the approved fallback.
+5. Validate output rank, channels, dimensions, and declared scale. Denoise
+   adapters must declare scale 1; super-resolution adapters must declare scale
+   2–8. A capability/scale mismatch is a configuration error.
+
+The alpha backend is an evaluation candidate, not a compatibility promise.
+Identity and fixed-×2 generated ONNX models are the first coverage gate.
+Generated representative fixtures provide the second gate; no real weights are
+downloaded.
+
+| Generated fixture | CPU tract | wgpu on RTX 5070 | Result |
+|---|---|---|---|
+| Conv, LeakyReLU, Add, Concat+Conv, Transpose, MatMul, Softmax, LayerNormalization | Pass | Pass | Eight exact-output matches |
+| Conv+DepthToSpace, DCR, opset 11 | Pass | Pass | Exact-output alternative rearrangement |
+| Reflection Pad, opset 13 | Import error | Import error | `ShapeError/OutOfBounds`; not executed |
+| Conv+PixelShuffle | Translation error | Translation error | `Unimplemented(PixelShuffle)`; not executed |
+
+**Decision:** tract/tract-wgpu 0.23.12 is not yet viable as a general backend for
+direct PixelShuffle exports or models requiring the tested Pad path. DepthToSpace
+DCR is a proven alternative rearrangement to investigate in real model exports.
+The runtime remains an experimental foundation only for models whose health
+checks pass; do not expose it as a general working option in the UI. Re-evaluate
+after upstream fixes, alternative model exports, or an approved alternative
+runtime. These fixtures do not replace validation with real models.
+
+## 5. Execution and cancellation
+
+Model loading and inference run outside the async UI worker. Cancellation is
+checked before loading, before inference, and before returning output. Initial
+coverage does not claim interruption of an already-dispatched GPU kernel.
+
+Models are loaded lazily. A four-entry least-recently-used cache reuses prepared
+CPU/GPU pipelines. Keys include capability, model path, BLAKE3 content hash,
+full adapter metadata, input dimensions, resolved runtime choice, and wgpu
+adapter identity. Runtime selection and adapter identity are refreshed before
+every lookup, so availability changes do not reuse an inappropriate pipeline.
+The provider reads and hashes the exact bytes used for preparation, avoiding a
+file-change race between cache lookup and model loading. Reconfiguration clears
+the cache.
+Preparation is serialized by a mutex; inference runs after the lock is released.
+Health checks bypass the cache and load the current files. Production tiling and
+performance tuning remain follow-up work.
+
+## 6. Test strategy
+
+- Generate small ONNX identity, fixed-×2, and representative operator models in
+  tests; download no weights.
+- Verify real ONNX loading and inference, not only configuration structs.
+- Record Pad import and PixelShuffle translation gaps explicitly; never hide
+  them behind a fallback or a passing configuration-only test.
+- Exercise CPU fallback deterministically and detect/report actual wgpu execution
+  separately on GPU-equipped machines.
+- Test invalid ONNX, missing images, unsupported capabilities, output-shape
+  mismatches, and pre-cancelled requests.
+- Test linear samples below zero and above one, alpha, explicit color transforms,
+  and rejection of values outside a model's declared range.
+- Keep the app registry and `FEATURES` unchanged until an end-to-end operation is
+  implemented and validated.
+
+## 7. License review
+
+`tract-onnx` and `tract-wgpu` are MIT OR Apache-2.0. Record their authoritative
+sources, software distribution terms, and lack of restrictions on commercial
+user output in `docs/dependencies.md` when added.
+
+No model weights are included. Any future bundled or automatically downloaded
+model requires a separate commercial-output review under the platform policy.
