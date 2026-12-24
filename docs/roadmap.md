@@ -79,6 +79,7 @@ fallback. There is no release yet.
 | XMP metadata | Sidecars and XMP inside of photos are read when importing. Sidecars are written after changes if turned on, and saved or re-imported for selected photos on request. Exports contain all, none, or chosen metadata | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/xmp-sidecars/)) |
 | Metadata editing | Titles, captions, creators, copyright, and locations of one or many photos, filled in when importing, and found by the search | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/metadata-editing/)) |
 | Import view | Choose photos by thumbnail before importing them, with filters, copy or move, and a new virtual folder | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-view/)) |
+| RAW and JPEG pairs | Both files of a shot are one photo, combined when importing or later in the library, and separated on request | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/raw-jpeg-pairs/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -118,7 +119,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Importing by USB was tested with a simulated camera only | Before the first release (needs hardware) |
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
 | Photos on a USB camera are recognized by name, size, and time only. Those that are imported again are downloaded to find duplicates. Their previews can be sideways, and some cameras have none | Unassigned |
-| RAW and JPEG files of the same photo are separate when importing | Unassigned |
+| The JPEG of a RAW and JPEG pair cannot be shown or exported without separating the photos | Unassigned |
 | Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files are found again only by importing their new folder | Unassigned |

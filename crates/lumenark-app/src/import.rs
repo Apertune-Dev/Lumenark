@@ -27,6 +27,8 @@ pub struct ImportSettings {
     pub removes_source: bool,
     /// Hide photos that the library has already.
     pub only_new: bool,
+    /// Make JPEG files a part of the RAW photo with the same name.
+    pub combines_pairs: bool,
 }
 
 impl Default for ImportSettings {
@@ -38,6 +40,7 @@ impl Default for ImportSettings {
             by_date: false,
             removes_source: false,
             only_new: false,
+            combines_pairs: true,
         }
     }
 }
@@ -207,6 +210,7 @@ fn summary(report: &ImportReport) -> String {
     };
     let mut parts = vec![format!("{} added", report.added)];
     for (count, text) in [
+        (report.combined, "JPEG combined with RAW"),
         (report.duplicates, "already in the library"),
         (report.found_again, "found again"),
         (report.with_sidecar, "with an XMP sidecar"),

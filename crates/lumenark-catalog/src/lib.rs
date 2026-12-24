@@ -4,6 +4,7 @@
 //! edit graphs, and metadata. Uses SQLite via `rusqlite` with bundled feature.
 
 mod backup;
+mod companions;
 mod descriptions;
 mod error;
 mod history;
@@ -16,6 +17,7 @@ mod tree;
 pub use backup::{
     ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, replace_catalog,
 };
+pub use companions::Companion;
 pub use error::CatalogError;
 pub use history::{HistoryEntry, HistorySave};
 pub use library::NewPhoto;

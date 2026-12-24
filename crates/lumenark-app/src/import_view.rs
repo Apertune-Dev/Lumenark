@@ -10,14 +10,14 @@ use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
 use lumenark_core::{FolderId, ImageFormat};
 use lumenark_services::{
     Destination, FailedFile, ImportCandidate, ImportJob, ImportOptions, ImportScan, ImportSource,
-    ScanUpdate, UsbCamera, find_devices, is_on_camera,
+    ScanOptions, ScanUpdate, UsbCamera, find_devices, is_on_camera,
 };
 
 use crate::app::LumenarkApp;
 use crate::import::{ImportSettings, ui_files};
 use crate::library_sidebar::{Node, NodeTree};
 use crate::library_view::{
-    FOOTER, GridLayout, paint_badge, paint_no_preview, paint_texture, photo_count,
+    FOOTER, GridLayout, paint_badge, paint_no_preview, paint_pair_badge, paint_texture, photo_count,
 };
 use crate::tasks::{TaskError, TaskResult};
 
@@ -168,8 +168,8 @@ pub(crate) struct ImportView {
     new_folder: Option<String>,
     recreates_folders: bool,
     error: Option<String>,
-    /// What the list shows, and whether it includes subfolders.
-    scanned: Option<(ImportSource, bool)>,
+    /// What the list shows.
+    scanned: Option<ScanOptions>,
     scan: Option<ImportScan>,
     /// Whether the list is not complete.
     is_searching: bool,
@@ -228,13 +228,21 @@ impl ImportView {
     }
 
     /// What the user chose as source. `None` if there is nothing yet.
-    fn chosen_source(&self, settings: &ImportSettings) -> Option<(ImportSource, bool)> {
-        if let Some(camera) = &self.camera {
-            return Some((ImportSource::Camera(camera.clone()), true));
-        }
+    fn chosen_source(&self, settings: &ImportSettings) -> Option<ScanOptions> {
         let folder = self.source.trim();
-        let source = ImportSource::Folder(folder.into());
-        (!folder.is_empty()).then_some((source, settings.include_subfolders))
+        let (source, include_subfolders) = match &self.camera {
+            Some(camera) => (ImportSource::Camera(camera.clone()), true),
+            None if folder.is_empty() => return None,
+            None => {
+                let source = ImportSource::Folder(folder.into());
+                (source, settings.include_subfolders)
+            }
+        };
+        Some(ScanOptions {
+            source,
+            include_subfolders,
+            combines_pairs: settings.combines_pairs,
+        })
     }
 
     /// Why the import cannot start, if so.
@@ -300,6 +308,10 @@ impl ImportView {
         ui.add_enabled_ui(self.camera.is_none(), |ui| {
             ui.checkbox(&mut settings.include_subfolders, "Include subfolders");
         });
+        let hint = "A RAW and a JPEG file with the same name in the same folder become one photo. \
+                    Lumenark edits the RAW file and keeps the JPEG with it";
+        ui.checkbox(&mut settings.combines_pairs, "Combine RAW and JPEG")
+            .on_hover_text(hint);
         // Looking at a memory card can be slow, so not in every frame.
         if self.source != self.checked_source {
             self.checked_source.clone_from(&self.source);
@@ -544,6 +556,9 @@ fn ui_photo(ui: &egui::Ui, item: &Item, index: usize, rect: Rect) -> egui::Respo
         let (corner, align) = (area.right_top(), Align2::RIGHT_TOP);
         paint_badge(&painter, corner, align, "In library", Color32::WHITE);
     }
+    if item.candidate.companion.is_some() {
+        paint_pair_badge(&painter, area);
+    }
     let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER), rect.max);
     let line = line.shrink2(vec2(8.0, 0.0));
     let font = FontId::proportional(12.0);
@@ -554,7 +569,11 @@ fn ui_photo(ui: &egui::Ui, item: &Item, index: usize, rect: Rect) -> egui::Respo
         font,
         weak,
     );
-    response.on_hover_text_at_pointer(item.candidate.path.display().to_string())
+    response.on_hover_ui_at_pointer(|ui| {
+        for path in item.candidate.files() {
+            ui.label(path.display().to_string());
+        }
+    })
 }
 
 /// Render a field for the path of a folder, with a button to choose it. Returns whether the user
@@ -704,10 +723,10 @@ impl LumenarkApp {
         (view.error, view.is_searching) = (None, false);
         (view.unsupported, view.failed) = (0, Vec::new());
         let previous = view.scan.take();
-        let Some((source, include_subfolders)) = source else {
+        let Some(options) = source else {
             return;
         };
-        if let ImportSource::Folder(folder) = &source
+        if let ImportSource::Folder(folder) = &options.source
             && !folder.is_dir()
         {
             view.error = Some(format!("This folder does not exist: {}", folder.display()));
@@ -720,12 +739,7 @@ impl LumenarkApp {
             move || ctx.request_repaint()
         };
         view.scan = Some(ImportScan::start(
-            catalog,
-            renderer,
-            source,
-            include_subfolders,
-            previous,
-            on_change,
+            catalog, renderer, options, previous, on_change,
         ));
     }
 
@@ -735,13 +749,14 @@ impl LumenarkApp {
         };
         let settings = &self.settings.import;
         // What the list shows, even if the user is typing another folder.
-        let Some((source, include_subfolders)) = view.scanned.clone() else {
+        let Some(scanned) = view.scanned.clone() else {
             return;
         };
         let selection: HashSet<PathBuf> = view
             .photos
             .selected()
-            .map(|photo| photo.path.clone())
+            .flat_map(ImportCandidate::files)
+            .cloned()
             .collect();
         let copies_files = settings.copies_files || view.is_on_camera();
         let destination = Destination {
@@ -751,14 +766,15 @@ impl LumenarkApp {
         };
         let new_folder = view.new_folder.as_ref();
         let options = ImportOptions {
-            source,
-            include_subfolders,
+            source: scanned.source,
+            include_subfolders: scanned.include_subfolders,
             selection: Some(selection),
             destination: copies_files.then_some(destination),
             folder: view.folder,
             new_folder: new_folder.map(|name| name.trim().to_string()),
             recreate_folders: view.recreates_folders,
             template: self.settings.description_template.clone(),
+            combines_pairs: scanned.combines_pairs,
         };
         match ImportJob::new(catalog, options) {
             Ok(job) => {
@@ -780,6 +796,7 @@ mod tests {
             .iter()
             .map(|&(name, format, is_imported)| ImportCandidate {
                 path: Path::new("/card").join(name),
+                companion: None,
                 format,
                 is_imported,
             });

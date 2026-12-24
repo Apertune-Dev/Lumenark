@@ -32,7 +32,7 @@ impl Catalog {
         Ok(changed)
     }
 
-    fn image(&self, id: ImageId) -> Result<ImageRef, CatalogError> {
+    pub(crate) fn image(&self, id: ImageId) -> Result<ImageRef, CatalogError> {
         let sql = format!("SELECT {IMAGE_COLUMNS} FROM images WHERE id = ?1");
         let mut statement = self.conn.prepare_cached(&sql)?;
         let image = statement.query_row([id.to_string()], image_from_row);

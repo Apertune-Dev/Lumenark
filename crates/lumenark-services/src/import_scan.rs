@@ -19,6 +19,7 @@ use tracing::warn;
 
 use crate::error::ServiceError;
 use crate::import::supported_format;
+use crate::pairs::pair_files;
 use crate::photo_import::{FailedFile, ImportProgress, ImportSource, find_photos};
 use crate::thumbnails::{THUMBNAIL_SIZE, create_thumbnail};
 use crate::usb_camera::{CameraConnection, CameraFile, UsbCamera};
@@ -34,8 +35,10 @@ pub struct ImportCandidate {
     /// Identifies the photo in [`crate::ImportOptions::selection`]. Photos on a camera have no
     /// path on disk, so theirs starts with the name of the camera.
     pub path: PathBuf,
+    /// The JPEG that belongs to a RAW photo. It is imported if the selection contains it.
+    pub companion: Option<PathBuf>,
     pub format: ImageFormat,
-    /// Whether the library has the photo. `None` until its content was compared.
+    /// Whether the library has the photo and its companion. `None` until its content was compared.
     pub is_imported: Option<bool>,
 }
 
@@ -44,6 +47,21 @@ impl ImportCandidate {
         let name = self.path.file_name().unwrap_or_default();
         name.to_string_lossy().into_owned()
     }
+
+    /// All files of the photo.
+    pub fn files(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.path).chain(&self.companion)
+    }
+}
+
+/// What to look at before an import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanOptions {
+    pub source: ImportSource,
+    /// Only for folders. A camera is always searched completely.
+    pub include_subfolders: bool,
+    /// Show the RAW and JPEG file of a photo as one.
+    pub combines_pairs: bool,
 }
 
 /// News from a running scan. The numbers are positions in the list of candidates.
@@ -101,14 +119,13 @@ enum Step {
 }
 
 impl ImportScan {
-    /// Look at `source` on another thread, after the `previous` scan has ended.
+    /// Look at the source on another thread, after the `previous` scan has ended.
     ///
     /// Calls `on_change` from there whenever there is an update.
     pub fn start(
         catalog: &Catalog,
         renderer: Arc<Renderer>,
-        source: ImportSource,
-        include_subfolders: bool,
+        options: ScanOptions,
         previous: Option<Self>,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Self {
@@ -124,13 +141,16 @@ impl ImportScan {
             shared: Arc::clone(&shared),
             updates: sender,
             on_change: Arc::new(on_change),
+            combines_pairs: options.combines_pairs,
         };
         let thread = std::thread::spawn(move || {
             if let Some(previous) = previous {
                 previous.stop();
             }
-            let result = match source {
-                ImportSource::Folder(folder) => scanner.scan_folder(&folder, include_subfolders),
+            let result = match options.source {
+                ImportSource::Folder(folder) => {
+                    scanner.scan_folder(&folder, options.include_subfolders)
+                }
                 ImportSource::Camera(camera) => scanner.scan_camera(&camera),
             };
             if let Err(e) = result
@@ -217,6 +237,7 @@ struct Scanner {
     shared: Arc<Shared>,
     updates: Sender<ScanUpdate>,
     on_change: Arc<dyn Fn() + Send + Sync>,
+    combines_pairs: bool,
 }
 
 impl Scanner {
@@ -231,11 +252,17 @@ impl Scanner {
         let mut found = find_photos(folder, include_subfolders, &self.shared.progress)?;
         found.files.sort();
         let catalog = Catalog::open(&self.catalog)?;
+        let companions = self.companions(&found.files);
+        let hidden: HashSet<_> = companions.values().collect();
+        found.files.retain(|path| !hidden.contains(path));
         let mut candidates = Vec::new();
         for path in &found.files {
-            let is_known = catalog.find_by_path(path)?.is_some();
+            let companion = companions.get(path).cloned();
+            let is_known = catalog.has_file(path)?
+                && (companion.as_ref()).map_or(Ok(true), |path| catalog.has_file(path))?;
             candidates.push(ImportCandidate {
                 path: path.clone(),
+                companion,
                 format: supported_format(path)?,
                 is_imported: is_known.then_some(true),
             });
@@ -247,7 +274,7 @@ impl Scanner {
         // The first one is checked first.
         unchecked.reverse();
         self.send(ScanUpdate::Found {
-            candidates,
+            candidates: candidates.clone(),
             unsupported: found.unsupported,
             failed: found.failed,
         });
@@ -268,7 +295,8 @@ impl Scanner {
                     Step::Thumbnail(index) => self.create_thumbnail(index, &files[index]),
                     Step::Check => {
                         if let Some(index) = unchecked.pop() {
-                            let is_imported = has_content(&catalog, &files[index]);
+                            let mut files = candidates[index].files();
+                            let is_imported = files.all(|path| has_content(&catalog, path));
                             self.send(ScanUpdate::Checked { index, is_imported });
                         }
                     }
@@ -285,7 +313,17 @@ impl Scanner {
             shared: Arc::clone(&self.shared),
             updates: self.updates.clone(),
             on_change: Arc::clone(&self.on_change),
+            combines_pairs: self.combines_pairs,
         }
+    }
+
+    /// The JPEG files that are a part of a RAW photo, by the RAW file.
+    fn companions(&self, files: &[PathBuf]) -> HashMap<PathBuf, PathBuf> {
+        if !self.combines_pairs {
+            return HashMap::new();
+        }
+        let pairs = pair_files(files).into_iter();
+        pairs.map(|(jpeg, raw)| (raw, jpeg)).collect()
     }
 
     fn create_thumbnail(&self, index: usize, path: &Path) {
@@ -312,26 +350,43 @@ impl Scanner {
         let (files, unreadable) = connection.find_files(&self.shared.progress)?;
         let count = files.len();
         let known = KnownPhotos::new(Catalog::open(&self.catalog)?.list_images()?);
-        let (mut photos, mut candidates) = (Vec::new(), Vec::new());
-        for file in files {
-            let Ok(format) = supported_format(Path::new(file.name())) else {
-                continue;
-            };
-            candidates.push(ImportCandidate {
-                path: file.display_path(camera),
-                format,
-                is_imported: Some(known.contains(&file)),
-            });
-            photos.push(file);
-        }
+        let photos = files.into_iter().filter_map(|file| {
+            let format = supported_format(Path::new(file.name())).ok()?;
+            Some((file.display_path(camera), format, file))
+        });
+        let mut photos: Vec<_> = photos.collect();
+        let unsupported = count - photos.len();
+        let paths: Vec<_> = photos.iter().map(|(path, ..)| path.clone()).collect();
+        let companions = self.companions(&paths);
+        // Whether the library has the JPEG files, which are not photos of their own.
+        let mut hidden = HashMap::new();
+        let jpegs: HashSet<_> = companions.values().collect();
+        photos.retain(|(path, _, file)| {
+            let is_photo = !jpegs.contains(path);
+            if !is_photo {
+                hidden.insert(path.clone(), known.contains(file));
+            }
+            is_photo
+        });
+        let candidates = photos.iter().map(|(path, format, file)| {
+            let companion = companions.get(path).cloned();
+            let has_companion = companion.as_ref().is_none_or(|path| hidden[path]);
+            ImportCandidate {
+                path: path.clone(),
+                companion,
+                format: *format,
+                is_imported: Some(known.contains(file) && has_companion),
+            }
+        });
+        let candidates = candidates.collect();
         self.send(ScanUpdate::Found {
-            unsupported: count - candidates.len(),
+            unsupported,
             candidates,
             failed: camera.unreadable_files(unreadable).into_iter().collect(),
         });
         // Only one thread can use the camera.
         while let Some(Step::Thumbnail(index)) = self.shared.next_step(false) {
-            let image = connection.thumbnail(&photos[index]);
+            let image = connection.thumbnail(&photos[index].2);
             if matches!(image, Err(ServiceError::CameraDisconnected)) {
                 return Err(ServiceError::CameraDisconnected);
             }
@@ -345,8 +400,14 @@ impl Scanner {
 /// Whether the library has a file with the same content, like an import checks it.
 fn has_content(catalog: &Catalog, path: &Path) -> bool {
     let find = || -> Result<bool, ServiceError> {
-        let same = catalog.find_by_hash(&compute_file_hash(path)?)?;
-        Ok(same.iter().any(|image| image.path.exists()))
+        let hash = compute_file_hash(path)?;
+        let same = catalog.find_by_hash(&hash)?;
+        if same.iter().any(|image| image.path.exists()) {
+            return Ok(true);
+        }
+        let photo = catalog.photo_with_companion_hash(&hash)?;
+        let companion = photo.and_then(|photo| photo.companion);
+        Ok(companion.is_some_and(|path| path.exists()))
     };
     // The import tells the user about files that cannot be read.
     find().unwrap_or_else(|e| {
@@ -374,9 +435,13 @@ impl KnownPhotos {
     fn new(images: Vec<ImageRef>) -> Self {
         let mut photos = HashMap::<_, Vec<_>>::new();
         for image in images {
-            if let Some(time) = image.captured_at {
-                let same_name = photos.entry(image.filename.to_lowercase()).or_default();
-                same_name.push((image.path, time));
+            let Some(time) = image.captured_at else {
+                continue;
+            };
+            for path in std::iter::once(image.path).chain(image.companion) {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let same_name = photos.entry(name.to_lowercase()).or_default();
+                same_name.push((path, time));
             }
         }
         Self(photos)
@@ -434,7 +499,12 @@ mod tests {
 
         fn scan(&self, source: ImportSource, previous: Option<ImportScan>) -> ImportScan {
             let renderer = Arc::new(Renderer::cpu());
-            ImportScan::start(&self.catalog, renderer, source, true, previous, || {})
+            let options = ScanOptions {
+                source,
+                include_subfolders: true,
+                combines_pairs: true,
+            };
+            ImportScan::start(&self.catalog, renderer, options, previous, || {})
         }
 
         fn import(&self, source: ImportSource, selection: &[&Path]) -> ImportReport {
@@ -450,6 +520,7 @@ mod tests {
                 new_folder: Some("Trip".into()),
                 recreate_folders: false,
                 template: Default::default(),
+                combines_pairs: true,
             };
             let job = ImportJob::new(&self.catalog, options).unwrap();
             job.run(&ImportProgress::default()).unwrap()
@@ -580,6 +651,49 @@ mod tests {
             .unwrap();
         let (found, _) = candidates(&setup.scan(source(), None));
         assert_eq!(found[1].is_imported, Some(false));
+    }
+
+    #[test]
+    fn test_raw_and_jpeg_are_shown_as_one() {
+        let setup = Setup::new();
+        for folder in ["card", "camera/DCIM"] {
+            let jpeg = setup.photo(&format!("{folder}/a.jpg"), 1);
+            setup.photo(&format!("{folder}/b.jpg"), 2);
+            std::fs::write(jpeg.with_extension("dng"), crate::pairs::sample_raw(1)).unwrap();
+        }
+        let camera = crate::usb_camera::simulate_camera(setup.path("camera"));
+        for source in [
+            ImportSource::Folder(setup.path("card")),
+            ImportSource::Camera(camera),
+        ] {
+            let scan = setup.scan(source.clone(), None);
+            let (found, _) = candidates(&scan);
+            scan.stop();
+            let names: Vec<_> = found.iter().map(ImportCandidate::name).collect();
+            assert_eq!(names, ["a.dng", "b.jpg"]);
+            assert!(found[0].companion.as_ref().unwrap().ends_with("a.jpg"));
+            assert_eq!(found[1].companion, None);
+
+            // Only the RAW file at first, so the photo is not complete.
+            let is_first = setup.catalog.count().unwrap() == 0;
+            let report = setup.import(source.clone(), &[&found[0].path]);
+            assert_eq!(report.added, usize::from(is_first), "{report:?}");
+            let files: Vec<_> = found[0].files().map(PathBuf::as_path).collect();
+            let report = setup.import(source, &files);
+            assert_eq!(report.combined, usize::from(is_first), "{report:?}");
+            assert!(report.failed.is_empty());
+        }
+        let photo = setup.catalog.find_by_path(&setup.path("library/a.dng"));
+        let companion = photo.unwrap().unwrap().companion;
+        assert_eq!(companion, Some(setup.path("library/a.jpg")));
+        let scan = setup.scan(ImportSource::Folder(setup.path("card")), None);
+        candidates(&scan);
+        for expected in [(0, true), (1, false)] {
+            let ScanUpdate::Checked { index, is_imported } = next(&scan) else {
+                panic!("nothing else was requested");
+            };
+            assert_eq!((index, is_imported), expected);
+        }
     }
 
     #[test]

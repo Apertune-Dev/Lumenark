@@ -17,6 +17,7 @@ mod import_scan;
 mod layers;
 mod library;
 mod onnx_provider;
+mod pairs;
 mod photo_import;
 mod photo_metadata;
 mod preset_store;
@@ -45,8 +46,8 @@ pub use export_batch::{
 };
 pub use export_preset::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
 pub use history::History;
-pub use import::{LoadedPhoto, load_photo, open_image, open_loaded};
-pub use import_scan::{ImportCandidate, ImportScan, ScanUpdate};
+pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path};
+pub use import_scan::{ImportCandidate, ImportScan, ScanOptions, ScanUpdate};
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,
     extend_brush_stroke, group_layers, move_layer_to, remove_layer, remove_mask_component,
@@ -59,6 +60,9 @@ pub use library::Library;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_image::{BitDepth, EncodeOptions, Renderer};
 pub use onnx_provider::OnnxProvider;
+pub use pairs::{
+    Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
+};
 pub use photo_import::{
     Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
     find_devices, is_on_camera,

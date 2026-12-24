@@ -240,7 +240,7 @@ impl Tree {
     ) -> Result<(), CatalogError> {
         let (links, column) = (self.links, self.node_column);
         let sql = format!(
-            "INSERT INTO {links} ({column}, image_id)
+            "INSERT OR IGNORE INTO {links} ({column}, image_id)
              SELECT {column}, ?1 FROM {links} WHERE image_id = ?2"
         );
         let ids = [to.to_string(), from.to_string()];

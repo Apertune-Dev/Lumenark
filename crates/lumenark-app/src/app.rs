@@ -12,7 +12,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
     AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown, Thumbnails,
-    load_photo, open_loaded,
+    load_photo, open_loaded, photo_path,
 };
 use tracing::{error, warn};
 
@@ -352,6 +352,13 @@ impl LumenarkApp {
     /// virtual copies.
     pub(crate) fn open(&mut self, ctx: &egui::Context, path: PathBuf, variant: Option<ImageId>) {
         self.waiting = None;
+        let path = match &self.catalog {
+            Some(catalog) if variant.is_none() => match photo_path(catalog, path) {
+                Ok(path) => path,
+                Err(e) => return self.show_error("Failed to open the photo", &e),
+            },
+            _ => path,
+        };
         if let Some(open) = self.session.as_ref().map(ImageSession::image_ref)
             && open.path == path
             && variant == Some(open.id)
@@ -1906,6 +1913,7 @@ impl eframe::App for LumenarkApp {
         self.ui_import_report(ctx);
         self.ui_backups(ctx);
         self.ui_sidecar_questions(ctx);
+        self.ui_pair_question(ctx);
         self.ui_description_question(ctx);
         self.ui_project_settings_dialog(ctx);
 

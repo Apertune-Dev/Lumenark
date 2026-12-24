@@ -109,6 +109,18 @@ impl Catalog {
         save: &HistorySave,
     ) -> Result<Vec<i64>, CatalogError> {
         let tx = self.write_transaction()?;
+        let pruned = self.write_history(image_id, save)?;
+        tx.commit()?;
+        Ok(pruned)
+    }
+
+    /// Like [`Self::save_history`], as a part of another change.
+    pub(crate) fn write_history(
+        &self,
+        image_id: ImageId,
+        save: &HistorySave,
+    ) -> Result<Vec<i64>, CatalogError> {
+        let tx = &self.conn;
         let updated = tx.execute(
             "UPDATE images SET edit_graph = ?1, history_position = ?2 WHERE id = ?3",
             params![save.graph.to_json()?, save.position, image_id.to_string()],
@@ -130,9 +142,7 @@ impl Catalog {
                 params![name, image_id.to_string(), position],
             )?;
         }
-        let pruned = prune_history(&tx, image_id, save.position)?;
-        tx.commit()?;
-        Ok(pruned)
+        prune_history(tx, image_id, save.position)
     }
 }
 
