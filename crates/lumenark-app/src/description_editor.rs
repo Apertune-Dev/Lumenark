@@ -233,7 +233,7 @@ impl LumenarkApp {
             let reason = std::io::Error::other("use degrees like 48.505, 2.26");
             return self.show_error("This is not a GPS location", &reason);
         }
-        // There is no undo, so a click must not delete the work of hours.
+        // A click must not delete the work of hours. The user may notice it too late to undo it.
         let library = &self.library.library;
         let has_other = |id: &&ImageId| {
             let (value, _) = stored_value(library, &[**id], change.field);
@@ -281,7 +281,7 @@ impl LumenarkApp {
         } else {
             ("Replace", format!("Replace the {name} of {count}?"))
         };
-        let text = "Some of them have one already. This cannot be undone.";
+        let text = "Some of them have one already.";
         let Some(answer) = ui_confirm(ctx, &title, text, verb) else {
             return;
         };

@@ -22,6 +22,7 @@ impl LumenarkApp {
         let mut is_saving = false;
         let mut toggle_loupe = false;
         let mut toggle_compare = false;
+        let mut travel = None;
         let loupe_active = self.loupe_active;
         let compare_active = self.compare_active;
         let mut filter = view.filter.clone();
@@ -80,6 +81,7 @@ impl LumenarkApp {
             }
         });
         ui.horizontal(|ui| {
+            travel = view.ui_undo(ui, &self.settings.shortcuts);
             let total = view.count_in_place();
             let selected = view.selection.ids.len();
             let shown = view.visible.len();
@@ -140,6 +142,9 @@ impl LumenarkApp {
         }
         if searches_files {
             self.search_folder(ui.ctx());
+        }
+        if let Some(travel) = travel {
+            self.travel_library(travel);
         }
         if is_saving {
             self.apply_rule_action(RuleAction::Create);

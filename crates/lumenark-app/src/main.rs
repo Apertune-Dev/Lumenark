@@ -26,6 +26,7 @@ mod library_details;
 mod library_filter;
 mod library_pairs;
 mod library_sidebar;
+mod library_undo;
 mod library_view;
 mod loupe;
 mod mask_tools;

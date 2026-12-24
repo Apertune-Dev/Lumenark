@@ -155,20 +155,11 @@ impl LumenarkApp {
             return;
         };
 
-        // Create or find each keyword and assign it to the photo.
-        let mut applied = 0;
-        for tag in &tags {
-            let tag = tag.trim();
-            if tag.is_empty() {
-                continue;
-            }
-            // Use the existing keyword path logic (supports "Parent/Child").
-            if let Err(e) = self.library.library.add_keyword_path(catalog, tag, &[id]) {
-                tracing::warn!(error = %e, tag, "Failed to apply auto-tag");
-                continue;
-            }
-            applied += 1;
-        }
+        // Names can contain "Parent/Child".
+        let tags = tags.iter().map(|tag| tag.trim());
+        let tags: Vec<_> = tags.filter(|tag| !tag.is_empty()).collect();
+        let library = &mut self.library.library;
+        let applied = library.add_keyword_paths(catalog, &tags, &[id]);
 
         if applied > 0 {
             self.show_status(format!(
@@ -176,6 +167,7 @@ impl LumenarkApp {
                 if applied == 1 { "" } else { "s" }
             ));
             self.library.thumbnails.invalidate(id);
+            self.library.refresh();
         }
     }
 }
