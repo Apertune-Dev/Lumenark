@@ -15,6 +15,7 @@ use lumenark_services::{
 
 use crate::app::LumenarkApp;
 use crate::import::{ImportSettings, ui_files};
+use crate::import_presets::NewPhotoChoice;
 use crate::library_sidebar::{Node, NodeTree};
 use crate::library_view::{
     FOOTER, GridLayout, paint_badge, paint_no_preview, paint_pair_badge, paint_texture, photo_count,
@@ -227,6 +228,7 @@ pub(crate) struct ImportView {
     /// Whether the user wants to search again.
     searches: bool,
     library_folder: FolderChoice,
+    new_photos: NewPhotoChoice,
     recreates_folders: bool,
     error: Option<String>,
     /// What the list shows.
@@ -703,6 +705,9 @@ impl LumenarkApp {
                         view.ui_destination(ui, settings);
                         ui.separator();
                         view.ui_library_folder(ui, &folders);
+                        ui.separator();
+                        let presets = (&self.preset_store, &mut self.import_presets);
+                        view.new_photos.ui(ui, presets.0, presets.1, false);
                         if !view.photos.items.is_empty()
                             && let Some(error) = &view.error
                         {
@@ -784,6 +789,13 @@ impl LumenarkApp {
             .flat_map(ImportCandidate::files)
             .cloned()
             .collect();
+        let adjustments = match view.new_photos.adjustments(&self.preset_store) {
+            Ok(adjustments) => adjustments,
+            Err(e) => {
+                view.error = Some(e.to_string());
+                return;
+            }
+        };
         let copies_files = settings.copies_files || view.is_on_camera();
         let destination = Destination {
             path: settings.destination.trim().into(),
@@ -800,6 +812,8 @@ impl LumenarkApp {
             recreate_folders: view.recreates_folders,
             template: self.settings.description_template.clone(),
             combines_pairs: scanned.combines_pairs,
+            adjustments,
+            keywords: view.new_photos.keywords(),
         };
         match ImportJob::new(catalog, options) {
             Ok(job) => {

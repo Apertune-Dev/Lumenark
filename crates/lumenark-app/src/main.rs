@@ -22,6 +22,7 @@ mod filmstrip;
 mod histogram;
 mod icon;
 mod import;
+mod import_presets;
 mod import_view;
 mod layer_thumbnails;
 mod layers_panel;

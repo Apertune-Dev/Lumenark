@@ -127,6 +127,8 @@ pub fn open_loaded(
                     metadata: loaded.found.metadata,
                     has_sidecar: loaded.found.has_sidecar,
                     has_own_description: false,
+                    added_keywords: Vec::new(),
+                    added_edits: None,
                 };
                 catalog.add_photos(&[photo], None)?;
                 catalog.get_image(id)?

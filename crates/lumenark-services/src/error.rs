@@ -52,6 +52,9 @@ pub enum ServiceError {
     #[error("This folder does not exist: {0}")]
     FolderMissing(PathBuf),
 
+    #[error("The develop preset \"{0}\" does not exist any more")]
+    PresetMissing(String),
+
     #[error("Only folders can be watched, not cameras")]
     CameraNotWatchable,
 

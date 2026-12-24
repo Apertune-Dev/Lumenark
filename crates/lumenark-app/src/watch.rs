@@ -7,12 +7,14 @@ use std::time::Duration;
 use eframe::egui;
 use lumenark_core::ImageId;
 use lumenark_services::{
-    Destination, FailedFile, ImportOptions, ImportSource, Place, WatchUpdate, WatchedFolder,
+    Destination, DevelopPreset, FailedFile, ImportOptions, ImportPreset, ImportSource, Place,
+    PresetStore, StartingEdits, WatchOptions, WatchUpdate, WatchedFolder,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::app::{LumenarkApp, Module};
 use crate::import::ui_files;
+use crate::import_presets::NewPhotoChoice;
 use crate::import_view::{FolderChoice, ui_folder_field};
 use crate::library_sidebar::NodeTree;
 use crate::library_view::photo_count;
@@ -50,6 +52,7 @@ impl Default for WatchSettings {
 #[derive(Default)]
 struct WatchDialog {
     library_folder: FolderChoice,
+    new_photos: NewPhotoChoice,
     imports_existing: bool,
     error: Option<String>,
 }
@@ -94,6 +97,11 @@ impl Watch {
     }
 }
 
+type Presets<'a> = (
+    &'a PresetStore<DevelopPreset>,
+    &'a mut PresetStore<ImportPreset>,
+);
+
 impl WatchDialog {
     fn missing_choice(&self, settings: &WatchSettings) -> Option<&'static str> {
         if settings.folder.trim().is_empty() {
@@ -107,48 +115,65 @@ impl WatchDialog {
         }
     }
 
+    fn ui_choices(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &mut WatchSettings,
+        folders: &NodeTree,
+        (develop_presets, import_presets): Presets,
+    ) {
+        ui.label(
+            "New photos in this folder are imported at once. Choose the folder where the \
+                 software of your camera saves its photos.",
+        );
+        ui.add_space(8.0);
+        ui.strong("Folder to watch");
+        ui_folder_field(ui, &mut settings.folder, "Folder with new photos");
+        ui.checkbox(&mut settings.include_subfolders, "Include subfolders");
+        ui.checkbox(
+            &mut self.imports_existing,
+            "Import the photos that are there already",
+        );
+        let hint = "The RAW and the JPEG file of a shot become one photo";
+        ui.checkbox(&mut settings.combines_pairs, "Combine RAW and JPEG")
+            .on_hover_text(hint);
+        ui.separator();
+        ui.strong("Files");
+        for (copies_files, name) in [
+            (false, "Leave them where they are"),
+            (true, "Copy them to a folder"),
+        ] {
+            ui.radio_value(&mut settings.copies_files, copies_files, name);
+        }
+        ui.add_enabled_ui(settings.copies_files, |ui| {
+            ui_folder_field(ui, &mut settings.destination, "Folder for the photos");
+            let text = "Use subfolders for year, month, and day";
+            ui.checkbox(&mut settings.by_date, text);
+        });
+        ui.separator();
+        self.library_folder.ui(ui, folders);
+        ui.separator();
+        self.new_photos
+            .ui(ui, develop_presets, import_presets, true);
+        ui.separator();
+        ui.checkbox(&mut settings.shows_photos, "Show each new photo large");
+    }
+
     fn ui(
         &mut self,
         ctx: &egui::Context,
         settings: &mut WatchSettings,
         folders: &NodeTree,
+        presets: Presets,
     ) -> Option<Answer> {
         let mut answer = None;
+        // The buttons stay visible in small windows.
+        let max_height = (ctx.content_rect().height() - 110.0).max(100.0);
         let modal = egui::Modal::new(egui::Id::unique("watch folder")).show(ctx, |ui| {
             ui.set_width(440.0);
             ui.heading("Watch a folder");
-            ui.label(
-                "New photos in this folder are imported at once. Choose the folder where the \
-                 software of your camera saves its photos.",
-            );
-            ui.add_space(8.0);
-            ui.strong("Folder to watch");
-            ui_folder_field(ui, &mut settings.folder, "Folder with new photos");
-            ui.checkbox(&mut settings.include_subfolders, "Include subfolders");
-            ui.checkbox(
-                &mut self.imports_existing,
-                "Import the photos that are there already",
-            );
-            let hint = "The RAW and the JPEG file of a shot become one photo";
-            ui.checkbox(&mut settings.combines_pairs, "Combine RAW and JPEG")
-                .on_hover_text(hint);
-            ui.separator();
-            ui.strong("Files");
-            for (copies_files, name) in [
-                (false, "Leave them where they are"),
-                (true, "Copy them to a folder"),
-            ] {
-                ui.radio_value(&mut settings.copies_files, copies_files, name);
-            }
-            ui.add_enabled_ui(settings.copies_files, |ui| {
-                ui_folder_field(ui, &mut settings.destination, "Folder for the photos");
-                let text = "Use subfolders for year, month, and day";
-                ui.checkbox(&mut settings.by_date, text);
-            });
-            ui.separator();
-            self.library_folder.ui(ui, folders);
-            ui.separator();
-            ui.checkbox(&mut settings.shows_photos, "Show each new photo large");
+            let content = egui::ScrollArea::vertical().max_height(max_height);
+            content.show(ui, |ui| self.ui_choices(ui, settings, folders, presets));
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
@@ -185,7 +210,8 @@ impl LumenarkApp {
             return;
         };
         let folders = Rc::clone(&self.library.folders);
-        match dialog.ui(ctx, &mut self.settings.watch, &folders) {
+        let presets = (&self.preset_store, &mut self.import_presets);
+        match dialog.ui(ctx, &mut self.settings.watch, &folders, presets) {
             Some(Answer::Start) => self.start_watching(ctx),
             Some(Answer::Cancel) => self.watch.dialog = None,
             None => {}
@@ -203,6 +229,13 @@ impl LumenarkApp {
             by_date: settings.by_date,
             remove_source: false,
         };
+        let adjustments = match dialog.new_photos.adjustments(&self.preset_store) {
+            Ok(adjustments) => adjustments,
+            Err(e) => {
+                dialog.error = Some(e.to_string());
+                return;
+            }
+        };
         let new_folder = dialog.library_folder.new_name();
         // The new folder does not exist yet.
         let place = match dialog.library_folder.folder {
@@ -219,12 +252,18 @@ impl LumenarkApp {
             recreate_folders: false,
             template: self.settings.description_template.clone(),
             combines_pairs: settings.combines_pairs,
+            adjustments,
+            keywords: dialog.new_photos.keywords(),
+        };
+        let watch = WatchOptions {
+            imports_existing: dialog.imports_existing,
+            copies_previous: dialog.new_photos.edits == StartingEdits::Previous,
         };
         let on_change = {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         };
-        let started = WatchedFolder::start(catalog, options, dialog.imports_existing, on_change);
+        let started = WatchedFolder::start(catalog, options, watch, on_change);
         match started {
             Ok(watched) => {
                 self.watch.dialog = None;

@@ -529,6 +529,8 @@ mod tests {
                 recreate_folders: false,
                 template: Default::default(),
                 combines_pairs: true,
+                adjustments: None,
+                keywords: Vec::new(),
             };
             let job = ImportJob::new(&self.catalog, options).unwrap();
             job.run(&ImportProgress::default()).unwrap()

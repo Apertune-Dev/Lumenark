@@ -54,7 +54,7 @@ fn stem(path: &Path) -> String {
 pub struct Pair {
     pub raw: ImageId,
     pub jpeg: ImageId,
-    /// Whether the JPEG has edits, or both have different ratings, labels, flags, or texts. Then
+    /// Whether the JPEG has edits that the RAW photo does not have, or both have different ratings, labels, flags, or texts. Then
     /// the user must decide.
     pub has_conflict: bool,
 }
@@ -154,7 +154,16 @@ fn has_conflict(raw: &PhotoMetadata, jpeg: &PhotoMetadata) -> bool {
         DescriptionText::Creator,
         DescriptionText::Copyright,
     ];
-    jpeg.edits.is_some()
+    // Both can have started with the same ones, see `ImportOptions::adjustments`.
+    let has_other_edits = jpeg.edits.as_ref().is_some_and(|edits| {
+        let mut edits = edits.clone();
+        let raw = raw.edits.as_ref();
+        raw.is_none_or(|raw| {
+            edits.image_id = raw.image_id;
+            edits != *raw
+        })
+    });
+    has_other_edits
         || (raw.rating != 0 && jpeg.rating != 0 && raw.rating != jpeg.rating)
         || (raw.label.is_some() && jpeg.label.is_some() && raw.label != jpeg.label)
         || (raw.flag != Flag::None && jpeg.flag != Flag::None && raw.flag != jpeg.flag)

@@ -15,6 +15,7 @@ mod export_preset;
 mod export_queue;
 mod history;
 mod import;
+mod import_preset;
 mod import_scan;
 mod layers;
 mod library;
@@ -54,6 +55,7 @@ pub use export_preset::{ExportPreset, builtin_presets, find_export_preset, renam
 pub use export_queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path};
+pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
 pub use import_scan::{ImportCandidate, ImportScan, ScanOptions, ScanUpdate};
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,
@@ -94,4 +96,4 @@ pub use sidecar::{
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};
 pub use upright::UprightSearch;
 pub use usb_camera::UsbCamera;
-pub use watched_folder::{WatchUpdate, WatchedFolder};
+pub use watched_folder::{WatchOptions, WatchUpdate, WatchedFolder};
