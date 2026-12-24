@@ -14,6 +14,7 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
+use crate::focus_mode::show_panel;
 use crate::import_presets::NewPhotoChoice;
 use crate::import_view::{FolderChoice, ui_folder_field};
 use crate::library_sidebar::NodeTree;
@@ -558,7 +559,7 @@ impl LumenarkApp {
             return;
         }
         let panel = egui::Panel::bottom("tethering").resizable(false);
-        panel.show(ui, |ui| {
+        show_panel(ui, panel, !self.is_focused(), |ui| {
             ui.add_space(4.0);
             self.ui_cameras(ui);
             ui.add_space(4.0);

@@ -37,6 +37,7 @@ mod preset_store;
 mod repair_search;
 mod repairs;
 mod session;
+mod settings_profile;
 mod sidecar;
 #[cfg(unix)]
 mod tethering;
@@ -73,11 +74,11 @@ pub use layer_template::{
 };
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,
-    extend_brush_stroke, group_layers, move_layer_to, remove_layer, remove_mask_component,
-    rename_layer, reorder_layer, set_layer_adjustments, set_layer_blend_mode, set_layer_color_tag,
-    set_layer_enabled, set_layer_opacity, set_mask_component_combine, set_mask_component_shape,
-    set_mask_density, set_mask_edge_smoothness, set_mask_feather, set_mask_inverted,
-    ungroup_layers,
+    extend_brush_stroke, group_layers, move_layer_to, move_mask, remove_layer,
+    remove_mask_component, rename_layer, reorder_layer, set_layer_adjustments,
+    set_layer_blend_mode, set_layer_color_tag, set_layer_enabled, set_layer_opacity,
+    set_mask_component_combine, set_mask_component_shape, set_mask_density,
+    set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
 pub use library::Library;
 pub use library_steps::UndoneStep;
@@ -107,6 +108,9 @@ pub use repairs::{
     move_repair, move_repair_source, remove_repair, set_repair_settings,
 };
 pub use session::{ImageSession, Shown, SubjectSearch};
+pub use settings_profile::{
+    PROFILE_EXTENSION, SettingsProfile, free_profile_name, set_default_profile,
+};
 pub use sidecar::{
     ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
     reimport_sidecars, save_sidecars, write_sidecars,

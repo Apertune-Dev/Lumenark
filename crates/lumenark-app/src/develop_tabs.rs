@@ -204,6 +204,7 @@ impl LumenarkApp {
         let known = self.library.library.image(image.id);
         let taken = known.unwrap_or(image).captured_at;
         let size = session.size();
+        let focus = session.focus();
         let rows = [
             ("File", Some(image.filename.clone())),
             ("Format", Some(image.format.to_string())),
@@ -225,6 +226,11 @@ impl LumenarkApp {
             ("Aperture", shot.aperture.map(|value| format!("f/{value}"))),
             ("ISO", shot.iso.map(|value| format!("{value:.0}"))),
             ("Shutter", shot.shutter_speed.map(format_shutter_speed)),
+            ("Focus area", focus.mode.clone()),
+            (
+                "Focus distance",
+                focus.distance.map(|meters| format!("{meters:.2} m")),
+            ),
         ];
         egui::Grid::new("info").num_columns(2).show(ui, |ui| {
             for (name, value) in rows {

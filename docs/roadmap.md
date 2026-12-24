@@ -91,6 +91,11 @@ fallback. There is no release yet.
 | AI settings | Show only AI features that work. Address, model, and a connection check for Ollama, which suggests keywords. Photos are sent to other computers only if the user allows it | 🔍 Implemented, needs checking with a real model ([change](../openspec/changes/ai-settings/)) |
 | Tethering | Controls USB cameras on Linux and macOS: taking photos, settings, live view, and sessions with a folder | 🔍 Implemented, needs checking with a real camera ([change](../openspec/changes/tethering/)) |
 | Layer templates | Saves layers with their masks, and adds them to the open photo or to selected ones in the Library. Subjects are searched for again | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/layer-templates/)) |
+| Focus points | Shows where the camera focused, with a button or Ctrl+Alt+F, and its focus area and distance in the Info tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/focus-points/)) |
+| Focus mode | Shows only the photo in the whole window, with F or a button, and the most important tools at the bottom | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/focus-mode/)) |
+| Second window | Shows the open photo, or the selected one of the Library, in a window for another screen, with its own zoom | 🔍 Implemented, needs checking with a second screen ([change](../openspec/changes/second-window/)) |
+| Settings profiles | Saves all settings under a name, switches between them, and exchanges them as files | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/settings-profiles/)) |
+| Node view | Shows layers and masks as connected nodes, and moves masks between layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/node-view/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -127,6 +132,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
 | AVIF exports are 8-bit only and cannot embed an ICC profile; viewers assume sRGB | Accepted limitation of the `image` crate's encoder |
 | Layer templates cannot be shared as files. Painted masks and subjects must be checked after using one, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
+| The second window uses the color profile of the main screen, so colors are wrong on a screen that shows others. It has to be opened and placed again after a restart | Unassigned |
+| Focus points were tested with photos from Canon, Sony, Fujifilm, Olympus, Panasonic, Leica, and Apple, but not from Nikon. Nikon cameras with a mirror store only the number of a point, whose position is not known. Pentax and Ricoh are not supported, and points cannot be shown for photos that another application cropped or turned | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
 | While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |

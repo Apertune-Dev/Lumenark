@@ -1,14 +1,16 @@
 //! Decoding of RAW files from cameras (ADR-016 and ADR-018).
 
+use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use flashraw::{DecodeOptions, Demosaic, FlashRaw, Orientation, OutputFormat, RawFrame};
 use half::f16;
-use image::RgbaImage;
+use image::{ImageDecoder, ImageReader, RgbaImage};
+use lumenark_core::FocusInfo;
 
 use crate::color::Rgb;
-use crate::decode::{DecodedImage, PhotoInfo, to_text};
+use crate::decode::{DecodedImage, PhotoInfo, size_and_focus, to_text};
 use crate::error::ImageError;
 use crate::highlights::CameraColors;
 use crate::linear_image::LinearImage;
@@ -33,7 +35,8 @@ pub(crate) fn decode_raw(path: &Path, is_reduced: bool) -> Result<DecodedImage, 
             metadata: Metadata::new(
                 raw.exif_bytes().map(<[u8]>::to_vec),
                 crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
-            ),
+            )
+            .with_focus(raw_size_and_focus(raw).1),
         })
     })
 }
@@ -183,17 +186,34 @@ fn highest_values(frame: &RawFrame, colors: &CameraColors) -> Rgb {
         .map(|value| value.min(1.0))
 }
 
+fn raw_size_and_focus(raw: &FlashRaw) -> ((u32, u32), FocusInfo) {
+    let metadata = raw.metadata();
+    let orientation = crate::metadata::Orientation::new(exif_number(metadata.orientation));
+    let size = (metadata.width, metadata.height);
+    let (upright, focus) = size_and_focus(size, orientation, raw.exif_bytes());
+    if !focus.areas.is_empty() {
+        return (upright, focus);
+    }
+    // Panasonic stores its notes only in the preview.
+    let exif = raw.preview().and_then(|preview| {
+        let bytes = raw.preview_bytes(preview).ok()?;
+        let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format();
+        let mut decoder = reader.ok()?.into_decoder().ok()?;
+        decoder.exif_metadata().ok().flatten()
+    });
+    match exif {
+        Some(exif) => size_and_focus(size, orientation, Some(&exif)),
+        None => (upright, focus),
+    }
+}
+
 pub(crate) fn raw_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     with_file(path, |raw| {
-        let metadata = raw.metadata();
-        let size = if metadata.orientation.swaps_dimensions() {
-            (metadata.height, metadata.width)
-        } else {
-            (metadata.width, metadata.height)
-        };
+        let (size, focus) = raw_size_and_focus(raw);
         let exif = raw.exif_bytes().map(<[u8]>::to_vec);
         Ok(PhotoInfo {
             size,
+            focus,
             exif: exif.map(ExifInfo::read).unwrap_or_default(),
             xmp: raw.xmp_bytes().map(<[u8]>::to_vec).and_then(to_text),
         })

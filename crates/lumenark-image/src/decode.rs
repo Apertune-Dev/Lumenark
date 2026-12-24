@@ -6,10 +6,11 @@ use std::path::Path;
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader};
-use lumenark_core::ImageFormat;
+use lumenark_core::{FocusInfo, ImageFormat};
 use tracing::debug;
 
 use crate::error::ImageError;
+use crate::focus::read_focus;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::metadata::{ExifInfo, Metadata, read_exif, tiff_xmp};
@@ -41,10 +42,10 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
 
     let mut decoder = open_decoder(path)?;
     let orientation = read_orientation(&mut decoder);
-    let metadata = Metadata::new(
-        read_exif(&mut decoder, path),
-        crate::metadata::Orientation::new(orientation.to_exif()),
-    );
+    let exif = read_exif(&mut decoder, path);
+    let camera_orientation = crate::metadata::Orientation::new(orientation.to_exif());
+    let (_, focus) = size_and_focus(decoder.dimensions(), camera_orientation, exif.as_deref());
+    let metadata = Metadata::new(exif, camera_orientation).with_focus(focus);
     let profile = read_profile(&mut decoder);
     let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     img.apply_orientation(orientation);
@@ -92,6 +93,8 @@ pub struct PhotoInfo {
     pub size: (u32, u32),
     /// Capture time stored by the camera, in its time zone.
     pub exif: ExifInfo,
+    /// Where the camera focused.
+    pub focus: FocusInfo,
     /// XMP inside of the file.
     pub xmp: Option<String>,
 }
@@ -103,17 +106,12 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     }
     let mut decoder = open_decoder(path)?;
     let exif = read_exif(&mut decoder, path);
-    let (width, height) = decoder.dimensions();
-    let size = match read_orientation(&mut decoder) {
-        Orientation::Rotate90
-        | Orientation::Rotate270
-        | Orientation::Rotate90FlipH
-        | Orientation::Rotate270FlipH => (height, width),
-        _ => (width, height),
-    };
+    let orientation = crate::metadata::Orientation::new(read_orientation(&mut decoder).to_exif());
+    let (size, focus) = size_and_focus(decoder.dimensions(), orientation, exif.as_deref());
     Ok(PhotoInfo {
         size,
         exif: exif.map(ExifInfo::read).unwrap_or_default(),
+        focus,
         xmp: decoder
             .xmp_metadata()
             .ok()
@@ -121,6 +119,21 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
             .or_else(|| tiff_xmp(path))
             .and_then(to_text),
     })
+}
+
+/// The size of the upright photo, and where the camera focused.
+pub(crate) fn size_and_focus(
+    (width, height): (u32, u32),
+    orientation: crate::metadata::Orientation,
+    exif: Option<&[u8]>,
+) -> ((u32, u32), FocusInfo) {
+    let focus = read_focus(exif.unwrap_or_default(), orientation, [width, height]);
+    let size = if orientation.keeps_sides() {
+        (width, height)
+    } else {
+        (height, width)
+    };
+    (size, focus)
 }
 
 /// Files can fill unused space with zeros.

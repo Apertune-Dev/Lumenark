@@ -14,6 +14,7 @@ use lumenark_services::{
     AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown, Thumbnails,
     load_photo, open_loaded, photo_path,
 };
+use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
 
 use crate::adjustments_panel::AdjustmentTools;
@@ -24,6 +25,8 @@ use crate::crop_tool::CropTool;
 use crate::description_editor::DescriptionReader;
 use crate::develop_tabs::DevelopTab;
 use crate::filmstrip;
+use crate::focus_mode::{FocusMode, show_panel};
+use crate::focus_points::FocusPoints;
 use crate::histogram::HistogramView;
 use crate::import::Import;
 use crate::layer_templates::LayerTemplates;
@@ -37,7 +40,9 @@ use crate::preview::PreviewTexture;
 use crate::repair_search::RepairSharing;
 use crate::repair_tool::RepairTool;
 use crate::screen_map::ScreenMap;
+use crate::second_window::SecondWindow;
 use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
+use crate::settings_profiles::SettingsProfiles;
 use crate::sidecar_writer::SidecarWriter;
 use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::tether::Tether;
@@ -49,8 +54,8 @@ use crate::watch::Watch;
 const SAVE_RETRY_SECONDS: f64 = 5.0;
 
 /// A main view, chosen with the module switcher.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Module {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Module {
     Library,
     Develop,
     Export,
@@ -218,6 +223,13 @@ pub struct LumenarkApp {
     pub(crate) compare_last_right_zoom: f32,
     /// The name typed for a new snapshot in the history panel.
     pub(crate) snapshot_name: String,
+    pub(crate) focus_points: FocusPoints,
+    /// Exists while only the photo is shown.
+    pub(crate) focus_mode: Option<FocusMode>,
+    pub(crate) second_window: SecondWindow,
+    /// Whether the layers are also shown as nodes.
+    pub(crate) node_view_open: bool,
+    pub(crate) settings_profiles: SettingsProfiles,
 }
 
 /// A photo that the user wants to open.
@@ -229,6 +241,8 @@ struct OpenRequest {
 impl LumenarkApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> std::io::Result<Self> {
         let (settings_file, settings) = SettingsFile::load(settings_path());
+        let settings_profiles = SettingsProfiles::load(settings_profiles_path());
+        let settings = settings_profiles.at_start(settings);
         theme::apply_preset(&cc.egui_ctx, settings.theme);
 
         let mut app = Self {
@@ -246,7 +260,11 @@ impl LumenarkApp {
             save_retry_at: None,
             variants: Vec::new(),
             image_count: 0,
-            module: Module::Library,
+            module: match settings.start_module {
+                // There is nothing to export yet.
+                Module::Export => Module::Library,
+                module => module,
+            },
             renderer: Arc::new(create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref())),
             ai_registry: settings.ai.registry(),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
@@ -298,6 +316,11 @@ impl LumenarkApp {
             compare_last_left_zoom: 1.0,
             compare_last_right_zoom: 1.0,
             snapshot_name: String::new(),
+            focus_points: FocusPoints::default(),
+            focus_mode: None,
+            settings_profiles,
+            node_view_open: false,
+            second_window: SecondWindow::new(cc.wgpu_render_state.clone()),
         };
 
         app.library.layer_templates = app.layer_templates.names();
@@ -356,6 +379,11 @@ impl LumenarkApp {
         self.status_is_error = true;
     }
 
+    /// The message in the status bar, if it is an error.
+    pub(crate) fn shown_error(&self) -> Option<&str> {
+        self.status_is_error.then_some(&self.status_message)
+    }
+
     /// Ask for an image file and open it, for when there is no library.
     pub(crate) fn open_with_dialog(&mut self, ctx: &egui::Context) {
         // Some systems tell upper and lower case apart. Cameras use upper case.
@@ -375,6 +403,13 @@ impl LumenarkApp {
     /// and if it fails, the current image stays open. `variant` chooses one of its
     /// virtual copies.
     pub(crate) fn open(&mut self, ctx: &egui::Context, path: PathBuf, variant: Option<ImageId>) {
+        self.second_window.stop_following();
+        self.load(ctx, path, variant);
+    }
+
+    /// Like [`open`](Self::open). If only the second window shows the photo, the Library stays
+    /// open.
+    pub(crate) fn load(&mut self, ctx: &egui::Context, path: PathBuf, variant: Option<ImageId>) {
         self.waiting = None;
         let path = match &self.catalog {
             Some(catalog) if variant.is_none() => match photo_path(catalog, path) {
@@ -415,6 +450,14 @@ impl LumenarkApp {
             move || load_photo(&renderer, &path).map(Box::new),
             TaskResult::Loaded,
         );
+    }
+
+    /// Forget a photo that is still loading.
+    pub(crate) fn cancel_opening(&mut self) {
+        self.waiting = None;
+        self.opening = None;
+        self.is_outdated_load = self.is_loading;
+        self.second_window.stop_following();
     }
 
     /// Load a photo into the compare view's right side (the candidate).
@@ -485,7 +528,7 @@ impl LumenarkApp {
     fn finish_loading(&mut self, ctx: &egui::Context, result: Result<Box<LoadedPhoto>, TaskError>) {
         self.is_loading = false;
         if let Some(OpenRequest { path, variant }) = self.waiting.take() {
-            self.open(ctx, path, variant);
+            self.load(ctx, path, variant);
             return;
         }
         if std::mem::take(&mut self.is_outdated_load) {
@@ -518,7 +561,11 @@ impl LumenarkApp {
                 ));
                 self.show_session(session);
                 self.apply_project_develop_preset();
-                if self.module == Module::Library && !self.loupe_active && !self.compare_active {
+                if self.module == Module::Library
+                    && !self.loupe_active
+                    && !self.compare_active
+                    && !self.second_window.is_only_here(self.requested_variant)
+                {
                     self.set_module(Module::Develop);
                 }
             }
@@ -613,6 +660,7 @@ impl LumenarkApp {
     /// Replace the open image.
     fn show_session(&mut self, session: ImageSession) {
         self.canvas.reset_view();
+        self.second_window.canvas.reset_view();
         self.histogram.reset();
         self.layer_thumbnails.clear();
         self.session = Some(session);
@@ -636,9 +684,7 @@ impl LumenarkApp {
         self.export_state.clear();
         self.session = None;
         self.unsaved_edits = false;
-        self.waiting = None;
-        self.opening = None;
-        self.is_outdated_load = self.is_loading;
+        self.cancel_opening();
         self.compare_session = None;
         self.compare_photo_id = None;
         self.compare_active = false;
@@ -653,6 +699,7 @@ impl LumenarkApp {
     fn invalidate_previews(&mut self) {
         self.preview.invalidate();
         self.preview_before.invalidate();
+        self.second_window.preview.invalidate();
         self.loupe.texture.invalidate();
     }
 
@@ -798,6 +845,7 @@ impl LumenarkApp {
                     if ui.button("Settings…").clicked() {
                         self.settings_open = true;
                     }
+                    self.ui_profile_menu(ui);
                     if ui.button("Catalog backup…").clicked() {
                         self.open_backups();
                     }
@@ -849,14 +897,26 @@ impl LumenarkApp {
         self.settings_file = file;
         // The folder can be on another computer, and the user would not find the backups that
         // were created since.
-        self.settings = Settings { backup, ..settings };
-        self.ai_registry = self.settings.ai.registry();
-        self.ai_check = AiCheck::default();
+        let settings = Settings { backup, ..settings };
+        self.settings_profiles = SettingsProfiles::load(settings_profiles_path());
         self.preset_store = lumenark_services::PresetStore::load(presets_path());
         self.export_presets = lumenark_services::PresetStore::load(export_presets_path());
         self.import_presets = lumenark_services::PresetStore::load(import_presets_path());
         self.layer_templates = LayerTemplates::load();
         self.library.layer_templates = self.layer_templates.names();
+        self.use_settings(ctx, settings).1
+    }
+
+    /// Replace all settings. Returns the previous ones, and what does not work.
+    pub(crate) fn use_settings(
+        &mut self,
+        ctx: &egui::Context,
+        settings: Settings,
+    ) -> (Settings, Option<String>) {
+        let previous = std::mem::replace(&mut self.settings, settings);
+        self.rebinding_shortcut = None;
+        self.ai_registry = self.settings.ai.registry();
+        self.ai_check = AiCheck::default();
         theme::apply_preset(ctx, self.settings.theme);
         let before = std::mem::take(&mut self.status_message);
         let was_error = std::mem::replace(&mut self.status_is_error, false);
@@ -864,7 +924,8 @@ impl LumenarkApp {
         self.apply_soft_proof();
         self.save_settings();
         let message = std::mem::replace(&mut self.status_message, before);
-        std::mem::replace(&mut self.status_is_error, was_error).then_some(message)
+        let has_failed = std::mem::replace(&mut self.status_is_error, was_error);
+        (previous, has_failed.then_some(message))
     }
 
     pub(crate) fn save_settings(&mut self) {
@@ -897,6 +958,18 @@ impl LumenarkApp {
             .default_size(egui::vec2(420.0, 500.0))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.strong("Profile");
+                    self.ui_settings_profiles(ui);
+
+                    ui.separator();
+                    ui.strong("Start with");
+                    ui.horizontal(|ui| {
+                        let start = &mut self.settings.start_module;
+                        ui.selectable_value(start, Module::Library, "Library");
+                        ui.selectable_value(start, Module::Develop, "Develop");
+                    });
+
+                    ui.separator();
                     ui.strong("Theme");
                     ui.horizontal(|ui| {
                         for preset in ThemePreset::all() {
@@ -1313,7 +1386,7 @@ impl LumenarkApp {
 
     /// Render the Export panel.
     /// Handle global keyboard shortcuts.
-    fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+    pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         use crate::shortcuts::ShortcutAction;
 
         // Letters belong to a text field while the user types in it.
@@ -1329,6 +1402,14 @@ impl LumenarkApp {
             return;
         }
         self.handle_capture_shortcut(ctx);
+        self.handle_focus_points_shortcut(ctx);
+        let shortcuts = &self.settings.shortcuts;
+        if shortcuts.consume(ShortcutAction::ToggleSecondWindow, ctx) {
+            self.toggle_second_window();
+        }
+        if self.handle_focus_mode_shortcuts(ctx) {
+            return;
+        }
         if self.module == Module::Library {
             self.handle_library_shortcuts(ctx);
             return;
@@ -1391,10 +1472,7 @@ impl LumenarkApp {
         } else if shortcuts.consume(ShortcutAction::BrushSizeUp, ctx) {
             self.change_brush_size(true);
         } else if shortcuts.consume(ShortcutAction::ShowBefore, ctx) && self.session.is_some() {
-            self.show_before = !self.show_before;
-            if self.show_before {
-                self.canvas.compare_position = None;
-            }
+            self.toggle_before();
         } else if shortcuts.consume(ShortcutAction::ToggleCompare, ctx) && self.session.is_some() {
             self.toggle_compare();
         } else if shortcuts.consume(ShortcutAction::ToggleMaskOverlay, ctx) {
@@ -1483,7 +1561,7 @@ impl LumenarkApp {
 
     /// The layer whose mask is edited on the photo.
     fn edited_layer(&self) -> Option<LayerId> {
-        let is_editing = self.module == Module::Develop && !self.show_before;
+        let is_editing = self.module == Module::Develop && !self.show_before && !self.is_focused();
         self.selection.primary().filter(|_| is_editing)
     }
 
@@ -1502,7 +1580,7 @@ impl LumenarkApp {
         let (geometry, is_cropping) = self.shown_geometry();
         let comparing = self.canvas.compare_position.is_some()
             && !is_cropping
-            && self.module == Module::Develop
+            && (self.module == Module::Develop || self.is_focused())
             && !self.show_before;
         let shown = Shown {
             geometry,
@@ -1565,6 +1643,10 @@ impl LumenarkApp {
 
         let drawn = self.canvas.image_rect(area, image_size);
         let map = ScreenMap::new(drawn, &geometry, photo_size);
+        self.paint_focus_points(ui, area, &map);
+        if self.is_focused() {
+            return;
+        }
         if is_cropping {
             self.ui_crop(ui, area, drawn, &map);
         } else if self.module == Module::Develop && !self.show_before && !comparing {
@@ -1637,40 +1719,45 @@ impl LumenarkApp {
 
     /// Render the photo with the panels for editing it.
     fn ui_editor(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::right("side_dock")
+        let is_shown = !self.is_focused();
+        let panel = egui::Panel::right("side_dock")
             .default_size(300.0)
             .size_range(240.0..=500.0)
-            .resizable(true)
-            .show(ui, |ui| {
-                ui.add_space(6.0);
-                self.ui_develop_tabs(ui);
-                self.ui_variant_selector(ui);
-                self.ui_presets(ui);
-                if self.develop_tab() == DevelopTab::Detail
-                    && self.mask_tools.tool != CanvasTool::Repair
-                    && self.session.is_some()
-                {
-                    self.ui_loupe(ui);
-                } else {
-                    self.ui_histogram(ui);
-                }
-                self.ui_develop_tab(ui);
-            });
-        egui::Panel::top("tool_bar").show(ui, |ui| {
+            .resizable(true);
+        show_panel(ui, panel, is_shown, |ui| {
+            ui.add_space(6.0);
+            self.ui_develop_tabs(ui);
+            self.ui_variant_selector(ui);
+            self.ui_presets(ui);
+            if self.develop_tab() == DevelopTab::Detail
+                && self.mask_tools.tool != CanvasTool::Repair
+                && self.session.is_some()
+            {
+                self.ui_loupe(ui);
+            } else {
+                self.ui_histogram(ui);
+            }
+            self.ui_develop_tab(ui);
+        });
+        show_panel(ui, egui::Panel::top("tool_bar"), is_shown, |ui| {
             ui.add_space(3.0);
             self.ui_tool_bar(ui);
             ui.add_space(3.0);
         });
-        if self.settings.show_filmstrip {
-            let panel = egui::Panel::bottom("filmstrip").resizable(false);
-            panel.exact_size(filmstrip::HEIGHT).show(ui, |ui| {
-                ui.add_space(4.0);
-                self.ui_filmstrip(ui);
-                ui.add_space(4.0);
-            });
-        }
+        let panel = egui::Panel::bottom("filmstrip")
+            .resizable(false)
+            .exact_size(filmstrip::HEIGHT);
+        show_panel(ui, panel, is_shown && self.settings.show_filmstrip, |ui| {
+            ui.add_space(4.0);
+            self.ui_filmstrip(ui);
+            ui.add_space(4.0);
+        });
 
         // The image canvas. It must be added last, after all other panels.
+        if self.is_focused() {
+            self.ui_focus_mode(ui);
+            return;
+        }
         egui::CentralPanel::default().show(ui, |ui| {
             self.ui_canvas(ui);
         });
@@ -1857,6 +1944,7 @@ pub(crate) fn backup_files() -> AppFiles {
         export_presets: export_presets_path(),
         import_presets: import_presets_path(),
         layer_templates: layer_templates_path(),
+        settings_profiles: settings_profiles_path(),
     }
 }
 
@@ -1914,6 +2002,11 @@ fn import_presets_path() -> PathBuf {
     presets_path().with_file_name("import-presets.json")
 }
 
+/// Location of the user's settings profiles.
+fn settings_profiles_path() -> PathBuf {
+    presets_path().with_file_name("settings-profiles.json")
+}
+
 /// Location of the user's layer templates.
 pub(crate) fn layer_templates_path() -> PathBuf {
     presets_path().with_file_name("layer-templates.json")
@@ -1941,14 +2034,16 @@ impl eframe::App for LumenarkApp {
         }
 
         // Toolbar at top
-        egui::Panel::top("toolbar").show(ui, |ui| {
+        self.check_focus_mode(ctx);
+        let is_shown = !self.is_focused();
+        show_panel(ui, egui::Panel::top("toolbar"), is_shown, |ui| {
             ui.add_space(4.0);
             self.ui_toolbar(ui);
             ui.add_space(4.0);
         });
 
         // Status bar at bottom
-        egui::Panel::bottom("status").show(ui, |ui| {
+        show_panel(ui, egui::Panel::bottom("status"), is_shown, |ui| {
             ui.add_space(2.0);
             self.ui_status_bar(ui);
             ui.add_space(2.0);
@@ -1966,6 +2061,7 @@ impl eframe::App for LumenarkApp {
         self.ui_description_question(ctx);
         self.ui_time_dialog(ctx);
         self.ui_template_dialog(ctx);
+        self.ui_node_view(ctx);
         self.ui_watch_dialog(ctx);
         self.ui_tether_dialogs(ctx);
         self.ui_project_settings_dialog(ctx);
@@ -1973,6 +2069,7 @@ impl eframe::App for LumenarkApp {
         // Settings overlay window
         self.ui_settings(ctx);
         self.ui_about(ctx);
+        self.ui_second_window(ctx);
 
         if self.renderer.is_device_lost() {
             self.exit_after_device_loss();

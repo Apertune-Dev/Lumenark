@@ -7,6 +7,10 @@ use lumenark_core::{ColorLabel, Flag, FolderId, MAX_RATING, PhotoFilter, Place, 
 use crate::app::LumenarkApp;
 use crate::library_sidebar::Node;
 use crate::library_view::{LibraryView, PhotoSelection, label_color};
+use crate::shortcuts::{ShortcutAction, Shortcuts};
+
+/// With all names. They get their own row if there is less space.
+const VIEW_BUTTONS_WIDTH: f32 = 520.0;
 
 /// Something to do with the rule of a smart folder.
 enum RuleAction {
@@ -15,16 +19,35 @@ enum RuleAction {
     Cancel(FolderId),
 }
 
+/// How the Library shows photos.
+struct ShownView {
+    has_loupe: bool,
+    is_comparing: bool,
+    can_focus: bool,
+    has_second_window: bool,
+}
+
+/// Another way to show photos.
+enum ViewAction {
+    Loupe,
+    Compare,
+    FocusMode,
+    SecondWindow,
+}
+
 impl LumenarkApp {
     /// Render the conditions for the photos in the grid.
     pub(crate) fn ui_filter(&mut self, ui: &mut egui::Ui) {
+        let mut action = None;
+        let mode = ShownView {
+            has_loupe: self.loupe_active,
+            is_comparing: self.compare_active,
+            can_focus: self.can_focus(),
+            has_second_window: self.has_second_window(),
+        };
         let view = &mut self.library;
         let mut is_saving = false;
-        let mut toggle_loupe = false;
-        let mut toggle_compare = false;
         let mut travel = None;
-        let loupe_active = self.loupe_active;
-        let compare_active = self.compare_active;
         let mut filter = view.filter.clone();
         ui.horizontal_wrapped(|ui| {
             ui.add(
@@ -80,6 +103,7 @@ impl LumenarkApp {
                 view.dates = Default::default();
             }
         });
+        let mut has_space = true;
         ui.horizontal(|ui| {
             travel = view.ui_undo(ui, &self.settings.shortcuts);
             let total = view.count_in_place();
@@ -99,42 +123,16 @@ impl LumenarkApp {
                 let create = ui.small_button("Save as smart folder").on_hover_text(hint);
                 is_saving = create.clicked();
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if !loupe_active && !compare_active {
-                    let slider = egui::Slider::new(&mut view.cell_width, 110.0..=380.0);
-                    ui.add(slider.show_value(false))
-                        .on_hover_text("Size of the photos");
-                    ui.separator();
-                }
-                let loupe_label = if loupe_active { "Grid" } else { "Loupe" };
-                let hint = if loupe_active {
-                    "Back to the thumbnail grid (Esc)"
-                } else {
-                    "Show the selected photo large for culling (L)"
-                };
-                if ui
-                    .selectable_label(loupe_active, loupe_label)
-                    .on_hover_text(hint)
-                    .clicked()
-                {
-                    toggle_loupe = true;
-                }
-                ui.separator();
-                let compare_label = if compare_active { "Grid" } else { "Compare" };
-                let hint = if compare_active {
-                    "Back to the thumbnail grid (Esc)"
-                } else {
-                    "Compare two photos side by side (C)"
-                };
-                if ui
-                    .selectable_label(compare_active, compare_label)
-                    .on_hover_text(hint)
-                    .clicked()
-                {
-                    toggle_compare = true;
-                }
-            });
+            has_space = ui.available_width() >= VIEW_BUTTONS_WIDTH;
+            if has_space {
+                action = view.ui_view_tools(ui, &mode, &self.settings.shortcuts);
+            }
         });
+        if !has_space {
+            ui.horizontal(|ui| {
+                action = view.ui_view_tools(ui, &mode, &self.settings.shortcuts);
+            });
+        }
         let searches_files = view.ui_missing_filter(ui);
         if filter != view.filter {
             view.filter = filter;
@@ -149,18 +147,23 @@ impl LumenarkApp {
         if is_saving {
             self.apply_rule_action(RuleAction::Create);
         }
-        if toggle_loupe {
-            self.loupe_active = !self.loupe_active;
-            if self.loupe_active
-                && let Some(id) = self.library.selection.current
-                && let Some(image) = self.library.library.image(id)
-            {
-                let path = image.path.clone();
-                self.open(ui.ctx(), path, Some(id));
+        match action {
+            Some(ViewAction::Loupe) => {
+                self.loupe_active = !self.loupe_active;
+                if self.loupe_active
+                    && let Some(id) = self.library.selection.current
+                {
+                    self.open_from_library(ui.ctx(), id);
+                }
             }
-        }
-        if toggle_compare && let Some(id) = self.library.selection.current {
-            self.toggle_library_compare(ui.ctx(), id);
+            Some(ViewAction::Compare) => {
+                if let Some(id) = self.library.selection.current {
+                    self.toggle_library_compare(ui.ctx(), id);
+                }
+            }
+            Some(ViewAction::FocusMode) => self.enter_focus_mode(ui.ctx()),
+            Some(ViewAction::SecondWindow) => self.toggle_second_window(),
+            None => {}
         }
         self.ui_rule(ui);
     }
@@ -286,6 +289,80 @@ fn ui_match_mode(ui: &mut egui::Ui, match_any: &mut bool) {
     {
         *match_any = true;
     }
+}
+
+impl LibraryView {
+    /// Render the buttons for showing photos in another way, and the size of the photos.
+    fn ui_view_tools(
+        &mut self,
+        ui: &mut egui::Ui,
+        shown: &ShownView,
+        shortcuts: &Shortcuts,
+    ) -> Option<ViewAction> {
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        let tools = ui.with_layout(layout, |ui| {
+            if !shown.has_loupe && !shown.is_comparing {
+                let slider = egui::Slider::new(&mut self.cell_width, 110.0..=380.0);
+                ui.add(slider.show_value(false))
+                    .on_hover_text("Size of the photos");
+                ui.separator();
+            }
+            ui_view_buttons(ui, shown, shortcuts)
+        });
+        tools.inner
+    }
+}
+
+/// Render the buttons for showing photos in another way, from right to left.
+fn ui_view_buttons(
+    ui: &mut egui::Ui,
+    shown: &ShownView,
+    shortcuts: &Shortcuts,
+) -> Option<ViewAction> {
+    const BACK: &str = "Back to the thumbnail grid (Esc)";
+    let mut action = None;
+    let mut button = |ui: &mut egui::Ui, (is_on, name): (bool, &str), hint: &str, clicked| {
+        let (name, hint) = if is_on { ("Grid", BACK) } else { (name, hint) };
+        if ui
+            .selectable_label(is_on, name)
+            .on_hover_text(hint)
+            .clicked()
+        {
+            action = Some(clicked);
+        }
+        ui.separator();
+    };
+    let hint = "Show the selected photo large for culling (L)";
+    button(ui, (shown.has_loupe, "Loupe"), hint, ViewAction::Loupe);
+    let hint = "Compare two photos side by side (C)";
+    button(
+        ui,
+        (shown.is_comparing, "Compare"),
+        hint,
+        ViewAction::Compare,
+    );
+
+    let shortcut = shortcuts.get(ShortcutAction::ToggleFocusMode).format();
+    let button = egui::Button::selectable(false, "Focus mode");
+    if ui
+        .add_enabled(shown.can_focus, button)
+        .on_hover_text(format!("Show only the photo, without panels ({shortcut})"))
+        .on_disabled_hover_text("Select a photo first")
+        .clicked()
+    {
+        action = Some(ViewAction::FocusMode);
+    }
+    ui.separator();
+    let shortcut = shortcuts.get(ShortcutAction::ToggleSecondWindow).format();
+    let hint = format!("Show the selected photo large on another screen ({shortcut})");
+    if ui
+        .selectable_label(shown.has_second_window, "Second window")
+        .on_hover_text(hint)
+        .clicked()
+    {
+        action = Some(ViewAction::SecondWindow);
+    }
+    action
 }
 
 /// Render five stars. Returns the new rating after a click, which is 0 when the

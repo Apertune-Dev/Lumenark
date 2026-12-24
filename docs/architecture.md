@@ -127,8 +127,8 @@ Each layer has: an **operation** (exposure, color, blur, etc.), an optional
 **mask** (brush, gradient, range, AI-generated), **opacity**, and a **blend mode**.
 Layers can be grouped, reordered, toggled, and saved as presets.
 
-A **node-based graph view** (alternative to the stack view) is planned as a
-power-user feature — the underlying data model supports both representations.
+A **node-based graph view** is an alternative to the stack view for power
+users. Both show the same data.
 
 ### 3. Catalog storage
 

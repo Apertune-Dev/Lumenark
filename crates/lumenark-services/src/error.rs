@@ -112,6 +112,9 @@ pub enum ServiceError {
     #[error("The template cannot be used: {0}")]
     Template(lumenark_core::CoreError),
 
+    #[error("The settings profile cannot be used: {0}")]
+    Profile(String),
+
     #[error("There are not enough clear lines. Draw some along walls or edges")]
     NoLines,
 

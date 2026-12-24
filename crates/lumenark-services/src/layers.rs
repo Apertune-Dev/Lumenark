@@ -224,6 +224,21 @@ pub fn add_mask_component(
     Ok(())
 }
 
+/// Use the mask of one layer for another one. If that has a mask already, they are exchanged.
+/// Returns whether that was the case.
+pub fn move_mask(
+    session: &mut ImageSession,
+    from: LayerId,
+    to: LayerId,
+) -> Result<bool, ServiceError> {
+    // Nothing must be lost if one of them does not exist.
+    let other = find_layer_mut(session, to)?.mask.clone();
+    let has_other = other.is_some();
+    let mask = std::mem::replace(&mut find_layer_mut(session, from)?.mask, other);
+    find_layer_mut(session, to)?.mask = mask;
+    Ok(has_other)
+}
+
 /// Remove a mask component by index from a layer's mask.
 pub fn remove_mask_component(
     session: &mut ImageSession,

@@ -17,6 +17,7 @@ mod effects;
 mod embed_xmp;
 mod encode;
 mod error;
+mod focus;
 mod gpu;
 mod grade;
 mod highlights;

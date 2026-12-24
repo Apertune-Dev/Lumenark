@@ -386,3 +386,39 @@ fn test_crop_changes_the_size_and_can_be_undone() {
     session.undo();
     assert_eq!(session.size(), [8, 4]);
 }
+
+#[test]
+fn test_move_mask() {
+    let mut session = session_with_group();
+    let (a, b) = (id(&session, "a"), id(&session, "b"));
+    let shape = |min| MaskShape::LuminanceRange {
+        min,
+        max: 1.0,
+        smoothness: 0.1,
+    };
+    add_mask_component(&mut session, a, MaskCombine::Add, shape(0.2)).unwrap();
+    set_mask_feather(&mut session, a, 0.7).unwrap();
+    let mask = |session: &ImageSession, id| session.graph().layer(id).unwrap().mask.clone();
+    let first = mask(&session, a);
+
+    // Also into a group.
+    assert!(!move_mask(&mut session, a, b).unwrap());
+    assert_eq!(
+        (mask(&session, a), mask(&session, b)),
+        (None, first.clone())
+    );
+
+    add_mask_component(&mut session, a, MaskCombine::Add, shape(0.5)).unwrap();
+    let second = mask(&session, a);
+    assert!(move_mask(&mut session, b, a).unwrap());
+    assert_eq!(
+        (mask(&session, a), mask(&session, b)),
+        (first.clone(), second.clone())
+    );
+
+    // A failure or the same layer changes nothing.
+    assert!(move_mask(&mut session, a, LayerId::new()).is_err());
+    assert!(move_mask(&mut session, LayerId::new(), b).is_err());
+    move_mask(&mut session, a, a).unwrap();
+    assert_eq!((mask(&session, a), mask(&session, b)), (first, second));
+}

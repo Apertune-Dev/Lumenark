@@ -49,6 +49,14 @@ impl LayerTemplates {
         }
     }
 
+    /// The masks of two layers were exchanged.
+    pub(crate) fn exchange_doubts(&mut self, a: LayerId, b: LayerId) {
+        let doubts = [a, b].map(|layer| self.doubts.remove(&layer));
+        let moved = [b, a].into_iter().zip(doubts);
+        self.doubts
+            .extend(moved.filter_map(|(layer, doubt)| Some((layer, doubt?))));
+    }
+
     pub(crate) fn names(&self) -> Vec<String> {
         let templates = self.store.presets().iter();
         templates.map(|template| template.name.clone()).collect()

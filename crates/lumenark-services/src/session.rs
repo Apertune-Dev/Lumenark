@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{
-    ADJUSTMENT_RANGE, Adjustments, EditGraph, Geometry, ImageRef, LayerId, LayerType,
+    ADJUSTMENT_RANGE, Adjustments, EditGraph, FocusInfo, Geometry, ImageRef, LayerId, LayerType,
     LensCorrection, MaskShape, MixerColor, Repair, WhiteBalance,
 };
 use lumenark_image::{
@@ -129,6 +129,11 @@ impl ImageSession {
     /// The camera and lens that the photo was taken with, as far as the camera stored them.
     pub fn shot(&self) -> &Shot {
         &self.shot
+    }
+
+    /// Where the camera focused.
+    pub fn focus(&self) -> &FocusInfo {
+        self.metadata.focus()
     }
 
     /// The name of the lens in the lens database. `None` if it is not known for sure.
