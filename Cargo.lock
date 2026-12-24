@@ -2752,6 +2752,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "blake3",
  "reqwest",
  "serde",
  "serde_json",
@@ -2872,8 +2873,10 @@ dependencies = [
  "mtp-rs",
  "pollster 0.4.0",
  "prost",
+ "reqwest",
  "roxmltree",
  "rusqlite",
+ "rustix 1.1.7",
  "same-file",
  "serde",
  "serde_json",

@@ -52,7 +52,9 @@ safe Rust wrappers but are flagged below.
 | Serialization | `serde` + `serde_json` | MIT OR Apache-2.0 | Edit graphs, settings, presets |
 | XMP sidecars | `roxmltree` + custom | MIT OR Apache-2.0 | Finds properties. Only their text is replaced, so content of other applications stays |
 | EXIF | `kamadak-exif` | BSD-2-Clause | Reads the capture time. Pure Rust |
-| Content hashing | `blake3` | MIT OR Apache-2.0 | Fast file fingerprinting for duplicate detection |
+| Content hashing | `blake3` | MIT OR Apache-2.0 | Fast file fingerprinting for duplicate detection and exact model-download verification |
+| Temporary model path types | `tempfile` | MIT OR Apache-2.0 | Cleanup-disabled `NamedTempFile`/`TempPath` for health-check paths and diagnostics; staging chmod, creation, and persistence use descriptor-relative operations |
+| Descriptor-relative staging (Unix) | `rustix` 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Safe `openat`/`fchmod`/`fstat`/`statat`, `renameat_with(NOREPLACE)`, and `unlinkat` wrappers for staging creation, persistence, temporary removal, and identity-checked directory cleanup; remaining pathname races are documented in the active change; no new unsafe code |
 
 ## Camera & Import
 
@@ -73,7 +75,7 @@ safe Rust wrappers but are flagged below.
 | ONNX Runtime | `ort` | MIT (bindings) | Broader model zoo, C++ runtime ⚠️ |
 | ONNX test fixtures (dev only) | `prost` 0.14 | Apache-2.0 | Generates tiny identity and ×2 ONNX models in tests; no model weights. Source: https://github.com/tokio-rs/prost. License does not restrict commercial use of user output |
 | LLM client (Ollama) | `ollama-rs` | MIT | Local LLM server client |
-| HTTP client (hosted APIs) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible. Also used for Ollama (localhost). rustls-tls, no OpenSSL |
+| HTTP client (hosted APIs and explicit model downloads) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible, Ollama (localhost), and curated user-initiated model downloads. rustls-tls, no OpenSSL; chunked `Response::chunk` without the optional `stream` feature |
 | Base64 encoding | `base64` | MIT OR Apache-2.0 | Image encoding for vision model requests |
 | Async trait macros | `async-trait` | MIT OR Apache-2.0 | Provider trait objects |
 | Tokenizers | `tokenizers` | Apache-2.0 | For local LLM providers |
@@ -100,8 +102,7 @@ safe Rust wrappers but are flagged below.
 | Directories | `directories` | MIT OR Apache-2.0 | Platform-correct config/cache paths |
 | UUID | `uuid` | MIT OR Apache-2.0 | Image IDs, job IDs |
 | Date/time | `chrono` | MIT OR Apache-2.0 | EXIF dates, catalog timestamps |
-| Same file under another path | `same-file` | Unlicense OR MIT | Export protection: detects links to originals on all platforms without unsafe code |
-| Temporary files (tests only) | `tempfile` | MIT OR Apache-2.0 | Dev-dependency |
+| Same file under another path | `same-file` | Unlicense OR MIT | Export protection and model-download identity checks: detects links and replacements on all platforms without unsafe code |
 | Windows executable icon (build only) | `winresource` | MIT | Build dependency. Embeds `assets/icons/windows/lumenark.ico`; does nothing on other targets |
 | Cancellation | `tokio-util` | MIT | CancellationToken for async ops |
 

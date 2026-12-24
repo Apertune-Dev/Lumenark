@@ -8,6 +8,7 @@
 //! `openspec/specs/ai-integration/spec.md` for the requirements.
 
 mod linear;
+mod model_download;
 mod ollama;
 mod registry;
 mod stub;
@@ -15,6 +16,12 @@ mod stub;
 pub use linear::{
     ChannelOrder, ColorEncoding, ColorPrimaries, InferenceRuntime, LinearAiRequest,
     LinearAiResponse, LinearImageTile, ModelAdapter, TensorLayout,
+};
+pub use model_download::{
+    MAX_MODEL_BYTES, MAX_MODEL_REDIRECTS, ModelCatalogEntry, ModelDownloadError,
+    ModelDownloadProgress, ModelDownloadRequest, ModelDownloadResult, ModelDownloadState,
+    ModelIoOperation, ModelLicenseAcknowledgment, model_url_origin, validate_https_model_url,
+    validate_initial_model_url, validate_redirect_model_url,
 };
 pub use ollama::{DEFAULT_ENDPOINT, DEFAULT_MODEL, OllamaProvider};
 pub use registry::ProviderRegistry;

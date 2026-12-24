@@ -6,11 +6,11 @@
 - [x] Design verified streaming, atomic no-replace storage, and executable health checks
 - [x] Keep workflow logic in services and settings widgets in the app
 - [x] Clarify the model-download scope in `ai-denoise-super-resolution`
-- [ ] Review and approve this change before implementation
+- [x] Review and approve this change before implementation
 
 ## Real-model dependencies
 
-- [ ] Obtain RealPLKSR ×2 locally and record its exact hash and license evidence
+- [ ] Obtain RealPLKSR ×2 locally and record its exact hash and license evidence (tool downloads are blocked; a user-provided file is required)
 - [ ] Inspect and execute its actual ONNX graph on CPU and available wgpu
 - [ ] Approve and implement required fixed-spatial tiling and adapter changes
 - [ ] Register the ONNX provider and pass final-path executable health checks
@@ -18,24 +18,34 @@
 
 ## Generic download manager
 
-- [ ] Add catalog/domain types and validation tests
-- [ ] Add the reviewed HTTPS streaming transport and redirect policy
-- [ ] Implement exact size/BLAKE3 verification, progress, and cancellation
-- [ ] Implement temporary-file cleanup and atomic no-replace finalization
-- [ ] Integrate parse and executable health checks before provider selection
-- [ ] Add or update dependencies and `docs/dependencies.md` when implementing
+- [x] Add catalog/domain types and validation tests
+- [x] Add the reviewed HTTPS streaming transport and redirect policy
+- [x] Implement exact size/BLAKE3 verification, progress, and cancellation
+- [x] Implement private staging, identity-checked cleanup, and atomic no-overwrite finalization
+- [x] Disable destructor cleanup, set and read back Unix mode 0700, and fail closed before staging on Windows
+- [x] Use descriptor-relative Unix creation, no-replace persistence, and identity-checked directory cleanup; clean up staging and finalized files before resuming staged-validation panics
+- [x] Integrate parse and executable health checks before provider selection
+- [x] Keep the download API crate-private until a compiled curated registry exists
+- [x] Cover metadata/destination consent, pathname replacement, stalls, privacy, and terminal progress with regression tests
+- [x] Add or update dependencies and `docs/dependencies.md` when implementing
+- [ ] Resolve or explicitly accept the residual pathname check/use and check/remove hardening before enabling a real entry
+- [ ] Design worker-process forcible termination if blocked filesystem or native ONNX calls must be interruptible
+- [ ] Implement and validate a native owner-only Windows ACL before enabling Windows downloads or a public boundary
+- [ ] Validate `renameat_with(NOREPLACE)` atomicity on every supported kernel/filesystem before enabling a real entry; unsupported operation must fail closed
 
-## Settings
+## Settings and application boundary
 
+- [ ] Add a compiled curated catalog and a reviewed public application boundary
 - [ ] Add model source/license/destination consent UI
 - [ ] Add asynchronous progress, error, and cancellation UI
-- [ ] Persist selected path and acknowledged hash without storing weights
+- [ ] Persist selected path and acknowledged fingerprint/hash without storing weights
 - [ ] Preserve the previous working selection on every failure
 - [ ] Enable a real catalog entry only after all dependencies above pass
 
 ## Verification and documentation
 
-- [ ] Test success and every failure path without external network downloads
-- [ ] Update `docs/ai-integration.md` and `docs/roadmap.md` with actual status
-- [ ] Run formatting, workspace clippy, all workspace tests, and OpenSpec validation
+- [x] Test success, failure, cancellation, stall, replacement, permissions, symlink swaps, panics, and cleanup-failure paths without external network downloads (9 focused domain tests and 39 focused Unix services tests; Windows fail-closed test added but not run; Windows check blocked by missing MSVC tools)
+- [x] Update `design.md`, `docs/dependencies.md`, and `docs/roadmap.md` with actual status and residual limits
+- [x] Complete the independent re-review and address its findings (final review found no remaining contradictions)
+- [x] Run formatting, workspace clippy, all workspace tests, and OpenSpec validation after the descriptor-backend fixes
 - [ ] Archive this change only after the delta is merged into the main specs

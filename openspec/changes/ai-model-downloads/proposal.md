@@ -2,7 +2,12 @@
 
 ## Status
 
-Proposed for review. No implementation is approved by this document alone.
+Approved by the user. Implementation is tracked in `tasks.md`; real catalog
+entries remain disabled until their dependencies pass. The current increment is
+limited to generic domain/service code and offline tests. Settings UI, a
+compiled curated registry, and a public application boundary remain follow-up
+work. Unix staging is owner-only; Windows fails closed before staging until a
+native ACL implementation is approved and validated.
 
 ## Summary
 
@@ -35,7 +40,7 @@ and provider enablement therefore need to be separate, verifiable steps.
 - Require explicit consent before each model/version download and show its
   destination and commercial-output license information.
 - Stream downloads asynchronously with progress and cancellation, verified
-  size/hash, temporary sibling storage, and atomic no-overwrite finalization.
+  size/hash, private same-filesystem staging, and atomic no-overwrite finalization.
 - Run the same executable health check used by local providers before selecting
   the downloaded model.
 - Persist only settings such as the selected path and acknowledged hash, never
