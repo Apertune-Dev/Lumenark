@@ -1,0 +1,240 @@
+//! Settings, progress, and result of importing photos. [`crate::import_view`] is where the user
+//! chooses them.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use eframe::egui;
+use lumenark_services::{FailedFile, ImportJob, ImportProgress, ImportReport, ImportScan};
+use serde::{Deserialize, Serialize};
+
+use crate::app::LumenarkApp;
+use crate::import_view::ImportView;
+use crate::tasks::{TaskError, TaskResult};
+
+/// Seconds between updates of the grid while photos are imported.
+const REFRESH_SECONDS: f64 = 3.0;
+
+/// Choices that are suggested for the next import.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImportSettings {
+    pub include_subfolders: bool,
+    /// Copy files to `destination` instead of leaving them where they are.
+    pub copies_files: bool,
+    pub destination: String,
+    pub by_date: bool,
+    pub removes_source: bool,
+    /// Hide photos that the library has already.
+    pub only_new: bool,
+}
+
+impl Default for ImportSettings {
+    fn default() -> Self {
+        Self {
+            include_subfolders: true,
+            copies_files: false,
+            destination: String::new(),
+            by_date: false,
+            removes_source: false,
+            only_new: false,
+        }
+    }
+}
+
+/// State of importing photos.
+#[derive(Default)]
+pub(crate) struct Import {
+    /// Open while the user chooses photos.
+    pub view: Option<ImportView>,
+    running: Option<Running>,
+    /// Result of the last import, if it has something the user should know.
+    report: Option<ImportReport>,
+}
+
+struct Running {
+    progress: Arc<ImportProgress>,
+    /// When the grid was updated, and how many files were done.
+    last_refresh: (f64, usize),
+}
+
+impl Import {
+    pub fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
+    /// Whether the user chooses photos for an import.
+    pub fn is_choosing(&self) -> bool {
+        self.view.is_some()
+    }
+
+    /// Prepare for the end of the app. Imported photos stay.
+    pub fn cancel(&mut self) {
+        if let Some(view) = self.view.take() {
+            view.close();
+        }
+        if let Some(running) = &self.running {
+            running.progress.cancel();
+        }
+    }
+}
+
+impl LumenarkApp {
+    /// Import photos on another thread, once the source is not in use any more.
+    pub(crate) fn run_import(
+        &mut self,
+        ctx: &egui::Context,
+        job: ImportJob,
+        scan: Option<ImportScan>,
+    ) {
+        let progress = Arc::new(ImportProgress::default());
+        self.import.running = Some(Running {
+            progress: Arc::clone(&progress),
+            last_refresh: (ctx.input(|i| i.time), 0),
+        });
+        self.show_status("Importing photos…");
+        let work = move || {
+            if let Some(scan) = scan {
+                scan.stop();
+            }
+            job.run(&progress)
+        };
+        self.tasks.run(ctx, work, TaskResult::Imported);
+    }
+
+    /// Render the progress in the status bar.
+    pub(crate) fn ui_import_progress(&mut self, ui: &mut egui::Ui) {
+        let Some(running) = &mut self.import.running else {
+            return;
+        };
+        let (done, total) = running.progress.files();
+        if running.progress.is_cancelled() {
+            ui.label("Stopping…");
+        } else if ui.small_button("Stop import").clicked() {
+            running.progress.cancel();
+        }
+        let bar = egui::ProgressBar::new(done as f32 / total.max(1) as f32)
+            .desired_width(160.0)
+            .text(format!("{done} of {total}"));
+        ui.add(bar);
+
+        let now = ui.input(|i| i.time);
+        let (last_time, last_done) = running.last_refresh;
+        if done != last_done && now - last_time > REFRESH_SECONDS {
+            running.last_refresh = (now, done);
+            self.library.is_outdated = true;
+        }
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(200));
+    }
+
+    pub(crate) fn finish_import(&mut self, result: Result<ImportReport, TaskError>) {
+        self.import.running = None;
+        self.refresh_catalog_info();
+        self.library.thumbnails.invalidate_all();
+        match result {
+            Ok(report) => {
+                self.show_status(summary(&report));
+                let is_complete = report.failed.is_empty()
+                    && report.not_removed.is_empty()
+                    && report.failed_sidecars.is_empty()
+                    && report.foreign_edits.is_empty();
+                self.import.report = (!is_complete).then_some(report);
+            }
+            Err(e) => self.show_error("Import failed", e.as_ref()),
+        }
+    }
+
+    /// List the files that had problems.
+    pub(crate) fn ui_import_report(&mut self, ctx: &egui::Context) {
+        let Some(report) = &self.import.report else {
+            return;
+        };
+        let mut is_open = true;
+        egui::Window::new("Import report")
+            .open(&mut is_open)
+            .collapsible(false)
+            .default_width(480.0)
+            .show(ctx, |ui| {
+                ui.label(summary(report));
+                egui::ScrollArea::vertical()
+                    .max_height(320.0)
+                    .show(ui, |ui| {
+                        ui_files(ui, "Not imported", &report.failed);
+                        let title = "Imported, but still on the camera or card";
+                        ui_files(ui, title, &report.not_removed);
+                        let title = "Imported without their XMP sidecar";
+                        ui_files(ui, title, &report.failed_sidecars);
+                        ui_foreign_edits(ui, &report.foreign_edits);
+                    });
+            });
+        if !is_open {
+            self.import.report = None;
+        }
+    }
+}
+
+pub(crate) fn ui_files(ui: &mut egui::Ui, title: &str, files: &[FailedFile]) {
+    if files.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    ui.strong(title);
+    for file in files {
+        ui.label(file.path.display().to_string());
+        ui.weak(&file.reason);
+    }
+}
+
+fn ui_foreign_edits(ui: &mut egui::Ui, edits: &BTreeMap<&'static str, usize>) {
+    if edits.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    ui.strong("Edits of other applications were found, but not imported");
+    ui.weak("They stay in the XMP files. Ratings, labels, and keywords were imported.");
+    for (name, count) in edits {
+        let plural = if *count == 1 { "" } else { "s" };
+        ui.label(format!("{name}: {count} photo{plural}"));
+    }
+}
+
+fn summary(report: &ImportReport) -> String {
+    let start = if report.is_cancelled {
+        "Import stopped"
+    } else {
+        "Import finished"
+    };
+    let mut parts = vec![format!("{} added", report.added)];
+    for (count, text) in [
+        (report.duplicates, "already in the library"),
+        (report.found_again, "found again"),
+        (report.with_sidecar, "with an XMP sidecar"),
+        (report.unsupported, "in other formats skipped"),
+        (report.failed.len(), "failed"),
+        (report.not_removed.len(), "not removed from the source"),
+    ] {
+        if count > 0 {
+            parts.push(format!("{count} {text}"));
+        }
+    }
+    format!("{start}: {}", parts.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_summary() {
+        let mut report = ImportReport {
+            added: 3,
+            ..Default::default()
+        };
+        assert_eq!(summary(&report), "Import finished: 3 added");
+        report.duplicates = 2;
+        report.is_cancelled = true;
+        let expected = "Import stopped: 3 added, 2 already in the library";
+        assert_eq!(summary(&report), expected);
+    }
+}

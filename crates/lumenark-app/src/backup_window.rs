@@ -334,6 +334,7 @@ impl LumenarkApp {
 
         let folder = self.backups().folder().to_path_buf();
         let can_restore = !self.import.is_running()
+            && !self.import.is_choosing()
             && !self.sidecars.is_running()
             && !self.description_reader.is_running()
             && !self.backup_window.is_backing_up;

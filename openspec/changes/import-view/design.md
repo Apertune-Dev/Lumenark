@@ -55,15 +55,31 @@
   unchanged; the dialog's setup step is replaced by the view, while the
   progress UI remains.
 
+## Decisions made while implementing
+
+- **Files can still stay where they are.** The `image-import` spec requires this mode, so the
+  view has three choices: leave, copy, and move. A destination is only required for the last two.
+- **The scan is one object that lives as long as the view.** A camera cannot be opened twice, so
+  the same thread lists the photos and gets their thumbnails. The import waits until it has
+  ended. Thumbnails are only created for photos that are visible.
+- **The list appears before the photos were compared with the library.** Comparing the content
+  means reading every file, which takes minutes for a full card. Photos count as new until then,
+  and the view shows the progress.
+- **Photos on a USB camera are recognized by name, size, and time.** Comparing their content
+  would mean downloading all of them. If in doubt, a photo counts as new. The import still
+  compares the content, so nothing is imported twice.
+- **Only photos that are visible are imported.** A photo that is selected but hidden by a filter
+  stays where it is. The button shows the number of photos.
+- **The new virtual folder is created with the first photo**, inside of the chosen folder if
+  there is one. If a folder with this name exists, the photos are added to it.
+
 ## Open points
 
 - RAW+JPEG pairs from the same shot appear as separate grid entries
   (the format filter operates on files, as specified). Grouping pairs
   into one selectable photo is a possible follow-up.
-- Thumbnails for candidates not yet in the catalog need generating
-  during the scan (the Library grid only has textures for catalog
-  photos); the scan can produce small preview images alongside the
-  candidate list.
+- Thumbnails of USB cameras are shown as the camera provides them, which can be sideways for
+  portrait photos. Some cameras have none for RAW files.
 
 ## Testing
 

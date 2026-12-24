@@ -2,7 +2,7 @@
 //!
 //! This is the only place that puts photos into folders on disk (ADR-015).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -37,11 +37,17 @@ pub struct ImportOptions {
     pub source: ImportSource,
     /// Only for folders. A camera is always searched completely.
     pub include_subfolders: bool,
+    /// Import only these, which are the paths of [`crate::ImportCandidate`]s. `None` imports
+    /// everything.
+    pub selection: Option<HashSet<PathBuf>>,
     /// Where to copy the files to. `None` leaves them where they are, which is not
     /// possible for photos on a camera.
     pub destination: Option<Destination>,
     /// Virtual folder to add the photos to.
     pub folder: Option<FolderId>,
+    /// Name of a virtual folder inside of `folder`. It is created with the first photo, unless
+    /// it exists.
+    pub new_folder: Option<String>,
     /// Create virtual folders like the folders of the source.
     pub recreate_folders: bool,
     /// Creator and copyright for photos that have none.
@@ -232,8 +238,16 @@ impl ImportJob {
         progress: &ImportProgress,
         report: &mut ImportReport,
     ) -> Result<(), ServiceError> {
-        let mut files = Vec::new();
-        self.find_photos(folder, progress, &mut files, report)?;
+        let mut files = match &self.options.selection {
+            Some(selection) => selection.iter().cloned().collect(),
+            None => {
+                let include_subfolders = self.options.include_subfolders;
+                let found = find_photos(folder, include_subfolders, progress)?;
+                report.unsupported = found.unsupported;
+                report.failed.extend(found.failed);
+                found.files
+            }
+        };
         files.sort();
         progress.total.store(files.len(), Ordering::Relaxed);
 
@@ -278,10 +292,17 @@ impl ImportJob {
         let found = files.len();
         files.retain(|file| supported_format(Path::new(file.name())).is_ok());
         report.unsupported = found - files.len();
-        if unreadable > 0 {
-            let path = PathBuf::from(&camera.name);
-            let reason = format!("The camera could not describe {unreadable} files or folders");
-            report.failed.push(FailedFile { path, reason });
+        report.failed.extend(camera.unreadable_files(unreadable));
+        if let Some(selection) = &self.options.selection {
+            report.unsupported = 0;
+            files.retain(|file| selection.contains(&file.display_path(camera)));
+            let found: HashSet<_> = files.iter().map(|file| file.display_path(camera)).collect();
+            let mut missing: Vec<_> = selection.difference(&found).cloned().collect();
+            missing.sort();
+            for path in missing {
+                let reason = "The photo is not on the camera any more".to_string();
+                report.failed.push(FailedFile { path, reason });
+            }
         }
         progress.total.store(files.len(), Ordering::Relaxed);
 
@@ -348,42 +369,6 @@ impl ImportJob {
     fn removes_source(&self) -> bool {
         let destination = self.options.destination.as_ref();
         destination.is_some_and(|destination| destination.remove_source)
-    }
-
-    fn find_photos(
-        &self,
-        folder: &Path,
-        progress: &ImportProgress,
-        files: &mut Vec<PathBuf>,
-        report: &mut ImportReport,
-    ) -> Result<(), ServiceError> {
-        for entry in std::fs::read_dir(folder)? {
-            if progress.is_cancelled() {
-                break;
-            }
-            let entry = entry?;
-            // Hidden files are not photos. macOS creates some that look like them.
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
-            let path = entry.path();
-            // Does not follow links to folders, which could lead in circles.
-            if entry.file_type()?.is_dir() {
-                if self.options.include_subfolders
-                    && let Err(e) = self.find_photos(&path, progress, files, report)
-                {
-                    let reason = e.to_string();
-                    report.failed.push(FailedFile { path, reason });
-                }
-            } else if path.is_file() {
-                if supported_format(&path).is_ok() {
-                    files.push(path);
-                } else if !sidecar::is_sidecar(&path) {
-                    report.unsupported += 1;
-                }
-            }
-        }
-        Ok(())
     }
 
     /// Import one file, which was in `folders` at the source.
@@ -477,11 +462,10 @@ impl ImportJob {
         folders: Vec<String>,
         found: FoundMetadata,
     ) -> Result<(), ServiceError> {
-        let subfolders = if self.options.recreate_folders {
-            folders
-        } else {
-            Vec::new()
-        };
+        let mut subfolders: Vec<_> = self.options.new_folder.iter().cloned().collect();
+        if self.options.recreate_folders {
+            subfolders.extend(folders);
+        }
         let photo = NewPhoto {
             image,
             subfolders,
@@ -553,6 +537,62 @@ impl ImportJob {
             number += 1;
         }
     }
+}
+
+/// Files that were found in a folder.
+#[derive(Debug, Default)]
+pub(crate) struct FoundFiles {
+    pub files: Vec<PathBuf>,
+    /// Files in formats that are not supported.
+    pub unsupported: usize,
+    /// Subfolders that could not be read.
+    pub failed: Vec<FailedFile>,
+}
+
+/// Find all photos in a folder. Fails only if the folder itself cannot be read.
+pub(crate) fn find_photos(
+    folder: &Path,
+    include_subfolders: bool,
+    progress: &ImportProgress,
+) -> Result<FoundFiles, ServiceError> {
+    let mut found = FoundFiles::default();
+    add_photos(folder, include_subfolders, progress, &mut found)?;
+    Ok(found)
+}
+
+fn add_photos(
+    folder: &Path,
+    include_subfolders: bool,
+    progress: &ImportProgress,
+    found: &mut FoundFiles,
+) -> Result<(), ServiceError> {
+    for entry in std::fs::read_dir(folder)? {
+        if progress.is_cancelled() {
+            break;
+        }
+        let entry = entry?;
+        // Hidden files are not photos. macOS creates some that look like them.
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        // Does not follow links to folders, which could lead in circles.
+        if entry.file_type()?.is_dir() {
+            if include_subfolders
+                && let Err(e) = add_photos(&path, include_subfolders, progress, found)
+            {
+                let reason = e.to_string();
+                found.failed.push(FailedFile { path, reason });
+            }
+        } else if path.is_file() {
+            if supported_format(&path).is_ok() {
+                found.files.push(path);
+            } else if !sidecar::is_sidecar(&path) {
+                found.unsupported += 1;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Names of the folders that contain a file, starting with the source folder.
@@ -673,8 +713,10 @@ mod tests {
             ImportOptions {
                 source: ImportSource::Folder(self.path(source)),
                 include_subfolders: true,
+                selection: None,
                 destination: None,
                 folder: None,
+                new_folder: None,
                 recreate_folders: false,
                 template: DescriptionTemplate::default(),
             }
@@ -982,28 +1024,7 @@ mod tests {
 
     /// Connect a simulated camera whose storage is a folder of the setup.
     fn connect_camera(setup: &Setup, folder: &str) -> UsbCamera {
-        use mtp_rs::virtual_device::{
-            VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device,
-        };
-        let model = format!("Camera {}", lumenark_core::ImageId::new());
-        let device = register_virtual_device(&VirtualDeviceConfig {
-            serial: model.clone(),
-            model: model.clone(),
-            storages: vec![VirtualStorageConfig {
-                description: "Card".into(),
-                capacity: 1 << 30,
-                backing_dir: setup.path(folder),
-                read_only: false,
-            }],
-            watch_backing_dirs: false,
-            android: false,
-            ..Default::default()
-        });
-        // Not found by searching, because this fails on systems without USB.
-        UsbCamera {
-            name: model,
-            location: device.location_id,
-        }
+        crate::usb_camera::simulate_camera(setup.path(folder))
     }
 
     #[test]

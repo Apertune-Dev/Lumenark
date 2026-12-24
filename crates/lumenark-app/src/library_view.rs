@@ -18,7 +18,7 @@ use crate::thumbnail_textures::ThumbnailTextures;
 /// Space between photos in the grid.
 const GAP: f32 = 8.0;
 /// Height of the line below a photo.
-const FOOTER: f32 = 24.0;
+pub(crate) const FOOTER: f32 = 24.0;
 const REJECT_COLOR: Color32 = Color32::from_rgb(225, 75, 75);
 
 /// State of the Library module.
@@ -69,6 +69,80 @@ pub(crate) struct Counts {
     pub all: usize,
     pub unsorted: usize,
     pub nodes: HashMap<Node, usize>,
+}
+
+/// Where the photos of a grid are.
+pub(crate) struct GridLayout {
+    pub columns: usize,
+    count: usize,
+    cell: Vec2,
+}
+
+impl GridLayout {
+    pub fn new(width: f32, cell_width: f32, count: usize) -> Self {
+        Self {
+            columns: ((width + GAP) / (cell_width + GAP)).max(1.0) as usize,
+            count,
+            cell: vec2(cell_width, cell_width * 0.75 + FOOTER),
+        }
+    }
+
+    pub fn height(&self) -> f32 {
+        self.count.div_ceil(self.columns) as f32 * (self.cell.y + GAP)
+    }
+
+    pub fn rect(&self, origin: egui::Pos2, index: usize) -> Rect {
+        let (row, column) = (index / self.columns, index % self.columns);
+        let position = vec2(column as f32, row as f32) * (self.cell + Vec2::splat(GAP));
+        Rect::from_min_size(origin + position, self.cell)
+    }
+
+    /// The photos in the visible rows.
+    pub fn shown(&self, viewport: Rect) -> std::ops::Range<usize> {
+        let row = |y: f32| (y / (self.cell.y + GAP)).max(0.0);
+        let first = row(viewport.top()) as usize * self.columns;
+        let last = row(viewport.bottom()).ceil() as usize * self.columns;
+        first..last.min(self.count)
+    }
+}
+
+/// Paint a photo as large as it fits.
+pub(crate) fn paint_texture(
+    painter: &egui::Painter,
+    texture: &egui::TextureHandle,
+    area: Rect,
+    tint: Color32,
+) {
+    let size = texture.resolution_vec2();
+    let scale = (area.width() / size.x).min(area.height() / size.y);
+    let photo = Rect::from_center_size(area.center(), size * scale);
+    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    painter.image(texture.id(), photo, whole, tint);
+}
+
+pub(crate) fn paint_no_preview(painter: &egui::Painter, area: Rect, color: Color32) {
+    let font = FontId::proportional(12.0);
+    painter.text(
+        area.center(),
+        Align2::CENTER_CENTER,
+        "No preview",
+        font,
+        color,
+    );
+}
+
+/// Paint a short text on top of a photo.
+pub(crate) fn paint_badge(
+    painter: &egui::Painter,
+    position: egui::Pos2,
+    align: Align2,
+    text: &str,
+    color: Color32,
+) {
+    let galley = painter.layout_no_wrap(text.into(), FontId::proportional(12.0), color);
+    let badge = align.anchor_size(position, galley.size() + vec2(8.0, 4.0));
+    painter.rect_filled(badge, 3.0, Color32::from_black_alpha(190));
+    painter.galley(badge.min + vec2(4.0, 2.0), galley, color);
 }
 
 /// Photos that are dragged from the grid.
@@ -247,6 +321,9 @@ impl LumenarkApp {
     /// Render the whole Library module, except for the toolbar and the status bar.
     pub(crate) fn ui_library(&mut self, ui: &mut egui::Ui) {
         self.reload_library();
+        if self.import.is_choosing() {
+            return self.ui_import_view(ui);
+        }
 
         egui::Panel::left("library_folders")
             .default_size(220.0)
@@ -739,6 +816,16 @@ impl LumenarkApp {
         let none = egui::Modifiers::NONE;
         let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
 
+        if let Some(view) = &mut self.import.view {
+            // Escape closes the list of a combo box first.
+            if !egui::Popup::is_any_open(ctx) && pressed(none, egui::Key::Escape) {
+                self.import.view = None;
+            } else if shortcuts.consume(ShortcutAction::SelectAll, ctx) {
+                view.photos.select_visible(true);
+            }
+            return;
+        }
+
         // Compare view has its own navigation.
         if self.compare_active {
             if pressed(none, egui::Key::Escape) {
@@ -868,34 +955,25 @@ impl LumenarkApp {
         }
         let mut action = None;
         let view = &mut self.library;
-        let columns = ((ui.available_width() + GAP) / (view.cell_width + GAP)).max(1.0) as usize;
-        view.columns = columns;
-        let cell = vec2(view.cell_width, view.cell_width * 0.75 + FOOTER);
-        let step = cell + Vec2::splat(GAP);
-        let rows = view.visible.len().div_ceil(columns);
+        let layout = GridLayout::new(ui.available_width(), view.cell_width, view.visible.len());
+        view.columns = layout.columns;
 
         let mut shown = Vec::new();
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show_viewport(ui, |ui, viewport| {
-                ui.set_height(rows as f32 * step.y);
+                ui.set_height(layout.height());
                 ui.set_width(ui.available_width());
                 let origin = ui.max_rect().min;
-                let rect_of = |index: usize| {
-                    let position = vec2((index % columns) as f32, (index / columns) as f32);
-                    Rect::from_min_size(origin + position * step, cell)
-                };
                 if std::mem::take(&mut view.scroll_to_current)
                     && let current = view.selection.current
                     && let Some(index) = view.visible.iter().position(|id| Some(*id) == current)
                 {
-                    ui.scroll_to_rect(rect_of(index), None);
+                    ui.scroll_to_rect(layout.rect(origin, index), None);
                 }
-                let first = (viewport.top() / step.y).max(0.0) as usize * columns;
-                let last = (viewport.bottom() / step.y).ceil().max(0.0) as usize * columns;
-                for index in first..last.min(view.visible.len()) {
+                for index in layout.shown(viewport) {
                     shown.push(view.visible[index]);
-                    view.ui_photo(ui, index, rect_of(index), &mut action);
+                    view.ui_photo(ui, index, layout.rect(origin, index), &mut action);
                 }
             });
         self.request_thumbnails(ui.ctx(), &shown);
@@ -948,7 +1026,7 @@ impl LumenarkApp {
                 ui.heading("Your library is empty");
                 ui.add_space(8.0);
                 if ui.button("Import photos…").clicked() {
-                    self.open_import_dialog(ui.ctx(), None);
+                    self.open_import_view(ui.ctx(), None);
                 }
             }
         });
@@ -1035,11 +1113,8 @@ impl LibraryView {
         self.paint_photo(&painter, id, area, weak);
 
         // Badges on top of the photo.
-        let badge = |position: egui::Pos2, align: Align2, text: &str, color| {
-            let galley = painter.layout_no_wrap(text.into(), FontId::proportional(12.0), color);
-            let badge = align.anchor_size(position, galley.size() + vec2(8.0, 4.0));
-            painter.rect_filled(badge, 3.0, Color32::from_black_alpha(190));
-            painter.galley(badge.min + vec2(4.0, 2.0), galley, color);
+        let badge = |position, align, text: &str, color| {
+            paint_badge(&painter, position, align, text, color);
         };
         match image.flag {
             Flag::Pick => badge(area.min, Align2::LEFT_TOP, "⚑", Color32::WHITE),
@@ -1101,24 +1176,13 @@ impl LibraryView {
     /// Paint the thumbnail of a photo, as large as it fits.
     pub fn paint_photo(&self, painter: &egui::Painter, id: ImageId, area: Rect, weak: Color32) {
         if let Some(texture) = self.thumbnails.get(id) {
-            let size = texture.resolution_vec2();
-            let scale = (area.width() / size.x).min(area.height() / size.y);
-            let photo = Rect::from_center_size(area.center(), size * scale);
-            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             let tint = match self.library.image(id).map(|image| image.flag) {
                 Some(Flag::Reject) => Color32::from_gray(90),
                 _ => Color32::WHITE,
             };
-            painter.image(texture.id(), photo, whole, tint);
+            paint_texture(painter, texture, area, tint);
         } else if self.thumbnails.has_failed(id) {
-            let font = FontId::proportional(12.0);
-            painter.text(
-                area.center(),
-                Align2::CENTER_CENTER,
-                "No preview",
-                font,
-                weak,
-            );
+            paint_no_preview(painter, area, weak);
         }
     }
 
