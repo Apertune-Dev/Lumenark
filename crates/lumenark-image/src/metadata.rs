@@ -112,7 +112,7 @@ impl Metadata {
 
     /// Metadata for an export with the chosen parts.
     ///
-    /// EXIF data that contradicts `current` is left out. `xmp` contains the current values.
+    /// EXIF data that contradicts `current` is left out, except for dates, which are replaced. `xmp` contains the current values.
     pub fn for_export(
         &self,
         parts: MetadataParts,
@@ -122,6 +122,12 @@ impl Metadata {
         let mut result = self.clone();
         result.xmp = xmp;
         result.exif = self.exif.clone().and_then(without_blocks);
+        if let Some(exif) = &mut result.exif
+            && let Some(time) = current.captured_at
+            && ExifInfo::read(exif.clone()).is_outdated(Kind::Time, current)
+        {
+            replace_time(exif, time);
+        }
         let Some(exif) = &result.exif else {
             return result;
         };
@@ -533,6 +539,40 @@ fn capture_time(exif: &exif::Exif) -> Option<NaiveDateTime> {
     read(exif::Tag::DateTimeOriginal).or_else(|| read(exif::Tag::DateTime))
 }
 
+/// Replace all dates in place, and state that their time zones are unknown.
+///
+/// Damaged and missing dates stay as they are.
+fn replace_time(exif: &mut [u8], time: NaiveDateTime) {
+    const DETAILS: u16 = 0x8769;
+    let time = time.format("%Y:%m:%d %H:%M:%S").to_string();
+    // The standard describes this for unknown values.
+    let unknown_zone = "   :  ";
+    let Some(main) = number(exif, 4, 4) else {
+        return;
+    };
+    let details = entry(exif, main, DETAILS).and_then(|entry| number(exif, entry + 8, 4));
+    let mut replace = |directory: usize, tag: u16, text: &str| {
+        let entry = entry(exif, directory, tag)?;
+        let length = number(exif, entry + 4, 4)?;
+        let start = number(exif, entry + 8, 4)?;
+        // The text ends with a zero, which some applications do not write.
+        if (text.len()..=text.len() + 1).contains(&length) {
+            let old = exif.get_mut(start..start.checked_add(text.len())?)?;
+            old.copy_from_slice(text.as_bytes());
+        }
+        Some(())
+    };
+    replace(main, 0x0132, &time);
+    if let Some(details) = details {
+        for tag in [0x9003, 0x9004] {
+            replace(details, tag, &time);
+        }
+        for tag in 0x9010..=0x9012 {
+            replace(details, tag, unknown_zone);
+        }
+    }
+}
+
 /// Read a number that is stored in the byte order of `exif`.
 fn number(exif: &[u8], start: usize, length: usize) -> Option<usize> {
     let bytes = exif.get(start..start.checked_add(length)?)?;
@@ -672,6 +712,58 @@ mod tests {
         assert_eq!(with_date(b"0000:00:00 00:00:00\0"), None);
         assert_eq!(with_date(b"                   \0"), None);
         assert_eq!(ExifInfo::read(Vec::new()).captured_at, None);
+    }
+
+    #[test]
+    fn test_changed_time_is_replaced_without_moving_anything() {
+        let text = |text: &str| exif::Value::Ascii(vec![text.as_bytes().to_vec()]);
+        let fields = [
+            (exif::Tag::DateTime, text("2025:03:14 19:12:05")),
+            (exif::Tag::DateTimeOriginal, text("2025:03:14 19:12:05")),
+            (exif::Tag::OffsetTimeOriginal, text("+02:00")),
+            (exif::Tag::Model, text("Camera")),
+            (exif::Tag::MakerNote, exif::Value::Undefined(vec![7; 40], 0)),
+        ];
+        let fields = fields.map(|(tag, value)| exif::Field {
+            tag,
+            ifd_num: exif::In::PRIMARY,
+            value,
+        });
+        let mut writer = exif::experimental::Writer::new();
+        fields.iter().for_each(|field| writer.push_field(field));
+        let mut data = std::io::Cursor::new(Vec::new());
+        writer.write(&mut data, true).unwrap();
+        let metadata = Metadata::new(Some(data.into_inner()), Orientation(1));
+        let day = NaiveDate::from_ymd_opt(2024, 12, 31).unwrap();
+        let current = ExifInfo {
+            captured_at: day.and_hms_opt(23, 59, 58),
+            ..ExifInfo::default()
+        };
+
+        let export = metadata.for_export(MetadataParts::ALL, &current, None);
+        let [old, new] = [&metadata, &export].map(|metadata| metadata.exif().unwrap());
+        assert_eq!(old.len(), new.len());
+        let value = |tag| {
+            let field = export.fields().into_iter().find(|field| field.tag == tag);
+            field.unwrap().display_value().to_string()
+        };
+        assert_eq!(value(exif::Tag::DateTime), "2024-12-31 23:59:58");
+        assert_eq!(value(exif::Tag::DateTimeOriginal), "2024-12-31 23:59:58");
+        assert!(!value(exif::Tag::OffsetTimeOriginal).contains('2'));
+        assert_eq!(value(exif::Tag::Model), "\"Camera\"");
+        assert!(
+            export
+                .fields()
+                .iter()
+                .any(|f| f.tag == exif::Tag::MakerNote)
+        );
+
+        let without_camera = MetadataParts {
+            camera: false,
+            ..MetadataParts::ALL
+        };
+        let export = metadata.for_export(without_camera, &current, None);
+        assert!(export.fields().is_empty());
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 mod backup;
 mod builtin_denoise;
+mod capture_time;
 mod develop_preset;
 mod error;
 mod export;
@@ -38,6 +39,7 @@ pub use backup::{
     RestoredSettings,
 };
 pub use builtin_denoise::BuiltinDenoiseProvider;
+pub use capture_time::{NewTime, TimeChange};
 pub use develop_preset::{CopiedAdjustments, DevelopPreset};
 pub use error::ServiceError;
 pub use export::{

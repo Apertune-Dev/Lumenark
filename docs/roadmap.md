@@ -35,7 +35,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Masks:** gradients, brush, brightness range, color range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings and presets, and restoring them
-- **Metadata editing:** title, caption, creator, copyright, and location of one or many photos.
+- **Metadata editing:** title, caption, creator, copyright, location, and capture time of one or many photos.
   Creator and copyright can be filled in when importing
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
   locations of other applications from sidecars and photos, include them in exports by choice, and
@@ -84,6 +84,7 @@ fallback. There is no release yet.
 | Undo in the Library | Takes back changes of ratings, labels, flags, texts, locations, keywords, and folder contents, and restores removed photos with their edits | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/library-undo/)) |
 | Undo for folders and keywords | Takes back creating, renaming, moving, merging, and deleting them, and changes of smart folders and project settings | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/undo-folders-keywords/)) |
 | Keep the export queue | Photos that are not exported yet stay queued after closing the app, which asks whether to stop or finish a running export | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/keep-export-queue/)) |
+| Edit capture times | Corrects a wrong clock or time zone by moving times, or by the exact time of one photo | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/edit-capture-times/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -98,7 +99,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Gap | Resolve in |
 |---|---|
 | The GPU renderer, layers, masks, and window resizing have not been checked by hand on Windows, macOS, and common graphics cards | Before the first release (needs hardware) |
-| The release workflow has never run completely | Before the first release |
+| GitHub builds the package for Macs with Apple Silicon, but cannot start it there | Try it by hand before every release |
 | Downloads for Windows and macOS are not signed, so both systems warn before the first start | Before the first release |
 | 10 layers at 3840×2560 took about 76 ms on an integrated GPU, above the 50 ms target. Since M3, plain exposure layers are combined into one step. Layers with a mask, a blend mode, or in groups are as slow as before | Unassigned |
 | Without a graphics card, previews and the histogram are calculated on the UI thread. The histogram uses fewer samples since M3, but both can block the window for a moment | Unassigned |
@@ -129,7 +130,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
 | Undo in the Library does not include imports, and ends when the app closes | Unassigned |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
-| Capture times and custom metadata fields cannot be edited, and there is only one metadata template | Unassigned |
+| Custom metadata fields cannot be edited, and there is only one metadata template | Unassigned |
+| Time zones of photos are not stored. After changing a capture time, the original one is only known until the app closes. If a photo has no EXIF time, exports contain a changed one in XMP only | Unassigned |
 | Exports contain XMP and EXIF data, but not the older IPTC format (IIM) | Unassigned |
 | Metadata of a JPEG export is limited to 64 KB, which edits with painted masks can exceed | Unassigned |
 | Virtual copies have no sidecar | Unassigned |

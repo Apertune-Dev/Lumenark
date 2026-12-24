@@ -9,6 +9,7 @@ mod app;
 mod area_tools;
 mod backup_window;
 mod canvas;
+mod capture_time_dialog;
 mod color_tools;
 mod credits;
 mod crop_tool;
