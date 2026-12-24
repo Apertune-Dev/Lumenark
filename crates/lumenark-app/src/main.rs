@@ -45,6 +45,9 @@ mod settings;
 mod shortcuts;
 mod sidecar_writer;
 mod tasks;
+// Tethering is not available on Windows (ADR-030).
+#[cfg_attr(windows, path = "no_tether.rs")]
+mod tether;
 mod theme;
 mod thumbnail_textures;
 mod tool_bar;

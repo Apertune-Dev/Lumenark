@@ -5,6 +5,7 @@ members = [
     "crates/lumenark-catalog",
     "crates/lumenark-image",
     "crates/lumenark-ai",
+    "crates/lumenark-tether",
     "crates/lumenark-services",
     "crates/lumenark-app",
     "crates/lumenark-mcp",
@@ -62,6 +63,9 @@ same-file = "1"
 kamadak-exif = "0.6"
 roxmltree = "0.21"
 mtp-rs = "0.43"
+# Loads libgphoto2 for tethering (ADR-030).
+libc = "0.2"
+libloading = "0.8"
 
 # Async runtime (ADR-006)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }

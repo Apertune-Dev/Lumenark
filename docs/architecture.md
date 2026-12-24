@@ -49,7 +49,7 @@ MCP server, CLI, future web frontend) to share the same core.
 │  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
 │  │ RAW decoders   │  │ Image ops    │  │ Camera I/O      │ │
 │  │ flashraw       │  │ (GPU via     │  │ libgphoto2      │ │
-│  │                │  │  wgpu)       │  │ (gphoto2-rs)    │ │
+│  │                │  │  wgpu)       │  │ mtp-rs          │ │
 │  └────────────────┘  └──────────────┘  └─────────────────┘ │
 │  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
 │  │ Codecs         │  │ AI runtimes  │  │ File system     │ │
@@ -70,10 +70,10 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-core` | Domain types and edit graph. No I/O | Exists |
 | `lumenark-image` | Decode photos and RAW files, render on the GPU (`wgpu`) or CPU, encode | Exists |
 | `lumenark-catalog` | SQLite schema, migrations, queries | Exists |
-| `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, watched folders, memory cards, and USB cameras, and XMP sidecars | Exists |
+| `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, watched folders, memory cards, and USB cameras, tethered sessions, and XMP sidecars | Exists |
 | `lumenark-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
 | `lumenark-metadata` | EXIF/IPTC read and write | Planned |
-| `lumenark-tether` | Tethered capture (libgphoto2) | Planned |
+| `lumenark-tether` | Controls cameras with libgphoto2, which it loads when needed (ADR-030). Empty on Windows | Exists |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |
 | `lumenark-mcp` | MCP server frontend (rmcp) | Planned |

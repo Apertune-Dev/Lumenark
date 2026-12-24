@@ -31,7 +31,7 @@ Lumenark was called Apertune until December 2026.
 - **Catalog DAM** — Lightroom-style library with ratings, color labels,
   hierarchical keywords, virtual folders, smart folders, and full-text search
 - **Tethered capture** — control your camera from the app, with live view and
-  auto-import
+  auto-import (Linux and macOS, needs libgphoto2)
 - **Local-first AI** — denoise, sharpen, super-resolution, subject masking, and
   auto-tagging run on *your* hardware. Hosted providers (Mistral, Claude,
   OpenAI-compatible) are opt-in, configured per-feature

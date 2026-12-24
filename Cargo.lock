@@ -2869,6 +2869,7 @@ dependencies = [
  "lumenark-catalog",
  "lumenark-core",
  "lumenark-image",
+ "lumenark-tether",
  "mtp-rs",
  "pollster 0.4.0",
  "prost",
@@ -2884,6 +2885,17 @@ dependencies = [
  "tracing",
  "tract-onnx",
  "tract-wgpu",
+]
+
+[[package]]
+name = "lumenark-tether"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "libloading",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

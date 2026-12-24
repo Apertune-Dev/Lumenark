@@ -253,6 +253,8 @@ jobs:
           Requires:       libX11, libX11-xcb, libXcursor, libXi
           Requires:       libxkbcommon, libxkbcommon-x11, libwayland-client
           Requires:       vulkan-loader, hicolor-icon-theme
+          # Only for tethering
+          Recommends:     libgphoto2
 
           %description
           Lumenark is an open-source, cross-platform RAW photo editor

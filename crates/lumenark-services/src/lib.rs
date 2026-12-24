@@ -37,6 +37,8 @@ mod repair_search;
 mod repairs;
 mod session;
 mod sidecar;
+#[cfg(unix)]
+mod tethering;
 mod thumbnails;
 mod upright;
 mod usb_camera;
@@ -76,6 +78,10 @@ pub use library::Library;
 pub use library_steps::UndoneStep;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_image::{BitDepth, EncodeOptions, Renderer};
+#[cfg(unix)]
+pub use lumenark_tether::{
+    CameraInfo, FoundCamera, Setting, SettingKind, TetherError, check_library,
+};
 pub use missing_files::{FileSearch, FileSearchReport, find_missing_files, missing_photos};
 pub use onnx_provider::OnnxProvider;
 pub use pairs::{
@@ -100,7 +106,11 @@ pub use sidecar::{
     ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
     reimport_sidecars, save_sidecars, write_sidecars,
 };
+#[cfg(unix)]
+pub use tethering::{
+    ConnectedCamera, LiveFrame, SessionFolder, SessionSubfolders, Tethering, setting_text,
+};
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};
 pub use upright::UprightSearch;
 pub use usb_camera::UsbCamera;
-pub use watched_folder::{WatchOptions, WatchUpdate, WatchedFolder};
+pub use watched_folder::{NewPhotoOptions, WatchOptions, WatchUpdate, WatchedFolder};
