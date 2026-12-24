@@ -17,7 +17,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
 use crate::develop_tabs::DevelopTab;
-use crate::import_dialog::ImportSettings;
+use crate::import::ImportSettings;
 use crate::theme::ThemePreset;
 
 /// Dockable panel tabs. Canvas is NOT a dock tab — it is a fixed central panel.

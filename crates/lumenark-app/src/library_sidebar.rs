@@ -268,7 +268,7 @@ impl LumenarkApp {
                 });
             }
             Action::AskToDelete(node) => view.node_to_delete = Some(node),
-            Action::Import(folder) => self.open_import_dialog(ctx, folder),
+            Action::Import(folder) => self.open_import_view(ctx, folder),
             Action::EditRule(id) => view.start_editing_rule(id),
             Action::ProjectSettings(id) => self.start_editing_project_settings(id),
             Action::Toggle(node) => {

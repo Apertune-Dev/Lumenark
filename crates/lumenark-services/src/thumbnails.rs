@@ -64,7 +64,7 @@ impl Thumbnails {
             }
         }
 
-        let thumbnail = create(renderer, &image.path, graph)?;
+        let thumbnail = create_thumbnail(renderer, &image.path, graph)?;
         if let Err(e) = store(&thumbnail, &folder, &path) {
             warn!(error = %e, "Failed to store thumbnail");
         }
@@ -86,7 +86,8 @@ fn key(image: &ImageRef, graph: &EditGraph) -> Result<String, ServiceError> {
     Ok(hasher.finalize().to_hex()[..16].to_string())
 }
 
-fn create(
+/// Render a small version of the photo at `path`.
+pub(crate) fn create_thumbnail(
     renderer: &Renderer,
     path: &Path,
     graph: &EditGraph,

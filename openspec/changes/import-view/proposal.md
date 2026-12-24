@@ -1,6 +1,6 @@
 # Proposal: Import View
 
-**Status: draft**
+**Status: implemented**
 
 ## Why
 

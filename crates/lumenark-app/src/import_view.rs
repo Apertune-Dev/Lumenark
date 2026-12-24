@@ -1,0 +1,834 @@
+//! The view for choosing which photos to import, and where to. It replaces the Library while it
+//! is open.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
+use lumenark_core::{FolderId, ImageFormat};
+use lumenark_services::{
+    Destination, FailedFile, ImportCandidate, ImportJob, ImportOptions, ImportScan, ImportSource,
+    ScanUpdate, UsbCamera, find_devices, is_on_camera,
+};
+
+use crate::app::LumenarkApp;
+use crate::import::{ImportSettings, ui_files};
+use crate::library_sidebar::{Node, NodeTree};
+use crate::library_view::{
+    FOOTER, GridLayout, paint_badge, paint_no_preview, paint_texture, photo_count,
+};
+use crate::tasks::{TaskError, TaskResult};
+
+/// How many thumbnails are kept, which is more than fit on a screen.
+const MAX_KEPT: usize = 600;
+/// Photos that are not imported are darker.
+const UNSELECTED: Color32 = Color32::from_gray(90);
+
+/// A photo at the source.
+struct Item {
+    candidate: ImportCandidate,
+    is_selected: bool,
+    texture: Option<egui::TextureHandle>,
+    has_failed: bool,
+    /// When it was last shown.
+    last_use: u64,
+}
+
+/// The photos at the source, and which of them the user wants.
+#[derive(Default)]
+pub(crate) struct PhotoList {
+    items: Vec<Item>,
+    /// Positions of photos that match the filter.
+    visible: Vec<usize>,
+    only_new: bool,
+    format: Option<ImageFormat>,
+    /// Formats of all photos. Empty if there is only one.
+    formats: Vec<ImageFormat>,
+    /// Where a range of photos starts.
+    last_click: Option<usize>,
+    frame: u64,
+}
+
+impl PhotoList {
+    fn new(candidates: Vec<ImportCandidate>, only_new: bool) -> Self {
+        let mut formats: Vec<_> = candidates.iter().map(|photo| photo.format).collect();
+        formats.sort_by_key(|format| format.as_str());
+        formats.dedup();
+        if formats.len() == 1 {
+            formats.clear();
+        }
+        let items = candidates.into_iter().map(|candidate| Item {
+            candidate,
+            is_selected: true,
+            texture: None,
+            has_failed: false,
+            last_use: 0,
+        });
+        let mut list = Self {
+            items: items.collect(),
+            only_new,
+            formats,
+            ..Self::default()
+        };
+        list.apply_filter();
+        list
+    }
+
+    fn apply_filter(&mut self) {
+        let is_visible = |item: &Item| {
+            let is_new = item.candidate.is_imported != Some(true);
+            let has_format = self.format.is_none_or(|f| f == item.candidate.format);
+            (is_new || !self.only_new) && has_format
+        };
+        let items = self.items.iter().enumerate();
+        let visible = items.filter(|(_, item)| is_visible(item));
+        self.visible = visible.map(|(index, _)| index).collect();
+    }
+
+    /// Select or deselect everything that the user sees.
+    pub fn select_visible(&mut self, is_selected: bool) {
+        for &index in &self.visible {
+            self.items[index].is_selected = is_selected;
+        }
+    }
+
+    /// Change one photo, or with `is_range` all from the last one that was clicked.
+    fn click(&mut self, index: usize, is_range: bool) {
+        let position = |index| self.visible.iter().position(|other| *other == index);
+        if is_range
+            && let Some(last) = self.last_click
+            && let (Some(from), Some(to)) = (position(last), position(index))
+        {
+            let is_selected = self.items[last].is_selected;
+            for &index in &self.visible[from.min(to)..=from.max(to)] {
+                self.items[index].is_selected = is_selected;
+            }
+            return;
+        }
+        let item = &mut self.items[index];
+        item.is_selected = !item.is_selected;
+        self.last_click = Some(index);
+    }
+
+    /// Photos to import. Hidden ones are not, so that the user knows what happens.
+    fn selected(&self) -> impl Iterator<Item = &ImportCandidate> {
+        let visible = self.visible.iter().map(|index| &self.items[*index]);
+        visible
+            .filter(|item| item.is_selected)
+            .map(|item| &item.candidate)
+    }
+
+    fn unchecked(&self) -> usize {
+        let is_unchecked = |item: &&Item| item.candidate.is_imported.is_none();
+        self.items.iter().filter(is_unchecked).count()
+    }
+
+    /// Remember that photos are visible. Returns those without a thumbnail.
+    fn use_thumbnails(&mut self, shown: &[usize]) -> Vec<usize> {
+        self.frame += 1;
+        for &index in shown {
+            self.items[index].last_use = self.frame;
+        }
+        let loaded = |item: &&mut Item| item.texture.is_some();
+        let mut kept: Vec<_> = self.items.iter_mut().filter(loaded).collect();
+        if kept.len() > MAX_KEPT {
+            kept.sort_by_key(|item| item.last_use);
+            let count = kept.len() - MAX_KEPT / 2;
+            for item in kept.into_iter().take(count) {
+                if item.last_use < self.frame {
+                    item.texture = None;
+                }
+            }
+        }
+        let is_missing = |index: &usize| {
+            let item = &self.items[*index];
+            item.texture.is_none() && !item.has_failed
+        };
+        shown.iter().copied().filter(is_missing).collect()
+    }
+}
+
+/// What the user chose so far.
+#[derive(Default)]
+pub(crate) struct ImportView {
+    /// The folder to import, unless `camera` is set.
+    source: String,
+    camera: Option<UsbCamera>,
+    /// The source that `is_camera` is about.
+    checked_source: String,
+    is_camera: bool,
+    /// Connected cameras and memory cards. `None` while searching.
+    devices: Option<Vec<ImportSource>>,
+    /// Whether the user wants to search again.
+    searches: bool,
+    folder: Option<FolderId>,
+    /// Name of a new folder inside of `folder`.
+    new_folder: Option<String>,
+    recreates_folders: bool,
+    error: Option<String>,
+    /// What the list shows, and whether it includes subfolders.
+    scanned: Option<(ImportSource, bool)>,
+    scan: Option<ImportScan>,
+    /// Whether the list is not complete.
+    is_searching: bool,
+    pub photos: PhotoList,
+    unsupported: usize,
+    failed: Vec<FailedFile>,
+}
+
+impl ImportView {
+    /// End the scan. Waits for a camera, which other programs could not use otherwise.
+    pub fn close(self) {
+        if let Some(scan) = self.scan
+            && self.camera.is_some()
+        {
+            scan.stop();
+        }
+    }
+
+    fn read_updates(&mut self, ctx: &egui::Context, only_new: bool) {
+        let mut is_checked = false;
+        while let Some(update) = self.scan.as_ref().and_then(ImportScan::next_update) {
+            match update {
+                ScanUpdate::Found {
+                    candidates,
+                    unsupported,
+                    failed,
+                } => {
+                    self.photos = PhotoList::new(candidates, only_new);
+                    self.unsupported = unsupported;
+                    self.failed = failed;
+                    self.is_searching = false;
+                }
+                ScanUpdate::Checked { index, is_imported } => {
+                    self.photos.items[index].candidate.is_imported = Some(is_imported);
+                    is_checked = true;
+                }
+                ScanUpdate::Thumbnail { index, image } => {
+                    let item = &mut self.photos.items[index];
+                    item.has_failed = image.is_none();
+                    item.texture = image.map(|image| {
+                        let size = [image.width() as usize, image.height() as usize];
+                        let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &image);
+                        let options = egui::TextureOptions::LINEAR;
+                        ctx.load_texture("import_thumbnail", pixels, options)
+                    });
+                }
+                ScanUpdate::Failed(e) => {
+                    self.error = Some(e.to_string());
+                    self.is_searching = false;
+                }
+            }
+        }
+        if is_checked && only_new {
+            self.photos.apply_filter();
+        }
+    }
+
+    /// What the user chose as source. `None` if there is nothing yet.
+    fn chosen_source(&self, settings: &ImportSettings) -> Option<(ImportSource, bool)> {
+        if let Some(camera) = &self.camera {
+            return Some((ImportSource::Camera(camera.clone()), true));
+        }
+        let folder = self.source.trim();
+        let source = ImportSource::Folder(folder.into());
+        (!folder.is_empty()).then_some((source, settings.include_subfolders))
+    }
+
+    /// Why the import cannot start, if so.
+    fn missing_choice(&self, settings: &ImportSettings) -> Option<&'static str> {
+        let copies_files = settings.copies_files || self.is_on_camera();
+        if self.photos.selected().next().is_none() {
+            Some("Select the photos to import first")
+        } else if copies_files && settings.destination.trim().is_empty() {
+            Some("Choose the folder for the photos first")
+        } else if self
+            .new_folder
+            .as_ref()
+            .is_some_and(|name| name.trim().is_empty())
+        {
+            Some("Enter a name for the new folder first")
+        } else {
+            None
+        }
+    }
+
+    fn is_on_camera(&self) -> bool {
+        self.is_camera || self.camera.is_some()
+    }
+
+    /// Returns whether the user is typing, so that the source is not complete.
+    fn ui_source(&mut self, ui: &mut egui::Ui, settings: &mut ImportSettings) -> bool {
+        ui.strong("From");
+        let mut is_typing = false;
+        ui.add_enabled_ui(self.camera.is_none(), |ui| {
+            is_typing = ui_folder_field(ui, &mut self.source, "Folder with photos");
+        });
+        for device in self.devices.iter().flatten() {
+            match device {
+                ImportSource::Folder(card) => {
+                    let name = card.parent().unwrap_or(card).display();
+                    let is_chosen = self.camera.is_none() && Path::new(&self.source) == card;
+                    let button = egui::Button::new(format!("Memory card: {name}"));
+                    if ui.add(button.selected(is_chosen)).clicked() {
+                        self.camera = None;
+                        self.source = card.display().to_string();
+                    }
+                }
+                ImportSource::Camera(camera) => {
+                    let is_chosen = self.camera.as_ref() == Some(camera);
+                    let button = egui::Button::new(format!("Camera: {}", camera.name));
+                    if ui.add(button.selected(is_chosen)).clicked() {
+                        // A second click goes back to the folder.
+                        self.camera = (!is_chosen).then(|| camera.clone());
+                    }
+                }
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            let Some(devices) = &self.devices else {
+                ui.weak("Looking for cameras and memory cards…");
+                return;
+            };
+            if devices.is_empty() {
+                ui.weak("No camera or memory card is connected.");
+            }
+            self.searches = ui.small_button("Search again").clicked();
+        });
+        ui.add_enabled_ui(self.camera.is_none(), |ui| {
+            ui.checkbox(&mut settings.include_subfolders, "Include subfolders");
+        });
+        // Looking at a memory card can be slow, so not in every frame.
+        if self.source != self.checked_source {
+            self.checked_source.clone_from(&self.source);
+            self.is_camera = is_on_camera(Path::new(self.source.trim()));
+        }
+        is_typing
+    }
+
+    fn ui_destination(&self, ui: &mut egui::Ui, settings: &mut ImportSettings) {
+        ui.strong("Files");
+        let is_camera = self.is_on_camera();
+        let copies_files = settings.copies_files || is_camera;
+        ui.add_enabled_ui(!is_camera, |ui| {
+            let button = ui.radio(!copies_files, "Leave them where they are");
+            let button = button.on_disabled_hover_text(
+                "Photos on a camera or memory card must be copied, \
+                 because it will not always be connected",
+            );
+            if button.clicked() {
+                settings.copies_files = false;
+            }
+        });
+        for (removes_source, name, hint) in [
+            (false, "Copy them to a folder", "The source stays as it is"),
+            (
+                true,
+                "Move them to a folder",
+                "Each photo is deleted from the source after checking its copy",
+            ),
+        ] {
+            let is_chosen = copies_files && settings.removes_source == removes_source;
+            if ui.radio(is_chosen, name).on_hover_text(hint).clicked() {
+                settings.removes_source = removes_source;
+                // Cameras do not change the choice for folders.
+                settings.copies_files |= !is_camera;
+            }
+        }
+        ui.add_enabled_ui(copies_files, |ui| {
+            ui_folder_field(ui, &mut settings.destination, "Folder for the photos");
+            ui.checkbox(
+                &mut settings.by_date,
+                "Use subfolders for year, month, and day",
+            );
+        });
+    }
+
+    fn ui_library_folder(&mut self, ui: &mut egui::Ui, folders: &NodeTree) {
+        ui.strong("Folder in the library");
+        let selected = self.folder.map(|id| folders.path(Node::Folder(id)));
+        egui::ComboBox::from_id_salt("import_folder")
+            .selected_text(selected.unwrap_or_else(|| "None".to_string()))
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.folder, None, "None");
+                for entry in folders.all() {
+                    if let Node::Folder(id) = entry.node
+                        && !entry.is_smart
+                    {
+                        let name = folders.path(entry.node);
+                        ui.selectable_value(&mut self.folder, Some(id), name);
+                    }
+                }
+            });
+        let mut creates_folder = self.new_folder.is_some();
+        let text = if self.folder.is_some() {
+            "Create a new folder in it"
+        } else {
+            "Create a new folder"
+        };
+        if ui.checkbox(&mut creates_folder, text).changed() {
+            self.new_folder = creates_folder.then(String::new);
+        }
+        if let Some(name) = &mut self.new_folder {
+            ui.add(
+                egui::TextEdit::singleline(name)
+                    .hint_text("Name of the folder")
+                    .desired_width(f32::INFINITY),
+            );
+        }
+        ui.checkbox(
+            &mut self.recreates_folders,
+            "Create the folders of the source",
+        );
+    }
+
+    /// Render what the grid shows. Returns the new width of the photos.
+    fn ui_filter(&mut self, ui: &mut egui::Ui, settings: &mut ImportSettings, width: &mut f32) {
+        let photos = &mut self.photos;
+        ui.horizontal_wrapped(|ui| {
+            let mut has_changed = ui
+                .checkbox(&mut settings.only_new, "Only new photos")
+                .changed();
+            if !photos.formats.is_empty() {
+                let name = |format: Option<ImageFormat>| {
+                    format.map_or("All formats".into(), |f| f.as_str().to_uppercase())
+                };
+                egui::ComboBox::from_id_salt("import_format")
+                    .selected_text(name(photos.format))
+                    .show_ui(ui, |ui| {
+                        let formats = photos.formats.iter().copied().map(Some);
+                        for format in std::iter::once(None).chain(formats) {
+                            let choice =
+                                ui.selectable_value(&mut photos.format, format, name(format));
+                            has_changed |= choice.changed();
+                        }
+                    });
+            }
+            if has_changed {
+                photos.only_new = settings.only_new;
+                photos.apply_filter();
+            }
+            ui.separator();
+            let has_photos = !photos.visible.is_empty();
+            for (name, is_selected) in [("Select all", true), ("Select none", false)] {
+                if ui
+                    .add_enabled(has_photos, egui::Button::new(name))
+                    .clicked()
+                {
+                    photos.select_visible(is_selected);
+                }
+            }
+            let slider = egui::Slider::new(width, 120.0..=360.0).show_value(false);
+            ui.add(slider).on_hover_text("Size of the photos");
+        });
+        ui.horizontal_wrapped(|ui| {
+            let (shown, all) = (photos.visible.len(), photos.items.len());
+            let selected = photos.selected().count();
+            if all > 0 {
+                ui.weak(format!("{shown} of {all} shown, {selected} selected"));
+            }
+            let unchecked = photos.unchecked();
+            if unchecked > 0 {
+                let checked = all - unchecked;
+                ui.weak(format!("Comparing with the library: {checked} of {all}"));
+            }
+            if self.unsupported > 0 {
+                ui.weak(format!("In other formats: {}", self.unsupported));
+            }
+            if !self.failed.is_empty() {
+                let color = ui.visuals().error_fg_color;
+                let text = format!("Folders that could not be read: {}", self.failed.len());
+                ui.colored_label(color, text)
+                    .on_hover_ui(|ui| ui_files(ui, "Not read", &self.failed));
+            }
+        });
+    }
+
+    fn ui_grid(&mut self, ui: &mut egui::Ui, cell_width: f32) {
+        if self.photos.visible.is_empty() {
+            ui.vertical_centered(|ui| {
+                ui.add_space(ui.available_height() * 0.35);
+                if self.is_searching {
+                    ui.spinner();
+                    ui.label("Looking for photos…");
+                } else if let Some(error) = &self.error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                } else if self.scanned.is_none() {
+                    ui.label("Choose a camera or a folder with photos.");
+                } else if self.photos.items.is_empty() {
+                    ui.label("There are no photos here.");
+                } else {
+                    ui.label("No photo matches the filter.");
+                }
+            });
+            return;
+        }
+        let photos = &mut self.photos;
+        let layout = GridLayout::new(ui.available_width(), cell_width, photos.visible.len());
+        let (mut shown, mut clicked) = (Vec::new(), None);
+        egui::ScrollArea::vertical()
+            .id_salt("import_photos")
+            .auto_shrink(false)
+            .show_viewport(ui, |ui, viewport| {
+                ui.set_height(layout.height());
+                ui.set_width(ui.available_width());
+                let origin = ui.max_rect().min;
+                for position in layout.shown(viewport) {
+                    let index = photos.visible[position];
+                    shown.push(index);
+                    let rect = layout.rect(origin, position);
+                    if ui_photo(ui, &photos.items[index], index, rect).clicked() {
+                        clicked = Some(index);
+                    }
+                }
+            });
+        if let Some(index) = clicked {
+            photos.click(index, ui.input(|i| i.modifiers.shift));
+        }
+        let missing = photos.use_thumbnails(&shown);
+        if let Some(scan) = &self.scan {
+            scan.request_thumbnails(missing);
+        }
+    }
+}
+
+/// Render one photo of the grid.
+fn ui_photo(ui: &egui::Ui, item: &Item, index: usize, rect: Rect) -> egui::Response {
+    let name = item.candidate.name();
+    let response = ui.interact(rect, ui.scope_id().with(index), Sense::click());
+    let is_selected = item.is_selected;
+    response.widget_info(|| {
+        let kind = egui::Role::CheckBox;
+        egui::WidgetInfo::selected(kind, true, is_selected, &name)
+    });
+    let visuals = ui.visuals();
+    let painter = ui.painter_at(rect.expand(1.0));
+    let highlight = visuals.selection.bg_fill;
+    painter.rect_filled(rect, 4.0, visuals.widgets.inactive.weak_bg_fill);
+    let area = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - FOOTER));
+    let area = area.shrink(4.0);
+    let weak = visuals.weak_text_color();
+    if let Some(texture) = &item.texture {
+        let tint = if is_selected {
+            Color32::WHITE
+        } else {
+            UNSELECTED
+        };
+        paint_texture(&painter, texture, area, tint);
+    } else if item.has_failed {
+        paint_no_preview(&painter, area, weak);
+    }
+
+    let mark = Rect::from_min_size(area.min + vec2(4.0, 4.0), vec2(18.0, 18.0));
+    let (fill, border) = if is_selected {
+        (highlight, highlight)
+    } else {
+        (Color32::from_black_alpha(150), Color32::from_gray(200))
+    };
+    let stroke = egui::Stroke::new(1.5, border);
+    painter.rect(mark, 3.0, fill, stroke, egui::StrokeKind::Inside);
+    if is_selected {
+        let color = visuals.selection.stroke.color;
+        let line = |points| painter.line_segment(points, egui::Stroke::new(2.0, color));
+        let [start, corner, end] =
+            [(4.0, 9.5), (7.5, 13.0), (14.0, 5.5)].map(|(x, y)| mark.min + vec2(x, y));
+        line([start, corner]);
+        line([corner, end]);
+        let stroke = egui::Stroke::new(2.0, highlight);
+        painter.rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
+    }
+    if item.candidate.is_imported == Some(true) {
+        let (corner, align) = (area.right_top(), Align2::RIGHT_TOP);
+        paint_badge(&painter, corner, align, "In library", Color32::WHITE);
+    }
+    let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER), rect.max);
+    let line = line.shrink2(vec2(8.0, 0.0));
+    let font = FontId::proportional(12.0);
+    ui.painter_at(line.intersect(ui.clip_rect())).text(
+        line.left_center(),
+        Align2::LEFT_CENTER,
+        &name,
+        font,
+        weak,
+    );
+    response.on_hover_text_at_pointer(item.candidate.path.display().to_string())
+}
+
+/// Render a field for the path of a folder, with a button to choose it. Returns whether the user
+/// is typing.
+fn ui_folder_field(ui: &mut egui::Ui, path: &mut String, hint: &str) -> bool {
+    ui.horizontal(|ui| {
+        let field = ui.add(
+            egui::TextEdit::singleline(path)
+                .hint_text(hint)
+                .desired_width(ui.available_width() - 80.0),
+        );
+        if ui.button("Choose…").clicked() {
+            let mut dialog = rfd::FileDialog::new();
+            if Path::new(path).is_dir() {
+                dialog = dialog.set_directory(&*path);
+            }
+            if let Some(folder) = dialog.pick_folder() {
+                *path = folder.display().to_string();
+            }
+        }
+        field.has_focus()
+    })
+    .inner
+}
+
+impl LumenarkApp {
+    /// Let the user choose what to import. `folder` is the suggested virtual folder.
+    pub(crate) fn open_import_view(&mut self, ctx: &egui::Context, folder: Option<FolderId>) {
+        if self.import.is_running() {
+            self.show_status("Wait until the current import is finished");
+            return;
+        }
+        if self.settings.import.destination.is_empty()
+            && let Some(folders) = directories::UserDirs::new()
+            && let Some(pictures) = folders.picture_dir()
+        {
+            let suggestion = pictures.join("Lumenark");
+            self.settings.import.destination = suggestion.display().to_string();
+        }
+        self.finish_descriptions(&[]);
+        self.import.view = Some(ImportView {
+            folder,
+            ..Default::default()
+        });
+        self.search_devices(ctx);
+    }
+
+    fn search_devices(&mut self, ctx: &egui::Context) {
+        self.tasks
+            .run(ctx, || Ok(find_devices()), TaskResult::Devices);
+    }
+
+    pub(crate) fn show_devices(&mut self, result: Result<Vec<ImportSource>, TaskError>) {
+        if let Some(view) = &mut self.import.view {
+            view.devices = Some(result.unwrap_or_default());
+        }
+    }
+
+    /// Render the view instead of the Library.
+    pub(crate) fn ui_import_view(&mut self, ui: &mut egui::Ui) {
+        let Some(view) = &mut self.import.view else {
+            return;
+        };
+        let ctx = ui.ctx().clone();
+        let settings = &mut self.settings.import;
+        let folders = Rc::clone(&self.library.folders);
+        view.read_updates(&ctx, settings.only_new);
+
+        let (mut is_typing, mut starts, mut closes) = (false, false, false);
+        egui::Panel::right("import_choices")
+            .default_size(320.0)
+            .size_range(260.0..=520.0)
+            .show(ui, |ui| {
+                egui::Panel::bottom("import_buttons").show(ui, |ui| {
+                    ui.add_space(6.0);
+                    let count = view.photos.selected().count();
+                    let missing = view.missing_choice(settings);
+                    let button = egui::Button::new(format!("Import {}", photo_count(count)));
+                    let size = [ui.available_width(), 28.0];
+                    let button = ui
+                        .add_enabled_ui(missing.is_none(), |ui| ui.add_sized(size, button))
+                        .inner;
+                    starts = button
+                        .on_disabled_hover_text(missing.unwrap_or_default())
+                        .clicked();
+                    let size = [ui.available_width(), 24.0];
+                    closes = ui
+                        .add_sized(size, egui::Button::new("Cancel"))
+                        .on_hover_text("Back to the library (Esc)")
+                        .clicked();
+                    ui.add_space(4.0);
+                });
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.add_space(6.0);
+                        ui.heading("Import photos");
+                        ui.add_space(6.0);
+                        is_typing = view.ui_source(ui, settings);
+                        ui.separator();
+                        view.ui_destination(ui, settings);
+                        ui.separator();
+                        view.ui_library_folder(ui, &folders);
+                        if !view.photos.items.is_empty()
+                            && let Some(error) = &view.error
+                        {
+                            ui.add_space(4.0);
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                    });
+            });
+        let cell_width = &mut self.library.cell_width;
+        egui::Panel::top("import_filter").show(ui, |ui| {
+            ui.add_space(4.0);
+            view.ui_filter(ui, settings, cell_width);
+            ui.add_space(4.0);
+        });
+        egui::CentralPanel::default().show(ui, |ui| view.ui_grid(ui, *cell_width));
+
+        if std::mem::take(&mut view.searches) {
+            view.devices = None;
+            // Photos may have been added as well.
+            view.scanned = None;
+            self.search_devices(&ctx);
+        }
+        if !is_typing {
+            self.scan_source(&ctx);
+        }
+        if starts {
+            self.start_import(&ctx);
+        } else if closes {
+            self.import.view = None;
+        }
+    }
+
+    /// List the photos of the source if the user chose another one.
+    fn scan_source(&mut self, ctx: &egui::Context) {
+        let (Some(catalog), Some(view)) = (&self.catalog, &mut self.import.view) else {
+            return;
+        };
+        let source = view.chosen_source(&self.settings.import);
+        if source == view.scanned {
+            return;
+        }
+        view.scanned.clone_from(&source);
+        view.photos = PhotoList::default();
+        (view.error, view.is_searching) = (None, false);
+        (view.unsupported, view.failed) = (0, Vec::new());
+        let previous = view.scan.take();
+        let Some((source, include_subfolders)) = source else {
+            return;
+        };
+        if let ImportSource::Folder(folder) = &source
+            && !folder.is_dir()
+        {
+            view.error = Some(format!("This folder does not exist: {}", folder.display()));
+            return;
+        }
+        view.is_searching = true;
+        let renderer = Arc::clone(&self.renderer);
+        let on_change = {
+            let ctx = ctx.clone();
+            move || ctx.request_repaint()
+        };
+        view.scan = Some(ImportScan::start(
+            catalog,
+            renderer,
+            source,
+            include_subfolders,
+            previous,
+            on_change,
+        ));
+    }
+
+    fn start_import(&mut self, ctx: &egui::Context) {
+        let (Some(catalog), Some(view)) = (&self.catalog, &mut self.import.view) else {
+            return;
+        };
+        let settings = &self.settings.import;
+        // What the list shows, even if the user is typing another folder.
+        let Some((source, include_subfolders)) = view.scanned.clone() else {
+            return;
+        };
+        let selection: HashSet<PathBuf> = view
+            .photos
+            .selected()
+            .map(|photo| photo.path.clone())
+            .collect();
+        let copies_files = settings.copies_files || view.is_on_camera();
+        let destination = Destination {
+            path: settings.destination.trim().into(),
+            by_date: settings.by_date,
+            remove_source: settings.removes_source,
+        };
+        let new_folder = view.new_folder.as_ref();
+        let options = ImportOptions {
+            source,
+            include_subfolders,
+            selection: Some(selection),
+            destination: copies_files.then_some(destination),
+            folder: view.folder,
+            new_folder: new_folder.map(|name| name.trim().to_string()),
+            recreate_folders: view.recreates_folders,
+            template: self.settings.description_template.clone(),
+        };
+        match ImportJob::new(catalog, options) {
+            Ok(job) => {
+                let scan = view.scan.take();
+                self.import.view = None;
+                self.run_import(ctx, job, scan);
+            }
+            Err(e) => view.error = Some(e.to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn list(photos: &[(&str, ImageFormat, Option<bool>)]) -> PhotoList {
+        let candidates = photos
+            .iter()
+            .map(|&(name, format, is_imported)| ImportCandidate {
+                path: Path::new("/card").join(name),
+                format,
+                is_imported,
+            });
+        PhotoList::new(candidates.collect(), false)
+    }
+
+    fn selected(list: &PhotoList) -> Vec<String> {
+        list.selected().map(ImportCandidate::name).collect()
+    }
+
+    #[test]
+    fn test_only_visible_photos_are_selected_and_imported() {
+        let (jpeg, raw) = (ImageFormat::Jpeg, ImageFormat::Cr3);
+        let mut list = list(&[
+            ("1.cr3", raw, Some(false)),
+            ("1.jpg", jpeg, Some(true)),
+            ("2.cr3", raw, None),
+            ("2.jpg", jpeg, Some(false)),
+        ]);
+        assert_eq!(selected(&list).len(), 4);
+        assert_eq!((list.formats.len(), list.unchecked()), (2, 1));
+
+        // Photos count as new until they were compared.
+        list.only_new = true;
+        list.apply_filter();
+        assert_eq!(selected(&list), ["1.cr3", "2.cr3", "2.jpg"]);
+        list.format = Some(raw);
+        list.apply_filter();
+        list.select_visible(false);
+        assert!(selected(&list).is_empty());
+        list.click(2, false);
+        assert_eq!(selected(&list), ["2.cr3"]);
+
+        // What was hidden did not change.
+        (list.only_new, list.format) = (false, None);
+        list.apply_filter();
+        assert_eq!(selected(&list), ["1.jpg", "2.cr3", "2.jpg"]);
+    }
+
+    #[test]
+    fn test_ranges_get_the_state_of_the_first_photo() {
+        let names = ["a", "b", "c", "d"].map(|name| (name, ImageFormat::Png, None));
+        let mut list = list(&names);
+        assert!(list.formats.is_empty());
+        list.click(1, false);
+        list.click(3, true);
+        assert_eq!(selected(&list), ["a"]);
+        list.click(1, false);
+        list.click(2, true);
+        assert_eq!(selected(&list), ["a", "b", "c"]);
+    }
+}

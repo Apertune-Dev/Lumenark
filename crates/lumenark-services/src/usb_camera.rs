@@ -13,7 +13,7 @@ use pollster::block_on;
 use tracing::warn;
 
 use crate::error::ServiceError;
-use crate::photo_import::{CAMERA_FOLDER, ImportProgress};
+use crate::photo_import::{CAMERA_FOLDER, FailedFile, ImportProgress};
 
 /// How long to wait for a camera to stop sending a file.
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(2);
@@ -24,6 +24,16 @@ pub struct UsbCamera {
     pub name: String,
     /// Where it is plugged in.
     pub(crate) location: u64,
+}
+
+impl UsbCamera {
+    /// Tell the user about files and folders that the camera did not describe.
+    pub(crate) fn unreadable_files(&self, count: usize) -> Option<FailedFile> {
+        (count > 0).then(|| FailedFile {
+            path: PathBuf::from(&self.name),
+            reason: format!("The camera could not describe {count} files or folders"),
+        })
+    }
 }
 
 /// Cameras and phones that are connected by USB now. Memory cards and cameras that
@@ -58,9 +68,23 @@ impl CameraFile {
         &self.object.filename
     }
 
-    /// Where the file is, for the user.
+    pub fn size(&self) -> u64 {
+        self.object.size
+    }
+
+    /// When the photo was taken, unless the camera changed the file later.
+    pub fn time(&self) -> Option<NaiveDateTime> {
+        let time = self.object.modified.or(self.object.created)?;
+        Some(local_time(time)?.naive_local())
+    }
+
+    /// Where the file is, for the user. Different for each file, also if two memory cards have
+    /// the same names.
     pub fn display_path(&self, camera: &UsbCamera) -> PathBuf {
         let mut path = PathBuf::from(&camera.name);
+        if self.storage > 0 {
+            path.push(format!("Card {}", self.storage + 1));
+        }
         path.extend(&self.folders);
         path.join(self.name())
     }
@@ -138,6 +162,12 @@ impl CameraConnection {
             key(a).cmp(&key(b)).then_with(|| a.name().cmp(b.name()))
         });
         Ok((files, unreadable))
+    }
+
+    /// Get the small picture that the camera has made for a photo.
+    pub fn thumbnail(&self, file: &CameraFile) -> Result<Vec<u8>, ServiceError> {
+        let storage = &self.storages[file.storage];
+        Ok(block_on(storage.thumbnail(file.object.handle))?)
     }
 
     /// Copy a file from the camera to a new file in `folder`.
@@ -247,6 +277,33 @@ fn local_time(time: DateTime) -> Option<chrono::DateTime<Local>> {
         NaiveDate::from_ymd_opt(time.year.into(), time.month.into(), time.day.into())?
             .and_hms_opt(time.hour.into(), time.minute.into(), time.second.into())?;
     time.and_local_timezone(Local).earliest()
+}
+
+/// Connect a camera that has the files of a folder.
+#[cfg(test)]
+pub(crate) fn simulate_camera(folder: PathBuf) -> UsbCamera {
+    use mtp_rs::virtual_device::{
+        VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device,
+    };
+    let model = format!("Camera {}", ImageId::new());
+    let device = register_virtual_device(&VirtualDeviceConfig {
+        serial: model.clone(),
+        model: model.clone(),
+        storages: vec![VirtualStorageConfig {
+            description: "Card".into(),
+            capacity: 1 << 30,
+            backing_dir: folder,
+            read_only: false,
+        }],
+        watch_backing_dirs: false,
+        android: false,
+        ..Default::default()
+    });
+    // Not found by searching, because this fails on systems without USB.
+    UsbCamera {
+        name: model,
+        location: device.location_id,
+    }
 }
 
 #[cfg(test)]

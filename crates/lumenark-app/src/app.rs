@@ -24,7 +24,7 @@ use crate::description_editor::DescriptionReader;
 use crate::develop_tabs::DevelopTab;
 use crate::filmstrip;
 use crate::histogram::HistogramView;
-use crate::import_dialog::Import;
+use crate::import::Import;
 use crate::layers_panel::LayerSelection;
 use crate::lens_panel::LensPanel;
 use crate::library_view::LibraryView;
@@ -1897,7 +1897,7 @@ impl eframe::App for LumenarkApp {
             Module::Develop => self.ui_editor(ui),
             Module::Export => self.ui_export(ui),
         }
-        self.ui_import(ctx);
+        self.ui_import_report(ctx);
         self.ui_backups(ctx);
         self.ui_sidecar_questions(ctx);
         self.ui_description_question(ctx);

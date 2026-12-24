@@ -13,7 +13,7 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
-use crate::import_dialog::ui_files;
+use crate::import::ui_files;
 use crate::library_sidebar::ui_confirm;
 use crate::tasks::{TaskError, TaskResult};
 

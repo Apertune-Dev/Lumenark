@@ -12,6 +12,7 @@ mod export;
 mod export_preset;
 mod history;
 mod import;
+mod import_scan;
 mod layers;
 mod library;
 mod onnx_provider;
@@ -40,6 +41,7 @@ pub use export::{
 pub use export_preset::{ExportPreset, builtin_presets};
 pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded};
+pub use import_scan::{ImportCandidate, ImportScan, ScanUpdate};
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,
     extend_brush_stroke, group_layers, move_layer_to, remove_layer, remove_mask_component,

@@ -16,7 +16,9 @@ JPEG, PNG, TIFF, WebP, or AVIF (8-bit) with their metadata, with 16 bits per cha
 DNG export copies the original RAW file. Mass export from the Library supports presets
 (Instagram, Web, Print, Email, DNG Archive) with resize and overwrite policies:
 
-- **Library:** import from folders, memory cards, and USB cameras, thumbnails, virtual
+- **Import:** see the photos of a folder, memory card, or USB camera before importing them, select
+  some, hide those that are in the library, and put them into a new folder
+- **Library:** thumbnails, virtual
   folders, smart folders, keywords, ratings, color labels, flags, a filter, a loupe
   view (L key) for culling, and a compare view (C key) with synchronized zoom
 - **Adjustments:** white balance, light, curves, color, color mixer, and color grading with
@@ -76,6 +78,7 @@ fallback. There is no release yet.
 | Catalog backups | Backups when closing and by hand, restoring, and help if the catalog is damaged | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/catalog-backup/)) |
 | XMP metadata | Sidecars and XMP inside of photos are read when importing. Sidecars are written after changes if turned on, and re-imported on request. Exports contain all, none, or chosen metadata | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/xmp-sidecars/)) |
 | Metadata editing | Titles, captions, creators, copyright, and locations of one or many photos, filled in when importing, and found by the search | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/metadata-editing/)) |
+| Import view | Choose photos by thumbnail before importing them, with filters, copy or move, and a new virtual folder | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-view/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -114,7 +117,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |
 | Importing by USB was tested with a simulated camera only | Before the first release (needs hardware) |
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
-| Photos on a USB camera cannot be selected or previewed before the import. All of them are imported, and downloaded again to find duplicates | Unassigned |
+| Photos on a USB camera are recognized by name, size, and time only. Those that are imported again are downloaded to find duplicates. Their previews can be sideways, and some cameras have none | Unassigned |
+| RAW and JPEG files of the same photo are separate when importing | Unassigned |
 | Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files are found again only by importing their new folder | Unassigned |
