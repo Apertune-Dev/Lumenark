@@ -17,6 +17,7 @@ use tracing::warn;
 use crate::ai_settings::AiSettings;
 use crate::develop_tabs::DevelopTab;
 use crate::import::ImportSettings;
+use crate::tether::TetherSettings;
 use crate::theme::ThemePreset;
 use crate::watch::WatchSettings;
 
@@ -57,6 +58,7 @@ pub struct Settings {
     pub ai: AiSettings,
     pub import: ImportSettings,
     pub watch: WatchSettings,
+    pub tether: TetherSettings,
     pub backup: BackupSettings,
     pub sidecars: SidecarSettings,
     /// For imported photos.
@@ -171,6 +173,7 @@ impl Default for Settings {
             ai: AiSettings::default(),
             import: ImportSettings::default(),
             watch: WatchSettings::default(),
+            tether: TetherSettings::default(),
             backup: BackupSettings::default(),
             sidecars: SidecarSettings::default(),
             description_template: Default::default(),

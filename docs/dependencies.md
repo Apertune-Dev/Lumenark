@@ -60,7 +60,8 @@ safe Rust wrappers but are flagged below.
 |---|---|---|---|
 | Import from USB cameras and phones | `mtp-rs` | MIT OR Apache-2.0 | MTP and PTP in pure Rust (ADR-017). The feature `virtual-device` simulates a camera in tests |
 | Waiting for camera requests | `pollster` | Apache-2.0 OR MIT | See above. Imports run on a thread of their own |
-| Tethered capture (planned) | `gphoto2` (gphoto2-rs) | LGPLv2.1 (libgphoto2) ⚠️ | C dep. |
+| Tethered capture | libgphoto2 2.5, loaded with `libloading` | LGPLv2.1 (libgphoto2) ⚠️, ISC (`libloading`) | Not linked and not shipped. Users install it. Not on Windows (ADR-030) |
+| Freeing memory of libgphoto2 | `libc` | MIT OR Apache-2.0 | Not on Windows. Already used by other dependencies |
 | Async runtime | `tokio` | MIT | All async I/O |
 
 ## AI Integration
@@ -112,8 +113,8 @@ Items marked **⚠️** require license review before inclusion:
 - **RAW decoders:** LibRaw, `rawloader`, `rawler`, and `quickraw` are under the LGPL.
   An earlier version of this file listed `rawloader` as MIT/Apache-2.0, which was wrong.
   They are not used (ADR-016).
-- **libgphoto2**: LGPLv2.1. Dynamic linking is standard practice and compatible
-  with Apache-2.0 distribution. Planned only for tethered capture. Importing uses
+- **libgphoto2**: LGPLv2.1. Loaded while the app runs if the user has installed it, and
+  not part of any download (ADR-030). Used only for tethered capture. Importing uses
   `mtp-rs`.
 - **lcms2**: MIT licensed — fully compatible with Apache-2.0.
 - **lensfun**: The library is under the LGPLv3 and not used. The database is under

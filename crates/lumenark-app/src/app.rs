@@ -39,6 +39,7 @@ use crate::screen_map::ScreenMap;
 use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
 use crate::sidecar_writer::SidecarWriter;
 use crate::tasks::{TaskError, TaskResult, Tasks};
+use crate::tether::Tether;
 use crate::theme::{self, ThemePreset};
 use crate::thumbnail_textures::ThumbnailTextures;
 use crate::watch::Watch;
@@ -104,6 +105,7 @@ pub struct LumenarkApp {
     pub(crate) library: LibraryView,
     pub(crate) import: Import,
     pub(crate) watch: Watch,
+    pub(crate) tether: Tether,
     pub(crate) backup_window: BackupWindow,
     pub(crate) sidecars: SidecarWriter,
     pub(crate) missing_files: MissingFiles,
@@ -232,6 +234,7 @@ impl LumenarkApp {
             library: LibraryView::new(ThumbnailTextures::new(Thumbnails::new(thumbnail_path()))),
             import: Import::default(),
             watch: Watch::default(),
+            tether: Tether::default(),
             backup_window: BackupWindow::default(),
             sidecars: SidecarWriter::default(),
             missing_files: MissingFiles::default(),
@@ -1315,6 +1318,7 @@ impl LumenarkApp {
         if self.rebinding_shortcut.is_some() {
             return;
         }
+        self.handle_capture_shortcut(ctx);
         if self.module == Module::Library {
             self.handle_library_shortcuts(ctx);
             return;
@@ -1904,6 +1908,7 @@ impl eframe::App for LumenarkApp {
         let ctx = &ui.ctx().clone();
 
         self.handle_finished_tasks(ctx);
+        self.handle_tethering(ctx);
         self.handle_watched_photos(ctx);
 
         // Keyboard shortcuts.
@@ -1945,6 +1950,7 @@ impl eframe::App for LumenarkApp {
         self.ui_description_question(ctx);
         self.ui_time_dialog(ctx);
         self.ui_watch_dialog(ctx);
+        self.ui_tether_dialogs(ctx);
         self.ui_project_settings_dialog(ctx);
 
         // Settings overlay window
@@ -1979,7 +1985,9 @@ impl eframe::App for LumenarkApp {
     fn on_exit(&mut self) {
         // The app ends once all tasks have.
         self.import.cancel();
-        self.watch.stop();
+        if !self.tether.is_running() {
+            self.watch.stop();
+        }
         self.missing_files.cancel();
         self.description_reader.cancel();
         self.finish_descriptions(&[]);
@@ -1993,6 +2001,7 @@ impl eframe::App for LumenarkApp {
                 .show();
         }
         self.end_export();
+        self.tether.end();
         self.watch.end();
     }
 }

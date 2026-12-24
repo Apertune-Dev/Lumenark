@@ -20,7 +20,7 @@ This file provides project-level context for OpenSpec tooling and AI agents.
 - **GPU compute:** `wgpu`
 - **Catalog DB:** SQLite (`rusqlite`)
 - **RAW decoding:** `flashraw`
-- **Camera I/O:** `mtp-rs` (import), `gphoto2` (tethering, planned)
+- **Camera I/O:** `mtp-rs` (import), libgphoto2 (tethering, not on Windows)
 - **AI runtime:** `candle` + `ort` (local), `reqwest` (hosted APIs)
 - **MCP:** `rmcp` (official Rust MCP SDK)
 - **Async:** `tokio`

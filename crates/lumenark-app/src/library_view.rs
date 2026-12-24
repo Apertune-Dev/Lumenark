@@ -379,7 +379,10 @@ impl LumenarkApp {
             self.ui_filter(ui);
             ui.add_space(4.0);
         });
-        if self.compare_active {
+        self.ui_tether_panel(ui);
+        if self.tether.is_live() {
+            egui::CentralPanel::default().show(ui, |ui| self.ui_live_view(ui));
+        } else if self.compare_active {
             egui::CentralPanel::default().show(ui, |ui| self.ui_library_compare(ui));
         } else if self.loupe_active {
             egui::CentralPanel::default().show(ui, |ui| self.ui_library_loupe(ui));

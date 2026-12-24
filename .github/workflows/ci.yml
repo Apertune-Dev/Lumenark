@@ -99,6 +99,13 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: echo "LUMENARK_REQUIRE_GPU=1" >> "$GITHUB_ENV"
 
+      # The app loads libgphoto2 while it runs, so building does not notice changes.
+      - name: Require libgphoto2
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get install -y libgphoto2-6t64
+          echo "LUMENARK_REQUIRE_GPHOTO2=1" >> "$GITHUB_ENV"
+
       - name: Run tests
         run: cargo test --workspace --all-targets --no-fail-fast
 

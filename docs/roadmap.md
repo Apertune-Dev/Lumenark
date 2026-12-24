@@ -131,9 +131,12 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
 | Photos on a USB camera are recognized by name, size, and time only. Those that are imported again are downloaded to find duplicates. Their previews can be sideways, and some cameras have none | Unassigned |
 | The JPEG of a RAW and JPEG pair cannot be shown or exported without separating the photos | Unassigned |
-| Tethering is missing: controlling a camera, live view, and sessions. A watched folder works with the software of the manufacturer instead | Needs a decision about the library for cameras |
+| Tethering is missing on Windows, because there is no official libgphoto2 for it (ADR-030). A watched folder works there, together with the software of the manufacturer | Needs somebody who builds libgphoto2 for Windows, and a solution for its USB driver |
+| Tethering was tested with simulated cameras only. Live view, white balance, and the focus mode have never been used with a real camera | Before the first release (needs hardware) |
+| macOS claims USB cameras for itself, which can block tethering as well | Unassigned |
+| Tethering cannot move the focus, take videos, or use wireless cameras. A camera must be connected again by hand after it was unplugged | Unassigned |
 | New photos in a watched folder take on the adjustments of the photo before them, but not its layers, repairs, crop, and lens corrections. If the user keeps editing an older photo, the changes do not reach the next one | Unassigned |
-| One folder can be watched at a time, and only until the app closes. A transfer that pauses for more than two seconds can be imported incomplete. Copied photos are then added once more when they are complete | Unassigned |
+| One folder can be watched at a time, not during a tethered session, and only until the app closes. A transfer that pauses for more than two seconds can be imported incomplete. Copied photos are then added once more when they are complete | Unassigned |
 | Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
