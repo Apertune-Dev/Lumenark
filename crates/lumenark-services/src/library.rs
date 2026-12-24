@@ -1668,6 +1668,9 @@ mod tests {
     }
 
     #[test]
+    // Comprehensive undo/redo state-machine test; the inline `step!` macro and
+    // long assert sequence are clearer kept together than split into helpers.
+    #[allow(clippy::cognitive_complexity)]
     fn test_undo_and_redo_changes_of_folders_and_keywords() {
         let (catalog, mut library, ids) = library(&["a.jpg", "b.jpg", "c.jpg"]);
         let mut states = vec![(None, tree_state(&library, &catalog))];
