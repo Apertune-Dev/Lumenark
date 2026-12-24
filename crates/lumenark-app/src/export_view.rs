@@ -8,16 +8,17 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use eframe::egui;
+use eframe::egui::{self, Color32, Rect, pos2, vec2};
 use lumenark_catalog::Catalog;
 use lumenark_core::{
-    ColorSpace, ImageFormat, ImageId, MetadataChoice, ResizeTarget, SharpenPreset,
+    ColorSpace, ImageFormat, ImageId, ImageRef, MetadataChoice, ResizeTarget, SharpenPreset,
 };
 use lumenark_services::{
     BitDepth, ExportJob, ExportRun, OverwritePolicy, ServiceError, builtin_presets,
 };
 
 use crate::app::{LumenarkApp, Module};
+use crate::library_view::{FOOTER, GridLayout, paint_no_preview, paint_texture};
 use crate::tasks::TaskResult;
 
 /// File formats offered in the Export module, with their labels.
@@ -47,6 +48,11 @@ const POLICIES: [(OverwritePolicy, &str); 4] = [
     (OverwritePolicy::Overwrite, "Overwrite"),
 ];
 
+/// Width of a queued photo.
+const PHOTO_WIDTH: f32 = 150.0;
+/// Height of the queue below the preview. Shows one row and the start of the next one.
+const QUEUE_HEIGHT: f32 = 210.0;
+
 /// State of the Export module: what is queued and where it goes.
 #[derive(Default)]
 pub(crate) struct ExportState {
@@ -70,12 +76,12 @@ impl LumenarkApp {
                     .catalog
                     .as_ref()
                     .and_then(|catalog| catalog.get_image(id).ok())
-                    .map(|(image, _)| image.filename)
+                    .map(|(image, _)| photo_name(&image))
                     .or_else(|| {
                         self.session
                             .as_ref()
                             .filter(|session| session.image_ref().id == id)
-                            .map(|session| session.image_ref().filename.clone())
+                            .map(|session| photo_name(session.image_ref()))
                     })
                     .unwrap_or_else(|| format!("{id}"));
                 (id, name)
@@ -117,7 +123,7 @@ impl LumenarkApp {
             && let Some(session) = &self.session
         {
             let id = session.image_ref().id;
-            let name = session.image_ref().filename.clone();
+            let name = photo_name(session.image_ref());
             self.export_state.queue.push((id, name));
         }
 
@@ -129,8 +135,16 @@ impl LumenarkApp {
             .size_range(240.0..=500.0)
             .show(ui, |ui| self.ui_export_settings(ui));
         egui::CentralPanel::default().show(ui, |ui| {
-            if self.session.is_some() {
-                let height = (ui.available_height() - 160.0).max(120.0);
+            // Another photo would look like it is exported.
+            let open = self.session.as_ref().map(|session| session.image_ref().id);
+            let is_queued = |id| {
+                self.export_state
+                    .queue
+                    .iter()
+                    .any(|(queued, _)| *queued == id)
+            };
+            if open.is_some_and(is_queued) {
+                let height = (ui.available_height() - QUEUE_HEIGHT).max(120.0);
                 ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
                     self.ui_canvas(ui);
                 });
@@ -176,13 +190,42 @@ impl LumenarkApp {
             ui.weak("No photos queued. Choose Export in Develop or the Library.");
             return;
         }
+        let mut shown = Vec::new();
+        let layout = GridLayout::new(ui.available_width(), PHOTO_WIDTH, count);
         egui::ScrollArea::vertical()
-            .max_height(150.0)
-            .show(ui, |ui| {
-                for (_, name) in &self.export_state.queue {
-                    ui.label(name);
+            .id_salt("export_queue")
+            .auto_shrink(false)
+            .show_viewport(ui, |ui, viewport| {
+                ui.set_height(layout.height());
+                ui.set_width(ui.available_width());
+                let origin = ui.max_rect().min;
+                for index in layout.shown(viewport) {
+                    let (id, name) = &self.export_state.queue[index];
+                    shown.push(*id);
+                    self.ui_queued_photo(ui, *id, name, layout.rect(origin, index));
                 }
             });
+        self.request_thumbnails(ui.ctx(), &shown);
+    }
+
+    /// Render the thumbnail and the name of a queued photo.
+    fn ui_queued_photo(&self, ui: &mut egui::Ui, id: ImageId, name: &str, rect: Rect) {
+        let visuals = ui.visuals();
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 4.0, visuals.widgets.inactive.weak_bg_fill);
+        let photo = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - FOOTER));
+        let photo = photo.shrink(4.0);
+        let thumbnails = &self.library.thumbnails;
+        if let Some(texture) = thumbnails.get(id) {
+            paint_texture(&painter, texture, photo, Color32::WHITE);
+        } else if thumbnails.has_failed(id) || self.catalog.is_none() {
+            paint_no_preview(&painter, photo, visuals.weak_text_color());
+        }
+        let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER), rect.max);
+        let label = egui::Label::new(egui::RichText::new(name).size(12.0));
+        // Shows the whole name when hovered if it is too long.
+        let mut line = ui.new_child(egui::UiBuilder::new().max_rect(line.shrink2(vec2(8.0, 0.0))));
+        line.horizontal_centered(|ui| ui.add(label.truncate()));
     }
 
     fn ui_export_settings(&mut self, ui: &mut egui::Ui) {
@@ -474,6 +517,14 @@ impl LumenarkApp {
             },
             TaskResult::MassExported,
         );
+    }
+}
+
+/// The file name. Virtual copies have the same one, so they get a number.
+fn photo_name(image: &ImageRef) -> String {
+    match image.variant {
+        0 => image.filename.clone(),
+        number => format!("{}, copy {number}", image.filename),
     }
 }
 
