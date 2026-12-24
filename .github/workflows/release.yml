@@ -135,7 +135,14 @@ jobs:
           mkdir package
           ditto -x -k target/distrib/*.app.zip package
           codesign --verify --strict --verbose package/Lumenark.app
-          packaging/smoke-test.sh package/Lumenark.app/Contents/MacOS/lumenark
+          program=package/Lumenark.app/Contents/MacOS/lumenark
+          # An Intel Mac cannot start programs for Apple Silicon.
+          if [ "$(lipo -archs "$program")" = "$(uname -m)" ]; then
+            packaging/smoke-test.sh "$program"
+          else
+            echo "::warning::Not started, because this Mac cannot run it: $(lipo -archs "$program")"
+            lipo "$program" -verify_arch "${{ startsWith(matrix.targets[0], 'aarch64') && 'arm64' || 'x86_64' }}"
+          fi
 
       - name: Upload files
         uses: actions/upload-artifact@v7

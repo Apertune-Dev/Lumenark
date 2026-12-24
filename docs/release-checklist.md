@@ -5,6 +5,8 @@ about half an hour per computer. Work on copies of photos, and note the system a
 
 ## Get the files
 
+GitHub starts every package except the one for Apple Silicon, so always try that one before a release.
+
 Without a release: on GitHub, open **Actions → Release → Run workflow**, wait until it is done, and
 download from **Artifacts** at the bottom of the run. Pushing a version tag publishes a release.
 
