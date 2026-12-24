@@ -13,6 +13,7 @@ mod schema;
 mod sidecars;
 mod store;
 mod tree;
+mod undo;
 
 pub use backup::{
     ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, replace_catalog,
@@ -23,3 +24,4 @@ pub use history::{HistoryEntry, HistorySave};
 pub use library::NewPhoto;
 pub use sidecars::{PendingSidecar, PhotoMetadata};
 pub use store::Catalog;
+pub use undo::{LibraryChange, PhotoValue};
