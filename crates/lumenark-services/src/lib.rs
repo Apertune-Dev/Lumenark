@@ -56,6 +56,7 @@ pub use photo_import::{
     Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
     find_devices, is_on_camera,
 };
+pub use photo_metadata::read_missing_descriptions;
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,
     add_found_repairs, finish_repair_copy,

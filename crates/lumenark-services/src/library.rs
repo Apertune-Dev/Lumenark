@@ -3,11 +3,11 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use chrono::{Days, Local, NaiveDate};
+use chrono::{Datelike, Days, Local, NaiveDate};
 use lumenark_catalog::Catalog;
 use lumenark_core::{
-    ColorLabel, Flag, Folder, FolderId, ImageId, ImageRef, Keyword, KeywordId, PhotoFilter, Place,
-    ProjectSettings, SmartRule,
+    ColorLabel, Description, DescriptionTemplate, DescriptionText, Flag, Folder, FolderId, ImageId,
+    ImageRef, Keyword, KeywordId, PhotoFilter, Place, ProjectSettings, SmartRule,
 };
 
 use crate::error::ServiceError;
@@ -215,6 +215,62 @@ impl Library {
         catalog.set_flag(ids, flag)?;
         self.update(ids, |image| image.flag = flag);
         Ok(())
+    }
+
+    /// Change a text of photos, or remove it if `value` is empty.
+    pub fn set_text(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+        text: DescriptionText,
+        value: &str,
+    ) -> Result<(), ServiceError> {
+        self.change_descriptions(catalog, ids, |_, description| {
+            description.set_text(text, value);
+        })?;
+        Ok(())
+    }
+
+    /// Change where photos were taken, or remove it. Exports do not contain it then, even if the
+    /// original does.
+    pub fn set_location(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+        location: Option<[f64; 2]>,
+    ) -> Result<(), ServiceError> {
+        self.change_descriptions(catalog, ids, |_, description| {
+            description.set_location(location);
+        })?;
+        Ok(())
+    }
+
+    /// Fill in creator and copyright where they are missing. Returns the number of photos that
+    /// changed.
+    pub fn apply_template(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+        template: &DescriptionTemplate,
+    ) -> Result<usize, ServiceError> {
+        self.change_descriptions(catalog, ids, |image, description| {
+            let year = image.captured_at.map(|time| time.year());
+            template.apply(description, year);
+        })
+    }
+
+    fn change_descriptions(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+        change: impl Fn(&ImageRef, &mut Description),
+    ) -> Result<usize, ServiceError> {
+        let changed = catalog.change_descriptions(ids, change)?;
+        let count = changed.len();
+        for (id, description) in changed {
+            self.update(&[id], |image| image.description = description.clone());
+        }
+        Ok(count)
     }
 
     fn update(&mut self, ids: &[ImageId], change: impl Fn(&mut ImageRef)) {
@@ -544,10 +600,16 @@ impl<'a> Condition<'a> {
         // Collect each filter condition as (active, met).
         // Inactive conditions (default values) don't constrain the result.
         let has_words = || {
-            let filename = image.filename.to_lowercase();
+            if self.words.is_empty() {
+                return true;
+            }
+            let texts = DescriptionText::ALL.map(|text| image.description.text(text));
+            let texts = [&[&*image.filename], &texts[..]].concat();
+            // On its own line, so that no word is found in two of them.
+            let texts = texts.join("\n").to_lowercase();
             self.words
                 .iter()
-                .all(|(word, photos)| filename.contains(word) || photos.contains(&image.id))
+                .all(|(word, photos)| texts.contains(word) || photos.contains(&image.id))
         };
         let conditions: &[bool] = &[
             // Text search: active when non-empty.
@@ -1050,5 +1112,51 @@ mod tests {
         assert!(library.image(ids[0]).is_none());
         assert_eq!(library.image(ids[1]).unwrap().filename, "b.jpg");
         assert_eq!(library.count(Place::Keyword(library.keywords()[0].id)), 1);
+    }
+
+    #[test]
+    fn test_descriptions_are_changed_and_found() {
+        let (catalog, mut library, ids) = library(&["a.jpg", "b.jpg"]);
+        let shown = |library: &Library, text: &str| {
+            let filter = PhotoFilter {
+                text: text.into(),
+                ..PhotoFilter::default()
+            };
+            library.photos(Place::AllPhotos, &filter).len()
+        };
+        library
+            .set_text(&catalog, &ids, DescriptionText::Creator, " Ana Silva ")
+            .unwrap();
+        library
+            .set_text(&catalog, &ids[..1], DescriptionText::Title, "Évora")
+            .unwrap();
+        library
+            .set_location(&catalog, &ids[..1], Some([38.57, -7.91]))
+            .unwrap();
+        assert_eq!(shown(&library, "SILVA"), 2);
+        assert_eq!(shown(&library, "silva évora a.jpg"), 1);
+        assert_eq!(shown(&library, "jpgévora"), 0);
+
+        // Texts that were removed are not filled in again.
+        library
+            .set_text(&catalog, &ids[..1], DescriptionText::Creator, "")
+            .unwrap();
+        let template = DescriptionTemplate {
+            creator: "Me".into(),
+            copyright: "© Me".into(),
+        };
+        let count = library.apply_template(&catalog, &ids, &template).unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(
+            library.apply_template(&catalog, &ids, &template).unwrap(),
+            0
+        );
+        assert_eq!(shown(&library, "ana"), 1);
+        let again = Library::load(&catalog).unwrap();
+        for id in ids {
+            let description = |library: &Library| library.image(id).unwrap().description.clone();
+            assert_eq!(description(&again), description(&library));
+            assert_eq!(description(&library).copyright.as_deref(), Some("© Me"));
+        }
     }
 }

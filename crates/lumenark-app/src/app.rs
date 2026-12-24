@@ -20,6 +20,7 @@ use crate::adjustments_panel::AdjustmentTools;
 use crate::backup_window::BackupWindow;
 use crate::canvas::ImageCanvas;
 use crate::crop_tool::CropTool;
+use crate::description_editor::DescriptionReader;
 use crate::develop_tabs::DevelopTab;
 use crate::filmstrip;
 use crate::histogram::HistogramView;
@@ -101,6 +102,7 @@ pub struct LumenarkApp {
     pub(crate) import: Import,
     pub(crate) backup_window: BackupWindow,
     pub(crate) sidecars: SidecarWriter,
+    pub(crate) description_reader: DescriptionReader,
     /// The image being edited.
     pub(crate) session: Option<ImageSession>,
     /// Whether the session has edits that are not in the catalog yet.
@@ -219,6 +221,7 @@ impl LumenarkApp {
             import: Import::default(),
             backup_window: BackupWindow::default(),
             sidecars: SidecarWriter::default(),
+            description_reader: DescriptionReader::default(),
             session: None,
             unsaved_edits: false,
             save_retry_at: None,
@@ -437,6 +440,7 @@ impl LumenarkApp {
                 TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
                 TaskResult::BackupList(result) => self.show_backup_list(result),
                 TaskResult::Restored(result) => self.finish_restore(ctx, result),
+                TaskResult::DescriptionsRead(result) => self.finish_reading_descriptions(result),
                 TaskResult::SidecarsWritten(result) => self.finish_sidecars(ctx, result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
@@ -666,6 +670,7 @@ impl LumenarkApp {
 
     /// Switch to another module.
     pub(crate) fn set_module(&mut self, module: Module) {
+        self.finish_descriptions(&[]);
         self.module = module;
         if module != Module::Develop {
             self.choose_tool(CanvasTool::None);
@@ -884,6 +889,10 @@ impl LumenarkApp {
                     if self.settings.ui_ai(ui, &providers) {
                         self.save_settings();
                     }
+
+                    ui.separator();
+                    ui.strong("Creator and copyright");
+                    self.ui_template_settings(ui);
 
                     ui.separator();
                     ui.strong("XMP sidecars");
@@ -1891,6 +1900,7 @@ impl eframe::App for LumenarkApp {
         self.ui_import(ctx);
         self.ui_backups(ctx);
         self.ui_sidecar_questions(ctx);
+        self.ui_description_question(ctx);
         self.ui_project_settings_dialog(ctx);
 
         // Settings overlay window
@@ -1912,6 +1922,7 @@ impl eframe::App for LumenarkApp {
             }
             self.save_automatically(ctx);
             self.write_sidecars_automatically(ctx);
+            self.read_descriptions_automatically(ctx);
         }
         // Every setting is changed with the mouse.
         if ctx.input(|i| i.pointer.any_released()) {
@@ -1922,6 +1933,8 @@ impl eframe::App for LumenarkApp {
     fn on_exit(&mut self) {
         // The app ends once all tasks have.
         self.import.cancel();
+        self.description_reader.cancel();
+        self.finish_descriptions(&[]);
         self.save_settings();
         if let Err(e) = self.save_edits() {
             error!(error = %e, "Failed to save edits");

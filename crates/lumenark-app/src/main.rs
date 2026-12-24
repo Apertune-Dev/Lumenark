@@ -9,6 +9,7 @@ mod canvas;
 mod color_tools;
 mod credits;
 mod crop_tool;
+mod description_editor;
 mod develop_tabs;
 mod export_view;
 mod filmstrip;

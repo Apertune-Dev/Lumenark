@@ -356,7 +356,7 @@ fn write_photo(
         }
     }
     if targets.is_empty() {
-        if metadata.is_empty() {
+        if metadata.is_empty() && !catalog.has_own_description(pending.image)? {
             return Ok(0);
         }
         targets.push(name_for(path, naming));
@@ -695,5 +695,33 @@ mod tests {
             (read("b.cr3.xmp"), read("b.xmp")),
             ("long".into(), "other".into())
         );
+    }
+
+    #[test]
+    fn test_descriptions_of_users_need_a_sidecar() {
+        let setup = Setup::new();
+        let ids = ["a.cr3", "b.cr3"].map(|name| setup.photo(name));
+        let found = PhotoMetadata {
+            description: lumenark_core::Description {
+                creator: Some("Camera".into()),
+                ..Default::default()
+            },
+            ..PhotoMetadata::default()
+        };
+        for id in ids {
+            setup.catalog.fill_description(id, &found).unwrap();
+        }
+        let remove = |_: &ImageRef, description: &mut lumenark_core::Description| {
+            description.set_text(lumenark_core::DescriptionText::Creator, "");
+        };
+        setup
+            .catalog
+            .change_descriptions(&ids[..1], remove)
+            .unwrap();
+        assert_eq!(setup.write(LONG).written, 1);
+        assert_eq!(setup.files(), ["a.cr3", "a.cr3.xmp", "b.cr3"]);
+        let description = setup.read("a.cr3.xmp").description;
+        assert_eq!(description.creator.as_deref(), Some(""));
+        assert_eq!(setup.write(LONG).written, 0);
     }
 }

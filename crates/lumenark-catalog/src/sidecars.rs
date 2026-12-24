@@ -28,7 +28,8 @@ pub struct PhotoMetadata {
 
 impl PhotoMetadata {
     /// Whether there is nothing that people decide while they edit and sort photos. Cameras
-    /// describe most photos, which is not a reason for a sidecar.
+    /// describe most photos, which is not a reason for a sidecar. See also
+    /// [`Catalog::has_own_description`].
     pub fn is_empty(&self) -> bool {
         let Self {
             rating,
@@ -148,8 +149,9 @@ impl Catalog {
             "UPDATE images SET rating = ?1, label = ?2, flag = ?3, title = ?4, caption = ?5,
                  copyright = ?6, creator = ?7, latitude = ?8, longitude = ?9,
                  captured_at = COALESCE(?10, captured_at),
-                 has_capture_time = has_capture_time OR ?10 IS NOT NULL
-             WHERE id = ?11",
+                 has_capture_time = has_capture_time OR ?10 IS NOT NULL,
+                 location_is_removed = ?11, is_described = 1
+             WHERE id = ?12",
             params![
                 rating,
                 label,
@@ -161,6 +163,7 @@ impl Catalog {
                 description.location.map(|[latitude, _]| latitude),
                 description.location.map(|[_, longitude]| longitude),
                 captured_at.map(|time| time.format(CAPTURE_TIME).to_string()),
+                description.location_is_removed,
                 id.to_string()
             ],
         )?;

@@ -1,0 +1,227 @@
+//! Titles, captions, creators, copyright, and locations of photos.
+
+use std::path::PathBuf;
+
+use lumenark_core::{Description, ImageId, ImageRef};
+use rusqlite::{OptionalExtension, params};
+
+use crate::error::CatalogError;
+use crate::sidecars::PhotoMetadata;
+use crate::store::{Catalog, IMAGE_COLUMNS, image_from_row, image_id};
+
+impl Catalog {
+    /// Change descriptions, all or none of them. Returns the new ones of those that changed.
+    pub fn change_descriptions(
+        &self,
+        ids: &[ImageId],
+        change: impl Fn(&ImageRef, &mut Description),
+    ) -> Result<Vec<(ImageId, Description)>, CatalogError> {
+        let tx = self.write_transaction()?;
+        let mut changed = Vec::new();
+        for &id in ids {
+            let image = self.image(id)?;
+            let mut description = image.description.clone();
+            change(&image, &mut description);
+            if description != image.description {
+                self.write_description(id, &description)?;
+                self.mark_description_as_own(id)?;
+                changed.push((id, description));
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    fn image(&self, id: ImageId) -> Result<ImageRef, CatalogError> {
+        let sql = format!("SELECT {IMAGE_COLUMNS} FROM images WHERE id = ?1");
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let image = statement.query_row([id.to_string()], image_from_row);
+        image
+            .optional()?
+            .ok_or_else(|| CatalogError::ImageNotFound(id.to_string()))
+    }
+
+    fn write_description(
+        &self,
+        id: ImageId,
+        description: &Description,
+    ) -> Result<(), CatalogError> {
+        self.conn.execute(
+            "UPDATE images SET title = ?1, caption = ?2, copyright = ?3, creator = ?4,
+                 latitude = ?5, longitude = ?6, location_is_removed = ?7
+             WHERE id = ?8",
+            params![
+                description.title,
+                description.caption,
+                description.copyright,
+                description.creator,
+                description.location.map(|[latitude, _]| latitude),
+                description.location.map(|[_, longitude]| longitude),
+                description.location_is_removed,
+                id.to_string()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Whether the user described a photo, so that its files say something else.
+    pub fn has_own_description(&self, id: ImageId) -> Result<bool, CatalogError> {
+        let sql = "SELECT has_own_description FROM images WHERE id = ?1";
+        let result = self.conn.query_row(sql, [id.to_string()], |row| row.get(0));
+        Ok(result.optional()?.unwrap_or(false))
+    }
+
+    /// Its sidecar must be written, even if the user changed nothing else.
+    pub(crate) fn mark_description_as_own(&self, id: ImageId) -> Result<(), CatalogError> {
+        let id = id.to_string();
+        let sql = "UPDATE images SET has_own_description = 1 WHERE id = ?1";
+        self.conn.execute(sql, [&id])?;
+        self.conn.execute(
+            "INSERT INTO sidecars (image_id) VALUES (?1)
+             ON CONFLICT (image_id) DO UPDATE SET change = change + 1",
+            [&id],
+        )?;
+        Ok(())
+    }
+
+    /// Photos of versions that did not read descriptions, in the order of their IDs.
+    pub fn photos_without_description(
+        &self,
+        after: Option<ImageId>,
+        limit: usize,
+    ) -> Result<Vec<(ImageId, PathBuf)>, CatalogError> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT id, path FROM images WHERE is_described = 0 AND id > ?1 ORDER BY id LIMIT ?2",
+        )?;
+        let after = after.map(|id| id.to_string()).unwrap_or_default();
+        let photos = statement.query_map(params![after, limit as i64], |row| {
+            let path: String = row.get(1)?;
+            Ok((image_id(&row.get::<_, String>(0)?)?, PathBuf::from(path)))
+        })?;
+        Ok(photos.collect::<Result<_, _>>()?)
+    }
+
+    /// Add what the file of a photo says, without changing anything that is known. This is not a
+    /// reason to write its sidecar.
+    pub fn fill_description(
+        &self,
+        id: ImageId,
+        metadata: &PhotoMetadata,
+    ) -> Result<(), CatalogError> {
+        let tx = self.write_transaction()?;
+        let key = id.to_string();
+        let sql = "SELECT change FROM sidecars WHERE image_id = ?1";
+        let change: Option<i64> = tx.query_row(sql, [&key], |row| row.get(0)).optional()?;
+
+        let mut description = self.image(id)?.description;
+        description.fill(metadata.description.clone());
+        self.write_description(id, &description)?;
+        let time = metadata.captured_at;
+        tx.execute(
+            "UPDATE images SET is_described = 1,
+                 captured_at = IIF(has_capture_time, captured_at, COALESCE(?1, captured_at)),
+                 has_capture_time = has_capture_time OR ?1 IS NOT NULL
+             WHERE id = ?2",
+            params![
+                time.map(|time| time.format(crate::store::CAPTURE_TIME).to_string()),
+                key
+            ],
+        )?;
+
+        match change {
+            Some(change) => tx.execute(
+                "UPDATE sidecars SET change = ?1 WHERE image_id = ?2",
+                params![change, key],
+            )?,
+            None => tx.execute("DELETE FROM sidecars WHERE image_id = ?1", [&key])?,
+        };
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lumenark_core::{DescriptionText, ImageFormat};
+
+    use super::*;
+
+    fn catalog_with_photo() -> (Catalog, ImageId) {
+        let catalog = Catalog::in_memory().unwrap();
+        let image = ImageRef::new("/a.jpg".into(), 6, 4, ImageFormat::Jpeg, "hash".into());
+        catalog.insert_image(&image).unwrap();
+        (catalog, image.id)
+    }
+
+    fn has_pending(catalog: &Catalog) -> bool {
+        !catalog.pending_sidecars(1).unwrap().is_empty()
+    }
+
+    #[test]
+    fn test_changes_are_stored_and_written_to_sidecars() {
+        let (catalog, id) = catalog_with_photo();
+        let same = catalog.change_descriptions(&[id], |_, _| {}).unwrap();
+        assert!(same.is_empty() && !has_pending(&catalog));
+        assert!(!catalog.has_own_description(id).unwrap());
+
+        // Removing an unknown location is a change, because the file can contain one.
+        let changed = catalog.change_descriptions(&[id], |_, d| d.set_location(None));
+        assert_eq!(changed.unwrap().len(), 1);
+        assert!(has_pending(&catalog) && catalog.has_own_description(id).unwrap());
+        let copy = catalog.create_variant(id).unwrap();
+        assert!(copy.description.location_is_removed);
+        let (image, _) = catalog.get_image(copy.id).unwrap();
+        assert_eq!(image.description, copy.description);
+
+        let unknown = catalog.change_descriptions(&[id, ImageId::new()], |_, description| {
+            description.set_text(DescriptionText::Title, "x");
+        });
+        assert!(unknown.is_err());
+        let (image, _) = catalog.get_image(id).unwrap();
+        assert_eq!(image.description.title, None, "all or none");
+    }
+
+    #[test]
+    fn test_older_photos_get_descriptions_without_losing_changes() {
+        let (catalog, id) = catalog_with_photo();
+        catalog
+            .change_descriptions(&[id], |_, description| {
+                description.set_text(DescriptionText::Title, "Mine");
+                description.set_location(None);
+            })
+            .unwrap();
+        let pending = catalog.pending_sidecars(1).unwrap();
+        catalog.finish_sidecars(&pending, &[]).unwrap();
+
+        let found = catalog.photos_without_description(None, 9).unwrap();
+        assert_eq!(found, [(id, PathBuf::from("/a.jpg"))]);
+        let time = chrono::DateTime::UNIX_EPOCH.naive_utc();
+        let metadata = PhotoMetadata {
+            description: Description {
+                title: Some("Theirs".into()),
+                creator: Some("Someone".into()),
+                location: Some([1.0, 2.0]),
+                ..Description::default()
+            },
+            captured_at: Some(time),
+            ..PhotoMetadata::default()
+        };
+        catalog.fill_description(id, &metadata).unwrap();
+        let (image, _) = catalog.get_image(id).unwrap();
+        let description = &image.description;
+        assert_eq!(description.title.as_deref(), Some("Mine"));
+        assert_eq!(description.creator.as_deref(), Some("Someone"));
+        assert_eq!(description.location, None);
+        assert_eq!(
+            (image.captured_at, image.has_capture_time),
+            (Some(time), true)
+        );
+        assert!(!has_pending(&catalog));
+        assert!(
+            catalog
+                .photos_without_description(None, 9)
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

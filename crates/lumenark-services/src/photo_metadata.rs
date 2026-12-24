@@ -1,12 +1,14 @@
 //! Collects what a photo and its sidecar say when it is added to the library.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use lumenark_catalog::PhotoMetadata;
+use lumenark_catalog::{Catalog, CatalogError, PhotoMetadata};
 use lumenark_core::Description;
-use lumenark_image::PhotoInfo;
+use lumenark_image::{PhotoInfo, photo_info};
 use tracing::warn;
 
+use crate::error::ServiceError;
 use crate::photo_import::FailedFile;
 use crate::sidecar;
 use crate::xmp::{Sidecar, read};
@@ -15,6 +17,8 @@ use crate::xmp::{Sidecar, read};
 pub(crate) struct FoundMetadata {
     pub metadata: PhotoMetadata,
     pub has_sidecar: bool,
+    /// Whether a template added something.
+    pub has_own_description: bool,
     /// Applications with edits that cannot be used here.
     pub foreign_edits: Vec<&'static str>,
     /// A sidecar that could not be read.
@@ -71,6 +75,7 @@ fn exif_metadata(info: &PhotoInfo) -> PhotoMetadata {
     PhotoMetadata {
         // Without the description, which many cameras fill with their name.
         description: Description {
+            title: exif.title,
             copyright: exif.copyright,
             creator: exif.creator,
             location: exif.location,
@@ -84,4 +89,43 @@ fn exif_metadata(info: &PhotoInfo) -> PhotoMetadata {
 fn fill(metadata: &mut PhotoMetadata, other: PhotoMetadata) {
     metadata.description.fill(other.description);
     metadata.captured_at = metadata.captured_at.or(other.captured_at);
+}
+
+/// Read descriptions of photos that were added by versions without them. Returns how many were
+/// read. Photos that are missing at the moment are tried again the next time.
+///
+/// Sidecars are not used, because only the user decides when to read them again (ADR-027).
+pub fn read_missing_descriptions(
+    catalog: &Catalog,
+    is_cancelled: &AtomicBool,
+) -> Result<usize, ServiceError> {
+    const BATCH: usize = 50;
+    let (mut count, mut last) = (0, None);
+    loop {
+        let photos = catalog.photos_without_description(last, BATCH)?;
+        let Some((id, _)) = photos.last() else {
+            return Ok(count);
+        };
+        last = Some(*id);
+        for (id, path) in photos {
+            if is_cancelled.load(Ordering::Relaxed) {
+                return Ok(count);
+            }
+            if !path.is_file() {
+                continue;
+            }
+            let mut metadata = PhotoMetadata::default();
+            match photo_info(&path) {
+                Ok(info) => fill_from_photo(&mut metadata, &path, &info),
+                // Trying again would not help.
+                Err(e) => warn!(path = %path.display(), error = %e, "Failed to read photo"),
+            }
+            match catalog.fill_description(id, &metadata) {
+                Ok(()) => count += 1,
+                // The user removed the photo.
+                Err(CatalogError::ImageNotFound(_)) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
 }

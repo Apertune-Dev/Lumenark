@@ -10,6 +10,7 @@ use lumenark_core::{ColorLabel, Flag, FolderId, ImageId, PhotoFilter, Place};
 use lumenark_services::{Library, ServiceError};
 
 use crate::app::LumenarkApp;
+use crate::description_editor::DescriptionEditor;
 use crate::library_details::KeywordEditor;
 use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
 use crate::thumbnail_textures::ThumbnailTextures;
@@ -54,6 +55,7 @@ pub(crate) struct LibraryView {
     photos_to_remove: Vec<ImageId>,
     /// Photos to read sidecars for if the user agrees.
     pub(crate) photos_to_reimport: Vec<ImageId>,
+    pub(crate) descriptions: DescriptionEditor,
     /// The smart folder whose rule is shown in the filter bar.
     pub edited_rule: Option<FolderId>,
     /// The project whose settings dialog is open.
@@ -163,6 +165,7 @@ impl LibraryView {
             node_to_delete: None,
             photos_to_remove: Vec::new(),
             photos_to_reimport: Vec::new(),
+            descriptions: DescriptionEditor::default(),
             edited_rule: None,
             project_settings_dialog: None,
             keyword_editor: KeywordEditor::default(),
@@ -194,6 +197,7 @@ impl LibraryView {
         self.folders = Rc::new(NodeTree::of_folders(&self.library));
         self.keywords = Rc::new(NodeTree::of_keywords(&self.library));
         self.keyword_editor.invalidate();
+        self.descriptions.invalidate();
         let edited = self.edited_rule.map(Place::Folder);
         if edited.is_some_and(|place| self.library.rule_of(place).is_none()) {
             self.edited_rule = None;
@@ -251,7 +255,11 @@ impl LumenarkApp {
         egui::Panel::right("library_details")
             .default_size(240.0)
             .size_range(200.0..=400.0)
-            .show(ui, |ui| self.ui_details(ui));
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| self.ui_details(ui));
+            });
         egui::Panel::top("library_filter").show(ui, |ui| {
             ui.add_space(4.0);
             self.ui_filter(ui);

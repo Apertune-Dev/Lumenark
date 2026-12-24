@@ -212,17 +212,21 @@ impl ExportJob {
     }
 
     fn exported_metadata(&self) -> Result<Metadata, ServiceError> {
-        let xmp = xmp::for_export(&self.current, self.parts, self.id)?;
         let description = self.current.description.clone();
+        let mut parts = self.parts;
+        // The photo still contains it.
+        parts.location &= !description.location_is_removed;
+        let xmp = xmp::for_export(&self.current, parts, self.id)?;
         let current = ExifInfo {
             captured_at: self.current.captured_at,
             location: description.location,
+            title: description.title,
             creator: description.creator,
             copyright: description.copyright,
             description: description.caption,
             rating: Some(self.current.rating),
         };
-        Ok(self.metadata.for_export(self.parts, &current, xmp))
+        Ok(self.metadata.for_export(parts, &current, xmp))
     }
 
     /// Copy the original RAW file to the destination as a DNG export.

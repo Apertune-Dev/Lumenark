@@ -8,9 +8,9 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use chrono::NaiveDateTime;
+use chrono::{Datelike, NaiveDateTime};
 use lumenark_catalog::{Catalog, NewPhoto};
-use lumenark_core::{FolderId, ImageRef, compute_file_hash};
+use lumenark_core::{DescriptionTemplate, FolderId, ImageRef, compute_file_hash};
 use lumenark_image::photo_info;
 use tracing::{info, warn};
 
@@ -44,6 +44,8 @@ pub struct ImportOptions {
     pub folder: Option<FolderId>,
     /// Create virtual folders like the folders of the source.
     pub recreate_folders: bool,
+    /// Creator and copyright for photos that have none.
+    pub template: DescriptionTemplate,
 }
 
 /// A folder on disk that photos are copied to.
@@ -429,6 +431,9 @@ impl ImportJob {
                 for name in &found.foreign_edits {
                     *report.foreign_edits.entry(name).or_default() += 1;
                 }
+                let year = captured_at.map(|time| time.year());
+                let description = &mut found.metadata.description;
+                found.has_own_description = self.options.template.apply(description, year);
                 self.add_to_library(image, folders.clone(), found)
             }
         };
@@ -482,6 +487,7 @@ impl ImportJob {
             subfolders,
             metadata: found.metadata,
             has_sidecar: found.has_sidecar,
+            has_own_description: found.has_own_description,
         };
         self.catalog.add_photos(&[photo], self.options.folder)?;
         Ok(())
@@ -670,6 +676,7 @@ mod tests {
                 destination: None,
                 folder: None,
                 recreate_folders: false,
+                template: DescriptionTemplate::default(),
             }
         }
 
@@ -1078,5 +1085,61 @@ mod tests {
         assert!(job.run(&progress).unwrap().is_cancelled);
         assert!(source.exists());
         assert!(setup.catalog_paths().is_empty());
+    }
+
+    #[test]
+    fn test_creator_and_copyright_are_filled_in() {
+        let setup = Setup::new();
+        for (name, shade) in [("card/a.png", 1), ("card/b.png", 2)] {
+            let path = setup.photo(name, shade);
+            let file = File::options().write(true).open(path).unwrap();
+            // In the middle of 2025.
+            let time = std::time::Duration::from_secs(1_750_000_000);
+            file.set_modified(std::time::UNIX_EPOCH + time).unwrap();
+        }
+        let sidecar = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:creator><rdf:Seq><rdf:li>Ana</rdf:li></rdf:Seq></dc:creator>
+            </rdf:Description></rdf:RDF>"#;
+        std::fs::write(setup.path("card/b.png.xmp"), sidecar).unwrap();
+        let options = ImportOptions {
+            template: DescriptionTemplate {
+                creator: "Me".into(),
+                copyright: "© {year} Me".into(),
+            },
+            ..setup.options("card")
+        };
+        assert_eq!(setup.import(options).added, 2);
+        for (name, creator) in [("card/a.png", "Me"), ("card/b.png", "Ana")] {
+            let image = setup.catalog.find_by_path(&setup.path(name)).unwrap();
+            let description = image.unwrap().description;
+            assert_eq!(description.creator.as_deref(), Some(creator));
+            assert_eq!(description.copyright.as_deref(), Some("© 2025 Me"));
+        }
+        assert_eq!(setup.catalog.pending_sidecars(9).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn test_descriptions_of_older_versions_are_read_later() {
+        let setup = Setup::new();
+        let paths = [setup.photo("a.png", 1), setup.path("missing.png")];
+        for path in &paths {
+            let image = ImageRef::new(
+                path.clone(),
+                6,
+                4,
+                lumenark_core::ImageFormat::Png,
+                "hash".into(),
+            );
+            setup.catalog.insert_image(&image).unwrap();
+        }
+        let read = |is_cancelled| {
+            let is_cancelled = std::sync::atomic::AtomicBool::new(is_cancelled);
+            crate::read_missing_descriptions(&setup.catalog, &is_cancelled).unwrap()
+        };
+        assert_eq!((read(true), read(false), read(false)), (0, 1, 0));
+        let left = setup.catalog.photos_without_description(None, 9).unwrap();
+        assert_eq!(left[0].1, paths[1]);
+        assert!(setup.catalog.pending_sidecars(1).unwrap().is_empty());
     }
 }

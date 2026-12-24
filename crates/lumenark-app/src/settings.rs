@@ -56,6 +56,8 @@ pub struct Settings {
     pub import: ImportSettings,
     pub backup: BackupSettings,
     pub sidecars: SidecarSettings,
+    /// For imported photos.
+    pub description_template: lumenark_core::DescriptionTemplate,
     /// Whether the Develop module shows the photos of the library.
     pub show_filmstrip: bool,
     /// Which tools the Develop module shows.
@@ -193,6 +195,7 @@ impl Default for Settings {
             import: ImportSettings::default(),
             backup: BackupSettings::default(),
             sidecars: SidecarSettings::default(),
+            description_template: Default::default(),
             show_filmstrip: true,
             develop_tab: DevelopTab::default(),
             dock: default_dock(),

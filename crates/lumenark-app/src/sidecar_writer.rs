@@ -125,7 +125,7 @@ impl LumenarkApp {
     /// Ask before metadata is replaced or files are overwritten.
     pub(crate) fn ui_sidecar_questions(&mut self, ctx: &egui::Context) {
         if self.sidecars.asks_to_overwrite {
-            let text = "Ratings, labels, and keywords that exist only in these files are lost. \
+            let text = "Ratings, keywords, titles, and others that exist only in these files are lost. \
                         Edits of other applications stay in the files.";
             let title = "Overwrite the sidecars?";
             if let Some(answer) = ui_confirm(ctx, title, text, "Overwrite") {
@@ -135,7 +135,7 @@ impl LumenarkApp {
                 }
             }
         } else if !self.library.photos_to_reimport.is_empty() {
-            let text = "Ratings, labels, flags, and keywords in the library are replaced with \
+            let text = "All metadata in the library, such as ratings and keywords, is replaced with \
                         those in the XMP sidecars. This cannot be undone. Edits are replaced only \
                         if Lumenark wrote them, and stay in the history.";
             let title = "Re-import metadata from sidecars?";
@@ -261,7 +261,7 @@ impl LumenarkApp {
         let text = "Write XMP sidecars next to the photos";
         let is_changed = ui.checkbox(&mut settings.writes, text).changed();
         ui.weak(
-            "Other applications can read ratings, labels, and keywords from them. Edits are \
+            "Other applications can read ratings, keywords, titles, and more from them. Edits are \
              included, but only Lumenark understands them. This also creates files for photos \
              that are in the library already.",
         );

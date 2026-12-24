@@ -152,9 +152,10 @@ impl Catalog {
 
         self.conn.execute(
             "INSERT INTO images (id, path, variant, filename, width, height, format, file_hash, imported_at, captured_at, rating, label, flag, edit_graph,
-                 title, caption, copyright, creator, latitude, longitude, has_capture_time)
+                 title, caption, copyright, creator, latitude, longitude, has_capture_time,
+                 location_is_removed)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                 ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+                 ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
             params![
                 image.id.to_string(),
                 image.path.to_string_lossy().to_string(),
@@ -177,6 +178,7 @@ impl Catalog {
                 description.location.map(|[latitude, _]| latitude),
                 description.location.map(|[_, longitude]| longitude),
                 image.has_capture_time,
+                description.location_is_removed,
             ],
         )?;
 
@@ -304,6 +306,12 @@ impl Catalog {
         graph.image_id = image.id;
 
         self.insert_image_with_graph(&image, &graph)?;
+        tx.execute(
+            "UPDATE images SET (is_described, has_own_description) =
+                 (SELECT is_described, has_own_description FROM images WHERE id = ?1)
+             WHERE id = ?2",
+            params![id.to_string(), image.id.to_string()],
+        )?;
         FOLDERS.copy_links(self, id, image.id)?;
         KEYWORDS.copy_links(self, id, image.id)?;
         tx.commit()?;
@@ -361,10 +369,10 @@ impl Catalog {
 }
 
 /// Columns needed by [`image_from_row`]. Excludes the potentially large edit graph.
-const IMAGE_COLUMNS: &str =
+pub(crate) const IMAGE_COLUMNS: &str =
     "id, path, variant, filename, width, height, format, file_hash, imported_at, \
      captured_at, rating, label, flag, title, caption, copyright, creator, latitude, longitude,
-     has_capture_time";
+     has_capture_time, location_is_removed";
 
 /// Format of capture times. They have no time zone, because cameras rarely store it.
 pub(crate) const CAPTURE_TIME: &str = "%Y-%m-%dT%H:%M:%S";
@@ -373,7 +381,7 @@ pub(crate) const CAPTURE_TIME: &str = "%Y-%m-%dT%H:%M:%S";
 ///
 /// This is the only place that reads image columns. When adding a field, update
 /// this function, [`IMAGE_COLUMNS`], the insert statement, and the schema.
-fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
+pub(crate) fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
     let id: String = row.get("id")?;
     let path: String = row.get("path")?;
     let format: String = row.get("format")?;
@@ -417,6 +425,7 @@ fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
             copyright: row.get("copyright")?,
             creator: row.get("creator")?,
             location: latitude.zip(longitude).map(|(a, b)| [a, b]),
+            location_is_removed: row.get("location_is_removed")?,
         },
     })
 }

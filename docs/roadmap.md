@@ -33,6 +33,8 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Masks:** gradients, brush, brightness range, color range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings and presets, and restoring them
+- **Metadata editing:** title, caption, creator, copyright, and location of one or many photos.
+  Creator and copyright can be filled in when importing
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
   locations of other applications from sidecars and photos, include them in exports by choice, and
   write them back if turned on in the settings
@@ -73,6 +75,7 @@ fallback. There is no release yet.
 | Color range masks | Select colors with an eyedropper, and ignore noise in brightness and color ranges | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-range-mask/)) |
 | Catalog backups | Backups when closing and by hand, restoring, and help if the catalog is damaged | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/catalog-backup/)) |
 | XMP metadata | Sidecars and XMP inside of photos are read when importing. Sidecars are written after changes if turned on, and re-imported on request. Exports contain all, none, or chosen metadata | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/xmp-sidecars/)) |
+| Metadata editing | Titles, captions, creators, copyright, and locations of one or many photos, filled in when importing, and found by the search | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/metadata-editing/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -117,8 +120,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Missing files are found again only by importing their new folder | Unassigned |
 | Removing photos from the library cannot be undone | Unassigned |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
-| Titles, captions, copyright, creators, and locations are shown but cannot be edited | With metadata editing |
-| Photos that were in the library before metadata support have no titles or creators until they are re-imported from a sidecar. Exports still contain their EXIF data | Unassigned |
+| Capture times and custom metadata fields cannot be edited, and there is only one metadata template | Unassigned |
+| Changes of titles, captions, and other metadata cannot be undone | Unassigned |
 | Exports contain XMP and EXIF data, but not the older IPTC format (IIM) | Unassigned |
 | Metadata of a JPEG export is limited to 64 KB, which edits with painted masks can exceed | Unassigned |
 | Virtual copies have no sidecar | Unassigned |
