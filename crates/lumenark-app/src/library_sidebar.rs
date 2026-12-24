@@ -165,6 +165,7 @@ enum Action {
     Rename(Node, String),
     AskToDelete(Node),
     Import(Option<FolderId>),
+    Watch,
     EditRule(FolderId),
     ProjectSettings(FolderId),
     Toggle(Node),
@@ -182,6 +183,15 @@ impl LumenarkApp {
             let button = egui::Button::new("Import photos…");
             if ui.add_sized([ui.available_width(), 26.0], button).clicked() {
                 action = Some(Action::Import(self.library.folder_for_import()));
+            }
+            if !self.watch.is_running() {
+                let button = egui::Button::new("Watch a folder…");
+                let button = ui.add_sized([ui.available_width(), 22.0], button);
+                let hint = "Import new photos as soon as they appear in a folder, for example \
+                            while taking photos with a connected camera";
+                if button.on_hover_text(hint).clicked() {
+                    action = Some(Action::Watch);
+                }
             }
         });
         ui.separator();
@@ -269,6 +279,7 @@ impl LumenarkApp {
             }
             Action::AskToDelete(node) => view.node_to_delete = Some(node),
             Action::Import(folder) => self.open_import_view(ctx, folder),
+            Action::Watch => self.open_watch_dialog(),
             Action::EditRule(id) => view.start_editing_rule(id),
             Action::ProjectSettings(id) => self.start_editing_project_settings(id),
             Action::Toggle(node) => {
@@ -489,7 +500,7 @@ impl LibraryView {
     }
 
     /// The selected folder, if photos can be put into it.
-    fn folder_for_import(&self) -> Option<FolderId> {
+    pub(crate) fn folder_for_import(&self) -> Option<FolderId> {
         match self.place {
             Place::Folder(id) if self.library.rule_of(self.place).is_none() => Some(id),
             _ => None,

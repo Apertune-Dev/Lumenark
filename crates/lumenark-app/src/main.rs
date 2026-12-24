@@ -46,6 +46,7 @@ mod tasks;
 mod theme;
 mod thumbnail_textures;
 mod tool_bar;
+mod watch;
 
 use std::sync::Arc;
 

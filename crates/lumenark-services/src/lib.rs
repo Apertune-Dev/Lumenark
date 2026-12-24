@@ -32,6 +32,7 @@ mod sidecar;
 mod thumbnails;
 mod upright;
 mod usb_camera;
+mod watched_folder;
 mod xmp;
 
 pub use backup::{
@@ -73,7 +74,7 @@ pub use pairs::{
 };
 pub use photo_import::{
     Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
-    find_devices, is_on_camera,
+    ImportedPhoto, find_devices, is_on_camera,
 };
 pub use photo_metadata::read_missing_descriptions;
 pub use preset_store::{Preset, PresetStore};
@@ -93,3 +94,4 @@ pub use sidecar::{
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};
 pub use upright::UprightSearch;
 pub use usb_camera::UsbCamera;
+pub use watched_folder::{WatchUpdate, WatchedFolder};

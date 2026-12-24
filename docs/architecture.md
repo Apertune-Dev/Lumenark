@@ -53,7 +53,7 @@ MCP server, CLI, future web frontend) to share the same core.
 │  └────────────────┘  └──────────────┘  └─────────────────┘ │
 │  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
 │  │ Codecs         │  │ AI runtimes  │  │ File system     │ │
-│  │ (JPEG/TIFF/    │  │ (candle,     │  │ watcher (notify)│ │
+│  │ (JPEG/TIFF/    │  │ (candle,     │  │ watched folders │ │
 │  │  PNG/WebP/     │  │  ort, HTTP   │  │                 │ │
 │  │  AVIF via      │  │  clients)    │  │                 │ │
 │  │  image-rs etc) │  │              │  │                 │ │
@@ -70,10 +70,9 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-core` | Domain types and edit graph. No I/O | Exists |
 | `lumenark-image` | Decode photos and RAW files, render on the GPU (`wgpu`) or CPU, encode | Exists |
 | `lumenark-catalog` | SQLite schema, migrations, queries | Exists |
-| `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, memory cards, and USB cameras, and XMP sidecars | Exists |
+| `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, watched folders, memory cards, and USB cameras, and XMP sidecars | Exists |
 | `lumenark-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
 | `lumenark-metadata` | EXIF/IPTC read and write | Planned |
-| `lumenark-import` | Watch folders | Planned |
 | `lumenark-tether` | Tethered capture (libgphoto2) | Planned |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |

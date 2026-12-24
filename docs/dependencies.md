@@ -58,7 +58,6 @@ wrappers but are flagged below.
 | Import from USB cameras and phones | `mtp-rs` | MIT OR Apache-2.0 | MTP and PTP in pure Rust (ADR-017). The feature `virtual-device` simulates a camera in tests |
 | Waiting for camera requests | `pollster` | Apache-2.0 OR MIT | See above. Imports run on a thread of their own |
 | Tethered capture (planned) | `gphoto2` (gphoto2-rs) | LGPLv2.1 (libgphoto2) ⚠️ | C dep. |
-| File system watcher | `notify` | CC0-1.0 | Watch folders for auto-import |
 | Async runtime | `tokio` | MIT | All async I/O |
 
 ## AI Integration

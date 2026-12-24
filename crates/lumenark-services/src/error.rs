@@ -49,6 +49,12 @@ pub enum ServiceError {
     #[error("The destination folder is on a camera or memory card")]
     DestinationOnCamera,
 
+    #[error("This folder does not exist: {0}")]
+    FolderMissing(PathBuf),
+
+    #[error("Only folders can be watched, not cameras")]
+    CameraNotWatchable,
+
     #[error("The destination folder needs a complete path")]
     RelativeDestination,
 
