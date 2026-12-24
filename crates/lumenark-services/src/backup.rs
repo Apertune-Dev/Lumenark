@@ -165,14 +165,16 @@ pub enum RestoredSettings {
 pub struct AppFiles {
     pub settings: PathBuf,
     pub presets: PathBuf,
+    pub export_presets: PathBuf,
 }
 
 impl AppFiles {
     /// Names in the backup, which do not depend on the system.
-    fn named(&self) -> [(&'static str, &Path); 2] {
+    fn named(&self) -> [(&'static str, &Path); 3] {
         [
             ("settings.json", &self.settings),
             ("presets.json", &self.presets),
+            ("export-presets.json", &self.export_presets),
         ]
     }
 
@@ -336,8 +338,10 @@ impl Backups {
         };
         let mut changed = self.catalog.metadata()?.modified()?;
         // Settings do not count. They also contain the size of panels, which changes all the time.
-        if let Ok(presets) = self.files.presets.metadata() {
-            changed = changed.max(presets.modified()?);
+        for path in [&self.files.presets, &self.files.export_presets] {
+            if let Ok(presets) = path.metadata() {
+                changed = changed.max(presets.modified()?);
+            }
         }
         // File names have whole seconds, and edits are often saved right before a backup.
         let is_changed = changed >= SystemTime::from(last.created + TimeDelta::seconds(1));
@@ -411,6 +415,7 @@ mod tests {
             let files = AppFiles {
                 settings: dir.path().join("config/settings.json"),
                 presets: dir.path().join("config/presets.json"),
+                export_presets: dir.path().join("config/export-presets.json"),
             };
             let backups = Backups::new(dir.path().join("default.lumcat"), files, &settings);
             Self {
@@ -526,12 +531,17 @@ mod tests {
     fn test_settings_and_presets() {
         let setup = Setup::new();
         setup.add_photo("a");
-        let AppFiles { settings, presets } = &setup.backups.files;
+        let AppFiles {
+            settings,
+            presets,
+            export_presets,
+        } = &setup.backups.files;
         let read = |path: &Path| std::fs::read_to_string(path).unwrap();
         let write = |text: &str| {
             std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
             std::fs::write(settings, format!("\"settings {text}\"")).unwrap();
             std::fs::write(presets, format!("\"presets {text}\"")).unwrap();
+            std::fs::write(export_presets, format!("\"exports {text}\"")).unwrap();
         };
         let without = setup.backups.create(BackupKind::Manual).unwrap();
         write("old");
@@ -548,6 +558,7 @@ mod tests {
         assert_eq!(restore(&backup, true), RestoredSettings::Restored);
         assert_eq!(read(settings), "\"settings old\"");
         assert_eq!(read(presets), "\"presets old\"");
+        assert_eq!(read(export_presets), "\"exports old\"");
         let previous = settings.with_file_name("settings.previous.json");
         assert_eq!(read(&previous), "\"settings new\"");
 
@@ -575,12 +586,15 @@ mod tests {
             setup.backups.is_due_at(BackupInterval::Daily, time)
         };
         assert!(!is_due().unwrap());
-        let presets = &setup.backups.files.presets;
-        std::fs::create_dir_all(presets.parent().unwrap()).unwrap();
-        let file = std::fs::File::create(presets).unwrap();
-        file.set_modified((later + TimeDelta::days(1)).into())
-            .unwrap();
-        assert!(is_due().unwrap());
+        let files = &setup.backups.files;
+        std::fs::create_dir_all(files.presets.parent().unwrap()).unwrap();
+        for path in [&files.presets, &files.export_presets] {
+            let file = std::fs::File::create(path).unwrap();
+            file.set_modified((later + TimeDelta::days(1)).into())
+                .unwrap();
+            assert!(is_due().unwrap());
+            std::fs::remove_file(path).unwrap();
+        }
     }
 
     #[test]

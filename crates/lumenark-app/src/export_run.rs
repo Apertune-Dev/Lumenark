@@ -1,6 +1,5 @@
 //! Running the export of the queued photos, and showing its progress and problems.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +12,7 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
+use crate::export_presets::PresetDialog;
 use crate::library_view::{REJECT_COLOR, photo_count};
 use crate::tasks::{TaskError, TaskResult};
 
@@ -69,10 +69,9 @@ impl QueuedPhoto {
 pub(crate) struct ExportState {
     /// Photos to export, with file names resolved at handoff.
     pub queue: Vec<QueuedPhoto>,
-    /// Index of the last applied preset in `builtin_presets()`.
-    pub preset_index: Option<usize>,
-    /// Destination folder chosen by the user.
-    pub destination: Option<PathBuf>,
+    /// Name of the last applied preset. The settings may have changed since.
+    pub preset: Option<String>,
+    pub preset_dialog: Option<PresetDialog>,
     running: Option<Arc<ExportProgress>>,
 }
 
@@ -84,7 +83,6 @@ impl ExportState {
 
     pub fn clear(&mut self) {
         self.queue.clear();
-        self.preset_index = None;
     }
 
     pub fn is_running(&self) -> bool {
@@ -197,10 +195,21 @@ impl LumenarkApp {
     /// Export the queued photos on another thread. With `is_retry` only those that failed or
     /// were not started.
     pub(crate) fn run_export(&mut self, ctx: &egui::Context, is_retry: bool) {
-        let Some(folder) = self.export_state.destination.clone() else {
+        let Some(folder) = self.settings.export_folder.clone() else {
             return;
         };
         if self.export_state.is_running() {
+            return;
+        }
+        // It is remembered, so its drive may not be connected any more.
+        if !folder.is_dir() {
+            let path = folder.display();
+            self.show_error(
+                "Export failed",
+                &std::io::Error::other(format!(
+                    "the folder {path} was not found. Connect its drive or choose another"
+                )),
+            );
             return;
         }
         let run = ExportRun {

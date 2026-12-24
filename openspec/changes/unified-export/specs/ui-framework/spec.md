@@ -10,8 +10,8 @@ SHALL NOT provide separate export dialogs for single photos and batches.
 
 The module SHALL show the photos queued for export with their thumbnails
 and names, the export settings (format, quality, bit depth, color space,
-resize, output sharpening, destination, and the policy for existing
-files), and the available export presets. Selecting a preset SHALL apply
+resize, output sharpening, metadata, watermark, destination, and the
+policy for existing files), and the available export presets. Selecting a preset SHALL apply
 its settings to the shown controls. The export SHALL run as a background
 job, like today.
 
@@ -67,6 +67,37 @@ SHALL NOT replace each other, even if their file names are the same.
 #### Scenario: Apply a preset
 - **WHEN** a user selects an export preset in the Export module
 - **THEN** the settings shown in the module SHALL change to the preset's settings
+
+Users SHALL be able to save the shown settings as a named preset, and to
+update, rename, and delete their presets. The folder SHALL only be saved
+if the user chooses it. A preset SHALL NOT have the name of a built-in
+one. Backups SHALL contain the presets.
+
+#### Scenario: Save a preset
+- **WHEN** a user saves the current settings as "Client" and applies it later
+- **THEN** all settings SHALL be the same as when it was saved
+- **AND** the folder SHALL only change if the preset contains one
+
+#### Scenario: Change settings after applying a preset
+- **WHEN** a user applies a preset and changes a setting
+- **THEN** the module SHALL NOT show the preset as the current settings any more
+- **AND** SHALL offer to update a preset of the user with them
+
+#### Scenario: Rename a preset that a project uses
+- **WHEN** a user renames an export preset that is set in a project
+- **THEN** the project SHALL use the preset with its new name
+
+#### Scenario: Preset of a project was deleted
+- **WHEN** photos of a project are queued and its export preset does not exist
+- **THEN** the settings SHALL stay, and the user SHALL be told
+
+The application SHALL remember the export folder. If it does not exist
+when an export starts, the export SHALL fail with a message, and the
+folder SHALL NOT be created.
+
+#### Scenario: Export to a drive that is not connected
+- **WHEN** the remembered folder does not exist
+- **THEN** no photo SHALL be exported, and the user SHALL be told why
 
 #### Scenario: One place for export
 - **WHEN** a user looks for export functionality

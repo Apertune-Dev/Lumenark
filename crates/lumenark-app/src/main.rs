@@ -11,6 +11,7 @@ mod credits;
 mod crop_tool;
 mod description_editor;
 mod develop_tabs;
+mod export_presets;
 mod export_run;
 mod export_view;
 mod filmstrip;

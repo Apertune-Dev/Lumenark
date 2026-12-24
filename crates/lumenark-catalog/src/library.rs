@@ -170,6 +170,13 @@ impl Catalog {
         Ok(())
     }
 
+    /// Change the name of an export preset in all projects that use it.
+    pub fn rename_export_preset(&self, old_name: &str, new_name: &str) -> Result<(), CatalogError> {
+        let sql = "UPDATE project_settings SET export_preset = ?2 WHERE export_preset = ?1";
+        self.conn.execute(sql, [old_name, new_name])?;
+        Ok(())
+    }
+
     /// Create a smart folder. Adds a number if the name is taken.
     pub fn create_smart_folder(
         &self,

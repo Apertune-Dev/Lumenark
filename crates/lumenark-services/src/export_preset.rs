@@ -1,23 +1,32 @@
 //! Export presets — named combinations of format, quality, size, and color space.
 
-use lumenark_core::{ColorSpace, ImageFormat, OutputSharpening, ResizeTarget, SharpenPreset};
-use lumenark_image::BitDepth;
+use std::path::PathBuf;
 
+use lumenark_catalog::Catalog;
+use lumenark_core::{
+    ColorSpace, ExportMetadata, ImageFormat, OutputSharpening, ResizeTarget, SharpenPreset,
+    WatermarkSettings,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::ServiceError;
 use crate::export::OverwritePolicy;
+use crate::preset_store::{Preset, PresetStore};
 
 /// A named export configuration for common use cases.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExportPreset {
     /// Display name, e.g. "Instagram".
-    pub name: &'static str,
+    pub name: String,
     /// Short description of the intended use.
-    pub description: &'static str,
+    #[serde(default)]
+    pub description: String,
     /// File format to encode to.
     pub format: ImageFormat,
     /// JPEG quality (1–100). Ignored for non-JPEG formats.
     pub jpeg_quality: u8,
-    /// Bit depth for PNG/TIFF. Ignored for JPEG/WebP.
-    pub bit_depth: BitDepth,
+    /// Whether PNG and TIFF have 16 bits per channel instead of 8.
+    pub is_16_bits: bool,
     /// Target color space.
     pub color_space: ColorSpace,
     /// Optional resize applied before encoding.
@@ -26,6 +35,10 @@ pub struct ExportPreset {
     pub output_sharpening: Option<OutputSharpening>,
     /// Default policy when the destination file exists.
     pub overwrite_policy: OverwritePolicy,
+    /// `None` keeps the current setting, also for the ones below.
+    pub metadata: Option<ExportMetadata>,
+    pub watermark: Option<WatermarkSettings>,
+    pub folder: Option<PathBuf>,
 }
 
 impl ExportPreset {
@@ -33,28 +46,84 @@ impl ExportPreset {
     pub fn extension(&self) -> &'static str {
         self.format.as_str()
     }
+
+    /// Whether an export with the settings `current` is the same as one with this preset.
+    /// `current` has all settings, and its name does not matter.
+    pub fn is_used_in(&self, current: &Self) -> bool {
+        let watermark = |preset: &Self| {
+            let settings = preset.watermark.as_ref();
+            settings.and_then(|settings| settings.active().cloned())
+        };
+        self.format == current.format
+            && self.jpeg_quality == current.jpeg_quality
+            && self.is_16_bits == current.is_16_bits
+            && self.color_space == current.color_space
+            && self.resize == current.resize
+            && self.output_sharpening == current.output_sharpening
+            && self.overwrite_policy == current.overwrite_policy
+            && (self.metadata.is_none() || self.metadata == current.metadata)
+            && (self.watermark.is_none() || watermark(self) == watermark(current))
+            && (self.folder.is_none() || self.folder == current.folder)
+    }
+}
+
+impl Preset for ExportPreset {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+}
+
+/// The built-in preset or one of the user with this name.
+pub fn find_export_preset(own: &PresetStore<ExportPreset>, name: &str) -> Option<ExportPreset> {
+    let builtin = builtin_presets().into_iter().find(|p| p.name == name);
+    builtin.or_else(|| own.find(name).cloned())
+}
+
+/// Rename a preset of the user, also in the projects that use it. Returns `false` if the new
+/// name is taken or the preset does not exist.
+pub fn rename_export_preset(
+    own: &mut PresetStore<ExportPreset>,
+    catalog: Option<&Catalog>,
+    old_name: &str,
+    new_name: &str,
+) -> Result<bool, ServiceError> {
+    if builtin_presets().iter().any(|p| p.name == new_name) || !own.rename(old_name, new_name) {
+        return Ok(false);
+    }
+    own.save()?;
+    if let Some(catalog) = catalog {
+        catalog.rename_export_preset(old_name, new_name)?;
+    }
+    Ok(true)
 }
 
 /// All built-in export presets.
 pub fn builtin_presets() -> Vec<ExportPreset> {
     vec![
         ExportPreset {
-            name: "Original",
-            description: "Full resolution, minimal compression",
+            name: "Original".into(),
+            description: "Full resolution, minimal compression".into(),
             format: ImageFormat::Tiff,
             jpeg_quality: 95,
-            bit_depth: BitDepth::Sixteen,
+            is_16_bits: true,
             color_space: ColorSpace::ProPhotoRgb,
             resize: None,
             output_sharpening: None,
             overwrite_policy: OverwritePolicy::Rename,
+            metadata: None,
+            watermark: None,
+            folder: None,
         },
         ExportPreset {
-            name: "Instagram",
-            description: "1080px JPEG, optimized for social media",
+            name: "Instagram".into(),
+            description: "1080px JPEG, optimized for social media".into(),
             format: ImageFormat::Jpeg,
             jpeg_quality: 80,
-            bit_depth: BitDepth::Eight,
+            is_16_bits: false,
             color_space: ColorSpace::Srgb,
             resize: Some(ResizeTarget::LongEdge(1080)),
             output_sharpening: Some(OutputSharpening {
@@ -62,13 +131,16 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 amount: 25.0,
             }),
             overwrite_policy: OverwritePolicy::Rename,
+            metadata: None,
+            watermark: None,
+            folder: None,
         },
         ExportPreset {
-            name: "Web",
-            description: "2048px JPEG for web galleries",
+            name: "Web".into(),
+            description: "2048px JPEG for web galleries".into(),
             format: ImageFormat::Jpeg,
             jpeg_quality: 85,
-            bit_depth: BitDepth::Eight,
+            is_16_bits: false,
             color_space: ColorSpace::Srgb,
             resize: Some(ResizeTarget::LongEdge(2048)),
             output_sharpening: Some(OutputSharpening {
@@ -76,13 +148,16 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 amount: 30.0,
             }),
             overwrite_policy: OverwritePolicy::Rename,
+            metadata: None,
+            watermark: None,
+            folder: None,
         },
         ExportPreset {
-            name: "Web (WebP)",
-            description: "2048px lossless WebP for modern browsers",
+            name: "Web (WebP)".into(),
+            description: "2048px lossless WebP for modern browsers".into(),
             format: ImageFormat::Webp,
             jpeg_quality: 85,
-            bit_depth: BitDepth::Eight,
+            is_16_bits: false,
             color_space: ColorSpace::Srgb,
             resize: Some(ResizeTarget::LongEdge(2048)),
             output_sharpening: Some(OutputSharpening {
@@ -90,13 +165,16 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 amount: 30.0,
             }),
             overwrite_policy: OverwritePolicy::Rename,
+            metadata: None,
+            watermark: None,
+            folder: None,
         },
         ExportPreset {
-            name: "Print",
-            description: "Full-resolution 16-bit TIFF in Adobe RGB",
+            name: "Print".into(),
+            description: "Full-resolution 16-bit TIFF in Adobe RGB".into(),
             format: ImageFormat::Tiff,
             jpeg_quality: 95,
-            bit_depth: BitDepth::Sixteen,
+            is_16_bits: true,
             color_space: ColorSpace::AdobeRgb,
             resize: None,
             output_sharpening: Some(OutputSharpening {
@@ -104,13 +182,16 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 amount: 40.0,
             }),
             overwrite_policy: OverwritePolicy::Rename,
+            metadata: None,
+            watermark: None,
+            folder: None,
         },
         ExportPreset {
-            name: "Print (JPEG)",
-            description: "Full-resolution JPEG q95 in Adobe RGB",
+            name: "Print (JPEG)".into(),
+            description: "Full-resolution JPEG q95 in Adobe RGB".into(),
             format: ImageFormat::Jpeg,
             jpeg_quality: 95,
-            bit_depth: BitDepth::Eight,
+            is_16_bits: false,
             color_space: ColorSpace::AdobeRgb,
             resize: None,
             output_sharpening: Some(OutputSharpening {
@@ -118,13 +199,16 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 amount: 40.0,
             }),
             overwrite_policy: OverwritePolicy::Rename,
+            metadata: None,
+            watermark: None,
+            folder: None,
         },
         ExportPreset {
-            name: "Email",
-            description: "1024px JPEG for sharing",
+            name: "Email".into(),
+            description: "1024px JPEG for sharing".into(),
             format: ImageFormat::Jpeg,
             jpeg_quality: 75,
-            bit_depth: BitDepth::Eight,
+            is_16_bits: false,
             color_space: ColorSpace::Srgb,
             resize: Some(ResizeTarget::LongEdge(1024)),
             output_sharpening: Some(OutputSharpening {
@@ -132,17 +216,23 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 amount: 25.0,
             }),
             overwrite_policy: OverwritePolicy::Rename,
+            metadata: None,
+            watermark: None,
+            folder: None,
         },
         ExportPreset {
-            name: "DNG (Archive)",
-            description: "Copy the original RAW file as DNG",
+            name: "DNG (Archive)".into(),
+            description: "Copy the original RAW file as DNG".into(),
             format: ImageFormat::Dng,
             jpeg_quality: 95,
-            bit_depth: BitDepth::Sixteen,
+            is_16_bits: true,
             color_space: ColorSpace::ProPhotoRgb,
             resize: None,
             output_sharpening: None,
             overwrite_policy: OverwritePolicy::Rename,
+            metadata: None,
+            watermark: None,
+            folder: None,
         },
     ]
 }
@@ -150,11 +240,51 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lumenark_core::ProjectSettings;
+
+    #[test]
+    fn test_rename_preset_of_a_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config/export-presets.json");
+        let catalog = Catalog::open_or_create(&dir.path().join("a.lumcat")).unwrap();
+        let [client, other] = ["Client", "Other"].map(|name| {
+            let project = catalog.create_project(name).unwrap();
+            let settings = ProjectSettings {
+                export_preset: Some(name.into()),
+                ..ProjectSettings::default()
+            };
+            catalog.set_project_settings(project, &settings).unwrap();
+            project
+        });
+        let mut own = PresetStore::load(path.clone());
+        for name in ["Client", "Other"] {
+            own.upsert(ExportPreset {
+                name: name.into(),
+                folder: Some("/exports".into()),
+                ..builtin_presets().remove(1)
+            });
+        }
+        let mut rename =
+            |old, new| rename_export_preset(&mut own, Some(&catalog), old, new).unwrap();
+        assert!(!rename("Client", "Web"), "built-in");
+        assert!(!rename("Client", "Other"));
+        assert!(!rename("Missing", "New"));
+        assert!(rename("Client", "Anna"));
+
+        let used = |id| catalog.project_settings(id).unwrap().unwrap().export_preset;
+        assert_eq!(used(client).as_deref(), Some("Anna"));
+        assert_eq!(used(other).as_deref(), Some("Other"));
+        let saved = PresetStore::load(path);
+        assert_eq!(saved.presets(), own.presets());
+        assert!(find_export_preset(&saved, "Anna").is_some());
+        assert!(find_export_preset(&saved, "Web").is_some());
+        assert!(find_export_preset(&saved, "Client").is_none());
+    }
 
     #[test]
     fn test_builtin_presets_are_unique() {
         let presets = builtin_presets();
-        let names: std::collections::HashSet<_> = presets.iter().map(|p| p.name).collect();
+        let names: std::collections::HashSet<_> = presets.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names.len(), presets.len(), "preset names must be unique");
     }
 

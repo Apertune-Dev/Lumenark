@@ -19,6 +19,7 @@ mod library;
 mod onnx_provider;
 mod photo_import;
 mod photo_metadata;
+mod preset_store;
 mod repair_search;
 mod repairs;
 mod session;
@@ -33,7 +34,7 @@ pub use backup::{
     RestoredSettings,
 };
 pub use builtin_denoise::BuiltinDenoiseProvider;
-pub use develop_preset::{CopiedAdjustments, DevelopPreset, PresetStore};
+pub use develop_preset::{CopiedAdjustments, DevelopPreset};
 pub use error::ServiceError;
 pub use export::{
     ExportJob, ExportOutcome, OverwritePolicy, export_image, export_image_with_policy,
@@ -42,7 +43,7 @@ pub use export_batch::{
     BatchExportReport, ExportBatch, ExportItem, ExportProgress, ExportRun, PhotoExport,
     export_names,
 };
-pub use export_preset::{ExportPreset, builtin_presets};
+pub use export_preset::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
 pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded};
 pub use import_scan::{ImportCandidate, ImportScan, ScanUpdate};
@@ -63,6 +64,7 @@ pub use photo_import::{
     find_devices, is_on_camera,
 };
 pub use photo_metadata::read_missing_descriptions;
+pub use preset_store::{Preset, PresetStore};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,
     add_found_repairs, finish_repair_copy,

@@ -362,19 +362,18 @@ impl LumenarkApp {
              included, but only Lumenark understands them. This also creates files for photos \
              that are in the library already.",
         );
-        if settings.writes {
-            ui.horizontal(|ui| {
-                ui.label("Names of new files");
-                egui::ComboBox::from_id_salt("sidecar naming")
-                    .selected_text(settings.naming.name())
-                    .width(230.0)
-                    .show_ui(ui, |ui| {
-                        for naming in SidecarNaming::ALL {
-                            ui.selectable_value(&mut settings.naming, naming, naming.name());
-                        }
-                    });
-            });
-        }
+        // Also used if the user saves sidecars by hand.
+        ui.horizontal(|ui| {
+            ui.label("Names of new files");
+            egui::ComboBox::from_id_salt("sidecar naming")
+                .selected_text(settings.naming.name())
+                .width(230.0)
+                .show_ui(ui, |ui| {
+                    for naming in SidecarNaming::ALL {
+                        ui.selectable_value(&mut settings.naming, naming, naming.name());
+                    }
+                });
+        });
         if is_changed {
             if !self.settings.sidecars.writes
                 && let Some(running) = &self.sidecars.running

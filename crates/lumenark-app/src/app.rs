@@ -177,7 +177,8 @@ pub struct LumenarkApp {
     /// Adjustments copied from a photo, ready to paste.
     pub(crate) copied_adjustments: Option<lumenark_services::CopiedAdjustments>,
     /// Saved develop presets.
-    pub(crate) preset_store: lumenark_services::PresetStore,
+    pub(crate) preset_store: lumenark_services::PresetStore<lumenark_services::DevelopPreset>,
+    pub(crate) export_presets: lumenark_services::PresetStore<lumenark_services::ExportPreset>,
     /// Name typed for a new preset.
     preset_name_input: String,
     /// Whether the preset name input is shown.
@@ -261,6 +262,7 @@ impl LumenarkApp {
             export_state: crate::export_run::ExportState::default(),
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),
+            export_presets: lumenark_services::PresetStore::load(export_presets_path()),
             preset_name_input: String::new(),
             preset_save_open: false,
             show_before: false,
@@ -807,6 +809,7 @@ impl LumenarkApp {
         // were created since.
         self.settings = Settings { backup, ..settings };
         self.preset_store = lumenark_services::PresetStore::load(presets_path());
+        self.export_presets = lumenark_services::PresetStore::load(export_presets_path());
         theme::apply_preset(ctx, self.settings.theme);
         let before = std::mem::take(&mut self.status_message);
         let was_error = std::mem::replace(&mut self.status_is_error, false);
@@ -1814,6 +1817,7 @@ pub(crate) fn backup_files() -> AppFiles {
     AppFiles {
         settings: settings_path(),
         presets: presets_path(),
+        export_presets: export_presets_path(),
     }
 }
 
@@ -1854,6 +1858,11 @@ fn presets_path() -> PathBuf {
     directories::ProjectDirs::from("dev", "lumenark", "lumenark")
         .map(|dirs| dirs.config_dir().join("presets.json"))
         .unwrap_or_else(|| PathBuf::from("lumenark-presets.json"))
+}
+
+/// Location of the user's export presets, next to the develop presets.
+fn export_presets_path() -> PathBuf {
+    presets_path().with_file_name("export-presets.json")
 }
 
 impl eframe::App for LumenarkApp {
