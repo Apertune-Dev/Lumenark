@@ -93,6 +93,7 @@ fallback. There is no release yet.
 | Layer templates | Saves layers with their masks, and adds them to the open photo or to selected ones in the Library. Subjects are searched for again | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/layer-templates/)) |
 | Focus points | Shows where the camera focused, with a button or Ctrl+Alt+F, and its focus area and distance in the Info tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/focus-points/)) |
 | Focus mode | Shows only the photo in the whole window, with F or a button, and the most important tools at the bottom | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/focus-mode/)) |
+| Second window | Shows the open photo, or the selected one of the Library, in a window for another screen, with its own zoom | 🔍 Implemented, needs checking with a second screen ([change](../openspec/changes/second-window/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in

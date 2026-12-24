@@ -54,6 +54,7 @@ pub enum Icon {
     Mask,
     Focus,
     WholeWindow,
+    SecondWindow,
     Filmstrip,
     Undo,
     Redo,
@@ -210,6 +211,7 @@ impl LumenarkApp {
         {
             self.settings.show_filmstrip = !is_shown;
         }
+        self.ui_second_window_button(ui, has_names);
         self.ui_focus_mode_button(ui, has_names);
         self.ui_focus_points_button(ui, has_names);
         ui.add_enabled_ui(self.session.is_some(), |ui| {
@@ -404,6 +406,12 @@ impl Icon {
             }
             Self::Focus => paint_focus(painter, rect, stroke),
             Self::WholeWindow => paint_arrows(painter, rect, stroke),
+            Self::SecondWindow => {
+                let back = Rect::from_min_max(at(5.5, 2.5), at(16.5, 11.0));
+                painter.rect_stroke(back, 1.0, stroke, StrokeKind::Middle);
+                let front = Rect::from_min_max(at(1.5, 7.5), at(10.5, 15.5));
+                painter.rect_filled(front, 1.0, color);
+            }
             Self::Filmstrip => {
                 let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
                 painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);

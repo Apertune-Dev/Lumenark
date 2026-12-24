@@ -34,6 +34,14 @@ impl Default for ImageCanvas {
 }
 
 impl ImageCanvas {
+    /// A canvas without a margin, on which the image can be moved.
+    pub fn full() -> Self {
+        Self {
+            is_full: true,
+            ..Self::default()
+        }
+    }
+
     /// Fit the image to the canvas.
     pub fn reset_view(&mut self) {
         self.zoom = 1.0;
@@ -420,9 +428,8 @@ mod tests {
     #[test]
     fn test_moved_image_covers_the_canvas() {
         let mut canvas = ImageCanvas {
-            is_full: true,
             pan: vec2(0.3, -9.0),
-            ..Default::default()
+            ..ImageCanvas::full()
         };
         // It fits into the canvas, so there is nothing to see elsewhere.
         assert_eq!(canvas.image_rect(AREA, IMAGE).center(), AREA.center());

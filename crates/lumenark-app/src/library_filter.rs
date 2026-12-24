@@ -9,6 +9,9 @@ use crate::library_sidebar::Node;
 use crate::library_view::{LibraryView, PhotoSelection, label_color};
 use crate::shortcuts::{ShortcutAction, Shortcuts};
 
+/// With all names. They get their own row if there is less space.
+const VIEW_BUTTONS_WIDTH: f32 = 520.0;
+
 /// Something to do with the rule of a smart folder.
 enum RuleAction {
     Create,
@@ -21,6 +24,7 @@ struct ShownView {
     has_loupe: bool,
     is_comparing: bool,
     can_focus: bool,
+    has_second_window: bool,
 }
 
 /// Another way to show photos.
@@ -28,6 +32,7 @@ enum ViewAction {
     Loupe,
     Compare,
     FocusMode,
+    SecondWindow,
 }
 
 impl LumenarkApp {
@@ -38,6 +43,7 @@ impl LumenarkApp {
             has_loupe: self.loupe_active,
             is_comparing: self.compare_active,
             can_focus: self.can_focus(),
+            has_second_window: self.has_second_window(),
         };
         let view = &mut self.library;
         let mut is_saving = false;
@@ -97,6 +103,7 @@ impl LumenarkApp {
                 view.dates = Default::default();
             }
         });
+        let mut has_space = true;
         ui.horizontal(|ui| {
             travel = view.ui_undo(ui, &self.settings.shortcuts);
             let total = view.count_in_place();
@@ -116,16 +123,16 @@ impl LumenarkApp {
                 let create = ui.small_button("Save as smart folder").on_hover_text(hint);
                 is_saving = create.clicked();
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if !mode.has_loupe && !mode.is_comparing {
-                    let slider = egui::Slider::new(&mut view.cell_width, 110.0..=380.0);
-                    ui.add(slider.show_value(false))
-                        .on_hover_text("Size of the photos");
-                    ui.separator();
-                }
-                action = ui_view_buttons(ui, &mode, &self.settings.shortcuts);
-            });
+            has_space = ui.available_width() >= VIEW_BUTTONS_WIDTH;
+            if has_space {
+                action = view.ui_view_tools(ui, &mode, &self.settings.shortcuts);
+            }
         });
+        if !has_space {
+            ui.horizontal(|ui| {
+                action = view.ui_view_tools(ui, &mode, &self.settings.shortcuts);
+            });
+        }
         let searches_files = view.ui_missing_filter(ui);
         if filter != view.filter {
             view.filter = filter;
@@ -155,6 +162,7 @@ impl LumenarkApp {
                 }
             }
             Some(ViewAction::FocusMode) => self.enter_focus_mode(ui.ctx()),
+            Some(ViewAction::SecondWindow) => self.toggle_second_window(),
             None => {}
         }
         self.ui_rule(ui);
@@ -283,6 +291,28 @@ fn ui_match_mode(ui: &mut egui::Ui, match_any: &mut bool) {
     }
 }
 
+impl LibraryView {
+    /// Render the buttons for showing photos in another way, and the size of the photos.
+    fn ui_view_tools(
+        &mut self,
+        ui: &mut egui::Ui,
+        shown: &ShownView,
+        shortcuts: &Shortcuts,
+    ) -> Option<ViewAction> {
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        let tools = ui.with_layout(layout, |ui| {
+            if !shown.has_loupe && !shown.is_comparing {
+                let slider = egui::Slider::new(&mut self.cell_width, 110.0..=380.0);
+                ui.add(slider.show_value(false))
+                    .on_hover_text("Size of the photos");
+                ui.separator();
+            }
+            ui_view_buttons(ui, shown, shortcuts)
+        });
+        tools.inner
+    }
+}
+
 /// Render the buttons for showing photos in another way, from right to left.
 fn ui_view_buttons(
     ui: &mut egui::Ui,
@@ -321,6 +351,16 @@ fn ui_view_buttons(
         .clicked()
     {
         action = Some(ViewAction::FocusMode);
+    }
+    ui.separator();
+    let shortcut = shortcuts.get(ShortcutAction::ToggleSecondWindow).format();
+    let hint = format!("Show the selected photo large on another screen ({shortcut})");
+    if ui
+        .selectable_label(shown.has_second_window, "Second window")
+        .on_hover_text(hint)
+        .clicked()
+    {
+        action = Some(ViewAction::SecondWindow);
     }
     action
 }

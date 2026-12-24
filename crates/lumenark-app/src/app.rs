@@ -39,6 +39,7 @@ use crate::preview::PreviewTexture;
 use crate::repair_search::RepairSharing;
 use crate::repair_tool::RepairTool;
 use crate::screen_map::ScreenMap;
+use crate::second_window::SecondWindow;
 use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
 use crate::sidecar_writer::SidecarWriter;
 use crate::tasks::{TaskError, TaskResult, Tasks};
@@ -223,6 +224,7 @@ pub struct LumenarkApp {
     pub(crate) focus_points: FocusPoints,
     /// Exists while only the photo is shown.
     pub(crate) focus_mode: Option<FocusMode>,
+    pub(crate) second_window: SecondWindow,
 }
 
 /// A photo that the user wants to open.
@@ -305,6 +307,7 @@ impl LumenarkApp {
             snapshot_name: String::new(),
             focus_points: FocusPoints::default(),
             focus_mode: None,
+            second_window: SecondWindow::new(cc.wgpu_render_state.clone()),
         };
 
         app.library.layer_templates = app.layer_templates.names();
@@ -387,6 +390,13 @@ impl LumenarkApp {
     /// and if it fails, the current image stays open. `variant` chooses one of its
     /// virtual copies.
     pub(crate) fn open(&mut self, ctx: &egui::Context, path: PathBuf, variant: Option<ImageId>) {
+        self.second_window.stop_following();
+        self.load(ctx, path, variant);
+    }
+
+    /// Like [`open`](Self::open). If only the second window shows the photo, the Library stays
+    /// open.
+    pub(crate) fn load(&mut self, ctx: &egui::Context, path: PathBuf, variant: Option<ImageId>) {
         self.waiting = None;
         let path = match &self.catalog {
             Some(catalog) if variant.is_none() => match photo_path(catalog, path) {
@@ -434,6 +444,7 @@ impl LumenarkApp {
         self.waiting = None;
         self.opening = None;
         self.is_outdated_load = self.is_loading;
+        self.second_window.stop_following();
     }
 
     /// Load a photo into the compare view's right side (the candidate).
@@ -504,7 +515,7 @@ impl LumenarkApp {
     fn finish_loading(&mut self, ctx: &egui::Context, result: Result<Box<LoadedPhoto>, TaskError>) {
         self.is_loading = false;
         if let Some(OpenRequest { path, variant }) = self.waiting.take() {
-            self.open(ctx, path, variant);
+            self.load(ctx, path, variant);
             return;
         }
         if std::mem::take(&mut self.is_outdated_load) {
@@ -537,7 +548,11 @@ impl LumenarkApp {
                 ));
                 self.show_session(session);
                 self.apply_project_develop_preset();
-                if self.module == Module::Library && !self.loupe_active && !self.compare_active {
+                if self.module == Module::Library
+                    && !self.loupe_active
+                    && !self.compare_active
+                    && !self.second_window.is_only_here(self.requested_variant)
+                {
                     self.set_module(Module::Develop);
                 }
             }
@@ -632,6 +647,7 @@ impl LumenarkApp {
     /// Replace the open image.
     fn show_session(&mut self, session: ImageSession) {
         self.canvas.reset_view();
+        self.second_window.canvas.reset_view();
         self.histogram.reset();
         self.layer_thumbnails.clear();
         self.session = Some(session);
@@ -670,6 +686,7 @@ impl LumenarkApp {
     fn invalidate_previews(&mut self) {
         self.preview.invalidate();
         self.preview_before.invalidate();
+        self.second_window.preview.invalidate();
         self.loupe.texture.invalidate();
     }
 
@@ -1330,7 +1347,7 @@ impl LumenarkApp {
 
     /// Render the Export panel.
     /// Handle global keyboard shortcuts.
-    fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+    pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         use crate::shortcuts::ShortcutAction;
 
         // Letters belong to a text field while the user types in it.
@@ -1347,6 +1364,10 @@ impl LumenarkApp {
         }
         self.handle_capture_shortcut(ctx);
         self.handle_focus_points_shortcut(ctx);
+        let shortcuts = &self.settings.shortcuts;
+        if shortcuts.consume(ShortcutAction::ToggleSecondWindow, ctx) {
+            self.toggle_second_window();
+        }
         if self.handle_focus_mode_shortcuts(ctx) {
             return;
         }
@@ -2002,6 +2023,7 @@ impl eframe::App for LumenarkApp {
         // Settings overlay window
         self.ui_settings(ctx);
         self.ui_about(ctx);
+        self.ui_second_window(ctx);
 
         if self.renderer.is_device_lost() {
             self.exit_after_device_loss();

@@ -324,6 +324,7 @@ impl LumenarkApp {
             self.toggle_compare();
         }
         self.ui_focus_points_button(ui, false);
+        self.ui_second_window_button(ui, false);
         ui.separator();
         if let Some(size) = self.session.as_ref().map(ImageSession::size) {
             // The buttons are made for a corner on the right.
