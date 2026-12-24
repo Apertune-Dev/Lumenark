@@ -1,7 +1,8 @@
 # Tests and builds on macOS after merging.
 #
 # GitHub has few macOS runners, and cancels jobs that wait too long for one. So this is a single
-# job, and it does not run for pull requests. To check a branch before merging, start this
+# job, and it does not run for pull requests. It uses an Intel Mac, because those with Apple
+# Silicon (macos-latest) were often not available at all. The release builds for both. To check a branch before merging, start this
 # workflow by hand on the Actions page and choose the branch.
 #
 # If GitHub cancelled the job before it started, "Re-run jobs" tries again.
@@ -23,8 +24,8 @@ env:
 
 jobs:
   macos:
-    name: Test and build (macos-latest)
-    runs-on: macos-latest
+    name: Test and build (macOS, Intel)
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
 
@@ -46,6 +47,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: lumenark-macos-latest
+          name: lumenark-macos-intel
           path: target/release/lumenark
           if-no-files-found: warn
