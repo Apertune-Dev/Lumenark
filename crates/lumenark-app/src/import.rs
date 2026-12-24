@@ -135,6 +135,7 @@ impl LumenarkApp {
         self.import.running = None;
         self.refresh_catalog_info();
         self.library.thumbnails.invalidate_all();
+        self.missing_files.check();
         match result {
             Ok(report) => {
                 self.show_status(summary(&report));

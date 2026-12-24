@@ -256,6 +256,7 @@ impl LumenarkApp {
         self.close_everything();
         self.open_catalog();
         self.library.thumbnails.invalidate_all();
+        self.missing_files.check();
         let settings = result.as_ref().map(|report| &report.settings);
         // A failure can leave some of them restored.
         let is_new = matches!(
@@ -337,6 +338,7 @@ impl LumenarkApp {
             && !self.import.is_choosing()
             && !self.export_state.is_running()
             && !self.sidecars.is_running()
+            && !self.missing_files.is_running()
             && !self.description_reader.is_running()
             && !self.backup_window.is_backing_up;
         let mut is_open = true;

@@ -71,8 +71,8 @@ pub struct Destination {
 /// State of an import, which another thread can read and cancel.
 #[derive(Debug, Default)]
 pub struct ImportProgress {
-    done: AtomicUsize,
-    total: AtomicUsize,
+    pub(crate) done: AtomicUsize,
+    pub(crate) total: AtomicUsize,
     is_cancelled: AtomicBool,
 }
 
