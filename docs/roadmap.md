@@ -132,6 +132,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
 | AVIF exports are 8-bit only and cannot embed an ICC profile; viewers assume sRGB | Accepted limitation of the `image` crate's encoder |
 | Layer templates cannot be shared as files. Painted masks and subjects must be checked after using one, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
+| The second window uses the color profile of the main screen, so colors are wrong on a screen that shows others. It has to be opened and placed again after a restart | Unassigned |
 | Focus points were tested with photos from Canon, Sony, Fujifilm, Olympus, Panasonic, Leica, and Apple, but not from Nikon. Nikon cameras with a mirror store only the number of a point, whose position is not known. Pentax and Ricoh are not supported, and points cannot be shown for photos that another application cropped or turned | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
 | While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |
