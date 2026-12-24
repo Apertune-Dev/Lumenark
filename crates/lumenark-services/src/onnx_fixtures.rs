@@ -216,7 +216,7 @@ fn float_tensor(name: &str, dims: Vec<i64>, values: Vec<f32>) -> TensorProto {
 fn int64_tensor(name: &str, values: &[i64]) -> TensorProto {
     TensorProto {
         dims: vec![values.len() as i64],
-        data_type: 6,
+        data_type: crate::onnx_compat::ONNX_INT64,
         int64_data: values.to_vec(),
         name: name.into(),
         ..Default::default()
@@ -226,7 +226,7 @@ fn int64_tensor(name: &str, values: &[i64]) -> TensorProto {
 fn int64_raw_tensor(name: &str, values: &[i64]) -> TensorProto {
     TensorProto {
         dims: vec![values.len() as i64],
-        data_type: 6,
+        data_type: crate::onnx_compat::ONNX_INT64,
         raw_data: values
             .iter()
             .flat_map(|value| value.to_le_bytes())
@@ -436,6 +436,12 @@ fn negative_pad_model() -> ModelProto {
     reflect_pad_model_with_tensor(int64_tensor("pads", &[0, 0, -1, 1, 0, 0, 1, 1]))
 }
 
+fn int32_pad_model() -> ModelProto {
+    let mut pads = int64_tensor("pads", &pad_values());
+    pads.data_type = 6; // ONNX INT32, not INT64.
+    reflect_pad_model_with_tensor(pads)
+}
+
 fn shared_pad_model() -> ModelProto {
     graph_with_nodes(
         "shared_pad",
@@ -626,6 +632,10 @@ pub(crate) fn write_conv3x3_depth_to_space(path: &Path) -> std::io::Result<()> {
 
 pub(crate) fn write_negative_pad(path: &Path) -> std::io::Result<()> {
     std::fs::write(path, negative_pad_model().encode_to_vec())
+}
+
+pub(crate) fn write_int32_pad(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, int32_pad_model().encode_to_vec())
 }
 
 pub(crate) fn write_shared_pad(path: &Path) -> std::io::Result<()> {

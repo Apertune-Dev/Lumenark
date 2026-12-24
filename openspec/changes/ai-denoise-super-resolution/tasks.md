@@ -31,10 +31,12 @@
 - [x] Add halo-aware, scale-aware tiling with whole-versus-tiled tests
 - [x] Support direct PixelShuffle through a public CRD-equivalent axis expansion
 - [x] Support tested opset-11/13 Pad modes through public typed padding and in-memory initializer normalization; reject negative pads, axes, and shared initializers explicitly
+- [x] Execute the authorized ONNX Model Zoo ×3 graph on CPU and wgpu with independent raw-weight output checks; record its fixed 224×224 spatial input, one-channel YCbCr needs, and decomposed PixelShuffle
 
 ## Deliberately deferred
 
 - [ ] Validate real super-resolution models using direct PixelShuffle or DepthToSpace CRD/DCR exports
+- [ ] Specify and implement one-channel YCbCr/chroma resizing and fixed-spatial tiling for the validated ONNX Model Zoo graph
 - [ ] App registration, settings exposure, and AI operation buttons
 - [ ] Develop-layer representation and dimension-changing super-resolution edits
 - [ ] Export workflow integration and batch processing

@@ -104,6 +104,26 @@ coverage report. The runtime is still an experimental foundation whose real
 models must pass executable health checks; do not expose it as a general
 working option in the UI. These fixtures do not replace validation with real models.
 
+### Real-model check — ONNX Model Zoo ×3 (2026-12-24)
+
+The authorized 240,078-byte `onnxmodelzoo/super-resolution-10.onnx` artifact
+(SHA-256 `85f36ff8…35e`) has Apache-2.0 model-card and repository evidence. Its
+actual signature is `[batch, 1, 224, 224] → [batch, 1, 672, 672]`: only batch
+is dynamic, despite the card's general dynamic-input wording. The graph contains
+four Conv layers, three ReLUs, and Constant/Reshape/Transpose/Reshape rearrangement;
+it has no direct PixelShuffle or DepthToSpace node.
+
+CPU and RTX 5070 wgpu executed all 451,584 outputs with maximum difference `0`.
+An independent direct calculation from the raw convolution weights checked 27
+sub-pixel outputs with maximum absolute difference `2.98e-7`. Output values range
+from `-0.37884733` to `1.4532462`, confirming that execution does not silently
+clamp canonical samples.
+
+**Decision:** the runtime executes this real graph correctly, but the model is
+not production-ready. One-channel YCbCr/chroma resizing and fixed-224 spatial
+tiling need approved spec changes. Its decomposed rearrangement leaves real
+direct PixelShuffle/DepthToSpace validation deferred. No weights are bundled.
+
 ## 5. Execution and cancellation
 
 Model loading and inference run outside the async UI worker. Cancellation is

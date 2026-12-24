@@ -4,8 +4,8 @@ use lumenark_ai::{ColorEncoding, InferenceRuntime, ModelAdapter};
 use tract_onnx::prelude::{IntoTValue, Tensor, tvec};
 
 use crate::onnx_fixtures::{
-    OPERATOR_FIXTURES, input_values, write_axes_pad, write_negative_pad, write_operator_fixtures,
-    write_shared_pad,
+    OPERATOR_FIXTURES, input_values, write_axes_pad, write_int32_pad, write_negative_pad,
+    write_operator_fixtures, write_shared_pad,
 };
 use crate::onnx_runtime::{RuntimeChoice, prepare};
 
@@ -269,6 +269,19 @@ fn negative_pad_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
     let error = pad_preparation_error(&path);
     assert!(
         error.contains("Pad values must be non-negative"),
+        "unexpected error: {error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn int32_pad_initializer_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("int32-pad.onnx");
+    write_int32_pad(&path)?;
+    let error = pad_preparation_error(&path);
+    assert!(
+        error.contains("Pad initializer must contain int64 values"),
         "unexpected error: {error}"
     );
     Ok(())

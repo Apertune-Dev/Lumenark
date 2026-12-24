@@ -10,6 +10,8 @@ use tract_onnx::model::Onnx;
 use tract_onnx::pb::{AttributeProto, ModelProto, TensorProto, attribute_proto};
 use tract_onnx::tract_hir::internal::*;
 
+pub(crate) const ONNX_INT64: i32 = 7;
+
 pub(crate) fn framework() -> Onnx {
     let mut framework = tract_onnx::onnx();
     crate::onnx_pixel_shuffle::register(&mut framework);
@@ -25,7 +27,7 @@ pub(crate) fn model_for_read(reader: &mut dyn Read) -> TractResult<InferenceMode
 }
 
 fn initializer_values(proto: &TensorProto) -> TractResult<Vec<i64>> {
-    if proto.data_type != 6 {
+    if proto.data_type != ONNX_INT64 {
         bail!("Pad initializer must contain int64 values");
     }
     if !proto.int64_data.is_empty() {
