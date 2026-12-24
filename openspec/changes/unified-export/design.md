@@ -24,7 +24,8 @@
   unimplemented).
 - **Center — photos:** a grid with the thumbnails and names of all queued
   photos and their count ("N photos queued"). If the open photo is
-  queued, a large preview of it is above the grid. The mockup's persistent Queue section
+  queued, a large preview of it is above the grid. Every photo has a
+  button to remove it from the queue. The mockup's persistent Queue section
   (progress bars, cancel, retry, survives restart) is a follow-up; today
   exports run as background tasks with status-bar reporting, which stays.
 - **Right panel — settings**, in sections like the mockup and Capture
