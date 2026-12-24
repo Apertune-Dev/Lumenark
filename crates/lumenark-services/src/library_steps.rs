@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use lumenark_catalog::{Catalog, LibraryChange, PhotoValue};
-use lumenark_core::{Description, DescriptionText, FolderId, ImageId, KeywordId};
+use lumenark_core::{Description, DescriptionText, ImageId};
 
 use crate::error::ServiceError;
 
@@ -23,6 +23,8 @@ pub struct UndoneStep {
     pub name: &'static str,
     /// Photos that are different now.
     pub changed: Vec<ImageId>,
+    /// Whether folders or keywords themselves are different now.
+    pub changes_nodes: bool,
     /// Photos that are in the library again.
     pub restored: Vec<ImageId>,
     /// Photos that are not in the library any more.
@@ -37,7 +39,8 @@ pub(crate) struct Steps {
 }
 
 impl Steps {
-    /// Add changes that were made just now. Without any, this is not a step.
+    /// Add changes that were made just now. Without any, this is not a step, and it returns
+    /// `false`.
     ///
     /// `joins_last` makes them a part of the last step.
     pub fn record(
@@ -46,14 +49,14 @@ impl Steps {
         name: &'static str,
         changes: Vec<LibraryChange>,
         joins_last: bool,
-    ) {
+    ) -> bool {
         if changes.is_empty() {
-            return;
+            return false;
         }
         self.undone.clear();
         if joins_last && let Some(last) = self.done.back_mut() {
             last.changes.extend(changes);
-            return;
+            return true;
         }
         self.done.push_back(Step { name, changes });
         if self.done.len() > MAX_STEPS
@@ -68,6 +71,7 @@ impl Steps {
                 }
             }
         }
+        true
     }
 
     pub fn name_of_undo(&self) -> Option<&'static str> {
@@ -86,9 +90,10 @@ impl Steps {
         let changed = catalog.undo(&step.changes)?;
         let result = UndoneStep {
             name: step.name,
-            restored: removed_photos(step, &changed),
+            restored: removed_photos(step, &changed.images),
+            changes_nodes: changed.has_nodes,
             removed: Vec::new(),
-            changed,
+            changed: changed.images,
         };
         self.undone.extend(self.done.pop_back());
         Ok(Some(result))
@@ -103,28 +108,12 @@ impl Steps {
         let result = UndoneStep {
             name: step.name,
             restored: Vec::new(),
-            removed: removed_photos(step, &changed),
-            changed,
+            removed: removed_photos(step, &changed.images),
+            changes_nodes: changed.has_nodes,
+            changed: changed.images,
         };
         self.done.extend(self.undone.pop());
         Ok(Some(result))
-    }
-
-    /// Forget folders and keywords that do not exist. A new one can get the same ID.
-    pub fn retain(
-        &mut self,
-        has_folder: impl Fn(FolderId) -> bool,
-        has_keyword: impl Fn(KeywordId) -> bool,
-    ) {
-        for step in self.done.iter_mut().chain(&mut self.undone) {
-            step.changes.retain(|change| match change {
-                LibraryChange::Folder { folder, .. } => has_folder(*folder),
-                LibraryChange::Keyword { keyword, .. } => has_keyword(*keyword),
-                LibraryChange::Value { .. } | LibraryChange::Removed(_) => true,
-            });
-        }
-        self.done.retain(|step| !step.changes.is_empty());
-        self.undone.retain(|step| !step.changes.is_empty());
     }
 }
 

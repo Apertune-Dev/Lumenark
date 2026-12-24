@@ -80,6 +80,8 @@ impl LumenarkApp {
             return self.show_status(format!("Nothing to {what} in the library"));
         };
 
+        // It may not exist any more.
+        self.library.renamed_node = None;
         if !step.removed.is_empty() {
             self.forget_removed_photos(&step.removed);
         }
@@ -102,6 +104,7 @@ fn travel_text(travel: Travel, step: &UndoneStep) -> String {
         Travel::Redo => "Redone",
     };
     let count = match step.changed.len() {
+        0 if step.changes_nodes => return format!("{verb}: {}", step.name),
         // Something else changed the same photos since, or deleted them.
         0 => "nothing left to change".to_string(),
         count => photo_count(count),
@@ -120,6 +123,7 @@ mod tests {
         let step = |count| UndoneStep {
             name: "Rating",
             changed: (0..count).map(|_| ImageId::new()).collect(),
+            changes_nodes: false,
             restored: Vec::new(),
             removed: Vec::new(),
         };
@@ -130,5 +134,11 @@ mod tests {
             text(Travel::Undo, 0),
             "Undone: Rating, nothing left to change"
         );
+        let step = UndoneStep {
+            name: "Moving a folder",
+            changes_nodes: true,
+            ..step(0)
+        };
+        assert_eq!(travel_text(Travel::Undo, &step), "Undone: Moving a folder");
     }
 }

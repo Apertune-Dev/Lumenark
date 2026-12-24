@@ -13,6 +13,7 @@ mod schema;
 mod sidecars;
 mod store;
 mod tree;
+mod tree_undo;
 mod undo;
 
 pub use backup::{
@@ -24,4 +25,5 @@ pub use history::{HistoryEntry, HistorySave};
 pub use library::NewPhoto;
 pub use sidecars::{PendingSidecar, PhotoMetadata};
 pub use store::Catalog;
-pub use undo::{LibraryChange, PhotoValue};
+pub use tree_undo::{NodesChange, TreeKind, TreeNode};
+pub use undo::{Changed, LibraryChange, PhotoValue};

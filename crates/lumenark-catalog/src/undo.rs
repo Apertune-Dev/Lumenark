@@ -8,6 +8,7 @@ use rusqlite::{OptionalExtension, params};
 use crate::error::CatalogError;
 use crate::store::Catalog;
 use crate::tree::{FOLDERS, KEYWORDS, Tree};
+use crate::tree_undo::NodesChange;
 
 /// A value of a photo.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +47,16 @@ pub enum LibraryChange {
     },
     /// Photos that were deleted with [`Catalog::remove_images`].
     Removed(Vec<ImageId>),
+    /// Folders or keywords themselves.
+    Nodes(NodesChange),
+}
+
+/// What is different after undoing or redoing changes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Changed {
+    pub images: Vec<ImageId>,
+    /// Whether folders or keywords themselves are different.
+    pub has_nodes: bool,
 }
 
 /// The tables with rows of photos, except for `images` itself. All have an `image_id`.
@@ -72,16 +83,6 @@ CREATE INDEX IF NOT EXISTS temp.idx_removed_folders ON removed_folder_images(ima
 CREATE INDEX IF NOT EXISTS temp.idx_removed_keywords ON removed_keyword_images(image_id);
 CREATE INDEX IF NOT EXISTS temp.idx_removed_sidecars ON removed_sidecars(image_id);
 CREATE INDEX IF NOT EXISTS temp.idx_removed_companions ON removed_companions(photo_path);
-
--- A new folder can get the number of a deleted one.
-CREATE TEMP TRIGGER IF NOT EXISTS removed_folder AFTER DELETE ON main.folders
-BEGIN
-    DELETE FROM removed_folder_images WHERE folder_id = OLD.id;
-END;
-CREATE TEMP TRIGGER IF NOT EXISTS removed_keyword AFTER DELETE ON main.keywords
-BEGIN
-    DELETE FROM removed_keyword_images WHERE keyword_id = OLD.id;
-END;
 ";
 
 impl Catalog {
@@ -110,36 +111,38 @@ impl Catalog {
         Ok(())
     }
 
-    /// Take changes back, the last one first, all or none of them. Returns the photos that are
+    /// Take changes back, the last one first, all or none of them. Returns what is
     /// different now.
     ///
     /// Values stay if something else changed them in the meantime.
-    pub fn undo(&self, changes: &[LibraryChange]) -> Result<Vec<ImageId>, CatalogError> {
+    pub fn undo(&self, changes: &[LibraryChange]) -> Result<Changed, CatalogError> {
         let tx = self.write_transaction()?;
-        let mut changed = Vec::new();
+        let mut changed = Changed::default();
         for change in changes.iter().rev() {
             self.apply_change(change, true, &mut changed)?;
         }
         tx.commit()?;
-        Ok(without_duplicates(changed))
+        remove_duplicates(&mut changed.images);
+        Ok(changed)
     }
 
     /// Make changes again that were taken back. See [`Self::undo`].
-    pub fn redo(&self, changes: &[LibraryChange]) -> Result<Vec<ImageId>, CatalogError> {
+    pub fn redo(&self, changes: &[LibraryChange]) -> Result<Changed, CatalogError> {
         let tx = self.write_transaction()?;
-        let mut changed = Vec::new();
+        let mut changed = Changed::default();
         for change in changes {
             self.apply_change(change, false, &mut changed)?;
         }
         tx.commit()?;
-        Ok(without_duplicates(changed))
+        remove_duplicates(&mut changed.images);
+        Ok(changed)
     }
 
     fn apply_change(
         &self,
         change: &LibraryChange,
         is_undo: bool,
-        changed: &mut Vec<ImageId>,
+        changed: &mut Changed,
     ) -> Result<(), CatalogError> {
         match change {
             LibraryChange::Value {
@@ -153,7 +156,7 @@ impl Catalog {
                     (before, after)
                 };
                 if self.replace_value(*image, from, to)? {
-                    changed.push(*image);
+                    changed.images.push(*image);
                 }
             }
             LibraryChange::Folder {
@@ -162,7 +165,9 @@ impl Catalog {
                 is_added,
             } => {
                 let adds = *is_added != is_undo;
-                changed.extend(FOLDERS.change_links(self, folder.0, images, adds)?);
+                changed
+                    .images
+                    .extend(FOLDERS.change_links(self, folder.0, images, adds)?);
             }
             LibraryChange::Keyword {
                 keyword,
@@ -170,8 +175,11 @@ impl Catalog {
                 is_added,
             } => {
                 let adds = *is_added != is_undo;
-                changed.extend(KEYWORDS.change_links(self, keyword.0, images, adds)?);
+                changed
+                    .images
+                    .extend(KEYWORDS.change_links(self, keyword.0, images, adds)?);
             }
+            LibraryChange::Nodes(nodes) => changed.has_nodes |= self.apply_nodes(nodes, is_undo)?,
             LibraryChange::Removed(images) => {
                 self.conn.execute_batch(REMOVED_TABLES)?;
                 for id in images {
@@ -181,7 +189,7 @@ impl Catalog {
                         self.move_to_removed(*id)?
                     };
                     if is_changed {
-                        changed.push(*id);
+                        changed.images.push(*id);
                     }
                 }
             }
@@ -297,9 +305,11 @@ impl Catalog {
                    SELECT image_id, position, name, edit_graph, created_at
                    FROM temp.removed_history_entries WHERE image_id = ?1";
         self.execute_cached(sql, &key)?;
-        for table in ["folder_images", "keyword_images"] {
+        for tree in [&FOLDERS, &KEYWORDS] {
+            let (nodes, links, column) = (tree.nodes, tree.links, tree.node_column);
             let sql = format!(
-                "INSERT INTO main.{table} SELECT * FROM temp.removed_{table} WHERE image_id = ?1"
+                "INSERT INTO main.{links} SELECT * FROM temp.removed_{links}
+                 WHERE image_id = ?1 AND {column} IN (SELECT id FROM main.{nodes})"
             );
             self.execute_cached(&sql, &key)?;
         }
@@ -357,24 +367,6 @@ impl Catalog {
 }
 
 impl Tree {
-    /// Removed photos follow a node into another one. Needs a transaction.
-    pub(crate) fn merge_removed(
-        &self,
-        catalog: &Catalog,
-        from: i64,
-        into: i64,
-    ) -> Result<(), CatalogError> {
-        catalog.conn.execute_batch(REMOVED_TABLES)?;
-        let (links, column) = (self.links, self.node_column);
-        let sql = format!(
-            "INSERT INTO temp.removed_{links} ({column}, image_id)
-             SELECT ?1, image_id FROM temp.removed_{links} WHERE {column} = ?2
-             EXCEPT SELECT {column}, image_id FROM temp.removed_{links}"
-        );
-        catalog.conn.execute(&sql, [into, from])?;
-        Ok(())
-    }
-
     /// Add photos to a node or remove them. Nodes and photos that do not exist any more are left
     /// out. Returns the photos that changed.
     fn change_links(
@@ -414,10 +406,9 @@ fn text_column(text: DescriptionText) -> &'static str {
     }
 }
 
-fn without_duplicates(mut ids: Vec<ImageId>) -> Vec<ImageId> {
+fn remove_duplicates(ids: &mut Vec<ImageId>) {
     let mut seen = std::collections::HashSet::new();
     ids.retain(|id| seen.insert(*id));
-    ids
 }
 
 #[cfg(test)]
@@ -504,11 +495,11 @@ mod tests {
         assert!(rows(&catalog, "companions").is_empty());
 
         for _ in 0..2 {
-            assert_eq!(catalog.undo(&removed).unwrap(), [id, copy]);
+            assert_eq!(catalog.undo(&removed).unwrap().images, [id, copy]);
             assert_eq!((read(), history()), before);
             // Nothing is left to restore.
-            assert!(catalog.undo(&removed).unwrap().is_empty());
-            assert_eq!(catalog.redo(&removed).unwrap(), [id, copy]);
+            assert!(catalog.undo(&removed).unwrap().images.is_empty());
+            assert_eq!(catalog.redo(&removed).unwrap().images, [id, copy]);
             assert_eq!(catalog.count().unwrap(), 1);
         }
     }
@@ -535,7 +526,7 @@ mod tests {
         let again = insert(&catalog, "/a.jpg");
 
         let removed = [LibraryChange::Removed(vec![id])];
-        assert_eq!(catalog.undo(&removed).unwrap(), [id]);
+        assert_eq!(catalog.undo(&removed).unwrap().images, [id]);
         let (image, _) = catalog.get_image(id).unwrap();
         assert_eq!((image.variant, image.rating), (1, 5));
         let (image, _) = catalog.get_image(again).unwrap();
@@ -559,25 +550,24 @@ mod tests {
     }
 
     #[test]
-    fn test_folders_and_keywords_that_changed_while_removed() {
+    fn test_folders_and_keywords_that_were_deleted_while_removed() {
         let catalog = Catalog::in_memory().unwrap();
         let id = insert(&catalog, "/a.jpg");
         let folder = catalog.create_folder(None, "Old").unwrap();
         catalog.add_to_folder(folder, &[id]).unwrap();
-        let rome = catalog.create_keyword(None, "Rome").unwrap();
-        let roma = catalog.create_keyword(None, "Roma").unwrap();
-        catalog.add_keyword(roma, &[id]).unwrap();
+        let [rome, sea] = ["Rome", "Sea"].map(|name| catalog.create_keyword(None, name).unwrap());
+        catalog.add_keyword(rome, &[id]).unwrap();
+        catalog.add_keyword(sea, &[id]).unwrap();
         catalog.remove_images(&[id]).unwrap();
 
         catalog.delete_folder(folder).unwrap();
-        // It gets the number of the deleted one.
-        assert_eq!(catalog.create_folder(None, "New").unwrap(), folder);
-        catalog.merge_keyword(roma, rome).unwrap();
+        catalog.create_folder(None, "New").unwrap();
+        catalog.delete_keyword(rome).unwrap();
 
         let removed = [LibraryChange::Removed(vec![id])];
         catalog.undo(&removed).unwrap();
         assert!(catalog.folder_contents().unwrap().is_empty());
-        assert_eq!(catalog.keyword_names(id).unwrap(), [["Rome"]]);
+        assert_eq!(catalog.keyword_names(id).unwrap(), [["Sea"]]);
     }
 
     #[test]
@@ -605,10 +595,10 @@ mod tests {
             after: PhotoValue::Rating(3),
         });
         catalog.set_rating(&ids[1..], 5).unwrap();
-        assert_eq!(catalog.undo(&changes).unwrap(), ids[..1]);
+        assert_eq!(catalog.undo(&changes).unwrap().images, ids[..1]);
         let rating = |id| catalog.get_image(id).unwrap().0.rating;
         assert_eq!(ids.map(rating), [1, 5]);
-        assert_eq!(catalog.redo(&changes).unwrap(), ids[..1]);
+        assert_eq!(catalog.redo(&changes).unwrap().images, ids[..1]);
         assert_eq!(ids.map(rating), [3, 5]);
     }
 
@@ -619,7 +609,7 @@ mod tests {
         catalog.remove_images(&[id]).unwrap();
         catalog.forget_removed(&[id]).unwrap();
         let removed = [LibraryChange::Removed(vec![id])];
-        assert!(catalog.undo(&removed).unwrap().is_empty());
+        assert!(catalog.undo(&removed).unwrap().images.is_empty());
         assert_eq!(catalog.count().unwrap(), 0);
     }
 

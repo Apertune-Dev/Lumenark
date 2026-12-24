@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use chrono::{Datelike, Days, Local, NaiveDate};
-use lumenark_catalog::{Catalog, LibraryChange, PhotoValue};
+use lumenark_catalog::{
+    Catalog, CatalogError, LibraryChange, NodesChange, PhotoValue, TreeKind, TreeNode,
+};
 use lumenark_core::{
     ColorLabel, Description, DescriptionTemplate, DescriptionText, Flag, Folder, FolderId, ImageId,
     ImageRef, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place, ProjectSettings, SmartRule,
@@ -64,7 +66,6 @@ impl Library {
         let library = Self::load(catalog)?;
         let steps = std::mem::take(&mut self.steps);
         *self = Self { steps, ..library };
-        self.forget_deleted_nodes();
         Ok(())
     }
 
@@ -102,6 +103,10 @@ impl Library {
                 let image = catalog.image(*id)?;
                 self.update(&[*id], |known| known.clone_from(&image));
             }
+            if step.changes_nodes {
+                self.folders = catalog.folders()?;
+                self.keywords = catalog.keywords()?;
+            }
             self.contents = catalog.folder_contents()?;
             self.keyword_contents = catalog.keyword_contents()?;
         } else {
@@ -110,11 +115,40 @@ impl Library {
         Ok(Some(step))
     }
 
-    fn forget_deleted_nodes(&mut self) {
-        let folders: HashSet<_> = self.folders.iter().map(|folder| folder.id).collect();
-        let keywords: HashSet<_> = self.keywords.iter().map(|keyword| keyword.id).collect();
-        self.steps
-            .retain(|id| folders.contains(&id), |id| keywords.contains(&id));
+    /// Change folders themselves, which is a step.
+    fn change_folders<T>(
+        &mut self,
+        catalog: &Catalog,
+        name: &'static str,
+        change: impl FnOnce() -> Result<T, CatalogError>,
+    ) -> Result<T, ServiceError> {
+        let before = catalog.tree_nodes(TreeKind::Folders)?;
+        let result = change()?;
+        self.folders = catalog.folders()?;
+        let changes = node_changes(catalog, TreeKind::Folders, before)?;
+        self.steps.record(catalog, name, changes, false);
+        Ok(result)
+    }
+
+    /// Change keywords themselves and which photos have them, which is a step.
+    fn change_keywords(
+        &mut self,
+        catalog: &Catalog,
+        name: &'static str,
+        change: impl FnOnce() -> Result<(), CatalogError>,
+    ) -> Result<(), ServiceError> {
+        let before = catalog.tree_nodes(TreeKind::Keywords)?;
+        let contents = catalog.keyword_contents()?;
+        change()?;
+        self.keywords = catalog.keywords()?;
+        self.keyword_contents = catalog.keyword_contents()?;
+        let (removed, added) = differences(&contents, &self.keyword_contents);
+        // Undone from the last to the first: photos need their keywords.
+        let mut changes = keyword_changes(removed, false);
+        changes.extend(keyword_changes(added, true));
+        changes.extend(node_changes(catalog, TreeKind::Keywords, before)?);
+        self.steps.record(catalog, name, changes, false);
+        Ok(())
     }
 
     /// The change of one value of each photo that has another one.
@@ -387,12 +421,22 @@ impl Library {
         folder: FolderId,
         ids: &[ImageId],
     ) -> Result<(), ServiceError> {
+        self.link_folder(catalog, folder, ids, false)
+    }
+
+    fn link_folder(
+        &mut self,
+        catalog: &Catalog,
+        folder: FolderId,
+        ids: &[ImageId],
+        joins_last: bool,
+    ) -> Result<(), ServiceError> {
         let images = photos_without(self.contents.get(&folder), ids);
         catalog.add_to_folder(folder, ids)?;
         self.contents.entry(folder).or_default().extend(ids);
         let changes = folder_changes([(folder, images)], true);
         self.steps
-            .record(catalog, "Adding to a folder", changes, false);
+            .record(catalog, "Adding to a folder", changes, joins_last);
         Ok(())
     }
 
@@ -421,8 +465,20 @@ impl Library {
         parent: Option<FolderId>,
         name: &str,
     ) -> Result<FolderId, ServiceError> {
-        let id = catalog.create_folder(parent, name)?;
-        self.folders = catalog.folders()?;
+        self.change_folders(catalog, "Creating a folder", || {
+            catalog.create_folder(parent, name)
+        })
+    }
+
+    /// Show photos in a new folder at the top level, which is undone together.
+    pub fn add_to_new_folder(
+        &mut self,
+        catalog: &Catalog,
+        name: &str,
+        ids: &[ImageId],
+    ) -> Result<FolderId, ServiceError> {
+        let id = self.create_folder(catalog, None, name)?;
+        self.link_folder(catalog, id, ids, true)?;
         Ok(id)
     }
 
@@ -436,9 +492,9 @@ impl Library {
         rule: &SmartRule,
     ) -> Result<FolderId, ServiceError> {
         self.check_rule(rule)?;
-        let id = catalog.create_smart_folder(None, name, rule)?;
-        self.folders = catalog.folders()?;
-        Ok(id)
+        self.change_folders(catalog, "Creating a smart folder", || {
+            catalog.create_smart_folder(None, name, rule)
+        })
     }
 
     /// Create a top-level project. Adds a number if the name is taken.
@@ -447,9 +503,9 @@ impl Library {
         catalog: &Catalog,
         name: &str,
     ) -> Result<FolderId, ServiceError> {
-        let id = catalog.create_project(name)?;
-        self.folders = catalog.folders()?;
-        Ok(id)
+        self.change_folders(catalog, "Creating a project", || {
+            catalog.create_project(name)
+        })
     }
 
     /// All top-level projects, sorted by name.
@@ -476,8 +532,9 @@ impl Library {
         id: FolderId,
         settings: &ProjectSettings,
     ) -> Result<(), ServiceError> {
-        catalog.set_project_settings(id, settings)?;
-        Ok(())
+        self.change_folders(catalog, "Project settings", || {
+            catalog.set_project_settings(id, settings)
+        })
     }
 
     /// The top-level project that contains a place: the project itself, or the
@@ -515,9 +572,9 @@ impl Library {
         rule: &SmartRule,
     ) -> Result<(), ServiceError> {
         self.check_rule(rule)?;
-        catalog.set_rule(id, rule)?;
-        self.folders = catalog.folders()?;
-        Ok(())
+        self.change_folders(catalog, "Changing a smart folder", || {
+            catalog.set_rule(id, rule)
+        })
     }
 
     fn check_rule(&self, rule: &SmartRule) -> Result<(), ServiceError> {
@@ -534,9 +591,9 @@ impl Library {
         id: FolderId,
         parent: Option<FolderId>,
     ) -> Result<(), ServiceError> {
-        catalog.move_folder(id, parent)?;
-        self.folders = catalog.folders()?;
-        Ok(())
+        self.change_folders(catalog, "Moving a folder", || {
+            catalog.move_folder(id, parent)
+        })
     }
 
     pub fn rename_folder(
@@ -545,17 +602,24 @@ impl Library {
         id: FolderId,
         name: &str,
     ) -> Result<(), ServiceError> {
-        catalog.rename_folder(id, name)?;
-        self.folders = catalog.folders()?;
-        Ok(())
+        self.change_folders(catalog, "Renaming a folder", || {
+            catalog.rename_folder(id, name)
+        })
     }
 
     /// Delete a virtual folder and its subfolders. The photos stay in the library.
     pub fn delete_folder(&mut self, catalog: &Catalog, id: FolderId) -> Result<(), ServiceError> {
+        let before = catalog.tree_nodes(TreeKind::Folders)?;
+        let contents = catalog.folder_contents()?;
         catalog.delete_folder(id)?;
         self.folders = catalog.folders()?;
         self.contents = catalog.folder_contents()?;
-        self.forget_deleted_nodes();
+        let (removed, _) = differences(&contents, &self.contents);
+        // Undone from the last to the first: photos need their folders.
+        let mut changes = folder_changes(removed, false);
+        changes.extend(node_changes(catalog, TreeKind::Folders, before)?);
+        self.steps
+            .record(catalog, "Deleting a folder", changes, false);
         Ok(())
     }
 
@@ -567,9 +631,7 @@ impl Library {
         path: &str,
         ids: &[ImageId],
     ) -> Result<KeywordId, ServiceError> {
-        let id = self.create_keyword(catalog, None, path)?;
-        self.add_keyword(catalog, id, ids)?;
-        Ok(id)
+        self.link_keyword_path(catalog, path, ids, &mut false)
     }
 
     /// Add several keywords to photos, which are undone together. See
@@ -583,16 +645,27 @@ impl Library {
         let mut count = 0;
         let mut has_step = false;
         for path in paths {
-            let id = self.create_keyword(catalog, None, path);
-            match id.and_then(|id| self.link_keyword(catalog, id, ids, has_step)) {
-                Ok(is_step) => {
-                    has_step |= is_step;
-                    count += 1;
-                }
+            match self.link_keyword_path(catalog, path, ids, &mut has_step) {
+                Ok(_) => count += 1,
                 Err(e) => tracing::warn!(error = %e, path, "Failed to add a keyword"),
             }
         }
         count
+    }
+
+    /// `has_step` is whether this joins the last step, and `true` once there is one to join.
+    fn link_keyword_path(
+        &mut self,
+        catalog: &Catalog,
+        path: &str,
+        ids: &[ImageId],
+        has_step: &mut bool,
+    ) -> Result<KeywordId, ServiceError> {
+        let name = "Adding a keyword";
+        let (id, is_new) = self.find_or_create_keyword(catalog, (None, path), name, *has_step)?;
+        *has_step |= is_new;
+        *has_step |= self.link_keyword(catalog, id, ids, *has_step)?;
+        Ok(id)
     }
 
     /// Get or create a keyword inside of another one.
@@ -602,9 +675,25 @@ impl Library {
         parent: Option<KeywordId>,
         path: &str,
     ) -> Result<KeywordId, ServiceError> {
+        let name = "Creating a keyword";
+        let (id, _) = self.find_or_create_keyword(catalog, (parent, path), name, false)?;
+        Ok(id)
+    }
+
+    /// Returns whether any keyword is new, too.
+    fn find_or_create_keyword(
+        &mut self,
+        catalog: &Catalog,
+        (parent, path): (Option<KeywordId>, &str),
+        name: &'static str,
+        joins_last: bool,
+    ) -> Result<(KeywordId, bool), ServiceError> {
+        let before = catalog.tree_nodes(TreeKind::Keywords)?;
         let id = catalog.create_keyword(parent, path)?;
         self.keywords = catalog.keywords()?;
-        Ok(id)
+        let changes = node_changes(catalog, TreeKind::Keywords, before)?;
+        let is_new = self.steps.record(catalog, name, changes, joins_last);
+        Ok((id, is_new))
     }
 
     pub fn add_keyword(
@@ -629,8 +718,8 @@ impl Library {
         catalog.add_keyword(id, ids)?;
         self.keyword_contents.entry(id).or_default().extend(ids);
         let changes = keyword_changes([(id, images)], true);
-        let is_step = !changes.is_empty();
-        self.steps
+        let is_step = self
+            .steps
             .record(catalog, "Adding a keyword", changes, joins_last);
         Ok(is_step)
     }
@@ -658,8 +747,9 @@ impl Library {
         id: KeywordId,
         name: &str,
     ) -> Result<(), ServiceError> {
-        catalog.rename_keyword(id, name)?;
-        self.reload_keywords(catalog)
+        self.change_keywords(catalog, "Renaming a keyword", || {
+            catalog.rename_keyword(id, name)
+        })
     }
 
     pub fn move_keyword(
@@ -668,8 +758,9 @@ impl Library {
         id: KeywordId,
         parent: Option<KeywordId>,
     ) -> Result<(), ServiceError> {
-        catalog.move_keyword(id, parent)?;
-        self.reload_keywords(catalog)
+        self.change_keywords(catalog, "Moving a keyword", || {
+            catalog.move_keyword(id, parent)
+        })
     }
 
     /// Replace a keyword by another one on all photos.
@@ -679,21 +770,14 @@ impl Library {
         from: KeywordId,
         into: KeywordId,
     ) -> Result<(), ServiceError> {
-        catalog.merge_keyword(from, into)?;
-        self.reload_keywords(catalog)
+        self.change_keywords(catalog, "Merging keywords", || {
+            catalog.merge_keyword(from, into)
+        })
     }
 
     /// Delete a keyword and all keywords inside of it. The photos stay.
     pub fn delete_keyword(&mut self, catalog: &Catalog, id: KeywordId) -> Result<(), ServiceError> {
-        catalog.delete_keyword(id)?;
-        self.reload_keywords(catalog)
-    }
-
-    fn reload_keywords(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
-        self.keywords = catalog.keywords()?;
-        self.keyword_contents = catalog.keyword_contents()?;
-        self.forget_deleted_nodes();
-        Ok(())
+        self.change_keywords(catalog, "Deleting a keyword", || catalog.delete_keyword(id))
     }
 }
 
@@ -852,6 +936,34 @@ fn count_in(contents: Option<&HashSet<ImageId>>, ids: &[ImageId]) -> usize {
     contents.map_or(0, |contents| {
         ids.iter().filter(|id| contents.contains(id)).count()
     })
+}
+
+/// What is different since `before`, if anything.
+fn node_changes(
+    catalog: &Catalog,
+    kind: TreeKind,
+    before: Vec<TreeNode>,
+) -> Result<Vec<LibraryChange>, ServiceError> {
+    let change = NodesChange::between(kind, before, catalog.tree_nodes(kind)?);
+    Ok(change.map(LibraryChange::Nodes).into_iter().collect())
+}
+
+type Contents<Id> = HashMap<Id, HashSet<ImageId>>;
+type PhotosByNode<Id> = Vec<(Id, Vec<ImageId>)>;
+
+/// The photos that each node lost, and those it got.
+fn differences<Id: Copy + Eq + Hash>(
+    before: &Contents<Id>,
+    after: &Contents<Id>,
+) -> (PhotosByNode<Id>, PhotosByNode<Id>) {
+    let missing = |from: &Contents<Id>, other: &Contents<Id>| {
+        let nodes = from.iter().map(|(id, images)| {
+            let images: Vec<_> = images.iter().copied().collect();
+            (*id, photos_without(other.get(id), &images))
+        });
+        nodes.collect()
+    };
+    (missing(before, after), missing(after, before))
 }
 
 /// Those of the photos that a node does not contain.
@@ -1397,6 +1509,8 @@ mod tests {
         let rome = library
             .create_keyword(&catalog, Some(italy), "Rome")
             .unwrap();
+        // Without the steps so far.
+        library = Library::load(&catalog).unwrap();
         let template = DescriptionTemplate {
             creator: "Ana".into(),
             copyright: "© Ana".into(),
@@ -1527,22 +1641,131 @@ mod tests {
     }
 
     #[test]
-    fn test_steps_forget_deleted_folders_and_keywords() {
-        let (catalog, mut library, ids) = library(&["a.jpg"]);
-        let folder = library.create_folder(&catalog, None, "Old").unwrap();
-        library.add_to_folder(&catalog, folder, &ids).unwrap();
-        library.remove_from_folder(&catalog, folder, &ids).unwrap();
-        let keyword = library.add_keyword_path(&catalog, "Old", &ids).unwrap();
-        library.remove_keyword(&catalog, keyword, &ids).unwrap();
-
-        library.delete_folder(&catalog, folder).unwrap();
-        library.delete_keyword(&catalog, keyword).unwrap();
-        // They get the IDs of the deleted ones.
-        assert_eq!(
-            library.create_folder(&catalog, None, "New").unwrap(),
-            folder
+    fn test_undo_and_redo_changes_of_folders_and_keywords() {
+        let (catalog, mut library, ids) = library(&["a.jpg", "b.jpg", "c.jpg"]);
+        let mut states = vec![(None, tree_state(&library, &catalog))];
+        macro_rules! step {
+            ($name:literal, $change:expr) => {{
+                let result = $change.unwrap();
+                assert_eq!(library.name_of_undo(), Some($name));
+                let state = tree_state(&library, &catalog);
+                assert!(states.last().unwrap().1 != state, "{}", $name);
+                states.push((Some($name), state));
+                result
+            }};
+        }
+        let c = &catalog;
+        let work = step!("Creating a project", library.create_project(c, "Work"));
+        let settings = ProjectSettings {
+            watermark: Some("mark".into()),
+            ..Default::default()
+        };
+        step!(
+            "Project settings",
+            library.set_project_settings(c, work, &settings)
         );
-        library.create_keyword(&catalog, None, "New").unwrap();
-        assert_eq!(library.name_of_undo(), None);
+        let trips = step!(
+            "Creating a folder",
+            library.create_folder(c, None, "New folder")
+        );
+        step!(
+            "Renaming a folder",
+            library.rename_folder(c, trips, "Trips")
+        );
+        step!(
+            "Adding to a folder",
+            library.add_to_folder(c, trips, &ids[..2])
+        );
+        let rome = step!(
+            "Creating a folder",
+            library.create_folder(c, Some(trips), "Rome")
+        );
+        step!(
+            "Adding to a folder",
+            library.add_to_folder(c, rome, &ids[1..])
+        );
+        let mut rule = SmartRule {
+            place: Place::Folder(rome),
+            filter: PhotoFilter::default(),
+        };
+        let smart = step!(
+            "Creating a smart folder",
+            library.create_smart_folder(c, "Good", &rule)
+        );
+        rule.filter.min_rating = 3;
+        step!("Changing a smart folder", library.set_rule(c, smart, &rule));
+        step!("Moving a folder", library.move_folder(c, trips, Some(work)));
+        step!("Deleting a folder", library.delete_folder(c, work));
+
+        step!(
+            "Adding a keyword",
+            library.add_keyword_path(c, "Italy/Rome", &ids[..2])
+        );
+        let italy = library.create_keyword(c, None, "Italy").unwrap();
+        let roma = step!(
+            "Adding a keyword",
+            library.add_keyword_path(c, "Italia/Rome", &ids[1..])
+        );
+        step!(
+            "Renaming a keyword",
+            library.rename_keyword(c, roma, "Roma")
+        );
+        step!(
+            "Renaming a keyword",
+            library.rename_keyword(c, roma, "rome")
+        );
+        let italia = library.create_keyword(c, None, "Italia").unwrap();
+        step!("Merging keywords", library.merge_keyword(c, italia, italy));
+        let sea = step!("Creating a keyword", library.create_keyword(c, None, "Sea"));
+        step!(
+            "Moving a keyword",
+            library.move_keyword(c, sea, Some(italy))
+        );
+        // Restoring photos needs folders and keywords that are deleted later.
+        step!(
+            "Creating a folder",
+            library.add_to_new_folder(c, "Best", &ids)
+        );
+        step!(
+            "Removing from the library",
+            library.remove_photos(c, &ids[..1])
+        );
+        step!("Deleting a keyword", library.delete_keyword(c, italy));
+
+        for _ in 0..2 {
+            for index in (1..states.len()).rev() {
+                let step = library.undo(c).unwrap().unwrap();
+                assert_eq!(Some(step.name), states[index].0);
+                let state = tree_state(&library, c);
+                assert_eq!(state, states[index - 1].1, "undo {}", step.name);
+            }
+            assert_eq!(library.undo(c).unwrap(), None);
+            for (name, expected) in &states[1..] {
+                let step = library.redo(c).unwrap().unwrap();
+                assert_eq!(Some(step.name), *name);
+                assert_eq!(tree_state(&library, c), *expected, "redo {}", step.name);
+            }
+            assert_eq!(library.redo(c).unwrap(), None);
+        }
+    }
+
+    /// Everything that a step can change, including folders and keywords.
+    fn tree_state(library: &Library, catalog: &Catalog) -> String {
+        let nodes = [TreeKind::Folders, TreeKind::Keywords].map(|kind| {
+            let nodes = catalog.tree_nodes(kind).unwrap().into_iter();
+            let mut nodes: Vec<_> = nodes.map(|node| format!("{node:?}")).collect();
+            nodes.sort();
+            nodes
+        });
+        let loaded = Library::load(catalog).unwrap();
+        assert_eq!(
+            format!("{:?}", library.folders),
+            format!("{:?}", loaded.folders)
+        );
+        assert_eq!(
+            format!("{:?}", library.keywords),
+            format!("{:?}", loaded.keywords)
+        );
+        format!("{} {nodes:?}", state(library, catalog))
     }
 }

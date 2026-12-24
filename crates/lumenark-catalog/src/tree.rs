@@ -192,7 +192,7 @@ impl Tree {
              ON CONFLICT DO NOTHING"
         );
         catalog.conn.execute(&sql, [into, from])?;
-        self.merge_removed(catalog, from, into)
+        Ok(())
     }
 
     /// Does not start a transaction.

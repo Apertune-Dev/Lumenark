@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     DESCRIPTIONS,
     DESCRIPTION_CHANGES,
     COMPANIONS,
+    UNIQUE_NODE_IDS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -266,6 +267,42 @@ BEGIN
 END;
 ";
 
+/// Version 12: folders and keywords never get the ID of a deleted one, which may be restored.
+///
+/// SQLite cannot add AUTOINCREMENT, so the tables are rebuilt. The indexes and the trigger are
+/// deleted with them.
+const UNIQUE_NODE_IDS: &str = "
+CREATE TABLE folders_new (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_id INTEGER REFERENCES folders(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    rule TEXT,
+    is_project INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO folders_new (id, parent_id, name, rule, is_project)
+SELECT id, parent_id, name, rule, is_project FROM folders;
+DROP TABLE folders;
+ALTER TABLE folders_new RENAME TO folders;
+CREATE UNIQUE INDEX idx_folders_name ON folders(IFNULL(parent_id, 0), name);
+CREATE INDEX idx_folders_parent ON folders(parent_id);
+
+CREATE TABLE keywords_new (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_id INTEGER REFERENCES keywords(id) ON DELETE CASCADE,
+    name TEXT NOT NULL
+);
+INSERT INTO keywords_new (id, parent_id, name) SELECT id, parent_id, name FROM keywords;
+DROP TABLE keywords;
+ALTER TABLE keywords_new RENAME TO keywords;
+CREATE UNIQUE INDEX idx_keywords_name ON keywords(IFNULL(parent_id, 0), name COLLATE NOCASE);
+CREATE INDEX idx_keywords_parent ON keywords(parent_id);
+CREATE TRIGGER sidecar_keyword_changed AFTER UPDATE OF name, parent_id ON keywords
+BEGIN
+    INSERT INTO sidecars (image_id) SELECT DISTINCT image_id FROM keyword_images WHERE TRUE
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+";
+
 /// Initialize a new catalog database with the current schema.
 pub fn initialize(conn: &Connection) -> Result<(), CatalogError> {
     apply(conn, MIGRATIONS, 0)
@@ -305,6 +342,9 @@ fn apply(conn: &Connection, migrations: &[&str], current: i64) -> Result<(), Cat
         return Ok(());
     }
 
+    // Replacing a table would delete the rows that refer to it. This has no effect inside of a
+    // transaction. See `enforce_references`.
+    conn.pragma_update(None, "foreign_keys", false)?;
     let tx = conn.unchecked_transaction()?;
     for step in migrations.iter().skip(current as usize) {
         tx.execute_batch(step)?;
@@ -398,6 +438,55 @@ mod tests {
         let sql = "SELECT COUNT(*) FROM sidecars WHERE change > written AND NOT is_known";
         let count: i64 = conn.query_row(sql, [], |row| row.get(0)).unwrap();
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn test_content_of_folders_and_keywords_survives_the_new_tables() {
+        let conn = Connection::open_in_memory().unwrap();
+        apply(&conn, &MIGRATIONS[..11], 0).unwrap();
+        enforce_references(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO images (id, path, filename, width, height, format, file_hash,
+                 imported_at, edit_graph) VALUES ('id', '/a', 'a', 3, 2, 'jpeg', 'h', 't', 'e');
+             INSERT INTO folders VALUES (4, NULL, 'Trips', NULL, 1), (7, 4, 'Rome', 'rule', 0);
+             INSERT INTO folder_images VALUES (7, 'id');
+             INSERT INTO project_settings (folder_id, watermark) VALUES (4, 'mark');
+             INSERT INTO keywords VALUES (2, NULL, 'Italy'), (3, 2, 'Rome');
+             INSERT INTO keyword_images VALUES (3, 'id');",
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        enforce_references(&conn).unwrap();
+
+        let text = |sql: &str| -> String { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        let folders =
+            "SELECT GROUP_CONCAT(CONCAT_WS(',', id, parent_id, name, rule, is_project), ' ')
+                       FROM folders";
+        assert_eq!(text(folders), "4,Trips,1 7,4,Rome,rule,0");
+        let keywords =
+            "SELECT GROUP_CONCAT(CONCAT_WS(',', id, parent_id, name), ' ') FROM keywords";
+        assert_eq!(text(keywords), "2,Italy 3,2,Rome");
+        let links = "SELECT CONCAT_WS(',', f.folder_id, k.keyword_id, s.folder_id, s.watermark)
+                     FROM folder_images f, keyword_images k, project_settings s";
+        assert_eq!(text(links), "7,3,4,mark");
+
+        let problems = conn
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap();
+        assert!(!problems);
+        // The new tables still delete what is inside, and do not use IDs again.
+        conn.execute_batch(
+            "DELETE FROM folders WHERE id = 4; INSERT INTO folders (name) VALUES ('New');
+             DELETE FROM keywords WHERE id = 2; INSERT INTO keywords (name) VALUES ('New');",
+        )
+        .unwrap();
+        assert_eq!(text(folders), "8,New,0");
+        assert_eq!(text(keywords), "4,New");
+        let rest = "SELECT CAST((SELECT COUNT(*) FROM folder_images) + (SELECT COUNT(*) FROM
+                    keyword_images) + (SELECT COUNT(*) FROM project_settings) AS TEXT)";
+        assert_eq!(text(rest), "0");
     }
 
     #[test]
