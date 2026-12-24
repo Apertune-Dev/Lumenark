@@ -9,15 +9,15 @@ use eframe::egui;
 use lumenark_catalog::Catalog;
 use lumenark_core::ImageId;
 use lumenark_services::{
-    FailedFile, SidecarNaming, SidecarReport, reimport_sidecars, write_sidecars,
+    FailedFile, SavedSidecars, SidecarNaming, SidecarReport, reimport_sidecars, save_sidecars,
+    write_sidecars,
 };
 
 use crate::app::LumenarkApp;
 use crate::import::ui_files;
-use crate::library_sidebar::ui_confirm;
+use crate::library_sidebar::{ui_confirm, ui_confirm_with};
+use crate::library_view::{PhotoAction, photo_count};
 use crate::tasks::{TaskError, TaskResult};
-
-pub(crate) const REIMPORT: &str = "Re-import metadata from sidecar…";
 
 /// Several changes in a row are written together.
 const INTERVAL_SECONDS: f64 = 3.0;
@@ -39,6 +39,27 @@ pub(crate) struct SidecarWriter {
     unread: Vec<(ImageId, PathBuf)>,
     /// Whether to ask before overwriting them.
     asks_to_overwrite: bool,
+    /// Photos whose sidecars the user wants to save, until the running task has ended.
+    wanted: Vec<ImageId>,
+    /// Those of them with unread sidecars. The user decides whether to overwrite them.
+    wanted_unread: Vec<(ImageId, PathBuf)>,
+}
+
+/// Render the buttons for saving and reading sidecars.
+pub(crate) fn ui_sidecar_actions(ui: &mut egui::Ui, action: &mut Option<PhotoAction>) {
+    let hint = "Creates or updates an XMP file next to each photo. Other applications can read \
+                ratings, keywords, titles, and more from it. Edits are included, but only \
+                Lumenark understands them";
+    if ui
+        .button("Save edits and metadata to sidecar")
+        .on_hover_text(hint)
+        .clicked()
+    {
+        *action = Some(PhotoAction::SaveSidecars);
+    }
+    if ui.button("Re-import metadata from sidecar…").clicked() {
+        *action = Some(PhotoAction::AskToReimport);
+    }
 }
 
 impl SidecarWriter {
@@ -59,11 +80,22 @@ impl SidecarWriter {
 }
 
 impl LumenarkApp {
-    /// Write the sidecars of photos that changed.
+    /// Write the sidecars that the user asked for, and those of photos that changed.
     pub(crate) fn write_sidecars_automatically(&mut self, ctx: &egui::Context) {
         let Some(catalog) = &self.catalog else { return };
-        let is_allowed = self.settings.sidecars.writes && !self.backup_window.uses_catalog();
-        if !is_allowed || self.sidecars.is_running() {
+        if self.backup_window.uses_catalog() || self.sidecars.is_running() {
+            return;
+        }
+        if !self.sidecars.wanted.is_empty() {
+            let ids = std::mem::take(&mut self.sidecars.wanted);
+            // Nothing cancels it, because the user asked for it.
+            self.sidecars.running = Some(Arc::default());
+            let (path, naming) = (catalog.path().to_path_buf(), self.settings.sidecars.naming);
+            let work = move || save_sidecars(&Catalog::open(&path)?, &ids, naming);
+            self.tasks.run(ctx, work, TaskResult::SidecarsSaved);
+            return;
+        }
+        if !self.settings.sidecars.writes {
             return;
         }
         let now = ctx.input(|i| i.time);
@@ -122,6 +154,69 @@ impl LumenarkApp {
         self.sidecars.add(report);
     }
 
+    /// Save the edits and metadata of photos to sidecars, even if this is off in the settings.
+    pub(crate) fn save_sidecars(&mut self, ctx: &egui::Context, ids: Vec<ImageId>) {
+        // What the user sees, not only what is in the catalog already.
+        self.finish_descriptions(&[]);
+        if let Err(e) = self.save_edits() {
+            return self.show_error("Sidecars not saved, because saving the edits failed", &e);
+        }
+        self.show_status("Saving sidecars…");
+        self.sidecars.wanted.extend(ids);
+        // The next frame starts the task.
+        ctx.request_repaint();
+    }
+
+    pub(crate) fn finish_saving_sidecars(&mut self, result: Result<SavedSidecars, TaskError>) {
+        self.sidecars.running = None;
+        let report = match result {
+            Ok(report) => report,
+            Err(e) => return self.show_error("Failed to save sidecars", e.as_ref()),
+        };
+        let is_open = |id: &ImageId| !report.saved.contains(id);
+        self.sidecars.unread.retain(|(id, _)| is_open(id));
+        let text = saved_text(&report);
+        match report.failed.first() {
+            Some(first) => {
+                let name = first.path.file_name().unwrap_or_default().display();
+                let reason = std::io::Error::other(format!("{name}: {}", first.reason));
+                self.show_error(&text, &reason);
+            }
+            None => self.show_status(text),
+        }
+        self.sidecars.wanted_unread = report.unread;
+    }
+
+    /// Ask whether to replace sidecars that contain something the library does not.
+    fn ui_unread_question(&mut self, ctx: &egui::Context) {
+        let count = self.sidecars.wanted_unread.len();
+        let title = format!("Overwrite the sidecars of {}?", photo_count(count));
+        let text = "These files contain ratings, keywords, titles, or edits that are not in the \
+                    library. They are lost if you overwrite the files. To keep them, cancel and \
+                    re-import the metadata first. Edits of other applications stay in the files.";
+        let unread = &self.sidecars.wanted_unread;
+        let answer = ui_confirm_with(ctx, &title, text, "Overwrite", |ui| {
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical()
+                .max_height(120.0)
+                .show(ui, |ui| {
+                    for (_, path) in unread {
+                        ui.weak(path.display().to_string());
+                    }
+                });
+        });
+        let Some(is_confirmed) = answer else { return };
+        let unread = std::mem::take(&mut self.sidecars.wanted_unread);
+        let (true, Some(catalog)) = (is_confirmed, &self.catalog) else {
+            return;
+        };
+        let ids: Vec<_> = unread.into_iter().map(|(id, _)| id).collect();
+        match catalog.allow_overwriting_sidecars(&ids) {
+            Ok(()) => self.save_sidecars(ctx, ids),
+            Err(e) => self.show_error("Failed to overwrite the sidecars", &e),
+        }
+    }
+
     /// Ask before metadata is replaced or files are overwritten.
     pub(crate) fn ui_sidecar_questions(&mut self, ctx: &egui::Context) {
         if self.sidecars.asks_to_overwrite {
@@ -134,6 +229,8 @@ impl LumenarkApp {
                     self.overwrite_sidecars();
                 }
             }
+        } else if !self.sidecars.wanted_unread.is_empty() {
+            self.ui_unread_question(ctx);
         } else if !self.library.photos_to_reimport.is_empty() {
             let text = "All metadata in the library, such as ratings and keywords, is replaced with \
                         those in the XMP sidecars. This cannot be undone. Edits are replaced only \
@@ -335,5 +432,40 @@ impl LumenarkApp {
         if tries_again {
             self.retry_sidecars();
         }
+    }
+}
+
+fn saved_text(report: &SavedSidecars) -> String {
+    let mut parts = vec![format!("{} saved", report.saved.len())];
+    for (count, text) in [
+        (report.empty, "without anything to save"),
+        (
+            report.copies,
+            "not saved, because virtual copies have no sidecar",
+        ),
+        (report.unread.len(), "with other metadata not overwritten"),
+        (report.failed.len(), "failed"),
+    ] {
+        if count > 0 {
+            parts.push(format!("{count} {text}"));
+        }
+    }
+    format!("Sidecars: {}", parts.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_saved_text() {
+        let mut report = SavedSidecars {
+            saved: vec![ImageId::new(), ImageId::new()],
+            ..Default::default()
+        };
+        assert_eq!(saved_text(&report), "Sidecars: 2 saved");
+        report.empty = 1;
+        let expected = "Sidecars: 2 saved, 1 without anything to save";
+        assert_eq!(saved_text(&report), expected);
     }
 }

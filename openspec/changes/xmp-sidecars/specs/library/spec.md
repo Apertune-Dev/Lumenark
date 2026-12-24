@@ -43,6 +43,21 @@ even if the app ends before that. Writing SHALL NOT block the window.
 - **WHEN** a photo changes while its drive is not connected
 - **THEN** the system SHALL write its sidecar later, when the user tries again or starts the app
 
+### Requirement: Save Sidecars on Request
+
+The user SHALL be able to save the edits and metadata of selected photos to their sidecars, even if
+writing after changes is off.
+
+#### Scenario: Save edits while writing is off
+- **WHEN** a user edits a photo and saves its sidecar from the menu of the photo
+- **THEN** the sidecar SHALL contain the edits, rating, keywords, and texts of the catalog
+- **AND** sidecars of other photos SHALL NOT change
+
+#### Scenario: The sidecar was never read
+- **WHEN** a user saves the sidecar of a photo, and the file contains metadata that is not in the
+  catalog
+- **THEN** the system SHALL ask before overwriting it
+
 ### Requirement: Sources of Metadata
 
 The system SHALL use the sidecar of a photo before XMP inside of the photo, and XMP before EXIF

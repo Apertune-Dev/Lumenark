@@ -67,6 +67,20 @@ pub struct SidecarReport {
     pub unread: Vec<(ImageId, PathBuf)>,
 }
 
+/// What saving the sidecars of chosen photos did.
+#[derive(Debug, Clone, Default)]
+pub struct SavedSidecars {
+    /// Photos whose sidecars contain everything now.
+    pub saved: Vec<ImageId>,
+    /// Photos without edits, ratings, or anything else to save.
+    pub empty: usize,
+    /// Virtual copies, which never have a sidecar.
+    pub copies: usize,
+    /// Like in [`SidecarReport`].
+    pub unread: Vec<(ImageId, PathBuf)>,
+    pub failed: Vec<FailedFile>,
+}
+
 /// What reading sidecars again did.
 #[derive(Debug, Clone, Default)]
 pub struct ReimportReport {
@@ -315,6 +329,37 @@ pub fn write_sidecars(
     Ok(report)
 }
 
+/// Write the sidecars of these photos, even if nothing changed since the last time.
+pub fn save_sidecars(
+    catalog: &Catalog,
+    ids: &[ImageId],
+    naming: SidecarNaming,
+) -> Result<SavedSidecars, ServiceError> {
+    let mut report = SavedSidecars::default();
+    for state in catalog.sidecar_states(ids)? {
+        let (image, graph) = catalog.get_image(state.image)?;
+        if !is_first(catalog, &image)? {
+            report.copies += 1;
+            continue;
+        }
+        match write_photo(catalog, state, (&image, &graph), naming) {
+            Ok(Some(_)) => {
+                catalog.finish_sidecars(&[state], &[])?;
+                report.saved.push(image.id);
+            }
+            Ok(None) => report.empty += 1,
+            Err(ServiceError::UnreadSidecar(path)) => report.unread.push((image.id, path)),
+            Err(e) => {
+                warn!(path = %image.path.display(), error = %e, "Failed to save sidecar");
+                let (path, reason) = (image.path, e.to_string());
+                report.failed.push(FailedFile { path, reason });
+            }
+        }
+    }
+    info!(count = report.saved.len(), "Saved sidecars");
+    Ok(report)
+}
+
 fn write_one(
     catalog: &Catalog,
     pending: PendingSidecar,
@@ -330,17 +375,17 @@ fn write_one(
         return Ok(());
     }
     let written = write_photo(catalog, pending, (&image, &graph), naming);
-    report.written += written.map_err(|e| (image.path, e))?;
+    report.written += written.map_err(|e| (image.path, e))?.unwrap_or(0);
     Ok(())
 }
 
-/// Returns the number of files that changed.
+/// Returns the number of files that changed, or `None` if the photo needs no sidecar.
 fn write_photo(
     catalog: &Catalog,
     pending: PendingSidecar,
     photo: (&ImageRef, &EditGraph),
     naming: SidecarNaming,
-) -> Result<usize, ServiceError> {
+) -> Result<Option<usize>, ServiceError> {
     let path = &photo.0.path;
     if !path.is_file() {
         return Err(ServiceError::PhotoMissing);
@@ -357,7 +402,7 @@ fn write_photo(
     }
     if targets.is_empty() {
         if metadata.is_empty() && !catalog.has_own_description(pending.image)? {
-            return Ok(0);
+            return Ok(None);
         }
         targets.push(name_for(path, naming));
     }
@@ -374,7 +419,7 @@ fn write_photo(
             written += 1;
         }
     }
-    Ok(written)
+    Ok(Some(written))
 }
 
 /// Whether replacing the metadata in a file would lose something.
@@ -591,6 +636,52 @@ mod tests {
             .unwrap();
         assert_eq!(setup.write(LONG).written, 1);
         assert_eq!(setup.read("a.cr3.xmp").rating, 2);
+    }
+
+    #[test]
+    fn test_chosen_photos_are_saved_with_edits() {
+        let setup = Setup::new();
+        let save = |ids: &[ImageId]| save_sidecars(&setup.catalog, ids, LONG).unwrap();
+        let [edited, other, plain] = ["a.cr3", "b.cr3", "c.cr3"].map(|name| setup.photo(name));
+        let mut graph = EditGraph::new(edited);
+        graph.geometry.quarter_turns = 1;
+        setup.catalog.update_edit_graph(edited, &graph).unwrap();
+        setup.catalog.set_rating(&[other], 3).unwrap();
+        let copy = setup.catalog.create_variant(edited).unwrap().id;
+
+        let report = save(&[edited, plain, copy]);
+        assert_eq!(report.saved, [edited]);
+        assert_eq!((report.empty, report.copies), (1, 1));
+        // Only the chosen photo has one, and it contains the edits.
+        assert!(setup.files().contains(&"a.cr3.xmp".into()));
+        assert!(!setup.files().contains(&"b.cr3.xmp".into()));
+        assert_eq!(setup.read("a.cr3.xmp").edits, Some(graph));
+
+        // Works again if the file was deleted, although nothing changed.
+        std::fs::remove_file(setup.path("a.cr3.xmp")).unwrap();
+        assert_eq!(save(&[edited]).saved, [edited]);
+        assert!(setup.path("a.cr3.xmp").is_file());
+
+        std::fs::remove_file(setup.path("b.cr3")).unwrap();
+        let report = save(&[other, edited]);
+        assert_eq!((report.failed.len(), report.saved), (1, vec![edited]));
+    }
+
+    #[test]
+    fn test_saving_asks_before_overwriting_unread_sidecars() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        let text = sidecar(4, "Rome");
+        std::fs::write(setup.path("a.xmp"), &text).unwrap();
+        // Also without any change in the catalog.
+        let save = || save_sidecars(&setup.catalog, &[id], LONG).unwrap();
+        assert_eq!(save().unread, [(id, setup.path("a.xmp"))]);
+        assert_eq!(std::fs::read_to_string(setup.path("a.xmp")).unwrap(), text);
+
+        setup.catalog.allow_overwriting_sidecars(&[id]).unwrap();
+        assert_eq!(save().saved, [id]);
+        assert_eq!(setup.read("a.xmp").rating, 0);
+        assert_eq!(setup.files(), ["a.cr3", "a.xmp"]);
     }
 
     #[test]

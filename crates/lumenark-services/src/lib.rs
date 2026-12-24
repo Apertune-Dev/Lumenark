@@ -73,8 +73,8 @@ pub use repairs::{
 };
 pub use session::{ImageSession, Shown, SubjectSearch};
 pub use sidecar::{
-    ReimportReport, SidecarNaming, SidecarReport, SidecarSettings, reimport_sidecars,
-    write_sidecars,
+    ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
+    reimport_sidecars, save_sidecars, write_sidecars,
 };
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};
 pub use upright::UprightSearch;

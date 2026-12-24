@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use chrono::NaiveDateTime;
 use lumenark_core::{Description, EditGraph, Flag, ImageId, Keyword, KeywordId};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 use crate::error::CatalogError;
 use crate::store::{CAPTURE_TIME, Catalog, image_id};
@@ -72,6 +72,24 @@ impl Catalog {
         Ok(pending.collect::<Result<_, _>>()?)
     }
 
+    /// The state of the sidecars of these photos, whether they are outdated or not.
+    pub fn sidecar_states(&self, ids: &[ImageId]) -> Result<Vec<PendingSidecar>, CatalogError> {
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT change, is_known FROM sidecars WHERE image_id = ?1")?;
+        let state = |id: &ImageId| {
+            let state = statement.query_row([id.to_string()], |row| Ok((row.get(0)?, row.get(1)?)));
+            // Photos without any change have no entry.
+            let (change, is_known) = state.optional()?.unwrap_or((0, false));
+            Ok(PendingSidecar {
+                image: *id,
+                change,
+                is_known,
+            })
+        };
+        ids.iter().map(state).collect()
+    }
+
     /// Record which sidecars are written, and which ones could not be. Changes that were made
     /// in the meantime stay pending.
     pub fn finish_sidecars(
@@ -82,7 +100,10 @@ impl Catalog {
         let tx = self.write_transaction()?;
         for pending in written {
             tx.execute(
-                "UPDATE sidecars SET written = ?1, is_known = 1 WHERE image_id = ?2",
+                // The photo could have been removed in the meantime.
+                "INSERT INTO sidecars (image_id, change, written, is_known)
+                 SELECT id, ?1, ?1, 1 FROM images WHERE id = ?2
+                 ON CONFLICT (image_id) DO UPDATE SET written = ?1, is_known = 1",
                 params![pending.change, pending.image.to_string()],
             )?;
         }

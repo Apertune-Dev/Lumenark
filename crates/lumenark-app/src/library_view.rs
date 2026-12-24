@@ -206,6 +206,8 @@ pub(crate) enum PhotoAction {
     /// Add a keyword that may not exist yet.
     AddKeyword(String),
     AskToRemove,
+    /// Write the edits and metadata to sidecars.
+    SaveSidecars,
     /// Replace the metadata with that of the sidecar.
     AskToReimport,
     /// Export the selected photos to a folder.
@@ -1062,6 +1064,7 @@ impl LumenarkApp {
                 });
             }
             PhotoAction::AskToRemove => self.library.photos_to_remove = ids,
+            PhotoAction::SaveSidecars => self.save_sidecars(ctx, ids),
             PhotoAction::AskToReimport => self.library.photos_to_reimport = ids,
             PhotoAction::AddToNewFolder => {
                 let id = self.change_library(|library, catalog| {
@@ -1219,9 +1222,7 @@ impl LibraryView {
             }
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
-            if ui.button(crate::sidecar_writer::REIMPORT).clicked() {
-                *action = Some(PhotoAction::AskToReimport);
-            }
+            crate::sidecar_writer::ui_sidecar_actions(ui, action);
             if ui.button("Remove from the library…").clicked() {
                 *action = Some(PhotoAction::AskToRemove);
             }
