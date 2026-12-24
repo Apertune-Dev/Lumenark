@@ -1,0 +1,52 @@
+# Checking a Build by Hand
+
+What automatic checks cannot see: real screens, graphics cards, cameras, and system windows. It takes
+about half an hour per computer. Work on copies of photos, and note the system and graphics card.
+
+## Get the files
+
+Without a release: on GitHub, open **Actions → Release → Run workflow**, wait until it is done, and
+download from **Artifacts** at the bottom of the run. Pushing a version tag publishes a release.
+
+| System | File | First start |
+|---|---|---|
+| Windows | `lumenark-app-x86_64-pc-windows-msvc.zip` | If Windows warns: **More info → Run anyway** |
+| macOS, Apple Silicon | `Lumenark-aarch64-apple-darwin.app.zip` | If macOS blocks it: **System Settings → Privacy & Security → Open Anyway** |
+| macOS, Intel | `Lumenark-x86_64-apple-darwin.app.zip` | Same |
+| Fedora | `lumenark-….x86_64.rpm` | `sudo dnf install ./lumenark-….rpm` |
+| Other Linux | `lumenark-app-x86_64-unknown-linux-gnu.tar.xz` | Start `lumenark` in it |
+
+## Start and window
+
+- [ ] The app starts, with the right icon in the task bar or Dock, and without a console window
+- [ ] The status bar does not say "Using the slower CPU renderer"
+- [ ] Text is sharp, also on a screen with 150% or 200% scaling, and after moving the window to another screen
+- [ ] Making the window larger, smaller, and full screen does not flicker or crash
+- [ ] The app still works after the computer was asleep
+
+## Library
+
+- [ ] **Import photos…** shows thumbnails of a folder, a memory card, and a camera connected by USB
+- [ ] RAW files of your camera open with natural colors, the right way up
+- [ ] Photos can be dragged onto folders and keywords, and selected with Shift and Ctrl (Cmd on macOS)
+- [ ] Undo brings back a deleted folder and a removed photo
+
+## Develop
+
+- [ ] Sliders react without delay, also with three layers with masks
+- [ ] Brush and gradients follow the pointer exactly, also after zooming in
+- [ ] Crop, perspective, repair, and lens correction look right and stay after a restart
+- [ ] Colors look like in another color-managed app. On a wide-gamut screen, choose its profile first
+
+## Export
+
+- [ ] The folder window opens, and exported files open in other apps with the same colors
+- [ ] A folder with letters like "ä" or "日本" in its name works
+- [ ] Closing during an export asks what to do, and the rest can be continued after the next start
+
+## Closing
+
+- [ ] **Catalog backup…** creates a backup, and restoring it brings back the library
+- [ ] Shortcuts work as shown in **Settings…**, with Cmd in place of Ctrl on macOS
+
+Report what fails with the system, the graphics card, and the steps.
