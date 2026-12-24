@@ -1,4 +1,5 @@
 use super::*;
+use crate::onnx_cache::cache_stats;
 use crate::onnx_fixtures::{
     expected_values, input_values, tile_samples, write_identity, write_resize_x2,
 };
@@ -187,6 +188,26 @@ async fn test_health_check_rejects_invalid_onnx() {
 }
 
 #[tokio::test]
+async fn test_health_check_does_not_use_cached_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let model_path = dir.path().join("identity.onnx");
+    write_identity(&model_path).unwrap();
+    let provider = provider(model_path.clone(), linear_adapter(1));
+    provider
+        .run_linear(request(AiCapability::Denoise, input_tile()))
+        .await
+        .unwrap();
+    assert_eq!(cache_stats(&provider.cache), (1, 0, 1));
+
+    std::fs::write(&model_path, b"invalid ONNX").unwrap();
+    let health = provider.health_check().await.unwrap();
+
+    assert!(!health.available, "{}", health.message);
+    assert!(health.message.contains("ONNX"), "{}", health.message);
+    assert_eq!(cache_stats(&provider.cache), (1, 0, 1));
+}
+
+#[tokio::test]
 async fn test_health_check_loads_identity_model() {
     let dir = tempfile::tempdir().unwrap();
     let model_path = dir.path().join("identity.onnx");
@@ -342,6 +363,25 @@ async fn test_run_linear_identity() {
     assert!(!response.was_remote);
     assert_samples_close(&response.tile, &input_tile());
     println!("identity inference runtime: {}", response.runtime.name());
+}
+
+#[tokio::test]
+async fn test_run_linear_reuses_cache_and_configure_clears_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let model_path = dir.path().join("identity.onnx");
+    write_identity(&model_path).unwrap();
+    let mut provider = provider(model_path, linear_adapter(1));
+
+    for _ in 0..2 {
+        provider
+            .run_linear(request(AiCapability::Denoise, input_tile()))
+            .await
+            .unwrap();
+    }
+    assert_eq!(cache_stats(&provider.cache), (1, 1, 1));
+
+    provider.configure(&ProviderConfig::default()).unwrap();
+    assert_eq!(cache_stats(&provider.cache), (0, 0, 0));
 }
 
 #[tokio::test]

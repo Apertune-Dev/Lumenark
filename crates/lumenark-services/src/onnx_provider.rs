@@ -5,6 +5,7 @@
 //! CPU tract only as a fallback; unsupported GPU operators are errors.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use async_trait::async_trait;
@@ -14,6 +15,7 @@ use lumenark_ai::{
 };
 use tract_onnx::prelude::*;
 
+use crate::onnx_cache::{ModelCache, clear_cache, prepare_cached};
 use crate::onnx_image::{decode_output, encode_tile};
 use crate::onnx_runtime::{HEALTH_CHECK_DIMENSIONS, RuntimeChoice, prepare};
 
@@ -57,6 +59,7 @@ pub struct OnnxProvider {
     adapter: ModelAdapter,
     denoise: Option<CapabilityConfig>,
     super_resolution: Option<CapabilityConfig>,
+    cache: Arc<Mutex<ModelCache>>,
 }
 
 impl OnnxProvider {
@@ -66,6 +69,7 @@ impl OnnxProvider {
             adapter: ModelAdapter::default(),
             denoise: None,
             super_resolution: None,
+            cache: Arc::new(Mutex::new(ModelCache::default())),
         }
     }
 
@@ -140,6 +144,7 @@ impl AiProvider for OnnxProvider {
         self.adapter = adapter;
         self.denoise = denoise;
         self.super_resolution = super_resolution;
+        clear_cache(&self.cache);
         Ok(())
     }
 
@@ -250,12 +255,22 @@ impl AiProvider for OnnxProvider {
             )));
         }
 
+        let cache = Arc::clone(&self.cache);
         let outcome = tokio::task::spawn_blocking(move || {
             if cancellation.is_cancelled() {
                 return Err(AiError::Cancelled);
             }
-            let prepared = prepare(
+            let bytes = std::fs::read(&path).map_err(|error| {
+                AiError::Provider(format!(
+                    "cannot read ONNX model {}: {error}",
+                    path.display()
+                ))
+            })?;
+            let prepared = prepare_cached(
+                &cache,
+                capability,
                 &path,
+                &bytes,
                 &adapter,
                 tile.width(),
                 tile.height(),

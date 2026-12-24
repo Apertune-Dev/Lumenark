@@ -26,11 +26,12 @@
 - [x] Add explicit model-boundary color transforms and out-of-range errors
 - [x] Test negative/above-white samples, alpha, invalid models, and output shapes
 - [x] Update `docs/dependencies.md` and the roadmap accurately
+- [x] Add bounded prepared-model caching with content-based invalidation and fresh health checks
 
 ## Deliberately deferred
 
 - [ ] App registration, settings exposure, and AI operation buttons
 - [ ] Develop-layer representation and dimension-changing super-resolution edits
 - [ ] Export workflow integration and batch processing
-- [ ] Production tiling, model/pipeline caching, and real-model performance work
+- [ ] Production tiling and real-model performance work
 - [ ] Real-model commercial-output review before any future distribution

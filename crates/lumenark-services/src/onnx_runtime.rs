@@ -14,6 +14,7 @@ pub(crate) struct PreparedModel {
     pub runnable: Box<dyn Runnable>,
     pub runtime: InferenceRuntime,
     pub adapter_name: Option<String>,
+    pub adapter_identity: Option<String>,
 }
 
 impl PreparedModel {
@@ -41,12 +42,31 @@ pub(crate) fn prepare(
     height: u32,
     choice: RuntimeChoice,
 ) -> Result<PreparedModel, AiError> {
+    let bytes = std::fs::read(path).map_err(|error| model_error(path, "read", error))?;
+    prepare_bytes(path, &bytes, adapter, width, height, choice)
+}
+
+/// Prepare exactly the bytes that were hashed for a cache key.
+pub(crate) fn prepare_bytes(
+    path: &Path,
+    bytes: &[u8],
+    adapter: &ModelAdapter,
+    width: u32,
+    height: u32,
+    choice: RuntimeChoice,
+) -> Result<PreparedModel, AiError> {
     adapter.validate()?;
     let (output_width, output_height) = output_dimensions(adapter, width, height)?;
-    let (runtime, runtime_kind, adapter_name) = select_runtime(choice)?;
+    let SelectedRuntime {
+        runtime,
+        kind: runtime_kind,
+        adapter_name,
+        adapter_identity,
+    } = select_runtime(choice)?;
 
+    let mut reader = std::io::Cursor::new(bytes);
     let model = tract_onnx::onnx()
-        .model_for_path(path)
+        .model_for_read(&mut reader)
         .map_err(|error| model_error(path, "load", error))?;
     validate_input_signature(&model)?;
 
@@ -68,6 +88,7 @@ pub(crate) fn prepare(
         runnable,
         runtime: runtime_kind,
         adapter_name,
+        adapter_identity,
     })
 }
 
@@ -173,32 +194,79 @@ fn validate_shape(
     Ok(())
 }
 
-fn select_runtime(
-    choice: RuntimeChoice,
-) -> Result<(&'static dyn Runtime, InferenceRuntime, Option<String>), AiError> {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ResolvedRuntime {
+    pub choice: RuntimeChoice,
+    pub adapter_identity: Option<String>,
+}
+
+pub(crate) fn resolve_runtime(choice: RuntimeChoice) -> Result<ResolvedRuntime, AiError> {
     match choice {
-        RuntimeChoice::Cpu => Ok((runtime_named("default")?, InferenceRuntime::Cpu, None)),
-        RuntimeChoice::Wgpu => {
-            let (runtime, adapter) = wgpu_runtime()?;
-            Ok((runtime, InferenceRuntime::Wgpu, Some(adapter)))
-        }
         RuntimeChoice::Auto => match wgpu_runtime() {
-            Ok((runtime, adapter)) => Ok((runtime, InferenceRuntime::Wgpu, Some(adapter))),
+            Ok((_, _, identity)) => Ok(ResolvedRuntime {
+                choice: RuntimeChoice::Wgpu,
+                adapter_identity: Some(identity),
+            }),
             Err(error) => {
                 tracing::warn!(%error, "wgpu unavailable; using CPU tract fallback");
-                Ok((runtime_named("default")?, InferenceRuntime::Cpu, None))
+                Ok(ResolvedRuntime {
+                    choice: RuntimeChoice::Cpu,
+                    adapter_identity: None,
+                })
             }
         },
+        RuntimeChoice::Cpu => Ok(ResolvedRuntime {
+            choice: RuntimeChoice::Cpu,
+            adapter_identity: None,
+        }),
+        RuntimeChoice::Wgpu => {
+            let (_, _, identity) = wgpu_runtime()?;
+            Ok(ResolvedRuntime {
+                choice: RuntimeChoice::Wgpu,
+                adapter_identity: Some(identity),
+            })
+        }
     }
 }
 
-fn wgpu_runtime() -> Result<(&'static dyn Runtime, String), AiError> {
+struct SelectedRuntime {
+    runtime: &'static dyn Runtime,
+    kind: InferenceRuntime,
+    adapter_name: Option<String>,
+    adapter_identity: Option<String>,
+}
+
+fn select_runtime(choice: RuntimeChoice) -> Result<SelectedRuntime, AiError> {
+    match resolve_runtime(choice)?.choice {
+        RuntimeChoice::Cpu => Ok(SelectedRuntime {
+            runtime: runtime_named("default")?,
+            kind: InferenceRuntime::Cpu,
+            adapter_name: None,
+            adapter_identity: None,
+        }),
+        RuntimeChoice::Wgpu => {
+            let (runtime, name, identity) = wgpu_runtime()?;
+            Ok(SelectedRuntime {
+                runtime,
+                kind: InferenceRuntime::Wgpu,
+                adapter_name: Some(name),
+                adapter_identity: Some(identity),
+            })
+        }
+        RuntimeChoice::Auto => Err(AiError::Provider(
+            "automatic runtime selection did not resolve".to_string(),
+        )),
+    }
+}
+
+fn wgpu_runtime() -> Result<(&'static dyn Runtime, String, String), AiError> {
     let runtime = runtime_named("wgpu")?;
     runtime
         .check()
         .map_err(|error| AiError::Provider(format!("wgpu runtime is unavailable: {error}")))?;
-    let adapter = tract_wgpu::wgpu_context().device().adapter_info().name;
-    Ok((runtime, adapter))
+    let adapter = tract_wgpu::wgpu_context().device().adapter_info();
+    let identity = format!("{adapter:?}");
+    Ok((runtime, adapter.name, identity))
 }
 
 fn runtime_named(name: &str) -> Result<&'static dyn Runtime, AiError> {
@@ -238,6 +306,10 @@ mod tests {
     ) -> Result<(Vec<f32>, InferenceRuntime), Box<dyn std::error::Error>> {
         let adapter = adapter(scale);
         let prepared = prepare(path, &adapter, 2, 2, choice)?;
+        assert_eq!(
+            prepared.adapter_identity.is_some(),
+            choice == RuntimeChoice::Wgpu
+        );
         let input = Tensor::from_shape(&[1, 3, 2, 2], &input_values())?;
         let outputs = prepared.runnable.run(tvec!(input.into_tvalue()))?;
         let values = outputs[0]

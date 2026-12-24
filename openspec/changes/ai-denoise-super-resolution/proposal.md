@@ -53,5 +53,5 @@ represent that, so no Develop-layer or export UI is included in this foundation.
 - Denoise or super-resolution buttons, settings exposure, and other UI
 - Develop layers, dimension-changing edit-graph changes, and export integration
 - Batch processing, hosted providers, model downloads, and a model zoo
-- Production tiling, model caching, and real-model performance validation
+- Production tiling and real-model performance validation
 - Claiming that the alpha wgpu backend supports every ONNX operator

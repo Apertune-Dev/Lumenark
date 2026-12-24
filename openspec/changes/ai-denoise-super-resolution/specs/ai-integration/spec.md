@@ -69,3 +69,25 @@ uncovered GPU operators SHALL be reported clearly.
 - **WHEN** a model adapter declares a scale that does not match the requested capability
 - **THEN** the health check or inference request SHALL report a configuration error
 - **THEN** no image result SHALL be returned
+
+### Requirement: Prepared Model Cache
+
+The system SHALL use a bounded least-recently-used cache for prepared local
+inference pipelines. A cached pipeline SHALL be reused only when the capability,
+model path and content hash, adapter metadata, input dimensions, resolved
+runtime choice, and wgpu adapter identity all match. Runtime selection and
+adapter identity SHALL be refreshed before every lookup. Reconfiguration SHALL clear the cache. Health checks SHALL
+load current model bytes and SHALL NOT report availability from cached pipelines
+alone.
+
+#### Scenario: Repeated identical inference
+- **WHEN** the same model content, capability, adapter, input shape, and runtime choice are requested again
+- **THEN** the prepared pipeline SHALL be reused without parsing, optimizing, or recompiling the model
+
+#### Scenario: Model or preparation input changes
+- **WHEN** model content, capability, adapter metadata, input dimensions, or runtime choice changes
+- **THEN** a stale prepared pipeline SHALL NOT be used
+
+#### Scenario: Cached model becomes invalid
+- **WHEN** a model file becomes invalid after its pipeline was cached
+- **THEN** the health check SHALL report unavailable from the current file

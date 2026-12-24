@@ -82,8 +82,16 @@ Model loading and inference run outside the async UI worker. Cancellation is
 checked before loading, before inference, and before returning output. Initial
 coverage does not claim interruption of an already-dispatched GPU kernel.
 
-Models are loaded lazily. Caching, persistent GPU pipelines, tiling execution,
-and performance tuning are follow-up work after correctness is established.
+Models are loaded lazily. A four-entry least-recently-used cache reuses prepared
+CPU/GPU pipelines. Keys include capability, model path, BLAKE3 content hash,
+full adapter metadata, input dimensions, resolved runtime choice, and wgpu
+adapter identity. Runtime selection and adapter identity are refreshed before
+every lookup, so availability changes do not reuse an inappropriate pipeline. The provider reads and hashes the
+exact bytes used for preparation, avoiding a file-change race
+between cache lookup and model loading. Reconfiguration clears the cache.
+Preparation is serialized by a mutex; inference runs after the lock is released.
+Health checks bypass the cache and load the current files. Production tiling and
+performance tuning remain follow-up work.
 
 ## 6. Test strategy
 
