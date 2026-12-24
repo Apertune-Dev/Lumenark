@@ -89,6 +89,8 @@ fallback. There is no release yet.
 | Watched folder | Imports photos as soon as they appear in a folder, for example from the software of a camera, and shows each one large | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/watched-folder/)) |
 | Presets and keywords on import | New photos get a develop preset and keywords, also from a watched folder, where they can start with the edits of the previous photo. Choices can be saved as import presets | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-presets/)) |
 | AI settings | Show only AI features that work. Address, model, and a connection check for Ollama, which suggests keywords. Photos are sent to other computers only if the user allows it | 🔍 Implemented, needs checking with a real model ([change](../openspec/changes/ai-settings/)) |
+| Tethering | Controls USB cameras on Linux and macOS: taking photos, settings, live view, and sessions with a folder | 🔍 Implemented, needs checking with a real camera ([change](../openspec/changes/tethering/)) |
+| Layer templates | Saves layers with their masks, and adds them to the open photo or to selected ones in the Library. Subjects are searched for again | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/layer-templates/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -124,6 +126,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
 | AVIF exports are 8-bit only and cannot embed an ICC profile; viewers assume sRGB | Accepted limitation of the `image` crate's encoder |
+| Layer templates cannot be shared as files. Painted masks and subjects must be checked after using one, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
 | While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |

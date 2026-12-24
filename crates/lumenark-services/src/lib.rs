@@ -17,6 +17,7 @@ mod history;
 mod import;
 mod import_preset;
 mod import_scan;
+mod layer_template;
 mod layers;
 mod library;
 mod library_steps;
@@ -66,6 +67,10 @@ pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path};
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
 pub use import_scan::{ImportCandidate, ImportScan, ScanOptions, ScanUpdate};
+pub use layer_template::{
+    LayerTemplate, MaskDoubt, PlacedLayers, TemplateJob, TemplateReport, TemplateSearch,
+    add_placed_layers, finish_template,
+};
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,
     extend_brush_stroke, group_layers, move_layer_to, remove_layer, remove_mask_component,

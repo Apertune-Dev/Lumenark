@@ -40,6 +40,8 @@ pub(crate) struct LibraryView {
     pub selection: PhotoSelection,
     /// Whether repairs were copied in Develop.
     pub(crate) can_paste_repairs: bool,
+    /// Names of the layer templates.
+    pub(crate) layer_templates: Vec<String>,
     /// Width of a photo in the grid.
     pub cell_width: f32,
     /// Photos next to each other, for moving with the arrow keys.
@@ -238,6 +240,8 @@ pub(crate) enum PhotoAction {
     Export,
     /// Use the repairs that were copied in Develop.
     PasteRepairs,
+    /// Add the layers of a template.
+    ApplyTemplate(String),
     /// Auto-tag the selected photos using the assigned AI provider.
     AutoTag,
 }
@@ -256,6 +260,7 @@ impl LibraryView {
             keywords: Rc::default(),
             selection: PhotoSelection::default(),
             can_paste_repairs: false,
+            layer_templates: Vec::new(),
             cell_width: 180.0,
             columns: 1,
             scroll_to_current: false,
@@ -1139,6 +1144,7 @@ impl LumenarkApp {
                 }
             }
             PhotoAction::PasteRepairs => self.paste_repairs_to(ctx, &ids),
+            PhotoAction::ApplyTemplate(name) => self.apply_template_to(ctx, &name, &ids),
             PhotoAction::Export => self.export_from_library(ids),
             PhotoAction::AutoTag => {
                 self.start_auto_tag(ctx, &ids);
@@ -1285,6 +1291,7 @@ impl LibraryView {
             if self.can_paste_repairs && ui.button("Paste repairs").clicked() {
                 *action = Some(PhotoAction::PasteRepairs);
             }
+            self.ui_template_choice(ui, action);
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
             if ui.button("Change capture time…").clicked() {

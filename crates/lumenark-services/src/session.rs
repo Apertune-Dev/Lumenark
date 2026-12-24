@@ -51,6 +51,15 @@ pub struct SubjectSearch {
 }
 
 impl SubjectSearch {
+    pub(crate) fn new(photo: Arc<Photo>, area: [[f32; 2]; 2], graph: &EditGraph) -> Self {
+        Self {
+            photo,
+            area,
+            lens: graph.lens.clone(),
+            repairs: graph.repairs.clone(),
+        }
+    }
+
     /// The mask of the subject. This is slow.
     pub fn run(self) -> Result<MaskShape, ServiceError> {
         let image = self
@@ -198,12 +207,7 @@ impl ImageSession {
     /// Prepare to find a subject in an area, given as its top left and bottom right corner
     /// in fractions of the photo.
     pub fn subject_search(&self, area: [[f32; 2]; 2]) -> SubjectSearch {
-        SubjectSearch {
-            photo: Arc::clone(&self.photo),
-            area,
-            lens: self.graph.lens.clone(),
-            repairs: self.graph.repairs.clone(),
-        }
+        SubjectSearch::new(Arc::clone(&self.photo), area, &self.graph)
     }
 
     /// Brightness of the photo without adjustments at a position given as fractions of its
