@@ -1,17 +1,19 @@
 //! Running the export of the queued photos, and showing its progress and problems.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::{self, Color32};
 use lumenark_catalog::Catalog;
-use lumenark_core::{ImageId, ImageRef};
+use lumenark_core::{FolderId, ImageId, ImageRef};
 use lumenark_services::{
-    BatchExportReport, ExportBatch, ExportItem, ExportProgress, ExportRun, PhotoExport,
-    export_names,
+    BatchExportReport, ExportBatch, ExportItem, ExportProgress, ExportQueueFile, ExportRun,
+    PhotoExport, StoredPhoto, StoredQueue, export_names,
 };
+use tracing::error;
 
-use crate::app::LumenarkApp;
+use crate::app::{LumenarkApp, Module};
 use crate::export_presets::PresetDialog;
 use crate::library_view::{REJECT_COLOR, photo_count};
 use crate::tasks::{TaskError, TaskResult};
@@ -55,6 +57,35 @@ impl QueuedPhoto {
         }
     }
 
+    /// A photo that was left over when the app closed.
+    fn left_over(image: &ImageRef, stored: StoredPhoto) -> Self {
+        let state = match (&stored.name, stored.problem) {
+            (_, Some(problem)) => Some(PhotoExport::Failed(problem)),
+            (Some(_), None) => Some(PhotoExport::Waiting),
+            (None, None) => None,
+        };
+        Self {
+            name: stored.name,
+            state,
+            ..Self::new(image)
+        }
+    }
+
+    /// What to keep until the next start. `None` if the photo has a file.
+    fn to_stored(&self) -> Option<StoredPhoto> {
+        let problem = match &self.state {
+            Some(PhotoExport::Written(_) | PhotoExport::Skipped(_)) => return None,
+            Some(PhotoExport::Failed(reason)) => Some(reason.clone()),
+            // It is exported again from the start.
+            Some(PhotoExport::Running | PhotoExport::Waiting) | None => None,
+        };
+        Some(StoredPhoto {
+            id: self.id,
+            name: self.name.clone(),
+            problem,
+        })
+    }
+
     /// Whether an export was started, but has no file for this photo.
     fn needs_retry(&self) -> bool {
         matches!(
@@ -68,21 +99,100 @@ impl QueuedPhoto {
 #[derive(Default)]
 pub(crate) struct ExportState {
     /// Photos to export, with file names resolved at handoff.
-    pub queue: Vec<QueuedPhoto>,
+    queue: Vec<QueuedPhoto>,
+    /// The project whose watermark is used.
+    pub project: Option<FolderId>,
     /// Name of the last applied preset. The settings may have changed since.
     pub preset: Option<String>,
     pub preset_dialog: Option<PresetDialog>,
     running: Option<Arc<ExportProgress>>,
+    /// Where the queue is kept. `None` without a catalog.
+    file: Option<ExportQueueFile>,
+    /// Whether the queue changed since it was written.
+    is_changed: bool,
+    saved_at: f64,
+    /// Whether the queue is from the last time the app ran, and the user did not see it yet.
+    is_left_over: bool,
 }
 
 impl ExportState {
     /// Forget photos that are not in the library any more.
     pub fn remove(&mut self, ids: &[ImageId]) {
         self.queue.retain(|photo| !ids.contains(&photo.id));
+        self.is_changed = true;
     }
 
     pub fn clear(&mut self) {
-        self.queue.clear();
+        self.set_queue(Vec::new(), None);
+    }
+
+    pub fn queue(&self) -> &[QueuedPhoto] {
+        &self.queue
+    }
+
+    pub fn set_queue(&mut self, queue: Vec<QueuedPhoto>, project: Option<FolderId>) {
+        self.queue = queue;
+        self.project = project;
+        self.is_changed = true;
+        self.is_left_over = false;
+    }
+
+    pub fn remove_at(&mut self, index: usize) {
+        self.queue.remove(index);
+        self.is_changed = true;
+    }
+
+    /// The progress of a running export.
+    pub fn progress(&self) -> Option<&ExportProgress> {
+        self.running.as_deref()
+    }
+
+    /// Number of photos that are left from the last time and that the user did not see yet.
+    pub fn left_over(&self) -> usize {
+        if self.is_left_over {
+            self.queue.len()
+        } else {
+            0
+        }
+    }
+
+    /// The user sees the queue.
+    pub fn show(&mut self) {
+        self.is_left_over = false;
+    }
+
+    /// Read the queue of the last time. Photos that `image` does not find are left out.
+    fn load(&mut self, file: PathBuf, image: impl Fn(ImageId) -> Option<ImageRef>) {
+        let (file, stored) = ExportQueueFile::load(file);
+        let photos = stored.photos.into_iter();
+        let photos = photos.filter_map(|photo| Some((image(photo.id)?, photo)));
+        self.queue = photos
+            .map(|(image, photo)| QueuedPhoto::left_over(&image, photo))
+            .collect();
+        self.project = stored.project;
+        self.is_left_over = !self.queue.is_empty();
+        self.is_changed = true;
+        self.file = Some(file);
+    }
+
+    fn save(&mut self) -> std::io::Result<()> {
+        self.is_changed = false;
+        let Some(file) = &mut self.file else {
+            return Ok(());
+        };
+        file.save(StoredQueue {
+            project: self.project,
+            photos: self
+                .queue
+                .iter()
+                .filter_map(QueuedPhoto::to_stored)
+                .collect(),
+        })
+    }
+
+    /// Whether an export was started, and all photos of the queue are left of it.
+    fn is_rest(&self) -> bool {
+        self.queue.iter().all(QueuedPhoto::needs_retry)
     }
 
     pub fn is_running(&self) -> bool {
@@ -92,6 +202,10 @@ impl ExportState {
     /// The photos for the next export. With `is_retry` only those that have no file yet, which
     /// keep the names of the first export.
     fn start(&mut self, is_retry: bool) -> Vec<ExportItem> {
+        // The names of finished photos must not be used again, which could replace their files.
+        let is_retry = is_retry || self.is_rest();
+        self.is_changed = true;
+        self.is_left_over = false;
         if !is_retry {
             let names = export_names(self.queue.iter().map(|photo| photo.filename.as_str()));
             for (photo, name) in self.queue.iter_mut().zip(names) {
@@ -119,6 +233,7 @@ impl ExportState {
         for (id, state) in changes.unwrap_or_default() {
             if let Some(photo) = self.queue.iter_mut().find(|photo| photo.id == id) {
                 photo.state = Some(state);
+                self.is_changed = true;
             }
         }
     }
@@ -127,6 +242,7 @@ impl ExportState {
     fn finish(&mut self, error: Option<&str>) {
         self.read_changes();
         self.running = None;
+        self.is_changed = true;
         for photo in &mut self.queue {
             if photo.state == Some(PhotoExport::Running) {
                 let reason = error.unwrap_or("The export was interrupted");
@@ -186,7 +302,7 @@ fn summary(report: &BatchExportReport) -> String {
     format!("{start}: {}", parts.join(", "))
 }
 
-fn progress_bar(progress: &ExportProgress) -> egui::ProgressBar {
+pub(crate) fn progress_bar(progress: &ExportProgress) -> egui::ProgressBar {
     let (done, total) = progress.photos();
     egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!("{done} of {total}"))
 }
@@ -218,7 +334,7 @@ impl LumenarkApp {
             resize: self.settings.export_resize,
             output_sharpening: self.settings.output_sharpening(),
             overwrite_policy: self.settings.export_overwrite_policy,
-            watermark: self.current_watermark(),
+            watermark: self.export_watermark(),
             metadata: self.settings.export_metadata,
         };
         let items = self.export_state.start(is_retry);
@@ -256,7 +372,7 @@ impl LumenarkApp {
     pub(crate) fn ui_export_status(&mut self, ui: &mut egui::Ui) {
         self.export_state.read_changes();
         let Some(progress) = &self.export_state.running else {
-            return;
+            return self.ui_left_over(ui);
         };
         if progress.is_cancelled() {
             ui.label("Stopping…");
@@ -265,6 +381,73 @@ impl LumenarkApp {
         }
         ui.add(progress_bar(progress).desired_width(160.0));
         ui.ctx().request_repaint_after(Duration::from_millis(200));
+    }
+
+    /// Offer to continue the export of the last time. From right to left.
+    fn ui_left_over(&mut self, ui: &mut egui::Ui) {
+        let state = &self.export_state;
+        if !state.is_left_over {
+            return;
+        }
+        let count = state.queue.len();
+        let can_continue = state.is_rest() && self.settings.export_folder.is_some();
+        if ui.small_button("Show").clicked() {
+            self.set_module(Module::Export);
+        }
+        if can_continue
+            && ui
+                .small_button("Continue export")
+                .on_hover_text("Export the rest with the same settings and names")
+                .clicked()
+        {
+            self.run_export(ui.ctx(), true);
+        }
+        ui.label(format!("{} left to export", photo_count(count)));
+    }
+
+    /// Read the photos that were left over when the app closed. Needs the catalog.
+    pub(crate) fn load_export_queue(&mut self, file: PathBuf) {
+        // It is read once. Restoring a backup clears it.
+        if self.export_state.file.is_none()
+            && let Some(catalog) = &self.catalog
+        {
+            self.export_state.load(file, |id| catalog.image(id).ok());
+        }
+    }
+
+    /// Write the queue after changes, so that it is not lost if the app crashes.
+    pub(crate) fn save_export_queue(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        let state = &mut self.export_state;
+        let is_too_soon = state.is_running() && now < state.saved_at + 1.0;
+        if !state.is_changed || is_too_soon {
+            return;
+        }
+        state.saved_at = now;
+        if let Err(e) = state.save() {
+            self.show_error("Failed to keep the export queue", &e);
+        }
+    }
+
+    /// Write the queue before the app ends at once. A photo that is running is exported again.
+    pub(crate) fn save_last_export_queue(&mut self) {
+        self.export_state.read_changes();
+        if let Err(e) = self.export_state.save() {
+            error!(error = %e, "Failed to keep the export queue");
+        }
+    }
+
+    /// Stop a running export and wait for the current photo. Its state would be unknown
+    /// otherwise.
+    pub(crate) fn end_export(&mut self) {
+        if let Some(progress) = &self.export_state.running {
+            progress.cancel();
+            // The task has another one until it ends, no matter how.
+            while Arc::strong_count(progress) > 1 {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        self.save_last_export_queue();
     }
 
     /// Render the progress instead of the export button.
@@ -351,7 +534,62 @@ mod tests {
         state.queue[1].state = Some(PhotoExport::Failed("Disk full".into()));
         state.queue.remove(0);
         assert_eq!(names(state.start(true)), ["a_1", "a_2"]);
+        // "a" is taken, even though its photo is not in the queue any more.
+        assert_eq!(names(state.start(false)), ["a_1", "a_2"]);
+        state.queue[0].state = Some(PhotoExport::Written("a_1.jpg".into()));
         assert_eq!(names(state.start(false)), ["a", "a_1"]);
+    }
+
+    #[test]
+    fn test_queue_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("queue.json");
+        let image = |name: &str| {
+            let format = lumenark_core::ImageFormat::Jpeg;
+            ImageRef::new(name.into(), 60, 40, format, String::new())
+        };
+        let images: Vec<_> = ["1/a.jpg", "2/a.jpg", "3/a.jpg", "4/a.jpg", "5/a.jpg"]
+            .map(image)
+            .into();
+        let find = |id| images.iter().find(|image| image.id == id).cloned();
+
+        let mut state = ExportState::default();
+        state.load(path.clone(), find);
+        assert!(!state.is_left_over);
+        let project = Some(FolderId(2));
+        state.set_queue(images.iter().map(QueuedPhoto::new).collect(), project);
+        state.save().unwrap();
+
+        // It was not started.
+        let mut state = ExportState::default();
+        state.load(path.clone(), find);
+        assert!(state.is_left_over && !state.is_rest());
+        assert_eq!((state.queue.len(), state.project), (5, project));
+
+        assert_eq!(state.start(false).len(), 5);
+        let failed = PhotoExport::Failed("Disk full".into());
+        state.queue[0].state = Some(PhotoExport::Written("a.jpg".into()));
+        state.queue[1].state = Some(failed.clone());
+        state.queue[2].state = Some(PhotoExport::Running);
+        state.save().unwrap();
+
+        // The last photo was removed from the library in the meantime.
+        let find = |id| find(id).filter(|image| image.id != images[4].id);
+        let mut state = ExportState::default();
+        state.load(path, find);
+        let states: Vec<_> = state
+            .queue
+            .iter()
+            .map(|photo| photo.state.clone())
+            .collect();
+        let waiting = Some(PhotoExport::Waiting);
+        assert_eq!(states, [Some(failed), waiting.clone(), waiting]);
+        let names: Vec<_> = state
+            .start(false)
+            .into_iter()
+            .map(|item| item.name)
+            .collect();
+        assert_eq!(names, ["a_1", "a_2", "a_3"]);
     }
 
     #[test]

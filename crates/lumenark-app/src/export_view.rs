@@ -13,7 +13,9 @@ use lumenark_services::OverwritePolicy;
 
 use crate::app::{LumenarkApp, Module};
 use crate::export_run::{QueuedPhoto, describe};
-use crate::library_view::{FOOTER, GridLayout, paint_badge, paint_no_preview, paint_texture};
+use crate::library_view::{
+    FOOTER, GridLayout, paint_badge, paint_no_preview, paint_texture, photo_count,
+};
 
 /// File formats offered in the Export module, with their labels.
 const FORMATS: [(ImageFormat, &str); 6] = [
@@ -67,7 +69,18 @@ impl LumenarkApp {
                 _ => QueuedPhoto::unknown(id),
             }
         };
-        self.export_state.queue = ids.into_iter().map(queued).collect();
+        let queue = ids.into_iter().map(queued).collect();
+        let library = &self.library;
+        let project = library.library.project_for_place(&library.place);
+        let project = project.map(|project| project.id);
+        let replaced = self.export_state.left_over();
+        self.export_state.set_queue(queue, project);
+        if replaced > 0 {
+            let count = photo_count(replaced);
+            self.show_status(format!(
+                "{count} left from the last export: not queued any more"
+            ));
+        }
         self.set_module(Module::Export);
         if let Some(name) = preset
             && !self.apply_export_preset(name)
@@ -80,7 +93,7 @@ impl LumenarkApp {
 
     /// Whether there is anything to export: queued photos, or those that would be queued.
     pub(crate) fn can_export(&self) -> bool {
-        if !self.export_state.queue.is_empty() {
+        if !self.export_state.queue().is_empty() {
             return true;
         }
         if self.module == Module::Library {
@@ -96,7 +109,15 @@ impl LumenarkApp {
         if self.module == Module::Export {
             return;
         }
-        if !self.export_state.queue.is_empty() {
+        if !self.export_state.queue().is_empty() {
+            let left_over = self.export_state.left_over();
+            if left_over > 0 {
+                // The user may expect the selected photos instead.
+                self.show_status(format!(
+                    "{} left from the last export. Clear the queue to export others",
+                    photo_count(left_over)
+                ));
+            }
             self.set_module(Module::Export);
         } else if self.module == Module::Library {
             let mut ids = self.library.selected();
@@ -116,6 +137,7 @@ impl LumenarkApp {
 
     /// Render the Export module: presets left, photos center, settings right.
     pub(crate) fn ui_export(&mut self, ui: &mut egui::Ui) {
+        self.export_state.show();
         egui::Panel::left("export_presets")
             .default_size(190.0)
             .show(ui, |ui| self.ui_export_presets(ui));
@@ -126,7 +148,7 @@ impl LumenarkApp {
         egui::CentralPanel::default().show(ui, |ui| {
             // Another photo would look like it is exported.
             let open = self.session.as_ref().map(|session| session.image_ref().id);
-            let is_queued = |id| self.export_state.queue.iter().any(|photo| photo.id == id);
+            let is_queued = |id| self.export_state.queue().iter().any(|photo| photo.id == id);
             if open.is_some_and(is_queued) {
                 let height = (ui.available_height() - QUEUE_HEIGHT).max(120.0);
                 ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
@@ -139,7 +161,7 @@ impl LumenarkApp {
     }
 
     fn ui_export_queue(&mut self, ui: &mut egui::Ui) {
-        let count = self.export_state.queue.len();
+        let count = self.export_state.queue().len();
         let header = if count == 1 {
             "1 photo queued".to_string()
         } else {
@@ -155,7 +177,7 @@ impl LumenarkApp {
         });
         ui.add_space(4.0);
         // The button above may have removed all photos.
-        let count = self.export_state.queue.len();
+        let count = self.export_state.queue().len();
         if count == 0 {
             ui.weak("No photos queued. Choose Export in Develop or the Library.");
             return;
@@ -170,7 +192,7 @@ impl LumenarkApp {
                 ui.set_width(ui.available_width());
                 let origin = ui.max_rect().min;
                 for index in layout.shown(viewport) {
-                    let photo = &self.export_state.queue[index];
+                    let photo = &self.export_state.queue()[index];
                     shown.push(photo.id);
                     if self.ui_queued_photo(ui, photo, layout.rect(origin, index)) {
                         removed = Some(index);
@@ -179,7 +201,7 @@ impl LumenarkApp {
             });
         self.request_thumbnails(ui.ctx(), &shown);
         if let Some(index) = removed {
-            self.export_state.queue.remove(index);
+            self.export_state.remove_at(index);
         }
     }
 
@@ -255,7 +277,7 @@ impl LumenarkApp {
                 return;
             }
             let ready =
-                !self.export_state.queue.is_empty() && self.settings.export_folder.is_some();
+                !self.export_state.queue().is_empty() && self.settings.export_folder.is_some();
             let button = ui.add_enabled(ready, egui::Button::new("Export"));
             let button = if ready {
                 button.on_hover_text("Export the queued photos to the chosen folder")
@@ -398,8 +420,8 @@ impl LumenarkApp {
         ui.strong("Watermark");
         if self.settings.export_format == ImageFormat::Dng {
             ui.weak("A copy of the original has no watermark.");
-        } else if self.current_project_watermark().is_some() {
-            ui.weak("The current project has its own watermark, which is used instead.");
+        } else if self.export_project_watermark().is_some() {
+            ui.weak("The project of these photos has its own watermark, which is used instead.");
         } else {
             self.settings.ui_watermark(ui);
         }
