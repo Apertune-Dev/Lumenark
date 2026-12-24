@@ -46,6 +46,24 @@ to export, and SHALL tell the user why.
 - **THEN** the Export module SHALL open with the selection queued
 - **AND** all queued photos SHALL be exported with the settings shown in the module
 
+While an export runs, the module SHALL show the state of every photo and
+the overall progress, and SHALL offer to cancel. Photos of one export
+SHALL NOT replace each other, even if their file names are the same.
+
+#### Scenario: Photos with the same file name
+- **WHEN** a user exports two photos named `a.jpg` with the policy to overwrite files
+- **THEN** both SHALL be written, the second one with a number in its name
+
+#### Scenario: Cancel an export
+- **WHEN** a user cancels a running export
+- **THEN** it SHALL stop after the current photo, and exported files SHALL stay
+- **AND** the user SHALL be able to export the remaining photos
+
+#### Scenario: Retry failed photos
+- **WHEN** some photos of an export failed
+- **THEN** the module SHALL show why
+- **AND** SHALL offer to export only those again
+
 #### Scenario: Apply a preset
 - **WHEN** a user selects an export preset in the Export module
 - **THEN** the settings shown in the module SHALL change to the preset's settings

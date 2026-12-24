@@ -26,3 +26,10 @@
 
 - [x] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`
 - [x] `docs/roadmap.md` status updated
+
+## Progress, cancel, and retry
+
+- [x] The queue shows the state of every photo, and the status bar the progress
+- [x] Cancel after the current photo, and retry photos that failed or were not started
+- [x] Photos with the same file name do not replace each other
+- [x] Tests for the names, failures, cancelling, and the open photo

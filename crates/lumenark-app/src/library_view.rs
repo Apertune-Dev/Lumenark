@@ -19,7 +19,7 @@ use crate::thumbnail_textures::ThumbnailTextures;
 const GAP: f32 = 8.0;
 /// Height of the line below a photo.
 pub(crate) const FOOTER: f32 = 24.0;
-const REJECT_COLOR: Color32 = Color32::from_rgb(225, 75, 75);
+pub(crate) const REJECT_COLOR: Color32 = Color32::from_rgb(225, 75, 75);
 
 /// State of the Library module.
 pub(crate) struct LibraryView {

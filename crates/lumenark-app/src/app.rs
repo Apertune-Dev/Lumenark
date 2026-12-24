@@ -11,8 +11,8 @@ use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
-    AppFiles, ExportOutcome, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError,
-    Shown, Thumbnails, load_photo, open_loaded,
+    AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown, Thumbnails,
+    load_photo, open_loaded,
 };
 use tracing::{error, warn};
 
@@ -173,7 +173,7 @@ pub struct LumenarkApp {
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
     /// State of the Export module: the queue and the destination.
-    pub(crate) export_state: crate::export_view::ExportState,
+    pub(crate) export_state: crate::export_run::ExportState,
     /// Adjustments copied from a photo, ready to paste.
     pub(crate) copied_adjustments: Option<lumenark_services::CopiedAdjustments>,
     /// Saved develop presets.
@@ -258,7 +258,7 @@ impl LumenarkApp {
             repair_tool: RepairTool::default(),
             repair_sharing: RepairSharing::default(),
             lens_panel: LensPanel::default(),
-            export_state: crate::export_view::ExportState::default(),
+            export_state: crate::export_run::ExportState::default(),
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),
             preset_name_input: String::new(),
@@ -413,29 +413,7 @@ impl LumenarkApp {
                 TaskResult::CompareLoaded { id, result } => {
                     self.finish_compare_loading(ctx, id, result);
                 }
-                TaskResult::Exported(Ok(outcome)) => self.show_status(match outcome {
-                    ExportOutcome::Written(path) => format!("Exported: {}", path.display()),
-                    ExportOutcome::Skipped(path) => {
-                        format!("Not exported, file exists: {}", path.display())
-                    }
-                }),
-                TaskResult::Exported(Err(e)) => self.show_error("Export failed", e.as_ref()),
-                TaskResult::MassExported(Ok(report)) => {
-                    let written = report.written();
-                    let skipped = report.skipped();
-                    let failed = report.failed();
-                    let mut parts = vec![format!("{written} exported")];
-                    if skipped > 0 {
-                        parts.push(format!("{skipped} skipped"));
-                    }
-                    if failed > 0 {
-                        parts.push(format!("{failed} failed"));
-                    }
-                    self.show_status(format!("Mass export: {}", parts.join(", ")));
-                }
-                TaskResult::MassExported(Err(e)) => {
-                    self.show_error("Mass export failed", e.as_ref());
-                }
+                TaskResult::Exported(result) => self.finish_export(result),
                 TaskResult::Imported(result) => self.finish_import(result),
                 TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
                 TaskResult::BackupList(result) => self.show_backup_list(result),
@@ -1780,6 +1758,7 @@ impl LumenarkApp {
                     ui.spinner();
                 }
                 self.ui_import_progress(ui);
+                self.ui_export_status(ui);
                 if self.catalog.is_some() {
                     let count = self
                         .image_count

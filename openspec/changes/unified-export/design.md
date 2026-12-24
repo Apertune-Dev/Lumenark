@@ -25,9 +25,9 @@
 - **Center — photos:** a grid with the thumbnails and names of all queued
   photos and their count ("N photos queued"). If the open photo is
   queued, a large preview of it is above the grid. Every photo has a
-  button to remove it from the queue. The mockup's persistent Queue section
-  (progress bars, cancel, retry, survives restart) is a follow-up; today
-  exports run as background tasks with status-bar reporting, which stays.
+  button to remove it from the queue. Every thumbnail shows
+  whether the photo is waiting, exporting, exported, skipped, or
+  failed.
 - **Right panel — settings**, in sections like the mockup and Capture
   One's exporter:
   - **File:** format (JPEG, TIFF, PNG, WebP, AVIF, DNG copy — today the
@@ -60,6 +60,20 @@
   empty, and no photo with an existing file is selected or open.
 - Photos that are removed from the library also leave the queue.
 
+## Running an export
+
+- One export runs at a time, on a background task, one photo after the
+  other. Until it ends, the queue cannot be changed. The progress is
+  in the status bar of all modules.
+- Cancel stops after the current photo. Exported files stay.
+- A photo that fails does not stop the others. The module lists the
+  reasons, and exports the photos that failed or were not started
+  again on request, with the settings that are shown then.
+- Photos of one export never replace each other. If several have the
+  same file name, all but the first get a number. A retry keeps these
+  numbers, so it cannot replace a photo that was exported before.
+- The open photo is exported with its edits as they are now.
+
 ## Settings
 
 - The export values keep living in the `Settings` struct (persisted as
@@ -78,9 +92,8 @@
 ## Follow-ups (not in this change)
 
 Watermarking, metadata control, user-saved presets, resampling algorithm
-choice, size estimates, and the persistent queue with progress,
-cancellation, and retry — all mandated by `openspec/specs/export/spec.md`
-and designed in the v2 mockup, none implemented yet.
+choice, size estimates, and a queue that survives a restart — all
+mandated by `openspec/specs/export/spec.md` and designed in the v2 mockup, none implemented yet.
 
 ## Testing
 
