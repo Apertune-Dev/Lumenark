@@ -13,7 +13,8 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# A run that has started is finished. Of those that wait, only the newest stays.
+# A run that has started is finished. Of those that wait, only the newest stays, because there are
+# few runners. So GitHub shows some runs as cancelled if several merges follow each other quickly.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
