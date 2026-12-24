@@ -1,3 +1,5 @@
+# macOS has its own workflow, macos.yml. Its runners are often not available, which must not
+# make this one fail: a red result here is a problem of the code.
 name: CI
 
 on:
@@ -6,8 +8,7 @@ on:
   pull_request:
     branches: [main]
 
-# Only the newest state of a branch matters, and there are few macOS runners. On main, a run
-# that has started is finished.
+# Only the newest state of a branch matters. On main, a run that has started is finished.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -58,14 +59,14 @@ jobs:
         run: dist plan
 
   # ────────────────────────────────────────────
-  # Test: full test suite on all 3 OSes
+  # Test: full test suite on Ubuntu and Windows
   # ────────────────────────────────────────────
   test:
     name: Test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -144,7 +145,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -222,3 +223,22 @@ jobs:
           name: lumenark-fedora${{ matrix.fedora }}-x86_64
           path: target/release/lumenark
           if-no-files-found: warn
+
+  # ────────────────────────────────────────────
+  # The one check that pull requests need. New jobs must be added to `needs`
+  # ────────────────────────────────────────────
+  all:
+    name: All checks
+    # A skipped job would count as passed.
+    if: ${{ always() }}
+    needs: [lint, release-plan, test, test-fedora, build, build-fedora]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any job did not succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
