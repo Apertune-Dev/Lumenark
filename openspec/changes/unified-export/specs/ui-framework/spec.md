@@ -8,11 +8,12 @@ The application SHALL provide a single Export module that contains all
 export functionality, for one photo and for batches. The application
 SHALL NOT provide separate export dialogs for single photos and batches.
 
-The module SHALL show the photos queued for export, the export settings
-(format, quality, bit depth, color space, resize, output sharpening,
-destination, and the policy for existing files), and the available
-export presets. Selecting a preset SHALL apply its settings to the
-shown controls. The export SHALL run as a background job, like today.
+The module SHALL show the photos queued for export with their thumbnails
+and names, the export settings (format, quality, bit depth, color space,
+resize, output sharpening, destination, and the policy for existing
+files), and the available export presets. Selecting a preset SHALL apply
+its settings to the shown controls. The export SHALL run as a background
+job, like today.
 
 Photos reach the module through a queue: an export action in Develop
 queues the open photo, and an export action in the Library queues the

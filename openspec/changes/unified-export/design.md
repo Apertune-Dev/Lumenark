@@ -22,9 +22,9 @@
   color space, resize, output sharpening). The mockup's "save as
   preset" button is a follow-up (user-saved presets are spec'd but
   unimplemented).
-- **Center — photos:** a preview of the first queued photo and a
-  filmstrip of all queued photos with a count ("N photos"), replacing
-  today's canvas in this module. The mockup's persistent Queue section
+- **Center — photos:** a grid with the thumbnails and names of all queued
+  photos and their count ("N photos queued"). If the open photo is
+  queued, a large preview of it is above the grid. The mockup's persistent Queue section
   (progress bars, cancel, retry, survives restart) is a follow-up; today
   exports run as background tasks with status-bar reporting, which stays.
 - **Right panel — settings**, in sections like the mockup and Capture
