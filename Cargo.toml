@@ -120,3 +120,7 @@ targets = [
 installers = ["shell", "powershell", "npm", "homebrew"]
 install-path = "CARGO_HOME"
 install-updater = false
+
+# Dist would use a container with an outdated Rust
+[workspace.metadata.dist.github-custom-runners]
+aarch64-pc-windows-msvc = "windows-11-arm"
