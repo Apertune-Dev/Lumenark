@@ -8,7 +8,7 @@ use eframe::egui;
 use lumenark_core::{Geometry, ImageId, MaskShape};
 use lumenark_services::{
     BackupFile, BatchExportReport, FoundRepairs, ImportReport, ImportSource, LoadedPhoto,
-    RepairCopyReport, RestoreReport, ServiceError, SidecarReport,
+    RepairCopyReport, RestoreReport, SavedSidecars, ServiceError, SidecarReport,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -38,6 +38,8 @@ pub enum TaskResult {
     /// How many photos of older versions have a description now.
     DescriptionsRead(Result<usize, TaskError>),
     SidecarsWritten(Result<SidecarReport, TaskError>),
+    /// Sidecars that the user asked for.
+    SidecarsSaved(Result<SavedSidecars, TaskError>),
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),
     /// A subject in the open photo, or why there is none.

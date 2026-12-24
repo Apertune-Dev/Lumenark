@@ -420,6 +420,7 @@ impl LumenarkApp {
                 TaskResult::Restored(result) => self.finish_restore(ctx, result),
                 TaskResult::DescriptionsRead(result) => self.finish_reading_descriptions(result),
                 TaskResult::SidecarsWritten(result) => self.finish_sidecars(ctx, result),
+                TaskResult::SidecarsSaved(result) => self.finish_saving_sidecars(result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
                 TaskResult::Upright { id, result } => self.finish_upright(id, result),

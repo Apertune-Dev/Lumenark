@@ -11,4 +11,5 @@
 - [x] Titles, captions, copyright, creators, locations, and capture times in the catalog
 - [x] Read XMP inside of photos when importing
 - [x] Include metadata in exports, with a choice, and check it with ExifTool
+- [x] Save the sidecars of selected photos on request
 - [ ] Check by hand with Lightroom and darktable, on Windows, and on macOS

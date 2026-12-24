@@ -42,6 +42,16 @@ that Lumenark never read, for example with keywords from Lightroom. Overwriting 
 them although nobody made a decision. If such a file contains something that the catalog does not,
 it stays as it is and the settings list it. The user can re-import it or overwrite it.
 
+## Saving on request
+
+The menu of the selected photos saves their edits and metadata to sidecars, also if writing is off
+in the settings, and even if nothing changed since the last time. Unsaved edits of the open photo
+are saved first. It uses the same rules as writing after changes: other content of the files stays,
+and files that nobody read are only overwritten after asking. Photos without anything to save get
+no file, and virtual copies are left out. The status bar tells how many there were of each.
+
+It runs as the same background task as writing after changes, so both never write a file at once.
+
 ## Re-import
 
 Replaces all metadata, like a new import of the photo. Edits are replaced only by those of Lumenark, as a new

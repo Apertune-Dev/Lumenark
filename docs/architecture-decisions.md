@@ -958,6 +958,7 @@ Lightroom/darktable also need their flat metadata to survive the move.
      travels with shared images, governed by Metadata Control.
    - **Optional sidecar write-back** (Settings toggle, default off): a
      `<filename>.xmp` projection written after a successful catalog save.
+     Users can also write it for selected photos while this is off.
 3. **Conflict rule — the database wins:**
    - During a session the catalog is authoritative; sidecars are never read to
      override catalog state.

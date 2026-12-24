@@ -39,7 +39,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
   Creator and copyright can be filled in when importing
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
   locations of other applications from sidecars and photos, include them in exports by choice, and
-  write them back if turned on in the settings
+  write them back for selected photos, or after every change if turned on in the settings
 - **Export:** one export module for single photos and batches, with presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print, and project watermarks. Shows the progress of every photo, with cancel and retry
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
@@ -76,7 +76,7 @@ fallback. There is no release yet.
 | Black and white, vignette, and grain | In the Color and Detail tabs, for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/black-white-effects/)) |
 | Color range masks | Select colors with an eyedropper, and ignore noise in brightness and color ranges | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-range-mask/)) |
 | Catalog backups | Backups when closing and by hand, restoring, and help if the catalog is damaged | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/catalog-backup/)) |
-| XMP metadata | Sidecars and XMP inside of photos are read when importing. Sidecars are written after changes if turned on, and re-imported on request. Exports contain all, none, or chosen metadata | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/xmp-sidecars/)) |
+| XMP metadata | Sidecars and XMP inside of photos are read when importing. Sidecars are written after changes if turned on, and saved or re-imported for selected photos on request. Exports contain all, none, or chosen metadata | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/xmp-sidecars/)) |
 | Metadata editing | Titles, captions, creators, copyright, and locations of one or many photos, filled in when importing, and found by the search | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/metadata-editing/)) |
 | Import view | Choose photos by thumbnail before importing them, with filters, copy or move, and a new virtual folder | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-view/)) |
 
