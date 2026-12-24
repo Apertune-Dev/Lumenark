@@ -341,6 +341,8 @@ fn without_blocks(mut exif: Vec<u8>) -> Option<Vec<u8>> {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ExifInfo {
     pub captured_at: Option<NaiveDateTime>,
+    pub camera_maker: Option<String>,
+    pub camera: Option<String>,
     /// Latitude and longitude in degrees.
     pub location: Option<[f64; 2]>,
     /// Only Windows stores one.
@@ -395,6 +397,8 @@ impl ExifInfo {
         };
         let location = latitude.zip(longitude).map(|(a, b)| [a, b]);
         Self {
+            camera_maker: text(exif::Tag::Make),
+            camera: text(exif::Tag::Model),
             location: location.filter(is_real),
             title: wide_text(TITLE),
             creator: text(exif::Tag::Artist),

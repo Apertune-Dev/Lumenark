@@ -1,6 +1,6 @@
 // Runs one step of a render plan: adjusts a color, blends it with the color below,
 // and mixes the result in by opacity and mask.
-// Must match adjust.rs, look.rs, cpu/mod.rs, cpu/blend.rs and cpu/mask.rs.
+// Must match adjust.rs, look.rs, color_table.rs, hue_table.rs, cpu/mod.rs, cpu/blend.rs and cpu/mask.rs.
 
 struct Params {
     // Position of the first pixel in the photo, and steps for one pixel to the right and down.
@@ -16,10 +16,15 @@ struct Params {
     feather: f32,
     density: f32,
     // 0: only `gain` and `tint`, 1: only `gain` with the primaries of Rec. 2020,
-    // 2: the look of a RAW photo, 3: like 1, with tone and color, 4: vignette and grain.
+    // 2: the look of a RAW photo, 3: like 1, with tone and color, 4: vignette and grain,
+    // 5: a table of colors, 6: the correction of a camera profile.
     kind: u32,
     vibrance: f32,
     saturation: f32,
+    // 5: steps per channel. 6: number of entries.
+    table_size: u32,
+    // 6: whether the brightness is encoded before it is looked up.
+    is_encoded: u32,
     // Brighter light is reduced to `limit` before `gain` and `tint`.
     gain: vec3f,
     limit: f32,
@@ -29,7 +34,9 @@ struct Params {
     has_grading: u32,
     transition: f32,
     exponent: f32,
+    // 5: the first two are the colors of the first and the last entry.
     mixer: array<vec4f, 8>,
+    // 6: the rows of a matrix, with the steps of hue, saturation, and brightness.
     tones: array<vec4f, 3>,
     // Positions are divided by this: its value at the first pixel, and steps like those above.
     // It is 1 everywhere if the perspective is not corrected. See `Frame::to_photo`.
@@ -123,6 +130,12 @@ fn adjust(light: vec3f, pixel: vec2f) -> vec3f {
     if params.kind == 4u {
         return apply_effects(light, pixel);
     }
+    if params.kind == 5u {
+        return apply_color_table(light);
+    }
+    if params.kind == 6u {
+        return apply_hue_table(light);
+    }
     let wide = to_wide(light) * params.gain;
     if params.kind == 1u {
         return from_wide(wide);
@@ -140,6 +153,140 @@ fn adjust(light: vec3f, pixel: vec2f) -> vec3f {
     }
     return from_wide(decode(color));
 }
+
+// ---- Tables of colors ----
+
+fn color_entry(corner: vec3u) -> vec3f {
+    let size = params.table_size;
+    return table[corner.r + size * (corner.g + size * corner.b)].rgb;
+}
+
+// Divides each cell into tetrahedra, and goes from its first to its last corner along the
+// channel with the largest part first.
+fn apply_color_table(light: vec3f) -> vec3f {
+    let low = params.mixer[0].rgb;
+    let high = params.mixer[1].rgb;
+    let value = encode(clamp(light, vec3f(0.0), vec3f(1.0)));
+    let last = f32(params.table_size - 1u);
+    let position = clamp((value - low) / (high - low), vec3f(0.0), vec3f(1.0)) * last;
+    let cell = min(vec3u(position), vec3u(params.table_size - 2u));
+    let part = position - vec3f(cell);
+
+    let most = highest(part);
+    let least = lowest(part);
+    let middle = part.r + part.g + part.b - most - least;
+    var first = vec3u(0u, 0u, 1u);
+    if part.r >= part.g && part.r >= part.b {
+        first = vec3u(1u, 0u, 0u);
+    } else if part.g >= part.b {
+        first = vec3u(0u, 1u, 0u);
+    }
+    // The other two, without the smaller one.
+    var third = vec3u(1u, 0u, 0u);
+    if part.b <= part.g && part.b <= part.r && first.b == 0u {
+        third = vec3u(0u, 0u, 1u);
+    } else if part.g <= part.r && first.g == 0u {
+        third = vec3u(0u, 1u, 0u);
+    }
+    let start = color_entry(cell);
+    let one = color_entry(cell + first);
+    let two = color_entry(cell + vec3u(1u) - third);
+    let end = color_entry(cell + vec3u(1u));
+    return decode(start + (one - start) * most + (two - one) * middle + (end - two) * least);
+}
+
+// ---- Camera profiles ----
+
+fn apply_hue_table(light: vec3f) -> vec3f {
+    var wide = vec3f(
+        dot(params.tones[0].xyz, light),
+        dot(params.tones[1].xyz, light),
+        dot(params.tones[2].xyz, light),
+    );
+    if params.table_size > 0u {
+        wide = change_hues(max(wide, vec3f(0.0)));
+    }
+    return vec3f(
+        dot(wide, vec3f(2.034218, -0.7275364, -0.30668155)),
+        dot(wide, vec3f(-0.228798, 1.2317303, -0.00293224)),
+        dot(wide, vec3f(-0.0085555, -0.1532865, 1.161842)),
+    );
+}
+
+fn change_hues(color: vec3f) -> vec3f {
+    let value = highest(color);
+    let range = value - lowest(color);
+    var hue = 0.0;
+    var saturation = 0.0;
+    if range > 0.0 {
+        saturation = range / value;
+        if value == color.r {
+            hue = (color.g - color.b) / range;
+            if hue < 0.0 {
+                hue += 6.0;
+            }
+        } else if value == color.g {
+            hue = (color.b - color.r) / range + 2.0;
+        } else {
+            hue = (color.r - color.g) / range + 4.0;
+        }
+    }
+    var brightness = value;
+    if params.is_encoded != 0u {
+        brightness = encode(vec3f(value)).r;
+    }
+    let change = look_up_hue(hue, saturation, brightness);
+    brightness = max(brightness * change.z, 0.0);
+    if params.is_encoded != 0u {
+        brightness = decode(vec3f(brightness)).r;
+    }
+    hue = hue + change.x / 60.0;
+    hue -= floor(hue / 6.0) * 6.0;
+    saturation = clamp(saturation * change.y, 0.0, 1.0);
+
+    // How far each channel is from the highest one.
+    var k = vec3f(5.0, 3.0, 1.0) + hue;
+    k -= floor(k / 6.0) * 6.0;
+    let distance = clamp(min(k, 4.0 - k), vec3f(0.0), vec3f(1.0));
+    return brightness - brightness * saturation * distance;
+}
+
+// The first and last step for a value from 0 to 1.
+fn table_steps(position: f32, steps: u32) -> vec2u {
+    let first = min(u32(position), max(steps, 2u) - 2u);
+    return vec2u(first, min(first + 1u, steps - 1u));
+}
+
+fn look_up_hue(hue: f32, saturation: f32, brightness: f32) -> vec3f {
+    let hue_steps = u32(params.tones[0].w);
+    let saturation_steps = u32(params.tones[1].w);
+    let value_steps = u32(params.tones[2].w);
+    let hue_position = hue / 6.0 * f32(hue_steps);
+    let hue_first = min(u32(hue_position), hue_steps - 1u);
+    // The last hue is followed by the first one.
+    let hues = vec2u(hue_first, (hue_first + 1u) % hue_steps);
+    let saturation_position = clamp(saturation, 0.0, 1.0) * f32(saturation_steps - 1u);
+    let saturations = table_steps(saturation_position, saturation_steps);
+    let value_position = clamp(brightness, 0.0, 1.0) * f32(value_steps - 1u);
+    let values = table_steps(value_position, value_steps);
+    let part = vec3f(
+        saturation_position - f32(saturations.x),
+        hue_position - f32(hue_first),
+        value_position - f32(values.x),
+    );
+
+    var result = vec3f(0.0);
+    for (var corner = 0u; corner < 8u; corner++) {
+        let side = vec3u(corner & 1u, (corner >> 1u) & 1u, (corner >> 2u) & 1u);
+        let weights = select(1.0 - part, part, side == vec3u(1u));
+        let index = (values[side.z] * hue_steps + hues[side.y]) * saturation_steps
+            + saturations[side.x];
+        result += table[index].xyz * weights.x * weights.y * weights.z;
+    }
+    return result;
+}
+
+// ---- Tone and color ----
 
 // The brightest and darkest channel follow the curve, and the one between them keeps
 // its relative position. The curve is applied to ProPhoto primaries.

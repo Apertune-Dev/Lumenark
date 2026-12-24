@@ -1,6 +1,6 @@
 //! Develop presets and copy/paste of adjustments between photos.
 
-use lumenark_core::{AdjustmentKind, Adjustments, EditGraph};
+use lumenark_core::{AdjustmentKind, Adjustments, CreativeLook, EditGraph};
 use serde::{Deserialize, Serialize};
 
 use crate::preset_store::Preset;
@@ -15,12 +15,23 @@ pub struct CopiedAdjustments {
     pub categories: Vec<AdjustmentKind>,
     /// The copied values. Categories not in `categories` are neutral.
     pub adjustments: Adjustments,
+    /// The look, if there was one. Missing in presets that were saved before looks existed.
+    #[serde(default)]
+    pub look: Option<CreativeLook>,
 }
 
 impl CopiedAdjustments {
-    /// Copy all non-neutral categories from an edit graph's base.
+    /// Copy the look and all non-neutral categories from an edit graph's base.
     pub fn from_graph(graph: &EditGraph) -> Option<Self> {
-        Self::from_adjustments(&graph.base, graph.base.non_neutral_categories())
+        let categories = graph.base.non_neutral_categories();
+        if categories.is_empty() && graph.look.is_none() {
+            return None;
+        }
+        Some(Self {
+            adjustments: graph.base.selective_copy(&categories),
+            categories,
+            look: graph.look.clone(),
+        })
     }
 
     /// Copy specific categories from a set of adjustments.
@@ -34,14 +45,24 @@ impl CopiedAdjustments {
         Some(Self {
             adjustments: adjustments.selective_copy(&categories),
             categories,
+            look: None,
         })
     }
 
-    /// Paste onto an edit graph's base. Only the copied categories change.
+    /// How many different things this contains.
+    pub fn count(&self) -> usize {
+        self.categories.len() + usize::from(self.look.is_some())
+    }
+
+    /// Paste onto an edit graph's base. Only the copied categories change, and the look if
+    /// there was one.
     pub fn paste_to_graph(&self, graph: &mut EditGraph) {
         graph
             .base
             .apply_selective(&self.adjustments, &self.categories);
+        if self.look.is_some() {
+            graph.look.clone_from(&self.look);
+        }
     }
 }
 
@@ -54,6 +75,9 @@ pub struct DevelopPreset {
     pub categories: Vec<AdjustmentKind>,
     /// The captured values. Categories not in `categories` are neutral.
     pub adjustments: Adjustments,
+    /// The look, if there was one. Missing in presets that were saved before looks existed.
+    #[serde(default)]
+    pub look: Option<CreativeLook>,
 }
 
 impl DevelopPreset {
@@ -67,6 +91,7 @@ impl DevelopPreset {
             name,
             categories: copied.categories,
             adjustments: copied.adjustments,
+            look: copied.look,
         })
     }
 
@@ -81,6 +106,7 @@ impl DevelopPreset {
             name,
             categories: copied.categories,
             adjustments: copied.adjustments,
+            look: copied.look,
         })
     }
 
@@ -89,6 +115,7 @@ impl DevelopPreset {
         CopiedAdjustments {
             categories: self.categories.clone(),
             adjustments: self.adjustments.clone(),
+            look: self.look.clone(),
         }
     }
 
@@ -98,6 +125,9 @@ impl DevelopPreset {
         graph
             .base
             .apply_selective(&self.adjustments, &self.categories);
+        if self.look.is_some() {
+            graph.look.clone_from(&self.look);
+        }
     }
 }
 
@@ -136,8 +166,31 @@ mod tests {
         for name in ["mixer", "grading"] {
             assert!(adjustments.remove(name).is_some());
         }
+        assert!(saved[0].as_object_mut().unwrap().remove("look").is_some());
         std::fs::write(&path, saved.to_string()).unwrap();
         assert_eq!(PresetStore::<DevelopPreset>::load(path).presets(), [preset]);
+    }
+
+    #[test]
+    fn test_copy_look() {
+        let mut source = EditGraph::new(ImageId::new());
+        source.look = lumenark_core::LookGroup::Film.looks().pop();
+        let copied = CopiedAdjustments::from_graph(&source).unwrap();
+        assert_eq!(copied.count(), 1);
+        let mut target = graph_with_edits();
+        copied.paste_to_graph(&mut target);
+        assert_eq!(target.look, source.look);
+        assert_eq!(target.base.color.saturation, 40.0);
+
+        // Photos keep their look if the copied photo had none.
+        let copied = CopiedAdjustments::from_graph(&graph_with_edits()).unwrap();
+        copied.paste_to_graph(&mut target);
+        assert_eq!(target.look, source.look);
+
+        let preset = DevelopPreset::from_graph("Look".into(), &source).unwrap();
+        let mut target = EditGraph::new(ImageId::new());
+        preset.apply_to_graph(&mut target);
+        assert_eq!(target.look, source.look);
     }
 
     #[test]

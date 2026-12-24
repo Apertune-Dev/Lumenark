@@ -6,7 +6,7 @@
 
 use flashraw::{ColorMatrices, FrameInfo, SensorLayout};
 
-use crate::color::{Matrix, Rgb, multiply};
+use crate::color::{Matrix, Rgb, inverse, multiply};
 
 /// Linear sRGB to CIE XYZ (IEC 61966-2-1).
 const XYZ_FROM_SRGB: Matrix = [
@@ -103,8 +103,8 @@ impl CameraColors {
     }
 }
 
-/// Each row is scaled so that white stays white.
-fn camera_from_srgb(matrices: &ColorMatrices) -> Option<Matrix> {
+/// The balanced colors of the camera. Each row is scaled so that white stays white.
+pub(crate) fn camera_from_srgb(matrices: &ColorMatrices) -> Option<Matrix> {
     let values = &matrices.preferred()?.values;
     let camera_from_xyz: [Rgb; 3] = [
         values.get(0..3)?.try_into().ok()?,
@@ -121,24 +121,6 @@ fn camera_from_srgb(matrices: &ColorMatrices) -> Option<Matrix> {
         .flatten()
         .all(|v| v.is_finite())
         .then_some(matrix)
-}
-
-fn inverse(matrix: &Matrix) -> Option<Matrix> {
-    let [a, b, c] = *matrix;
-    let cross = |u: Rgb, v: Rgb| -> Rgb {
-        std::array::from_fn(|i| {
-            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-            u[j] * v[k] - u[k] * v[j]
-        })
-    };
-    let columns = [cross(b, c), cross(c, a), cross(a, b)];
-    let determinant: f32 = (0..3).map(|i| a[i] * columns[0][i]).sum();
-    if determinant.abs() < 1e-6 {
-        return None;
-    }
-    Some(std::array::from_fn(|row| {
-        std::array::from_fn(|column| columns[column][row] / determinant)
-    }))
 }
 
 fn highest([red, green, blue]: Rgb) -> f32 {

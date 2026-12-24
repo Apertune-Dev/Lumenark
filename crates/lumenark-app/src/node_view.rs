@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind,
     Ui, Vec2, pos2, vec2,
 };
-use lumenark_core::{BlendMode, Layer, LayerId, LayerType, Mask};
+use lumenark_core::{BlendMode, EditGraph, Layer, LayerId, LayerType, Mask};
 use lumenark_services::{move_layer_to, move_mask, set_layer_enabled};
 
 use crate::app::{LumenarkApp, Module};
@@ -337,15 +337,20 @@ impl NodeView<'_> {
     }
 
     /// Render everything from the photo to the result.
-    fn ui(&mut self, ui: &mut Ui, layers: &[Layer], base_exposure: f32) {
+    fn ui(&mut self, ui: &mut Ui, graph: &EditGraph) {
+        let layers = &graph.layers;
         // Placed from zero first, to know how much space is needed.
         let start = vec2(MARGIN + 2.0 * (END_NODE.x + GAP.x), MARGIN);
         let area = bounds(&place(layers, start.to_pos2()));
-        let end_x = if layers.is_empty() {
+        let mut end_x = if layers.is_empty() {
             start.x
         } else {
             area.right() + GAP.x
         };
+        let look_x = end_x;
+        if graph.look.is_some() {
+            end_x += END_NODE.x + GAP.x;
+        }
         let height = area.bottom().max(MARGIN + NODE.y) + MARGIN;
         let size = vec2(end_x + END_NODE.x + MARGIN, height).max(ui.available_size());
         let (space, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -372,14 +377,20 @@ impl NodeView<'_> {
         let background = photo.translate(vec2(END_NODE.x + GAP.x, 0.0));
         paint_line(ui, photo.right_center(), background.left_center());
         let response = ui.interact(background, ui.scope_id().with("background"), Sense::click());
-        let text = exposure_label(base_exposure);
+        let text = exposure_label(graph.base.light.exposure);
         let is_selected = self.app.selection.primary().is_none();
         paint_node(ui, background, "Background", &text, 0.0, &look(is_selected));
         if response.on_hover_text("Adjust the whole photo").clicked() {
             self.action = Some(NodeAction::SelectBackground);
         }
 
-        let end = self.ui_layers(ui, &placed, background.right_center());
+        let mut end = self.ui_layers(ui, &placed, background.right_center());
+        if let Some(chosen) = &graph.look {
+            let rect = Rect::from_min_size(origin + vec2(look_x, MARGIN), END_NODE);
+            paint_line(ui, end, rect.left_center());
+            paint_node(ui, rect, "Look", &chosen.name, 0.0, &look(false));
+            end = rect.right_center();
+        }
         let result = Rect::from_min_size(origin + vec2(end_x, MARGIN), END_NODE);
         paint_line(ui, end, result.left_center());
         paint_node(ui, result, "Result", "", 0.0, &look(false));
@@ -414,17 +425,16 @@ impl LumenarkApp {
                     ui.weak("No image open");
                     return;
                 };
-                let layers = session.graph().layers.clone();
-                let base_exposure = session.graph().base.light.exposure;
+                let graph = session.graph().clone();
                 let action = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
                     let mut view = NodeView {
                         dragged: egui::DragAndDrop::payload(ui.ctx()).map(|dragged| *dragged),
                         target: None,
-                        order: self.selection.shown_order(&layers),
+                        order: self.selection.shown_order(&graph.layers),
                         app: self,
                         action: None,
                     };
-                    view.ui(ui, &layers, base_exposure);
+                    view.ui(ui, &graph);
                     view.action
                 });
                 if let Some(action) = action.inner {

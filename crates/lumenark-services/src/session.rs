@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{
-    ADJUSTMENT_RANGE, Adjustments, EditGraph, FocusInfo, Geometry, ImageRef, LayerId, LayerType,
-    LensCorrection, MaskShape, MixerColor, Repair, WhiteBalance,
+    ADJUSTMENT_RANGE, Adjustments, CameraProfile, CreativeLook, EditGraph, FocusInfo, Geometry,
+    ImageRef, LayerId, LayerType, LensCorrection, MaskShape, MixerColor, Repair, WhiteBalance,
 };
 use lumenark_image::{
-    Histogram, HistogramTask, LensDatabase, LinearImage, Metadata, Photo, Preview, Renderer, Shot,
-    View,
+    Histogram, HistogramTask, LensDatabase, LinearImage, Look, Metadata, Photo, Preview, Renderer,
+    Shot, View,
 };
 
 use crate::error::ServiceError;
@@ -38,7 +38,7 @@ pub struct Shown {
     pub geometry: Geometry,
     /// The layer whose mask is colored red.
     pub mask: Option<LayerId>,
-    /// Leave out all edits except the geometry.
+    /// Leave out all edits except the geometry and the camera profile.
     pub is_unedited: bool,
 }
 
@@ -176,6 +176,39 @@ impl ImageSession {
         true
     }
 
+    /// The profiles that this photo can use without an imported file. Empty if it is no RAW
+    /// photo.
+    pub fn camera_profiles(&self) -> Vec<CameraProfile> {
+        let Some(look) = self.photo.look() else {
+            return Vec::new();
+        };
+        let embedded = look
+            .has_embedded_profile()
+            .then_some(CameraProfile::Embedded);
+        CameraProfile::BUILT_IN
+            .into_iter()
+            .chain(embedded)
+            .collect()
+    }
+
+    /// Whether imported camera profiles work for this photo.
+    pub fn can_use_profiles(&self) -> bool {
+        self.photo.look().is_some_and(Look::can_use_profiles)
+    }
+
+    /// Read the colors of a RAW photo in another way.
+    pub fn set_camera_profile(&mut self, profile: CameraProfile) {
+        self.graph.profile = profile;
+    }
+
+    /// Put a style on top of all other edits, or remove it.
+    ///
+    /// Call [`finish_step`](Self::finish_step) and [`save`](Self::save) once the
+    /// user is done, not for every slider step.
+    pub fn set_look(&mut self, look: Option<CreativeLook>) {
+        self.graph.look = look;
+    }
+
     /// Names of lenses that contain all words of `query`, the most likely ones first.
     pub fn search_lenses(&self, query: &str) -> Vec<&'static str> {
         let lenses = LensDatabase::shared().search(query, &self.shot);
@@ -199,6 +232,7 @@ impl ImageSession {
         if shown.is_unedited {
             let mut unedited = EditGraph::new(self.graph.image_id);
             unedited.geometry = shown.geometry;
+            unedited.profile = self.graph.profile.clone();
             return Ok(renderer.preview(&self.photo, &unedited, view, mask)?);
         }
         if shown.geometry != self.graph.geometry {

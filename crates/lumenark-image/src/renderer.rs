@@ -668,6 +668,11 @@ impl Photo {
         corrected
     }
 
+    /// The curve of a RAW photo. `None` for others, whose colors are for a display already.
+    pub fn look(&self) -> Option<&Look> {
+        self.look.as_deref()
+    }
+
     /// Width and height of the whole photo in pixels.
     pub fn size(&self) -> [u32; 2] {
         self.source.image().dimensions().into()

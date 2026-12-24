@@ -3,12 +3,14 @@
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::Arc;
 
 use flashraw::{DecodeOptions, Demosaic, FlashRaw, Orientation, OutputFormat, RawFrame};
 use half::f16;
 use image::{ImageDecoder, ImageReader, RgbaImage};
 use lumenark_core::FocusInfo;
 
+use crate::camera_profile::CameraResponse;
 use crate::color::Rgb;
 use crate::decode::{DecodedImage, PhotoInfo, size_and_focus, to_text};
 use crate::error::ImageError;
@@ -105,7 +107,13 @@ fn finish(
 ) -> (LinearImage, Option<Look>) {
     let hint = frame.tone_hint.as_ref();
     let exposure = hint.map_or(0.0, |hint| hint.exposure as f32).exp2();
-    let look = hint.and_then(|hint| Look::new(&hint.curve));
+    let look = hint
+        .and_then(|hint| Look::new(&hint.curve))
+        .map(|mut look| {
+            let camera = CameraResponse::new(raw.frame_info(), raw.embedded_camera_profile());
+            look.camera = camera.map(Arc::new);
+            look
+        });
 
     let (width, height) = (frame.width, frame.height);
     let orientation = raw.metadata().orientation;

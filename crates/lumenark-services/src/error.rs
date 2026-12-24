@@ -118,6 +118,9 @@ pub enum ServiceError {
     #[error("The plugin cannot be used: {0}")]
     Plugin(#[from] lumenark_plugin::PluginError),
 
+    #[error("“{name}” cannot be used: {problem}")]
+    LookFile { name: String, problem: String },
+
     #[error("There are not enough clear lines. Draw some along walls or edges")]
     NoLines,
 

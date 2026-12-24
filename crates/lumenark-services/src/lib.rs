@@ -21,6 +21,7 @@ mod layer_template;
 mod layers;
 mod library;
 mod library_steps;
+mod look_library;
 mod missing_files;
 // Dormant until a compiled curated registry consumes this workflow. Keeping the
 // modules crate-private is intentional; only their dead-code lint is allowed.
@@ -101,8 +102,9 @@ pub use layers::{
 };
 pub use library::Library;
 pub use library_steps::UndoneStep;
+pub use look_library::{CheckedLook, ImportedLook, LookFileKind, LookLibrary, LookPreviews};
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
-pub use lumenark_image::{BitDepth, EncodeOptions, Renderer, effect_problem};
+pub use lumenark_image::{BitDepth, EncodeOptions, Renderer, effect_problem, look_file_problem};
 pub use lumenark_plugin::{Manifest, Parameter, ParameterKind, Plugin, PluginError};
 #[cfg(unix)]
 pub use lumenark_tether::{

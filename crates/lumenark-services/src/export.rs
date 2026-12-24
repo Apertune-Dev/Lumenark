@@ -217,6 +217,8 @@ impl ExportJob {
         parts.location &= !description.location_is_removed;
         let xmp = xmp::for_export(&self.current, parts, self.id)?;
         let current = ExifInfo {
+            camera_maker: None,
+            camera: None,
             captured_at: self.current.captured_at,
             location: description.location,
             title: description.title,

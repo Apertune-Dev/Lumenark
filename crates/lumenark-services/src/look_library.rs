@@ -1,0 +1,506 @@
+//! Camera profiles and color tables that the user imported.
+
+use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock};
+
+use image::RgbaImage;
+use lumenark_core::{CameraProfile, CreativeLook, EditGraph, LookStyle, compute_file_hash};
+use lumenark_image::{LookFile, Photo, Renderer, Shot, View, set_look_files};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tracing::warn;
+
+use crate::error::ServiceError;
+use crate::session::ImageSession;
+
+const INDEX: &str = "index.json";
+
+/// Longest side of the pictures that show looks, in pixels.
+const PREVIEW_SIZE: f32 = 176.0;
+
+/// A file that the user imported.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportedLook {
+    pub name: String,
+    /// The hash of its content.
+    pub file: String,
+    pub kind: LookFileKind,
+    /// The camera that a profile is for.
+    pub camera: Option<String>,
+    /// The user removed it from the list. Photos can still use it.
+    is_hidden: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LookFileKind {
+    CameraProfile,
+    ColorTable,
+}
+
+impl LookFileKind {
+    const fn extension(self) -> &'static str {
+        match self {
+            Self::CameraProfile => "dcp",
+            Self::ColorTable => "cube",
+        }
+    }
+}
+
+/// A file that can be imported.
+pub struct CheckedLook {
+    look: ImportedLook,
+    path: PathBuf,
+}
+
+impl CheckedLook {
+    /// Read a file that the user chose. This can take a moment.
+    pub fn read(path: PathBuf) -> Result<Self, ServiceError> {
+        let content = LookFile::read(&path).map_err(|problem| ServiceError::LookFile {
+            name: path.file_name().unwrap_or_default().display().to_string(),
+            problem,
+        })?;
+        let kind = match content {
+            LookFile::Profile(_) => LookFileKind::CameraProfile,
+            LookFile::Table(..) => LookFileKind::ColorTable,
+        };
+        // Many tables have a title that nobody changed, but their files have a useful name.
+        let own_name = content
+            .name()
+            .filter(|_| kind == LookFileKind::CameraProfile);
+        let file_name = || path.file_stem().unwrap_or_default().display().to_string();
+        let look = ImportedLook {
+            name: own_name.map_or_else(file_name, str::to_string),
+            file: compute_file_hash(&path)?,
+            kind,
+            camera: content.camera().map(str::to_string),
+            is_hidden: false,
+        };
+        Ok(Self { look, path })
+    }
+}
+
+/// The profile for new photos from a camera.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct DefaultProfile {
+    /// See [`camera_key`].
+    camera: String,
+    profile: CameraProfile,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Index {
+    files: Vec<ImportedLook>,
+    defaults: Vec<DefaultProfile>,
+}
+
+/// The same for the whole process, because photos are added in many places.
+static DEFAULTS: RwLock<Vec<DefaultProfile>> = RwLock::new(Vec::new());
+
+/// All imported files, and the profiles that new photos start with.
+pub struct LookLibrary {
+    folder: PathBuf,
+    index: Index,
+}
+
+impl LookLibrary {
+    /// Find the files in a folder, which does not have to exist, and make them available.
+    pub fn load(folder: PathBuf) -> Self {
+        let index = match std::fs::read(folder.join(INDEX)) {
+            Ok(content) => serde_json::from_slice(&content).unwrap_or_else(|e| {
+                warn!(error = %e, "The list of looks is damaged");
+                Index::default()
+            }),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    warn!(error = %e, "Failed to read the list of looks");
+                }
+                Index::default()
+            }
+        };
+        let library = Self { folder, index };
+        library.publish();
+        library
+    }
+
+    /// Color tables, sorted by name.
+    pub fn looks(&self) -> Vec<CreativeLook> {
+        let mut looks: Vec<_> = self
+            .shown(LookFileKind::ColorTable)
+            .map(|look| {
+                let file = look.file.clone();
+                CreativeLook::new(&look.name, LookStyle::Table { file })
+            })
+            .collect();
+        looks.sort_by_key(|look| look.name.to_lowercase());
+        looks
+    }
+
+    /// Camera profiles that fit to a photo, sorted by name.
+    pub fn profiles(&self, shot: &Shot) -> Vec<CameraProfile> {
+        let camera = camera_key(shot.camera_maker.as_deref(), shot.camera.as_deref());
+        let mut profiles: Vec<_> = self
+            .shown(LookFileKind::CameraProfile)
+            .filter(|look| match &look.camera {
+                // Nobody knows, so the user has to.
+                None => true,
+                Some(made_for) => Some(normalized(made_for)) == camera,
+            })
+            .map(profile)
+            .collect();
+        profiles.sort_by_key(|profile| profile.name().to_lowercase());
+        profiles
+    }
+
+    /// The name of a file in the list.
+    pub fn shown_name(&self, file: &str) -> Option<&str> {
+        let mut files = self.index.files.iter();
+        let look = files.find(|look| look.file == file && !look.is_hidden)?;
+        Some(&look.name)
+    }
+
+    fn shown(&self, kind: LookFileKind) -> impl Iterator<Item = &ImportedLook> {
+        let files = self.index.files.iter();
+        files.filter(move |look| look.kind == kind && !look.is_hidden)
+    }
+
+    /// Copy a file to the folder. A profile is used for new photos from its camera, unless there
+    /// is another one.
+    pub fn add(&mut self, checked: CheckedLook) -> Result<ImportedLook, ServiceError> {
+        let CheckedLook { mut look, path } = checked;
+        std::fs::create_dir_all(&self.folder)?;
+        let target = self.path(&look);
+        // It must not be damaged if the disk is full.
+        let temporary = target.with_extension("part");
+        let copied = std::fs::copy(path, &temporary);
+        if let Err(e) = copied.and_then(|_| std::fs::rename(&temporary, &target)) {
+            // Fails if it could not be created.
+            let _ = std::fs::remove_file(&temporary);
+            return Err(e.into());
+        }
+
+        self.index.files.retain(|known| known.file != look.file);
+        let is_taken = |name: &str| self.shown(look.kind).any(|other| other.name == name);
+        if is_taken(&look.name) {
+            let mut names = (2..).map(|number| format!("{} ({number})", look.name));
+            if let Some(name) = names.find(|name| !is_taken(name)) {
+                look.name = name;
+            }
+        }
+        if let Some(camera) = &look.camera {
+            let camera = normalized(camera);
+            let is_first = self
+                .index
+                .defaults
+                .iter()
+                .all(|known| known.camera != camera);
+            if is_first {
+                let profile = profile(&look);
+                self.index.defaults.push(DefaultProfile { camera, profile });
+            }
+        }
+        self.index.files.push(look.clone());
+        self.save()?;
+        Ok(look)
+    }
+
+    /// Remove a file from the list. Photos that use it stay as they are, but it is not used for
+    /// new ones.
+    pub fn remove(&mut self, file: &str) -> Result<(), ServiceError> {
+        let files = self.index.files.iter_mut();
+        files
+            .filter(|look| look.file == file)
+            .for_each(|look| look.is_hidden = true);
+        let defaults = &mut self.index.defaults;
+        defaults.retain(|known| known.profile.file() != Some(file));
+        self.save()
+    }
+
+    /// The profile for new photos from the same camera.
+    pub fn default_profile(&self, shot: &Shot) -> CameraProfile {
+        find_default(
+            &self.index.defaults,
+            shot.camera_maker.as_deref(),
+            shot.camera.as_deref(),
+        )
+        .unwrap_or_default()
+    }
+
+    /// Use a profile for new photos from the same camera. Does nothing if it is not known.
+    pub fn set_default_profile(
+        &mut self,
+        shot: &Shot,
+        profile: CameraProfile,
+    ) -> Result<(), ServiceError> {
+        let Some(camera) = camera_key(shot.camera_maker.as_deref(), shot.camera.as_deref()) else {
+            return Ok(());
+        };
+        self.index.defaults.retain(|known| known.camera != camera);
+        // Also store the standard, so that importing a profile does not replace it.
+        self.index.defaults.push(DefaultProfile { camera, profile });
+        self.save()
+    }
+
+    fn save(&self) -> Result<(), ServiceError> {
+        self.publish();
+        std::fs::create_dir_all(&self.folder)?;
+        let content = serde_json::to_vec_pretty(&self.index).map_err(std::io::Error::from)?;
+        let path = self.folder.join(INDEX);
+        let temporary = path.with_extension("part");
+        std::fs::write(&temporary, content)?;
+        std::fs::rename(&temporary, &path)?;
+        Ok(())
+    }
+
+    /// Let everything that renders or imports photos know.
+    fn publish(&self) {
+        let files = self.index.files.iter();
+        set_look_files(files.map(|look| (look.file.clone(), self.path(look))));
+        let mut defaults = DEFAULTS.write().unwrap_or_else(PoisonError::into_inner);
+        defaults.clone_from(&self.index.defaults);
+    }
+
+    fn path(&self, look: &ImportedLook) -> PathBuf {
+        let name = Path::new(&look.file).with_extension(look.kind.extension());
+        self.folder.join(name)
+    }
+}
+
+fn profile(look: &ImportedLook) -> CameraProfile {
+    CameraProfile::File {
+        name: look.name.clone(),
+        file: look.file.clone(),
+    }
+}
+
+/// The profile that a new photo from a camera starts with.
+pub(crate) fn starting_profile(maker: Option<&str>, camera: Option<&str>) -> CameraProfile {
+    let defaults = DEFAULTS.read().unwrap_or_else(PoisonError::into_inner);
+    find_default(&defaults, maker, camera).unwrap_or_default()
+}
+
+fn find_default(
+    defaults: &[DefaultProfile],
+    maker: Option<&str>,
+    camera: Option<&str>,
+) -> Option<CameraProfile> {
+    let camera = camera_key(maker, camera)?;
+    let known = defaults.iter().find(|known| known.camera == camera)?;
+    Some(known.profile.clone())
+}
+
+/// The same for a camera in a photo and in a profile. Profiles always start with the name of the
+/// maker, but only some cameras do.
+fn camera_key(maker: Option<&str>, camera: Option<&str>) -> Option<String> {
+    let camera = normalized(camera?);
+    // Without words like "Corporation".
+    let maker = maker.and_then(|maker| maker.split_whitespace().next());
+    let maker = normalized(maker.unwrap_or_default());
+    if camera.is_empty() {
+        None
+    } else if camera.starts_with(&maker) {
+        Some(camera)
+    } else {
+        Some(maker + &camera)
+    }
+}
+
+fn normalized(name: &str) -> String {
+    let letters = name.chars().filter(|c| c.is_alphanumeric());
+    letters.flat_map(char::to_lowercase).collect()
+}
+
+/// Shows a photo with different looks, which can be done on another thread.
+pub struct LookPreviews {
+    photo: Arc<Photo>,
+    graph: EditGraph,
+    view: View,
+    looks: Vec<CreativeLook>,
+}
+
+impl LookPreviews {
+    /// Uses all other edits of the photo.
+    pub fn new(session: &ImageSession, looks: Vec<CreativeLook>) -> Self {
+        let graph = session.graph().clone();
+        let mut view = View::full(session.size());
+        let scale = PREVIEW_SIZE / view.size[0].max(view.size[1]);
+        view.output = view.size.map(|side| (side * scale).round().max(1.0) as u32);
+        Self {
+            photo: Arc::clone(&session.photo),
+            graph,
+            view,
+            looks,
+        }
+    }
+
+    /// One picture for each look. Those that cannot be used are missing.
+    pub fn run(self, renderer: &Renderer) -> Vec<(CreativeLook, RgbaImage)> {
+        let Self {
+            photo,
+            mut graph,
+            view,
+            looks,
+        } = self;
+        let render = |look: CreativeLook| {
+            let problem = look.file().and_then(lumenark_image::look_file_problem);
+            graph.look = Some(look.clone());
+            let image = renderer.preview_cpu(&photo, &graph, view);
+            Some((look, image.ok().filter(|_| problem.is_none())?))
+        };
+        looks.into_iter().filter_map(render).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lumenark_core::{ImageId, LookGroup};
+
+    use super::*;
+
+    /// A table that swaps red and blue, and a profile for a camera.
+    fn files(folder: &Path) -> [PathBuf; 2] {
+        let table = folder.join("Swapped.cube");
+        let mut content = "TITLE \"Untitled\"\nLUT_3D_SIZE 2\n".to_string();
+        for index in 0..8 {
+            content += &format!("{} {} {}\n", index / 4, index / 2 % 2, index % 2);
+        }
+        std::fs::write(&table, content).unwrap();
+        let path = folder.join("camera.dcp");
+        std::fs::write(&path, sample_profile("Studio", "Sony ILCE-7M3")).unwrap();
+        [table, path]
+    }
+
+    /// A profile with nothing but a curve.
+    fn sample_profile(name: &str, camera: &str) -> Vec<u8> {
+        let texts = [(50708_u16, camera), (50936, name)];
+        let start = 8 + 2 + 3 * 12 + 4;
+        let mut file = b"IIRC\x08\0\0\0\x03\0".to_vec();
+        let mut data = Vec::new();
+        for (tag, text) in texts {
+            file.extend(tag.to_le_bytes());
+            file.extend(2_u16.to_le_bytes());
+            file.extend((text.len() as u32 + 1).to_le_bytes());
+            file.extend((start + data.len() as u32).to_le_bytes());
+            data.extend(text.bytes());
+            data.push(0);
+        }
+        file.extend(50940_u16.to_le_bytes());
+        file.extend(11_u16.to_le_bytes());
+        file.extend(4_u32.to_le_bytes());
+        file.extend((start + data.len() as u32).to_le_bytes());
+        for value in [0.0_f32, 0.0, 1.0, 1.0] {
+            data.extend(value.to_le_bytes());
+        }
+        file.extend([0; 4]);
+        file.extend(data);
+        file
+    }
+
+    fn shot(maker: &str, camera: &str) -> Shot {
+        Shot {
+            camera_maker: Some(maker.into()),
+            camera: Some(camera.into()),
+            ..Shot::default()
+        }
+    }
+
+    /// Everything in one test, because the files are shared by the whole process.
+    #[test]
+    fn test_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("looks");
+        let mut library = LookLibrary::load(folder.clone());
+        for path in files(dir.path()) {
+            library.add(CheckedLook::read(path).unwrap()).unwrap();
+        }
+        let sony = shot("SONY", "ILCE-7M3");
+        let looks = library.looks();
+        assert_eq!(looks.len(), 1);
+        assert_eq!(looks[0].name, "Swapped");
+        let profiles = library.profiles(&sony);
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].name(), "Studio");
+        assert!(library.profiles(&shot("Canon", "Canon EOS R5")).is_empty());
+
+        // The first profile is used for new photos.
+        assert_eq!(library.default_profile(&sony), profiles[0]);
+        let starting = || starting_profile(Some("SONY"), Some("ILCE-7M3"));
+        assert_eq!(starting(), profiles[0]);
+        let standard = CameraProfile::Standard;
+        library
+            .set_default_profile(&sony, standard.clone())
+            .unwrap();
+        assert_eq!(starting(), standard);
+        let [table, profile] = files(dir.path());
+        library.add(CheckedLook::read(profile).unwrap()).unwrap();
+        assert_eq!(library.default_profile(&sony), standard);
+        library
+            .set_default_profile(&sony, profiles[0].clone())
+            .unwrap();
+
+        // Previews show the look.
+        let image = image::RgbImage::from_pixel(400, 200, image::Rgb([200, 100, 50]));
+        let path = dir.path().join("photo.png");
+        image.save(&path).unwrap();
+        let renderer = Renderer::cpu();
+        let session = crate::open_image(None, &renderer, &path).unwrap();
+        let mut all = LookGroup::BlackWhite.looks();
+        all.push(looks[0].clone());
+        let missing = LookStyle::Table {
+            file: "missing".into(),
+        };
+        all.push(CreativeLook::new("Missing", missing));
+        let count = all.len();
+        let previews = LookPreviews::new(&session, all).run(&renderer);
+        assert_eq!(previews.len(), count - 1);
+        assert_eq!(previews[0].1.dimensions(), (176, 88));
+        let [r, g, b, _] = previews[0].1.get_pixel(80, 40).0;
+        assert!(r.abs_diff(g) <= 1 && g.abs_diff(b) <= 1, "{r} {g} {b}");
+        assert_eq!(
+            previews[count - 2].1.get_pixel(80, 40).0,
+            [50, 100, 200, 255]
+        );
+
+        // After a restart, and after removing them, photos can still use them.
+        let mut library = LookLibrary::load(folder.clone());
+        assert_eq!(library.looks(), looks);
+        assert_eq!(library.default_profile(&sony), profiles[0]);
+        let file = looks[0].file().unwrap();
+        library.remove(file).unwrap();
+        library.remove(profiles[0].file().unwrap()).unwrap();
+        assert!(library.looks().is_empty() && library.profiles(&sony).is_empty());
+        assert_eq!(library.default_profile(&sony), standard);
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.look = Some(looks[0].clone());
+        assert!(renderer.render_full(&session.photo, &graph).is_ok());
+        library.add(CheckedLook::read(table).unwrap()).unwrap();
+        assert_eq!(library.looks(), looks);
+
+        // Without the file, only previews work.
+        std::fs::remove_dir_all(&folder).unwrap();
+        LookLibrary::load(folder);
+        assert!(renderer.render_full(&session.photo, &graph).is_err());
+        let view = View::full([400, 200]);
+        assert!(renderer.preview_cpu(&session.photo, &graph, view).is_ok());
+
+        let path = dir.path().join("wrong.cube");
+        std::fs::write(&path, "Hello").unwrap();
+        let problem = CheckedLook::read(path).err().unwrap().to_string();
+        assert!(problem.contains("wrong.cube"), "{problem}");
+    }
+
+    #[test]
+    fn test_camera_names() {
+        for (maker, camera, profile) in [
+            ("Canon", "Canon EOS R5", "Canon EOS R5"),
+            ("NIKON CORPORATION", "NIKON Z 6", "Nikon Z 6"),
+            ("SONY", "ILCE-7M3", "Sony ILCE-7M3"),
+            ("OLYMPUS CORPORATION", "E-M1MarkII", "Olympus E-M1MarkII"),
+        ] {
+            let key = camera_key(Some(maker), Some(camera));
+            assert_eq!(key, Some(normalized(profile)));
+        }
+        assert_eq!(camera_key(Some("Canon"), None), None);
+        assert_eq!(camera_key(None, Some("X-T3")).as_deref(), Some("xt3"));
+    }
+}

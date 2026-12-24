@@ -1,5 +1,7 @@
 //! Settings passed to shaders. Layouts must match the structs in `shaders/`.
 
+use std::borrow::Cow;
+
 use bytemuck::{Pod, Zeroable};
 use lumenark_core::{BlendMode, Mask, MaskCombine, MaskComponent, MaskShape};
 
@@ -84,7 +86,8 @@ pub struct CombineParams {
     kind: u32,
     vibrance: f32,
     saturation: f32,
-    padding: [u32; 2],
+    table_size: u32,
+    is_encoded: u32,
     gain: [f32; 3],
     /// Brighter light is reduced to this before multiplying.
     limit: f32,
@@ -96,9 +99,9 @@ pub struct CombineParams {
     has_grading: u32,
     transition: f32,
     exponent: f32,
-    /// See `Mixer::colors`.
+    /// See `Mixer::colors`. For a color table, the first two are its range.
     mixer: [[f32; 4]; 8],
-    /// See `Grading::tones`.
+    /// See `Grading::tones`. For a hue table, the rows of its matrix, each with a number of steps.
     tones: [[f32; 4]; 3],
     weight: [f32; 3],
     /// This and the following: see `PlacedEffects`.
@@ -123,7 +126,10 @@ impl CombineParams {
         let mask = combine.mask.as_ref();
         let (gain, tint, limit) = match operation {
             Operation::Gain(gain) => ([*gain; 3], [0.0; 3], f32::MAX),
-            Operation::Look(_) | Operation::Effects(_) => ([1.0; 3], [0.0; 3], f32::MAX),
+            Operation::Look(_)
+            | Operation::Effects(_)
+            | Operation::HueTable(_)
+            | Operation::ColorTable(_) => ([1.0; 3], [0.0; 3], f32::MAX),
             Operation::Adjust(adjust) => (adjust.gain, [0.0; 3], f32::MAX),
             Operation::Tint(tint) => ([0.5; 3], tint.map(|c| c * 0.5), 1.0),
         };
@@ -138,12 +144,31 @@ impl CombineParams {
             Operation::Effects(_) => 4,
             Operation::Adjust(adjust) if adjust.is_gain() => 1,
             Operation::Adjust(_) => 3,
+            Operation::ColorTable(_) => 5,
+            Operation::HueTable(_) => 6,
             Operation::Gain(_) | Operation::Tint(_) => 0,
         };
         let (mixer, grading) = match operation {
             Operation::Adjust(adjust) => (adjust.mixer.as_ref(), adjust.grading.as_ref()),
             _ => (None, None),
         };
+        let mut colors = mixer.map_or([[0.0; 4]; 8], |mixer| mixer.colors);
+        let mut tones = grading.map_or([[0.0; 4]; 3], |grading| grading.tones);
+        let (mut table_size, mut is_encoded) = (0, false);
+        match operation {
+            Operation::ColorTable(table) => {
+                table_size = table.size;
+                colors[0] = with_fourth(table.range[0], 0.0);
+                colors[1] = with_fourth(table.range[1], 0.0);
+            }
+            Operation::HueTable(table) => {
+                table_size = table.entries.len() as u32;
+                is_encoded = table.is_encoded;
+                tones =
+                    std::array::from_fn(|i| with_fourth(table.matrix[i], table.steps[i] as f32));
+            }
+            _ => {}
+        }
         let place = &sampling.place;
         let effects = match operation {
             Operation::Effects(effects) => effects.at(place),
@@ -164,7 +189,8 @@ impl CombineParams {
             kind,
             vibrance,
             saturation,
-            padding: [0; 2],
+            table_size,
+            is_encoded: is_encoded.into(),
             gain,
             limit,
             tint,
@@ -173,8 +199,8 @@ impl CombineParams {
             has_grading: grading.is_some().into(),
             transition: grading.map_or(0.0, |grading| grading.transition),
             exponent: grading.map_or(0.0, |grading| grading.exponent),
-            mixer: mixer.map_or([[0.0; 4]; 8], |mixer| mixer.colors),
-            tones: grading.map_or([[0.0; 4]; 3], |grading| grading.tones),
+            mixer: colors,
+            tones,
             weight: sampling.frame.weight,
             grain: effects.grain,
             place_origin: place.origin,
@@ -189,9 +215,17 @@ impl CombineParams {
     }
 }
 
+fn with_fourth([a, b, c]: [f32; 3], d: f32) -> [f32; 4] {
+    [a, b, c, d]
+}
+
 /// `table` in `combine.wgsl`. Never empty, like the shapes.
-pub fn table_params(operation: &Operation) -> Vec<[f32; 4]> {
-    match operation {
+pub fn table_params(operation: &Operation) -> Cow<'_, [[f32; 4]]> {
+    let table = match operation {
+        Operation::ColorTable(table) => return Cow::Borrowed(&table.entries),
+        Operation::HueTable(table) if !table.entries.is_empty() => {
+            return Cow::Borrowed(&table.entries);
+        }
         Operation::Adjust(adjust) if !adjust.table.is_empty() => adjust
             .table
             .iter()
@@ -199,7 +233,8 @@ pub fn table_params(operation: &Operation) -> Vec<[f32; 4]> {
             .collect(),
         Operation::Look(look) => look.table.iter().map(|v| [*v, 0.0, 0.0, 0.0]).collect(),
         _ => vec![[0.0; 4]],
-    }
+    };
+    Cow::Owned(table)
 }
 
 /// `Component` in `combine.wgsl`.

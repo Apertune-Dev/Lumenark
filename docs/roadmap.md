@@ -25,6 +25,10 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Adjustments:** white balance, light, curves, color, color mixer, and color grading with
   wheels, for the whole photo or separately in every layer
 - **Black and white:** brightness of each color, with presets like colored filters
+- **Looks:** 29 styles like film, cinema, and black and white, with previews of the own photo and an amount.
+  Color tables (`.cube`) can be imported
+- **Camera profiles:** more or less contrast for RAW photos, and imported profiles (`.dcp`), also for all new
+  photos of a camera
 - **Effects:** vignette that follows the crop, and film grain, for the whole photo or in layers
 - **Crop:** aspect ratios, straighten, turn, and flip. Correct perspective by hand, by lines that
   are found, or by lines drawn on the photo
@@ -97,6 +101,7 @@ fallback. There is no release yet.
 | Settings profiles | Saves all settings under a name, switches between them, and exchanges them as files | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/settings-profiles/)) |
 | Node view | Shows layers and masks as connected nodes, and moves masks between layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/node-view/)) |
 | Plugins | Effects from other people as layers, in a sandbox, with a window to manage them and a kit for authors ([guide](plugins.md)) | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/plugins/)) |
+| Camera profiles and looks | Built-in and imported camera profiles for RAW photos, and styles like film and black and white on top of all edits | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/profiles-and-looks/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -162,6 +167,11 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | An MCP server exists as a headless read-only stdio binary (`lumenark-mcp`) exposing three library tools (search, get image, list folders). Embedded mode in the desktop app, write/develop/export/import/AI tools, HTTP transport with auth, resources, and prompts are missing | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |
+| Camera profiles were tested with made-up files only. Lumenark comes with none for certain cameras, and profiles for three kinds of light use only the first two | Before the first release (needs photos and profiles of real cameras) |
+| Copying edits to other photos leaves out the camera profile. Changing it for many photos at once is not possible | Unassigned |
+| Only one look can be used at a time, and only for the whole photo. Imported color tables must have three dimensions (3D LUT) and be made for sRGB | Unassigned |
+| Imported looks and camera profiles are not a part of backups | Unassigned |
+| The color mixer picker and masks for color ranges see the photo without its camera profile | Unassigned |
 | Plugins only add effects. Export formats, AI providers, and tools on the photo are missing | Unassigned |
 | Photos with effects of plugins are rendered on the CPU, so previews are slower | Unassigned |
 | Plugins are not a part of backups, and the example plugins are not a part of releases | Unassigned |

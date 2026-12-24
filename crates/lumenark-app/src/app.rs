@@ -33,6 +33,7 @@ use crate::layer_templates::LayerTemplates;
 use crate::layers_panel::LayerSelection;
 use crate::lens_panel::LensPanel;
 use crate::library_view::LibraryView;
+use crate::look_panel::LookPanel;
 use crate::loupe::Loupe;
 use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::missing_files::MissingFiles;
@@ -181,6 +182,8 @@ pub struct LumenarkApp {
     pub(crate) selection: LayerSelection,
     /// Cached thumbnails for the layer stack panel.
     pub(crate) layer_thumbnails: crate::layer_thumbnails::LayerThumbnailCache,
+    /// Camera profiles and creative looks.
+    pub(crate) look_panel: LookPanel,
     /// Controls for adjustments.
     pub(crate) adjustment_tools: AdjustmentTools,
     /// Tools for editing masks on the canvas.
@@ -322,6 +325,7 @@ impl LumenarkApp {
             focus_mode: None,
             settings_profiles,
             plugin_window: PluginWindow::load(plugins_path()),
+            look_panel: LookPanel::load(looks_path()),
             node_view_open: false,
             second_window: SecondWindow::new(cc.wgpu_render_state.clone()),
         };
@@ -521,6 +525,8 @@ impl LumenarkApp {
                     self.finish_auto_tag(id, result);
                 }
                 TaskResult::PluginChecked(result) => self.finish_plugin_check(result),
+                TaskResult::LooksRendered(result) => self.finish_look_previews(ctx, result),
+                TaskResult::LookChecked(result) => self.finish_look_check(result),
                 TaskResult::AiChecked { config, result } => {
                     self.finish_ai_check(&config, result);
                 }
@@ -628,7 +634,8 @@ impl LumenarkApp {
         let Some(session) = &mut self.session else {
             return;
         };
-        if !session.graph().base.non_neutral_categories().is_empty() {
+        let graph = session.graph();
+        if !graph.base.non_neutral_categories().is_empty() || graph.look.is_some() {
             return;
         }
         preset.apply_to_graph(session.graph_mut());
@@ -1540,7 +1547,7 @@ impl LumenarkApp {
         };
         match lumenark_services::CopiedAdjustments::from_graph(session.graph()) {
             Some(copied) => {
-                let count = copied.categories.len();
+                let count = copied.count();
                 self.copied_adjustments = Some(copied);
                 self.show_status(format!(
                     "Copied {count} adjustment categor{}",
@@ -1565,12 +1572,8 @@ impl LumenarkApp {
         self.mark_edits_dirty();
         self.show_status(format!(
             "Pasted {} adjustment categor{}",
-            copied.categories.len(),
-            if copied.categories.len() == 1 {
-                "y"
-            } else {
-                "ies"
-            }
+            copied.count(),
+            if copied.count() == 1 { "y" } else { "ies" }
         ));
     }
 
@@ -1743,6 +1746,7 @@ impl LumenarkApp {
             ui.add_space(6.0);
             self.ui_develop_tabs(ui);
             self.ui_variant_selector(ui);
+            self.ui_look_section(ui);
             self.ui_presets(ui);
             if self.develop_tab() == DevelopTab::Detail
                 && self.mask_tools.tool != CanvasTool::Repair
@@ -1984,6 +1988,11 @@ fn catalog_path(app: &str, extension: &str) -> PathBuf {
     directories::ProjectDirs::from("dev", app, app)
         .map(|dirs| dirs.data_dir().join(format!("default.{extension}")))
         .unwrap_or_else(|| PathBuf::from(format!("{app}.{extension}")))
+}
+
+/// Folder with imported looks and camera profiles, next to the catalog.
+fn looks_path() -> PathBuf {
+    default_catalog().with_file_name("looks")
 }
 
 /// Folder with the user's plugins, next to the catalog.
