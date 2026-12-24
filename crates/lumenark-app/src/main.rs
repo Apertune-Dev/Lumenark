@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adjustments_panel;
+mod ai_settings;
 mod ai_tasks;
 mod app;
 mod area_tools;

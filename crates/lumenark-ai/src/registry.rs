@@ -45,11 +45,9 @@ impl ProviderRegistry {
         capability: AiCapability,
         routing: &HashMap<String, String>,
     ) -> Result<Arc<dyn AiProvider>, AiError> {
-        let key = serde_json::to_value(capability)
-            .ok()
-            .and_then(|v| v.as_str().map(String::from))
-            .unwrap_or_else(|| format!("{capability:?}"));
-        let provider_id = routing.get(&key).ok_or(AiError::NoProvider(capability))?;
+        let provider_id = routing
+            .get(capability.key())
+            .ok_or(AiError::NoProvider(capability))?;
         let provider = self
             .get(provider_id)
             .ok_or_else(|| AiError::NotConfigured(provider_id.clone()))?;
@@ -92,6 +90,14 @@ impl ProviderRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_keys_are_the_serialized_names() {
+        for capability in AiCapability::ALL {
+            let name = serde_json::to_value(capability).unwrap();
+            assert_eq!(name.as_str(), Some(capability.key()));
+        }
+    }
     use crate::stub::StubProvider;
 
     #[test]

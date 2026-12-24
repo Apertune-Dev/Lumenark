@@ -10,6 +10,8 @@
 //! Requires Ollama to be running: `ollama serve`
 //! Models must be pulled separately: `ollama pull llava`
 
+use std::net::IpAddr;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -22,11 +24,13 @@ use crate::{
 };
 
 /// Default Ollama endpoint.
-const DEFAULT_ENDPOINT: &str = "http://localhost:11434";
+pub const DEFAULT_ENDPOINT: &str = "http://localhost:11434";
 /// Default vision model.
-const DEFAULT_MODEL: &str = "llava";
+pub const DEFAULT_MODEL: &str = "llava";
 /// Default timeout for vision model inference.
 const DEFAULT_TIMEOUT_SECS: u64 = 120;
+/// Longest time for checking the connection.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Capabilities supported by the Ollama provider.
 const OLLAMA_CAPABILITIES: &[AiCapability] = &[
@@ -39,31 +43,66 @@ const OLLAMA_CAPABILITIES: &[AiCapability] = &[
 pub struct OllamaProvider {
     endpoint: String,
     model: String,
-    client: reqwest::Client,
+    client: OnceLock<reqwest::Client>,
 }
 
 impl OllamaProvider {
     /// Create a new Ollama provider with default settings.
     pub fn new() -> Self {
+        Self::with_config(DEFAULT_ENDPOINT, DEFAULT_MODEL)
+    }
+
+    /// Create a new Ollama provider with a custom endpoint and model. The endpoint can be without
+    /// `http://`. The defaults replace empty ones.
+    pub fn with_config(endpoint: &str, model: &str) -> Self {
+        let or_default = |text: &str, default: &str| match text.trim() {
+            "" => default.to_string(),
+            text => text.to_string(),
+        };
+        let mut endpoint = or_default(endpoint, DEFAULT_ENDPOINT);
+        if !endpoint.contains("://") {
+            endpoint.insert_str(0, "http://");
+        }
         Self {
-            endpoint: DEFAULT_ENDPOINT.to_string(),
-            model: DEFAULT_MODEL.to_string(),
-            client: reqwest::Client::builder()
-                .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
-                .build()
-                .unwrap_or_default(),
+            endpoint: endpoint.trim_end_matches('/').to_string(),
+            model: or_default(model, DEFAULT_MODEL),
+            client: OnceLock::new(),
         }
     }
 
-    /// Create a new Ollama provider with a custom endpoint and model.
-    pub fn with_config(endpoint: &str, model: &str) -> Self {
-        Self {
-            endpoint: endpoint.trim_end_matches('/').to_string(),
-            model: model.to_string(),
-            client: reqwest::Client::builder()
-                .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
-                .build()
-                .unwrap_or_default(),
+    /// Host and port of the server, for messages.
+    pub fn address(&self) -> &str {
+        let address = self.endpoint.split_once("://");
+        address.map_or(self.endpoint.as_str(), |(_, address)| address)
+    }
+
+    /// Created when it is needed, because the settings create a provider for each change.
+    fn client(&self) -> &reqwest::Client {
+        self.client.get_or_init(|| {
+            let mut client =
+                reqwest::Client::builder().timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS));
+            if !self.is_remote() {
+                // Photos must not leave this computer.
+                client = client
+                    .no_proxy()
+                    .redirect(reqwest::redirect::Policy::none());
+            }
+            client.build().unwrap_or_default()
+        })
+    }
+
+    /// Whether this is the installed model with this name. Ollama uses the tag `latest` for names
+    /// without one.
+    fn is_model(&self, installed: &str) -> bool {
+        let has_tag = self
+            .model
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| name.contains(':'));
+        if has_tag {
+            installed == self.model
+        } else {
+            installed.strip_suffix(":latest").unwrap_or(installed) == self.model
         }
     }
 
@@ -130,7 +169,7 @@ impl AiProvider for OllamaProvider {
     }
 
     fn display_name(&self) -> &str {
-        "Ollama (local)"
+        "Ollama"
     }
 
     fn capabilities(&self) -> &[AiCapability] {
@@ -138,26 +177,35 @@ impl AiProvider for OllamaProvider {
     }
 
     fn is_remote(&self) -> bool {
-        // Ollama runs on localhost — data does not leave the machine.
-        false
+        // An address that cannot be read could be anywhere.
+        let Ok(url) = reqwest::Url::parse(&self.endpoint) else {
+            return true;
+        };
+        let host = url.host_str().unwrap_or_default();
+        let address = host.trim_matches(['[', ']']).parse::<IpAddr>();
+        host != "localhost" && !address.is_ok_and(|address| address.is_loopback())
     }
 
     fn configure(&mut self, config: &ProviderConfig) -> Result<(), AiError> {
-        if let Some(endpoint) = &config.endpoint {
-            self.endpoint = endpoint.trim_end_matches('/').to_string();
+        let endpoint = config.endpoint.as_deref().unwrap_or_default();
+        let model = config.model.as_deref().unwrap_or_default();
+        *self = Self::with_config(endpoint, model);
+        match reqwest::Url::parse(&self.endpoint) {
+            Ok(url) if matches!(url.scheme(), "http" | "https") => Ok(()),
+            _ => Err(AiError::NotConfigured(format!(
+                "{} is not an address",
+                self.endpoint
+            ))),
         }
-        if let Some(model) = &config.model {
-            self.model = model.clone();
-        }
-        Ok(())
     }
 
     async fn health_check(&self) -> Result<ProviderHealth, AiError> {
         let start = Instant::now();
         let url = format!("{}/api/tags", self.endpoint);
-        let response = self.client.get(&url).send().await.map_err(|e| {
+        let request = self.client().get(&url).timeout(CHECK_TIMEOUT);
+        let response = request.send().await.map_err(|_| {
             AiError::HealthCheck(format!(
-                "Cannot reach Ollama at {}: {e}. Start it with `ollama serve`.",
+                "Cannot reach Ollama at {}. Install it from ollama.com and start it",
                 self.endpoint
             ))
         })?;
@@ -178,21 +226,20 @@ impl AiProvider for OllamaProvider {
             .map_err(|e| AiError::HealthCheck(format!("Invalid response from Ollama: {e}")))?;
 
         let model_names: Vec<String> = tags.models.iter().map(|m| m.name.clone()).collect();
-        let model_found = model_names.iter().any(|n| n == &self.model);
+        let model_found = model_names.iter().any(|name| self.is_model(name));
 
         let message = if model_found {
-            format!(
-                "Connected. Model '{}' is available. {} models installed.",
-                self.model,
-                model_names.len()
-            )
+            format!("Ready to use the model {}", self.model)
         } else {
-            format!(
-                "Connected, but model '{}' not found. Pull it with: \
-                 `ollama pull {}`. Available: {}",
-                self.model,
-                self.model,
+            let installed = if model_names.is_empty() {
+                "none".to_string()
+            } else {
                 model_names.join(", ")
+            };
+            format!(
+                "Ollama does not have the model {}. Install it with: ollama pull {}\n\
+                 Installed models: {installed}",
+                self.model, self.model
             )
         };
 
@@ -232,7 +279,7 @@ impl AiProvider for OllamaProvider {
 
         let url = format!("{}/api/generate", self.endpoint);
         let response = self
-            .client
+            .client()
             .post(&url)
             .json(&body)
             .send()
@@ -265,7 +312,7 @@ impl AiProvider for OllamaProvider {
             result: ai_result,
             provider_id: self.id().to_string(),
             duration: start.elapsed(),
-            was_remote: false,
+            was_remote: self.is_remote(),
         })
     }
 }
@@ -348,6 +395,74 @@ mod tests {
         let provider = OllamaProvider::with_config("http://192.168.1.10:11434/", "bakllava");
         assert_eq!(provider.endpoint, "http://192.168.1.10:11434");
         assert_eq!(provider.model, "bakllava");
+    }
+
+    #[test]
+    fn test_addresses() {
+        for (endpoint, expected, is_remote) in [
+            ("", "http://localhost:11434", false),
+            (" localhost:11434/ ", "http://localhost:11434", false),
+            ("127.0.0.1:80", "http://127.0.0.1:80", false),
+            ("http://[::1]:11434", "http://[::1]:11434", false),
+            ("studio:11434", "http://studio:11434", true),
+            (
+                "https://localhost.example.com",
+                "https://localhost.example.com",
+                true,
+            ),
+            (
+                "http://localhost@example.com",
+                "http://localhost@example.com",
+                true,
+            ),
+        ] {
+            let provider = OllamaProvider::with_config(endpoint, "");
+            assert_eq!(provider.endpoint, expected);
+            assert_eq!(provider.is_remote(), is_remote, "{endpoint}");
+            assert_eq!(provider.model, "llava");
+        }
+        for endpoint in ["ftp://localhost", "http://", "a b"] {
+            let config = ProviderConfig {
+                endpoint: Some(endpoint.into()),
+                ..ProviderConfig::default()
+            };
+            assert!(OllamaProvider::new().configure(&config).is_err());
+        }
+    }
+
+    /// A server that answers one request with this JSON.
+    fn serve(json: &'static str) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 4096]).unwrap();
+            let length = json.len();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{json}"
+            )
+            .unwrap();
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn test_health_check_finds_models() {
+        const MODELS: &str = r#"{"models":[{"name":"llava:latest"},{"name":"gemma3:4b"}]}"#;
+        for (model, is_available) in [
+            ("llava", true),
+            ("llava:latest", true),
+            ("gemma3:4b", true),
+            ("gemma3", false),
+            ("llava:7b", false),
+        ] {
+            let provider = OllamaProvider::with_config(&serve(MODELS), model);
+            let health = provider.health_check().await.unwrap();
+            assert_eq!(health.available, is_available, "{model}");
+            assert!(is_available || health.message.contains("llava:latest, gemma3:4b"));
+        }
     }
 
     #[test]

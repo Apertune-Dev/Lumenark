@@ -149,9 +149,9 @@ model_path = "~/.local/share/lumenark/models/RealESRGAN-x4.onnx"
 threads = 8
 ```
 
-The settings UI presents this as a simple matrix: **rows = capabilities,
-columns = available providers**, with radio buttons per cell. A "cloud" icon
-appears next to any remote provider.
+The settings show only capabilities that the app uses, with the providers that
+can run them. At the moment this is auto-tagging with Ollama. A "cloud" icon
+appears if photos are sent to another computer, which the user must allow.
 
 ## MCP Exposure
 

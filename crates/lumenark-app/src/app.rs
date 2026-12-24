@@ -17,6 +17,7 @@ use lumenark_services::{
 use tracing::{error, warn};
 
 use crate::adjustments_panel::AdjustmentTools;
+use crate::ai_settings::AiCheck;
 use crate::backup_window::BackupWindow;
 use crate::canvas::ImageCanvas;
 use crate::crop_tool::CropTool;
@@ -140,7 +141,12 @@ pub struct LumenarkApp {
     pub(crate) settings: Settings,
     settings_file: SettingsFile,
     /// Whether the settings panel is open.
-    settings_open: bool,
+    pub(crate) settings_open: bool,
+    /// The settings scroll to the AI section when they are drawn next.
+    pub(crate) shows_ai_settings: bool,
+    pub(crate) ai_check: AiCheck,
+    /// AI providers get one photo at a time.
+    pub(crate) ai_queue: std::sync::Arc<tokio::sync::Semaphore>,
     /// Whether the About dialog is open.
     about_open: bool,
     /// The hamburger icon of the app menu, loaded on first use.
@@ -237,7 +243,7 @@ impl LumenarkApp {
             image_count: 0,
             module: Module::Library,
             renderer: Arc::new(create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref())),
-            ai_registry: create_ai_registry(),
+            ai_registry: settings.ai.registry(),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
             preview_before: PreviewTexture::new(cc.wgpu_render_state.clone()),
             loupe: Loupe::new(cc.wgpu_render_state.clone()),
@@ -248,6 +254,9 @@ impl LumenarkApp {
             settings,
             settings_file,
             settings_open: false,
+            shows_ai_settings: false,
+            ai_check: AiCheck::default(),
+            ai_queue: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             about_open: false,
             menu_icon: None,
             rebinding_shortcut: None,
@@ -453,6 +462,9 @@ impl LumenarkApp {
                 }
                 TaskResult::AiTagged { id, result } => {
                     self.finish_auto_tag(id, result);
+                }
+                TaskResult::AiChecked { config, result } => {
+                    self.finish_ai_check(&config, result);
                 }
             }
         }
@@ -827,6 +839,8 @@ impl LumenarkApp {
         // The folder can be on another computer, and the user would not find the backups that
         // were created since.
         self.settings = Settings { backup, ..settings };
+        self.ai_registry = self.settings.ai.registry();
+        self.ai_check = AiCheck::default();
         self.preset_store = lumenark_services::PresetStore::load(presets_path());
         self.export_presets = lumenark_services::PresetStore::load(export_presets_path());
         self.import_presets = lumenark_services::PresetStore::load(import_presets_path());
@@ -903,11 +917,11 @@ impl LumenarkApp {
                     }
 
                     ui.separator();
-                    ui.strong("AI");
-                    let providers = self.ai_registry.list();
-                    if self.settings.ui_ai(ui, &providers) {
-                        self.save_settings();
+                    let title = ui.strong("AI");
+                    if std::mem::take(&mut self.shows_ai_settings) {
+                        title.scroll_to_me(Some(egui::Align::TOP));
                     }
+                    self.ui_ai_settings(ui);
 
                     ui.separator();
                     ui.strong("Creator and copyright");
@@ -1819,19 +1833,6 @@ fn create_renderer(ctx: &egui::Context, state: Option<&egui_wgpu::RenderState>) 
         // Run `ui` soon, which handles the loss.
         move || ctx.request_repaint(),
     )
-}
-
-/// Create the AI provider registry with built-in providers.
-fn create_ai_registry() -> lumenark_ai::ProviderRegistry {
-    let registry = lumenark_ai::ProviderRegistry::new();
-    registry.register(lumenark_ai::StubProvider::new(
-        "stub-local",
-        &lumenark_ai::AiCapability::ALL,
-    ));
-    registry.register(lumenark_ai::OllamaProvider::new());
-    registry.register(lumenark_services::BuiltinDenoiseProvider::new());
-    registry.register(lumenark_services::OnnxProvider::new());
-    registry
 }
 
 /// Files that backups contain in addition to the catalog.

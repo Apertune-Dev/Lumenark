@@ -4,11 +4,12 @@
 //! assigned provider from settings, prepare image data, run the provider on
 //! a background thread, and apply results.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use eframe::egui;
 use image::ImageEncoder;
-use lumenark_ai::{AiCapability, AiRequest, AiResult};
+use lumenark_ai::{AiCapability, AiRequest, AiResult, ImagePayload};
 use lumenark_core::ImageId;
 use lumenark_image::decode_reduced;
 use tokio_util::sync::CancellationToken;
@@ -16,11 +17,14 @@ use tokio_util::sync::CancellationToken;
 use crate::app::LumenarkApp;
 use crate::tasks::TaskError;
 
+/// Longest side of photos for AI providers. Models reduce larger ones anyway.
+const MAX_SIZE: f32 = 1024.0;
+
 impl LumenarkApp {
     /// Start auto-tagging the given photos using the assigned AI provider.
     ///
     /// Looks up the provider for the AutoTagging capability in settings,
-    /// checks the cloud warning for remote providers, and starts one
+    /// checks whether photos may be sent to another computer, and starts one
     /// background task per photo.
     pub(crate) fn start_auto_tag(&mut self, ctx: &egui::Context, ids: &[ImageId]) {
         if ids.is_empty() {
@@ -28,21 +32,17 @@ impl LumenarkApp {
         }
 
         // Look up the provider assigned to AutoTagging.
-        let provider = match self.ai_provider_for(AiCapability::AutoTagging) {
-            Ok(provider) => provider,
-            Err(message) => {
-                self.show_status(message);
-                return;
-            }
+        let routing = &self.settings.ai.routing;
+        let provider = self
+            .ai_registry
+            .for_capability(AiCapability::AutoTagging, routing);
+        let Ok(provider) = provider else {
+            return self.open_ai_settings("Choose how to suggest keywords in the settings first");
         };
-
-        // Check the cloud warning for remote providers.
         if provider.is_remote() && !self.settings.ai.cloud_warning_acknowledged {
-            self.show_status(
-                "This provider sends image data off this machine. \
-                 Acknowledge the cloud warning in Settings → AI first.",
+            return self.open_ai_settings(
+                "Allow sending photos to the other computer in the settings first",
             );
-            return;
         }
 
         self.show_status(format!("Auto-tagging {} photos…", ids.len()));
@@ -59,36 +59,20 @@ impl LumenarkApp {
             };
             let path = image_ref.path.clone();
             let provider = Arc::clone(&provider);
+            let queue = Arc::clone(&self.ai_queue);
             let ctx = ctx.clone();
 
             self.tasks.run_async(
                 &ctx,
                 async move {
-                    // Load a reduced version of the photo.
-                    let decoded = decode_reduced(&path).map_err(|e| Box::new(e) as TaskError)?;
-                    let rgba = decoded.image.to_rgba8();
-                    let (width, height) = (rgba.width(), rgba.height());
-
-                    // Encode as PNG.
-                    let mut png_bytes = Vec::new();
-                    let encoder = image::codecs::png::PngEncoder::new(&mut png_bytes);
-                    encoder
-                        .write_image(
-                            rgba.as_raw(),
-                            width,
-                            height,
-                            image::ExtendedColorType::Rgba8,
-                        )
-                        .map_err(|e| Box::new(e) as TaskError)?;
+                    // One after another, so that waiting does not count for the time limit.
+                    let _turn = queue.acquire().await?;
+                    let image = tokio::task::spawn_blocking(move || read_photo(&path)).await??;
 
                     // Run the AI provider.
                     let request = AiRequest {
                         capability: AiCapability::AutoTagging,
-                        image: Some(lumenark_ai::ImagePayload {
-                            png_bytes,
-                            width,
-                            height,
-                        }),
+                        image: Some(image),
                         parameters: serde_json::Value::Null,
                         cancellation: CancellationToken::new(),
                     };
@@ -110,30 +94,6 @@ impl LumenarkApp {
                 move |result| crate::tasks::TaskResult::AiTagged { id, result },
             );
         }
-    }
-
-    /// Look up the AI provider assigned to a capability.
-    ///
-    /// Returns a helpful error message if no provider is assigned or the
-    /// provider is not registered.
-    fn ai_provider_for(
-        &self,
-        capability: AiCapability,
-    ) -> Result<Arc<dyn lumenark_ai::AiProvider>, String> {
-        let key = format!("{capability:?}").to_lowercase();
-        let Some(provider_id) = self.settings.ai.routing.get(&key) else {
-            return Err(format!(
-                "No AI provider assigned to {}. \
-                 Assign one in Settings → AI.",
-                capability.name()
-            ));
-        };
-        self.ai_registry.get(provider_id).ok_or_else(|| {
-            format!(
-                "AI provider '{provider_id}' is not registered. \
-                 Check Settings → AI."
-            )
-        })
     }
 
     /// Handle the result of an auto-tagging operation for one photo.
@@ -169,5 +129,45 @@ impl LumenarkApp {
             self.library.thumbnails.invalidate(id);
             self.library.refresh();
         }
+    }
+}
+
+/// A reduced version of a photo for AI providers.
+fn read_photo(path: &Path) -> Result<ImagePayload, TaskError> {
+    let mut rgba = decode_reduced(path)?.image.to_rgba8();
+    let scale = MAX_SIZE / rgba.width().max(rgba.height()) as f32;
+    if scale < 1.0 {
+        let size = |size: u32| ((size as f32 * scale).round() as u32).max(1);
+        let (width, height) = (size(rgba.width()), size(rgba.height()));
+        rgba = image::imageops::thumbnail(&rgba, width, height);
+    }
+    let (width, height) = rgba.dimensions();
+    let mut png_bytes = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut png_bytes);
+    let color_type = image::ExtendedColorType::Rgba8;
+    encoder.write_image(rgba.as_raw(), width, height, color_type)?;
+    Ok(ImagePayload {
+        png_bytes,
+        width,
+        height,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_photos_are_reduced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        for (size, expected) in [((3000, 2), (1024, 1)), ((60, 40), (60, 40))] {
+            image::RgbImage::new(size.0, size.1).save(&path).unwrap();
+            let photo = read_photo(&path).unwrap();
+            assert_eq!((photo.width, photo.height), expected);
+            let sent = image::load_from_memory(&photo.png_bytes).unwrap();
+            assert_eq!((sent.width(), sent.height()), expected);
+        }
+        assert!(read_photo(&dir.path().join("missing.png")).is_err());
     }
 }
