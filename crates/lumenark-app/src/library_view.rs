@@ -12,6 +12,7 @@ use lumenark_services::{Library, ServiceError};
 use crate::app::LumenarkApp;
 use crate::capture_time_dialog::TimeDialog;
 use crate::description_editor::DescriptionEditor;
+use crate::focus_mode::show_panel;
 use crate::library_details::KeywordEditor;
 use crate::library_pairs::PairQuestion;
 use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
@@ -368,25 +369,28 @@ impl LumenarkApp {
             return self.ui_import_view(ui);
         }
 
-        egui::Panel::left("library_folders")
+        let is_shown = !self.is_focused();
+        let panel = egui::Panel::left("library_folders")
             .default_size(220.0)
-            .size_range(160.0..=400.0)
-            .show(ui, |ui| self.ui_sidebar(ui));
-        egui::Panel::right("library_details")
+            .size_range(160.0..=400.0);
+        show_panel(ui, panel, is_shown, |ui| self.ui_sidebar(ui));
+        let panel = egui::Panel::right("library_details")
             .default_size(240.0)
-            .size_range(200.0..=400.0)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| self.ui_details(ui));
-            });
-        egui::Panel::top("library_filter").show(ui, |ui| {
+            .size_range(200.0..=400.0);
+        show_panel(ui, panel, is_shown, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .show(ui, |ui| self.ui_details(ui));
+        });
+        show_panel(ui, egui::Panel::top("library_filter"), is_shown, |ui| {
             ui.add_space(4.0);
             self.ui_filter(ui);
             ui.add_space(4.0);
         });
         self.ui_tether_panel(ui);
-        if self.tether.is_live() {
+        if self.is_focused() {
+            self.ui_focus_mode(ui);
+        } else if self.tether.is_live() {
             egui::CentralPanel::default().show(ui, |ui| self.ui_live_view(ui));
         } else if self.compare_active {
             egui::CentralPanel::default().show(ui, |ui| self.ui_library_compare(ui));

@@ -16,7 +16,7 @@ const GAP: f32 = 6.0;
 
 impl LumenarkApp {
     /// The photo that is open, or being opened.
-    fn current_photo(&self) -> Option<ImageId> {
+    pub(crate) fn current_photo(&self) -> Option<ImageId> {
         self.opening
             .or_else(|| Some(self.session.as_ref()?.image_ref().id))
     }

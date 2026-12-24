@@ -12,7 +12,7 @@ use lumenark_services::ImageSession;
 const HEIGHT: f32 = 28.0;
 const ICON: f32 = 18.0;
 /// The bar shows names next to the icons if it is at least this wide.
-const WIDTH_WITH_NAMES: f32 = 1040.0;
+const WIDTH_WITH_NAMES: f32 = 1380.0;
 
 /// The edge of a plaster from the bottom left to the top right.
 const PLASTER: [(f32, f32); 9] = [
@@ -53,6 +53,7 @@ pub enum Icon {
     Before,
     Mask,
     Focus,
+    WholeWindow,
     Filmstrip,
     Undo,
     Redo,
@@ -209,6 +210,7 @@ impl LumenarkApp {
         {
             self.settings.show_filmstrip = !is_shown;
         }
+        self.ui_focus_mode_button(ui, has_names);
         self.ui_focus_points_button(ui, has_names);
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             let is_shown = self.mask_tools.show_mask;
@@ -235,10 +237,7 @@ impl LumenarkApp {
                 .on_hover_text(format!("Show the photo without edits ({hint})"))
                 .clicked()
             {
-                self.show_before = !self.show_before;
-                if self.show_before {
-                    self.canvas.compare_position = None;
-                }
+                self.toggle_before();
             }
             let hint = self
                 .settings
@@ -390,14 +389,7 @@ impl Icon {
                 let bulb = bulb.map(|(x, y)| at(x, y)).to_vec();
                 painter.add(Shape::convex_polygon(bulb, color, Stroke::NONE));
             }
-            Self::Subject => {
-                painter.circle_stroke(at(9.0, 7.0), 2.5, stroke);
-                line(&[(4.5, 14.0), (6.0, 11.5), (12.0, 11.5), (13.5, 14.0)]);
-                for (x, y) in [(1.5, 1.5), (16.5, 1.5), (1.5, 16.5), (16.5, 16.5)] {
-                    let inward = |side: f32| if side < 9.0 { 3.5 } else { -3.5 };
-                    line(&[(x + inward(x), y), (x, y), (x, y + inward(y))]);
-                }
-            }
+            Self::Subject => paint_subject(painter, rect, stroke),
             Self::Before => {
                 let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
                 let left = Rect::from_min_max(frame.min, at(9.0, 15.0));
@@ -411,6 +403,7 @@ impl Icon {
                 painter.circle_filled(at(9.0, 9.0), 3.5, color);
             }
             Self::Focus => paint_focus(painter, rect, stroke),
+            Self::WholeWindow => paint_arrows(painter, rect, stroke),
             Self::Filmstrip => {
                 let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
                 painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
@@ -473,6 +466,21 @@ impl Icon {
     }
 }
 
+/// A person with a frame around it.
+fn paint_subject(painter: &Painter, rect: Rect, stroke: Stroke) {
+    let at = |(x, y): (f32, f32)| rect.min + vec2(x, y) * (rect.width() / 18.0);
+    let line = |points: &[(f32, f32)]| {
+        let points = points.iter().copied().map(at).collect();
+        painter.add(Shape::line(points, stroke));
+    };
+    painter.circle_stroke(at((9.0, 7.0)), 2.5, stroke);
+    line(&[(4.5, 14.0), (6.0, 11.5), (12.0, 11.5), (13.5, 14.0)]);
+    for (x, y) in [(1.5, 1.5), (16.5, 1.5), (1.5, 16.5), (16.5, 16.5)] {
+        let inward = |side: f32| if side < 9.0 { 3.5 } else { -3.5 };
+        line(&[(x + inward(x), y), (x, y), (x, y + inward(y))]);
+    }
+}
+
 /// The corners of a photo with an area in the middle.
 fn paint_focus(painter: &Painter, rect: Rect, stroke: Stroke) {
     let scale = rect.width() / 18.0;
@@ -486,6 +494,17 @@ fn paint_focus(painter: &Painter, rect: Rect, stroke: Stroke) {
     }
     let area = Rect::from_center_size(center, Vec2::splat(4.5 * scale));
     painter.rect_stroke(area, 0.0, stroke, StrokeKind::Middle);
+}
+
+/// Arrows into the corners.
+fn paint_arrows(painter: &Painter, rect: Rect, stroke: Stroke) {
+    let scale = rect.width() / 18.0;
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let at = |across: f32, down: f32| rect.center() + vec2(x * across, y * down) * scale;
+        let tip = vec![at(2.5, 6.0), at(7.0, 6.0), at(7.0, 1.5)];
+        painter.add(Shape::line(tip, stroke));
+        painter.line_segment([at(7.0, 6.0), at(2.5, 1.8)], stroke);
+    }
 }
 
 /// The hamburger icon of the app menu: three bars on the same 18-point

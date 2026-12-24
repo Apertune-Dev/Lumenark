@@ -1,6 +1,6 @@
 //! Image canvas widget — displays the current image with zoom.
 
-use eframe::egui::{self, Color32, Pos2, Rect, TextureId, pos2, vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, TextureId, Vec2, pos2, vec2};
 use lumenark_image::View;
 
 /// Part of the canvas an image fills when fitted.
@@ -9,10 +9,14 @@ const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.1..=10.0;
 /// Factor by which the zoom buttons change the size.
 const ZOOM_STEP: f32 = 1.25;
 
-/// Zoom level of the central canvas. The image is always centered.
+/// Zoom level of a canvas with an image, which is centered unless it can be moved.
 pub struct ImageCanvas {
     /// Zoom factor (1.0 = fit to view).
     zoom: f32,
+    /// How far the user moved the image, as fractions of its size.
+    pan: Vec2,
+    /// Whether the image fills the canvas without a margin, and can be moved by dragging it.
+    pub is_full: bool,
     /// Divider position for before/after compare, as a fraction of the image
     /// width (0.0 = left edge, 1.0 = right edge). `None` when compare is off.
     pub compare_position: Option<f32>,
@@ -22,6 +26,8 @@ impl Default for ImageCanvas {
     fn default() -> Self {
         Self {
             zoom: 1.0,
+            pan: Vec2::ZERO,
+            is_full: false,
             compare_position: None,
         }
     }
@@ -31,6 +37,7 @@ impl ImageCanvas {
     /// Fit the image to the canvas.
     pub fn reset_view(&mut self) {
         self.zoom = 1.0;
+        self.pan = Vec2::ZERO;
     }
 
     /// The current zoom factor (1.0 = fit to view).
@@ -69,7 +76,7 @@ impl ImageCanvas {
         render: impl FnOnce(View) -> Option<TextureId>,
     ) -> Option<Pos2> {
         let area = ui.available_rect_before_wrap();
-        let clicked = self.handle_input(ui, area);
+        let clicked = self.handle_input(ui, area, image_size);
 
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
@@ -100,7 +107,7 @@ impl ImageCanvas {
         render_before: impl FnOnce(View) -> Option<TextureId>,
     ) -> Option<Pos2> {
         let area = ui.available_rect_before_wrap();
-        let clicked = self.handle_input(ui, area);
+        let clicked = self.handle_input(ui, area, image_size);
 
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
@@ -195,51 +202,70 @@ impl ImageCanvas {
     /// Show the zoom and buttons to change it in a corner of the canvas. Call this
     /// last, so that nothing on the canvas takes the clicks.
     pub fn ui_zoom(&mut self, ui: &mut egui::Ui, area: Rect, image_size: [u32; 2]) {
-        let pixels = self.image_rect(area, image_size).width() * ui.ctx().pixels_per_point();
-        let label = zoom_label(pixels / image_size[0] as f32, self.zoom == 1.0);
-
         let corner = Rect::from_min_max(area.right_bottom() - vec2(180.0, 32.0), area.max);
         let layout = egui::Layout::right_to_left(egui::Align::Center);
         let builder = egui::UiBuilder::new()
             .max_rect(corner.shrink(6.0))
             .layout(layout);
-        ui.scope_builder(builder, |ui| {
-            let (min, max) = (*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
-            let button = |text| egui::Button::new(text).min_size(vec2(22.0, 0.0));
-            if ui
-                .add_enabled(self.zoom < max, button("+"))
-                .on_hover_text("Zoom in (scroll wheel)")
-                .clicked()
-            {
-                self.zoom_by(ZOOM_STEP);
-            }
-            let text = egui::RichText::new(label).monospace();
-            if ui
-                .button(text)
-                .on_hover_text("Fit to window (double-click the photo)")
-                .clicked()
-            {
-                self.reset_view();
-            }
-            if ui
-                .add_enabled(self.zoom > min, button("−"))
-                .on_hover_text("Zoom out (scroll wheel)")
-                .clicked()
-            {
-                self.zoom_by(1.0 / ZOOM_STEP);
-            }
-        });
+        ui.scope_builder(builder, |ui| self.ui_zoom_buttons(ui, area, image_size));
     }
 
-    /// Change the zoom level. The image stays centered on the canvas.
+    /// Add the buttons from right to left.
+    pub fn ui_zoom_buttons(&mut self, ui: &mut egui::Ui, area: Rect, image_size: [u32; 2]) {
+        let label = self.zoom_text(ui.ctx(), area, image_size);
+        let (min, max) = (*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+        let button = |text| egui::Button::new(text).min_size(vec2(22.0, 0.0));
+        if ui
+            .add_enabled(self.zoom < max, button("+"))
+            .on_hover_text("Zoom in (scroll wheel)")
+            .clicked()
+        {
+            self.zoom_by(ZOOM_STEP);
+        }
+        let text = egui::RichText::new(label).monospace();
+        if ui
+            .button(text)
+            .on_hover_text("Fit to window (double-click the photo)")
+            .clicked()
+        {
+            self.reset_view();
+        }
+        if ui
+            .add_enabled(self.zoom > min, button("−"))
+            .on_hover_text("Zoom out (scroll wheel)")
+            .clicked()
+        {
+            self.zoom_by(1.0 / ZOOM_STEP);
+        }
+    }
+
+    /// The zoom as it is shown to the user.
+    pub fn zoom_text(&self, ctx: &egui::Context, area: Rect, image_size: [u32; 2]) -> String {
+        let pixels = self.image_rect(area, image_size).width() * ctx.pixels_per_point();
+        zoom_label(pixels / image_size[0] as f32, self.zoom == 1.0)
+    }
+
+    /// Change the zoom level. What is in the middle of the canvas stays there.
     fn zoom_by(&mut self, factor: f32) {
         self.zoom = (self.zoom * factor).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
     }
 
-    /// Zoom with the scroll wheel, reset with a double-click.
-    /// The image is always centered — it cannot be panned.
-    fn handle_input(&mut self, ui: &egui::Ui, area: Rect) -> Option<Pos2> {
-        let response = ui.interact(area, ui.scope_id().with("canvas"), egui::Sense::click());
+    /// Zoom with the scroll wheel, reset with a double-click, and move the image if that is
+    /// possible.
+    fn handle_input(&mut self, ui: &egui::Ui, area: Rect, image_size: [u32; 2]) -> Option<Pos2> {
+        let sense = if self.is_full {
+            egui::Sense::click_and_drag()
+        } else {
+            egui::Sense::click()
+        };
+        let response = ui.interact(area, ui.scope_id().with("canvas"), sense);
+        if response.dragged() {
+            // Starts from where it is shown, so that dragging back works at once.
+            let shown = self.image_rect(area, image_size);
+            let center = shown.center() + response.drag_delta() - area.center();
+            self.pan = center / shown.size().max(Vec2::splat(1.0));
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
         // Not `hovered`, which is false below the handles and tools for masks.
         if ui.rect_contains_pointer(area) {
             let scroll = scrolled_points(ui, area);
@@ -255,11 +281,19 @@ impl ImageCanvas {
     }
 
     /// Where the whole image lies, including parts outside the canvas.
-    /// The image is always centered on the canvas.
+    /// The image is centered, unless it is larger than the canvas and was moved.
     pub fn image_rect(&self, area: Rect, [width, height]: [u32; 2]) -> Rect {
         let image = vec2(width as f32, height as f32);
-        let fit = (area.width() / image.x).min(area.height() / image.y) * FIT_MARGIN;
-        Rect::from_center_size(area.center(), image * fit * self.zoom)
+        let margin = if self.is_full { 1.0 } else { FIT_MARGIN };
+        let fit = (area.width() / image.x).min(area.height() / image.y) * margin;
+        let size = image * fit * self.zoom;
+        if !self.is_full {
+            return Rect::from_center_size(area.center(), size);
+        }
+        // The background is only visible where the image is too small.
+        let limit = ((size - area.size()) / 2.0).max(Vec2::ZERO);
+        let offset = (self.pan * size).clamp(-limit, limit);
+        Rect::from_center_size(area.center() + offset, size)
     }
 }
 
@@ -381,6 +415,36 @@ mod tests {
             );
         }
         assert_eq!(canvas.zoom, 10.0);
+    }
+
+    #[test]
+    fn test_moved_image_covers_the_canvas() {
+        let mut canvas = ImageCanvas {
+            is_full: true,
+            pan: vec2(0.3, -9.0),
+            ..Default::default()
+        };
+        // It fits into the canvas, so there is nothing to see elsewhere.
+        assert_eq!(canvas.image_rect(AREA, IMAGE).center(), AREA.center());
+        assert_eq!(canvas.image_rect(AREA, IMAGE).height(), AREA.height());
+
+        canvas.set_zoom(4.0);
+        let rect = canvas.image_rect(AREA, IMAGE);
+        assert_close(
+            [rect.center().x - AREA.center().x, 0.0],
+            [0.3 * 3200.0, 0.0],
+        );
+        assert_eq!(rect.bottom(), AREA.bottom());
+        // The same part stays in the middle.
+        canvas.set_zoom(8.0);
+        let rect = canvas.image_rect(AREA, IMAGE);
+        assert_close(
+            [rect.center().x - AREA.center().x, 0.0],
+            [0.3 * 6400.0, 0.0],
+        );
+
+        canvas.is_full = false;
+        assert_eq!(canvas.image_rect(AREA, IMAGE).center(), AREA.center());
     }
 
     #[test]

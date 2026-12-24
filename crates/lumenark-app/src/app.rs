@@ -24,6 +24,7 @@ use crate::crop_tool::CropTool;
 use crate::description_editor::DescriptionReader;
 use crate::develop_tabs::DevelopTab;
 use crate::filmstrip;
+use crate::focus_mode::{FocusMode, show_panel};
 use crate::focus_points::FocusPoints;
 use crate::histogram::HistogramView;
 use crate::import::Import;
@@ -220,6 +221,8 @@ pub struct LumenarkApp {
     /// The name typed for a new snapshot in the history panel.
     pub(crate) snapshot_name: String,
     pub(crate) focus_points: FocusPoints,
+    /// Exists while only the photo is shown.
+    pub(crate) focus_mode: Option<FocusMode>,
 }
 
 /// A photo that the user wants to open.
@@ -301,6 +304,7 @@ impl LumenarkApp {
             compare_last_right_zoom: 1.0,
             snapshot_name: String::new(),
             focus_points: FocusPoints::default(),
+            focus_mode: None,
         };
 
         app.library.layer_templates = app.layer_templates.names();
@@ -357,6 +361,11 @@ impl LumenarkApp {
         error!(error = %e, "{context}");
         self.status_message = format!("{context}: {e}");
         self.status_is_error = true;
+    }
+
+    /// The message in the status bar, if it is an error.
+    pub(crate) fn shown_error(&self) -> Option<&str> {
+        self.status_is_error.then_some(&self.status_message)
     }
 
     /// Ask for an image file and open it, for when there is no library.
@@ -418,6 +427,13 @@ impl LumenarkApp {
             move || load_photo(&renderer, &path).map(Box::new),
             TaskResult::Loaded,
         );
+    }
+
+    /// Forget a photo that is still loading.
+    pub(crate) fn cancel_opening(&mut self) {
+        self.waiting = None;
+        self.opening = None;
+        self.is_outdated_load = self.is_loading;
     }
 
     /// Load a photo into the compare view's right side (the candidate).
@@ -639,9 +655,7 @@ impl LumenarkApp {
         self.export_state.clear();
         self.session = None;
         self.unsaved_edits = false;
-        self.waiting = None;
-        self.opening = None;
-        self.is_outdated_load = self.is_loading;
+        self.cancel_opening();
         self.compare_session = None;
         self.compare_photo_id = None;
         self.compare_active = false;
@@ -1333,6 +1347,9 @@ impl LumenarkApp {
         }
         self.handle_capture_shortcut(ctx);
         self.handle_focus_points_shortcut(ctx);
+        if self.handle_focus_mode_shortcuts(ctx) {
+            return;
+        }
         if self.module == Module::Library {
             self.handle_library_shortcuts(ctx);
             return;
@@ -1395,10 +1412,7 @@ impl LumenarkApp {
         } else if shortcuts.consume(ShortcutAction::BrushSizeUp, ctx) {
             self.change_brush_size(true);
         } else if shortcuts.consume(ShortcutAction::ShowBefore, ctx) && self.session.is_some() {
-            self.show_before = !self.show_before;
-            if self.show_before {
-                self.canvas.compare_position = None;
-            }
+            self.toggle_before();
         } else if shortcuts.consume(ShortcutAction::ToggleCompare, ctx) && self.session.is_some() {
             self.toggle_compare();
         } else if shortcuts.consume(ShortcutAction::ToggleMaskOverlay, ctx) {
@@ -1487,7 +1501,7 @@ impl LumenarkApp {
 
     /// The layer whose mask is edited on the photo.
     fn edited_layer(&self) -> Option<LayerId> {
-        let is_editing = self.module == Module::Develop && !self.show_before;
+        let is_editing = self.module == Module::Develop && !self.show_before && !self.is_focused();
         self.selection.primary().filter(|_| is_editing)
     }
 
@@ -1506,7 +1520,7 @@ impl LumenarkApp {
         let (geometry, is_cropping) = self.shown_geometry();
         let comparing = self.canvas.compare_position.is_some()
             && !is_cropping
-            && self.module == Module::Develop
+            && (self.module == Module::Develop || self.is_focused())
             && !self.show_before;
         let shown = Shown {
             geometry,
@@ -1570,6 +1584,9 @@ impl LumenarkApp {
         let drawn = self.canvas.image_rect(area, image_size);
         let map = ScreenMap::new(drawn, &geometry, photo_size);
         self.paint_focus_points(ui, area, &map);
+        if self.is_focused() {
+            return;
+        }
         if is_cropping {
             self.ui_crop(ui, area, drawn, &map);
         } else if self.module == Module::Develop && !self.show_before && !comparing {
@@ -1642,40 +1659,45 @@ impl LumenarkApp {
 
     /// Render the photo with the panels for editing it.
     fn ui_editor(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::right("side_dock")
+        let is_shown = !self.is_focused();
+        let panel = egui::Panel::right("side_dock")
             .default_size(300.0)
             .size_range(240.0..=500.0)
-            .resizable(true)
-            .show(ui, |ui| {
-                ui.add_space(6.0);
-                self.ui_develop_tabs(ui);
-                self.ui_variant_selector(ui);
-                self.ui_presets(ui);
-                if self.develop_tab() == DevelopTab::Detail
-                    && self.mask_tools.tool != CanvasTool::Repair
-                    && self.session.is_some()
-                {
-                    self.ui_loupe(ui);
-                } else {
-                    self.ui_histogram(ui);
-                }
-                self.ui_develop_tab(ui);
-            });
-        egui::Panel::top("tool_bar").show(ui, |ui| {
+            .resizable(true);
+        show_panel(ui, panel, is_shown, |ui| {
+            ui.add_space(6.0);
+            self.ui_develop_tabs(ui);
+            self.ui_variant_selector(ui);
+            self.ui_presets(ui);
+            if self.develop_tab() == DevelopTab::Detail
+                && self.mask_tools.tool != CanvasTool::Repair
+                && self.session.is_some()
+            {
+                self.ui_loupe(ui);
+            } else {
+                self.ui_histogram(ui);
+            }
+            self.ui_develop_tab(ui);
+        });
+        show_panel(ui, egui::Panel::top("tool_bar"), is_shown, |ui| {
             ui.add_space(3.0);
             self.ui_tool_bar(ui);
             ui.add_space(3.0);
         });
-        if self.settings.show_filmstrip {
-            let panel = egui::Panel::bottom("filmstrip").resizable(false);
-            panel.exact_size(filmstrip::HEIGHT).show(ui, |ui| {
-                ui.add_space(4.0);
-                self.ui_filmstrip(ui);
-                ui.add_space(4.0);
-            });
-        }
+        let panel = egui::Panel::bottom("filmstrip")
+            .resizable(false)
+            .exact_size(filmstrip::HEIGHT);
+        show_panel(ui, panel, is_shown && self.settings.show_filmstrip, |ui| {
+            ui.add_space(4.0);
+            self.ui_filmstrip(ui);
+            ui.add_space(4.0);
+        });
 
         // The image canvas. It must be added last, after all other panels.
+        if self.is_focused() {
+            self.ui_focus_mode(ui);
+            return;
+        }
         egui::CentralPanel::default().show(ui, |ui| {
             self.ui_canvas(ui);
         });
@@ -1946,14 +1968,16 @@ impl eframe::App for LumenarkApp {
         }
 
         // Toolbar at top
-        egui::Panel::top("toolbar").show(ui, |ui| {
+        self.check_focus_mode(ctx);
+        let is_shown = !self.is_focused();
+        show_panel(ui, egui::Panel::top("toolbar"), is_shown, |ui| {
             ui.add_space(4.0);
             self.ui_toolbar(ui);
             ui.add_space(4.0);
         });
 
         // Status bar at bottom
-        egui::Panel::bottom("status").show(ui, |ui| {
+        show_panel(ui, egui::Panel::bottom("status"), is_shown, |ui| {
             ui.add_space(2.0);
             self.ui_status_bar(ui);
             ui.add_space(2.0);
