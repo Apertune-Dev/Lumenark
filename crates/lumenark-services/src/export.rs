@@ -10,7 +10,7 @@ use lumenark_core::{
     WatermarkConfig,
 };
 use lumenark_image::{
-    EncodeOptions, ExifInfo, Metadata, Photo, Renderer, apply_watermark, encode_image,
+    EncodeOptions, ExifInfo, Metadata, Photo, Renderer, apply_watermark, copy_file, encode_image,
     resize_image, sharpen_for_export,
 };
 use same_file::Handle;
@@ -239,7 +239,7 @@ impl ExportJob {
                 self.source_path.clone(),
             ));
         }
-        std::fs::copy(&self.source_path, path)?;
+        copy_file(&self.source_path, path)?;
         info!(path = %path.display(), "Exported DNG (copied original)");
         Ok(ExportOutcome::Written(path.to_path_buf()))
     }

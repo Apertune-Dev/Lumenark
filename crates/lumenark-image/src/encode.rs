@@ -213,6 +213,14 @@ fn add_metadata(
     Ok(())
 }
 
+/// Copy a file. The destination is replaced once the copy is complete.
+pub fn copy_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut source = File::open(from)?;
+    let mut temporary = TemporaryFile::next_to(to)?;
+    std::io::copy(&mut source, &mut temporary.file)?;
+    temporary.replace(to)
+}
+
 /// A file that is deleted again unless it replaces its destination.
 struct TemporaryFile {
     file: File,
@@ -265,6 +273,19 @@ mod tests {
     use lumenark_core::MetadataParts;
 
     use super::*;
+
+    #[test]
+    fn test_copy_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let [from, to] = ["a", "b"].map(|name| dir.path().join(name));
+        assert!(copy_file(&from, &to).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        std::fs::write(&from, "new").unwrap();
+        std::fs::write(&to, "previous").unwrap();
+        copy_file(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
     use crate::metadata::ExifInfo;
 
     fn with_quality(jpeg_quality: u8) -> EncodeOptions {
