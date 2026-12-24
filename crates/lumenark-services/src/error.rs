@@ -115,6 +115,9 @@ pub enum ServiceError {
     #[error("The settings profile cannot be used: {0}")]
     Profile(String),
 
+    #[error("The plugin cannot be used: {0}")]
+    Plugin(#[from] lumenark_plugin::PluginError),
+
     #[error("There are not enough clear lines. Draw some along walls or edges")]
     NoLines,
 

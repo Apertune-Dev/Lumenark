@@ -162,8 +162,26 @@ pub fn set_layer_adjustments(
             *current = adjustments;
             Ok(())
         }
-        LayerType::Group { .. } => Err(ServiceError::LayerNotFound(id)),
+        LayerType::Group { .. } | LayerType::Effect(_) => Err(ServiceError::LayerNotFound(id)),
     }
+}
+
+/// Change a setting of a layer with the effect of a plugin. `None` is the default of the plugin.
+pub fn set_effect_value(
+    session: &mut ImageSession,
+    id: LayerId,
+    parameter: &str,
+    value: Option<f32>,
+) -> Result<(), ServiceError> {
+    let layer = find_layer_mut(session, id)?;
+    let LayerType::Effect(effect) = &mut layer.layer_type else {
+        return Err(ServiceError::LayerNotFound(id));
+    };
+    match value {
+        Some(value) => effect.values.insert(parameter.to_string(), value),
+        None => effect.values.remove(parameter),
+    };
+    Ok(())
 }
 
 // ─── Group operations ──────────────────────────────────────────────────

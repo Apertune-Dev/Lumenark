@@ -36,6 +36,7 @@ use crate::library_view::LibraryView;
 use crate::loupe::Loupe;
 use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::missing_files::MissingFiles;
+use crate::plugin_window::PluginWindow;
 use crate::preview::PreviewTexture;
 use crate::repair_search::RepairSharing;
 use crate::repair_tool::RepairTool;
@@ -230,6 +231,7 @@ pub struct LumenarkApp {
     /// Whether the layers are also shown as nodes.
     pub(crate) node_view_open: bool,
     pub(crate) settings_profiles: SettingsProfiles,
+    pub(crate) plugin_window: PluginWindow,
 }
 
 /// A photo that the user wants to open.
@@ -319,6 +321,7 @@ impl LumenarkApp {
             focus_points: FocusPoints::default(),
             focus_mode: None,
             settings_profiles,
+            plugin_window: PluginWindow::load(plugins_path()),
             node_view_open: false,
             second_window: SecondWindow::new(cc.wgpu_render_state.clone()),
         };
@@ -517,6 +520,7 @@ impl LumenarkApp {
                 TaskResult::AiTagged { id, result } => {
                     self.finish_auto_tag(id, result);
                 }
+                TaskResult::PluginChecked(result) => self.finish_plugin_check(result),
                 TaskResult::AiChecked { config, result } => {
                     self.finish_ai_check(&config, result);
                 }
@@ -703,6 +707,14 @@ impl LumenarkApp {
         self.loupe.texture.invalidate();
     }
 
+    /// Render the open photos again, because the available effects changed.
+    pub(crate) fn show_other_effects(&mut self) {
+        self.invalidate_previews();
+        self.compare_preview.invalidate();
+        self.layer_thumbnails.clear();
+        self.histogram.invalidate();
+    }
+
     /// Update everything that depends on the edits of the previous image or variant.
     fn show_other_edits(&mut self) {
         self.invalidate_previews();
@@ -846,6 +858,9 @@ impl LumenarkApp {
                         self.settings_open = true;
                     }
                     self.ui_profile_menu(ui);
+                    if ui.button("Plugins…").clicked() {
+                        self.plugin_window.is_open = true;
+                    }
                     if ui.button("Catalog backup…").clicked() {
                         self.open_backups();
                     }
@@ -1971,6 +1986,11 @@ fn catalog_path(app: &str, extension: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(format!("{app}.{extension}")))
 }
 
+/// Folder with the user's plugins, next to the catalog.
+fn plugins_path() -> PathBuf {
+    default_catalog().with_file_name("plugins")
+}
+
 /// Location of thumbnails in the user's cache directory.
 fn thumbnail_path() -> PathBuf {
     directories::ProjectDirs::from("dev", "lumenark", "lumenark")
@@ -2069,6 +2089,7 @@ impl eframe::App for LumenarkApp {
         // Settings overlay window
         self.ui_settings(ctx);
         self.ui_about(ctx);
+        self.ui_plugins(ctx);
         self.ui_second_window(ctx);
 
         if self.renderer.is_device_lost() {

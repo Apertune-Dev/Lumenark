@@ -30,6 +30,7 @@ mod library;
 mod mask;
 mod mask_image;
 mod perspective;
+mod plugin_effect;
 mod repair;
 mod watermark;
 
@@ -61,5 +62,6 @@ pub use library::{
 pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};
 pub use mask_image::MaskImage;
 pub use perspective::{Guide, Perspective, Upright};
+pub use plugin_effect::PluginEffect;
 pub use repair::{Repair, RepairKind};
 pub use watermark::{WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings};

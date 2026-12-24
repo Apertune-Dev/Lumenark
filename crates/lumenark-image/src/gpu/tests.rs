@@ -373,7 +373,9 @@ fn test_shown_mask() {
     let mut plan = Plan::new(&graph, None).unwrap();
     plan.show_mask(&mask);
     let view = View::full([61, 47]);
-    let expected = crate::cpu::render_plan(&Source::new(image.clone()), &plan, view).to_rgba8();
+    let expected = crate::cpu::render_plan(&Source::new(image.clone()), &plan, view)
+        .unwrap()
+        .to_rgba8();
     assert_eq!(
         expected.get_pixel(0, 0),
         &expected_unmasked(&image, &graph, view)
@@ -423,7 +425,9 @@ fn test_raw_photos() {
     let view = View::full([64, 40]);
     for (case, graph) in [("unedited", graph(vec![])), ("edited", edited)] {
         let plan = Plan::new(&graph, Some(&look)).unwrap();
-        let expected = crate::cpu::render_full(&Source::new(image.clone()), &plan).to_rgba8();
+        let expected = crate::cpu::render_full(&Source::new(image.clone()), &plan)
+            .unwrap()
+            .to_rgba8();
         for (name, renderer) in RENDERERS.iter() {
             let source = renderer.upload(&image).unwrap();
             let actual = renderer.render_to_image(&source, &plan, view).unwrap();
@@ -1118,7 +1122,8 @@ fn test_repairs_reach_the_texture_and_can_be_removed() {
                 continue;
             }
             for view in views {
-                let expected = crate::cpu::render_plan(&Source::new(content.clone()), &plan, view);
+                let expected =
+                    crate::cpu::render_plan(&Source::new(content.clone()), &plan, view).unwrap();
                 let actual = renderer.render_to_image(source, &plan, view).unwrap();
                 assert_close(name, case, &actual, &expected.to_rgba8(), 1);
             }

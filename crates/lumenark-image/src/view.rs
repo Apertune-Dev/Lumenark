@@ -86,7 +86,11 @@ impl View {
         const NEARLY_ONE: f32 = 0.99;
 
         // Without averages, neighbors in the view are not neighbors in the photo.
-        if self.full_detail || !plan.has_filters() {
+        if self.full_detail {
+            // Effects can do more than filters, for example change all colors.
+            return plan.has_effects().then_some((*self, [0.0; 2], [1.0; 2]));
+        }
+        if !plan.has_filters() {
             return None;
         }
         let step = self.pixel_step();

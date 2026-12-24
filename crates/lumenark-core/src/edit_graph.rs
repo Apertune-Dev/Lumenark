@@ -13,6 +13,7 @@ use crate::geometry::Geometry;
 use crate::image_ref::ImageId;
 use crate::lens::LensCorrection;
 use crate::mask::Mask;
+use crate::plugin_effect::PluginEffect;
 use crate::repair::Repair;
 use crate::{
     edit_graph_v1, edit_graph_v2, edit_graph_v3, edit_graph_v4, edit_graph_v5, edit_graph_v6,
@@ -91,11 +92,16 @@ impl Layer {
         Self::new(name, LayerType::Group { layers })
     }
 
+    /// Create a layer with an effect of a plugin.
+    pub fn effect(effect: PluginEffect) -> Self {
+        Self::new(&effect.name.clone(), LayerType::Effect(effect))
+    }
+
     /// The layers inside a group, bottom layer first. Empty for other layers.
     pub fn children(&self) -> &[Layer] {
         match &self.layer_type {
             LayerType::Group { layers } => layers,
-            LayerType::Adjustments(_) => &[],
+            LayerType::Adjustments(_) | LayerType::Effect(_) => &[],
         }
     }
 
@@ -120,6 +126,8 @@ pub enum LayerType {
     Adjustments(Adjustments),
     /// A folder of layers, blended as one. Index 0 is the bottom layer.
     Group { layers: Vec<Layer> },
+    /// Applies the effect of a plugin to what is below.
+    Effect(PluginEffect),
 }
 
 /// How a layer is combined with the layers below it.
@@ -182,7 +190,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 11;
+    pub const CURRENT_VERSION: u32 = 12;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -227,7 +235,7 @@ impl EditGraph {
                 .iter_mut()
                 .find_map(|layer| match &mut layer.layer_type {
                     LayerType::Group { layers } => find(layers, id),
-                    LayerType::Adjustments(_) => None,
+                    LayerType::Adjustments(_) | LayerType::Effect(_) => None,
                 })
         }
         find(&mut self.layers, id)
@@ -272,7 +280,7 @@ impl EditGraph {
         match version {
             1 => Ok(serde_json::from_str::<edit_graph_v1::EditGraph>(json)?.upgrade()),
             2..Self::CURRENT_VERSION => {
-                let mut graph = serde_json::from_str(json)?;
+                let mut graph: serde_json::Value = serde_json::from_str(json)?;
                 if version <= 2 {
                     graph = edit_graph_v2::upgrade(graph)?;
                 }
@@ -297,7 +305,12 @@ impl EditGraph {
                 if version < 10 {
                     graph = edit_graph_v9::upgrade(graph)?;
                 }
-                edit_graph_v10::upgrade(graph)
+                if version <= 10 {
+                    return edit_graph_v10::upgrade(graph);
+                }
+                // Version 11 had no effects of plugins.
+                graph["version"] = Self::CURRENT_VERSION.into();
+                Ok(serde_json::from_value(graph)?)
             }
             Self::CURRENT_VERSION => Ok(serde_json::from_str(json)?),
             found => Err(CoreError::UnsupportedEditVersion {
@@ -355,6 +368,28 @@ mod tests {
 
         let restored = EditGraph::from_json(&graph.to_json().unwrap()).unwrap();
         assert_eq!(restored, graph);
+    }
+
+    #[test]
+    fn test_effects_of_plugins() {
+        let mut graph = EditGraph::new(ImageId::new());
+        let version_11 = graph.to_json().unwrap().replace(
+            &format!("\"version\":{}", EditGraph::CURRENT_VERSION),
+            "\"version\":11",
+        );
+        assert_eq!(EditGraph::from_json(&version_11).unwrap(), graph);
+
+        let effect = Layer::effect(PluginEffect {
+            plugin: "org.example.glow".into(),
+            name: "Glow".into(),
+            values: [("amount".to_string(), 0.25)].into(),
+        });
+        assert_eq!(effect.name, "Glow");
+        graph.add_layer(Layer::group("Group", vec![effect]));
+        assert_eq!(
+            EditGraph::from_json(&graph.to_json().unwrap()).unwrap(),
+            graph
+        );
     }
 
     #[test]

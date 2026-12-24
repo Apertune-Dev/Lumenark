@@ -73,6 +73,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, watched folders, memory cards, and USB cameras, tethered sessions, and XMP sidecars | Exists |
 | `lumenark-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
 | `lumenark-metadata` | EXIF/IPTC read and write | Planned |
+| `lumenark-plugin` | Reads plugins and runs them in a WebAssembly sandbox (ADR-031) | Exists |
 | `lumenark-tether` | Controls cameras with libgphoto2, which it loads when needed (ADR-030). Empty on Windows | Exists |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |
@@ -185,8 +186,11 @@ See `openspec/specs/mcp-server/spec.md` for the full specification.
 - **Job queue:** persistent queue (SQLite-backed) for export batches, imports,
   and AI operations. Survives app restarts.
 
-### 7. Plugin system (post-v1.0)
+### 7. Plugin system
 
-WASM-based plugins (via `wasmtime`) for community-contributed image operations,
-export formats, and AI providers. Plugins run sandboxed and declare capabilities.
+Plugins are WebAssembly files, which `lumenark-plugin` runs with `wasmtime` in a sandbox
+(ADR-031). They add effects, which are layers. `lumenark-services` installs them and gives
+their effects to `lumenark-image`. See [`plugins.md`](plugins.md) for the interface.
+
+Export formats and AI providers as plugins are planned. They need permissions.
 Not required for v1.0 but the architecture keeps the door open.

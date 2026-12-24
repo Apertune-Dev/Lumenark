@@ -169,7 +169,7 @@ impl LumenarkApp {
         let adjustments = match layer.map(|layer| &layer.layer_type) {
             None => &graph.base,
             Some(LayerType::Adjustments(adjustments)) => adjustments,
-            Some(LayerType::Group { .. }) => &neutral,
+            Some(LayerType::Group { .. } | LayerType::Effect(_)) => &neutral,
         };
         match tab {
             DevelopTab::Light => {

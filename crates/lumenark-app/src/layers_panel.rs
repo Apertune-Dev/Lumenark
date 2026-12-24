@@ -342,6 +342,7 @@ impl LumenarkApp {
                         self.choose_tool(tool);
                     }
                 }
+                self.ui_effect_menu(ui);
             })
             .response
             .on_hover_text(format!(
@@ -554,6 +555,8 @@ impl LumenarkApp {
         ui.label(match &layer.layer_type {
             LayerType::Adjustments(adjustments) => exposure_label(adjustments.light.exposure),
             LayerType::Group { layers } => format!("({})", layers.len()),
+            // There is nothing short to say about it.
+            LayerType::Effect(_) => String::new(),
         });
         if layer.opacity < 1.0 && ui.available_width() >= MIN_NAME_WIDTH + VALUE_WIDTH {
             ui.label(format!("{:.0}%", layer.opacity * 100.0));
@@ -704,6 +707,7 @@ impl LumenarkApp {
                     });
                 }
             }
+            LayerType::Effect(effect) => self.ui_effect_settings(ui, id, effect),
             LayerType::Group { layers } => {
                 let count = layers.len();
                 ui.label(format!("Group with {count} layer{}", plural(count)));

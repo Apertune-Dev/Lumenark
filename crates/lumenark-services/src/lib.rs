@@ -33,6 +33,7 @@ mod onnx_runtime;
 mod pairs;
 mod photo_import;
 mod photo_metadata;
+mod plugins;
 mod preset_store;
 mod repair_search;
 mod repairs;
@@ -75,7 +76,7 @@ pub use layer_template::{
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,
     extend_brush_stroke, group_layers, move_layer_to, move_mask, remove_layer,
-    remove_mask_component, rename_layer, reorder_layer, set_layer_adjustments,
+    remove_mask_component, rename_layer, reorder_layer, set_effect_value, set_layer_adjustments,
     set_layer_blend_mode, set_layer_color_tag, set_layer_enabled, set_layer_opacity,
     set_mask_component_combine, set_mask_component_shape, set_mask_density,
     set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, ungroup_layers,
@@ -83,7 +84,8 @@ pub use layers::{
 pub use library::Library;
 pub use library_steps::UndoneStep;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
-pub use lumenark_image::{BitDepth, EncodeOptions, Renderer};
+pub use lumenark_image::{BitDepth, EncodeOptions, Renderer, effect_problem};
+pub use lumenark_plugin::{Manifest, Parameter, ParameterKind, Plugin, PluginError};
 #[cfg(unix)]
 pub use lumenark_tether::{
     CameraInfo, FoundCamera, Setting, SettingKind, TetherError, check_library,
@@ -98,6 +100,7 @@ pub use photo_import::{
     ImportedPhoto, find_devices, is_on_camera,
 };
 pub use photo_metadata::read_missing_descriptions;
+pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
 pub use preset_store::{Preset, PresetStore};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,
