@@ -37,6 +37,7 @@ flate2 = "1"
 half = { version = "2.7", features = ["bytemuck"] }
 moxcms = "0.8"
 tiff = { version = "0.11", default-features = false }
+image-webp = "0.2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp", "avif"] }
 # Font rasterization for text watermarks (Apache-2.0, pure Rust).
 ab_glyph = "0.2"

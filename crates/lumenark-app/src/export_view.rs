@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use eframe::egui;
 use lumenark_catalog::Catalog;
-use lumenark_core::{ColorSpace, ImageFormat, ImageId, ResizeTarget, SharpenPreset};
+use lumenark_core::{
+    ColorSpace, ImageFormat, ImageId, MetadataChoice, ResizeTarget, SharpenPreset,
+};
 use lumenark_services::{
     BitDepth, ExportJob, ExportRun, OverwritePolicy, ServiceError, builtin_presets,
 };
@@ -194,6 +196,10 @@ impl LumenarkApp {
             ui.add_space(8.0);
             ui.separator();
             ui.add_space(4.0);
+            self.ui_export_metadata_section(ui);
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(4.0);
             self.ui_export_save_section(ui);
             ui.add_space(12.0);
             ui.separator();
@@ -334,6 +340,37 @@ impl LumenarkApp {
         });
     }
 
+    fn ui_export_metadata_section(&mut self, ui: &mut egui::Ui) {
+        ui.strong("Metadata");
+        if self.settings.export_format == ImageFormat::Dng {
+            ui.weak("A copy of the original keeps all of its metadata, including the location.");
+            return;
+        }
+        let metadata = &mut self.settings.export_metadata;
+        ui.horizontal(|ui| {
+            ui.label("Include");
+            egui::ComboBox::from_id_salt("export metadata")
+                .selected_text(metadata.choice.name())
+                .show_ui(ui, |ui| {
+                    for choice in MetadataChoice::ALL {
+                        ui.selectable_value(&mut metadata.choice, choice, choice.name());
+                    }
+                });
+        });
+        if metadata.choice != MetadataChoice::Custom {
+            return;
+        }
+        let parts = &mut metadata.custom;
+        ui.checkbox(&mut parts.camera, "Camera, exposure, and date");
+        ui.checkbox(&mut parts.location, "Location (GPS)");
+        ui.checkbox(&mut parts.description, "Title and caption");
+        ui.checkbox(&mut parts.copyright, "Copyright and creator");
+        ui.checkbox(&mut parts.keywords, "Keywords");
+        ui.checkbox(&mut parts.rating, "Rating and color label");
+        ui.checkbox(&mut parts.edits, "Edits of Lumenark")
+            .on_hover_text("Others could see how you edited the photo");
+    }
+
     fn ui_export_save_section(&mut self, ui: &mut egui::Ui) {
         ui.strong("Save to");
         ui.horizontal(|ui| {
@@ -383,6 +420,7 @@ impl LumenarkApp {
             output_sharpening: self.settings.output_sharpening(),
             overwrite_policy: self.settings.export_overwrite_policy,
             watermark: self.current_watermark(),
+            metadata: self.settings.export_metadata,
         };
 
         // Exporting the open photo uses the live session, so unsaved edits
@@ -408,6 +446,7 @@ impl LumenarkApp {
             .map(|job| {
                 job.with_output_sharpening(run.output_sharpening)
                     .with_watermark(run.watermark.clone())
+                    .with_metadata(run.metadata)
             });
             match job {
                 Ok(job) => {

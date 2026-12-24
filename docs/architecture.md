@@ -70,9 +70,9 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-core` | Domain types and edit graph. No I/O | Exists |
 | `lumenark-image` | Decode photos and RAW files, render on the GPU (`wgpu`) or CPU, encode | Exists |
 | `lumenark-catalog` | SQLite schema, migrations, queries | Exists |
-| `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, memory cards, and USB cameras | Exists |
+| `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, memory cards, and USB cameras, and XMP sidecars | Exists |
 | `lumenark-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
-| `lumenark-metadata` | EXIF/IPTC/XMP read and write | Planned |
+| `lumenark-metadata` | EXIF/IPTC read and write | Planned |
 | `lumenark-import` | Watch folders | Planned |
 | `lumenark-tether` | Tethered capture (libgphoto2) | Planned |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
@@ -137,9 +137,10 @@ power-user feature — the underlying data model supports both representations.
   portable, battle-tested, and handles millions of rows.
 - Schema versioned with migrations. Catalog file is self-contained and
   backed up as a unit.
-- **XMP sidecars** written alongside originals for portability (opt-in per
-  catalog or per image). Lumenark can read XMP from Lightroom/darktable and
-  import those edit settings.
+- **XMP sidecars** written alongside originals for portability (opt-in
+  in the settings). The catalog wins (ADR-027). Metadata of
+  Lightroom/darktable is read from sidecars and photos when importing, but not
+  their edits. Exports contain the metadata of the catalog, or a part of it.
 
 ### 4. AI provider abstraction
 

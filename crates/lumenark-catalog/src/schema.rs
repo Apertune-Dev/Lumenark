@@ -16,6 +16,8 @@ const MIGRATIONS: &[&str] = &[
     HISTORY,
     PROJECTS,
     PROJECT_SETTINGS,
+    SIDECARS,
+    DESCRIPTIONS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -152,6 +154,78 @@ CREATE TABLE IF NOT EXISTS project_settings (
 );
 ";
 
+/// Version 8: which photos changed since their XMP sidecar was written.
+///
+/// `change` counts the changes, and `written` and `failed` are the latest one that was handled.
+/// `is_known` is 0 until the content of a sidecar that may exist is in the catalog. All photos
+/// start as changed, so that turning on sidecars writes one for everything that has content.
+const SIDECARS: &str = "
+CREATE TABLE sidecars (
+    image_id TEXT PRIMARY KEY,
+    change INTEGER NOT NULL DEFAULT 1,
+    written INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    is_known INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_sidecars_pending ON sidecars(image_id)
+    WHERE change > written AND change > failed;
+
+INSERT INTO sidecars (image_id) SELECT id FROM images;
+
+CREATE TRIGGER sidecar_image AFTER UPDATE OF path, rating, label, flag, edit_graph ON images
+WHEN (OLD.path, OLD.rating, OLD.label, OLD.flag, OLD.edit_graph)
+    IS NOT (NEW.path, NEW.rating, NEW.label, NEW.flag, NEW.edit_graph)
+BEGIN
+    INSERT INTO sidecars (image_id) VALUES (NEW.id)
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+
+CREATE TRIGGER sidecar_keyword_added AFTER INSERT ON keyword_images
+BEGIN
+    INSERT INTO sidecars (image_id) VALUES (NEW.image_id)
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+
+CREATE TRIGGER sidecar_keyword_removed AFTER DELETE ON keyword_images
+BEGIN
+    INSERT INTO sidecars (image_id) SELECT id FROM images WHERE id = OLD.image_id
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+
+CREATE TRIGGER sidecar_keyword_changed AFTER UPDATE OF name, parent_id ON keywords
+BEGIN
+    INSERT INTO sidecars (image_id) SELECT DISTINCT image_id FROM keyword_images WHERE TRUE
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+
+CREATE TRIGGER sidecar_image_deleted AFTER DELETE ON images
+BEGIN
+    DELETE FROM sidecars WHERE image_id = OLD.id;
+END;
+";
+
+/// Version 9: texts and the place that describe photos, and whether the capture time is known.
+const DESCRIPTIONS: &str = "
+ALTER TABLE images ADD COLUMN title TEXT;
+ALTER TABLE images ADD COLUMN caption TEXT;
+ALTER TABLE images ADD COLUMN copyright TEXT;
+ALTER TABLE images ADD COLUMN creator TEXT;
+ALTER TABLE images ADD COLUMN latitude REAL;
+ALTER TABLE images ADD COLUMN longitude REAL;
+ALTER TABLE images ADD COLUMN has_capture_time INTEGER NOT NULL DEFAULT 0;
+
+CREATE TRIGGER sidecar_description
+AFTER UPDATE OF title, caption, copyright, creator, latitude, longitude, captured_at ON images
+WHEN (OLD.title, OLD.caption, OLD.copyright, OLD.creator, OLD.latitude, OLD.longitude,
+      OLD.captured_at)
+    IS NOT (NEW.title, NEW.caption, NEW.copyright, NEW.creator, NEW.latitude, NEW.longitude,
+      NEW.captured_at)
+BEGIN
+    INSERT INTO sidecars (image_id) VALUES (NEW.id)
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+";
+
 /// Initialize a new catalog database with the current schema.
 pub fn initialize(conn: &Connection) -> Result<(), CatalogError> {
     apply(conn, MIGRATIONS, 0)
@@ -270,6 +344,20 @@ mod tests {
             .query_row(query, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
             .unwrap();
         assert_eq!(row, (0, 0, true));
+    }
+
+    #[test]
+    fn test_photos_of_older_catalogs_have_no_sidecar_yet() {
+        let conn = v1_catalog();
+        conn.execute(
+            "INSERT INTO images VALUES ('id', '/a.jpg', 'a.jpg', 3, 2, 'jpeg', 'h', 't', 'edits')",
+            [],
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        let sql = "SELECT COUNT(*) FROM sidecars WHERE change > written AND NOT is_known";
+        let count: i64 = conn.query_row(sql, [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 1);
     }
 
     #[test]

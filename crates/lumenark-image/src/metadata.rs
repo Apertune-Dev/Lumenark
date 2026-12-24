@@ -7,7 +7,7 @@ use std::path::Path;
 use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
 use image::metadata::Orientation as FileOrientation;
-use lumenark_core::ColorSpace;
+use lumenark_core::{ColorSpace, MetadataParts, is_same_location};
 
 use crate::lens::Shot;
 
@@ -21,6 +21,8 @@ pub struct Metadata {
     /// without a preview image.
     exif: Option<Vec<u8>>,
     orientation: Orientation,
+    /// Complete XMP for an export. Not the one of the photo, which could be outdated.
+    xmp: Option<String>,
 }
 
 /// How the camera was held, as the number that EXIF data uses.
@@ -81,6 +83,7 @@ impl Metadata {
         Self {
             exif: exif.map(without_pixel_data),
             orientation,
+            xmp: None,
         }
     }
 
@@ -101,6 +104,56 @@ impl Metadata {
 
     pub(crate) fn exif(&self) -> Option<Vec<u8>> {
         self.exif.clone()
+    }
+
+    pub(crate) fn xmp(&self) -> Option<Vec<u8>> {
+        self.xmp.clone().map(String::into_bytes)
+    }
+
+    /// Metadata for an export with the chosen parts.
+    ///
+    /// EXIF data that contradicts `current` is left out. `xmp` contains the current values.
+    pub fn for_export(
+        &self,
+        parts: MetadataParts,
+        current: &ExifInfo,
+        xmp: Option<String>,
+    ) -> Self {
+        let mut result = self.clone();
+        result.xmp = xmp;
+        result.exif = self.exif.clone().and_then(without_blocks);
+        let Some(exif) = &result.exif else {
+            return result;
+        };
+        let stored = ExifInfo::read(exif.clone());
+        let is_kept = |tag| {
+            let kind = kind_of(tag);
+            let is_chosen = match kind {
+                Kind::Camera | Kind::Time => parts.camera,
+                Kind::Description => parts.description,
+                Kind::Copyright | Kind::Creator => parts.copyright,
+                Kind::Keywords => parts.keywords,
+                Kind::Rating => parts.rating,
+                Kind::Location => parts.location,
+            };
+            is_chosen && !stored.is_outdated(kind, current) && !BLOCKS.contains(&tag.number())
+        };
+        let is_complete = result.fields().iter().all(|field| is_kept(field.tag));
+        // Writing the data again would damage the notes of the manufacturer, which can also
+        // contain anything.
+        let has_everything = MetadataParts {
+            edits: false,
+            ..parts
+        } == MetadataParts::ALL;
+        if !is_complete || !has_everything {
+            let is_kept = |tag| tag != exif::Tag::MakerNote && is_kept(tag);
+            result.exif = exif::Reader::new()
+                .read_raw(exif.clone())
+                .ok()
+                .filter(|exif| exif.fields().any(|field| is_kept(field.tag)))
+                .and_then(|exif| rewrite(&exif, is_kept));
+        }
+        result
     }
 
     /// State whether the colors are sRGB. Anything else is only described by a profile.
@@ -208,11 +261,184 @@ impl Metadata {
     }
 }
 
+/// Tags of RAW files with metadata in other formats: XMP, IPTC, and resources of Photoshop.
+/// They can contain anything, and older values than the catalog.
+const BLOCKS: [u16; 3] = [700, 0x83bb, 0x8649];
+
+/// Remove [`BLOCKS`] without moving anything else, because the notes of the manufacturer refer
+/// to positions. `None` if the data is damaged.
+fn without_blocks(mut exif: Vec<u8>) -> Option<Vec<u8>> {
+    const ENTRY: usize = 12;
+    let is_little = exif.starts_with(b"II");
+    let number = |data: &[u8], position: usize, length: usize| {
+        let bytes = data.get(position..position.checked_add(length)?)?;
+        let add = |number: usize, byte: &u8| number << 8 | usize::from(*byte);
+        Some(if is_little {
+            bytes.iter().rev().fold(0, add)
+        } else {
+            bytes.iter().fold(0, add)
+        })
+    };
+    let start = number(&exif, 4, 4)?;
+    let count = number(&exif, start, 2)?;
+    let mut position = start + 2;
+    // The position of the next directory follows the entries.
+    let mut end = position + count * ENTRY + 4;
+    exif.get(position..end)?;
+    let mut left = count;
+    while position + ENTRY < end {
+        let tag = number(&exif, position, 2)?;
+        if !BLOCKS.iter().any(|block| usize::from(*block) == tag) {
+            position += ENTRY;
+            continue;
+        }
+        let size = match number(&exif, position + 2, 2)? {
+            1 | 2 | 6 | 7 => 1,
+            3 | 8 => 2,
+            4 | 9 | 11 | 13 => 4,
+            _ => 8,
+        };
+        let length = number(&exif, position + 4, 4)?.checked_mul(size)?;
+        if length > 4 {
+            let content = number(&exif, position + 8, 4)?;
+            exif.get_mut(content..content.checked_add(length)?)?.fill(0);
+        }
+        exif.copy_within(position + ENTRY..end, position);
+        exif[end - ENTRY..end].fill(0);
+        end -= ENTRY;
+        left -= 1;
+    }
+    let left = u16::try_from(left).ok()?;
+    exif[start..start + 2].copy_from_slice(&if is_little {
+        left.to_le_bytes()
+    } else {
+        left.to_be_bytes()
+    });
+    Some(exif)
+}
+
+/// What EXIF data and the catalog both describe.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ExifInfo {
+    pub captured_at: Option<NaiveDateTime>,
+    /// Latitude and longitude in degrees.
+    pub location: Option<[f64; 2]>,
+    pub creator: Option<String>,
+    pub copyright: Option<String>,
+    pub description: Option<String>,
+    pub rating: Option<u8>,
+}
+
+impl ExifInfo {
+    pub(crate) fn read(exif: Vec<u8>) -> Self {
+        let Ok(exif) = exif::Reader::new().read_raw(exif) else {
+            return Self::default();
+        };
+        let find = |tag| Some(&exif.get_field(tag, exif::In::PRIMARY)?.value);
+        let text = |tag| {
+            let exif::Value::Ascii(texts) = find(tag)? else {
+                return None;
+            };
+            let text = String::from_utf8_lossy(texts.first()?);
+            let text = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+            (!text.is_empty()).then(|| text.to_string())
+        };
+        let degrees = |tag, direction, negative| {
+            let exif::Value::Rational(values) = find(tag)? else {
+                return None;
+            };
+            let units = values.iter().zip([1.0, 60.0, 3600.0]);
+            let value: f64 = units.map(|(value, unit)| value.to_f64() / unit).sum();
+            let is_negative = text(direction)?.eq_ignore_ascii_case(negative);
+            Some(if is_negative { -value } else { value })
+        };
+        let latitude = degrees(exif::Tag::GPSLatitude, exif::Tag::GPSLatitudeRef, "S");
+        let longitude = degrees(exif::Tag::GPSLongitude, exif::Tag::GPSLongitudeRef, "W");
+        // Cameras without a signal write zeros, or fractions of zero.
+        let is_real = |[latitude, longitude]: &[f64; 2]| {
+            latitude.abs() <= 90.0
+                && longitude.abs() <= 180.0
+                && (*latitude != 0.0 || *longitude != 0.0)
+        };
+        let location = latitude.zip(longitude).map(|(a, b)| [a, b]);
+        Self {
+            location: location.filter(is_real),
+            creator: text(exif::Tag::Artist),
+            copyright: text(exif::Tag::Copyright),
+            description: text(exif::Tag::ImageDescription),
+            rating: find(RATING).and_then(|value| u8::try_from(value.get_uint(0)?).ok()),
+            captured_at: capture_time(&exif),
+        }
+    }
+
+    /// Whether `current` has another value of a kind.
+    fn is_outdated(&self, kind: Kind, current: &Self) -> bool {
+        let differs = |old: &Option<String>, new: &Option<String>| new.is_some() && old != new;
+        match kind {
+            Kind::Creator => differs(&self.creator, &current.creator),
+            Kind::Copyright => differs(&self.copyright, &current.copyright),
+            Kind::Description => differs(&self.description, &current.description),
+            Kind::Rating => current.rating.is_some() && self.rating != current.rating,
+            Kind::Location => current.location.is_some_and(|new| {
+                let old = self.location;
+                old.is_none_or(|old| !is_same_location(old, new))
+            }),
+            Kind::Time => {
+                let seconds = |time: NaiveDateTime| time.and_utc().timestamp();
+                let new = current.captured_at.map(seconds);
+                new.is_some() && self.captured_at.map(seconds) != new
+            }
+            Kind::Camera | Kind::Keywords => false,
+        }
+    }
+}
+
+/// The rating of Windows, which `exif` does not know.
+const RATING: exif::Tag = exif::Tag(exif::Context::Tiff, 0x4746);
+
+/// What a value describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Camera,
+    /// When the photo was taken.
+    Time,
+    Description,
+    Copyright,
+    Creator,
+    Keywords,
+    Rating,
+    Location,
+}
+
+fn kind_of(tag: exif::Tag) -> Kind {
+    match (tag.context(), tag.number()) {
+        (exif::Context::Gps, _) => Kind::Location,
+        // Dates, their fractions, and their time zones.
+        (_, 0x0132 | 0x9003 | 0x9004 | 0x9010..=0x9012 | 0x9290..=0x9292) => Kind::Time,
+        // The last ones are the names of the camera's owner and of Windows.
+        (_, 0x013b | 0xa430 | 0x9c9d) => Kind::Creator,
+        (_, 0x8298) => Kind::Copyright,
+        // Image description, user comment, and title, comment, and subject of Windows.
+        (_, 0x010e | 0x9286 | 0x9c9b | 0x9c9c | 0x9c9f) => Kind::Description,
+        (_, 0x9c9e) => Kind::Keywords,
+        (_, 0x4746 | 0x4749) => Kind::Rating,
+        _ => Kind::Camera,
+    }
+}
+
 /// Read EXIF data of the file at `path`, which `decoder` has opened. Damaged data counts as
 /// missing, because it must not prevent opening the photo.
 pub(crate) fn read_exif(decoder: &mut impl ImageDecoder, path: &Path) -> Option<Vec<u8>> {
     let exif = decoder.exif_metadata().ok().flatten();
     exif.or_else(|| tiff_exif(path))
+}
+
+/// XMP of a TIFF file. The decoder of `image` refuses it if the image is smaller.
+pub(crate) fn tiff_xmp(path: &Path) -> Option<Vec<u8>> {
+    let file = std::io::BufReader::new(File::open(path).ok()?);
+    let mut decoder = tiff::decoder::Decoder::new(file).ok()?;
+    let tag = tiff::tags::Tag::Unknown(crate::tiff_file::XMP);
+    decoder.get_tag(tag).ok()?.into_u8_vec().ok()
 }
 
 /// EXIF data of a TIFF file, which the decoder does not return. `None` for other files.
@@ -275,8 +501,7 @@ fn rewrite(exif: &exif::Exif, is_kept: impl Fn(exif::Tag) -> bool) -> Option<Vec
 
 /// When a photo was taken, according to its EXIF data. `None` if this is missing or
 /// not a real date, as with a camera whose clock was never set.
-pub(crate) fn capture_time(exif: Vec<u8>) -> Option<NaiveDateTime> {
-    let exif = exif::Reader::new().read_raw(exif).ok()?;
+fn capture_time(exif: &exif::Exif) -> Option<NaiveDateTime> {
     let read =
         |tag| {
             let field = exif.get_field(tag, exif::In::PRIMARY)?;
@@ -422,13 +647,13 @@ mod tests {
             let mut exif = b"MM\0\x2a\0\0\0\x08\0\x01".to_vec();
             exif.extend([0x01, 0x32, 0, 2, 0, 0, 0, 20, 0, 0, 0, 26, 0, 0, 0, 0]);
             exif.extend(date);
-            capture_time(exif)
+            ExifInfo::read(exif).captured_at
         };
         let expected = NaiveDate::from_ymd_opt(2025, 3, 14).and_then(|d| d.and_hms_opt(19, 12, 5));
         assert_eq!(with_date(b"2025:03:14 19:12:05\0"), expected);
         assert_eq!(with_date(b"0000:00:00 00:00:00\0"), None);
         assert_eq!(with_date(b"                   \0"), None);
-        assert_eq!(capture_time(Vec::new()), None);
+        assert_eq!(ExifInfo::read(Vec::new()).captured_at, None);
     }
 
     #[test]

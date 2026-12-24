@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::xmp::XmpError;
 use lumenark_catalog::CatalogError;
 use lumenark_core::LayerId;
 use lumenark_image::ImageError;
@@ -17,6 +18,15 @@ pub enum ServiceError {
 
     #[error(transparent)]
     Io(#[from] std::io::Error),
+
+    #[error(transparent)]
+    Xmp(#[from] XmpError),
+
+    #[error("The photo is missing, or its drive is not connected")]
+    PhotoMissing,
+
+    #[error("The sidecar contains metadata that is not in the library")]
+    UnreadSidecar(PathBuf),
 
     #[error("The backup disappeared: {0}")]
     BackupMissing(PathBuf),

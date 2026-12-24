@@ -12,7 +12,7 @@ use lumenark_core::{
     WatermarkConfig, WatermarkPosition,
 };
 use lumenark_image::{Display, ImageError, Profile};
-use lumenark_services::{BackupSettings, BitDepth, EncodeOptions};
+use lumenark_services::{BackupSettings, BitDepth, EncodeOptions, SidecarSettings};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
@@ -48,12 +48,14 @@ pub struct Settings {
     pub export_sharpen_amount: f32,
     /// What to do when the export destination already exists.
     pub export_overwrite_policy: lumenark_services::OverwritePolicy,
+    pub export_metadata: lumenark_core::ExportMetadata,
     pub screen: Screen,
     pub soft_proof: SoftProofSettings,
     pub watermark: WatermarkSettings,
     pub ai: AiSettings,
     pub import: ImportSettings,
     pub backup: BackupSettings,
+    pub sidecars: SidecarSettings,
     /// Whether the Develop module shows the photos of the library.
     pub show_filmstrip: bool,
     /// Which tools the Develop module shows.
@@ -183,12 +185,14 @@ impl Default for Settings {
             export_sharpen_preset: None,
             export_sharpen_amount: 30.0,
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
+            export_metadata: lumenark_core::ExportMetadata::default(),
             screen: Screen::default(),
             soft_proof: SoftProofSettings::default(),
             watermark: WatermarkSettings::default(),
             ai: AiSettings::default(),
             import: ImportSettings::default(),
             backup: BackupSettings::default(),
+            sidecars: SidecarSettings::default(),
             show_filmstrip: true,
             develop_tab: DevelopTab::default(),
             dock: default_dock(),

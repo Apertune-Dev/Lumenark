@@ -30,6 +30,7 @@ mod repair_tool;
 mod screen_map;
 mod settings;
 mod shortcuts;
+mod sidecar_writer;
 mod tasks;
 mod theme;
 mod thumbnail_textures;

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
 use lumenark_core::{
-    Adjustments, ColorSpace, EditGraph, Layer, Mask, MaskCombine, MaskComponent, MaskShape,
-    MixerColor, OutputSharpening, SharpenPreset,
+    Adjustments, ColorSpace, EditGraph, ExportMetadata, Layer, Mask, MaskCombine, MaskComponent,
+    MaskShape, MetadataChoice, MetadataParts, MixerColor, OutputSharpening, SharpenPreset,
 };
 use lumenark_services::{
     BitDepth, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome, OverwritePolicy, Renderer,
@@ -693,4 +693,83 @@ fn pickers_subjects_and_layer_thumbnails_see_repairs() {
     assert!(thumbnail(&session)[1].abs_diff(120) <= 1);
     let [blemish, blue] = subject(&session);
     assert!(blemish < 50 && blue > 200, "{blemish}, {blue}");
+}
+
+const SIDECAR: &str = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+      xmlns:exif="http://ns.adobe.com/exif/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+      xmp:Rating="RATING" exif:GPSLatitude="41,54N" exif:GPSLongitude="12,30E"
+      xmp:CreateDate="2020-02-03T04:05:06">
+    <dc:subject><rdf:Bag><rdf:li>Rome</rdf:li></rdf:Bag></dc:subject>
+    <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Forum</rdf:li></rdf:Alt></dc:title>
+  </rdf:Description></rdf:RDF>"#;
+
+#[test]
+fn metadata_travels_with_exports_and_is_imported_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = write_png(dir.path(), "a.png");
+    let sidecar = SIDECAR.replace("RATING", "4");
+    std::fs::write(dir.path().join("a.png.xmp"), sidecar).unwrap();
+    let catalog = Catalog::in_memory().unwrap();
+    let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+    session.set_adjustments(Adjustments::with_exposure(-1.0));
+    session.save(&catalog).unwrap();
+    let id = session.image_ref().id;
+    // Changed in the library while the photo is open.
+    catalog.set_rating(&[id], 5).unwrap();
+
+    let export = |name: &str, metadata| {
+        let path = dir.path().join(name);
+        let policy = OverwritePolicy::Error;
+        let job = ExportJob::new(Some(&catalog), &session, &path, OPTIONS, policy).unwrap();
+        let job = job.with_metadata(metadata);
+        job.run(&Renderer::cpu()).unwrap();
+        path
+    };
+    let all = ExportMetadata::default();
+    let exported = export("b.jpg", all);
+    let info = lumenark_image::photo_info(&exported).unwrap();
+    let xmp = info.xmp.unwrap();
+    for part in [
+        "xmp:Rating=\"5\"",
+        "<rdf:li>Rome</rdf:li>",
+        "Forum",
+        "41,54.",
+    ] {
+        assert!(xmp.contains(part), "{part}");
+    }
+    assert!(!xmp.contains("EditGraph"));
+    let custom = ExportMetadata {
+        choice: MetadataChoice::Custom,
+        custom: MetadataParts {
+            location: false,
+            ..MetadataParts::ALL
+        },
+    };
+    let file = std::fs::read(export("c.jpg", custom)).unwrap();
+    let file = String::from_utf8_lossy(&file);
+    assert!(file.contains("Forum") && !file.contains("GPS"));
+
+    // Another photo application only gets the exported file.
+    let other = Catalog::in_memory().unwrap();
+    let session = open_image(Some(&other), &Renderer::cpu(), &exported).unwrap();
+    let image = session.image_ref();
+    assert_eq!((image.rating, image.has_capture_time), (5, true));
+    assert_eq!(image.description.title.as_deref(), Some("Forum"));
+    assert_eq!(image.description.location, Some([41.9, 12.5]));
+    let time = image.captured_at.unwrap().to_string();
+    assert_eq!(time, "2020-02-03 04:05:06");
+    assert_eq!(other.keyword_names(image.id).unwrap(), [["Rome"]]);
+    assert!(other.pending_sidecars(1).unwrap().is_empty());
+
+    // Sidecars come first, and the photo completes them.
+    let text = SIDECAR
+        .replace("RATING", "1")
+        .replace("dc:title", "dc:other");
+    std::fs::write(dir.path().join("b.jpg.xmp"), text).unwrap();
+    let another = Catalog::in_memory().unwrap();
+    let session = open_image(Some(&another), &Renderer::cpu(), &exported).unwrap();
+    assert_eq!(session.image_ref().rating, 1);
+    let title = session.image_ref().description.title.as_deref();
+    assert_eq!(title, Some("Forum"));
 }

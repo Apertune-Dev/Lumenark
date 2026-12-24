@@ -1,0 +1,699 @@
+//! XMP sidecars: files next to photos that share ratings, keywords, and edits with other
+//! applications.
+//!
+//! The catalog wins (ADR-027). Sidecars are read only when a photo is added to it or when the user
+//! asks for it, and written after changes if the user wants that.
+
+use std::ffi::OsString;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Instant;
+
+use lumenark_catalog::{Catalog, HistorySave, PendingSidecar, PhotoMetadata};
+use lumenark_core::{EditGraph, Flag, ImageFormat, ImageId, ImageRef};
+use lumenark_image::photo_info;
+use serde::{Deserialize, Serialize};
+use tracing::{debug, info, warn};
+
+use crate::error::ServiceError;
+use crate::history::History;
+use crate::photo_import::FailedFile;
+use crate::photo_metadata::fill_from_photo;
+use crate::xmp::{Sidecar, contains_description, read, update};
+
+/// How many photos are recorded as written at once.
+const BATCH: usize = 50;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SidecarSettings {
+    /// Whether changes are written. Sidecars are always read when importing.
+    pub writes: bool,
+    pub naming: SidecarNaming,
+}
+
+/// How new sidecars are called. Existing ones keep their names.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SidecarNaming {
+    /// `photo.cr3.xmp`, so that photos with the same name do not share one.
+    #[default]
+    WithExtension,
+    /// `photo.xmp` for RAW photos. Lightroom finds no others, and stores metadata of other
+    /// formats inside of the photo.
+    WithoutExtension,
+}
+
+impl SidecarNaming {
+    pub const ALL: [Self; 2] = [Self::WithExtension, Self::WithoutExtension];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::WithExtension => "photo.cr3.xmp (darktable, digiKam)",
+            Self::WithoutExtension => "photo.xmp (Lightroom, Capture One)",
+        }
+    }
+}
+
+/// What writing sidecars did.
+#[derive(Debug, Clone, Default)]
+pub struct SidecarReport {
+    pub written: usize,
+    pub failed: Vec<FailedFile>,
+    /// Photos that were not found, so nothing was written.
+    pub missing: usize,
+    /// Sidecars that nobody read and that contain something the catalog does not. The user must
+    /// decide what happens with them.
+    pub unread: Vec<(ImageId, PathBuf)>,
+}
+
+/// What reading sidecars again did.
+#[derive(Debug, Clone, Default)]
+pub struct ReimportReport {
+    pub replaced: Vec<ImageId>,
+    /// Photos without a sidecar, and virtual copies, which never have one.
+    pub without_sidecar: usize,
+    /// Photos whose sidecar has edits of another virtual copy, which were not used.
+    pub edits_of_others: usize,
+    pub failed: Vec<FailedFile>,
+}
+
+/// Whether other applications store the metadata of a format in `photo.xmp`. They write it into
+/// all other files.
+fn uses_short_name(path: &Path) -> bool {
+    let extension = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+    let format = ImageFormat::from_extension(extension);
+    format.is_some_and(|format| format.is_raw() && format != ImageFormat::Dng)
+}
+
+fn name_for(photo: &Path, naming: SidecarNaming) -> PathBuf {
+    if naming == SidecarNaming::WithoutExtension && uses_short_name(photo) {
+        return photo.with_extension("xmp");
+    }
+    let mut name = OsString::from(photo);
+    name.push(".xmp");
+    PathBuf::from(name)
+}
+
+/// Existing sidecars of a photo, the latest one first.
+fn find(photo: &Path) -> Vec<PathBuf> {
+    let mut names = vec![name_for(photo, SidecarNaming::WithExtension)];
+    // The short name can belong to a RAW photo with the same name.
+    if uses_short_name(photo) || !has_raw_sibling(photo) {
+        names.push(photo.with_extension("xmp"));
+    }
+    let existing = names.into_iter().filter_map(|path| {
+        // Windows and macOS find both.
+        let path = [path.clone(), path.with_extension("XMP")]
+            .into_iter()
+            .find(|path| path.is_file())?;
+        let modified = path.metadata().and_then(|metadata| metadata.modified());
+        Some((modified.ok(), path))
+    });
+    let mut existing: Vec<_> = existing.collect();
+    existing.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+    existing.into_iter().map(|(_, path)| path).collect()
+}
+
+fn has_raw_sibling(photo: &Path) -> bool {
+    ImageFormat::SUPPORTED_EXTENSIONS.iter().any(|extension| {
+        let names = [extension.to_string(), extension.to_uppercase()];
+        names
+            .map(|name| photo.with_extension(name))
+            .iter()
+            .any(|sibling| uses_short_name(sibling) && sibling != photo && sibling.is_file())
+    })
+}
+
+pub(crate) fn is_sidecar(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("xmp"))
+}
+
+/// Read the latest sidecar of a photo. `None` if it has none.
+pub(crate) fn read_for(photo: &Path) -> Result<Option<Sidecar>, FailedFile> {
+    let Some(path) = find(photo).into_iter().next() else {
+        return Ok(None);
+    };
+    match read_file(&path) {
+        Ok(sidecar) => {
+            debug!(path = %path.display(), "Read sidecar");
+            Ok(Some(sidecar))
+        }
+        Err(e) => {
+            warn!(path = %path.display(), error = %e, "Failed to read sidecar");
+            let reason = e.to_string();
+            Err(FailedFile { path, reason })
+        }
+    }
+}
+
+/// Replace what the catalog knows about photos with the content of their sidecars. Edits are
+/// replaced only by those of Lumenark, and can be undone.
+pub fn reimport_sidecars(
+    catalog: &Catalog,
+    ids: &[ImageId],
+) -> Result<ReimportReport, ServiceError> {
+    let mut report = ReimportReport::default();
+    for id in ids {
+        let (image, graph) = catalog.get_image(*id)?;
+        if !is_first(catalog, &image)? {
+            report.without_sidecar += 1;
+            continue;
+        }
+        let mut metadata = match read_for(&image.path) {
+            Ok(Some(mut sidecar)) => {
+                if is_of_other_copy(&image, &sidecar) && sidecar.metadata.edits.take().is_some() {
+                    report.edits_of_others += 1;
+                }
+                sidecar.metadata
+            }
+            Ok(None) => {
+                report.without_sidecar += 1;
+                continue;
+            }
+            Err(e) => {
+                report.failed.push(e);
+                continue;
+            }
+        };
+        // Like when importing it.
+        match photo_info(&image.path) {
+            Ok(info) => fill_from_photo(&mut metadata, &image.path, &info),
+            Err(_) => metadata.description.fill(image.description),
+        }
+        if let Some(mut edits) = metadata.edits.clone() {
+            edits.image_id = *id;
+            let mut history = History::load_from(catalog, *id, &graph)?;
+            history.finish_step(&edits);
+            let (new_entries, renamed) = history.pending_save();
+            let save = HistorySave {
+                graph: &edits,
+                position: history.current_position(),
+                new_entries: &new_entries,
+                renamed: &renamed,
+            };
+            catalog.save_history(*id, &save)?;
+        }
+        catalog.replace_metadata(*id, &metadata)?;
+        report.replaced.push(*id);
+    }
+    Ok(report)
+}
+
+/// Whether an entry is the first one of its file. There is one sidecar for a file, and it does not
+/// contain virtual copies.
+fn is_first(catalog: &Catalog, image: &ImageRef) -> Result<bool, ServiceError> {
+    let first = catalog.find_by_path(&image.path)?;
+    Ok(first.is_some_and(|first| first.id == image.id))
+}
+
+/// Whether a sidecar was written for the first entry of a photo, which was removed since then.
+/// Those of other catalogs have unknown IDs, too, but belong to first entries.
+fn is_of_other_copy(image: &ImageRef, sidecar: &Sidecar) -> bool {
+    let id = image.id.to_string();
+    image.variant > 0 && sidecar.variant.as_ref().is_some_and(|other| *other != id)
+}
+
+fn read_file(path: &Path) -> Result<Sidecar, ServiceError> {
+    Ok(read(&std::fs::read_to_string(path)?)?)
+}
+
+/// Copy the sidecars of a photo that was copied. Returns those that the copy has now. Existing
+/// files are not replaced.
+pub(crate) fn copy_all(photo: &Path, copy: &Path) -> Result<Vec<PathBuf>, FailedFile> {
+    let mut copied = Vec::new();
+    for path in find(photo) {
+        let has_short_name = path.file_stem() == photo.file_stem();
+        let target = if has_short_name {
+            copy.with_extension("xmp")
+        } else {
+            name_for(copy, SidecarNaming::WithExtension)
+        };
+        match copy_new(&path, &target) {
+            Ok(true) => copied.push(path),
+            Ok(false) => {}
+            Err(e) => {
+                let reason = format!("The sidecar was not copied: {e}");
+                return Err(FailedFile { path, reason });
+            }
+        }
+    }
+    Ok(copied)
+}
+
+/// Returns whether the target has the same content now.
+fn copy_new(from: &Path, to: &Path) -> std::io::Result<bool> {
+    let content = std::fs::read(from)?;
+    let file = std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(to);
+    match file {
+        Ok(mut file) => {
+            let result = file.write_all(&content).and_then(|()| file.sync_all());
+            if result.is_err() {
+                let _ = std::fs::remove_file(to);
+            }
+            result?;
+        }
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    Ok(std::fs::read(to)? == content)
+}
+
+/// Write the sidecars of all photos that changed since the last time.
+///
+/// Stops when `is_cancelled` is set or at `deadline`. The rest stays for the next time.
+pub fn write_sidecars(
+    catalog: &Catalog,
+    naming: SidecarNaming,
+    is_cancelled: &AtomicBool,
+    deadline: Option<Instant>,
+) -> Result<SidecarReport, ServiceError> {
+    let mut report = SidecarReport::default();
+    let is_over = || {
+        is_cancelled.load(Ordering::Relaxed) || deadline.is_some_and(|time| Instant::now() > time)
+    };
+    while !is_over() {
+        let pending = catalog.pending_sidecars(BATCH)?;
+        if pending.is_empty() {
+            break;
+        }
+        let (mut written, mut failed) = (Vec::new(), Vec::new());
+        for photo in pending {
+            if is_over() {
+                break;
+            }
+            match write_one(catalog, photo, naming, &mut report) {
+                Ok(()) => written.push(photo),
+                Err((_, ServiceError::PhotoMissing)) => {
+                    report.missing += 1;
+                    failed.push(photo);
+                }
+                Err((_, ServiceError::UnreadSidecar(path))) => {
+                    report.unread.push((photo.image, path));
+                    failed.push(photo);
+                }
+                Err((path, e)) => {
+                    warn!(path = %path.display(), error = %e, "Failed to write sidecar");
+                    let reason = e.to_string();
+                    report.failed.push(FailedFile { path, reason });
+                    failed.push(photo);
+                }
+            }
+        }
+        catalog.finish_sidecars(&written, &failed)?;
+    }
+    if report.written > 0 {
+        info!(count = report.written, "Wrote sidecars");
+    }
+    Ok(report)
+}
+
+fn write_one(
+    catalog: &Catalog,
+    pending: PendingSidecar,
+    naming: SidecarNaming,
+    report: &mut SidecarReport,
+) -> Result<(), (PathBuf, ServiceError)> {
+    let read_photo = || -> Result<_, ServiceError> {
+        let (image, graph) = catalog.get_image(pending.image)?;
+        Ok((is_first(catalog, &image)?, image, graph))
+    };
+    let (is_first, image, graph) = read_photo().map_err(|e| (PathBuf::new(), e))?;
+    if !is_first {
+        return Ok(());
+    }
+    let written = write_photo(catalog, pending, (&image, &graph), naming);
+    report.written += written.map_err(|e| (image.path, e))?;
+    Ok(())
+}
+
+/// Returns the number of files that changed.
+fn write_photo(
+    catalog: &Catalog,
+    pending: PendingSidecar,
+    photo: (&ImageRef, &EditGraph),
+    naming: SidecarNaming,
+) -> Result<usize, ServiceError> {
+    let path = &photo.0.path;
+    if !path.is_file() {
+        return Err(ServiceError::PhotoMissing);
+    }
+    let metadata = metadata_of(Some(catalog), photo)?;
+    let mut targets = find(path);
+    if !pending.is_known {
+        for target in &targets {
+            let sidecar = read_file(target)?;
+            if sidecar.has_unreadable_edits() || has_more(&sidecar.metadata, &metadata) {
+                return Err(ServiceError::UnreadSidecar(target.clone()));
+            }
+        }
+    }
+    if targets.is_empty() {
+        if metadata.is_empty() {
+            return Ok(0);
+        }
+        targets.push(name_for(path, naming));
+    }
+    let mut written = 0;
+    for target in targets {
+        let existing = match std::fs::read_to_string(&target) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        let text = update(existing.as_deref(), &metadata, pending.image)?;
+        if existing.is_none_or(|existing| existing != text) {
+            replace(&target, &text)?;
+            written += 1;
+        }
+    }
+    Ok(written)
+}
+
+/// Whether replacing the metadata in a file would lose something.
+fn has_more(file: &PhotoMetadata, catalog: &PhotoMetadata) -> bool {
+    let is_known = |names: &Vec<String>| {
+        let names = names.join("/").to_lowercase();
+        let mut known = catalog.keywords.iter();
+        known.any(|known| known.join("/").to_lowercase() == names)
+    };
+    let edits = |metadata: &PhotoMetadata| {
+        let edits = metadata.edits.clone();
+        edits.map(|graph| EditGraph {
+            image_id: ImageId(Default::default()),
+            ..graph
+        })
+    };
+    let is_unrated = file.rating == 0 || file.rating == catalog.rating;
+    let is_unlabeled = file.label.is_none() || file.label == catalog.label;
+    let is_unflagged = file.flag == Flag::None || file.flag == catalog.flag;
+    let is_unedited = file.edits.is_none() || edits(file) == edits(catalog);
+    let has_same = is_unrated && is_unlabeled && is_unflagged && is_unedited;
+    !has_same || !file.keywords.iter().all(is_known) || !contains_description(catalog, file)
+}
+
+/// What the catalog knows about a photo.
+pub(crate) fn metadata_of(
+    catalog: Option<&Catalog>,
+    (image, graph): (&ImageRef, &EditGraph),
+) -> Result<PhotoMetadata, ServiceError> {
+    let keywords = catalog.map(|catalog| catalog.keyword_names(image.id));
+    let mut keywords = keywords.transpose()?.unwrap_or_default();
+    keywords.sort();
+    Ok(PhotoMetadata {
+        rating: image.rating,
+        label: image.label,
+        flag: image.flag,
+        keywords,
+        edits: (*graph != EditGraph::new(image.id)).then(|| graph.clone()),
+        description: image.description.clone(),
+        captured_at: image.captured_at.filter(|_| image.has_capture_time),
+    })
+}
+
+/// Replace a file completely or not at all.
+fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    static NUMBER: AtomicU64 = AtomicU64::new(0);
+    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let process = std::process::id();
+    // Hidden, and not a sidecar for any application.
+    let partial = path.with_file_name(format!(".{name}.{process}-{number}.partial"));
+    let result = std::fs::File::create_new(&partial).and_then(|mut file| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    });
+    let result = result.and_then(|()| std::fs::rename(&partial, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use lumenark_core::ColorLabel;
+
+    use super::*;
+
+    struct Setup {
+        dir: tempfile::TempDir,
+        catalog: Catalog,
+    }
+
+    impl Setup {
+        fn new() -> Self {
+            Self {
+                dir: tempfile::tempdir().unwrap(),
+                catalog: Catalog::in_memory().unwrap(),
+            }
+        }
+
+        fn path(&self, name: &str) -> PathBuf {
+            self.dir.path().join(name)
+        }
+
+        fn photo(&self, name: &str) -> ImageId {
+            let path = self.path(name);
+            std::fs::write(&path, name).unwrap();
+            let image = ImageRef::new(path, 6, 4, ImageFormat::Cr3, name.into());
+            self.catalog.insert_image(&image).unwrap();
+            image.id
+        }
+
+        fn write(&self, naming: SidecarNaming) -> SidecarReport {
+            write_sidecars(&self.catalog, naming, &AtomicBool::new(false), None).unwrap()
+        }
+
+        fn read(&self, name: &str) -> PhotoMetadata {
+            read_file(&self.path(name)).unwrap().metadata
+        }
+
+        fn files(&self) -> Vec<String> {
+            let entries = std::fs::read_dir(self.dir.path()).unwrap();
+            let names = entries.map(|e| e.unwrap().file_name().into_string().unwrap());
+            let mut names: Vec<_> = names.collect();
+            names.sort();
+            names
+        }
+    }
+
+    const LONG: SidecarNaming = SidecarNaming::WithExtension;
+    const SHORT: SidecarNaming = SidecarNaming::WithoutExtension;
+
+    fn sidecar(rating: u8, keyword: &str) -> String {
+        let info = PhotoMetadata {
+            rating,
+            keywords: vec![vec![keyword.into()]],
+            ..PhotoMetadata::default()
+        };
+        // Like one of another application.
+        let text = update(None, &info, ImageId::new()).unwrap();
+        text.replace("lumenark:Version=\"1\"", "xmp:CreatorTool=\"Other\"")
+    }
+
+    #[test]
+    fn test_changes_are_written() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        setup.photo("b.cr3");
+        assert_eq!(setup.write(LONG).written, 0);
+        setup.catalog.set_rating(&[id], 3).unwrap();
+        let mut graph = EditGraph::new(id);
+        graph.base.light.exposure = 1.0;
+        setup.catalog.update_edit_graph(id, &graph).unwrap();
+        let copy = setup.catalog.create_variant(id).unwrap();
+        setup.catalog.set_rating(&[copy.id], 5).unwrap();
+        assert_eq!(setup.write(LONG).written, 1);
+        assert_eq!(setup.files(), ["a.cr3", "a.cr3.xmp", "b.cr3"]);
+        let info = setup.read("a.cr3.xmp");
+        assert_eq!((info.rating, info.edits.unwrap().base), (3, graph.base));
+
+        // Existing sidecars keep their name, and stay when nothing is left.
+        setup.catalog.set_rating(&[id], 0).unwrap();
+        let graph = EditGraph::new(id);
+        setup.catalog.update_edit_graph(id, &graph).unwrap();
+        assert_eq!(setup.write(SHORT).written, 1);
+        assert_eq!(setup.files(), ["a.cr3", "a.cr3.xmp", "b.cr3"]);
+        assert!(setup.read("a.cr3.xmp").is_empty());
+        assert_eq!(setup.write(SHORT).written, 0);
+    }
+
+    #[test]
+    fn test_short_names_belong_to_raw_photos() {
+        let setup = Setup::new();
+        let raw = setup.photo("a.CR3");
+        let jpeg = setup.photo("a.jpg");
+        setup.catalog.set_rating(&[raw], 3).unwrap();
+        setup.catalog.set_rating(&[jpeg], 1).unwrap();
+        setup.write(SHORT);
+        assert_eq!(setup.files(), ["a.CR3", "a.jpg", "a.jpg.xmp", "a.xmp"]);
+        assert_eq!(setup.read("a.xmp").rating, 3);
+        assert_eq!(setup.read("a.jpg.xmp").rating, 1);
+        assert_eq!(find(&setup.path("a.jpg")), [setup.path("a.jpg.xmp")]);
+    }
+
+    #[test]
+    fn test_sidecars_that_nobody_read_are_not_overwritten() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        let text = sidecar(4, "Rome");
+        std::fs::write(setup.path("a.xmp"), &text).unwrap();
+        let read_text = || std::fs::read_to_string(setup.path("a.xmp")).unwrap();
+        let red = Some(ColorLabel::Red);
+        setup.catalog.set_label(&[id], red).unwrap();
+        let report = setup.write(LONG);
+        assert_eq!(report.unread, [(id, setup.path("a.xmp"))]);
+        assert_eq!((report.written, report.failed.len()), (0, 0));
+        assert_eq!(read_text(), text);
+        assert_eq!(setup.catalog.get_image(id).unwrap().0.rating, 0);
+
+        // The user reads it.
+        let report = reimport_sidecars(&setup.catalog, &[id]).unwrap();
+        assert_eq!(report.replaced, [id]);
+        let (image, _) = setup.catalog.get_image(id).unwrap();
+        assert_eq!((image.rating, image.label), (4, None));
+        assert_eq!(setup.write(LONG).written, 1);
+        assert!(read_text().contains("CreatorTool=\"Other\""));
+        assert_eq!(setup.files(), ["a.cr3", "a.xmp"]);
+
+        // From now on, the catalog wins.
+        std::fs::write(setup.path("a.xmp"), sidecar(1, "Oslo")).unwrap();
+        setup.catalog.set_label(&[id], red).unwrap();
+        assert_eq!(setup.write(LONG).written, 1);
+        let info = setup.read("a.xmp");
+        assert_eq!((info.rating, info.label), (4, red));
+        assert_eq!(info.keywords, [["Rome"]]);
+    }
+
+    #[test]
+    fn test_unread_sidecars_can_be_overwritten() {
+        let setup = Setup::new();
+        let ids = [setup.photo("a.cr3"), setup.photo("b.cr3")];
+        std::fs::write(setup.path("a.cr3.xmp"), sidecar(4, "Rome")).unwrap();
+        // Contains nothing else, so there is nothing to ask.
+        std::fs::write(setup.path("b.cr3.xmp"), sidecar(2, "Oslo")).unwrap();
+        setup.catalog.set_rating(&ids, 2).unwrap();
+        let oslo = setup.catalog.create_keyword(None, "oslo").unwrap();
+        setup.catalog.add_keyword(oslo, &ids).unwrap();
+        let report = setup.write(LONG);
+        assert_eq!((report.written, report.unread.len()), (1, 1));
+        setup
+            .catalog
+            .allow_overwriting_sidecars(&[report.unread[0].0])
+            .unwrap();
+        assert_eq!(setup.write(LONG).written, 1);
+        assert_eq!(setup.read("a.cr3.xmp").rating, 2);
+    }
+
+    #[test]
+    fn test_reimported_edits_can_be_undone() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        let mut graph = EditGraph::new(id);
+        graph.base.light.exposure = 1.0;
+        setup.catalog.update_edit_graph(id, &graph).unwrap();
+        setup.write(LONG);
+        let edited = graph.clone();
+        graph.base.light.exposure = 2.0;
+        setup.catalog.update_edit_graph(id, &graph).unwrap();
+        let copy = setup.catalog.create_variant(id).unwrap().id;
+        let missing = setup.photo("b.cr3");
+
+        let ids = [id, copy, missing];
+        let report = reimport_sidecars(&setup.catalog, &ids).unwrap();
+        assert_eq!((report.replaced, report.without_sidecar), (vec![id], 2));
+        let (_, current) = setup.catalog.get_image(id).unwrap();
+        assert_eq!(current, edited);
+        let mut history = History::load_from(&setup.catalog, id, &current).unwrap();
+        assert!(history.undo().is_some());
+        // Without edits of Lumenark in the file, those in the catalog stay.
+        std::fs::write(setup.path("a.cr3.xmp"), sidecar(3, "Rome")).unwrap();
+        reimport_sidecars(&setup.catalog, &[id]).unwrap();
+        assert_eq!(setup.catalog.get_image(id).unwrap().1, edited);
+    }
+
+    #[test]
+    fn test_copies_do_not_get_edits_of_the_removed_first_entry() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        let mut graph = EditGraph::new(id);
+        graph.base.light.exposure = 1.0;
+        setup.catalog.update_edit_graph(id, &graph).unwrap();
+        setup.catalog.set_rating(&[id], 4).unwrap();
+        setup.write(LONG);
+        let copy = setup.catalog.create_variant(id).unwrap().id;
+        let own = EditGraph::new(copy);
+        setup.catalog.update_edit_graph(copy, &own).unwrap();
+        setup.catalog.set_rating(&[copy], 1).unwrap();
+        setup.catalog.delete_images(&[id]).unwrap();
+
+        let report = reimport_sidecars(&setup.catalog, &[copy]).unwrap();
+        assert_eq!((report.replaced, report.edits_of_others), (vec![copy], 1));
+        let (image, graph) = setup.catalog.get_image(copy).unwrap();
+        assert_eq!((image.rating, graph), (4, own));
+
+        // The first entry in another catalog has another ID, but uses all of it.
+        setup.catalog.delete_images(&[copy]).unwrap();
+        let id = setup.photo("a.cr3");
+        let report = reimport_sidecars(&setup.catalog, &[id]).unwrap();
+        assert_eq!(report.edits_of_others, 0);
+        let (_, graph) = setup.catalog.get_image(id).unwrap();
+        assert_eq!(graph.base.light.exposure, 1.0);
+    }
+
+    #[test]
+    fn test_failures_do_not_stop_others_or_repeat() {
+        let setup = Setup::new();
+        let ids = ["a.cr3", "b.cr3", "c.cr3"].map(|name| setup.photo(name));
+        std::fs::write(setup.path("a.cr3.xmp"), "damaged").unwrap();
+        std::fs::remove_file(setup.path("b.cr3")).unwrap();
+        setup.catalog.set_flag(&ids, Flag::Pick).unwrap();
+        let report = setup.write(LONG);
+        assert_eq!((report.written, report.failed.len()), (1, 1));
+        assert_eq!(report.missing, 1);
+        let text = std::fs::read_to_string(setup.path("a.cr3.xmp")).unwrap();
+        assert_eq!(text, "damaged");
+        let again = setup.write(LONG);
+        assert_eq!((again.failed.len(), again.missing), (0, 0));
+        setup.photo("d.cr3");
+        std::fs::remove_file(setup.path("a.cr3.xmp")).unwrap();
+        setup.catalog.retry_sidecars().unwrap();
+        let report = setup.write(LONG);
+        assert_eq!((report.written, report.missing), (1, 1));
+    }
+
+    #[test]
+    fn test_can_be_stopped() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        setup.catalog.set_rating(&[id], 1).unwrap();
+        let stopped = AtomicBool::new(true);
+        let report = write_sidecars(&setup.catalog, LONG, &stopped, None).unwrap();
+        assert_eq!(report.written, 0);
+        assert_eq!(setup.write(LONG).written, 1);
+    }
+
+    #[test]
+    fn test_sidecars_are_copied_with_photos() {
+        let setup = Setup::new();
+        setup.photo("a.cr3");
+        std::fs::write(setup.path("a.xmp"), "short").unwrap();
+        std::fs::write(setup.path("a.cr3.xmp"), "long").unwrap();
+        std::fs::write(setup.path("b.xmp"), "other").unwrap();
+        let copied = copy_all(&setup.path("a.cr3"), &setup.path("b.cr3")).unwrap();
+        assert_eq!(copied, [setup.path("a.cr3.xmp")]);
+        let read = |name| std::fs::read_to_string(setup.path(name)).unwrap();
+        assert_eq!(
+            (read("b.cr3.xmp"), read("b.xmp")),
+            ("long".into(), "other".into())
+        );
+    }
+}

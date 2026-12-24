@@ -7,6 +7,7 @@
 mod adjustments;
 mod color_grade;
 mod color_space;
+mod description;
 mod edit_graph;
 mod edit_graph_v1;
 mod edit_graph_v10;
@@ -20,6 +21,7 @@ mod edit_graph_v8;
 mod edit_graph_v9;
 mod effects;
 mod error;
+mod export_metadata;
 mod geometry;
 mod image_ref;
 mod lens;
@@ -36,9 +38,11 @@ pub use adjustments::{
 };
 pub use color_grade::{BlackWhite, ColorChange, ColorGrading, ColorMixer, MixerColor, ToneTint};
 pub use color_space::ColorSpace;
+pub use description::{Description, is_same_location};
 pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
 pub use effects::{Grain, Vignette};
 pub use error::CoreError;
+pub use export_metadata::{ExportMetadata, MetadataChoice, MetadataParts};
 pub use geometry::{Frame, Geometry};
 pub use image_ref::{
     ImageFormat, ImageId, ImageRef, OutputSharpening, ResizeTarget, SharpenPreset,

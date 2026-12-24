@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use lumenark_core::{ColorLabel, EditGraph, Flag, ImageFormat, ImageId, ImageRef};
+use lumenark_core::{ColorLabel, Description, EditGraph, Flag, ImageFormat, ImageId, ImageRef};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use tracing::{debug, info};
@@ -148,10 +148,13 @@ impl Catalog {
         graph: &EditGraph,
     ) -> Result<(), CatalogError> {
         let graph_json = graph.to_json()?;
+        let description = &image.description;
 
         self.conn.execute(
-            "INSERT INTO images (id, path, variant, filename, width, height, format, file_hash, imported_at, captured_at, rating, label, flag, edit_graph)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            "INSERT INTO images (id, path, variant, filename, width, height, format, file_hash, imported_at, captured_at, rating, label, flag, edit_graph,
+                 title, caption, copyright, creator, latitude, longitude, has_capture_time)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                 ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
             params![
                 image.id.to_string(),
                 image.path.to_string_lossy().to_string(),
@@ -167,6 +170,13 @@ impl Catalog {
                 image.label.map(ColorLabel::as_str),
                 image.flag.as_number(),
                 graph_json,
+                description.title,
+                description.caption,
+                description.copyright,
+                description.creator,
+                description.location.map(|[latitude, _]| latitude),
+                description.location.map(|[_, longitude]| longitude),
+                image.has_capture_time,
             ],
         )?;
 
@@ -228,19 +238,22 @@ impl Catalog {
         Ok(())
     }
 
-    /// Correct what is stored about a file, including its virtual copies.
+    /// Correct what is stored about a file, including its virtual copies. The capture time comes
+    /// with whether it was stored in the file.
     pub fn update_file_info(
         &self,
         path: &Path,
         [width, height]: [u32; 2],
-        captured_at: Option<chrono::NaiveDateTime>,
+        (captured_at, is_known): (Option<chrono::NaiveDateTime>, bool),
     ) -> Result<(), CatalogError> {
         self.conn.execute(
-            "UPDATE images SET width = ?1, height = ?2, captured_at = ?3 WHERE path = ?4",
+            "UPDATE images SET width = ?1, height = ?2, captured_at = ?3,
+                 has_capture_time = ?4 WHERE path = ?5",
             params![
                 width,
                 height,
                 captured_at.map(|time| time.format(CAPTURE_TIME).to_string()),
+                is_known,
                 path.to_string_lossy()
             ],
         )?;
@@ -348,11 +361,13 @@ impl Catalog {
 }
 
 /// Columns needed by [`image_from_row`]. Excludes the potentially large edit graph.
-const IMAGE_COLUMNS: &str = "id, path, variant, filename, width, height, format, file_hash, imported_at, \
-     captured_at, rating, label, flag";
+const IMAGE_COLUMNS: &str =
+    "id, path, variant, filename, width, height, format, file_hash, imported_at, \
+     captured_at, rating, label, flag, title, caption, copyright, creator, latitude, longitude,
+     has_capture_time";
 
 /// Format of capture times. They have no time zone, because cameras rarely store it.
-const CAPTURE_TIME: &str = "%Y-%m-%dT%H:%M:%S";
+pub(crate) const CAPTURE_TIME: &str = "%Y-%m-%dT%H:%M:%S";
 
 /// Convert a database row into an [`ImageRef`].
 ///
@@ -366,6 +381,8 @@ fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
     let captured_at: Option<String> = row.get("captured_at")?;
     let label: Option<String> = row.get("label")?;
     let flag: i8 = row.get("flag")?;
+    let latitude: Option<f64> = row.get("latitude")?;
+    let longitude: Option<f64> = row.get("longitude")?;
 
     Ok(ImageRef {
         id: image_id(&id)?,
@@ -393,6 +410,14 @@ fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
             .transpose()?,
         flag: Flag::from_number(flag)
             .ok_or_else(|| invalid_text(format!("Unknown flag: {flag}")))?,
+        has_capture_time: row.get("has_capture_time")?,
+        description: Description {
+            title: row.get("title")?,
+            caption: row.get("caption")?,
+            copyright: row.get("copyright")?,
+            creator: row.get("creator")?,
+            location: latitude.zip(longitude).map(|(a, b)| [a, b]),
+        },
     })
 }
 

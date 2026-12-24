@@ -1,5 +1,6 @@
 //! The dialog for importing photos, and the progress of the import.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -263,7 +264,10 @@ impl LumenarkApp {
         match result {
             Ok(report) => {
                 self.show_status(summary(&report));
-                let is_complete = report.failed.is_empty() && report.not_removed.is_empty();
+                let is_complete = report.failed.is_empty()
+                    && report.not_removed.is_empty()
+                    && report.failed_sidecars.is_empty()
+                    && report.foreign_edits.is_empty();
                 self.import.report = (!is_complete).then_some(report);
             }
             Err(e) => self.show_error("Import failed", e.as_ref()),
@@ -288,6 +292,9 @@ impl LumenarkApp {
                         ui_files(ui, "Not imported", &report.failed);
                         let title = "Imported, but still on the camera or card";
                         ui_files(ui, title, &report.not_removed);
+                        let title = "Imported without their XMP sidecar";
+                        ui_files(ui, title, &report.failed_sidecars);
+                        ui_foreign_edits(ui, &report.foreign_edits);
                     });
             });
         if !is_open {
@@ -398,7 +405,7 @@ fn ui_folder_field(ui: &mut egui::Ui, path: &mut String, hint: &str) {
     });
 }
 
-fn ui_files(ui: &mut egui::Ui, title: &str, files: &[FailedFile]) {
+pub(crate) fn ui_files(ui: &mut egui::Ui, title: &str, files: &[FailedFile]) {
     if files.is_empty() {
         return;
     }
@@ -407,6 +414,19 @@ fn ui_files(ui: &mut egui::Ui, title: &str, files: &[FailedFile]) {
     for file in files {
         ui.label(file.path.display().to_string());
         ui.weak(&file.reason);
+    }
+}
+
+fn ui_foreign_edits(ui: &mut egui::Ui, edits: &BTreeMap<&'static str, usize>) {
+    if edits.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    ui.strong("Edits of other applications were found, but not imported");
+    ui.weak("They stay in the XMP files. Ratings, labels, and keywords were imported.");
+    for (name, count) in edits {
+        let plural = if *count == 1 { "" } else { "s" };
+        ui.label(format!("{name}: {count} photo{plural}"));
     }
 }
 
@@ -420,6 +440,7 @@ fn summary(report: &ImportReport) -> String {
     for (count, text) in [
         (report.duplicates, "already in the library"),
         (report.found_again, "found again"),
+        (report.with_sidecar, "with an XMP sidecar"),
         (report.unsupported, "in other formats skipped"),
         (report.failed.len(), "failed"),
         (report.not_removed.len(), "not removed from the source"),

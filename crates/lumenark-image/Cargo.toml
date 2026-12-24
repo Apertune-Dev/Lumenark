@@ -18,6 +18,7 @@ half = { workspace = true }
 image = { workspace = true }
 moxcms = { workspace = true }
 tiff = { workspace = true }
+image-webp = { workspace = true }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }
 chrono = { workspace = true }

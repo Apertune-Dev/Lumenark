@@ -18,24 +18,24 @@ as follow-up change(s) after this spec is approved.
 ## Implementation (follow-up changes, not this one)
 
 ### Phase A — Read flat metadata on import
-- [ ] Choose and approve a pure-Rust XMP reader; add to `docs/dependencies.md`
-- [ ] XMP parse module in `lumenark-services` (mapping per design §4)
-- [ ] Hook into import: read sidecar `<filename>.xmp`, then embedded XMP
-- [ ] Ingest rating, label, keywords, caption, copyright, creator, GPS, capture time
-- [ ] Report foreign develop settings (`crs:`, `lr:`) in an import note
-- [ ] Tests: mapping round-trip, sidecar-vs-embedded precedence, foreign-settings note
+- [x] Choose and approve a pure-Rust XMP reader; add to `docs/dependencies.md`
+- [x] XMP parse module in `lumenark-services` (mapping per design §4)
+- [x] Hook into import: read sidecar `<filename>.xmp`, then embedded XMP
+- [x] Ingest rating, label, keywords, caption, copyright, creator, GPS, capture time
+- [x] Report foreign develop settings (`crs:`, `lr:`) in an import note
+- [x] Tests: mapping round-trip, sidecar-vs-embedded precedence, foreign-settings note
 
 ### Phase B — Write metadata on export
-- [ ] Embed flat metadata (dc:subject, xmp:Rating, dc:description, dc:rights,
+- [x] Embed flat metadata (dc:subject, xmp:Rating, dc:description, dc:rights,
   dc:creator, exif:GPS*) into exported JPEG/TIFF/PNG/WebP/AVIF
-- [ ] Honour Metadata Control (all / none / custom); GPS exclusion
-- [ ] Do not embed the edit graph by default; DNG copies unchanged
-- [ ] Tests: keywords/rating present in output, GPS stripped when excluded
+- [x] Honour Metadata Control (all / none / custom); GPS exclusion
+- [x] Do not embed the edit graph by default; DNG copies unchanged
+- [x] Tests: keywords/rating present in output, GPS stripped when excluded
 
 ### Phase C — Optional sidecar write-back + explicit re-import
-- [ ] Settings toggle "Write XMP sidecars" (default off)
-- [ ] Write `<filename>.xmp` after successful catalog save (base variant only)
-- [ ] Custom `lumenark:` namespace for edit graph + `lumenark:VariantId`
-- [ ] Explicit per-image "Re-import metadata from sidecar" action
-- [ ] Tests: catalog-wins on newer foreign sidecar, explicit re-import overwrites,
+- [x] Settings toggle "Write XMP sidecars" (default off)
+- [x] Write `<filename>.xmp` after successful catalog save (base variant only)
+- [x] Custom `lumenark:` namespace for edit graph + `lumenark:VariantId`
+- [x] Explicit per-image "Re-import metadata from sidecar" action
+- [x] Tests: catalog-wins on newer foreign sidecar, explicit re-import overwrites,
   no mid-session override, base-variant-only write-back

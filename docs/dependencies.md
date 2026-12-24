@@ -31,6 +31,7 @@ wrappers but are flagged below.
 | Color science | `palette` | MIT OR Apache-2.0 | Color spaces, conversions, LAB/LCH |
 | ICC profiles | `moxcms` | BSD-3-Clause OR Apache-2.0 | Color management in pure Rust (ADR-019). Also used by `image` |
 | TIFF export | `tiff` (no features) | MIT | `image` cannot write EXIF data to TIFF files |
+| WebP export | `image-webp` | MIT OR Apache-2.0 | `image` cannot write XMP to WebP files. Already used by `image` |
 | Lens database | Data of Lensfun in `assets/lensfun/` | CC BY-SA 3.0 | Distortion, color fringes, vignetting. The library (LGPL) is not used (ADR-021) |
 | Reading the lens database | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
 | Fast resize | `fast_image_resize` | MIT OR Apache-2.0 | SIMD-optimized resizing |
@@ -46,7 +47,7 @@ wrappers but are flagged below.
 | Async DB alternative | `sqlx` | MIT OR Apache-2.0 | If async DB access is preferred |
 | DB migrations | `refinery` or `sqlx migrate` | MIT OR Apache-2.0 | Schema versioning |
 | Serialization | `serde` + `serde_json` | MIT OR Apache-2.0 | Edit graphs, settings, presets |
-| XMP sidecars | `quick-xml` + custom | MIT OR Apache-2.0 | Write XMP via XML construction |
+| XMP sidecars | `roxmltree` + custom | MIT OR Apache-2.0 | Finds properties. Only their text is replaced, so content of other applications stays |
 | EXIF | `kamadak-exif` | BSD-2-Clause | Reads the capture time. Pure Rust |
 | Content hashing | `blake3` | MIT OR Apache-2.0 | Fast file fingerprinting for duplicate detection |
 
