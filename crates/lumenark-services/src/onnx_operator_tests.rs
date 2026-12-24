@@ -4,8 +4,8 @@ use lumenark_ai::{ColorEncoding, InferenceRuntime, ModelAdapter};
 use tract_onnx::prelude::{IntoTValue, Tensor, tvec};
 
 use crate::onnx_fixtures::{
-    OPERATOR_FIXTURES, input_values, write_axes_pad, write_int32_pad, write_negative_pad,
-    write_operator_fixtures, write_shared_pad,
+    OPERATOR_FIXTURES, input_values, runtime_unavailable, write_axes_pad, write_int32_pad,
+    write_negative_pad, write_operator_fixtures, write_shared_pad,
 };
 use crate::onnx_runtime::{RuntimeChoice, prepare};
 
@@ -220,13 +220,6 @@ fn assert_case(case: &CoverageCase, actual: &[f32]) {
             case.name
         );
     }
-}
-
-fn runtime_unavailable(error: &dyn std::error::Error) -> bool {
-    let message = error.to_string();
-    message.contains("wgpu runtime is unavailable")
-        || message.contains("runtime is not registered")
-        || message.contains("cannot find runtime wgpu")
 }
 
 fn error_summary(error: &dyn std::error::Error) -> String {
