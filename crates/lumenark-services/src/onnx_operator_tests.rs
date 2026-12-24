@@ -137,7 +137,7 @@ fn expected_values(name: &str, input: &[f32]) -> Vec<f32> {
         "softmax" => expected_softmax(input),
         "layer_norm" => expected_layer_norm(input),
         "reflect_pad" => expected_reflect_pad(input),
-        "conv_pixel_shuffle" => expected_pixel_shuffle(input),
+        "conv_pixel_shuffle" | "conv_depth_to_space_crd" => expected_pixel_shuffle(input),
         "conv_depth_to_space" => expected_depth_to_space(input),
         _ => panic!("unknown operator fixture {name}"),
     }
@@ -211,7 +211,7 @@ fn cpu_records_representative_operator_coverage() -> Result<(), Box<dyn std::err
     let dir = tempfile::tempdir()?;
     for case in coverage_cases(dir.path())? {
         let result = run_case(&case, RuntimeChoice::Cpu);
-        if matches!(case.name, "reflect_pad" | "conv_pixel_shuffle") {
+        if case.name == "reflect_pad" {
             match result {
                 Err(error) => {
                     println!(

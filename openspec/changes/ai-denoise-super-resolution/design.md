@@ -79,20 +79,23 @@ Identity and fixed-×2 generated ONNX models are the first coverage gate.
 Generated representative fixtures provide the second gate; no real weights are
 downloaded.
 
+Lumenark registers a public parser expansion for direct PixelShuffle using the
+CRD-equivalent axis order. It validates checked block-area arithmetic and
+channel divisibility and does not rewrite or reserialize the user's model.
+
 | Generated fixture | CPU tract | wgpu on RTX 5070 | Result |
 |---|---|---|---|
 | Conv, LeakyReLU, Add, Concat+Conv, Transpose, MatMul, Softmax, LayerNormalization | Pass | Pass | Eight exact-output matches |
-| Conv+DepthToSpace, DCR, opset 11 | Pass | Pass | Exact-output alternative rearrangement |
+| Conv+DepthToSpace, DCR, opset 11 | Pass | Pass | Exact-output DCR ordering |
+| Conv+DepthToSpace, CRD, opset 11 | Pass | Pass | Exact-output PixelShuffle-equivalent ordering |
+| Conv+PixelShuffle | Pass | Pass | Lumenark public CRD axis expansion |
 | Reflection Pad, opset 13 | Import error | Import error | `ShapeError/OutOfBounds`; not executed |
-| Conv+PixelShuffle | Translation error | Translation error | `Unimplemented(PixelShuffle)`; not executed |
 
-**Decision:** tract/tract-wgpu 0.23.12 is not yet viable as a general backend for
-direct PixelShuffle exports or models requiring the tested Pad path. DepthToSpace
-DCR is a proven alternative rearrangement to investigate in real model exports.
-The runtime remains an experimental foundation only for models whose health
-checks pass; do not expose it as a general working option in the UI. Re-evaluate
-after upstream fixes, alternative model exports, or an approved alternative
-runtime. These fixtures do not replace validation with real models.
+**Decision:** direct PixelShuffle and both DepthToSpace modes now have generated
+exact-output coverage on CPU and wgpu. The tested Pad import remains a gap.
+The runtime is still an experimental foundation whose real models must pass
+executable health checks; do not expose it as a general working option in the
+UI. These fixtures do not replace validation with real models.
 
 ## 5. Execution and cancellation
 
@@ -138,8 +141,9 @@ Real-model tiling validation and performance tuning remain follow-up work.
 - Generate small ONNX identity, fixed-×2, and representative operator models in
   tests; download no weights.
 - Verify real ONNX loading and inference, not only configuration structs.
-- Record Pad import and PixelShuffle translation gaps explicitly; never hide
-  them behind a fallback or a passing configuration-only test.
+- Record the Pad import gap explicitly; never hide it behind a fallback or a
+  passing configuration-only test. Keep direct PixelShuffle and CRD outputs
+  checked against independent expected values.
 - Exercise CPU fallback deterministically and detect/report actual wgpu execution
   separately on GPU-equipped machines.
 - Test invalid ONNX, missing images, unsupported capabilities, output-shape

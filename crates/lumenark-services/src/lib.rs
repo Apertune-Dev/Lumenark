@@ -28,6 +28,7 @@ mod onnx_fixtures;
 mod onnx_image;
 #[cfg(test)]
 mod onnx_operator_tests;
+mod onnx_pixel_shuffle;
 mod onnx_provider;
 mod onnx_runtime;
 mod pairs;

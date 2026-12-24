@@ -15,7 +15,7 @@ pub(crate) struct OperatorFixture {
     pub scale: u32,
 }
 
-pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 11] = [
+pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 12] = [
     OperatorFixture {
         name: "conv",
         file_name: "conv.onnx",
@@ -69,6 +69,11 @@ pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 11] = [
     OperatorFixture {
         name: "conv_depth_to_space",
         file_name: "conv-depth-to-space.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "conv_depth_to_space_crd",
+        file_name: "conv-depth-to-space-crd.onnx",
         scale: 2,
     },
 ];
@@ -339,17 +344,21 @@ fn rearrangement_weights() -> Vec<f32> {
     weights
 }
 
-fn conv_pixel_shuffle_model() -> ModelProto {
+fn pixel_shuffle_node(input: &str, blocksize: i64) -> NodeProto {
+    node(
+        "PixelShuffle",
+        &[input],
+        &["output"],
+        vec![int_attribute("blocksize", blocksize)],
+    )
+}
+
+fn conv_pixel_shuffle_model_with_blocksize(blocksize: i64) -> ModelProto {
     graph_with_nodes(
         "conv_pixel_shuffle",
         vec![
             node("Conv", &["input", "weight"], &["convolved"], vec![]),
-            node(
-                "PixelShuffle",
-                &["convolved"],
-                &["output"],
-                vec![int_attribute("blocksize", 2)],
-            ),
+            pixel_shuffle_node("convolved", blocksize),
         ],
         vec![float_tensor(
             "weight",
@@ -359,9 +368,13 @@ fn conv_pixel_shuffle_model() -> ModelProto {
     )
 }
 
-fn conv_depth_to_space_model() -> ModelProto {
+fn conv_pixel_shuffle_model() -> ModelProto {
+    conv_pixel_shuffle_model_with_blocksize(2)
+}
+
+fn conv_depth_to_space_model_with_mode(name: &str, mode: &str) -> ModelProto {
     graph_with_opset(
-        "conv_depth_to_space",
+        name,
         vec![
             node("Conv", &["input", "weight"], &["convolved"], vec![]),
             node(
@@ -370,7 +383,7 @@ fn conv_depth_to_space_model() -> ModelProto {
                 &["output"],
                 vec![
                     int_attribute("blocksize", 2),
-                    string_attribute("mode", "DCR"),
+                    string_attribute("mode", mode),
                 ],
             ),
         ],
@@ -381,6 +394,14 @@ fn conv_depth_to_space_model() -> ModelProto {
         )],
         11,
     )
+}
+
+fn conv_depth_to_space_model() -> ModelProto {
+    conv_depth_to_space_model_with_mode("conv_depth_to_space", "DCR")
+}
+
+fn conv_depth_to_space_crd_model() -> ModelProto {
+    conv_depth_to_space_model_with_mode("conv_depth_to_space_crd", "CRD")
 }
 
 fn conv3x3_shift_model() -> ModelProto {
@@ -430,6 +451,29 @@ fn conv3x3_depth_to_space_model() -> ModelProto {
     )
 }
 
+pub(crate) fn write_pixel_shuffle_with_blocksize(
+    path: &Path,
+    blocksize: i64,
+) -> std::io::Result<()> {
+    std::fs::write(
+        path,
+        conv_pixel_shuffle_model_with_blocksize(blocksize).encode_to_vec(),
+    )
+}
+
+pub(crate) fn write_pixel_shuffle_zero_blocksize(path: &Path) -> std::io::Result<()> {
+    write_pixel_shuffle_with_blocksize(path, 0)
+}
+
+pub(crate) fn write_pixel_shuffle_invalid_depth(path: &Path) -> std::io::Result<()> {
+    let model = graph(
+        "pixel_shuffle_invalid_depth",
+        pixel_shuffle_node("input", 2),
+        vec![],
+    );
+    std::fs::write(path, model.encode_to_vec())
+}
+
 pub(crate) fn write_conv3x3_shift(path: &Path) -> std::io::Result<()> {
     std::fs::write(path, conv3x3_shift_model().encode_to_vec())
 }
@@ -452,6 +496,7 @@ pub(crate) fn write_operator_fixtures(dir: &Path) -> std::io::Result<()> {
             "reflect_pad" => reflect_pad_model(),
             "conv_pixel_shuffle" => conv_pixel_shuffle_model(),
             "conv_depth_to_space" => conv_depth_to_space_model(),
+            "conv_depth_to_space_crd" => conv_depth_to_space_crd_model(),
             _ => {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,

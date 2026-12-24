@@ -77,6 +77,23 @@ clearly.
 - **THEN** the health check or inference request SHALL report a configuration error
 - **THEN** no image result SHALL be returned
 
+### Requirement: PixelShuffle Compatibility
+
+The system SHALL support ONNX PixelShuffle through public axis operations
+equivalent to DepthToSpace CRD without modifying or reserializing the source
+model. Block size SHALL be non-zero and its square SHALL be representable,
+input SHALL be rank 4, and input channels SHALL be divisible by the squared
+block size. Invalid models SHALL produce a clear preparation error.
+
+#### Scenario: Direct PixelShuffle inference
+- **WHEN** a valid NCHW PixelShuffle model runs on CPU or a compatible wgpu adapter
+- **THEN** its output SHALL match independent PixelShuffle and DepthToSpace CRD expected values
+
+#### Scenario: Invalid PixelShuffle model
+- **WHEN** block size is zero, its square overflows, or input channels are not divisible by the squared block size
+- **THEN** model preparation SHALL fail with a clear error
+- **THEN** no inference SHALL run
+
 ### Requirement: Halo-Aware Tiled Inference
 
 The system SHALL support optional tiled inference for dynamic-size models.
