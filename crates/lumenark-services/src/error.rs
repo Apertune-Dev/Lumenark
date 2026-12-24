@@ -76,6 +76,12 @@ pub enum ServiceError {
     #[error("A smart folder cannot be based on another smart folder")]
     NestedRule,
 
+    #[error("This file belongs to another photo of the library: {0}")]
+    FileOfOtherPhoto(PathBuf),
+
+    #[error("This is not the same photo, because its content is different: {0}")]
+    DifferentFile(PathBuf),
+
     #[error("There is no other part of the photo that is large enough. Use a smaller size")]
     NoRepairSource,
 

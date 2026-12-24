@@ -16,6 +16,7 @@ mod import;
 mod import_scan;
 mod layers;
 mod library;
+mod missing_files;
 mod onnx_provider;
 mod pairs;
 mod photo_import;
@@ -59,6 +60,7 @@ pub use layers::{
 pub use library::Library;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_image::{BitDepth, EncodeOptions, Renderer};
+pub use missing_files::{FileSearch, FileSearchReport, find_missing_files, missing_photos};
 pub use onnx_provider::OnnxProvider;
 pub use pairs::{
     Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
