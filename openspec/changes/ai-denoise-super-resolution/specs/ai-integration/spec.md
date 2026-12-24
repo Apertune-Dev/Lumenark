@@ -50,10 +50,12 @@ a shared fallback. Denoise adapters SHALL declare output scale 1; SuperResolutio
 adapters SHALL declare an output scale from 2 through 8. A scale that does not
 match the requested capability SHALL produce a configuration error.
 
-A provider health check SHALL load every configured model and validate its
-input/output signature and selected runtime before reporting the provider as
-available. Missing files, invalid ONNX, unsupported tensor layouts, and
-uncovered GPU operators SHALL be reported clearly.
+A provider health check SHALL load every configured model, validate its
+input/output signature and selected runtime, and execute a representative
+inference with adapter-valid samples before reporting the provider as available.
+Missing files, invalid ONNX, unsupported tensor layouts, uncovered GPU
+operators, execution failures, and output-contract violations SHALL be reported
+clearly.
 
 #### Scenario: Different models per capability
 - **WHEN** Denoise and SuperResolution have different local model paths configured
@@ -62,6 +64,11 @@ uncovered GPU operators SHALL be reported clearly.
 
 #### Scenario: Invalid local model
 - **WHEN** a configured model is missing, invalid, or incompatible with the selected runtime
+- **THEN** the health check SHALL report unavailable with the reason
+- **THEN** the provider SHALL NOT be presented as a working option
+
+#### Scenario: Runtime inference failure
+- **WHEN** a prepared model cannot execute representative inference or its output violates the adapter contract
 - **THEN** the health check SHALL report unavailable with the reason
 - **THEN** the provider SHALL NOT be presented as a working option
 

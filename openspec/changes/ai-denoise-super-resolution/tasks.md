@@ -20,6 +20,7 @@
 
 - [x] Add capability-scoped model paths and adapter metadata
 - [x] Replace existence-only health checks with model/signature/runtime validation
+- [x] Execute adapter-valid representative inference during health checks
 - [x] Implement real offline inference for Denoise and SuperResolution
 - [x] Validate input/output layout, dimensions, scale, and cancellation
 - [x] Add the canonical linear sRGB f32 tile contract without silent clamping

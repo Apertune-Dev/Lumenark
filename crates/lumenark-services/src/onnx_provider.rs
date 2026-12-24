@@ -16,8 +16,8 @@ use lumenark_ai::{
 use tract_onnx::prelude::*;
 
 use crate::onnx_cache::{ModelCache, clear_cache, prepare_cached};
-use crate::onnx_image::{decode_output, encode_tile};
-use crate::onnx_runtime::{HEALTH_CHECK_DIMENSIONS, RuntimeChoice, prepare};
+use crate::onnx_image::{decode_output, encode_tile, health_tile};
+use crate::onnx_runtime::{HEALTH_CHECK_DIMENSIONS, PreparedModel, RuntimeChoice, prepare};
 
 const CAPABILITIES: &[AiCapability] = &[AiCapability::Denoise, AiCapability::SuperResolution];
 pub(crate) const DENOISE_MODEL_KEY: &str = "denoise_model";
@@ -44,6 +44,39 @@ fn validate_capability_adapter(
             adapter.expected_scale
         )));
     }
+    Ok(())
+}
+
+fn prepare_and_check(
+    path: &Path,
+    adapter: &ModelAdapter,
+    width: u32,
+    height: u32,
+) -> Result<PreparedModel, AiError> {
+    let prepared = prepare(path, adapter, width, height, RuntimeChoice::Auto)?;
+    run_health_inference(&prepared, adapter, width, height)?;
+    Ok(prepared)
+}
+
+fn run_health_inference(
+    prepared: &PreparedModel,
+    adapter: &ModelAdapter,
+    width: u32,
+    height: u32,
+) -> Result<(), AiError> {
+    let tile = health_tile(adapter, width, height)?;
+    let input = encode_tile(&tile, adapter)?;
+    let outputs = prepared
+        .runnable
+        .run(tvec!(input.into_tvalue()))
+        .map_err(|error| AiError::Provider(format!("ONNX health inference failed: {error:#}")))?;
+    if outputs.len() != 1 {
+        return Err(AiError::Provider(format!(
+            "health inference returned {} outputs, expected 1",
+            outputs.len()
+        )));
+    }
+    decode_output(&outputs[0], &tile, adapter)?;
     Ok(())
 }
 
@@ -172,7 +205,7 @@ impl AiProvider for OnnxProvider {
                     );
                 }
                 let [height, width] = adapter.input_dimensions.unwrap_or(HEALTH_CHECK_DIMENSIONS);
-                match prepare(&path, &adapter, width, height, RuntimeChoice::Auto) {
+                match prepare_and_check(&path, &adapter, width, height) {
                     Ok(prepared) => messages.push(format!(
                         "{capability}: {} — {}",
                         path.display(),

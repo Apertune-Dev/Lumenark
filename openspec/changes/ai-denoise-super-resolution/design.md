@@ -24,9 +24,12 @@ configuration by `AiCapability`:
   color encoding/primaries, declared sample range, and expected output scale.
 
 A capability-specific path takes precedence over the shared fallback. Health
-checks cover every configured model, load each model, and validate its input and
-output signature and selected runtime. Missing files, invalid ONNX, unsupported
-layouts, and uncovered GPU operators report unavailable with a useful message.
+checks cover every configured model, load each model, validate its input and
+output signature and selected runtime, and execute a representative inference.
+The input is the midpoint of the declared model range, converted back to
+canonical linear sRGB and then through the normal adapter path. Missing files,
+invalid ONNX, unsupported layouts, uncovered GPU operators, execution failures,
+and output-range violations report unavailable with a useful message.
 
 ## 3. Canonical linear image contract
 
@@ -106,8 +109,8 @@ The provider reads and hashes the exact bytes used for preparation, avoiding a
 file-change race between cache lookup and model loading. Reconfiguration clears
 the cache.
 Preparation is serialized by a mutex; inference runs after the lock is released.
-Health checks bypass the cache and load the current files. Production tiling and
-performance tuning remain follow-up work.
+Health checks bypass the cache, load the current files, and execute them.
+Production tiling and performance tuning remain follow-up work.
 
 ## 6. Test strategy
 
@@ -120,6 +123,8 @@ performance tuning remain follow-up work.
   separately on GPU-equipped machines.
 - Test invalid ONNX, missing images, unsupported capabilities, output-shape
   mismatches, and pre-cancelled requests.
+- Test executable health checks with encoded/Rec.2020 midpoint samples and
+  runtime output-range failures.
 - Test linear samples below zero and above one, alpha, explicit color transforms,
   and rejection of values outside a model's declared range.
 - Keep the app registry and `FEATURES` unchanged until an end-to-end operation is
