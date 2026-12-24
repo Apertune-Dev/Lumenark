@@ -231,24 +231,37 @@ impl Renderer {
         view: View,
         shown_mask: Option<&Mask>,
     ) -> Result<Preview, ImageError> {
-        let mut plan = photo.plan(graph)?;
-        if let Some(mask) = shown_mask {
-            plan.show_mask(mask);
-        }
         let display = self.display();
         let patches = photo.patches(&graph.repairs);
+        self.without_failing_effects(photo, graph, |plan| {
+            let mut plan = plan.clone();
+            if let Some(mask) = shown_mask {
+                plan.show_mask(mask);
+            }
+            self.render_preview(photo, &patches, &plan, view, &display)
+        })
+    }
+
+    fn render_preview(
+        &self,
+        photo: &Photo,
+        patches: &[Arc<Patch>],
+        plan: &Plan,
+        view: View,
+        display: &Arc<Display>,
+    ) -> Result<Preview, ImageError> {
         // Soft proofing runs on the CPU; skip the GPU when it is active.
         if self.has_proof() {
-            let image = cpu::render_plan(&photo.repaired(&patches), &plan, view);
+            let image = cpu::render_plan(&photo.repaired(patches), plan, view)?;
             let image = self.apply_proof(image);
             return Ok(Preview::Image(display.convert(&image)));
         }
-        self.on_repaired(photo, &patches, |gpu, source| {
-            gpu.render_for_display(source, &plan, view, &display)
+        self.on_repaired(photo, plan, patches, |gpu, source| {
+            gpu.render_for_display(source, plan, view, display)
                 .map(Preview::Texture)
         })
         .unwrap_or_else(|| {
-            let image = cpu::render_plan(&photo.repaired(&patches), &plan, view);
+            let image = cpu::render_plan(&photo.repaired(patches), plan, view)?;
             Ok(Preview::Image(display.convert(&image)))
         })
     }
@@ -263,9 +276,10 @@ impl Renderer {
         graph: &EditGraph,
         view: View,
     ) -> Result<RgbaImage, ImageError> {
-        let plan = photo.plan(graph)?;
-        let source = photo.repaired_for(&graph.repairs, &plan, view);
-        let image = cpu::render_plan(&source, &plan, view);
+        let image = self.without_failing_effects(photo, graph, |plan| {
+            let source = photo.repaired_for(&graph.repairs, plan, view);
+            cpu::render_plan(&source, plan, view)
+        })?;
         let image = self.apply_proof(image);
         let display = self.display();
         Ok(display.convert(&image))
@@ -273,18 +287,36 @@ impl Renderer {
 
     /// Render everything the crop contains at full resolution.
     pub fn render_full(&self, photo: &Photo, graph: &EditGraph) -> Result<LinearImage, ImageError> {
-        let plan = photo.plan(graph)?;
+        self.render_full_plan(photo, graph, &photo.plan(graph)?)
+    }
 
+    fn render_full_plan(
+        &self,
+        photo: &Photo,
+        graph: &EditGraph,
+        plan: &Plan,
+    ) -> Result<LinearImage, ImageError> {
         let patches = photo.patches(&graph.repairs);
 
         // Copying to and from the GPU takes longer than one multiplication.
         if plan.uniform_gain().is_some() && patches.is_empty() {
-            return Ok(cpu::render_full(&photo.source, &plan));
+            return cpu::render_full(&photo.source, plan);
         }
-        self.on_repaired(photo, &patches, |gpu, source| {
-            gpu.render_full(source, &plan)
+        self.on_repaired(photo, plan, &patches, |gpu, source| {
+            gpu.render_full(source, plan)
         })
-        .unwrap_or_else(|| Ok(cpu::render_full(&photo.repaired(&patches), &plan)))
+        .unwrap_or_else(|| cpu::render_full(&photo.repaired(&patches), plan))
+    }
+
+    /// Like [`render_full`](Self::render_full), but without the effects that are not available.
+    pub fn render_available(
+        &self,
+        photo: &Photo,
+        graph: &EditGraph,
+    ) -> Result<LinearImage, ImageError> {
+        self.without_failing_effects(photo, graph, |plan| {
+            self.render_full_plan(photo, graph, plan)
+        })
     }
 
     /// Start calculating the histogram of the whole photo with its edits.
@@ -295,13 +327,14 @@ impl Renderer {
         photo: &Photo,
         graph: &EditGraph,
     ) -> Result<HistogramTask, ImageError> {
-        let plan = photo.plan(graph)?;
         let patches = photo.patches(&graph.repairs);
-        self.on_repaired(photo, &patches, |gpu, source| {
-            gpu.start_histogram(source, &plan).map(TaskState::Running)
+        self.without_failing_effects(photo, graph, |plan| {
+            self.on_repaired(photo, plan, &patches, |gpu, source| {
+                gpu.start_histogram(source, plan).map(TaskState::Running)
+            })
+            .unwrap_or_else(|| cpu_histogram(photo, graph, plan).map(TaskState::Finished))
+            .map(HistogramTask)
         })
-        .unwrap_or_else(|| cpu_histogram(photo, graph).map(TaskState::Finished))
-        .map(HistogramTask)
     }
 
     /// The finished histogram, or the task again if it is not ready.
@@ -321,7 +354,31 @@ impl Renderer {
             let result = gpu.finish_histogram(task)?;
             Ok(result.map_err(|task| HistogramTask(TaskState::Running(task))))
         })
-        .unwrap_or_else(|| cpu_histogram(photo, graph).map(|histogram| Ok(*histogram)))
+        .unwrap_or_else(|| {
+            self.without_failing_effects(photo, graph, |plan| {
+                cpu_histogram(photo, graph, plan).map(|histogram| Ok(*histogram))
+            })
+        })
+    }
+
+    /// Render with all effects that work. One that fails is not used again, and the user gets a
+    /// message about it.
+    fn without_failing_effects<T>(
+        &self,
+        photo: &Photo,
+        graph: &EditGraph,
+        render: impl Fn(&Plan) -> Result<T, ImageError>,
+    ) -> Result<T, ImageError> {
+        loop {
+            let plan = Plan::for_preview(graph, photo.look.as_ref())?;
+            match render(&plan) {
+                Err(e @ ImageError::Effect { .. }) if plan.has_effects() => {
+                    warn!(error = %e, "Rendering without an effect");
+                    self.fallback().notice = Some(e.to_string());
+                }
+                result => return result,
+            }
+        }
     }
 
     /// A message about falling back to the CPU, once per problem.
@@ -360,13 +417,18 @@ impl Renderer {
         }
     }
 
-    /// Like [`on_gpu`](Self::on_gpu), with the patches in the photo.
+    /// Like [`on_gpu`](Self::on_gpu), with the patches in the photo. Also `None` for a plan that
+    /// only the CPU can run.
     fn on_repaired<T>(
         &self,
         photo: &Photo,
+        plan: &Plan,
         patches: &[Arc<Patch>],
         render: impl FnOnce(&GpuRenderer, &GpuSource) -> Result<T, ImageError>,
     ) -> Option<Result<T, ImageError>> {
+        if plan.has_effects() {
+            return None;
+        }
         self.on_gpu(photo, |gpu, source| {
             // Another thread can render the same photo with other repairs.
             let _shown = gpu.show_patches(source, photo.source.image(), patches)?;
@@ -392,13 +454,16 @@ impl Renderer {
     }
 }
 
-fn cpu_histogram(photo: &Photo, graph: &EditGraph) -> Result<Box<Histogram>, ImageError> {
+fn cpu_histogram(
+    photo: &Photo,
+    graph: &EditGraph,
+    plan: &Plan,
+) -> Result<Box<Histogram>, ImageError> {
     // Use reduced sampling for CPU fallback — halves computation time
     // compared to the GPU sample rate while staying visually accurate.
-    let plan = photo.plan(graph)?;
     let view = crate::histogram::cpu_sample_view(plan.geometry.output_size(photo.size()));
     let source = photo.repaired(&photo.patches(&graph.repairs));
-    let image = cpu::render_plan(&source, &plan, view);
+    let image = cpu::render_plan(&source, plan, view)?;
     Ok(Box::new(Histogram::of(&image.to_rgba8())))
 }
 
@@ -533,7 +598,7 @@ impl Photo {
             geometry: Default::default(),
             steps: Vec::new(),
         };
-        cpu::render_plan(&self.repaired_for(repairs, &plan, view), &plan, view)
+        cpu::render_pixels(&self.repaired_for(repairs, &plan, view), &plan, view)
     }
 
     /// Find a part of the photo to replace the area of a repair with, and return its offset.

@@ -54,6 +54,13 @@ safe Rust wrappers but are flagged below.
 | EXIF | `kamadak-exif` | BSD-2-Clause | Reads the capture time. Pure Rust |
 | Content hashing | `blake3` | MIT OR Apache-2.0 | Fast file fingerprinting for duplicate detection |
 
+## Plugins
+
+| Need | Crate | License | Notes |
+|---|---|---|---|
+| Running plugins | `wasmtime` 51 | Apache-2.0 WITH LLVM-exception | Sandbox for WebAssembly (ADR-031). Only the features for compiling and running, without WASI. Version 52 needs Rust 1.98 |
+| WebAssembly as text (tests only) | `wat` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dev-dependency |
+
 ## Camera & Import
 
 | Need | Crate | License | Notes |

@@ -64,6 +64,7 @@ Linux needs a few system packages, listed in
 | [`docs/ui-framework-decision.md`](docs/ui-framework-decision.md) | UI framework evaluation (egui confirmed) |
 | [`docs/dependencies.md`](docs/dependencies.md) | Open-source libraries and license analysis |
 | [`docs/ai-integration.md`](docs/ai-integration.md) | AI provider system design |
+| [`docs/plugins.md`](docs/plugins.md) | How to write plugins |
 | [`AGENTS.md`](AGENTS.md) | Instructions for AI coding agents |
 | [`mockups/`](mockups/) | HTML UI mockups — open `index.html` in browser |
 

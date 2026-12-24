@@ -4,6 +4,7 @@
 
 # === Rust / Cargo ===
 /target/
+/plugins/target/
 **/*.rs.bk
 *.pdb
 

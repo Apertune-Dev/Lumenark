@@ -114,6 +114,7 @@ fn summary(layer: &Layer) -> String {
         LayerType::Adjustments(adjustments) => {
             parts.push(exposure_label(adjustments.light.exposure));
         }
+        LayerType::Effect(effect) => parts.push(effect.name.clone()),
     }
     if layer.opacity < 1.0 {
         parts.push(format!("{:.0}%", layer.opacity * 100.0));

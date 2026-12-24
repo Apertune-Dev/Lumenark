@@ -438,6 +438,8 @@ impl GpuRenderer {
                 }
                 // Filters are left out if they cannot be calculated.
                 Step::Filter(_) if view.full_detail => continue,
+                // The renderer uses the CPU for these.
+                Step::Effect(_) => continue,
                 Step::Filter(filter) => {
                     if let Some(result) = frame.filter(&current, filter) {
                         if current != original && !backdrops.contains(&current) {

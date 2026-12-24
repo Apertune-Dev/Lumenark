@@ -291,7 +291,7 @@ impl ImageSession {
             Some(LayerType::Adjustments(adjustments)) => {
                 photo.mixer_color_at(position, graph, Some(&graph.base), adjustments)
             }
-            Some(LayerType::Group { .. }) => None,
+            Some(LayerType::Group { .. } | LayerType::Effect(_)) => None,
             None => photo.mixer_color_at(position, graph, None, &graph.base),
         }
     }

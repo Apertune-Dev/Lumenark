@@ -96,6 +96,7 @@ fallback. There is no release yet.
 | Second window | Shows the open photo, or the selected one of the Library, in a window for another screen, with its own zoom | 🔍 Implemented, needs checking with a second screen ([change](../openspec/changes/second-window/)) |
 | Settings profiles | Saves all settings under a name, switches between them, and exchanges them as files | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/settings-profiles/)) |
 | Node view | Shows layers and masks as connected nodes, and moves masks between layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/node-view/)) |
+| Plugins | Effects from other people as layers, in a sandbox, with a window to manage them and a kit for authors ([guide](plugins.md)) | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/plugins/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -161,3 +162,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | An MCP server exists as a headless read-only stdio binary (`lumenark-mcp`) exposing three library tools (search, get image, list folders). Embedded mode in the desktop app, write/develop/export/import/AI tools, HTTP transport with auth, resources, and prompts are missing | Unassigned |
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |
+| Plugins only add effects. Export formats, AI providers, and tools on the photo are missing | Unassigned |
+| Photos with effects of plugins are rendered on the CPU, so previews are slower | Unassigned |
+| Plugins are not a part of backups, and the example plugins are not a part of releases | Unassigned |
