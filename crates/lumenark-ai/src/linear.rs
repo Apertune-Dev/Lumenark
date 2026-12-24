@@ -77,6 +77,10 @@ pub struct ModelAdapter {
     /// Fixed input height and width, or `None` for dynamic spatial dimensions.
     /// Also used as the health-check shape when present.
     pub input_dimensions: Option<[u32; 2]>,
+    /// Maximum core tile side in input pixels, or `None` for whole-image inference.
+    pub tile_size: Option<u32>,
+    /// Additional model context per side in input pixels. Requires `tile_size`.
+    pub halo: u32,
     /// Expected output scale in both dimensions. Denoise uses 1.
     pub expected_scale: u32,
 }
@@ -91,6 +95,8 @@ impl Default for ModelAdapter {
             input_range: [0.0, 1.0],
             output_range: [0.0, 1.0],
             input_dimensions: None,
+            tile_size: None,
+            halo: 0,
             expected_scale: 1,
         }
     }
@@ -118,6 +124,21 @@ impl ModelAdapter {
         {
             return Err(AiError::NotConfigured(
                 "input_dimensions must be non-zero".to_string(),
+            ));
+        }
+        if self.tile_size == Some(0) {
+            return Err(AiError::NotConfigured(
+                "tile_size must be non-zero".to_string(),
+            ));
+        }
+        if self.halo > 0 && self.tile_size.is_none() {
+            return Err(AiError::NotConfigured(
+                "halo requires tile_size".to_string(),
+            ));
+        }
+        if self.tile_size.is_some() && self.input_dimensions.is_some() {
+            return Err(AiError::NotConfigured(
+                "tile_size cannot be combined with fixed input_dimensions".to_string(),
             ));
         }
         Ok(())
@@ -250,6 +271,28 @@ mod tests {
             ..ModelAdapter::default()
         };
         assert!(adapter.validate().is_err());
+    }
+
+    #[test]
+    fn adapter_rejects_invalid_tiling() {
+        let zero_tile = ModelAdapter {
+            tile_size: Some(0),
+            ..ModelAdapter::default()
+        };
+        assert!(zero_tile.validate().is_err());
+
+        let missing_tile = ModelAdapter {
+            halo: 1,
+            ..ModelAdapter::default()
+        };
+        assert!(missing_tile.validate().is_err());
+
+        let fixed_tile = ModelAdapter {
+            input_dimensions: Some([64, 64]),
+            tile_size: Some(32),
+            ..ModelAdapter::default()
+        };
+        assert!(fixed_tile.validate().is_err());
     }
 
     #[test]

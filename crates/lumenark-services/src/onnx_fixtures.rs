@@ -15,7 +15,7 @@ pub(crate) struct OperatorFixture {
     pub scale: u32,
 }
 
-pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 11] = [
+pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 16] = [
     OperatorFixture {
         name: "conv",
         file_name: "conv.onnx",
@@ -62,6 +62,26 @@ pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 11] = [
         scale: 2,
     },
     OperatorFixture {
+        name: "reflect_pad_raw",
+        file_name: "reflect-pad-raw.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "constant_pad",
+        file_name: "constant-pad.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "constant_pad_attribute",
+        file_name: "constant-pad-attribute.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "edge_pad_attribute",
+        file_name: "edge-pad-attribute.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
         name: "conv_pixel_shuffle",
         file_name: "conv-pixel-shuffle.onnx",
         scale: 2,
@@ -69,6 +89,11 @@ pub(crate) const OPERATOR_FIXTURES: [OperatorFixture; 11] = [
     OperatorFixture {
         name: "conv_depth_to_space",
         file_name: "conv-depth-to-space.onnx",
+        scale: 2,
+    },
+    OperatorFixture {
+        name: "conv_depth_to_space_crd",
+        file_name: "conv-depth-to-space-crd.onnx",
         scale: 2,
     },
 ];
@@ -183,6 +208,29 @@ fn float_tensor(name: &str, dims: Vec<i64>, values: Vec<f32>) -> TensorProto {
         dims,
         data_type: 1,
         float_data: values,
+        name: name.into(),
+        ..Default::default()
+    }
+}
+
+fn int64_tensor(name: &str, values: &[i64]) -> TensorProto {
+    TensorProto {
+        dims: vec![values.len() as i64],
+        data_type: crate::onnx_compat::ONNX_INT64,
+        int64_data: values.to_vec(),
+        name: name.into(),
+        ..Default::default()
+    }
+}
+
+fn int64_raw_tensor(name: &str, values: &[i64]) -> TensorProto {
+    TensorProto {
+        dims: vec![values.len() as i64],
+        data_type: crate::onnx_compat::ONNX_INT64,
+        raw_data: values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect(),
         name: name.into(),
         ..Default::default()
     }
@@ -308,7 +356,11 @@ fn layer_norm_model() -> ModelProto {
     )
 }
 
-fn reflect_pad_model() -> ModelProto {
+fn pad_values() -> [i64; 8] {
+    [0, 0, 1, 1, 0, 0, 1, 1]
+}
+
+fn reflect_pad_model_with_tensor(pads: TensorProto) -> ModelProto {
     graph(
         "reflect_pad",
         node(
@@ -317,13 +369,114 @@ fn reflect_pad_model() -> ModelProto {
             &["output"],
             vec![string_attribute("mode", "reflect")],
         ),
-        vec![TensorProto {
-            dims: vec![8],
-            data_type: 6,
-            int64_data: vec![0, 0, 1, 1, 0, 0, 1, 1],
-            name: "pads".into(),
-            ..Default::default()
-        }],
+        vec![pads],
+    )
+}
+
+fn reflect_pad_model() -> ModelProto {
+    reflect_pad_model_with_tensor(int64_tensor("pads", &pad_values()))
+}
+
+fn reflect_pad_raw_model() -> ModelProto {
+    reflect_pad_model_with_tensor(int64_raw_tensor("pads", &pad_values()))
+}
+
+fn constant_pad_model() -> ModelProto {
+    graph(
+        "constant_pad",
+        node(
+            "Pad",
+            &["input", "pads", "constant_value"],
+            &["output"],
+            vec![string_attribute("mode", "constant")],
+        ),
+        vec![
+            int64_tensor("pads", &pad_values()),
+            float_tensor("constant_value", vec![], vec![0.25]),
+        ],
+    )
+}
+
+fn constant_pad_attribute_model() -> ModelProto {
+    graph_with_opset(
+        "constant_pad_attribute",
+        vec![node(
+            "Pad",
+            &["input"],
+            &["output"],
+            vec![
+                ints_attribute("pads", &pad_values()),
+                string_attribute("mode", "constant"),
+                float_attribute("value", 0.25),
+            ],
+        )],
+        vec![],
+        11,
+    )
+}
+
+fn edge_pad_attribute_model() -> ModelProto {
+    graph_with_opset(
+        "edge_pad_attribute",
+        vec![node(
+            "Pad",
+            &["input"],
+            &["output"],
+            vec![
+                ints_attribute("pads", &pad_values()),
+                string_attribute("mode", "edge"),
+            ],
+        )],
+        vec![],
+        11,
+    )
+}
+
+fn negative_pad_model() -> ModelProto {
+    reflect_pad_model_with_tensor(int64_tensor("pads", &[0, 0, -1, 1, 0, 0, 1, 1]))
+}
+
+fn int32_pad_model() -> ModelProto {
+    let mut pads = int64_tensor("pads", &pad_values());
+    pads.data_type = 6; // ONNX INT32, not INT64.
+    reflect_pad_model_with_tensor(pads)
+}
+
+fn shared_pad_model() -> ModelProto {
+    graph_with_nodes(
+        "shared_pad",
+        vec![
+            node(
+                "Pad",
+                &["input", "pads"],
+                &["padded"],
+                vec![string_attribute("mode", "reflect")],
+            ),
+            node(
+                "Pad",
+                &["padded", "pads"],
+                &["output"],
+                vec![string_attribute("mode", "reflect")],
+            ),
+        ],
+        vec![int64_tensor("pads", &pad_values())],
+    )
+}
+
+fn axes_pad_model() -> ModelProto {
+    graph_with_opset(
+        "axes_pad",
+        vec![node(
+            "Pad",
+            &["input", "pads", "", "axes"],
+            &["output"],
+            vec![string_attribute("mode", "reflect")],
+        )],
+        vec![
+            int64_tensor("pads", &[1, 1, 1, 1]),
+            int64_tensor("axes", &[2, 3]),
+        ],
+        18,
     )
 }
 
@@ -339,17 +492,21 @@ fn rearrangement_weights() -> Vec<f32> {
     weights
 }
 
-fn conv_pixel_shuffle_model() -> ModelProto {
+fn pixel_shuffle_node(input: &str, blocksize: i64) -> NodeProto {
+    node(
+        "PixelShuffle",
+        &[input],
+        &["output"],
+        vec![int_attribute("blocksize", blocksize)],
+    )
+}
+
+fn conv_pixel_shuffle_model_with_blocksize(blocksize: i64) -> ModelProto {
     graph_with_nodes(
         "conv_pixel_shuffle",
         vec![
             node("Conv", &["input", "weight"], &["convolved"], vec![]),
-            node(
-                "PixelShuffle",
-                &["convolved"],
-                &["output"],
-                vec![int_attribute("blocksize", 2)],
-            ),
+            pixel_shuffle_node("convolved", blocksize),
         ],
         vec![float_tensor(
             "weight",
@@ -359,9 +516,13 @@ fn conv_pixel_shuffle_model() -> ModelProto {
     )
 }
 
-fn conv_depth_to_space_model() -> ModelProto {
+fn conv_pixel_shuffle_model() -> ModelProto {
+    conv_pixel_shuffle_model_with_blocksize(2)
+}
+
+fn conv_depth_to_space_model_with_mode(name: &str, mode: &str) -> ModelProto {
     graph_with_opset(
-        "conv_depth_to_space",
+        name,
         vec![
             node("Conv", &["input", "weight"], &["convolved"], vec![]),
             node(
@@ -370,7 +531,7 @@ fn conv_depth_to_space_model() -> ModelProto {
                 &["output"],
                 vec![
                     int_attribute("blocksize", 2),
-                    string_attribute("mode", "DCR"),
+                    string_attribute("mode", mode),
                 ],
             ),
         ],
@@ -381,6 +542,108 @@ fn conv_depth_to_space_model() -> ModelProto {
         )],
         11,
     )
+}
+
+fn conv_depth_to_space_model() -> ModelProto {
+    conv_depth_to_space_model_with_mode("conv_depth_to_space", "DCR")
+}
+
+fn conv_depth_to_space_crd_model() -> ModelProto {
+    conv_depth_to_space_model_with_mode("conv_depth_to_space_crd", "CRD")
+}
+
+fn conv3x3_shift_model() -> ModelProto {
+    let mut weights = vec![0.0; 81];
+    for channel in 0..3 {
+        weights[((channel * 3 + channel) * 3 + 1) * 3] = 1.0;
+    }
+    graph(
+        "conv3x3_shift",
+        node(
+            "Conv",
+            &["input", "weight"],
+            &["output"],
+            vec![ints_attribute("pads", &[1, 1, 1, 1])],
+        ),
+        vec![float_tensor("weight", vec![3, 3, 3, 3], weights)],
+    )
+}
+
+fn conv3x3_depth_to_space_model() -> ModelProto {
+    let mut weights = vec![0.0; 324];
+    for output_channel in 0..12 {
+        let input_channel = output_channel % 3;
+        weights[((output_channel * 3 + input_channel) * 3 + 1) * 3] = 1.0;
+    }
+    graph_with_opset(
+        "conv3x3_depth_to_space",
+        vec![
+            node(
+                "Conv",
+                &["input", "weight"],
+                &["convolved"],
+                vec![ints_attribute("pads", &[1, 1, 1, 1])],
+            ),
+            node(
+                "DepthToSpace",
+                &["convolved"],
+                &["output"],
+                vec![
+                    int_attribute("blocksize", 2),
+                    string_attribute("mode", "DCR"),
+                ],
+            ),
+        ],
+        vec![float_tensor("weight", vec![12, 3, 3, 3], weights)],
+        11,
+    )
+}
+
+pub(crate) fn write_pixel_shuffle_with_blocksize(
+    path: &Path,
+    blocksize: i64,
+) -> std::io::Result<()> {
+    std::fs::write(
+        path,
+        conv_pixel_shuffle_model_with_blocksize(blocksize).encode_to_vec(),
+    )
+}
+
+pub(crate) fn write_pixel_shuffle_zero_blocksize(path: &Path) -> std::io::Result<()> {
+    write_pixel_shuffle_with_blocksize(path, 0)
+}
+
+pub(crate) fn write_pixel_shuffle_invalid_depth(path: &Path) -> std::io::Result<()> {
+    let model = graph(
+        "pixel_shuffle_invalid_depth",
+        pixel_shuffle_node("input", 2),
+        vec![],
+    );
+    std::fs::write(path, model.encode_to_vec())
+}
+
+pub(crate) fn write_conv3x3_shift(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, conv3x3_shift_model().encode_to_vec())
+}
+
+pub(crate) fn write_conv3x3_depth_to_space(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, conv3x3_depth_to_space_model().encode_to_vec())
+}
+
+pub(crate) fn write_negative_pad(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, negative_pad_model().encode_to_vec())
+}
+
+pub(crate) fn write_int32_pad(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, int32_pad_model().encode_to_vec())
+}
+
+pub(crate) fn write_shared_pad(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, shared_pad_model().encode_to_vec())
+}
+
+pub(crate) fn write_axes_pad(path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, axes_pad_model().encode_to_vec())
 }
 
 pub(crate) fn write_operator_fixtures(dir: &Path) -> std::io::Result<()> {
@@ -395,8 +658,13 @@ pub(crate) fn write_operator_fixtures(dir: &Path) -> std::io::Result<()> {
             "softmax" => softmax_model(),
             "layer_norm" => layer_norm_model(),
             "reflect_pad" => reflect_pad_model(),
+            "reflect_pad_raw" => reflect_pad_raw_model(),
+            "constant_pad" => constant_pad_model(),
+            "constant_pad_attribute" => constant_pad_attribute_model(),
+            "edge_pad_attribute" => edge_pad_attribute_model(),
             "conv_pixel_shuffle" => conv_pixel_shuffle_model(),
             "conv_depth_to_space" => conv_depth_to_space_model(),
+            "conv_depth_to_space_crd" => conv_depth_to_space_crd_model(),
             _ => {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,

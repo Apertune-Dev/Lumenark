@@ -65,8 +65,7 @@ pub(crate) fn prepare_bytes(
     } = select_runtime(choice)?;
 
     let mut reader = std::io::Cursor::new(bytes);
-    let model = tract_onnx::onnx()
-        .model_for_read(&mut reader)
+    let model = crate::onnx_compat::model_for_read(&mut reader)
         .map_err(|error| model_error(path, "load", error))?;
     validate_input_signature(&model)?;
 

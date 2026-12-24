@@ -100,6 +100,23 @@ pub(crate) fn decode_output(
     LinearImageTile::new(width as u32, height as u32, samples, alpha)
 }
 
+/// Build an adapter-valid canonical tile for executable health checks.
+pub(crate) fn health_tile(
+    adapter: &ModelAdapter,
+    width: u32,
+    height: u32,
+) -> Result<LinearImageTile, AiError> {
+    adapter.validate()?;
+    let midpoint = adapter.input_range[0] / 2.0 + adapter.input_range[1] / 2.0;
+    let canonical = decode_pixel_in_range(&[midpoint; 3], adapter, adapter.input_range, "input")?;
+    let pixels = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| {
+            AiError::Provider("health-check dimensions overflow addressable memory".to_string())
+        })?;
+    LinearImageTile::new(width, height, vec![canonical; pixels], None)
+}
+
 fn encode_pixel(sample: &ColorRgb, adapter: &ModelAdapter) -> Result<ColorRgb, AiError> {
     let primaries = match adapter.primaries {
         ColorPrimaries::Srgb => *sample,
@@ -114,7 +131,16 @@ fn encode_pixel(sample: &ColorRgb, adapter: &ModelAdapter) -> Result<ColorRgb, A
 }
 
 fn decode_pixel(sample: &ColorRgb, adapter: &ModelAdapter) -> Result<ColorRgb, AiError> {
-    check_range(sample, adapter.output_range, "output")?;
+    decode_pixel_in_range(sample, adapter, adapter.output_range, "output")
+}
+
+fn decode_pixel_in_range(
+    sample: &ColorRgb,
+    adapter: &ModelAdapter,
+    range: [f32; 2],
+    name: &str,
+) -> Result<ColorRgb, AiError> {
+    check_range(sample, range, name)?;
     let linear = match adapter.encoding {
         ColorEncoding::Linear => *sample,
         ColorEncoding::SrgbEncoded => sample.map(decode_srgb),
@@ -272,6 +298,32 @@ mod tests {
         assert_eq!(values, [3.0, 2.0, 1.0, 6.0, 5.0, 4.0]);
         let output = decode_output(&encoded.into_tvalue(), &input, &adapter).unwrap();
         assert_eq!(output.samples(), input.samples());
+    }
+
+    #[test]
+    fn health_tile_uses_the_adapter_valid_midpoint() {
+        let adapters = vec![
+            ModelAdapter::default(),
+            linear_adapter(1),
+            ModelAdapter {
+                layout: TensorLayout::Nhwc,
+                channel_order: ChannelOrder::Bgr,
+                primaries: ColorPrimaries::Rec2020,
+                ..ModelAdapter::default()
+            },
+        ];
+        for adapter in adapters {
+            let tile = health_tile(&adapter, 2, 2).unwrap();
+            let encoded = encode_tile(&tile, &adapter).unwrap();
+            let midpoint = adapter.input_range[0] / 2.0 + adapter.input_range[1] / 2.0;
+            let view = encoded.to_plain_array_view::<f32>().unwrap();
+            for value in view.iter() {
+                assert!(
+                    (value - midpoint).abs() < 1e-4,
+                    "adapter {adapter:?}: {value} != {midpoint}"
+                );
+            }
+        }
     }
 
     #[test]
