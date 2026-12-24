@@ -1,5 +1,8 @@
 //! Lumenark desktop application (egui frontend).
 
+// Otherwise, Windows opens a console next to the window. Debug builds keep it for the log.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod adjustments_panel;
 mod ai_tasks;
 mod app;
@@ -106,9 +109,24 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
-    eframe::run_native(
+    let result = eframe::run_native(
         "Lumenark",
         options,
         Box::new(|cc| Ok(Box::new(app::LumenarkApp::new(cc)?))),
-    )
+    );
+    if let Err(e) = &result {
+        show_start_error(&e.to_string());
+    }
+    result
+}
+
+/// Apps have no visible log on Windows and macOS, so nothing would seem to happen.
+fn show_start_error(error: &str) {
+    if cfg!(any(windows, target_os = "macos")) {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Lumenark")
+            .set_description(format!("Lumenark had to close: {error}"))
+            .show();
+    }
 }
