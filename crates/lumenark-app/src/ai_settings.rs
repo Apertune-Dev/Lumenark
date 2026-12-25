@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::app::LumenarkApp;
+use crate::settings_window::SettingsPage;
 use crate::tasks::{TaskError, TaskResult};
 
 /// The capabilities that the app uses, and what the settings call them.
@@ -146,7 +147,7 @@ impl LumenarkApp {
         let before = self.settings.ai.clone();
         self.settings.ai.ui_features(ui);
         if self.settings.ai.routing.is_empty() {
-            ui.weak("Suggested keywords are added with Auto-Tag in the Library.");
+            ui.weak("Suggested keywords are added with “Suggest keywords” in the Library.");
         } else {
             self.settings.ai.ui_ollama(ui);
             self.ui_ai_check(ui);
@@ -225,8 +226,7 @@ impl LumenarkApp {
     /// Show the settings, because something is missing there.
     pub(crate) fn open_ai_settings(&mut self, reason: &str) {
         self.show_status(reason);
-        self.settings_open = true;
-        self.shows_ai_settings = true;
+        self.settings_window.open(Some(SettingsPage::Ai));
     }
 }
 

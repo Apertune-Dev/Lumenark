@@ -42,6 +42,11 @@ pub(crate) struct LibraryView {
     pub selection: PhotoSelection,
     /// Whether repairs were copied in Develop.
     pub(crate) can_paste_repairs: bool,
+    pub(crate) can_paste_edits: bool,
+    /// Names of the presets for edits.
+    pub(crate) develop_presets: Vec<String>,
+    /// Photos whose edits the user is asked about.
+    pub(crate) photos_to_reset: Vec<ImageId>,
     /// Names of the layer templates.
     pub(crate) layer_templates: Vec<String>,
     /// Width of a photo in the grid.
@@ -164,6 +169,18 @@ pub(crate) fn paint_pair_badge(painter: &egui::Painter, area: Rect) {
     paint_badge(painter, corner, align, "RAW+JPEG", Color32::WHITE);
 }
 
+/// Of the bar below the loupe and the compared photos.
+const BAR_HEIGHT: f32 = 36.0;
+const BACK: &str = "Back to the grid (Esc)";
+
+/// How the Library shows photos.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LibraryMode {
+    Grid,
+    Loupe,
+    Compare,
+}
+
 /// Photos that are dragged from the grid.
 pub(crate) struct DraggedPhotos(pub Vec<ImageId>);
 
@@ -240,8 +257,13 @@ pub(crate) enum PhotoAction {
     SearchFolder,
     /// Export the selected photos to a folder.
     Export,
+    /// Copy the adjustments of the current photo.
+    CopyEdits,
+    PasteEdits,
     /// Use the repairs that were copied in Develop.
     PasteRepairs,
+    ApplyPreset(String),
+    AskToReset,
     /// Add the layers of a template.
     ApplyTemplate(String),
     /// Auto-tag the selected photos using the assigned AI provider.
@@ -262,6 +284,9 @@ impl LibraryView {
             keywords: Rc::default(),
             selection: PhotoSelection::default(),
             can_paste_repairs: false,
+            can_paste_edits: false,
+            develop_presets: Vec::new(),
+            photos_to_reset: Vec::new(),
             layer_templates: Vec::new(),
             cell_width: 180.0,
             columns: 1,
@@ -420,10 +445,9 @@ impl LumenarkApp {
         }
 
         let area = ui.available_rect_before_wrap();
-        let bar_height = 36.0;
         let photo_area = egui::Rect::from_min_max(
             area.min,
-            egui::pos2(area.right(), area.bottom() - bar_height),
+            egui::pos2(area.right(), area.bottom() - BAR_HEIGHT),
         );
         let half_width = photo_area.width() / 2.0;
         let left_area = egui::Rect::from_min_max(
@@ -454,7 +478,7 @@ impl LumenarkApp {
         );
 
         // Bottom navigation bar.
-        self.ui_compare_bar(ui, area, bar_height);
+        self.ui_compare_bar(ui, area);
     }
 
     /// Render one side of the compare view.
@@ -472,6 +496,8 @@ impl LumenarkApp {
         let ctx = ui.ctx().clone();
         let renderer = Arc::clone(&self.renderer);
         let mut result = Ok(());
+        // Each side reacts to the pointer on its own.
+        let builder = egui::UiBuilder::new().id_salt(is_left).max_rect(area);
 
         if is_left {
             let Some(session) = self.session.as_ref() else {
@@ -482,7 +508,7 @@ impl LumenarkApp {
             let image_size = geometry.output_size(photo_size);
             let preview = &mut self.preview;
             let canvas = &mut self.canvas;
-            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+            ui.scope_builder(builder, |ui| {
                 let _clicked = canvas.ui(ui, image_size, |view| {
                     result = preview.update(&ctx, &renderer, session, view, shown);
                     preview.texture()
@@ -497,7 +523,7 @@ impl LumenarkApp {
             let image_size = geometry.output_size(photo_size);
             let preview = &mut self.compare_preview;
             let canvas = &mut self.compare_canvas;
-            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+            ui.scope_builder(builder, |ui| {
                 let _clicked = canvas.ui(ui, image_size, |view| {
                     result = preview.update(&ctx, &renderer, session, view, shown);
                     preview.texture()
@@ -552,9 +578,9 @@ impl LumenarkApp {
     }
 
     /// Render the bottom navigation bar for the compare view.
-    fn ui_compare_bar(&mut self, ui: &mut egui::Ui, area: egui::Rect, bar_height: f32) {
+    fn ui_compare_bar(&mut self, ui: &mut egui::Ui, area: egui::Rect) {
         let bar = egui::Rect::from_min_max(
-            egui::pos2(area.left(), area.bottom() - bar_height),
+            egui::pos2(area.left(), area.bottom() - BAR_HEIGHT),
             area.right_bottom(),
         );
         ui.painter()
@@ -562,27 +588,17 @@ impl LumenarkApp {
 
         ui.scope_builder(egui::UiBuilder::new().max_rect(bar.shrink(4.0)), |ui| {
             ui.horizontal(|ui| {
-                if ui
-                    .button("✕ Grid")
-                    .on_hover_text("Back to grid (Esc)")
-                    .clicked()
-                {
-                    self.compare_active = false;
+                if ui.button("Grid").on_hover_text(BACK).clicked() {
+                    self.show_library_as(ui.ctx(), LibraryMode::Grid);
                 }
                 ui.separator();
-                if ui
-                    .button("← Prev")
-                    .on_hover_text("Previous candidate (Left)")
-                    .clicked()
-                {
-                    self.compare_step(ui.ctx(), -1);
-                }
-                if ui
-                    .button("Next →")
-                    .on_hover_text("Next candidate (Right)")
-                    .clicked()
-                {
-                    self.compare_step(ui.ctx(), 1);
+                for (name, help, distance) in [
+                    ("⏴", "Previous candidate (left arrow key)", -1),
+                    ("⏵", "Next candidate (right arrow key)", 1),
+                ] {
+                    if ui.button(name).on_hover_text(help).clicked() {
+                        self.compare_step(ui.ctx(), distance);
+                    }
                 }
                 ui.separator();
 
@@ -590,28 +606,16 @@ impl LumenarkApp {
                 if let Some(current) = self.compare_photo_id
                     && let Some(pos) = self.library.visible.iter().position(|id| *id == current)
                 {
-                    ui.label(format!("{} / {}", pos + 1, self.library.visible.len()));
+                    ui.weak(format!("{} of {}", pos + 1, self.library.visible.len()));
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let flag = self
-                        .compare_photo_id
-                        .and_then(|id| self.library.library.image(id))
-                        .map(|img| img.flag)
-                        .unwrap_or_default();
-                    if ui
-                        .selectable_label(flag == lumenark_core::Flag::Pick, "⚑ Pick")
-                        .on_hover_text("Flag candidate as pick (P)")
-                        .clicked()
-                    {
-                        self.set_compare_flag(ui.ctx(), lumenark_core::Flag::Pick);
-                    }
-                    if ui
-                        .selectable_label(flag == lumenark_core::Flag::Reject, "✗ Reject")
-                        .on_hover_text("Flag candidate as reject (X)")
-                        .clicked()
-                    {
-                        self.set_compare_flag(ui.ctx(), lumenark_core::Flag::Reject);
+                    let candidate = self.compare_photo_id;
+                    let image = candidate.and_then(|id| self.library.library.image(id));
+                    if let Some(image) = image.cloned() {
+                        self.ui_photo_marks(ui, &image);
+                        ui.separator();
+                        ui.add(egui::Label::new(format!("Right: {}", image.filename)).truncate());
                     }
                 });
             });
@@ -636,14 +640,6 @@ impl LumenarkApp {
         if let Some(&id) = visible.get(new_pos) {
             self.compare_open(ctx, id);
         }
-    }
-
-    /// Set the pick/reject flag on the compare candidate photo.
-    fn set_compare_flag(&mut self, _ctx: &egui::Context, flag: lumenark_core::Flag) {
-        let Some(id) = self.compare_photo_id else {
-            return;
-        };
-        self.change_library(|library, catalog| library.set_flag(catalog, &[id], flag));
     }
 
     /// Render the loupe view: a single photo shown large for culling.
@@ -676,18 +672,24 @@ impl LumenarkApp {
             is_unedited: false,
         };
 
-        let area = ui.available_rect_before_wrap();
+        let whole = ui.available_rect_before_wrap();
+        // The zoom buttons would cover the bar below otherwise.
+        let area = whole.with_max_y(whole.bottom() - BAR_HEIGHT);
         let photo_size = session.photo_size();
         let image_size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
 
-        let clicked = self.canvas.ui(ui, image_size, |view| {
-            result = self
-                .preview
-                .update(&ctx, &self.renderer, session, view, shown);
-            self.preview.texture()
-        });
+        let clicked = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                self.canvas.ui(ui, image_size, |view| {
+                    result = self
+                        .preview
+                        .update(&ctx, &self.renderer, session, view, shown);
+                    self.preview.texture()
+                })
+            })
+            .inner;
         if let Err(e) = result {
             self.show_error("Failed to update preview", &e);
         }
@@ -697,7 +699,7 @@ impl LumenarkApp {
         self.paint_focus_points(ui, area, &map);
 
         // Navigation bar at the bottom.
-        self.ui_loupe_bar(ui, area, clicked);
+        self.ui_loupe_bar(ui, whole, clicked);
         self.canvas.ui_zoom(ui, area, image_size);
     }
 
@@ -708,9 +710,8 @@ impl LumenarkApp {
             self.loupe_step(ui.ctx(), 1);
         }
 
-        let bar_height = 36.0;
         let bar = egui::Rect::from_min_max(
-            egui::pos2(area.left(), area.bottom() - bar_height),
+            egui::pos2(area.left(), area.bottom() - BAR_HEIGHT),
             area.right_bottom(),
         );
         ui.painter()
@@ -718,27 +719,17 @@ impl LumenarkApp {
 
         ui.scope_builder(egui::UiBuilder::new().max_rect(bar.shrink(4.0)), |ui| {
             ui.horizontal(|ui| {
-                if ui
-                    .button("✕ Grid")
-                    .on_hover_text("Back to grid (Esc)")
-                    .clicked()
-                {
-                    self.loupe_active = false;
+                if ui.button("Grid").on_hover_text(BACK).clicked() {
+                    self.show_library_as(ui.ctx(), LibraryMode::Grid);
                 }
                 ui.separator();
-                if ui
-                    .button("← Prev")
-                    .on_hover_text("Previous photo (Left)")
-                    .clicked()
-                {
-                    self.loupe_step(ui.ctx(), -1);
-                }
-                if ui
-                    .button("Next →")
-                    .on_hover_text("Next photo (Right)")
-                    .clicked()
-                {
-                    self.loupe_step(ui.ctx(), 1);
+                for (name, help, distance) in [
+                    ("⏴", "Previous photo (left arrow key)", -1),
+                    ("⏵", "Next photo (right arrow key)", 1),
+                ] {
+                    if ui.button(name).on_hover_text(help).clicked() {
+                        self.loupe_step(ui.ctx(), distance);
+                    }
                 }
                 ui.separator();
 
@@ -746,32 +737,16 @@ impl LumenarkApp {
                 if let Some(current) = self.library.selection.current
                     && let Some(pos) = self.library.visible.iter().position(|id| *id == current)
                 {
-                    ui.label(format!("{} / {}", pos + 1, self.library.visible.len()));
+                    ui.weak(format!("{} of {}", pos + 1, self.library.visible.len()));
                 }
                 ui.separator();
                 self.ui_focus_points_button(ui, true);
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let flag = self
-                        .library
-                        .selection
-                        .current
-                        .and_then(|id| self.library.library.image(id))
-                        .map(|img| img.flag)
-                        .unwrap_or_default();
-                    if ui
-                        .selectable_label(flag == lumenark_core::Flag::Pick, "⚑ Pick")
-                        .on_hover_text("Flag as pick (P)")
-                        .clicked()
-                    {
-                        self.set_flag_on_current(ui.ctx(), lumenark_core::Flag::Pick);
-                    }
-                    if ui
-                        .selectable_label(flag == lumenark_core::Flag::Reject, "✗ Reject")
-                        .on_hover_text("Flag as reject (X)")
-                        .clicked()
-                    {
-                        self.set_flag_on_current(ui.ctx(), lumenark_core::Flag::Reject);
+                    let current = self.library.selection.current;
+                    let image = current.and_then(|id| self.library.library.image(id));
+                    if let Some(image) = image.cloned() {
+                        self.ui_photo_marks(ui, &image);
                     }
                 });
             });
@@ -799,26 +774,36 @@ impl LumenarkApp {
         }
     }
 
-    /// Set the pick/reject flag on the currently shown photo.
-    fn set_flag_on_current(&mut self, _ctx: &egui::Context, flag: lumenark_core::Flag) {
-        let Some(id) = self.library.selection.current else {
-            return;
+    /// Show the photos of the Library in another way. Does nothing without a selected photo,
+    /// except for the grid.
+    pub(crate) fn show_library_as(&mut self, ctx: &egui::Context, mode: LibraryMode) {
+        let is_shown = match mode {
+            LibraryMode::Grid => !self.loupe_active && !self.compare_active,
+            LibraryMode::Loupe => self.loupe_active,
+            LibraryMode::Compare => self.compare_active,
         };
-        self.change_library(|library, catalog| library.set_flag(catalog, &[id], flag));
-    }
-
-    /// Toggle the compare view. When entering, the selected photo becomes
-    /// the reference (left) and the next photo becomes the candidate (right).
-    pub(crate) fn toggle_library_compare(&mut self, ctx: &egui::Context, reference_id: ImageId) {
-        if self.compare_active {
-            self.compare_active = false;
-            self.compare_session = None;
-            self.compare_photo_id = None;
+        let current = self.library.selection.current;
+        if is_shown || (current.is_none() && mode != LibraryMode::Grid) {
             return;
         }
-
-        self.compare_active = true;
         self.loupe_active = false;
+        self.compare_active = false;
+        self.compare_session = None;
+        self.compare_photo_id = None;
+        match (mode, current) {
+            (LibraryMode::Loupe, Some(id)) => {
+                self.loupe_active = true;
+                self.open_from_library(ctx, id);
+            }
+            (LibraryMode::Compare, Some(id)) => self.start_comparing(ctx, id),
+            _ => {}
+        }
+    }
+
+    /// The selected photo becomes the reference (left) and the next photo becomes the candidate
+    /// (right).
+    fn start_comparing(&mut self, ctx: &egui::Context, reference_id: ImageId) {
+        self.compare_active = true;
 
         // Load the reference photo into the main session.
         self.open_from_library(ctx, reference_id);
@@ -884,12 +869,29 @@ impl LumenarkApp {
 
         self.handle_undo_shortcuts(ctx);
 
+        for (mode, action) in [
+            (LibraryMode::Grid, ShortcutAction::ShowGrid),
+            (LibraryMode::Loupe, ShortcutAction::ShowLoupe),
+            (LibraryMode::Compare, ShortcutAction::ComparePhotos),
+        ] {
+            if shortcuts.consume(action, ctx) {
+                self.show_library_as(ctx, mode);
+                return;
+            }
+        }
+        if shortcuts.consume(ShortcutAction::CopyAdjustments, ctx) {
+            self.copy_adjustments(ctx);
+        } else if shortcuts.consume(ShortcutAction::PasteAdjustments, ctx) {
+            let ids = self.library.selected();
+            if !ids.is_empty() {
+                self.paste_adjustments_to(&ids);
+            }
+        }
+
         // Compare view has its own navigation.
         if self.compare_active {
             if pressed(none, egui::Key::Escape) {
-                self.compare_active = false;
-                self.compare_session = None;
-                self.compare_photo_id = None;
+                self.show_library_as(ctx, LibraryMode::Grid);
                 return;
             }
             if pressed(none, egui::Key::ArrowLeft) {
@@ -925,23 +927,6 @@ impl LumenarkApp {
             if let Some(id) = self.library.selection.current {
                 self.handle_mark_shortcuts(ctx, &[id]);
             }
-            return;
-        }
-
-        // Enter loupe mode with L or Enter on a selected photo.
-        if pressed(none, egui::Key::L)
-            && let Some(id) = self.library.selection.current
-        {
-            self.loupe_active = true;
-            self.open_from_library(ctx, id);
-            return;
-        }
-
-        // Enter compare mode with C on a selected photo.
-        if pressed(none, egui::Key::C)
-            && let Some(id) = self.library.selection.current
-        {
-            self.toggle_library_compare(ctx, id);
             return;
         }
 
@@ -992,6 +977,25 @@ impl LumenarkApp {
         ] {
             if shortcuts.consume(action, ctx) {
                 self.change_library(|library, catalog| library.set_rating(catalog, ids, rating));
+            }
+        }
+        for (action, label) in [
+            (ShortcutAction::LabelRed, ColorLabel::Red),
+            (ShortcutAction::LabelOrange, ColorLabel::Orange),
+            (ShortcutAction::LabelYellow, ColorLabel::Yellow),
+            (ShortcutAction::LabelGreen, ColorLabel::Green),
+            (ShortcutAction::LabelBlue, ColorLabel::Blue),
+            (ShortcutAction::LabelPurple, ColorLabel::Purple),
+            (ShortcutAction::LabelMagenta, ColorLabel::Magenta),
+        ] {
+            if shortcuts.consume(action, ctx) {
+                // The same key again removes the label.
+                let has_label = |id: &ImageId| {
+                    let image = self.library.library.image(*id);
+                    image.is_some_and(|image| image.label == Some(label))
+                };
+                let label = (!ids.iter().all(has_label)).then_some(label);
+                self.change_library(|library, catalog| library.set_label(catalog, ids, label));
             }
         }
         for (action, flag) in [
@@ -1154,6 +1158,10 @@ impl LumenarkApp {
                     self.library.start_renaming(Node::Folder(id));
                 }
             }
+            PhotoAction::CopyEdits => self.copy_adjustments(ctx),
+            PhotoAction::PasteEdits => self.paste_adjustments_to(&ids),
+            PhotoAction::ApplyPreset(name) => self.apply_preset_to(&name, &ids),
+            PhotoAction::AskToReset => self.library.photos_to_reset = ids,
             PhotoAction::PasteRepairs => self.paste_repairs_to(ctx, &ids),
             PhotoAction::ApplyTemplate(name) => self.apply_template_to(ctx, &name, &ids),
             PhotoAction::Export => self.export_from_library(ids),
@@ -1299,10 +1307,7 @@ impl LibraryView {
             if ui.button("Export…").clicked() {
                 *action = Some(PhotoAction::Export);
             }
-            if self.can_paste_repairs && ui.button("Paste repairs").clicked() {
-                *action = Some(PhotoAction::PasteRepairs);
-            }
-            self.ui_template_choice(ui, action);
+            ui.menu_button("Edits", |ui| self.ui_edit_actions(ui, action));
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
             if ui.button("Change capture time…").clicked() {

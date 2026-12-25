@@ -95,14 +95,17 @@ impl LumenarkApp {
     }
 
     pub(crate) fn ui_focus_mode_button(&mut self, ui: &mut egui::Ui, has_name: bool) {
-        let shortcuts = &self.settings.shortcuts;
-        let hint = shortcuts.get(ShortcutAction::ToggleFocusMode).format();
+        let text = "Show only the photo, without panels";
+        let hint = self
+            .settings
+            .shortcuts
+            .hint(text, ShortcutAction::ToggleFocusMode);
         let button = ui.add_enabled_ui(self.can_focus(), |ui| {
             tool_button(ui, (Icon::WholeWindow, "Focus mode"), false, has_name)
         });
         if button
             .inner
-            .on_hover_text(format!("Show only the photo, without panels ({hint})"))
+            .on_hover_text(hint)
             .on_disabled_hover_text("Select a photo first")
             .clicked()
         {
@@ -283,7 +286,7 @@ impl LumenarkApp {
 
     fn ui_focus_buttons(&mut self, ui: &mut egui::Ui, area: Rect) {
         let shortcuts = self.settings.shortcuts.clone();
-        let hint = |text: &str, action| format!("{text} ({})", shortcuts.get(action).format());
+        let hint = |text: &str, action| shortcuts.hint(text, action);
         for (name, text, action, distance) in [
             ("⏴", "Previous photo", ShortcutAction::PreviousPhoto, -1),
             ("⏵", "Next photo", ShortcutAction::NextPhoto, 1),

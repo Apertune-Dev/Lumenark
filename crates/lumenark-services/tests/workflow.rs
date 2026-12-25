@@ -38,7 +38,8 @@ fn write_png(dir: &Path, name: &str) -> PathBuf {
 fn new_photos_start_with_the_profile_of_their_camera() {
     let dir = tempfile::tempdir().unwrap();
     let write_raw = |name: &str, content: u8| {
-        let path = dir.path().join(name);
+        // With "\\" on Windows, like the paths that an import finds.
+        let path: PathBuf = dir.path().join(name).components().collect();
         let mut file = include_bytes!("data/sample-dng.bin").to_vec();
         // After everything that is read, so that the photos are different.
         file.push(content);

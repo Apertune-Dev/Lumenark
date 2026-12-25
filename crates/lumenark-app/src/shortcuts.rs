@@ -1,9 +1,8 @@
 //! Customizable keyboard shortcuts.
 //!
 //! Every action that can be triggered by a keyboard shortcut is listed in
-//! [`ShortcutAction`]. The default bindings match the hardcoded shortcuts
-//! that were used before this module existed. Users can override any binding
-//! in the settings; custom bindings are stored in the settings file.
+//! [`ShortcutAction`]. Users can change or remove the key of any of them in the settings;
+//! changed ones are stored in the settings file.
 
 use eframe::egui::{self, Key, Modifiers};
 use serde::{Deserialize, Serialize};
@@ -22,6 +21,7 @@ pub enum ShortcutAction {
     GroupLayers,
     UngroupLayers,
     DuplicateLayer,
+    ToggleLayer,
     // Brush
     BrushSizeDown,
     BrushSizeUp,
@@ -42,6 +42,9 @@ pub enum ShortcutAction {
     ToolBrush,
     ToolRepair,
     // Library
+    ShowGrid,
+    ShowLoupe,
+    ComparePhotos,
     SelectAll,
     OpenPhoto,
     Rating0,
@@ -53,12 +56,36 @@ pub enum ShortcutAction {
     FlagPick,
     FlagReject,
     FlagNone,
+    LabelRed,
+    LabelOrange,
+    LabelYellow,
+    LabelGreen,
+    LabelBlue,
+    LabelPurple,
+    LabelMagenta,
     /// Take a photo with a connected camera. Exists on all systems, so that settings can be
     /// read everywhere.
     Capture,
     // General (context-dependent: deletes layers or repairs in Develop, photos in Library)
     Delete,
     Cancel,
+    Import,
+    Export,
+    Settings,
+}
+
+/// Where a shortcut works. The same key can do different things in different places.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Context {
+    Everywhere,
+    Library,
+    Develop,
+}
+
+impl Context {
+    fn overlaps(self, other: Self) -> bool {
+        self == other || self == Self::Everywhere || other == Self::Everywhere
+    }
 }
 
 impl ShortcutAction {
@@ -72,7 +99,7 @@ impl ShortcutAction {
         Self::GroupLayers,
         Self::UngroupLayers,
         Self::DuplicateLayer,
-        Self::Delete,
+        Self::ToggleLayer,
         Self::BrushSizeDown,
         Self::BrushSizeUp,
         Self::PreviousPhoto,
@@ -88,6 +115,9 @@ impl ShortcutAction {
         Self::ToolCrop,
         Self::ToolBrush,
         Self::ToolRepair,
+        Self::ShowGrid,
+        Self::ShowLoupe,
+        Self::ComparePhotos,
         Self::SelectAll,
         Self::OpenPhoto,
         Self::Rating0,
@@ -99,10 +129,21 @@ impl ShortcutAction {
         Self::FlagPick,
         Self::FlagReject,
         Self::FlagNone,
+        Self::LabelRed,
+        Self::LabelOrange,
+        Self::LabelYellow,
+        Self::LabelGreen,
+        Self::LabelBlue,
+        Self::LabelPurple,
+        Self::LabelMagenta,
         // Tethering is not available on Windows.
         #[cfg(not(windows))]
         Self::Capture,
+        Self::Delete,
         Self::Cancel,
+        Self::Import,
+        Self::Export,
+        Self::Settings,
     ];
 
     /// Human-readable name shown in the settings UI.
@@ -116,22 +157,26 @@ impl ShortcutAction {
             Self::GroupLayers => "Group layers",
             Self::UngroupLayers => "Ungroup layers",
             Self::DuplicateLayer => "Duplicate layer",
+            Self::ToggleLayer => "Show or hide layer",
             Self::Delete => "Delete (layer, repair, or photo)",
             Self::BrushSizeDown => "Brush size down",
             Self::BrushSizeUp => "Brush size up",
             Self::PreviousPhoto => "Previous photo",
             Self::NextPhoto => "Next photo",
-            Self::ShowBefore => "Show before (hold)",
-            Self::ToggleCompare => "Before/after compare",
-            Self::ToggleFilmstrip => "Toggle filmstrip",
-            Self::ToggleMaskOverlay => "Toggle mask overlay",
-            Self::ToggleFocusPoints => "Toggle focus points",
+            Self::ShowBefore => "Show before",
+            Self::ToggleCompare => "Compare before and after",
+            Self::ToggleFilmstrip => "Filmstrip",
+            Self::ToggleMaskOverlay => "Mask overlay",
+            Self::ToggleFocusPoints => "Focus points",
             Self::ToggleFocusMode => "Focus mode",
             Self::ToggleSecondWindow => "Second window",
             Self::ToolCursor => "Cursor tool",
             Self::ToolCrop => "Crop tool",
             Self::ToolBrush => "Brush tool",
             Self::ToolRepair => "Repair tool",
+            Self::ShowGrid => "Grid",
+            Self::ShowLoupe => "Loupe",
+            Self::ComparePhotos => "Compare two photos",
             Self::SelectAll => "Select all photos",
             Self::OpenPhoto => "Open photo",
             Self::Rating0 => "Rating: no stars",
@@ -143,8 +188,18 @@ impl ShortcutAction {
             Self::FlagPick => "Flag: pick",
             Self::FlagReject => "Flag: reject",
             Self::FlagNone => "Flag: none",
+            Self::LabelRed => "Label: red",
+            Self::LabelOrange => "Label: orange",
+            Self::LabelYellow => "Label: yellow",
+            Self::LabelGreen => "Label: green",
+            Self::LabelBlue => "Label: blue",
+            Self::LabelPurple => "Label: purple",
+            Self::LabelMagenta => "Label: magenta",
+            Self::Import => "Import photos",
+            Self::Export => "Export photos",
+            Self::Settings => "Settings",
             Self::Capture => "Take a photo with the camera",
-            Self::Cancel => "Cancel / close",
+            Self::Cancel => "Cancel or close",
         }
     }
 
@@ -152,11 +207,17 @@ impl ShortcutAction {
     pub fn category(self) -> &'static str {
         match self {
             Self::Undo | Self::Redo | Self::CopyAdjustments | Self::PasteAdjustments => "Edit",
-            Self::NewLayer | Self::GroupLayers | Self::UngroupLayers | Self::DuplicateLayer => {
-                "Layers"
-            }
-            Self::BrushSizeDown | Self::BrushSizeUp => "Brush",
-            Self::PreviousPhoto | Self::NextPhoto => "Navigation",
+            Self::NewLayer
+            | Self::GroupLayers
+            | Self::UngroupLayers
+            | Self::DuplicateLayer
+            | Self::ToggleLayer => "Layers",
+            Self::BrushSizeDown
+            | Self::BrushSizeUp
+            | Self::ToolCursor
+            | Self::ToolCrop
+            | Self::ToolBrush
+            | Self::ToolRepair => "Tools",
             Self::ShowBefore
             | Self::ToggleCompare
             | Self::ToggleFilmstrip
@@ -164,10 +225,12 @@ impl ShortcutAction {
             | Self::ToggleFocusPoints
             | Self::ToggleFocusMode
             | Self::ToggleSecondWindow => "View",
-            Self::ToolCursor | Self::ToolCrop | Self::ToolBrush | Self::ToolRepair => "Tools",
-            Self::SelectAll
-            | Self::OpenPhoto
-            | Self::Rating0
+            Self::ShowGrid
+            | Self::ShowLoupe
+            | Self::ComparePhotos
+            | Self::SelectAll
+            | Self::Capture => "Library",
+            Self::Rating0
             | Self::Rating1
             | Self::Rating2
             | Self::Rating3
@@ -175,9 +238,59 @@ impl ShortcutAction {
             | Self::Rating5
             | Self::FlagPick
             | Self::FlagReject
-            | Self::FlagNone => "Library",
-            Self::Capture => "Tethering",
-            Self::Delete | Self::Cancel => "General",
+            | Self::FlagNone
+            | Self::LabelRed
+            | Self::LabelOrange
+            | Self::LabelYellow
+            | Self::LabelGreen
+            | Self::LabelBlue
+            | Self::LabelPurple
+            | Self::LabelMagenta => "Rating, flags, and labels",
+            Self::PreviousPhoto
+            | Self::NextPhoto
+            | Self::OpenPhoto
+            | Self::Delete
+            | Self::Cancel
+            | Self::Import
+            | Self::Export
+            | Self::Settings => "General",
+        }
+    }
+
+    /// All categories, in the order in which they are shown.
+    pub const CATEGORIES: [&str; 7] = [
+        "General",
+        "Library",
+        "Rating, flags, and labels",
+        "Edit",
+        "Tools",
+        "Layers",
+        "View",
+    ];
+
+    pub fn context(self) -> Context {
+        match self {
+            Self::ShowGrid
+            | Self::ShowLoupe
+            | Self::ComparePhotos
+            | Self::SelectAll
+            | Self::Capture => Context::Library,
+            Self::NewLayer
+            | Self::GroupLayers
+            | Self::UngroupLayers
+            | Self::DuplicateLayer
+            | Self::ToggleLayer
+            | Self::BrushSizeDown
+            | Self::BrushSizeUp
+            | Self::ToolCursor
+            | Self::ToolCrop
+            | Self::ToolBrush
+            | Self::ToolRepair
+            | Self::ShowBefore
+            | Self::ToggleCompare
+            | Self::ToggleFilmstrip
+            | Self::ToggleMaskOverlay => Context::Develop,
+            _ => Context::Everywhere,
         }
     }
 }
@@ -231,6 +344,41 @@ impl KeyBinding {
         }
     }
 
+    /// The key that was pressed, if the event is one.
+    pub fn from_event(event: &egui::Event) -> Option<Self> {
+        match event {
+            // egui replaces these keys with events of their own.
+            egui::Event::Copy => Some(Self::primary(Key::C)),
+            egui::Event::Cut => Some(Self::primary(Key::X)),
+            egui::Event::Paste(_) | egui::Event::PasteImage(_) => Some(Self::primary(Key::V)),
+            egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } if !is_modifier(*key) => Some(Self {
+                key: *key,
+                primary: modifiers.command,
+                shift: modifiers.shift,
+                alt: modifiers.alt,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether the keys were just pressed. Nothing else gets the event then.
+    fn consume(&self, input: &mut egui::InputState) -> bool {
+        if input.consume_key(self.modifiers(), self.key) {
+            return true;
+        }
+        let is_clipboard = |event: &egui::Event| {
+            !matches!(event, egui::Event::Key { .. }) && Self::from_event(event) == Some(*self)
+        };
+        let count = input.events.len();
+        input.events.retain(|event| !is_clipboard(event));
+        input.events.len() < count
+    }
+
     /// Format as a human-readable string, e.g. "Cmd+Shift+Z".
     pub fn format(&self) -> String {
         let mut parts = Vec::new();
@@ -253,6 +401,18 @@ impl KeyBinding {
     }
 }
 
+fn is_modifier(key: Key) -> bool {
+    matches!(
+        key,
+        Key::ShiftLeft
+            | Key::ShiftRight
+            | Key::ControlLeft
+            | Key::ControlRight
+            | Key::AltLeft
+            | Key::AltRight
+    )
+}
+
 /// Human-readable name for a key.
 fn key_name(key: Key) -> String {
     match key {
@@ -265,10 +425,15 @@ fn key_name(key: Key) -> String {
         Key::Backslash => "\\".to_string(),
         Key::Delete => "Del".to_string(),
         Key::Backspace => "⌫".to_string(),
+        Key::Comma => ",".to_string(),
         Key::Enter => "Enter".to_string(),
         Key::Escape => "Esc".to_string(),
         Key::Space => "Space".to_string(),
-        other => format!("{other:?}"),
+        // "Num0" would look like a key of the number pad.
+        other => {
+            let name = format!("{other:?}");
+            name.strip_prefix("Num").unwrap_or(&name).to_string()
+        }
     }
 }
 
@@ -278,25 +443,40 @@ fn key_name(key: Key) -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Shortcuts {
-    custom: HashMap<ShortcutAction, KeyBinding>,
+    /// `None` for actions without a key.
+    custom: HashMap<ShortcutAction, Option<KeyBinding>>,
 }
 
 impl Shortcuts {
     /// The effective binding for an action (custom or default).
-    pub fn get(&self, action: ShortcutAction) -> KeyBinding {
-        self.custom
-            .get(&action)
-            .copied()
-            .unwrap_or_else(|| default_binding(action))
+    pub fn get(&self, action: ShortcutAction) -> Option<KeyBinding> {
+        let custom = self.custom.get(&action).copied();
+        custom.unwrap_or_else(|| default_binding(action))
     }
 
-    /// Override the binding for an action.
-    pub fn set(&mut self, action: ShortcutAction, binding: KeyBinding) {
+    /// The text with the key of the action behind it, for a tooltip.
+    pub fn hint(&self, text: &str, action: ShortcutAction) -> String {
+        match self.get(action) {
+            Some(binding) => format!("{text} ({})", binding.format()),
+            None => text.to_string(),
+        }
+    }
+
+    /// Change the binding for an action. `None` removes its key.
+    pub fn set(&mut self, action: ShortcutAction, binding: Option<KeyBinding>) {
         if binding == default_binding(action) {
             self.custom.remove(&action);
         } else {
             self.custom.insert(action, binding);
         }
+    }
+
+    /// Use a key only for this action. Others that need it at the same place lose it.
+    pub fn take(&mut self, action: ShortcutAction, binding: KeyBinding) {
+        for other in self.conflicts(&binding, action) {
+            self.set(other, None);
+        }
+        self.set(action, Some(binding));
     }
 
     /// Reset one action to its default binding.
@@ -314,30 +494,27 @@ impl Shortcuts {
         self.custom.contains_key(&action)
     }
 
-    /// Find another action that uses the same binding (for conflict warnings).
-    pub fn find_conflict(
-        &self,
-        binding: &KeyBinding,
-        exclude: ShortcutAction,
-    ) -> Option<ShortcutAction> {
-        ShortcutAction::ALL
-            .iter()
-            .copied()
-            .find(|&a| a != exclude && self.get(a) == *binding)
+    /// Other actions that use the same binding and work at the same place.
+    pub fn conflicts(&self, binding: &KeyBinding, action: ShortcutAction) -> Vec<ShortcutAction> {
+        let is_conflict = |other: &ShortcutAction| {
+            *other != action
+                && self.get(*other) == Some(*binding)
+                && other.context().overlaps(action.context())
+        };
+        let all = ShortcutAction::ALL.iter().copied();
+        all.filter(is_conflict).collect()
     }
 
-    /// Whether the action's binding was just pressed.
-    ///
-    /// Uses `consume_key` so the key event is marked as handled.
+    /// Whether the action's binding was just pressed. The event is then marked as handled.
     pub fn consume(&self, action: ShortcutAction, ctx: &egui::Context) -> bool {
-        let binding = self.get(action);
-        ctx.input_mut(|i| i.consume_key(binding.modifiers(), binding.key))
+        self.get(action)
+            .is_some_and(|binding| ctx.input_mut(|input| binding.consume(input)))
     }
 }
 
 /// The default binding for each action.
-fn default_binding(action: ShortcutAction) -> KeyBinding {
-    match action {
+fn default_binding(action: ShortcutAction) -> Option<KeyBinding> {
+    Some(match action {
         ShortcutAction::Undo => KeyBinding::primary(Key::Z),
         ShortcutAction::Redo => KeyBinding::primary_shift(Key::Z),
         ShortcutAction::CopyAdjustments => KeyBinding::primary(Key::C),
@@ -378,7 +555,24 @@ fn default_binding(action: ShortcutAction) -> KeyBinding {
         ShortcutAction::FlagNone => KeyBinding::new(Key::U),
         ShortcutAction::Capture => KeyBinding::primary(Key::T),
         ShortcutAction::Cancel => KeyBinding::new(Key::Escape),
-    }
+        ShortcutAction::ToggleLayer => KeyBinding::new(Key::V),
+        ShortcutAction::ShowGrid => KeyBinding::new(Key::G),
+        ShortcutAction::ShowLoupe => KeyBinding::new(Key::E),
+        ShortcutAction::ComparePhotos => KeyBinding::new(Key::C),
+        ShortcutAction::LabelRed => KeyBinding::new(Key::Num6),
+        ShortcutAction::LabelYellow => KeyBinding::new(Key::Num7),
+        ShortcutAction::LabelGreen => KeyBinding::new(Key::Num8),
+        ShortcutAction::LabelBlue => KeyBinding::new(Key::Num9),
+        ShortcutAction::Import => KeyBinding::primary(Key::I),
+        ShortcutAction::Export => KeyBinding::primary(Key::E),
+        ShortcutAction::Settings => KeyBinding::primary(Key::Comma),
+        // There are more labels than number keys.
+        ShortcutAction::LabelOrange
+        | ShortcutAction::LabelPurple
+        | ShortcutAction::LabelMagenta => {
+            return None;
+        }
+    })
 }
 
 #[cfg(test)]
@@ -386,17 +580,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_bindings_are_unique() {
+    fn default_bindings_have_no_conflicts() {
         let shortcuts = Shortcuts::default();
-        for (i, &a) in ShortcutAction::ALL.iter().enumerate() {
-            for &b in &ShortcutAction::ALL[i + 1..] {
-                assert_ne!(
-                    shortcuts.get(a),
-                    shortcuts.get(b),
-                    "{:?} and {:?} share a binding",
-                    a,
-                    b
-                );
+        for action in ShortcutAction::ALL.iter().copied() {
+            assert!(ShortcutAction::CATEGORIES.contains(&action.category()));
+            if let Some(binding) = shortcuts.get(action) {
+                assert_eq!(shortcuts.conflicts(&binding, action), [], "{action:?}");
             }
         }
     }
@@ -404,38 +593,61 @@ mod tests {
     #[test]
     fn custom_binding_overrides_default() {
         let mut shortcuts = Shortcuts::default();
-        let custom = KeyBinding::primary(Key::U);
+        let custom = Some(KeyBinding::primary(Key::U));
         shortcuts.set(ShortcutAction::Undo, custom);
         assert_eq!(shortcuts.get(ShortcutAction::Undo), custom);
         assert!(shortcuts.is_customized(ShortcutAction::Undo));
-    }
+        assert!(
+            shortcuts
+                .hint("Undo", ShortcutAction::Undo)
+                .ends_with("+U)")
+        );
 
-    #[test]
-    fn setting_default_removes_custom() {
-        let mut shortcuts = Shortcuts::default();
-        shortcuts.set(ShortcutAction::Undo, KeyBinding::primary(Key::U));
+        shortcuts.set(ShortcutAction::Undo, None);
+        assert_eq!(shortcuts.get(ShortcutAction::Undo), None);
+        assert_eq!(shortcuts.hint("Undo", ShortcutAction::Undo), "Undo");
+
         shortcuts.set(ShortcutAction::Undo, default_binding(ShortcutAction::Undo));
         assert!(!shortcuts.is_customized(ShortcutAction::Undo));
     }
 
     #[test]
-    fn reset_restores_default() {
+    fn taken_key_is_removed_from_others() {
         let mut shortcuts = Shortcuts::default();
-        shortcuts.set(ShortcutAction::Undo, KeyBinding::primary(Key::U));
-        shortcuts.reset(ShortcutAction::Undo);
+        // The crop tool uses it too, but not in the Library.
+        let key = KeyBinding::new(Key::C);
+        let find = |shortcuts: &Shortcuts, action| shortcuts.conflicts(&key, action);
         assert_eq!(
-            shortcuts.get(ShortcutAction::Undo),
-            default_binding(ShortcutAction::Undo)
+            find(&shortcuts, ShortcutAction::ShowGrid),
+            [ShortcutAction::ComparePhotos]
+        );
+        assert_eq!(
+            find(&shortcuts, ShortcutAction::Undo),
+            [ShortcutAction::ToolCrop, ShortcutAction::ComparePhotos]
+        );
+        shortcuts.take(ShortcutAction::ShowGrid, key);
+        assert_eq!(shortcuts.get(ShortcutAction::ShowGrid), Some(key));
+        assert_eq!(shortcuts.get(ShortcutAction::ComparePhotos), None);
+        assert_eq!(shortcuts.get(ShortcutAction::ToolCrop), Some(key));
+        shortcuts.reset_all();
+        assert_eq!(
+            shortcuts.get(ShortcutAction::ShowGrid),
+            default_binding(ShortcutAction::ShowGrid)
         );
     }
 
     #[test]
-    fn conflict_detection_finds_duplicate() {
-        let mut shortcuts = Shortcuts::default();
-        let redo_binding = shortcuts.get(ShortcutAction::Redo);
-        shortcuts.set(ShortcutAction::Undo, redo_binding);
-        let conflict = shortcuts.find_conflict(&redo_binding, ShortcutAction::Undo);
-        assert_eq!(conflict, Some(ShortcutAction::Redo));
+    fn copy_event_is_a_key() {
+        let shortcuts = Shortcuts::default();
+        let ctx = egui::Context::default();
+        ctx.input_mut(|input| input.events.push(egui::Event::Copy));
+        let was_pressed = [
+            ShortcutAction::PasteAdjustments,
+            ShortcutAction::CopyAdjustments,
+            ShortcutAction::CopyAdjustments,
+        ]
+        .map(|action| shortcuts.consume(action, &ctx));
+        assert_eq!(was_pressed, [false, true, false]);
     }
 
     #[test]
@@ -454,19 +666,18 @@ mod tests {
     }
 
     #[test]
-    fn serialization_roundtrip() {
-        let mut shortcuts = Shortcuts::default();
-        shortcuts.set(ShortcutAction::Undo, KeyBinding::primary(Key::U));
-        shortcuts.set(ShortcutAction::ToolCrop, KeyBinding::new(Key::R));
+    fn stored_bindings_can_be_read() {
+        // Written before actions could have no key.
+        let old = r#"{"custom":{"Undo":{"key":"U","primary":true,"shift":false,"alt":false}}}"#;
+        let mut shortcuts: Shortcuts = serde_json::from_str(old).unwrap();
+        assert_eq!(
+            shortcuts.get(ShortcutAction::Undo),
+            Some(KeyBinding::primary(Key::U))
+        );
+        shortcuts.set(ShortcutAction::ToolCrop, None);
         let json = serde_json::to_string(&shortcuts).unwrap();
         let restored: Shortcuts = serde_json::from_str(&json).unwrap();
-        assert_eq!(
-            restored.get(ShortcutAction::Undo),
-            KeyBinding::primary(Key::U)
-        );
-        assert_eq!(
-            restored.get(ShortcutAction::ToolCrop),
-            KeyBinding::new(Key::R)
-        );
+        assert_eq!(restored.get(ShortcutAction::ToolCrop), None);
+        assert!(restored.is_customized(ShortcutAction::Undo));
     }
 }

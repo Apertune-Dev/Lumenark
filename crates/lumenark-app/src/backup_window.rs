@@ -14,6 +14,7 @@ use crate::app::LumenarkApp;
 use crate::description_editor::DescriptionReader;
 use crate::export_run::progress_bar;
 use crate::library_sidebar::ui_confirm_with;
+use crate::settings_window::centered;
 use crate::tasks::{TaskError, TaskResult};
 
 #[derive(Default)]
@@ -405,29 +406,43 @@ impl LumenarkApp {
             && !self.backup_window.is_backing_up;
         let mut is_open = true;
         let mut action = None;
-        egui::Window::new("Catalog backups")
+        let window = egui::Window::new("Catalog backups")
             .open(&mut is_open)
             .collapsible(false)
-            .default_width(460.0)
-            .show(ctx, |ui| {
-                let window = &self.backup_window;
-                if let Some(problem) = &window.problem {
-                    let color = ui.visuals().error_fg_color;
-                    ui.colored_label(color, format!("The catalog cannot be opened: {problem}"));
-                    ui.label("Restore a backup to continue. A damaged catalog is kept.");
-                    ui.separator();
-                }
-                let can_back_up = self.catalog.is_some() && !window.is_backing_up;
-                action = ui_settings(ui, &mut self.settings.backup, &folder, can_back_up);
+            .default_width(460.0);
+        centered(window, ctx).show(ctx, |ui| {
+            let window = &self.backup_window;
+            if let Some(problem) = &window.problem {
+                let color = ui.visuals().error_fg_color;
+                ui.colored_label(color, format!("The catalog cannot be opened: {problem}"));
+                ui.label("Restore a backup to continue. A damaged catalog is kept.");
                 ui.separator();
-                let files = window.files.as_deref().unwrap_or_default();
-                ui.add_enabled_ui(can_restore, |ui| {
-                    action = ui_files(ui, files).or(action.take());
-                });
+            }
+            let can_back_up = self.catalog.is_some() && !window.is_backing_up;
+            action = ui_settings(ui, &mut self.settings.backup, &folder, can_back_up);
+            ui.separator();
+            let files = window.files.as_deref().unwrap_or_default();
+            ui.add_enabled_ui(can_restore, |ui| {
+                action = ui_files(ui, files).or(action.take());
             });
+        });
         self.backup_window.is_open = is_open;
         if let Some(action) = action {
             self.run_backup_action(ctx, action);
+        }
+    }
+
+    /// Render the page of the settings.
+    pub(crate) fn ui_backup_page(&mut self, ui: &mut egui::Ui) {
+        let folder = self.backups().folder().to_path_buf();
+        let can_back_up = self.catalog.is_some() && !self.backup_window.is_backing_up;
+        let action = ui_settings(ui, &mut self.settings.backup, &folder, can_back_up);
+        ui.add_space(4.0);
+        if ui.button("Restore a backup…").clicked() {
+            self.open_backups();
+        }
+        if let Some(action) = action {
+            self.run_backup_action(ui.ctx(), action);
         }
     }
 
@@ -494,7 +509,7 @@ fn ui_settings(
     can_back_up: bool,
 ) -> Option<Action> {
     let mut action = None;
-    ui.label(CONTENT);
+    ui.weak(CONTENT);
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.label("Ask when closing");

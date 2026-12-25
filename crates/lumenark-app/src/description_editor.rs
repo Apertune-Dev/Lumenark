@@ -299,19 +299,17 @@ impl LumenarkApp {
         let template = &mut self.settings.description_template;
         let mut is_changed = false;
         ui.weak("Added to imported photos that have no creator or copyright.");
-        for (name, text, hint) in [
-            ("Creator", &mut template.creator, "Your name"),
-            ("Copyright", &mut template.copyright, "© {year} Your name"),
-        ] {
-            ui.horizontal(|ui| {
-                ui.add_sized(
-                    [70.0, 18.0],
-                    egui::Label::new(name).halign(egui::Align::Min),
-                );
+        egui::Grid::new("template").num_columns(2).show(ui, |ui| {
+            for (name, text, hint) in [
+                ("Creator", &mut template.creator, "Your name"),
+                ("Copyright", &mut template.copyright, "© {year} Your name"),
+            ] {
+                ui.label(name);
                 let field = egui::TextEdit::singleline(text).hint_text(hint);
                 is_changed |= ui.add(field.id_salt(name)).lost_focus();
-            });
-        }
+                ui.end_row();
+            }
+        });
         ui.weak("{year} is the year in which a photo was taken.");
         if is_changed {
             self.save_settings();

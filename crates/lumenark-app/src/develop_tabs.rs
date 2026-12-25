@@ -1,7 +1,8 @@
 //! The tabs with tools beside the photo in the Develop module.
 
 use eframe::egui::{self, Align2, FontId, Rect, Sense, Vec2, pos2, vec2};
-use lumenark_core::{AdjustmentKind, Adjustments, LayerType};
+use lumenark_core::{AdjustmentKind, Adjustments, ImageId, LayerType};
+use lumenark_services::{HistoryEntry, step_names};
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
@@ -145,8 +146,10 @@ impl LumenarkApp {
                     let size = vec2(width, HEIGHT);
                     let mut help = tab.help().to_string();
                     if tab == DevelopTab::Crop {
-                        let key = self.settings.shortcuts.get(ShortcutAction::ToolCrop);
-                        help += &format!(" ({})", key.format());
+                        help = self
+                            .settings
+                            .shortcuts
+                            .hint(&help, ShortcutAction::ToolCrop);
                     }
                     let button = tab_button(ui, tab, size, Some(tab) == current, is_edited);
                     if button.on_hover_text(help).clicked() {
@@ -207,7 +210,7 @@ impl LumenarkApp {
         let focus = session.focus();
         let rows = [
             ("File", Some(image.filename.clone())),
-            ("Format", Some(image.format.to_string())),
+            ("Format", Some(image.format.as_str().to_uppercase())),
             ("Size", Some(format!("{} × {}", image.width, image.height))),
             (
                 "Cropped",
@@ -253,15 +256,14 @@ impl LumenarkApp {
             };
             let history = session.history();
             let current = history.current_position();
+            let names = self.step_names.get(session.image_ref().id, history.log());
             let rows = history
                 .log()
                 .iter()
-                .map(|entry| HistoryRow {
+                .zip(names)
+                .map(|(entry, step)| HistoryRow {
                     position: entry.position,
-                    label: entry
-                        .name
-                        .clone()
-                        .unwrap_or_else(|| format!("Step {}", entry.position)),
+                    label: entry.name.clone().unwrap_or_else(|| step.clone()),
                     named: entry.name.is_some(),
                     current: entry.position == current,
                     dimmed: history.is_dimmed(entry.position),
@@ -277,7 +279,10 @@ impl LumenarkApp {
 
         let mut create_snapshot = None;
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.snapshot_name).hint_text("Snapshot name"));
+            // The field would widen the whole panel otherwise.
+            let width = (ui.available_width() - 120.0).max(60.0);
+            let field = egui::TextEdit::singleline(&mut self.snapshot_name);
+            ui.add(field.hint_text("Snapshot name").desired_width(width));
             let label = if current_named {
                 "Rename snapshot"
             } else {
@@ -313,6 +318,26 @@ impl LumenarkApp {
         {
             self.mark_edits_dirty();
         }
+    }
+}
+
+/// What the steps of the open photo changed. Finding that out takes too long for every frame.
+#[derive(Default)]
+pub(crate) struct StepNames {
+    /// The photo, and the length and the last position of its history.
+    known: Option<(ImageId, usize, i64)>,
+    names: Vec<String>,
+}
+
+impl StepNames {
+    fn get(&mut self, image: ImageId, log: &[HistoryEntry]) -> &[String] {
+        let last = log.last().map_or(0, |entry| entry.position);
+        let known = Some((image, log.len(), last));
+        if self.known != known {
+            self.known = known;
+            self.names = step_names(log);
+        }
+        &self.names
     }
 }
 

@@ -6,11 +6,12 @@ use lumenark_core::{ColorLabel, Flag, FolderId, MAX_RATING, PhotoFilter, Place, 
 
 use crate::app::LumenarkApp;
 use crate::library_sidebar::Node;
-use crate::library_view::{LibraryView, PhotoSelection, label_color};
+use crate::library_view::{LibraryMode, LibraryView, PhotoSelection, label_color};
 use crate::shortcuts::{ShortcutAction, Shortcuts};
+use crate::tool_bar::{Icon, tool_button};
 
-/// With all names. They get their own row if there is less space.
-const VIEW_BUTTONS_WIDTH: f32 = 520.0;
+/// They get their own row if there is less space.
+const VIEW_BUTTONS_WIDTH: f32 = 300.0;
 
 /// Something to do with the rule of a smart folder.
 enum RuleAction {
@@ -21,16 +22,15 @@ enum RuleAction {
 
 /// How the Library shows photos.
 struct ShownView {
-    has_loupe: bool,
-    is_comparing: bool,
+    mode: LibraryMode,
+    has_selection: bool,
     can_focus: bool,
     has_second_window: bool,
 }
 
 /// Another way to show photos.
 enum ViewAction {
-    Loupe,
-    Compare,
+    Show(LibraryMode),
     FocusMode,
     SecondWindow,
 }
@@ -40,8 +40,12 @@ impl LumenarkApp {
     pub(crate) fn ui_filter(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
         let mode = ShownView {
-            has_loupe: self.loupe_active,
-            is_comparing: self.compare_active,
+            mode: match (self.loupe_active, self.compare_active) {
+                (_, true) => LibraryMode::Compare,
+                (true, false) => LibraryMode::Loupe,
+                (false, false) => LibraryMode::Grid,
+            },
+            has_selection: self.library.selection.current.is_some(),
             can_focus: self.can_focus(),
             has_second_window: self.has_second_window(),
         };
@@ -148,19 +152,7 @@ impl LumenarkApp {
             self.apply_rule_action(RuleAction::Create);
         }
         match action {
-            Some(ViewAction::Loupe) => {
-                self.loupe_active = !self.loupe_active;
-                if self.loupe_active
-                    && let Some(id) = self.library.selection.current
-                {
-                    self.open_from_library(ui.ctx(), id);
-                }
-            }
-            Some(ViewAction::Compare) => {
-                if let Some(id) = self.library.selection.current {
-                    self.toggle_library_compare(ui.ctx(), id);
-                }
-            }
+            Some(ViewAction::Show(mode)) => self.show_library_as(ui.ctx(), mode),
             Some(ViewAction::FocusMode) => self.enter_focus_mode(ui.ctx()),
             Some(ViewAction::SecondWindow) => self.toggle_second_window(),
             None => {}
@@ -301,7 +293,7 @@ impl LibraryView {
     ) -> Option<ViewAction> {
         let layout = egui::Layout::right_to_left(egui::Align::Center);
         let tools = ui.with_layout(layout, |ui| {
-            if !shown.has_loupe && !shown.is_comparing {
+            if shown.mode == LibraryMode::Grid {
                 let slider = egui::Slider::new(&mut self.cell_width, 110.0..=380.0);
                 ui.add(slider.show_value(false))
                     .on_hover_text("Size of the photos");
@@ -319,48 +311,58 @@ fn ui_view_buttons(
     shown: &ShownView,
     shortcuts: &Shortcuts,
 ) -> Option<ViewAction> {
-    const BACK: &str = "Back to the thumbnail grid (Esc)";
     let mut action = None;
-    let mut button = |ui: &mut egui::Ui, (is_on, name): (bool, &str), hint: &str, clicked| {
-        let (name, hint) = if is_on { ("Grid", BACK) } else { (name, hint) };
-        if ui
-            .selectable_label(is_on, name)
-            .on_hover_text(hint)
-            .clicked()
-        {
-            action = Some(clicked);
-        }
-        ui.separator();
-    };
-    let hint = "Show the selected photo large for culling (L)";
-    button(ui, (shown.has_loupe, "Loupe"), hint, ViewAction::Loupe);
-    let hint = "Compare two photos side by side (C)";
-    button(
-        ui,
-        (shown.is_comparing, "Compare"),
-        hint,
-        ViewAction::Compare,
-    );
-
-    let shortcut = shortcuts.get(ShortcutAction::ToggleFocusMode).format();
-    let button = egui::Button::selectable(false, "Focus mode");
-    if ui
-        .add_enabled(shown.can_focus, button)
-        .on_hover_text(format!("Show only the photo, without panels ({shortcut})"))
-        .on_disabled_hover_text("Select a photo first")
-        .clicked()
-    {
-        action = Some(ViewAction::FocusMode);
-    }
-    ui.separator();
-    let shortcut = shortcuts.get(ShortcutAction::ToggleSecondWindow).format();
-    let hint = format!("Show the selected photo large on another screen ({shortcut})");
-    if ui
-        .selectable_label(shown.has_second_window, "Second window")
-        .on_hover_text(hint)
-        .clicked()
-    {
+    ui.spacing_mut().item_spacing.x = 2.0;
+    let hint = "Show the selected photo large on another screen";
+    let hint = shortcuts.hint(hint, ShortcutAction::ToggleSecondWindow);
+    let icon = (Icon::SecondWindow, "Second window");
+    let button = tool_button(ui, icon, shown.has_second_window, false);
+    if button.on_hover_text(hint).clicked() {
         action = Some(ViewAction::SecondWindow);
+    }
+    ui.add_enabled_ui(shown.can_focus, |ui| {
+        let hint = "Show only the photo, without panels";
+        let hint = shortcuts.hint(hint, ShortcutAction::ToggleFocusMode);
+        let button = tool_button(ui, (Icon::WholeWindow, "Focus mode"), false, false)
+            .on_hover_text(hint)
+            .on_disabled_hover_text("Select a photo first");
+        if button.clicked() {
+            action = Some(ViewAction::FocusMode);
+        }
+    });
+    ui.separator();
+    for (mode, icon, name, hint, shortcut) in [
+        (
+            LibraryMode::Compare,
+            Icon::Compare,
+            "Compare",
+            "Compare two photos side by side",
+            ShortcutAction::ComparePhotos,
+        ),
+        (
+            LibraryMode::Loupe,
+            Icon::Loupe,
+            "Loupe",
+            "Show the selected photo large",
+            ShortcutAction::ShowLoupe,
+        ),
+        (
+            LibraryMode::Grid,
+            Icon::Grid,
+            "Grid",
+            "Show small photos",
+            ShortcutAction::ShowGrid,
+        ),
+    ] {
+        let is_enabled = mode == LibraryMode::Grid || shown.has_selection;
+        ui.add_enabled_ui(is_enabled, |ui| {
+            let button = tool_button(ui, (icon, name), shown.mode == mode, false)
+                .on_hover_text(shortcuts.hint(hint, shortcut))
+                .on_disabled_hover_text("Select a photo first");
+            if button.clicked() {
+                action = Some(ViewAction::Show(mode));
+            }
+        });
     }
     action
 }

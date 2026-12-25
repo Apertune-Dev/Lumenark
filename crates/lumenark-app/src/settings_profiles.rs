@@ -10,6 +10,7 @@ use tracing::warn;
 
 use crate::app::LumenarkApp;
 use crate::settings::Settings;
+use crate::settings_window::SettingsPage;
 
 /// Not a part of profiles.
 const WITHOUT: [&str; 1] = ["active_profile"];
@@ -95,7 +96,7 @@ impl LumenarkApp {
                 ui.separator();
             }
             if ui.button("Save as profile…").clicked() {
-                self.settings_open = true;
+                self.settings_window.open(Some(SettingsPage::General));
                 action = Some(ProfileAction::AskToSave);
             }
         });

@@ -48,6 +48,36 @@ impl Default for WatchSettings {
     }
 }
 
+impl WatchSettings {
+    /// Render the choices for the folder with new photos.
+    pub(crate) fn ui_source(&mut self, ui: &mut egui::Ui) {
+        ui_folder_field(ui, &mut self.folder, "Folder with new photos");
+        ui.checkbox(&mut self.include_subfolders, "Include subfolders");
+        let hint = "The RAW and the JPEG file of a shot become one photo";
+        ui.checkbox(&mut self.combines_pairs, "Combine RAW and JPEG")
+            .on_hover_text(hint);
+    }
+
+    /// Render the choices for what happens with the files.
+    pub(crate) fn ui_files(&mut self, ui: &mut egui::Ui) {
+        for (copies_files, name) in [
+            (false, "Leave them where they are"),
+            (true, "Copy them to a folder"),
+        ] {
+            ui.radio_value(&mut self.copies_files, copies_files, name);
+        }
+        ui.add_enabled_ui(self.copies_files, |ui| {
+            ui_folder_field(ui, &mut self.destination, "Folder for the photos");
+            let text = "Use subfolders for year, month, and day";
+            ui.checkbox(&mut self.by_date, text);
+        });
+    }
+
+    pub(crate) fn ui_shows_photos(&mut self, ui: &mut egui::Ui) {
+        ui.checkbox(&mut self.shows_photos, "Show each new photo large");
+    }
+}
+
 /// What the user chooses before watching.
 #[derive(Default)]
 struct WatchDialog {
@@ -151,35 +181,21 @@ impl WatchDialog {
         );
         ui.add_space(8.0);
         ui.strong("Folder to watch");
-        ui_folder_field(ui, &mut settings.folder, "Folder with new photos");
-        ui.checkbox(&mut settings.include_subfolders, "Include subfolders");
+        settings.ui_source(ui);
         ui.checkbox(
             &mut self.imports_existing,
             "Import the photos that are there already",
         );
-        let hint = "The RAW and the JPEG file of a shot become one photo";
-        ui.checkbox(&mut settings.combines_pairs, "Combine RAW and JPEG")
-            .on_hover_text(hint);
         ui.separator();
         ui.strong("Files");
-        for (copies_files, name) in [
-            (false, "Leave them where they are"),
-            (true, "Copy them to a folder"),
-        ] {
-            ui.radio_value(&mut settings.copies_files, copies_files, name);
-        }
-        ui.add_enabled_ui(settings.copies_files, |ui| {
-            ui_folder_field(ui, &mut settings.destination, "Folder for the photos");
-            let text = "Use subfolders for year, month, and day";
-            ui.checkbox(&mut settings.by_date, text);
-        });
+        settings.ui_files(ui);
         ui.separator();
         self.library_folder.ui(ui, folders);
         ui.separator();
         self.new_photos
             .ui(ui, develop_presets, import_presets, true);
         ui.separator();
-        ui.checkbox(&mut settings.shows_photos, "Show each new photo large");
+        settings.ui_shows_photos(ui);
     }
 
     fn ui(

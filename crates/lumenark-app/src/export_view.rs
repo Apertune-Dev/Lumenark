@@ -252,23 +252,7 @@ impl LumenarkApp {
     fn ui_export_settings(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.add_space(8.0);
-            self.ui_export_file_section(ui);
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(4.0);
-            self.ui_export_size_section(ui);
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(4.0);
-            self.ui_export_metadata_section(ui);
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(4.0);
-            self.ui_export_watermark_section(ui);
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(4.0);
-            self.ui_export_save_section(ui);
+            self.ui_export_choices(ui);
             ui.add_space(12.0);
             ui.separator();
             ui.add_space(4.0);
@@ -289,6 +273,26 @@ impl LumenarkApp {
             }
             self.ui_export_problems(ui, self.settings.export_folder.is_some());
         });
+    }
+
+    /// Render how photos are exported. The settings have the same choices.
+    pub(crate) fn ui_export_choices(&mut self, ui: &mut egui::Ui) {
+        let sections = [
+            Self::ui_export_file_section,
+            Self::ui_export_size_section,
+            Self::ui_export_metadata_section,
+            Self::ui_export_watermark_section,
+            Self::ui_export_save_section,
+        ];
+        for (index, ui_section) in sections.into_iter().enumerate() {
+            if index > 0 {
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(4.0);
+            }
+            // The settings can be open at the same time.
+            ui.push_id(index, |ui| ui_section(self, ui));
+        }
     }
 
     fn ui_export_file_section(&mut self, ui: &mut egui::Ui) {

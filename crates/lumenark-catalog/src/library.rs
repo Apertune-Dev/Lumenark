@@ -182,6 +182,18 @@ impl Catalog {
         Ok(())
     }
 
+    /// Change the name of a develop preset in all projects that use it.
+    pub fn rename_develop_preset(
+        &self,
+        old_name: &str,
+        new_name: &str,
+    ) -> Result<(), CatalogError> {
+        let sql = "UPDATE project_settings SET default_develop_preset = ?2
+                   WHERE default_develop_preset = ?1";
+        self.conn.execute(sql, [old_name, new_name])?;
+        Ok(())
+    }
+
     /// Create a smart folder. Adds a number if the name is taken.
     pub fn create_smart_folder(
         &self,

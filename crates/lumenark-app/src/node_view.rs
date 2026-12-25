@@ -422,7 +422,7 @@ impl LumenarkApp {
             .min_size([320.0, 140.0])
             .show(ctx, |ui| {
                 let Some(session) = &self.session else {
-                    ui.weak("No image open");
+                    ui.weak("No photo is open");
                     return;
                 };
                 let graph = session.graph().clone();

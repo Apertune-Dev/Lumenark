@@ -367,54 +367,13 @@ impl ImportView {
         ui.add_enabled_ui(self.camera.is_none(), |ui| {
             ui.checkbox(&mut settings.include_subfolders, "Include subfolders");
         });
-        let hint = "A RAW and a JPEG file with the same name in the same folder become one photo. \
-                    Lumenark edits the RAW file and keeps the JPEG with it";
-        ui.checkbox(&mut settings.combines_pairs, "Combine RAW and JPEG")
-            .on_hover_text(hint);
+        settings.ui_pairs(ui);
         // Looking at a memory card can be slow, so not in every frame.
         if self.source != self.checked_source {
             self.checked_source.clone_from(&self.source);
             self.is_camera = is_on_camera(Path::new(self.source.trim()));
         }
         is_typing
-    }
-
-    fn ui_destination(&self, ui: &mut egui::Ui, settings: &mut ImportSettings) {
-        ui.strong("Files");
-        let is_camera = self.is_on_camera();
-        let copies_files = settings.copies_files || is_camera;
-        ui.add_enabled_ui(!is_camera, |ui| {
-            let button = ui.radio(!copies_files, "Leave them where they are");
-            let button = button.on_disabled_hover_text(
-                "Photos on a camera or memory card must be copied, \
-                 because it will not always be connected",
-            );
-            if button.clicked() {
-                settings.copies_files = false;
-            }
-        });
-        for (removes_source, name, hint) in [
-            (false, "Copy them to a folder", "The source stays as it is"),
-            (
-                true,
-                "Move them to a folder",
-                "Each photo is deleted from the source after checking its copy",
-            ),
-        ] {
-            let is_chosen = copies_files && settings.removes_source == removes_source;
-            if ui.radio(is_chosen, name).on_hover_text(hint).clicked() {
-                settings.removes_source = removes_source;
-                // Cameras do not change the choice for folders.
-                settings.copies_files |= !is_camera;
-            }
-        }
-        ui.add_enabled_ui(copies_files, |ui| {
-            ui_folder_field(ui, &mut settings.destination, "Folder for the photos");
-            ui.checkbox(
-                &mut settings.by_date,
-                "Use subfolders for year, month, and day",
-            );
-        });
     }
 
     fn ui_library_folder(&mut self, ui: &mut egui::Ui, folders: &NodeTree) {
@@ -627,6 +586,62 @@ pub(crate) fn ui_folder_field(ui: &mut egui::Ui, path: &mut String, hint: &str) 
     .inner
 }
 
+impl ImportSettings {
+    /// Render all choices, for the settings.
+    pub(crate) fn ui(&mut self, ui: &mut egui::Ui) {
+        ui.checkbox(&mut self.include_subfolders, "Include subfolders");
+        ui.checkbox(&mut self.only_new, "Only show new photos");
+        self.ui_pairs(ui);
+        ui.add_space(4.0);
+        ui.label("Files");
+        self.ui_files(ui, false);
+    }
+
+    fn ui_pairs(&mut self, ui: &mut egui::Ui) {
+        let hint = "A RAW and a JPEG file with the same name in the same folder become one photo. \
+                    Lumenark edits the RAW file and keeps the JPEG with it";
+        ui.checkbox(&mut self.combines_pairs, "Combine RAW and JPEG")
+            .on_hover_text(hint);
+    }
+
+    fn ui_files(&mut self, ui: &mut egui::Ui, is_camera: bool) {
+        let settings = self;
+        let copies_files = settings.copies_files || is_camera;
+        ui.add_enabled_ui(!is_camera, |ui| {
+            let button = ui.radio(!copies_files, "Leave them where they are");
+            let button = button.on_disabled_hover_text(
+                "Photos on a camera or memory card must be copied, \
+                 because it will not always be connected",
+            );
+            if button.clicked() {
+                settings.copies_files = false;
+            }
+        });
+        for (removes_source, name, hint) in [
+            (false, "Copy them to a folder", "The source stays as it is"),
+            (
+                true,
+                "Move them to a folder",
+                "Each photo is deleted from the source after checking its copy",
+            ),
+        ] {
+            let is_chosen = copies_files && settings.removes_source == removes_source;
+            if ui.radio(is_chosen, name).on_hover_text(hint).clicked() {
+                settings.removes_source = removes_source;
+                // Cameras do not change the choice for folders.
+                settings.copies_files |= !is_camera;
+            }
+        }
+        ui.add_enabled_ui(copies_files, |ui| {
+            ui_folder_field(ui, &mut settings.destination, "Folder for the photos");
+            ui.checkbox(
+                &mut settings.by_date,
+                "Use subfolders for year, month, and day",
+            );
+        });
+    }
+}
+
 impl LumenarkApp {
     /// Let the user choose what to import. `folder` is the suggested virtual folder.
     pub(crate) fn open_import_view(&mut self, ctx: &egui::Context, folder: Option<FolderId>) {
@@ -702,7 +717,8 @@ impl LumenarkApp {
                         ui.add_space(6.0);
                         is_typing = view.ui_source(ui, settings);
                         ui.separator();
-                        view.ui_destination(ui, settings);
+                        ui.strong("Files");
+                        settings.ui_files(ui, view.is_on_camera());
                         ui.separator();
                         view.ui_library_folder(ui, &folders);
                         ui.separator();

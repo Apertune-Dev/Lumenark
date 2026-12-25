@@ -13,6 +13,7 @@ use crate::adjustments_panel::slider;
 use crate::app::LumenarkApp;
 use crate::mask_tools::{CanvasTool, draw_line_with_shadow};
 use crate::screen_map::ScreenMap;
+use crate::shortcuts::ShortcutAction;
 
 /// Smallest radius around a repair that reacts to the pointer, in points.
 const LEAST_REACH: f32 = 8.0;
@@ -294,13 +295,9 @@ impl LumenarkApp {
                         find_other_source(session, index)
                     });
                 }
-                let key = self
-                    .settings
-                    .shortcuts
-                    .get(crate::shortcuts::ShortcutAction::Delete);
-                let delete = ui
-                    .button("Delete")
-                    .on_hover_text(format!("Delete this repair ({})", key.format()));
+                let shortcuts = &self.settings.shortcuts;
+                let hint = shortcuts.hint("Delete this repair", ShortcutAction::Delete);
+                let delete = ui.button("Delete").on_hover_text(hint);
                 if delete.clicked() {
                     self.remove_selected_repair();
                 }

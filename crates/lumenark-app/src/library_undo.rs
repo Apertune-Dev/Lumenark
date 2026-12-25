@@ -35,11 +35,11 @@ impl LibraryView {
                 self.library.name_of_redo(),
             ),
         ] {
-            let keys = shortcuts.get(action).format();
             let hint = match step {
-                Some(step) => format!("{name}: {step} ({keys})"),
-                None => format!("Nothing to {} ({keys})", name.to_lowercase()),
+                Some(step) => format!("{name}: {step}"),
+                None => format!("Nothing to {}", name.to_lowercase()),
             };
+            let hint = shortcuts.hint(&hint, action);
             ui.add_enabled_ui(step.is_some(), |ui| {
                 let button = tool_button(ui, (icon, name), false, false);
                 let button = button.on_hover_text(&hint).on_disabled_hover_text(hint);

@@ -1,9 +1,11 @@
 //! Develop presets and copy/paste of adjustments between photos.
 
+use lumenark_catalog::Catalog;
 use lumenark_core::{AdjustmentKind, Adjustments, CreativeLook, EditGraph};
 use serde::{Deserialize, Serialize};
 
-use crate::preset_store::Preset;
+use crate::error::ServiceError;
+use crate::preset_store::{Preset, PresetStore};
 
 /// Adjustments copied from a photo, ready to paste elsewhere.
 ///
@@ -139,6 +141,24 @@ impl Preset for DevelopPreset {
     fn set_name(&mut self, name: String) {
         self.name = name;
     }
+}
+
+/// Rename a preset, also in the projects that use it. Returns `false` if the new name is taken or
+/// the preset does not exist.
+pub fn rename_develop_preset(
+    presets: &mut PresetStore<DevelopPreset>,
+    catalog: Option<&Catalog>,
+    old_name: &str,
+    new_name: &str,
+) -> Result<bool, ServiceError> {
+    if !presets.rename(old_name, new_name) {
+        return Ok(false);
+    }
+    presets.save()?;
+    if let Some(catalog) = catalog {
+        catalog.rename_develop_preset(old_name, new_name)?;
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
