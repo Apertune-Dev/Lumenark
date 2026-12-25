@@ -122,6 +122,7 @@ fallback. There is no release yet.
 | CMYK, black point, and ICC files in backups | Exports (JPEG and TIFF) and soft proofs with CMYK profiles, black point compensation, and backups with the ICC files that settings and presets use | 🔍 Implemented, needs checking by hand with the profile of a real print lab ([change](../openspec/changes/cmyk-black-point-backup/)) |
 | Screen detection | Uses the profile that is set in the system for each screen, also in the second window. Photos have the colors of Display P3 on Macs | 🔍 Implemented, needs checking by hand on Windows and macOS with two screens ([change](../openspec/changes/screen-detection/)) |
 | High dynamic range | Highlights brighter than white on HDR screens, and HDR exports as JPEG (Ultra HDR) and AVIF (HDR10) | 🔍 Implemented and tried in GNOME 50 without a real screen. Needs checking by hand on HDR screens with Fedora, Ubuntu, Windows, and macOS ([change](../openspec/changes/high-dynamic-range/)) |
+| Masks follow the lens | Masks stay on the same part of the photo when the lens correction changes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/masks-follow-lens/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -161,7 +162,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Finding dust also repairs a few small dark details that are not dust, and misses very weak dust in noisy photos | Unassigned |
 | Very large repairs take a moment to calculate, so moving them is not smooth | Unassigned |
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
-| Masks shift slightly if the lens is corrected after drawing them | Unassigned |
+| Masks follow the lens correction with small differences: ellipses stay ellipses, and a brush stroke has one width. Masks that shifted in an older version have to be corrected by hand. An assistant (MCP) cannot change the edits of a photo with an ellipse or brush larger than the photo | Unassigned |
 | AVIF exports without HDR are 8-bit only | Accepted limitation of the `image` crate's encoder |
 | Painted masks and subjects must be checked after using a layer template, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
 | The second window has to be opened and placed again after a restart | Unassigned |

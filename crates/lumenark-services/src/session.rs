@@ -13,6 +13,7 @@ use lumenark_image::{
 
 use crate::error::ServiceError;
 use crate::history::History;
+use crate::mask_moves::MasksBefore;
 
 /// One open image: its catalog reference, edits, and unedited photo.
 ///
@@ -29,6 +30,8 @@ pub struct ImageSession {
     /// The lens in the database, if it is known for sure.
     detected_lens: Option<String>,
     history: History,
+    /// Lets masks follow the lens correction.
+    masks_before: MasksBefore,
 }
 
 /// What a preview shows.
@@ -89,6 +92,7 @@ impl ImageSession {
             graph,
             photo: Arc::new(photo),
             metadata: Arc::new(metadata),
+            masks_before: MasksBefore::default(),
         }
     }
 
@@ -141,12 +145,16 @@ impl ImageSession {
         self.detected_lens.as_deref()
     }
 
-    /// Correct what the lens did to the photo.
+    /// Correct what the lens did to the photo. Masks stay at the same part of the photo.
     ///
     /// Call [`finish_step`](Self::finish_step) and [`save`](Self::save) once the
     /// user is done, not for every slider step.
     pub fn set_lens(&mut self, lens: LensCorrection) {
-        self.graph.lens = lens;
+        let photo = self.photo_size();
+        let graph = &mut self.graph;
+        self.masks_before
+            .follow(&mut graph.layers, &graph.lens, &lens, photo);
+        graph.lens = lens;
     }
 
     /// Use the measured properties of a lens in the database, or none.
@@ -159,8 +167,10 @@ impl ImageSession {
         focal_length: Option<f32>,
         aperture: Option<f32>,
     ) -> bool {
+        let mut correction = self.graph.lens.clone();
         let Some(name) = lens else {
-            self.graph.lens.profile = None;
+            correction.profile = None;
+            self.set_lens(correction);
             return true;
         };
         let shot = Shot {
@@ -172,7 +182,8 @@ impl ImageSession {
         let Some(lens) = database.named(name, &shot) else {
             return false;
         };
-        self.graph.lens.profile = Some(database.profile(lens, &shot));
+        correction.profile = Some(database.profile(lens, &shot));
+        self.set_lens(correction);
         true
     }
 

@@ -755,7 +755,7 @@ database of Lensfun. Its data is licensed under CC BY-SA 3.0, its library under 
 
 ### Consequences
 - The edit graph has version 5. Older versions of the app cannot read it
-- Masks shift slightly against the motif if the lens is corrected after drawing them
+- Masks have to move when the correction changes, see ADR-038
 - The database has to be updated with `assets/lensfun/update.sh`
 
 ---
@@ -1393,6 +1393,43 @@ ordinary window with 8 bits, and has no option for others. Files also cut these 
 
 ---
 
+## ADR-038: Move Masks When the Lens Correction Changes
+
+**Status:** Accepted
+**Date:** 2026-12
+
+### Context
+Masks belong to the photo with a corrected lens (ADR-021). If the correction changed after a mask
+was drawn, the photo moved below it, and the mask no longer covered what the user had selected.
+
+### Decision
+1. **Changing the correction moves the masks** of all layers, so that they stay on the same part
+   of the photo. The positions are saved with the edits as before.
+2. **Every change begins with the masks from before the first one**, as long as the user does
+   nothing else in between.
+3. **Shapes keep their kind.** Only their points, sizes, and rotation change.
+
+### Rationale
+- **Straight gradients:** Masks still belong to the photo that the user sees
+- **No new format:** Older versions of the app can read the edits, and rendering is as fast as before
+- **From the start:** A slider makes many small changes. Pictures of subjects would become blurry,
+  and small errors would add up
+
+### Alternatives Considered
+- **Masks in positions of the file:** Rejected in ADR-021, because gradients would be bent
+- **Save the correction that each mask was drawn with, and convert it for rendering:** Exact for
+  any order of changes, but needs a new version of the edit graph and conversions in every tool
+
+### Consequences
+- An ellipse stays an ellipse, and a brush stroke has one width, so edges can differ slightly after
+  strong corrections
+- Long straight parts of brush strokes get more points
+- Points of masks can be outside of the photo. Commands of the MCP server accept that for masks
+  that exist, but not for new ones
+- Masks that shifted in older versions of the app stay where they are
+
+---
+
 ## ADR Index
 
 | ADR | Title | Status |
@@ -1417,7 +1454,7 @@ ordinary window with 8 bits, and has no option for others. Files also cut these 
 | 018 | 16-bit Floating Point and the Look of RAW Photos | Accepted |
 | 019 | Color Management and Light above White | Accepted, amended by 034 |
 | 020 | Crop, Layers with All Adjustments, and Subjects without AI | Accepted |
-| 021 | Lens Correction with the Data of Lensfun, but Not Its Library | Accepted |
+| 021 | Lens Correction with the Data of Lensfun, but Not Its Library | Accepted, amended by 038 |
 | 022 | Sharpening and Noise Reduction in Every Layer | Accepted |
 | 023 | Color Mixer and Color Grading | Accepted |
 | 024 | Repairs of the Photo below All Layers | Accepted |
@@ -1434,6 +1471,7 @@ ordinary window with 8 bits, and has no option for others. Files also cut these 
 | 035 | Colors of Each Screen from the System | Accepted, amended by 037 |
 | 036 | Explicit OS Trash Is the Only Post-Import File Move | Accepted; supersedes 015 only for that exception |
 | 037 | High Dynamic Range with a Changed Copy of egui-wgpu | Accepted |
+| 038 | Move Masks When the Lens Correction Changes | Accepted |
 
 ## Amending ADRs
 

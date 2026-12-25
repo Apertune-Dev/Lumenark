@@ -27,6 +27,7 @@ mod library;
 mod library_query;
 mod library_steps;
 mod look_library;
+mod mask_moves;
 mod missing_files;
 // Dormant until a compiled curated registry consumes this workflow. Keeping the
 // modules crate-private is intentional; only their dead-code lint is allowed.

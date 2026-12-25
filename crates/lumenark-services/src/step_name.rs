@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 
 use lumenark_catalog::HistoryEntry;
-use lumenark_core::{AdjustmentKind, Adjustments, EditGraph, Layer, LayerId, Light};
+use lumenark_core::{AdjustmentKind, Adjustments, EditGraph, Layer, LayerId, Light, MaskShape};
+
+use crate::mask_moves::for_each_mask;
 
 /// More changes than this are not listed.
 const MAX_PARTS: usize = 2;
@@ -58,7 +60,7 @@ fn changed_parts(before: &EditGraph, after: &EditGraph) -> Vec<String> {
         parts.push("Crop".to_string());
     }
     parts.extend(changed_adjustments(&before.base, &after.base));
-    if before.layers != after.layers {
+    if before.layers != after.layers && !only_followed_lens(before, after) {
         parts.push(layer_change(&before.layers, &after.layers));
     }
     if before.look != after.look {
@@ -97,6 +99,25 @@ fn light_name(before: &Light, after: &Light) -> &'static str {
         (Some((name, _)), None) => name,
         _ => AdjustmentKind::Light.name(),
     }
+}
+
+/// Whether the lens correction was changed and the layers differ only because their masks
+/// followed it.
+fn only_followed_lens(before: &EditGraph, after: &EditGraph) -> bool {
+    fn without_masks(layers: &[Layer]) -> Vec<Layer> {
+        let mut layers = layers.to_vec();
+        for_each_mask(&mut layers, &mut |mask| {
+            for component in &mut mask.components {
+                component.shape = MaskShape::LuminanceRange {
+                    min: 0.0,
+                    max: 0.0,
+                    smoothness: 0.0,
+                };
+            }
+        });
+        layers
+    }
+    before.lens != after.lens && without_masks(&before.layers) == without_masks(&after.layers)
 }
 
 fn layer_change(before: &[Layer], after: &[Layer]) -> String {
@@ -143,12 +164,22 @@ fn by_id(layers: &[Layer]) -> HashMap<LayerId, &Layer> {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{ImageId, LookGroup};
+    use lumenark_core::{ImageId, LookGroup, Mask, MaskCombine, MaskComponent};
 
     use super::*;
 
     fn layer(name: &str) -> Layer {
         Layer::adjustments(name, Adjustments::default())
+    }
+
+    fn gradient(start: f32) -> Mask {
+        Mask::new(vec![MaskComponent {
+            combine: MaskCombine::Add,
+            shape: MaskShape::LinearGradient {
+                start: [start; 2],
+                end: [0.9, 0.9],
+            },
+        }])
     }
 
     #[test]
@@ -164,6 +195,15 @@ mod tests {
             changed(&start, &|g| g.base.light.exposure = 1.0),
             "Exposure"
         );
+        let mut with_layer = start.clone();
+        with_layer.layers.push(layer("Sky"));
+        let lens = |g: &mut EditGraph| g.lens.manual.distortion = 5.0;
+        let lens_and_mask = |g: &mut EditGraph| {
+            lens(g);
+            g.layers[0].mask = Some(gradient(0.2));
+        };
+        with_layer.layers[0].mask = Some(gradient(0.1));
+        assert_eq!(changed(&with_layer, &lens_and_mask), "Lens correction");
         let light = |g: &mut EditGraph| {
             g.base.light.exposure = 1.0;
             g.base.light.contrast = 1.0;
