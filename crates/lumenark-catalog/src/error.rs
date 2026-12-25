@@ -51,6 +51,9 @@ pub enum CatalogError {
 
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
+
+    #[error("Audit log error: {0}")]
+    Audit(String),
 }
 
 impl CatalogError {

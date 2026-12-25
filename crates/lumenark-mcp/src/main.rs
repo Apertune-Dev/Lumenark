@@ -5,16 +5,20 @@
 //! The server speaks MCP over stdio. Because stdout carries the protocol,
 //! all logging goes to stderr.
 
-mod error;
-mod server;
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use lumenark_catalog::Catalog;
+use lumenark_mcp::{LumenarkMcp, McpOptions};
 use rmcp::ServiceExt;
 
-use server::LumenarkMcp;
+#[derive(Debug, Default)]
+struct Arguments {
+    catalog: Option<PathBuf>,
+    settings: Option<PathBuf>,
+    develop_presets: Option<PathBuf>,
+    export_presets: Option<PathBuf>,
+    read_only: bool,
+}
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -27,27 +31,33 @@ async fn main() -> ExitCode {
         )
         .init();
 
-    let catalog_path = match parse_args() {
-        Ok(Some(path)) => path,
+    let arguments = match parse_args() {
+        Ok(Some(arguments)) => arguments,
         Ok(None) => return ExitCode::SUCCESS, // --help was printed
         Err(message) => {
             eprintln!("error: {message}\n\n{}", usage());
             return ExitCode::FAILURE;
         }
     };
-
-    let catalog = match Catalog::open(&catalog_path) {
-        Ok(catalog) => catalog,
-        Err(e) => {
-            eprintln!("error: cannot open catalog {}: {e}", catalog_path.display());
-            return ExitCode::FAILURE;
-        }
+    let Some(catalog_path) = arguments.catalog else {
+        eprintln!("error: missing required --catalog <path>");
+        return ExitCode::FAILURE;
     };
-
-    let server = match LumenarkMcp::new(catalog) {
+    let mut options = McpOptions::for_catalog(&catalog_path);
+    if arguments.settings.is_some() {
+        options.settings_path = arguments.settings;
+    }
+    if arguments.develop_presets.is_some() {
+        options.develop_presets_path = arguments.develop_presets;
+    }
+    if arguments.export_presets.is_some() {
+        options.export_presets_path = arguments.export_presets;
+    }
+    options.read_only = arguments.read_only;
+    let server = match LumenarkMcp::open(&catalog_path, options) {
         Ok(server) => server,
-        Err(e) => {
-            eprintln!("error: {e}");
+        Err(error) => {
+            eprintln!("error: {error}");
             return ExitCode::FAILURE;
         }
     };
@@ -55,30 +65,34 @@ async fn main() -> ExitCode {
     tracing::info!("lumenark-mcp serving {}", catalog_path.display());
     let running = match server.serve(rmcp::transport::stdio()).await {
         Ok(running) => running,
-        Err(e) => {
-            eprintln!("error: MCP initialize failed: {e}");
+        Err(error) => {
+            eprintln!("error: MCP initialize failed: {error}");
             return ExitCode::FAILURE;
         }
     };
-    if let Err(e) = running.waiting().await {
-        eprintln!("error: server task failed: {e}");
+    if let Err(error) = running.waiting().await {
+        eprintln!("error: server task failed: {error}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
 }
 
-/// Parse `--catalog <path>`. Returns `Ok(None)` when help was printed.
-fn parse_args() -> Result<Option<PathBuf>, String> {
+/// Parse command-line options. Returns `Ok(None)` when help was printed.
+fn parse_args() -> Result<Option<Arguments>, String> {
+    let mut parsed = Arguments::default();
     let mut args = std::env::args().skip(1);
-    let mut catalog = None;
     while let Some(arg) = args.next() {
+        let mut path = |name: &str| {
+            args.next()
+                .map(PathBuf::from)
+                .ok_or_else(|| format!("{name} needs a path"))
+        };
         match arg.as_str() {
-            "--catalog" => {
-                let path = args
-                    .next()
-                    .ok_or_else(|| "--catalog needs a path".to_string())?;
-                catalog = Some(PathBuf::from(path));
-            }
+            "--catalog" => parsed.catalog = Some(path("--catalog")?),
+            "--settings" => parsed.settings = Some(path("--settings")?),
+            "--develop-presets" => parsed.develop_presets = Some(path("--develop-presets")?),
+            "--export-presets" => parsed.export_presets = Some(path("--export-presets")?),
+            "--read-only" => parsed.read_only = true,
             "-h" | "--help" => {
                 println!("{}", usage());
                 return Ok(None);
@@ -86,17 +100,35 @@ fn parse_args() -> Result<Option<PathBuf>, String> {
             other => return Err(format!("unknown argument '{other}'")),
         }
     }
-    catalog
-        .map(Some)
-        .ok_or_else(|| "missing required --catalog <path>".to_string())
+    if parsed.catalog.is_none() {
+        return Err("missing required --catalog <path>".to_string());
+    }
+    Ok(Some(parsed))
 }
 
 fn usage() -> &'static str {
-    "Usage: lumenark-mcp --catalog /path/to/catalog.lumcat\n\
+    "Usage: lumenark-mcp --catalog /path/to/catalog.lumcat [options]\n\
      \n\
      Serve a Lumenark catalog over MCP (stdio transport).\n\
      \n\
      Options:\n\
-     \x20 --catalog <path>  Catalog file to serve (required)\n\
-     \x20 -h, --help        Show this help"
+     \x20 --catalog <path>          Catalog file to serve (required)\n\
+     \x20 --settings <path>         Headless MCP settings JSON (default: user config)\n\
+     \x20 --develop-presets <path>  Develop preset JSON (default: user config)\n\
+     \x20 --export-presets <path>   Export preset JSON (default: user config)\n\
+     \x20 --read-only               Reject all catalog and develop writes\n\
+     \x20 -h, --help                Show this help"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usage_lists_safety_and_preset_options() {
+        let usage = usage();
+        assert!(usage.contains("--read-only"));
+        assert!(usage.contains("--develop-presets"));
+        assert!(usage.contains("--settings"));
+    }
 }

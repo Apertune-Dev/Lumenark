@@ -1,5 +1,10 @@
 # Proposal: MCP Server — Phase 1 (headless, read-only library tools)
 
+> **Historical Phase 1 scope.** This change introduced the read-only stdio
+> slice. The current server also has a reusable library target and the Phase 2
+> write/audit/settings surface; see `openspec/changes/mcp-server-phase2/` and
+> `docs/mcp-server.md` before implementing or reviewing current behavior.
+
 ## Summary
 
 First implementation slice of `openspec/specs/mcp-server/spec.md`: a headless

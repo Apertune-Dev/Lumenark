@@ -3,6 +3,7 @@
 use rusqlite::Connection;
 
 use crate::error::CatalogError;
+use crate::store::Catalog;
 
 /// Ordered migration steps: the step at index N upgrades version N to N + 1.
 ///
@@ -22,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
     COMPANIONS,
     UNIQUE_NODE_IDS,
     FOCUS,
+    AUDIT_LOG,
 ];
 
 /// SQL statements to create the initial schema.
@@ -308,6 +310,59 @@ END;
 ///
 /// NULL if the file was not read for it yet, and without areas if the camera stored nothing.
 const FOCUS: &str = "ALTER TABLE images ADD COLUMN focus TEXT;";
+
+/// Version 14: persistent security audit records for automation frontends.
+const AUDIT_LOG: &str = "
+CREATE TABLE audit_log (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    finished_at TEXT,
+    transport TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    target_ids TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    detail TEXT
+);
+CREATE INDEX idx_audit_log_id ON audit_log(id DESC);
+";
+
+/// One user-defined object in the actual SQLite schema.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchemaObject {
+    pub kind: String,
+    pub name: String,
+    pub sql: String,
+}
+
+/// The migrated schema version and its user-defined SQLite objects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogSchema {
+    pub version: i64,
+    pub objects: Vec<SchemaObject>,
+}
+
+impl Catalog {
+    /// Read the current schema from SQLite, rather than concatenating old migrations.
+    pub fn schema_snapshot(&self) -> Result<CatalogSchema, CatalogError> {
+        let version = check_version(&self.conn)?;
+        let mut statement = self.conn.prepare(
+            "SELECT type, name, sql FROM sqlite_master
+             WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'
+             ORDER BY type, name",
+        )?;
+        let objects = statement
+            .query_map([], |row| {
+                Ok(SchemaObject {
+                    kind: row.get(0)?,
+                    name: row.get(1)?,
+                    sql: row.get(2)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(CatalogSchema { version, objects })
+    }
+}
 
 /// Initialize a new catalog database with the current schema.
 pub fn initialize(conn: &Connection) -> Result<(), CatalogError> {

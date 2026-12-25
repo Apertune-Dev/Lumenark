@@ -138,6 +138,9 @@ pub enum ServiceError {
 
     #[error("DNG export requires a RAW source file: {0}")]
     CannotExportDngFromNonRaw(PathBuf),
+
+    #[error("Invalid parameter: {0}")]
+    InvalidParameter(String),
 }
 
 impl From<mtp_rs::Error> for ServiceError {
