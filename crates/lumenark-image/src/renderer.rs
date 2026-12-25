@@ -213,7 +213,7 @@ impl Renderer {
             .proof_gamut_warning
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        proof.apply(&image, gamut_warning).unwrap_or(image)
+        proof.apply(&image, gamut_warning)
     }
 
     /// Prepare a photo for rendering. Needed once per photo.

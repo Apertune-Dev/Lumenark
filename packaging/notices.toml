@@ -37,6 +37,12 @@ encoding = "cp1252"
 reason = "The Alliance for Open Media Patent License 1.0 is required for binary redistribution; the upstream PATENTS file is CP1252 and is transcoded to UTF-8 without newline conversion."
 
 [[crate_files]]
+crate = "jpeg-encoder"
+version = "0.7.1"
+path = "LICENSE-IJG"
+reason = "Parts are derived from the software of the Independent JPEG Group, whose terms require this text and the statement that this software is based in part on the work of the Independent JPEG Group."
+
+[[crate_files]]
 crate = "epaint_default_fonts"
 version = "0.38.1"
 path = "fonts/Hack-Regular.txt"
@@ -217,6 +223,14 @@ text_sha256 = "84c6ef3ea9e3254a54d0acf5d3e0c61ae011b8fef7dd6940591cf060e6380a8f"
 reason = "Canonical BSL-1.0 text emitted by cargo-about 0.9.3 for clipboard-win 5.5.0 because its published package omits a license file; reviewed against the locked runtime graph."
 crates = [
     "clipboard-win 5.5.0",
+]
+
+[[canonical_fallbacks]]
+id = "IJG"
+text_sha256 = "7658542977bfdced9e1059a6c934ce4281de76d103b831007b825917dc62511a"
+reason = "Canonical IJG text emitted by cargo-about 0.9.3 for jpeg-encoder 0.7.1, whose own LICENSE-IJG is included as a crate file; reviewed against the locked runtime graph."
+crates = [
+    "jpeg-encoder 0.7.1",
 ]
 
 [[canonical_fallbacks]]

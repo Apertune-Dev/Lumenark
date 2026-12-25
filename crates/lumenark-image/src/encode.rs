@@ -9,7 +9,7 @@ use image::codecs::avif::AvifEncoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::error::EncodingError;
-use image::{ImageEncoder, RgbImage};
+use image::{ImageEncoder, RgbImage, RgbaImage};
 use image_webp::WebPEncoder;
 use lumenark_core::ImageFormat;
 use tracing::debug;
@@ -67,6 +67,7 @@ pub fn encode_image(
 
     let format = detect_format(path)?;
     validate_export_format(format)?;
+    options.color.check_format(format)?;
 
     let mut temporary = TemporaryFile::next_to(path)?;
     let mut writer = BufWriter::new(&mut temporary.file);
@@ -109,6 +110,7 @@ pub fn encode_image_to_memory(
     options: EncodeOptions,
 ) -> Result<Vec<u8>, ImageError> {
     validate_export_format(format)?;
+    options.color.check_format(format)?;
     let mut writer = Cursor::new(Vec::new());
     write_image(image, metadata, format, options, &mut writer)
         .map_err(|source| ImageError::EncodeMemory { source })?;
@@ -126,6 +128,16 @@ fn write_image(
     let profile = options.color.icc_data();
     let encoder = options.color.encoder();
     match format {
+        ImageFormat::Jpeg if options.color.is_cmyk() => {
+            let file = cmyk_jpeg(
+                &image.encode_file_8(&encoder),
+                options.jpeg_quality,
+                metadata.jpeg_exif(),
+                profile,
+            )
+            .map_err(|e| encoding_error(image::ImageFormat::Jpeg, e))?;
+            write_with_xmp(file, &metadata, format, writer)
+        }
         ImageFormat::Jpeg => {
             // JPEG has no alpha channel.
             let rgb: RgbImage =
@@ -192,6 +204,26 @@ fn write_image(
             write_with_xmp(file, &metadata, format, writer)
         }
     }
+}
+
+/// A JPEG file with four inks, which the encoder of `image` cannot write.
+fn cmyk_jpeg(
+    inks: &RgbaImage,
+    quality: u8,
+    exif: Option<Vec<u8>>,
+    profile: Option<Vec<u8>>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+    let mut file = Vec::new();
+    let mut jpeg = jpeg_encoder::Encoder::new(&mut file, quality);
+    if let Some(exif) = exif {
+        jpeg.add_exif_metadata(&exif)?;
+    }
+    if let Some(profile) = profile {
+        jpeg.add_icc_profile(&profile)?;
+    }
+    let (width, height) = (inks.width().try_into()?, inks.height().try_into()?);
+    jpeg.encode(inks, width, height, jpeg_encoder::ColorType::Cmyk)?;
+    Ok(file)
 }
 
 /// Write a finished file and add XMP to it.
@@ -326,7 +358,7 @@ mod tests {
         }
     }
     use crate::linear_image::Rgba16Image;
-    use image::{Rgba, RgbaImage};
+    use image::Rgba;
 
     #[test]
     fn test_encode_jpeg() {
@@ -474,9 +506,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let profile = dir.path().join("own.icc");
         std::fs::write(&profile, crate::output_color::tests::table_profile()).unwrap();
-        let color = lumenark_core::ExportColor::Profile(lumenark_core::ExportProfile {
+        let color = lumenark_core::ExportColor::Profile(lumenark_core::PrinterProfile {
             path: profile,
             intent: lumenark_core::RenderingIntent::Perceptual,
+            black_point_compensation: true,
         });
         let color = OutputColor::new(&color).unwrap();
         let expected = [200, 60, 40, 255];
@@ -492,6 +525,84 @@ mod tests {
             let actual = actual.get_pixel(5, 5).0;
             let is_same = actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 4);
             assert!(is_same, "{name}: {actual:?}");
+        }
+    }
+
+    #[test]
+    fn test_cmyk_files() {
+        use lumenark_core::RenderingIntent::Perceptual;
+
+        let data = crate::output_color::tests::cmyk_profile();
+        let color = crate::output_color::tests::own(&data, Perceptual, true).unwrap();
+        assert!(color.is_cmyk());
+        let options = EncodeOptions {
+            color,
+            ..with_quality(95)
+        };
+        // Black, and white that is half transparent, which must not become black ink.
+        let image = RgbaImage::from_fn(32, 8, |x, _| {
+            Rgba(if x < 16 {
+                [0, 0, 0, 255]
+            } else {
+                [255, 255, 255, 128]
+            })
+        });
+        let image = image.into();
+        let encode = |format, options: &EncodeOptions| {
+            encode_image_to_memory(&image, &Metadata::default(), format, options.clone())
+        };
+
+        let jpeg = encode(ImageFormat::Jpeg, &options).unwrap();
+        let mut decoder = image::codecs::jpeg::JpegDecoder::new(Cursor::new(&jpeg)).unwrap();
+        use image::ImageDecoder;
+        assert_eq!(decoder.icc_profile().unwrap().unwrap(), data);
+        // Four channels in the header of the image.
+        let start = jpeg.windows(2).position(|bytes| bytes == [0xff, 0xc0]);
+        assert_eq!(jpeg[start.unwrap() + 9], 4);
+        let shown = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+        assert!(shown.get_pixel(4, 4).0.iter().all(|value| *value < 8));
+        assert!(shown.get_pixel(28, 4).0.iter().all(|value| *value > 247));
+
+        for (bit_depth, highest) in [(BitDepth::Eight, 255), (BitDepth::Sixteen, 65535)] {
+            let options = EncodeOptions {
+                bit_depth,
+                ..options.clone()
+            };
+            let file = encode(ImageFormat::Tiff, &options).unwrap();
+            let mut decoder = tiff::decoder::Decoder::new(Cursor::new(file)).unwrap();
+            let bits = bit_depth_of(bit_depth);
+            assert_eq!(decoder.colortype().unwrap(), tiff::ColorType::CMYK(bits));
+            let profile = decoder.get_tag_u8_vec(tiff::tags::Tag::IccProfile).unwrap();
+            assert_eq!(profile, data);
+            let pixels: Vec<u32> = match decoder.read_image().unwrap() {
+                tiff::decoder::DecodingResult::U8(pixels) => {
+                    pixels.into_iter().map(u32::from).collect()
+                }
+                tiff::decoder::DecodingResult::U16(pixels) => {
+                    pixels.into_iter().map(u32::from).collect()
+                }
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(pixels.len(), 32 * 8 * 4);
+            assert_eq!(pixels[..3], [0; 3]);
+            assert!(pixels[3] >= highest - highest / 500);
+            assert!(
+                pixels[16 * 4..17 * 4]
+                    .iter()
+                    .all(|ink| *ink <= highest / 500)
+            );
+        }
+
+        for format in [ImageFormat::Png, ImageFormat::Webp, ImageFormat::Avif] {
+            let result = encode(format, &options);
+            assert!(matches!(result, Err(ImageError::CmykFormat(_))));
+        }
+    }
+
+    fn bit_depth_of(bit_depth: BitDepth) -> u8 {
+        match bit_depth {
+            BitDepth::Eight => 8,
+            BitDepth::Sixteen => 16,
         }
     }
 

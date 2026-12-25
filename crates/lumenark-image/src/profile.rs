@@ -4,19 +4,20 @@
 //! Profiles describe how the numbers in a file, or those sent to a screen, relate to this.
 
 use std::path::Path;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 use half::f16;
-use lumenark_core::{ColorSpace, RenderingIntent};
+use lumenark_core::{ColorSpace, PrinterProfile, RenderingIntent};
 use moxcms::{
-    ColorProfile, DataColorSpace, Layout, Matrix3d, ProfileClass, ToneReprCurve,
-    TransformF32Executor, TransformOptions, Xyzd,
+    ColorProfile, DataColorSpace, Layout, Matrix3d, ProfileClass, ToneReprCurve, TransformOptions,
+    Xyzd,
 };
 
 use crate::color::{Matrix, Rgb, decode, encode, multiply};
 use crate::error::ImageError;
 use crate::linear_image::{LinearImage, Pixel};
 use crate::output_color::FileEncoder;
+use crate::printer_table::{ColorTable, Light, Numbers, channels, table_from_printer, to_lab};
 
 const IDENTITY: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
@@ -214,13 +215,6 @@ pub(crate) fn convert_to_pro_photo(profile: &ColorProfile, pixels: &[u16]) -> Op
     Some(result)
 }
 
-pub(crate) fn to_moxcms(intent: RenderingIntent) -> moxcms::RenderingIntent {
-    match intent {
-        RenderingIntent::Perceptual => moxcms::RenderingIntent::Perceptual,
-        RenderingIntent::RelativeColorimetric => moxcms::RenderingIntent::RelativeColorimetric,
-    }
-}
-
 /// Read the profile of a printer or a color space, and its original data.
 pub(crate) fn read_printer(path: &Path) -> Result<(ColorProfile, Vec<u8>), ImageError> {
     let error = |message: String| ImageError::Profile {
@@ -228,105 +222,116 @@ pub(crate) fn read_printer(path: &Path) -> Result<(ColorProfile, Vec<u8>), Image
         message,
     };
     let content = std::fs::read(path).map_err(|e| error(e.to_string()))?;
-    let mut profile = ColorProfile::new_from_slice(&content).map_err(|e| error(e.to_string()))?;
+    let profile = ColorProfile::new_from_slice(&content).map_err(|e| error(e.to_string()))?;
     let has_other_use = matches!(
         profile.profile_class,
         ProfileClass::DeviceLink | ProfileClass::Abstract | ProfileClass::Named
     );
-    if profile.color_space != DataColorSpace::Rgb || has_other_use {
-        return Err(error("only RGB profiles are supported".into()));
-    }
-    // Many profiles have tables for one intent only, which then applies to all.
-    for (perceptual, colorimetric) in [
-        (
-            &mut profile.lut_a_to_b_perceptual,
-            &mut profile.lut_a_to_b_colorimetric,
-        ),
-        (
-            &mut profile.lut_b_to_a_perceptual,
-            &mut profile.lut_b_to_a_colorimetric,
-        ),
-    ] {
-        if perceptual.is_none() {
-            perceptual.clone_from(colorimetric);
-        } else if colorimetric.is_none() {
-            colorimetric.clone_from(perceptual);
-        }
+    if channels(&profile).is_none() || has_other_use {
+        return Err(error("only RGB and CMYK profiles are supported".into()));
     }
     Ok((profile, content))
 }
 
 /// A soft proof transform: simulates printing through an ICC profile.
 ///
-/// The image is converted to the printer's numbers and back, which shows how the
-/// print would look. Colors the printer cannot reproduce are compressed
-/// (perceptual) or clipped (relative colorimetric). In between, colors are
-/// ProPhoto RGB, because printers can print some that sRGB does not contain.
+/// The image is converted to the printer's numbers like in an export, and from there to the colors
+/// that were measured on paper. White is that of the paper, but black is as dark as it really gets.
 pub struct ProofTransform {
-    wide: Profile,
-    encoder: Encoder,
-    /// Light → printer numbers, like in an export.
     to_printer: FileEncoder,
-    /// Printer numbers → ProPhoto RGB numbers.
-    from_printer: Arc<TransformF32Executor>,
+    /// Keeps all colors that can be printed, to find those that cannot.
+    exact: FileEncoder,
+    paper: Paper,
+    light: Light,
+}
+
+/// How the numbers of a printer look.
+enum Paper {
+    Curves(Box<Profile>),
+    Table(ColorTable),
 }
 
 impl ProofTransform {
-    /// Load a printer ICC profile and prepare the proof transforms.
-    pub fn new(path: &Path, intent: RenderingIntent) -> Result<Self, ImageError> {
-        let error = |message: &str| ImageError::Profile {
-            path: path.to_path_buf(),
-            message: message.to_string(),
+    /// Load the profile of a printer and prepare the proof.
+    pub fn new(printer: &PrinterProfile) -> Result<Self, ImageError> {
+        let (icc, _) = read_printer(&printer.path)?;
+        let exact = PrinterProfile {
+            intent: RenderingIntent::RelativeColorimetric,
+            ..printer.clone()
         };
-        let (printer, _) = read_printer(path)?;
-
-        let wide = icc_profile(ColorSpace::ProPhotoRgb);
-        let options = TransformOptions {
-            rendering_intent: to_moxcms(intent),
-            ..TransformOptions::default()
+        let to_printer = FileEncoder::for_printer(&icc, printer)?;
+        let paper = match &to_printer {
+            FileEncoder::Curves(_) => {
+                Profile::from_icc_profile(&icc).map(|profile| Paper::Curves(Box::new(profile)))
+            }
+            FileEncoder::Table(_) => table_from_printer(&icc).map(Paper::Table),
         };
-
-        let to_printer = FileEncoder::for_printer(&printer, path, intent)?;
-        let from_printer = printer
-            .create_transform_f32(Layout::Rgba, &wide, Layout::Rgba, options)
-            .map_err(|e| error(&e.to_string()))?;
-
-        let wide = Profile::of(ColorSpace::ProPhotoRgb);
+        let (Some(paper), Some(light)) = (paper, Light::new()) else {
+            return Err(ImageError::Profile {
+                path: printer.path.clone(),
+                message: "it does not tell how prints look".to_string(),
+            });
+        };
         Ok(Self {
-            encoder: Encoder::new(&wide),
-            wide,
             to_printer,
-            from_printer,
+            exact: FileEncoder::for_printer(&icc, &exact)?,
+            paper,
+            light,
         })
     }
 
     /// What `image` looks like when printed. With `mark_gamut`, colors that the printer
     /// cannot reproduce are tinted magenta.
-    pub(crate) fn apply(&self, image: &LinearImage, mark_gamut: bool) -> Option<LinearImage> {
-        let numbers = image.encode_f32(&self.encoder);
-        let printed = image.encode_file_f32(&self.to_printer);
-        let mut proofed = vec![0.0; numbers.len()];
-        self.from_printer.transform(&printed, &mut proofed).ok()?;
-
+    pub(crate) fn apply(&self, image: &LinearImage, mark_gamut: bool) -> LinearImage {
         let (width, height) = image.dimensions();
         let mut result = LinearImage::new(width, height);
-        let (numbers, _) = numbers.as_chunks::<4>();
-        let (proofed, _) = proofed.as_chunks::<4>();
-        result.for_each_row(|y, row, _: &mut ()| {
-            let start = y as usize * width as usize;
-            let colors = numbers[start..].iter().zip(&proofed[start..]);
-            for (pixel, (before, after)) in row.iter_mut().zip(colors) {
-                let mut light = self.wide.light(*after);
-                if mark_gamut && is_changed(self.wide.light(*before), light) {
+        result.for_each_row(|y, row, (numbers, exact): &mut (Vec<_>, Vec<_>)| {
+            let source = image.row(y);
+            self.to_printer.encode_row(source, numbers);
+            if mark_gamut {
+                self.exact.encode_row(source, exact);
+            }
+            for (x, pixel) in row.iter_mut().enumerate() {
+                let mut light = self.printed(numbers[x]);
+                if mark_gamut && !self.is_printable(source[x], exact[x]) {
                     let [r, g, b] = light.map(even);
                     light = [(r + 1.0) * 0.5, g * 0.3, (b + 1.0) * 0.5]
                         .map(|value| decode(value.clamp(0.0, 1.0)));
                 }
-                let [r, g, b] = light;
-                *pixel = [r, g, b, before[3]].map(f16::from_f32);
+                let [r, g, b] = light.map(f16::from_f32);
+                *pixel = [r, g, b, source[x][3]];
             }
         });
-        Some(result)
+        result
+    }
+
+    fn printed(&self, numbers: Numbers) -> Rgb {
+        match &self.paper {
+            Paper::Curves(profile) => profile.light(numbers),
+            Paper::Table(table) => self.light.of_xyz(table.xyz(numbers)),
+        }
+    }
+
+    /// Whether `numbers` from the exact conversion look like the color of the photo.
+    fn is_printable(&self, pixel: Pixel, numbers: Numbers) -> bool {
+        /// Distance in CIE Lab. Printable colors are not exact in tables either.
+        const TOLERANCE: f32 = 5.0;
+
+        let [r, g, b, _] = pixel.map(f16::to_f32);
+        match (&self.exact, &self.paper) {
+            (FileEncoder::Table(printer), Paper::Table(paper)) => {
+                let wanted = to_lab(printer.wanted([r, g, b]));
+                let printed = to_lab(paper.xyz(numbers));
+                let distance = (0..3)
+                    .map(|i| (wanted[i] - printed[i]).powi(2))
+                    .sum::<f32>();
+                distance <= TOLERANCE * TOLERANCE
+            }
+            _ => {
+                let wanted = self.light.of_xyz(self.light.to_xyz([r, g, b]));
+                !is_changed(wanted, self.printed(numbers))
+            }
+        }
     }
 }
 
@@ -618,7 +623,7 @@ fn product(a: &Precise, b: &Precise) -> Precise {
 }
 
 /// `None` if the matrix cannot be inverted.
-fn inverse(matrix: &Precise) -> Option<Precise> {
+pub(crate) fn inverse(matrix: &Precise) -> Option<Precise> {
     let matrix = Matrix3d { v: *matrix };
     (matrix.determinant()?.abs() > 1e-9).then(|| matrix.inverse().v)
 }
@@ -758,7 +763,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("printer.icc");
         std::fs::write(&path, icc_data(color_space).unwrap()).unwrap();
-        ProofTransform::new(&path, intent).unwrap()
+        ProofTransform::new(&PrinterProfile {
+            path,
+            intent,
+            black_point_compensation: true,
+        })
+        .unwrap()
     }
 
     fn image(colors: &[Rgb]) -> LinearImage {
@@ -787,7 +797,7 @@ mod tests {
             for intent in RenderingIntent::ALL {
                 let proof = proof(color_space, intent);
                 for mark_gamut in [false, true] {
-                    let result = proof.apply(&image(&colors), mark_gamut).unwrap();
+                    let result = proof.apply(&image(&colors), mark_gamut);
                     for (x, color) in (0..).zip(colors) {
                         assert_same_look(&result, x, color);
                     }
@@ -807,13 +817,13 @@ mod tests {
         let photo = image(&[green, [0.2; 3]]);
 
         let large = proof(ColorSpace::DisplayP3, RenderingIntent::RelativeColorimetric);
-        let result = large.apply(&photo, true).unwrap();
+        let result = large.apply(&photo, true);
         assert_same_look(&result, 0, green);
 
         let small = proof(ColorSpace::Srgb, RenderingIntent::RelativeColorimetric);
-        let result = small.apply(&photo, false).unwrap();
+        let result = small.apply(&photo, false);
         assert!(result.get(0, 0)[0] > -0.01, "{:?}", result.get(0, 0));
-        let marked = small.apply(&photo, true).unwrap();
+        let marked = small.apply(&photo, true);
         let [red, green, blue, _] = marked.get(0, 0);
         assert!(red > 0.2 && blue > 0.2 && green < 0.1);
         assert_same_look(&marked, 1, [0.2; 3]);
@@ -821,10 +831,11 @@ mod tests {
 
     #[test]
     fn test_proof_transform_rejects_missing_file() {
-        let result = ProofTransform::new(
-            Path::new("/nonexistent/printer.icc"),
-            RenderingIntent::Perceptual,
-        );
+        let result = ProofTransform::new(&PrinterProfile {
+            path: "/nonexistent/printer.icc".into(),
+            intent: RenderingIntent::Perceptual,
+            black_point_compensation: true,
+        });
         assert!(result.is_err());
     }
 }

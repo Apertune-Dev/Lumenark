@@ -41,7 +41,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails
 - **Masks:** gradients, brush, brightness range, color range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
-- **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings, presets, looks, camera profiles, and plugins, and restoring them
+- **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings, presets, looks, camera profiles, ICC files, and plugins, and restoring them
 - **Metadata editing:** title, caption, creator, copyright, location, and capture time of one or many photos.
   Creator and copyright can be filled in when importing, and new photos can get a preset and keywords
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
@@ -114,6 +114,7 @@ fallback. There is no release yet.
 | Choices for duplicates | The import view compares photos that the library may have, side by side. The user skips them, replaces the photo in the library, or keeps both | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-duplicates/)) |
 | Color fixes | AVIF files contain their color profile. Soft proofs keep colors outside of sRGB. The app shows sRGB while macOS or Windows converts the colors for the screen | 🔍 Implemented, needs checking by hand on macOS and on Windows with HDR ([change](../openspec/changes/color-fixes/)) |
 | Rec. 2020 and own export profiles | Exports in Rec. 2020 or in an ICC file of the user, for example of a print lab. Soft proofs convert colors in the same way | 🔍 Implemented, needs checking by hand with the profile of a real print lab ([change](../openspec/changes/export-profiles/)) |
+| CMYK, black point, and ICC files in backups | Exports (JPEG and TIFF) and soft proofs with CMYK profiles, black point compensation, and backups with the ICC files that settings and presets use | 🔍 Implemented, needs checking by hand with the profile of a real print lab ([change](../openspec/changes/cmyk-black-point-backup/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -135,7 +136,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | A large RAW photo that was not read in advance takes up to a second to open, more on slow computers. Only the next and the previous photo are read in advance, which slows down editing for a moment without a graphics card | Unassigned |
 | RAW files were tested with four photos from Canon and Nikon only. Other cameras, and phones, need checking with real files | Before the first release |
 | The user has to choose the color space of the screen. It is not detected, and there is only one setting for all screens. Table-based profiles are sampled as an approximation. On Linux, the app does not notice that HDR is on or that the desktop converts colors | Unassigned |
-| Own export profiles have to be RGB. CMYK and black point compensation are missing, and backups do not contain the ICC files | Unassigned |
+| CMYK photos are opened without their color profile, so their colors are not exact. Soft proofs do not simulate the color of the paper | Unassigned |
 | Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
 | Photos are limited to the colors of sRGB on the screens of Macs, and on Windows with HDR or automatic color management. Highlights are never brighter than white on HDR screens | Unassigned |
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |

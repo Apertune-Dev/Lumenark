@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, pos2, vec2};
 use lumenark_core::{
-    ColorSpace, ExportColor, ExportProfile, ImageFormat, ImageId, MetadataChoice, RenderingIntent,
+    ColorSpace, ExportColor, ImageFormat, ImageId, MetadataChoice, PrinterProfile, RenderingIntent,
     ResizeTarget, SharpenPreset,
 };
 use lumenark_services::{OutputColor, OverwritePolicy};
@@ -19,6 +19,7 @@ use crate::export_run::{QueuedPhoto, describe};
 use crate::library_view::{
     FOOTER, GridLayout, paint_badge, paint_no_preview, paint_texture, photo_count,
 };
+use crate::settings::ui_black_point;
 
 /// File formats offered in the Export module, with their labels.
 const FORMATS: [(ImageFormat, &str); 6] = [
@@ -357,7 +358,9 @@ impl LumenarkApp {
                 });
             if ui
                 .button("Profile…")
-                .on_hover_text("Use an ICC file, for example the one of your print lab.")
+                .on_hover_text(
+                    "Use an ICC file for RGB or CMYK, for example the one of your print lab.",
+                )
                 .clicked()
             {
                 self.choose_export_profile();
@@ -382,20 +385,33 @@ impl LumenarkApp {
                      off. Profiles without tables always do the latter.",
                 );
         });
+        ui_black_point(ui, &mut profile.black_point_compensation);
     }
 
     fn choose_export_profile(&mut self) {
         let Some(path) = pick_profile() else {
             return;
         };
-        let intent = match &self.settings.export_color_space {
-            ExportColor::Profile(profile) => profile.intent,
-            ExportColor::Standard(_) => RenderingIntent::default(),
-        };
-        let color = ExportColor::Profile(ExportProfile { path, intent });
+        // Another paper usually needs the same intent.
+        let color = ExportColor::Profile(match &self.settings.export_color_space {
+            ExportColor::Profile(profile) => PrinterProfile {
+                path,
+                ..profile.clone()
+            },
+            ExportColor::Standard(_) => PrinterProfile {
+                path,
+                intent: RenderingIntent::default(),
+                black_point_compensation: true,
+            },
+        });
         // Better now than when the export starts.
         match OutputColor::new(&color) {
-            Ok(_) => self.settings.export_color_space = color,
+            Ok(output) => {
+                self.settings.export_color_space = color;
+                if output.is_cmyk() {
+                    self.show_status("This profile is for CMYK. It works with JPEG and TIFF files");
+                }
+            }
             Err(e) => self.show_error("The profile cannot be used", &e),
         }
     }

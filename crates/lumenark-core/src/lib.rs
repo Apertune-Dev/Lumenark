@@ -41,7 +41,7 @@ pub use adjustments::{
     STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, WhiteBalance,
 };
 pub use color_grade::{BlackWhite, ColorChange, ColorGrading, ColorMixer, MixerColor, ToneTint};
-pub use color_space::{ColorSpace, ExportColor, ExportProfile, RenderingIntent};
+pub use color_space::{ColorSpace, ExportColor, PrinterProfile, RenderingIntent};
 pub use description::{
     Description, DescriptionTemplate, DescriptionText, format_location, is_same_location,
     parse_location,

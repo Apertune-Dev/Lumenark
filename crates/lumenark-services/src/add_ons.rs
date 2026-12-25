@@ -195,13 +195,13 @@ pub(crate) fn write_whole(path: &Path, content: &[u8]) -> std::io::Result<()> {
     })
 }
 
-fn pack(content: &[u8]) -> std::io::Result<Vec<u8>> {
+pub(crate) fn pack(content: &[u8]) -> std::io::Result<Vec<u8>> {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
     encoder.write_all(content)?;
     encoder.finish()
 }
 
-fn unpack(content: &[u8]) -> std::io::Result<Vec<u8>> {
+pub(crate) fn unpack(content: &[u8]) -> std::io::Result<Vec<u8>> {
     let mut unpacked = Vec::new();
     let mut decoder = GzDecoder::new(content).take(MAX_SIZE + 1);
     decoder.read_to_end(&mut unpacked)?;

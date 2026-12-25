@@ -74,6 +74,11 @@ impl LinearImage {
         &mut self.pixels
     }
 
+    pub(crate) fn row(&self, y: u32) -> &[Pixel] {
+        let width = self.width as usize;
+        &self.pixels[y as usize * width..][..width]
+    }
+
     /// Call `f` with the number and pixels of every row, using all CPU cores.
     pub(crate) fn for_each_row<S: Default>(
         &mut self,
@@ -191,17 +196,6 @@ impl LinearImage {
             |row, numbers| encoder.encode_row(row, numbers),
             |value| (value * 65535.0).round() as u16,
         )
-    }
-
-    /// Encode as flat RGBA f32 values (0.0–1.0) using the given encoder.
-    pub(crate) fn encode_f32(&self, encoder: &Encoder) -> Vec<f32> {
-        self.convert(|row, numbers| encoder.encode_row(row, numbers), |v| v)
-            .into_raw()
-    }
-
-    pub(crate) fn encode_file_f32(&self, encoder: &FileEncoder) -> Vec<f32> {
-        self.convert(|row, numbers| encoder.encode_row(row, numbers), |v| v)
-            .into_raw()
     }
 
     /// `encode` replaces the content of a list with the numbers of a row. `quantize` gets

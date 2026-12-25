@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
 use lumenark_core::{
-    ColorSpace, ExportColor, ImageFormat, OutputSharpening, RenderingIntent, ResizeTarget,
-    SharpenPreset, WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings,
+    ColorSpace, ExportColor, ImageFormat, OutputSharpening, PrinterProfile, RenderingIntent,
+    ResizeTarget, SharpenPreset, WatermarkColor, WatermarkConfig, WatermarkPosition,
+    WatermarkSettings,
 };
 use lumenark_image::{Display, ImageError, Profile};
 use lumenark_services::theme::Theme;
@@ -89,7 +90,7 @@ pub struct Settings {
 }
 
 /// Soft proofing settings: simulating a printer profile in the preview.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SoftProofSettings {
     /// Whether soft proofing is active.
@@ -98,8 +99,42 @@ pub struct SoftProofSettings {
     pub profile: Option<PathBuf>,
     /// Rendering intent for the proof transform.
     pub intent: RenderingIntent,
+    pub black_point_compensation: bool,
     /// Whether to highlight colors the printer cannot reproduce.
     pub gamut_warning: bool,
+}
+
+impl Default for SoftProofSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            profile: None,
+            intent: RenderingIntent::default(),
+            black_point_compensation: true,
+            gamut_warning: false,
+        }
+    }
+}
+
+impl SoftProofSettings {
+    /// `None` if no profile is chosen.
+    pub fn printer(&self) -> Option<PrinterProfile> {
+        Some(PrinterProfile {
+            path: self.profile.clone()?,
+            intent: self.intent,
+            black_point_compensation: self.black_point_compensation,
+        })
+    }
+}
+
+/// The switch for black point compensation, which exports and soft proofs have.
+pub(crate) fn ui_black_point(ui: &mut egui::Ui, is_on: &mut bool) {
+    ui.checkbox(is_on, "Black point compensation")
+        .on_hover_text(
+            "Makes shadows a little lighter, because no print is as dark as a screen. Without it, \
+         details in very dark shadows are lost. Perceptual tables of newer profiles (version 4) \
+         always do this.",
+        );
 }
 
 /// Resolve which watermark applies on export: the project's when it has one,
@@ -257,7 +292,7 @@ impl Settings {
                     .unwrap_or_else(|| "No profile".to_string());
                 if ui
                     .button(format!("Profile: {name}"))
-                    .on_hover_text("The ICC profile of the printer and paper")
+                    .on_hover_text("The ICC profile of the printer and paper, for RGB or CMYK")
                     .clicked()
                 {
                     let file = rfd::FileDialog::new()
@@ -283,6 +318,7 @@ impl Settings {
                 ui.checkbox(&mut self.soft_proof.gamut_warning, "Gamut warning")
                     .on_hover_text("Highlight colors the printer cannot reproduce.");
             });
+            ui_black_point(ui, &mut self.soft_proof.black_point_compensation);
         }
 
         self.soft_proof != before
@@ -360,9 +396,11 @@ impl Settings {
         } else {
             &self.export_color_space
         };
+        let color = OutputColor::new(color)?;
+        color.check_format(self.export_format)?;
         Ok(EncodeOptions {
             jpeg_quality: self.export_quality,
-            color: OutputColor::new(color)?,
+            color,
             bit_depth: if self.export_16_bits {
                 BitDepth::Sixteen
             } else {

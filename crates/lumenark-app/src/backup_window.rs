@@ -137,8 +137,8 @@ enum Action {
 }
 
 const CONTENT: &str = "A backup contains your library, all edits, presets, and settings. Also \
-                       imported looks, camera profiles, and plugins, but not the photos \
-                       themselves.";
+                       imported looks, camera profiles, plugins, and the color profiles that \
+                       you chose, but not the photos themselves.";
 
 impl LumenarkApp {
     fn backups(&self) -> Backups {
@@ -413,7 +413,8 @@ impl LumenarkApp {
                 let add_ons = report.add_ons;
                 if add_ons.added > 0 {
                     let plural = if add_ons.added == 1 { "" } else { "s" };
-                    text += &format!(". Added {} look{plural} or plugin{plural}", add_ons.added);
+                    let files = format!("look{plural}, profile{plural}, or plugin{plural}");
+                    text += &format!(". Added {} {files}", add_ons.added);
                 }
                 self.show_status(text);
                 let is_complete = add_ons.failed.is_empty()
@@ -451,7 +452,7 @@ impl LumenarkApp {
                     &mut question.with_settings,
                     "Also restore settings and presets",
                 )
-                .on_hover_text("Except for the settings of backups");
+                .on_hover_text("Also adds missing color profiles (ICC). The settings of backups stay as they are");
                 ui.weak("Missing looks, camera profiles, and plugins are always added.");
             });
             if let Some(answer) = answer {
