@@ -13,15 +13,16 @@ use lumenark_core::{
 };
 use lumenark_services::{
     BitDepth, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome, ImportJob, ImportOptions,
-    ImportProgress, ImportSource, Library, LookLibrary, OverwritePolicy, ProfileCheck, Renderer,
-    RepairCopyJob, RepairSettings, ServiceError, SidecarNaming, add_found_repairs, add_layer,
-    add_repair, clear_repairs, export_image, export_image_with_policy, finish_repair_copy,
-    move_repair_source, open_image, reimport_sidecars, remove_repair, write_sidecars,
+    ImportProgress, ImportSource, Library, LookLibrary, OutputColor, OverwritePolicy, ProfileCheck,
+    Renderer, RepairCopyJob, RepairSettings, ServiceError, SidecarNaming, add_found_repairs,
+    add_layer, add_repair, clear_repairs, export_image, export_image_with_policy,
+    finish_repair_copy, move_repair_source, open_image, reimport_sidecars, remove_repair,
+    write_sidecars,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
     jpeg_quality: 90,
-    color_space: ColorSpace::Srgb,
+    color: OutputColor::Standard(ColorSpace::Srgb),
     bit_depth: BitDepth::Sixteen,
 };
 

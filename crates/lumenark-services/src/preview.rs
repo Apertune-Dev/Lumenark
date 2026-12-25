@@ -2,8 +2,8 @@
 
 use lumenark_core::{ColorSpace, EditGraph, ImageFormat, ImageRef, compute_file_hash};
 use lumenark_image::{
-    BitDepth, EncodeOptions, ImageError, Metadata, Renderer, View, decode_image_strict,
-    encode_image_to_memory,
+    BitDepth, EncodeOptions, ImageError, Metadata, OutputColor, Renderer, View,
+    decode_image_strict, encode_image_to_memory,
 };
 
 use crate::error::ServiceError;
@@ -162,7 +162,7 @@ impl PreviewJob {
             &Metadata::default(),
             self.options.format.into(),
             EncodeOptions {
-                color_space: ColorSpace::Srgb,
+                color: OutputColor::Standard(ColorSpace::Srgb),
                 jpeg_quality: self.options.jpeg_quality,
                 bit_depth: BitDepth::Eight,
             },

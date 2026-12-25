@@ -31,6 +31,8 @@ pub(crate) struct LookPanel {
     shown: Option<PreviewKey>,
     /// What is rendered in the background.
     rendering: Option<PreviewKey>,
+    /// How often the colors of the screen changed.
+    screen_count: u32,
     /// How many files are checked in the background.
     importing: usize,
 }
@@ -42,6 +44,7 @@ struct PreviewKey {
     /// The edits without the look.
     graph: EditGraph,
     looks: Vec<CreativeLook>,
+    screen_count: u32,
 }
 
 enum LookAction {
@@ -55,12 +58,18 @@ enum LookAction {
 }
 
 impl LookPanel {
+    /// Render the previews again, because the screen has other colors.
+    pub fn count_new_screen(&mut self) {
+        self.screen_count += 1;
+    }
+
     pub fn load(folder: PathBuf) -> Self {
         Self {
             library: LookLibrary::load(folder),
             group: Some(LookGroup::Color),
             previews: Vec::new(),
             shown: None,
+            screen_count: 0,
             rendering: None,
             importing: 0,
         }
@@ -369,6 +378,7 @@ impl LumenarkApp {
             group: panel.group,
             graph,
             looks: panel.looks(),
+            screen_count: panel.screen_count,
         };
         if panel.shown.as_ref() == Some(&key) || key.looks.is_empty() {
             return;

@@ -1,12 +1,12 @@
 [package]
 name = "lumenark-screen"
-description = "Asks the system how it shows colors on a screen"
+description = "Asks the system about the colors of screens"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# Like the workspace, but `unsafe` is allowed in `windows.rs`.
+# Like the workspace, but `unsafe` is allowed in `windows.rs` and `macos.rs`.
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
@@ -17,5 +17,18 @@ too_many_lines = "warn"
 cognitive_complexity = "warn"
 undocumented_unsafe_blocks = "warn"
 
+[dependencies]
+tracing = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-core-graphics = { workspace = true }
+objc2-foundation = { workspace = true }
+objc2-quartz-core = { workspace = true }

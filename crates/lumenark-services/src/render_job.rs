@@ -4,7 +4,7 @@ use std::sync::{Arc, Weak};
 
 use image::RgbaImage;
 use lumenark_core::{EditGraph, Mask};
-use lumenark_image::{HistogramTask, Photo, Preview, Renderer, View};
+use lumenark_image::{Display, HistogramTask, Photo, Preview, Renderer, View};
 
 use crate::error::ServiceError;
 use crate::session::{ImageSession, Shown};
@@ -26,9 +26,16 @@ pub struct RenderJob {
     graph: EditGraph,
     /// Colored red in previews.
     mask: Option<Mask>,
+    /// The screen for previews, unless it is that of the renderer.
+    display: Option<Arc<Display>>,
 }
 
 impl RenderJob {
+    /// Prepare previews for another screen than that of the renderer.
+    pub fn on(self, display: Option<Arc<Display>>) -> Self {
+        Self { display, ..self }
+    }
+
     /// Whether rendering takes so long that it should not run on the UI thread.
     pub fn is_slow(&self, renderer: &Renderer) -> bool {
         renderer.needs_cpu(&self.photo, &self.graph)
@@ -37,7 +44,9 @@ impl RenderJob {
     /// Render a part of the photo. Fails if the edits contain something the renderer does not
     /// support yet.
     pub fn preview(&self, renderer: &Renderer, view: View) -> Result<Preview, ServiceError> {
-        Ok(renderer.preview(&self.photo, &self.graph, view, self.mask.as_ref())?)
+        let display = self.display.clone().unwrap_or_else(|| renderer.display());
+        let mask = self.mask.as_ref();
+        Ok(renderer.preview_on(&display, &self.photo, &self.graph, view, mask)?)
     }
 
     /// Start calculating the histogram of the whole photo.
@@ -75,6 +84,7 @@ impl ImageSession {
             photo: Arc::clone(&self.photo),
             graph: self.graph.clone(),
             mask: None,
+            display: None,
         }
     }
 
@@ -94,6 +104,7 @@ impl ImageSession {
             photo: Arc::clone(&self.photo),
             graph,
             mask,
+            display: None,
         }
     }
 }

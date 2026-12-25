@@ -483,7 +483,7 @@ they are defined from black to white, and clip.
 
 ## ADR-015: Files on Disk and Virtual Folders
 
-**Status:** Superseded by ADR-035 only for the blanket post-import file-move prohibition
+**Status:** Superseded by ADR-036 only for the blanket post-import file-move prohibition
 (virtual-folder decisions remain accepted; decided by project owner)
 **Date:** 2026-12
 
@@ -648,7 +648,10 @@ cut off light above white, which ADR-018 keeps everywhere else.
    Almost all real colors are positive there, so changing single channels does
    not cut them off.
 3. **Profiles are applied when opening, exporting, and displaying.** Every export contains
-   the profile of its color space: sRGB (default), Display P3, Adobe RGB, or ProPhoto RGB.
+   the profile of its color space: sRGB (default), Display P3, Adobe RGB, Rec. 2020, or
+   ProPhoto RGB. The user can also choose an ICC file. Its tables are looked up directly,
+   because the conversion of `moxcms` is not exact enough and has no black point
+   compensation. This also works for CMYK.
    The user chooses the color space of the screen or its ICC profile.
 4. **Curves continue above white in their direction at white.** A curve that is flat there
    still cuts off light, because the user asked for it.
@@ -1211,7 +1214,7 @@ Fringes are removed by a filter (ADR-022) before all other steps. It removes col
 
 ## ADR-034: sRGB While the System Converts Colors
 
-**Status:** Accepted
+**Status:** Accepted, amended by ADR-035
 **Date:** 2026-12
 
 ### Context
@@ -1242,7 +1245,46 @@ twice.
 
 ---
 
-## ADR-035: Explicit OS Trash Is the Only Post-Import File Move
+## ADR-035: Colors of Each Screen from the System
+
+**Status:** Accepted
+**Date:** 2026-12
+
+### Context
+The user had to choose the colors of the screen, and there was one choice for all screens. Most
+people do not know what to choose, and the second window is meant for another screen. Macs were
+limited to sRGB, because `wgpu` marks windows as sRGB (ADR-034).
+
+### Decision
+1. **The app uses the ICC profile that is set in the system** for the screen that shows the middle
+   of a window. Each window has its own. The user can choose something else for each screen.
+2. **Windows are Display P3 on macOS.** The app sets the color space of the layer of `wgpu` itself
+   for every frame, because `egui` has no option for it.
+3. **On Wayland, the app uses sRGB,** which desktops expect. They do not tell where a window is.
+4. **All of it is in `lumenark-screen`,** with `windows-sys`, `x11rb`, and `objc2`. Others already
+   use them.
+
+### Rationale
+- **Nothing to set up:** Calibration programs and vendors set the profile in the system
+- **Same colors as in other apps,** because these use the same profile
+
+### Alternatives Considered
+- **Convert to the profile of each screen on macOS:** Rejected. macOS already does that, also for
+  windows on two screens
+- **An own version of `egui` that sets the color space:** Rejected, because it has to be kept up to
+  date. An option in `egui` would be best
+- **The color management protocol of Wayland:** Needs access to the surface of the window, and only
+  some desktops support it. Possible later
+
+### Consequences
+- Setting the color space on macOS depends on how `wgpu` creates its layer. If that changes, the app
+  falls back to sRGB
+- Buttons are slightly more saturated on macOS
+- Photos are still limited to sRGB on Windows with HDR, and on Wayland
+
+---
+
+## ADR-036: Explicit OS Trash Is the Only Post-Import File Move
 
 **Status:** Accepted
 **Date:** 2026-12
@@ -1273,8 +1315,9 @@ permanent erasure would make a mistake unrecoverable.
    currently unmaintained MIT-licensed `trash` crate can be replaced without
    changing the safety workflow.
 7. Active imports, watched folders, exports, sidecar writers, and photo/thumbnail
-   loads must finish before deletion. Catalog revalidation, physical-alias
-   checks, and stale-load invalidation protect against concurrent changes.
+   loads must finish before deletion. Catalog revalidation, fail-closed
+   physical-alias checks, and stale-load invalidation protect against concurrent
+   changes.
 
 ### Rationale
 - **Recoverable:** the OS trash is safer than permanent erasure
@@ -1321,7 +1364,7 @@ permanent erasure would make a mistake unrecoverable.
 | 012 | Tonal Adjustments in Linear Light | Accepted |
 | 013 | Blend Modes Use Encoded Values | Accepted |
 | 014 | Order and Values of Adjustments | Accepted |
-| 015 | Files on Disk and Virtual Folders | Superseded by 035 for post-import moves; virtual folders unchanged |
+| 015 | Files on Disk and Virtual Folders | Superseded by 036 for post-import moves; virtual folders unchanged |
 | 016 | flashraw as RAW Decoder | Accepted |
 | 017 | mtp-rs for Import by USB | Accepted |
 | 018 | 16-bit Floating Point and the Look of RAW Photos | Accepted |
@@ -1340,8 +1383,9 @@ permanent erasure would make a mistake unrecoverable.
 | 031 | Plugins Are WebAssembly without Access to the Computer | Accepted |
 | 032 | Camera Profiles before and Looks after All Edits | Accepted |
 | 033 | Starting Values and Hot Pixels of RAW Photos | Accepted |
-| 034 | sRGB While the System Converts Colors | Accepted |
-| 035 | Explicit OS Trash Is the Only Post-Import File Move | Accepted; supersedes 015 only for that exception |
+| 034 | sRGB While the System Converts Colors | Accepted, amended by 035 |
+| 035 | Colors of Each Screen from the System | Accepted |
+| 036 | Explicit OS Trash Is the Only Post-Import File Move | Accepted; supersedes 015 only for that exception |
 
 ## Amending ADRs
 

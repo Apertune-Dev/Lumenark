@@ -205,7 +205,8 @@ impl ExportJob {
         if let Some(watermark) = &self.watermark {
             apply_watermark(&mut image, watermark)?;
         }
-        encode_image(&image, &self.exported_metadata()?, &path, self.options)?;
+        let metadata = self.exported_metadata()?;
+        encode_image(&image, &metadata, &path, self.options)?;
         info!(path = %path.display(), "Exported image");
         Ok(ExportOutcome::Written(path))
     }

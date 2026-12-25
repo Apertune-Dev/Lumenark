@@ -2824,6 +2824,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3102,6 +3108,7 @@ dependencies = [
  "half",
  "image",
  "image-webp",
+ "jpeg-encoder",
  "kamadak-exif",
  "lumenark-core",
  "moxcms",
@@ -3157,7 +3164,14 @@ dependencies = [
 name = "lumenark-screen"
 version = "0.1.0"
 dependencies = [
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "tracing",
  "windows-sys 0.61.2",
+ "x11rb",
 ]
 
 [[package]]
@@ -3751,6 +3765,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
 ]
 

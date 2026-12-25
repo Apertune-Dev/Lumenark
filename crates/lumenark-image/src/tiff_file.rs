@@ -5,15 +5,15 @@
 use std::io::{Seek, Write};
 
 use exif::{Context, Field, Value};
-use tiff::encoder::colortype::{ColorType, RGB8, RGB16, RGBA8, RGBA16};
+use tiff::encoder::colortype::{CMYK8, CMYK16, ColorType, RGB8, RGB16, RGBA8, RGBA16};
 use tiff::encoder::{DirectoryEncoder, TiffEncoder, TiffKindStandard, TiffValue};
-use tiff::tags::{ExtraSamples, Tag, Type};
+use tiff::tags::{ExtraSamples, PhotometricInterpretation, Tag, Type};
 use tiff::{Directory, TiffResult};
 
 use crate::encode::BitDepth;
 use crate::linear_image::LinearImage;
 use crate::metadata::Metadata;
-use crate::profile::Encoder;
+use crate::output_color::FileEncoder;
 
 /// Values of the main directory that do not describe how pixels are stored.
 const MAIN_TAGS: [exif::Tag; 8] = [
@@ -33,7 +33,7 @@ pub const XMP: u16 = 700;
 
 pub fn write(
     image: &LinearImage,
-    colors: &Encoder,
+    colors: &FileEncoder,
     bit_depth: BitDepth,
     metadata: &Metadata,
     profile: Option<Vec<u8>>,
@@ -49,20 +49,30 @@ pub fn write(
         xmp: metadata.xmp(),
     };
     let size = image.dimensions();
+    if colors.is_cmyk() {
+        return match bit_depth {
+            BitDepth::Eight => {
+                write_pixels::<CMYK8, _>(&mut file, size, &image.encode_file_8(colors), &tags)
+            }
+            BitDepth::Sixteen => {
+                write_pixels::<CMYK16, _>(&mut file, size, &image.encode_file_16(colors), &tags)
+            }
+        };
+    }
     match (bit_depth, image.is_opaque()) {
         (BitDepth::Eight, true) => {
-            let pixels = without_alpha(&image.encode_8(colors));
+            let pixels = without_alpha(&image.encode_file_8(colors));
             write_pixels::<RGB8, _>(&mut file, size, &pixels, &tags)
         }
         (BitDepth::Eight, false) => {
-            write_pixels::<RGBA8, _>(&mut file, size, &image.encode_8(colors), &tags)
+            write_pixels::<RGBA8, _>(&mut file, size, &image.encode_file_8(colors), &tags)
         }
         (BitDepth::Sixteen, true) => {
-            let pixels = without_alpha(&image.encode_16(colors));
+            let pixels = without_alpha(&image.encode_file_16(colors));
             write_pixels::<RGB16, _>(&mut file, size, &pixels, &tags)
         }
         (BitDepth::Sixteen, false) => {
-            write_pixels::<RGBA16, _>(&mut file, size, &image.encode_16(colors), &tags)
+            write_pixels::<RGBA16, _>(&mut file, size, &image.encode_file_16(colors), &tags)
         }
     }
 }
@@ -115,7 +125,8 @@ where
     if let Some(xmp) = &tags.xmp {
         write_bytes(directory, Tag::Unknown(XMP), Type::BYTE, xmp)?;
     }
-    if C::BITS_PER_SAMPLE.len() == 4 {
+    let is_rgb = C::TIFF_VALUE == PhotometricInterpretation::RGB;
+    if is_rgb && C::BITS_PER_SAMPLE.len() == 4 {
         let alpha = [ExtraSamples::UnassociatedAlpha];
         directory.write_tag(Tag::ExtraSamples, &alpha[..])?;
     }

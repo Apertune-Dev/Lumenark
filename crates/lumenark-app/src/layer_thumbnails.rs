@@ -108,6 +108,11 @@ impl LayerThumbnailCache {
         self.entries.retain(|id, _| ids.contains(id));
     }
 
+    /// Render all again. The old ones are shown until then.
+    pub fn invalidate(&mut self) {
+        self.graph = None;
+    }
+
     /// Clear all cached thumbnails, for example when a different photo opens.
     pub fn clear(&mut self) {
         self.entries.clear();

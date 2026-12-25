@@ -5,6 +5,7 @@
 //! the GPU results are tested against.
 
 mod adjust;
+mod black_point;
 mod brightness;
 mod brush;
 mod camera_profile;
@@ -33,9 +34,11 @@ mod look;
 mod look_files;
 mod max_flow;
 mod metadata;
+mod output_color;
 mod parallel;
 mod plan;
 mod plugin;
+mod printer_table;
 mod profile;
 mod raw;
 mod renderer;
@@ -69,8 +72,9 @@ pub use linear_image::{LinearImage, Rgba16Image};
 pub use look::Look;
 pub use look_files::{LookFile, look_file_problem, set_look_files};
 pub use metadata::{ExifInfo, Metadata, Orientation};
+pub use output_color::OutputColor;
 pub use plugin::{Effect, EffectPart, effect_problem, effect_version, set_effects};
-pub use profile::{Profile, ProofIntent, ProofTransform};
+pub use profile::{Profile, ProofTransform};
 pub use raw::{ProfileSupport, raw_profile_support};
 pub use renderer::{HistogramTask, Photo, Preview, Renderer};
 pub use resize::resize_image;

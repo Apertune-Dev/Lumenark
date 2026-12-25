@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use image::RgbaImage;
 use lumenark_core::{ColorSpace, CreativeLook, EditGraph, ImageId, ImageRef, Layer, LayerType};
 use lumenark_image::{
-    BitDepth, DecodedImage, EncodeOptions, LinearImage, Metadata, Renderer, decode_image,
-    decode_reduced, effect_version, encode_image, look_file_problem,
+    BitDepth, DecodedImage, EncodeOptions, LinearImage, Metadata, OutputColor, Renderer,
+    decode_image, decode_reduced, effect_version, encode_image, look_file_problem,
 };
 use tracing::warn;
 
@@ -20,7 +20,7 @@ pub const LAYER_THUMBNAIL_SIZE: u32 = 48;
 
 const OPTIONS: EncodeOptions = EncodeOptions {
     jpeg_quality: 85,
-    color_space: ColorSpace::Srgb,
+    color: OutputColor::Standard(ColorSpace::Srgb),
     bit_depth: BitDepth::Eight,
 };
 

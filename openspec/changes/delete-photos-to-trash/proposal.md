@@ -25,7 +25,7 @@ make the existing catalog-only removal ambiguous.
   catalog-only and undoable.
 - Clear library undo/redo history after a successful filesystem deletion so an
   older step cannot restore catalog rows for files that are no longer present.
-- Add ADR-035 to supersede ADR-015's blanket prohibition on moving files after
+- Add ADR-036 to supersede ADR-015's blanket prohibition on moving files after
   import with this narrow, confirmed exception.
 
 ## Decisions

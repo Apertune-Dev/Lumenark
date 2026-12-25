@@ -9,13 +9,13 @@ use std::path::PathBuf;
 
 use lumenark_core::{ColorSpace, Layer, LayerType};
 use lumenark_services::{
-    BitDepth, EncodeOptions, OverwritePolicy, Plugins, Renderer, Thumbnails, add_layer,
-    export_image_with_policy, new_effect, open_image, set_effect_value,
+    BitDepth, EncodeOptions, OutputColor, OverwritePolicy, Plugins, Renderer, Thumbnails,
+    add_layer, export_image_with_policy, new_effect, open_image, set_effect_value,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
     jpeg_quality: 90,
-    color_space: ColorSpace::Srgb,
+    color: OutputColor::Standard(ColorSpace::Srgb),
     bit_depth: BitDepth::Eight,
 };
 

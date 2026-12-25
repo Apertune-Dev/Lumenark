@@ -13,7 +13,7 @@ use crate::error::ImageError;
 use crate::focus::read_focus;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
-use crate::metadata::{ExifInfo, Metadata, read_exif, tiff_xmp};
+use crate::metadata::{ExifInfo, Metadata, read_exif, tiff_profile, tiff_xmp};
 use crate::profile::{FileProfile, Profile};
 use crate::raw::{decode_raw, decode_raw_strict, raw_info};
 
@@ -46,7 +46,7 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     let camera_orientation = crate::metadata::Orientation::new(orientation.to_exif());
     let (_, focus) = size_and_focus(decoder.dimensions(), camera_orientation, exif.as_deref());
     let metadata = Metadata::new(exif, camera_orientation).with_focus(focus);
-    let profile = read_profile(&mut decoder);
+    let profile = read_profile(&mut decoder, path);
     let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     img.apply_orientation(orientation);
 
@@ -171,8 +171,9 @@ pub(crate) fn to_text(bytes: Vec<u8>) -> Option<String> {
 }
 
 /// `None` for sRGB, which is also assumed if the profile is damaged.
-fn read_profile(decoder: &mut impl ImageDecoder) -> Option<FileProfile> {
-    FileProfile::parse(&decoder.icc_profile().ok().flatten()?)
+fn read_profile(decoder: &mut impl ImageDecoder, path: &Path) -> Option<FileProfile> {
+    let profile = decoder.icc_profile().ok().flatten();
+    FileProfile::parse(&profile.or_else(|| tiff_profile(path))?)
 }
 
 fn open_decoder(path: &Path) -> Result<impl ImageDecoder + use<>, ImageError> {

@@ -4,7 +4,7 @@
 
 - [x] Add the proposal, design, and library delta specs with explicit decisions
   for trash, sidecars, pairs, virtual copies, missing files, and partial failure
-- [x] Add ADR-035 and scope ADR-015, AGENTS.md, and existing active requirements
+- [x] Add ADR-036 and scope ADR-015, AGENTS.md, and existing active requirements
   so catalog-only removal remains non-destructive while this action is the
   sole confirmed filesystem-move exception
 - [x] Update `docs/roadmap.md` and `docs/dependencies.md`, including the

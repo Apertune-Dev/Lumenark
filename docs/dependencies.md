@@ -34,6 +34,7 @@ safe Rust wrappers but are flagged below.
 | Color science | `palette` | MIT OR Apache-2.0 | Color spaces, conversions, LAB/LCH |
 | ICC profiles | `moxcms` | BSD-3-Clause OR Apache-2.0 | Color management in pure Rust (ADR-019). Also used by `image` |
 | TIFF export | `tiff` (no features) | MIT | `image` cannot write EXIF data to TIFF files |
+| CMYK JPEG export | `jpeg-encoder` | (MIT OR Apache-2.0) AND IJG | `image` cannot write CMYK. Pure Rust. This software is based in part on the work of the Independent JPEG Group, see `NOTICE` |
 | WebP export | `image-webp` | MIT OR Apache-2.0 | `image` cannot write XMP to WebP files. Already used by `image` |
 | Lens database | Data of Lensfun in `assets/lensfun/` | CC BY-SA 3.0 | Distortion, color fringes, vignetting. The library (LGPL) is not used (ADR-021) |
 | Reading the lens database, and compressing files in backups (`flate2`) | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
@@ -72,7 +73,9 @@ safe Rust wrappers but are flagged below.
 | Waiting for camera requests | `pollster` | Apache-2.0 OR MIT | See above. Imports run on a thread of their own |
 | Tethered capture | libgphoto2 2.5, loaded with `libloading` | LGPLv2.1 (libgphoto2) ⚠️, ISC (`libloading`) | Not linked and not shipped. Users install it. Not on Windows (ADR-030) |
 | Freeing memory of libgphoto2 | `libc` | MIT OR Apache-2.0 | Not on Windows. Already used by other dependencies |
-| Asking Windows whether it converts colors | `windows-sys` | MIT OR Apache-2.0 | Only on Windows (ADR-034). Already used by other dependencies |
+| Colors of screens on Windows | `windows-sys` | MIT OR Apache-2.0 | ADR-034, ADR-035. Already used by other dependencies |
+| Colors of screens on X11 | `x11rb` | MIT OR Apache-2.0 | ADR-035. Already used by `winit` |
+| Display P3 on macOS | `objc2`, `objc2-app-kit`, `objc2-core-graphics`, `objc2-foundation`, `objc2-quartz-core` | MIT, or Zlib OR Apache-2.0 OR MIT | ADR-035. Already used by `wgpu` and others |
 | Async runtime | `tokio` | MIT | All async I/O |
 
 ## AI Integration

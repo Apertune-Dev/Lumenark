@@ -213,7 +213,7 @@ impl Renderer {
             .proof_gamut_warning
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        proof.apply(&image, gamut_warning).unwrap_or(image)
+        proof.apply(&image, gamut_warning)
     }
 
     /// Prepare a photo for rendering. Needed once per photo.
@@ -255,14 +255,25 @@ impl Renderer {
         view: View,
         shown_mask: Option<&Mask>,
     ) -> Result<Preview, ImageError> {
-        let display = self.display();
+        self.preview_on(&self.display(), photo, graph, view, shown_mask)
+    }
+
+    /// Like [`preview`](Self::preview), for another screen.
+    pub fn preview_on(
+        &self,
+        display: &Display,
+        photo: &Photo,
+        graph: &EditGraph,
+        view: View,
+        shown_mask: Option<&Mask>,
+    ) -> Result<Preview, ImageError> {
         let patches = photo.patches(&graph.repairs);
         self.without_failing_effects(photo, graph, |plan| {
             let mut plan = plan.clone();
             if let Some(mask) = shown_mask {
                 plan.show_mask(mask);
             }
-            self.render_preview(photo, &patches, &plan, view, &display)
+            self.render_preview(photo, &patches, &plan, view, display)
         })
     }
 
@@ -272,7 +283,7 @@ impl Renderer {
         patches: &[Arc<Patch>],
         plan: &Plan,
         view: View,
-        display: &Arc<Display>,
+        display: &Display,
     ) -> Result<Preview, ImageError> {
         // Soft proofing runs on the CPU; skip the GPU when it is active.
         if self.has_proof() {

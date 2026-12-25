@@ -48,7 +48,9 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] Crop, perspective, repair, and lens correction look right and stay after a restart
 - [ ] Looks change the photo as their previews show, and stay after a restart
 - [ ] A camera profile (`.dcp`) from another app gives the same colors as there
-- [ ] Colors look like in another color-managed app. On a wide-gamut screen, choose its profile first
+- [ ] Colors look like in another color-managed app. On a wide-gamut screen, saturated colors are visible without choosing anything
+- [ ] With two screens, colors are right on both, in the main and in the second window
+- [ ] On Macs, colors do not flicker while the size of the window changes
 - [ ] On Windows, colors stay the same when HDR is turned on, and Settings > Screen and print explains why there is no choice
 
 ## Export

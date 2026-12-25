@@ -75,7 +75,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-metadata` | EXIF/IPTC read and write | Planned |
 | `lumenark-plugin` | Reads plugins and runs them in a WebAssembly sandbox (ADR-031) | Exists |
 | `lumenark-tether` | Controls cameras with libgphoto2, which it loads when needed (ADR-030). Empty on Windows | Exists |
-| `lumenark-screen` | Asks the system whether it converts colors for the screen (ADR-034) | Exists |
+| `lumenark-screen` | Asks the system for the color profiles of screens, and whether it converts colors itself (ADR-034, ADR-035) | Exists |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |
 | `lumenark-mcp` | Reusable MCP server frontend (rmcp), currently headless stdio | Exists |
@@ -90,7 +90,7 @@ in `lumenark-services`. Only importing, the library, editing and exporting exist
 ### 1. Non-destructive editing model
 
 - **Originals are immutable during editing.** The catalog stores file paths + content hashes.
-  Only the explicit, confirmed OS-trash workflow may move them after import (ADR-035);
+  Only the explicit, confirmed OS-trash workflow may move them after import (ADR-036);
   virtual-folder and catalog-only operations never do.
 - **Edits are data, not pixels.** Every adjustment is a node in an edit graph
   (layer stack). The graph is serialized to the catalog (SQLite) and can be

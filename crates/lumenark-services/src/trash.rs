@@ -1,6 +1,6 @@
 //! Explicit, confirmed movement of photo files to the operating system trash.
 //!
-//! This is the only workflow that moves originals after import (ADR-035). The
+//! This is the only workflow that moves originals after import (ADR-036). The
 //! catalog-only removal workflow remains separate and undoable.
 
 use std::collections::HashSet;

@@ -31,6 +31,9 @@ pub enum ImageError {
     #[error("Unsupported image format: {0}")]
     UnsupportedFormat(String),
 
+    #[error("CMYK profiles do not work with {0} files. Choose JPEG or TIFF")]
+    CmykFormat(lumenark_core::ImageFormat),
+
     #[error("Cannot render this edit yet: {0}")]
     UnsupportedEdit(String),
 

@@ -44,6 +44,7 @@ half = { version = "2.7", features = ["bytemuck"] }
 moxcms = "0.8"
 tiff = { version = "0.11", default-features = false }
 image-webp = "0.2"
+jpeg-encoder = "0.7.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp", "avif"] }
 # Font rasterization for text watermarks (Apache-2.0, pure Rust).
 ab_glyph = "0.2"
@@ -78,7 +79,23 @@ libc = "0.2"
 libloading = "0.8"
 # Asks Windows whether it converts the colors of a screen.
 windows-sys = { version = "0.61", features = [
-    "Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi",
+    "Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_ColorSystem",
+] }
+# The profiles that desktops set for X11, same version as in winit (ADR-035)
+x11rb = { version = "0.13", features = ["randr"] }
+# Wide colors on macOS, same versions as in wgpu (ADR-035)
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std", "NSApplication", "NSResponder", "NSView", "NSWindow", "objc2-quartz-core",
+] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+    "std", "CGColorSpace",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std", "NSArray", "NSEnumerator",
+] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
+    "std", "CALayer", "CAMetalLayer", "objc2-core-graphics",
 ] }
 
 # Async runtime (ADR-006)

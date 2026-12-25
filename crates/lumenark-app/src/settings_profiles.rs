@@ -434,7 +434,7 @@ mod tests {
         let file = dir.path().join("a.lumprofile");
         let missing = "/does/not/exist".to_string();
         let mut settings = Settings {
-            screen: crate::settings::Screen::Profile(missing.clone().into()),
+            screen: crate::screen_settings::ScreenColors::Profile(missing.clone().into()),
             export_folder: Some(missing.clone().into()),
             ..Settings::default()
         };

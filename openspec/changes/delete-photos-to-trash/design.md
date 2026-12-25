@@ -9,7 +9,7 @@
 | Existing sidecar discovery | `crates/lumenark-services/src/sidecar.rs` |
 | Context-menu action, confirmation, and failure dialog | `crates/lumenark-app/src/library_view.rs` |
 | OS trash adapter | `SystemTrash` in `lumenark-services` |
-| Architectural exception | ADR-035 in `docs/architecture-decisions.md` |
+| Architectural exception | ADR-036 in `docs/architecture-decisions.md` |
 
 Workflow logic stays in `lumenark-services` (ADR-011). The app only presents the
 action and reports the result. No MCP tool is added.

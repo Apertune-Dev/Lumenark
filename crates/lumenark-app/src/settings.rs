@@ -1,17 +1,20 @@
 //! Settings and panel layout that are kept until the next start.
 
+use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
 use lumenark_core::{
-    ColorSpace, ImageFormat, OutputSharpening, ResizeTarget, SharpenPreset, WatermarkColor,
-    WatermarkConfig, WatermarkPosition, WatermarkSettings,
+    ExportColor, ImageFormat, OutputSharpening, PrinterProfile, RenderingIntent, ResizeTarget,
+    SharpenPreset, WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings,
 };
-use lumenark_image::{Display, ImageError, Profile};
+use lumenark_image::ImageError;
 use lumenark_services::theme::Theme;
-use lumenark_services::{BackupSettings, BitDepth, EncodeOptions, ExportPreset, SidecarSettings};
+use lumenark_services::{
+    BackupSettings, BitDepth, EncodeOptions, ExportPreset, OutputColor, SidecarSettings,
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
@@ -20,6 +23,7 @@ use crate::app::Module;
 use crate::develop_tabs::DevelopTab;
 use crate::histogram::HistogramStyle;
 use crate::import::ImportSettings;
+use crate::screen_settings::ScreenColors;
 use crate::tether::TetherSettings;
 use crate::watch::WatchSettings;
 
@@ -46,7 +50,7 @@ pub struct Settings {
     pub export_quality: u8,
     /// Whether PNG and TIFF exports have 16 bits per channel instead of 8.
     pub export_16_bits: bool,
-    pub export_color_space: ColorSpace,
+    pub export_color_space: ExportColor,
     /// Optional resize applied on export, before encoding.
     pub export_resize: Option<ResizeTarget>,
     /// Output sharpening preset for exports; None turns it off.
@@ -58,7 +62,11 @@ pub struct Settings {
     pub export_metadata: lumenark_core::ExportMetadata,
     /// Where exports are saved. It may not exist any more, for example on a removed drive.
     pub export_folder: Option<PathBuf>,
-    pub screen: Screen,
+    /// The choice for all screens in earlier versions. sRGB was the default then, so it now means
+    /// that nothing was chosen.
+    pub screen: ScreenColors,
+    /// What the user chose for single screens, by their ID. Others are automatic.
+    pub screens: BTreeMap<String, ScreenColors>,
     pub soft_proof: SoftProofSettings,
     pub watermark: WatermarkSettings,
     pub ai: AiSettings,
@@ -86,36 +94,8 @@ pub struct Settings {
     pub shortcuts: crate::shortcuts::Shortcuts,
 }
 
-/// Rendering intent for soft proofing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum ProofIntent {
-    /// Compresses the whole gamut so that all colors fit.
-    #[default]
-    Perceptual,
-    /// Keeps in-gamut colors exact and clips out-of-gamut colors.
-    RelativeColorimetric,
-}
-
-impl ProofIntent {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Perceptual => "Perceptual",
-            Self::RelativeColorimetric => "Relative colorimetric",
-        }
-    }
-
-    pub const ALL: [Self; 2] = [Self::Perceptual, Self::RelativeColorimetric];
-
-    pub(crate) fn to_image(self) -> lumenark_image::ProofIntent {
-        match self {
-            Self::Perceptual => lumenark_image::ProofIntent::Perceptual,
-            Self::RelativeColorimetric => lumenark_image::ProofIntent::RelativeColorimetric,
-        }
-    }
-}
-
 /// Soft proofing settings: simulating a printer profile in the preview.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SoftProofSettings {
     /// Whether soft proofing is active.
@@ -123,9 +103,43 @@ pub struct SoftProofSettings {
     /// Path of the printer ICC profile.
     pub profile: Option<PathBuf>,
     /// Rendering intent for the proof transform.
-    pub intent: ProofIntent,
+    pub intent: RenderingIntent,
+    pub black_point_compensation: bool,
     /// Whether to highlight colors the printer cannot reproduce.
     pub gamut_warning: bool,
+}
+
+impl Default for SoftProofSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            profile: None,
+            intent: RenderingIntent::default(),
+            black_point_compensation: true,
+            gamut_warning: false,
+        }
+    }
+}
+
+impl SoftProofSettings {
+    /// `None` if no profile is chosen.
+    pub fn printer(&self) -> Option<PrinterProfile> {
+        Some(PrinterProfile {
+            path: self.profile.clone()?,
+            intent: self.intent,
+            black_point_compensation: self.black_point_compensation,
+        })
+    }
+}
+
+/// The switch for black point compensation, which exports and soft proofs have.
+pub(crate) fn ui_black_point(ui: &mut egui::Ui, is_on: &mut bool) {
+    ui.checkbox(is_on, "Black point compensation")
+        .on_hover_text(
+            "Makes shadows a little lighter, because no print is as dark as a screen. Without it, \
+         details in very dark shadows are lost. Perceptual tables of newer profiles (version 4) \
+         always do this.",
+        );
 }
 
 /// Resolve which watermark applies on export: the project's when it has one,
@@ -140,46 +154,6 @@ pub(crate) fn resolve_watermark(
     global.active().cloned()
 }
 
-/// How the screen shows colors.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Screen {
-    Standard(ColorSpace),
-    /// ICC profile file.
-    Profile(PathBuf),
-}
-
-impl Default for Screen {
-    fn default() -> Self {
-        Self::Standard(ColorSpace::Srgb)
-    }
-}
-
-impl Screen {
-    pub fn display(&self) -> Result<Display, ImageError> {
-        Ok(match self {
-            Self::Standard(ColorSpace::Srgb) => Display::default(),
-            Self::Standard(color_space) => Display::new(&Profile::of(*color_space)),
-            Self::Profile(path) => Display::new(&Profile::read(path)?),
-        })
-    }
-}
-
-/// What the user should know about the colors of the screen.
-fn screen_note(is_converted: bool) -> Option<&'static str> {
-    if cfg!(target_os = "macos") {
-        Some("macOS converts the colors for your screen, so there is nothing to choose.")
-    } else if is_converted {
-        Some(
-            "HDR or automatic color management is on for this screen, so Windows converts the \
-             colors. Your own choice is used again when both are off.",
-        )
-    } else if cfg!(target_os = "linux") {
-        Some("Choose sRGB if HDR is on, or if your desktop converts colors for the screen.")
-    } else {
-        None
-    }
-}
-
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -187,14 +161,15 @@ impl Default for Settings {
             export_format: ImageFormat::Jpeg,
             export_quality: 90,
             export_16_bits: true,
-            export_color_space: ColorSpace::Srgb,
+            export_color_space: ExportColor::default(),
             export_resize: None,
             export_sharpen_preset: None,
             export_sharpen_amount: 30.0,
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
             export_metadata: lumenark_core::ExportMetadata::default(),
             export_folder: None,
-            screen: Screen::default(),
+            screen: ScreenColors::default(),
+            screens: BTreeMap::new(),
             soft_proof: SoftProofSettings::default(),
             watermark: WatermarkSettings::default(),
             ai: AiSettings::default(),
@@ -226,7 +201,7 @@ impl Settings {
             format: self.export_format,
             jpeg_quality: self.export_quality,
             is_16_bits: self.export_16_bits,
-            color_space: self.export_color_space,
+            color_space: self.export_color_space.clone(),
             resize: self.export_resize,
             output_sharpening: self.output_sharpening(),
             overwrite_policy: self.export_overwrite_policy,
@@ -241,7 +216,7 @@ impl Settings {
         self.export_format = preset.format;
         self.export_quality = preset.jpeg_quality;
         self.export_16_bits = preset.is_16_bits;
-        self.export_color_space = preset.color_space;
+        self.export_color_space = preset.color_space.clone();
         self.export_resize = preset.resize;
         self.export_sharpen_preset = preset.output_sharpening.map(|s| s.preset);
         if let Some(sharpening) = preset.output_sharpening {
@@ -283,7 +258,7 @@ impl Settings {
                     .unwrap_or_else(|| "No profile".to_string());
                 if ui
                     .button(format!("Profile: {name}"))
-                    .on_hover_text("The ICC profile of the printer and paper")
+                    .on_hover_text("The ICC profile of the printer and paper, for RGB or CMYK")
                     .clicked()
                 {
                     let file = rfd::FileDialog::new()
@@ -302,13 +277,14 @@ impl Settings {
                 egui::ComboBox::from_id_salt("proof intent")
                     .selected_text(self.soft_proof.intent.name())
                     .show_ui(ui, |ui| {
-                        for intent in ProofIntent::ALL {
+                        for intent in RenderingIntent::ALL {
                             ui.selectable_value(&mut self.soft_proof.intent, intent, intent.name());
                         }
                     });
                 ui.checkbox(&mut self.soft_proof.gamut_warning, "Gamut warning")
                     .on_hover_text("Highlight colors the printer cannot reproduce.");
             });
+            ui_black_point(ui, &mut self.soft_proof.black_point_compensation);
         }
 
         self.soft_proof != before
@@ -325,68 +301,25 @@ impl Settings {
         self.watermark != before
     }
 
-    /// Controls for how the screen shows colors. Returns whether the user changed them.
-    ///
-    /// The choice has no effect while the system converts the colors.
-    pub fn ui_screen(&mut self, ui: &mut egui::Ui, is_converted: bool) -> bool {
-        let before = self.screen.clone();
-        ui.add_enabled_ui(!is_converted, |ui| {
-            ui.horizontal(|ui| self.ui_screen_choice(ui, is_converted));
-        });
-        if let Some(note) = screen_note(is_converted) {
-            ui.weak(note);
-        }
-        self.screen != before
-    }
-
-    fn ui_screen_choice(&mut self, ui: &mut egui::Ui, is_converted: bool) {
-        let name = match &self.screen {
-            _ if is_converted => ColorSpace::Srgb.name().to_string(),
-            Screen::Standard(color_space) => color_space.name().to_string(),
-            Screen::Profile(path) => path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
+    /// Fails if the color profile cannot be used.
+    pub fn encode_options(&self) -> Result<EncodeOptions, ImageError> {
+        // Copies of the original keep their colors.
+        let color = if self.export_format == ImageFormat::Dng {
+            &ExportColor::default()
+        } else {
+            &self.export_color_space
         };
-        egui::ComboBox::from_id_salt("screen")
-            .selected_text(name)
-            .show_ui(ui, |ui| {
-                // No screen can show ProPhoto RGB.
-                let color_spaces = ColorSpace::ALL
-                    .into_iter()
-                    .filter(|color_space| *color_space != ColorSpace::ProPhotoRgb);
-                for color_space in color_spaces {
-                    let screen = Screen::Standard(color_space);
-                    ui.selectable_value(&mut self.screen, screen, color_space.name());
-                }
-            })
-            .response
-            .on_hover_text("The colors your screen can show.");
-        if ui
-            .button("Profile…")
-            .on_hover_text("Use the profile of a calibrated screen (ICC file).")
-            .clicked()
-        {
-            let file = rfd::FileDialog::new()
-                .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
-                .pick_file();
-            if let Some(path) = file {
-                self.screen = Screen::Profile(path);
-            }
-        }
-    }
-
-    pub fn encode_options(&self) -> EncodeOptions {
-        EncodeOptions {
+        let color = OutputColor::new(color)?;
+        color.check_format(self.export_format)?;
+        Ok(EncodeOptions {
             jpeg_quality: self.export_quality,
-            color_space: self.export_color_space,
+            color,
             bit_depth: if self.export_16_bits {
                 BitDepth::Sixteen
             } else {
                 BitDepth::Eight
             },
-        }
+        })
     }
 
     /// Output sharpening for an export, or None when it is off.
@@ -530,6 +463,8 @@ impl SettingsFile {
 mod tests {
     use lumenark_services::theme::Palette;
 
+    use lumenark_core::ColorSpace;
+
     use super::*;
 
     #[test]
@@ -574,10 +509,12 @@ mod tests {
         settings.show_filmstrip = false;
         settings.reads_ahead = false;
         settings.develop_tab = DevelopTab::Lens;
-        settings.export_color_space = ColorSpace::AdobeRgb;
+        settings.export_color_space = ExportColor::Standard(ColorSpace::AdobeRgb);
         settings.export_sharpen_preset = Some(SharpenPreset::PrintMatte);
         settings.export_sharpen_amount = 45.0;
-        settings.screen = Screen::Profile("screen.icc".into());
+        settings.screens = [("1", ScreenColors::Profile("screen.icc".into()))]
+            .map(|(id, colors)| (id.to_string(), colors))
+            .into();
         settings.dock = DockState::new(vec![Tab::Layers, Tab::Tools]);
         settings.watermark = WatermarkSettings {
             enabled: true,
@@ -597,13 +534,13 @@ mod tests {
         assert!(!restored.show_filmstrip);
         assert!(!restored.reads_ahead);
         assert_eq!(restored.develop_tab, DevelopTab::Lens);
-        assert_eq!(restored.export_color_space, ColorSpace::AdobeRgb);
+        assert_eq!(restored.export_color_space, settings.export_color_space);
         assert_eq!(
             restored.export_sharpen_preset,
             Some(SharpenPreset::PrintMatte)
         );
         assert_eq!(restored.export_sharpen_amount, 45.0);
-        assert_eq!(restored.screen, settings.screen);
+        assert_eq!(restored.screens, settings.screens);
         assert_eq!(restored.watermark, settings.watermark);
         let tabs: Vec<_> = restored.dock.iter_all_tabs().map(|(_, tab)| *tab).collect();
         assert_eq!(tabs, [Tab::Layers, Tab::Tools]);
