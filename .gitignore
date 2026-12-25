@@ -59,7 +59,11 @@ credentials.json
 *.lumcat-shm
 *.lumcat-journal
 *.lumcat-backup
+*.lumcat.lock
 *.apcat
+*.apcat.lock
+# Advisory sidecars for headless MCP settings/preset ownership
+*.json.lock
 
 # XMP sidecar files (user edit data)
 *.xmp

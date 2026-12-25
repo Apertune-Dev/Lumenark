@@ -89,6 +89,9 @@ All normative requirements live in [`openspec/specs/`](openspec/specs/):
 | Export | [`export`](openspec/specs/export/spec.md) |
 | Presets | [`presets`](openspec/specs/presets/spec.md) |
 
+For the headless `rmcp` server, its tools, safety model, and current phase
+boundaries, see the [MCP server guide](docs/mcp-server.md).
+
 Workflow: **propose → apply → archive**. See [`openspec/project.md`](openspec/project.md).
 
 ## Tech Stack (planned)

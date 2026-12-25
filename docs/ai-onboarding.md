@@ -54,6 +54,7 @@ Read the spec domain(s) relevant to your assigned task, plus:
 |---|---|
 | [`docs/dependencies.md`](dependencies.md) | Before adding any dependency |
 | [`docs/ai-integration.md`](ai-integration.md) | When working on AI features |
+| [`docs/mcp-server.md`](mcp-server.md) | When working on MCP tools, resources, prompts, settings, or audit |
 | [`docs/feature-comparison.md`](feature-comparison.md) | When unsure about expected behavior |
 | [`docs/ui-framework-decision.md`](ui-framework-decision.md) | When working on UI |
 | [`mockups/`](../mockups/) | When implementing UI — visual reference; the detailed screens are in `mockups/v2/` |

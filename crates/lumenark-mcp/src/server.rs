@@ -1,386 +1,1276 @@
-//! The MCP server: read-only library tools over a Lumenark catalog.
-//!
-//! This is a *frontend* (ADR-011): it calls into `lumenark-services` and
-//! `lumenark-catalog` and holds no domain logic of its own. Phase 1 exposes
-//! only read-only tools, so no destructive operation is reachable via MCP.
+//! Shared state, safety, resources, and prompts for the headless MCP server.
 
-use std::sync::Mutex;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
-use lumenark_catalog::Catalog;
-use lumenark_core::{ImageId, PhotoFilter, Place};
-use lumenark_services::Library;
-use rmcp::{
-    ErrorData, ServerHandler,
-    handler::server::wrapper::{Json, Parameters},
-    model::{Implementation, ServerCapabilities, ServerConfig},
-    tool, tool_handler, tool_router,
+use lumenark_catalog::{
+    AuditEntry, AuditOutcome, AuditRecord, Catalog, CatalogError, bounded_audit_detail,
+    bounded_audit_text,
 };
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use lumenark_core::{Flag, Folder, ImageId, Keyword, LayerId, Place};
+use lumenark_services::{
+    DevelopPreset, ExportPreset, Library, PresetStore, ServiceError, builtin_presets,
+    validate_develop_preset,
+};
+use rmcp::{
+    ErrorData, RoleServer, ServerHandler,
+    model::{
+        ErrorCode, GetPromptRequestParams, GetPromptResponse, GetPromptResult, Implementation,
+        ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult,
+        PaginatedRequestParams, Prompt, PromptArgument, PromptMessage, ReadResourceRequestParams,
+        ReadResourceResponse, ReadResourceResult, Resource, ResourceContents, ResourceTemplate,
+        Role, ServerCapabilities, ServerConfig,
+    },
+    service::RequestContext,
+    tool_handler,
+};
+use serde_json::{Value, json};
 
+use crate::dto::{AuditEntryInfo, FolderInfo, KeywordInfo, SettingInfo};
 use crate::error::McpError;
+use crate::file_lock::{FileLock, acquire_locks, normalize_options, normalize_path};
+use crate::settings::{FieldOrigin, HeadlessSettings, McpOptions, SettingsOrigins};
+
+pub const MAX_BATCH_IDS: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommitStatus {
+    Clean,
+    Committed,
+    Unknown,
+}
+
+impl CommitStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::Committed => "committed",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum PostCommitFailure {
+    Committed,
+    Unknown,
+}
+
+/// The single owner of all mutable catalog-facing state.
+pub(crate) struct McpState {
+    pub catalog: Catalog,
+    pub library: Library,
+    pub develop_presets: PresetStore<DevelopPreset>,
+    pub export_presets: PresetStore<ExportPreset>,
+    /// Finished operations whose audit outcome still needs to be persisted.
+    pub pending_audits: Vec<PendingAudit>,
+    pub commit_status: CommitStatus,
+    pub reconcile_library: bool,
+    pub needs_restart: bool,
+    pub deferred_error: Option<String>,
+    #[cfg(test)]
+    pub service_calls: usize,
+    #[cfg(test)]
+    pub post_commit_failure_on_call: Option<(usize, PostCommitFailure)>,
+    #[cfg(test)]
+    pub fail_audit_finishes: bool,
+    #[cfg(test)]
+    pub fail_audit_after_finish: bool,
+    #[cfg(test)]
+    pub post_commit_failure: Option<PostCommitFailure>,
+    #[cfg(test)]
+    pub fail_library_reload: bool,
+}
+
+/// Audit finalization that can be retried before the next write or audit-list request.
+#[derive(Debug, Clone)]
+pub(crate) struct PendingAudit {
+    pub id: i64,
+    pub outcome: AuditOutcome,
+    pub detail: Option<String>,
+}
+
+/// A successful write and the audit outcome to record for it.
+pub(crate) struct WriteSuccess<T> {
+    pub value: T,
+    pub outcome: AuditOutcome,
+    pub detail: Option<String>,
+}
+
+impl<T> WriteSuccess<T> {
+    pub fn with_outcome(value: T, outcome: AuditOutcome, detail: Option<String>) -> Self {
+        Self {
+            value,
+            outcome,
+            detail,
+        }
+    }
+
+    pub fn with_detail(value: T, detail: impl Into<String>) -> Self {
+        Self::with_outcome(value, AuditOutcome::Success, Some(detail.into()))
+    }
+}
+
+pub(crate) fn track_service<T>(
+    state: &mut McpState,
+    result: Result<T, ServiceError>,
+    catalog_changed: impl FnOnce(&T) -> bool,
+) -> Result<T, ErrorData> {
+    match result {
+        Ok(value) => {
+            let catalog_changed = catalog_changed(&value);
+            if catalog_changed && state.commit_status == CommitStatus::Clean {
+                state.commit_status = CommitStatus::Committed;
+            }
+            state.reconcile_library |= catalog_changed;
+            #[cfg(test)]
+            {
+                state.service_calls += 1;
+                if state
+                    .post_commit_failure_on_call
+                    .is_some_and(|(call, _)| call == state.service_calls)
+                {
+                    state.post_commit_failure = state
+                        .post_commit_failure_on_call
+                        .take()
+                        .map(|(_, failure)| failure);
+                }
+            }
+            #[cfg(test)]
+            if let Some(failure) = state.post_commit_failure.take() {
+                let message = match failure {
+                    PostCommitFailure::Committed => {
+                        state.commit_status = CommitStatus::Committed;
+                        "injected definite post-commit failure"
+                    }
+                    PostCommitFailure::Unknown => {
+                        state.commit_status = CommitStatus::Unknown;
+                        "injected uncertain post-commit failure"
+                    }
+                };
+                state.deferred_error = Some(message.to_string());
+                return Err(internal(message));
+            }
+            Ok(value)
+        }
+        Err(error) if service_client_error(&error) => Err(service_error(error)),
+        Err(error) => {
+            state.commit_status = CommitStatus::Unknown;
+            state.reconcile_library = true;
+            let error = service_error(error);
+            state.deferred_error = Some(error.message.to_string());
+            Err(error)
+        }
+    }
+}
+
+pub(crate) fn record_session_success(state: &mut McpState) {
+    if state.commit_status == CommitStatus::Clean {
+        state.commit_status = CommitStatus::Committed;
+    }
+}
+
+fn reconcile_uncertain(state: &mut McpState) -> Result<(), ErrorData> {
+    if state.commit_status != CommitStatus::Unknown || !state.reconcile_library {
+        return Ok(());
+    }
+    #[cfg(test)]
+    if state.fail_library_reload {
+        state.needs_restart = true;
+        return Err(internal("injected library reconciliation failure"));
+    }
+    match Library::load(&state.catalog) {
+        Ok(library) => {
+            state.library = library;
+            state.reconcile_library = false;
+            Ok(())
+        }
+        Err(error) => {
+            state.needs_restart = true;
+            Err(internal(format!(
+                "operation outcome is unknown and library reconciliation failed; restart the server before any further work: {error}"
+            )))
+        }
+    }
+}
+
+fn reset_commit_tracking(state: &mut McpState) {
+    state.commit_status = CommitStatus::Clean;
+    state.reconcile_library = false;
+    state.deferred_error = None;
+    #[cfg(test)]
+    {
+        state.service_calls = 0;
+    }
+}
+
+fn result_error<T: serde::Serialize>(
+    message: String,
+    status: CommitStatus,
+    value: &T,
+) -> ErrorData {
+    let result = serde_json::to_value(value).unwrap_or(Value::Null);
+    ErrorData::internal_error(
+        message,
+        Some(json!({"commit_status": status.as_str(), "result": result})),
+    )
+}
+
+fn cause_error(message: String, status: CommitStatus, cause: &ErrorData) -> ErrorData {
+    ErrorData::internal_error(
+        message,
+        Some(json!({
+            "commit_status": status.as_str(),
+            "original_error": cause.message.to_string(),
+        })),
+    )
+}
+
+fn finalize_or_queue(state: &mut McpState, pending: PendingAudit) -> Result<(), ErrorData> {
+    if let Err(error) = finish_tracked(state, &pending) {
+        state.pending_audits.push(pending);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn complete_operation<T: serde::Serialize>(
+    state: &mut McpState,
+    audit_id: i64,
+    target_note: Option<String>,
+    outcome: Result<WriteSuccess<T>, ErrorData>,
+) -> Result<T, ErrorData> {
+    match outcome {
+        Ok(success) => complete_success(state, audit_id, target_note, success),
+        Err(error) => complete_failure(state, audit_id, target_note, error),
+    }
+}
+
+fn complete_success<T: serde::Serialize>(
+    state: &mut McpState,
+    audit_id: i64,
+    target_note: Option<String>,
+    success: WriteSuccess<T>,
+) -> Result<T, ErrorData> {
+    let status = state.commit_status;
+    if let Err(reconciliation) = reconcile_uncertain(state) {
+        let detail = complete_audit_detail(
+            status,
+            state.deferred_error.clone(),
+            Some(format!("reconciliation failed: {}", reconciliation.message)),
+            target_note,
+            success.detail.clone(),
+        );
+        let audit = finalize_or_queue(
+            state,
+            PendingAudit {
+                id: audit_id,
+                outcome: AuditOutcome::Error,
+                detail,
+            },
+        );
+        let mut client = result_error(
+            format!(
+                "{}; the operation result is included as error data",
+                reconciliation.message
+            ),
+            status,
+            &success.value,
+        );
+        if let Err(audit_error) = audit {
+            client = result_error(
+                format!(
+                    "{}; audit finalization also failed: {audit_error}",
+                    client.message
+                ),
+                status,
+                &success.value,
+            );
+        }
+        return Err(client);
+    }
+
+    if let Some(deferred) = state.deferred_error.clone() {
+        let detail = complete_audit_detail(
+            status,
+            Some(deferred.clone()),
+            None,
+            target_note.clone(),
+            success.detail.clone(),
+        );
+        let audit = finalize_or_queue(
+            state,
+            PendingAudit {
+                id: audit_id,
+                outcome: success.outcome,
+                detail,
+            },
+        );
+        let mut client = result_error(
+            format!(
+                "operation completed with a deferred {} item error; verify the catalog before retrying. Item results are included. Deferred error: {deferred}",
+                status.as_str()
+            ),
+            status,
+            &success.value,
+        );
+        if let Err(audit_error) = audit {
+            client = result_error(
+                format!(
+                    "{}; audit finalization also failed: {audit_error}",
+                    client.message
+                ),
+                status,
+                &success.value,
+            );
+        }
+        return Err(client);
+    }
+
+    let pending = PendingAudit {
+        id: audit_id,
+        outcome: success.outcome,
+        detail: merge_details(target_note, success.detail),
+    };
+    match finalize_or_queue(state, pending) {
+        Ok(()) => Ok(success.value),
+        Err(audit_error) => {
+            let reason = match status {
+                CommitStatus::Clean => {
+                    "operation completed without a catalog mutation, but audit finalization failed"
+                }
+                CommitStatus::Committed => {
+                    "operation committed, but audit finalization failed; do not retry the operation"
+                }
+                CommitStatus::Unknown => {
+                    "operation outcome is unknown and audit finalization failed; do not retry until the catalog is verified"
+                }
+            };
+            Err(result_error(
+                format!("{reason}. Audit record {audit_id}: {audit_error}"),
+                status,
+                &success.value,
+            ))
+        }
+    }
+}
+
+fn complete_failure<T>(
+    state: &mut McpState,
+    audit_id: i64,
+    target_note: Option<String>,
+    error: ErrorData,
+) -> Result<T, ErrorData> {
+    let status = state.commit_status;
+    let reconciliation = reconcile_uncertain(state).err();
+    let operation_detail = error.message.to_string();
+    let detail = complete_audit_detail(
+        status,
+        state.deferred_error.clone(),
+        reconciliation
+            .as_ref()
+            .map(|reconciliation| format!("reconciliation failed: {}", reconciliation.message)),
+        target_note,
+        Some(operation_detail.clone()),
+    );
+    let outcome = if status == CommitStatus::Clean && error.code == ErrorCode::INVALID_PARAMS {
+        AuditOutcome::Rejected
+    } else {
+        AuditOutcome::Error
+    };
+    let audit = finalize_or_queue(
+        state,
+        PendingAudit {
+            id: audit_id,
+            outcome,
+            detail,
+        },
+    );
+    let mut client = match (status, reconciliation) {
+        (_, Some(reconciliation)) => cause_error(
+            format!(
+                "operation outcome is unknown and reconciliation failed; restart before further work. Original error: {operation_detail}; reconciliation: {}",
+                reconciliation.message
+            ),
+            status,
+            &error,
+        ),
+        (CommitStatus::Clean, None) => error,
+        (CommitStatus::Committed, None) => cause_error(
+            format!(
+                "operation committed before a later step failed; do not retry the operation. Original error: {operation_detail}"
+            ),
+            status,
+            &error,
+        ),
+        (CommitStatus::Unknown, None) => cause_error(
+            format!(
+                "operation outcome is unknown; the library was reloaded, but do not retry until the catalog is verified. Original error: {operation_detail}"
+            ),
+            status,
+            &error,
+        ),
+    };
+    if let Err(audit_error) = audit {
+        let reason = match status {
+            CommitStatus::Clean => "operation failed",
+            CommitStatus::Committed => "operation committed before audit finalization failed",
+            CommitStatus::Unknown => "operation outcome is unknown",
+        };
+        client = cause_error(
+            format!(
+                "{reason}; audit finalization also failed for record {audit_id}: {audit_error}. Previous error: {}",
+                client.message
+            ),
+            status,
+            &client,
+        );
+    }
+    Err(client)
+}
 
 /// The MCP server over one catalog.
 pub struct LumenarkMcp {
-    /// In-memory library state, for fast search and folder listing.
-    library: Library,
-    /// The catalog, for edit-graph access. rusqlite is Send but not Sync.
-    catalog: Mutex<Catalog>,
+    pub(crate) state: Mutex<McpState>,
+    pub(crate) settings: Mutex<HeadlessSettings>,
+    pub(crate) options: McpOptions,
+    pub(crate) settings_origins: SettingsOrigins,
+    /// MCP tightening is session-local; the file-backed value is operator-only.
+    pub(crate) session_read_only: AtomicBool,
+    #[cfg(test)]
+    pub(crate) write_started: Option<std::sync::Arc<std::sync::Barrier>>,
+    #[cfg(test)]
+    pub(crate) write_release: Option<std::sync::Arc<std::sync::Barrier>>,
+    // Declared last so all catalog users are dropped before ownership is released.
+    _locks: Vec<FileLock>,
 }
 
 impl LumenarkMcp {
-    /// Open `catalog` and load its library into memory.
+    /// Open an in-memory server with memory-only settings and no preset files.
+    /// File-backed catalogs must use [`Self::open`] so locking precedes migration.
     pub fn new(catalog: Catalog) -> Result<Self, McpError> {
+        Self::with_options(catalog, McpOptions::default())
+    }
+
+    /// Normalize, lock, and open a file-backed catalog before any migration.
+    pub fn open(path: &std::path::Path, mut options: McpOptions) -> Result<Self, McpError> {
+        let path = normalize_path(path, false)?;
+        normalize_options(&mut options)?;
+        let locks = acquire_locks(&path, &options)?;
+        let catalog = Catalog::open(&path)?;
+        Self::build(catalog, options, locks)
+    }
+
+    /// Open an in-memory catalog with explicit configuration. This is
+    /// crate-private so file-backed embedders cannot migrate before locking.
+    pub(crate) fn with_options(
+        catalog: Catalog,
+        mut options: McpOptions,
+    ) -> Result<Self, McpError> {
+        if catalog.path() != std::path::Path::new(":memory:") {
+            return Err(McpError::Lock(
+                "an existing file-backed catalog must be opened with LumenarkMcp::open".to_string(),
+            ));
+        }
+        normalize_options(&mut options)?;
+        let locks = acquire_locks(catalog.path(), &options)?;
+        Self::build(catalog, options, locks)
+    }
+
+    fn build(
+        catalog: Catalog,
+        options: McpOptions,
+        locks: Vec<FileLock>,
+    ) -> Result<Self, McpError> {
+        let recovered = catalog.recover_interrupted_audits()?;
+        if recovered > 0 {
+            tracing::warn!(
+                recovered,
+                "marked interrupted MCP audit outcomes as unknown after restart"
+            );
+        }
+        let (settings, settings_origins) = options.load_settings_detailed()?;
         let library = Library::load(&catalog)?;
+        let develop_presets = options
+            .develop_presets_path
+            .as_ref()
+            .map(|path| PresetStore::load_strict(path.clone()))
+            .transpose()?
+            .unwrap_or_else(PresetStore::empty);
+        for preset in develop_presets.presets() {
+            validate_develop_preset(preset)?;
+        }
+        let export_presets = options
+            .export_presets_path
+            .as_ref()
+            .map(|path| PresetStore::load_strict(path.clone()))
+            .transpose()?
+            .unwrap_or_else(PresetStore::empty);
         Ok(Self {
-            library,
-            catalog: Mutex::new(catalog),
+            state: Mutex::new(McpState {
+                catalog,
+                library,
+                develop_presets,
+                export_presets,
+                pending_audits: Vec::new(),
+                commit_status: CommitStatus::Clean,
+                reconcile_library: false,
+                needs_restart: false,
+                deferred_error: None,
+                #[cfg(test)]
+                service_calls: 0,
+                #[cfg(test)]
+                post_commit_failure_on_call: None,
+                #[cfg(test)]
+                fail_audit_finishes: false,
+                #[cfg(test)]
+                fail_audit_after_finish: false,
+                #[cfg(test)]
+                post_commit_failure: None,
+                #[cfg(test)]
+                fail_library_reload: false,
+            }),
+            settings: Mutex::new(settings),
+            options,
+            settings_origins,
+            session_read_only: AtomicBool::new(false),
+            #[cfg(test)]
+            write_started: None,
+            #[cfg(test)]
+            write_release: None,
+            _locks: locks,
         })
     }
 
-    fn parse_id(id: &str) -> Result<ImageId, ErrorData> {
-        let uuid = uuid::Uuid::parse_str(id).map_err(|e| {
-            ErrorData::invalid_params(format!("invalid image id '{id}': {e}"), None)
-        })?;
+    pub(crate) fn lock_state(&self) -> Result<MutexGuard<'_, McpState>, ErrorData> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| internal("catalog state lock poisoned"))?;
+        if state.needs_restart {
+            return Err(internal(
+                "catalog state is unsafe after an uncertain write and failed reconciliation; restart the server",
+            ));
+        }
+        Ok(state)
+    }
+
+    /// Audit records remain readable for diagnosis even when other state is poisoned.
+    pub(crate) fn lock_state_for_audit(&self) -> Result<MutexGuard<'_, McpState>, ErrorData> {
+        self.state
+            .lock()
+            .map_err(|_| internal("catalog state lock poisoned"))
+    }
+
+    pub(crate) fn lock_settings(&self) -> Result<MutexGuard<'_, HeadlessSettings>, ErrorData> {
+        self.settings
+            .lock()
+            .map_err(|_| internal("settings lock poisoned"))
+    }
+
+    pub(crate) fn parse_id(id: &str) -> Result<ImageId, ErrorData> {
+        let uuid = uuid::Uuid::parse_str(id)
+            .map_err(|error| invalid(format!("invalid image id '{id}': {error}")))?;
         Ok(ImageId(uuid))
     }
-}
 
-// ---------------------------------------------------------------------------
-// Tool input / output types. Plain serde + JsonSchema, decoupled from core.
-// ---------------------------------------------------------------------------
+    pub(crate) fn parse_layer_id(id: &str) -> Result<LayerId, ErrorData> {
+        let uuid = uuid::Uuid::parse_str(id)
+            .map_err(|error| invalid(format!("invalid layer id '{id}': {error}")))?;
+        Ok(LayerId(uuid))
+    }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct SearchRequest {
-    /// Text to match in the filename, keywords, title, caption, creator, copyright.
-    #[schemars(description = "Text to match in filename, keywords, title, caption")]
-    pub query: Option<String>,
-    /// Minimum star rating, 0–5.
-    #[schemars(description = "Minimum star rating (0-5)")]
-    pub min_rating: Option<u8>,
-    /// Maximum number of results to return.
-    #[schemars(description = "Maximum number of results (default 50, capped at 200)")]
-    pub limit: Option<u32>,
-}
+    pub(crate) fn parse_ids(ids: &[String]) -> Result<Vec<ImageId>, ErrorData> {
+        if ids.is_empty() {
+            return Err(invalid("at least one image id is required"));
+        }
+        if ids.len() > MAX_BATCH_IDS {
+            return Err(invalid(format!(
+                "at most {MAX_BATCH_IDS} image ids may be changed in one call"
+            )));
+        }
+        let mut seen = HashSet::with_capacity(ids.len());
+        ids.iter()
+            .map(|id| {
+                let parsed = Self::parse_id(id)?;
+                if !seen.insert(parsed) {
+                    return Err(invalid(format!("duplicate image id: {parsed}")));
+                }
+                Ok(parsed)
+            })
+            .collect()
+    }
 
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct ImageSummary {
-    pub id: String,
-    pub filename: String,
-    pub rating: u8,
-    pub width: u32,
-    pub height: u32,
-}
+    pub(crate) fn ensure_images(state: &McpState, ids: &[ImageId]) -> Result<(), ErrorData> {
+        if let Some(missing) = ids.iter().find(|id| state.library.image(**id).is_none()) {
+            return Err(invalid(format!("image not found: {missing}")));
+        }
+        Ok(())
+    }
 
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct SearchResponse {
-    /// The matching images, up to the requested limit.
-    pub images: Vec<ImageSummary>,
-    /// Total number of matches before the limit.
-    pub total: usize,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct GetImageRequest {
-    /// The image's UUID.
-    #[schemars(description = "The image UUID, as returned by library_search")]
-    pub id: String,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct ImageDetail {
-    pub id: String,
-    pub filename: String,
-    pub path: String,
-    pub width: u32,
-    pub height: u32,
-    pub format: String,
-    pub rating: u8,
-    pub label: Option<String>,
-    pub flag: String,
-    pub captured_at: Option<String>,
-    /// 0 for the first catalog entry of a file, 1+ for virtual copies.
-    pub variant: u32,
-    /// Number of adjustment layers in the edit graph.
-    pub layer_count: usize,
-    /// Number of spot repairs in the edit graph.
-    pub repair_count: usize,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct FolderInfo {
-    pub id: i64,
-    pub name: String,
-    pub parent_id: Option<i64>,
-    /// True for a smart folder (rule-based) and for a plain virtual folder.
-    pub is_smart: bool,
-    /// True for a top-level project.
-    pub is_project: bool,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct ListFoldersResponse {
-    pub folders: Vec<FolderInfo>,
-}
-
-// ---------------------------------------------------------------------------
-// Tools
-// ---------------------------------------------------------------------------
-
-#[tool_router]
-impl LumenarkMcp {
-    /// Search the library by text and minimum rating.
-    #[tool(
-        name = "library_search",
-        description = "Search the photo library by text and minimum star rating. Returns matching image ids and summary metadata."
-    )]
-    fn library_search(
+    /// Run a write with the normal read-only safety check and audit trail.
+    pub(crate) fn write<T: serde::Serialize>(
         &self,
-        Parameters(SearchRequest {
-            query,
-            min_rating,
-            limit,
-        }): Parameters<SearchRequest>,
-    ) -> Json<SearchResponse> {
-        let filter = PhotoFilter {
-            text: query.unwrap_or_default(),
-            min_rating: min_rating.unwrap_or(0).min(5),
-            ..PhotoFilter::default()
+        tool: &str,
+        targets: &[String],
+        operation: impl FnOnce(&mut McpState) -> Result<WriteSuccess<T>, ErrorData>,
+    ) -> Result<T, ErrorData> {
+        self.write_inner(tool, targets, true, operation)
+    }
+
+    /// Variant for the settings operation, which performs its own more precise
+    /// read-only policy before calling this method.
+    pub(crate) fn write_inner<T: serde::Serialize>(
+        &self,
+        tool: &str,
+        targets: &[String],
+        enforce_read_only: bool,
+        operation: impl FnOnce(&mut McpState) -> Result<WriteSuccess<T>, ErrorData>,
+    ) -> Result<T, ErrorData> {
+        // Every nested acquisition follows state -> settings. In particular, a
+        // settings write cannot change policy between this check and mutation.
+        let mut state = self.lock_state()?;
+        retry_pending_audits(&mut state)?;
+        reset_commit_tracking(&mut state);
+        let read_only = {
+            let settings = self.lock_settings()?;
+            self.is_read_only(&settings)
         };
-        let ids = self.library.photos(Place::AllPhotos, &filter);
-        let total = ids.len();
-        let limit = limit.unwrap_or(50).clamp(1, 200) as usize;
-        let images = ids
-            .iter()
-            .take(limit)
-            .filter_map(|id| self.library.image(*id))
-            .map(|image| ImageSummary {
-                id: image.id.to_string(),
-                filename: image.filename.clone(),
-                rating: image.rating,
-                width: image.width,
-                height: image.height,
-            })
-            .collect();
-        Json(SearchResponse { images, total })
+        let (audit_targets, target_note) = bounded_audit_targets(targets);
+
+        if enforce_read_only && read_only {
+            let message = merge_details(
+                target_note,
+                Some("write rejected because headless read-only mode is enabled".to_string()),
+            );
+            let audit_id = begin_audit(&state.catalog, tool, &audit_targets, message.as_deref())?;
+            let pending = PendingAudit {
+                id: audit_id,
+                outcome: AuditOutcome::Rejected,
+                detail: message.clone(),
+            };
+            if let Err(audit_error) = finish_tracked(&state, &pending) {
+                state.pending_audits.push(pending);
+                let rejection =
+                    invalid("write rejected because headless read-only mode is enabled");
+                return Err(cause_error(
+                    format!(
+                        "write was rejected, but audit finalization failed for record {audit_id}; no mutation occurred: {audit_error}"
+                    ),
+                    CommitStatus::Clean,
+                    &rejection,
+                ));
+            }
+            return Err(invalid(
+                "write rejected because headless read-only mode is enabled",
+            ));
+        }
+
+        #[cfg(test)]
+        if tool == "library_set_rating" {
+            if let Some(barrier) = &self.write_started {
+                barrier.wait();
+            }
+            if let Some(barrier) = &self.write_release {
+                barrier.wait();
+            }
+        }
+
+        // Starting the record is deliberately before the mutation. If it fails,
+        // the operation is not allowed to proceed without an audit trail.
+        let audit_id = begin_audit(&state.catalog, tool, &audit_targets, target_note.as_deref())?;
+        let outcome = operation(&mut state);
+        let result = complete_operation(&mut state, audit_id, target_note, outcome);
+        reset_commit_tracking(&mut state);
+        result
     }
 
-    /// Get metadata and the edit-graph summary for one image.
-    #[tool(
-        name = "library_get_image",
-        description = "Get metadata and the edit-graph summary (layer and repair counts) for one image by UUID."
-    )]
-    fn library_get_image(
-        &self,
-        Parameters(GetImageRequest { id }): Parameters<GetImageRequest>,
-    ) -> Result<Json<ImageDetail>, ErrorData> {
-        let image_id = Self::parse_id(&id)?;
-        let catalog = self
-            .catalog
-            .lock()
-            .map_err(|_| ErrorData::internal_error("catalog lock poisoned", None))?;
-        let (image, graph) = catalog
-            .get_image(image_id)
-            .map_err(|e| ErrorData::invalid_params(format!("image not found: {e}"), None))?;
-        Ok(Json(ImageDetail {
-            id: image.id.to_string(),
-            filename: image.filename.clone(),
-            path: image.path.display().to_string(),
-            width: image.width,
-            height: image.height,
-            format: format!("{:?}", image.format).to_lowercase(),
-            rating: image.rating,
-            label: image.label.map(|l| l.as_str().to_string()),
-            flag: flag_name(image.flag).to_string(),
-            captured_at: image.captured_at.map(|t| t.to_string()),
-            variant: image.variant,
-            layer_count: graph.layers.len(),
-            repair_count: graph.repairs.len(),
+    pub(crate) fn is_read_only(&self, settings: &HeadlessSettings) -> bool {
+        settings.read_only
+            || self.options.read_only
+            || self.session_read_only.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn setting_info(&self, key: &str) -> Result<SettingInfo, ErrorData> {
+        let settings = self.lock_settings()?;
+        let session_read_only = self.session_read_only.load(Ordering::Acquire);
+        let (read_only_source, read_only_persisted) = if session_read_only {
+            ("session", false)
+        } else if self.options.read_only {
+            ("startup-override", false)
+        } else {
+            let origin = self.settings_origins.read_only;
+            (origin.as_str(), origin == FieldOrigin::File)
+        };
+        let audit_origin = self.settings_origins.audit_limit;
+        let path_value = |path: &Option<std::path::PathBuf>| {
+            path.as_ref()
+                .map(|path| Value::String(path.display().to_string()))
+                .unwrap_or(Value::Null)
+        };
+        let info = match key {
+            "read_only" => SettingInfo {
+                key: key.to_string(),
+                value: Value::Bool(self.is_read_only(&settings)),
+                mutable: true,
+                persisted: read_only_persisted,
+                source: read_only_source.to_string(),
+                description:
+                    "Reject writes. Clients may enable this for the current session but never disable it; the JSON file is operator-controlled."
+                        .to_string(),
+            },
+            "audit_limit" => SettingInfo {
+                key: key.to_string(),
+                value: json!(settings.audit_limit),
+                mutable: false,
+                persisted: audit_origin == FieldOrigin::File,
+                source: audit_origin.as_str().to_string(),
+                description: "Operator-configured default page size for mcp_audit_list. Each request may independently choose 1–10000 records."
+                    .to_string(),
+            },
+            "transport" => SettingInfo {
+                key: key.to_string(),
+                value: Value::String("stdio".to_string()),
+                mutable: false,
+                persisted: false,
+                source: "fixed".to_string(),
+                description: "Fixed transport for this headless phase.".to_string(),
+            },
+            "develop_presets_path" => SettingInfo {
+                key: key.to_string(),
+                value: path_value(&self.options.develop_presets_path),
+                mutable: false,
+                persisted: false,
+                source: "startup".to_string(),
+                description: "Startup-only develop preset JSON path.".to_string(),
+            },
+            "export_presets_path" => SettingInfo {
+                key: key.to_string(),
+                value: path_value(&self.options.export_presets_path),
+                mutable: false,
+                persisted: false,
+                source: "startup".to_string(),
+                description: "Startup-only export preset JSON path.".to_string(),
+            },
+            "settings_path" => SettingInfo {
+                key: key.to_string(),
+                value: path_value(&self.options.settings_path),
+                mutable: false,
+                persisted: false,
+                source: "startup".to_string(),
+                description: "Startup-only headless settings JSON path.".to_string(),
+            },
+            _ => return Err(invalid(format!("unknown setting '{key}'"))),
+        };
+        Ok(info)
+    }
+}
+
+const MAX_AUDIT_TARGET_CHARS: usize = 128;
+pub(crate) const AUDIT_RAW_FIELD_CHARS: usize = 512;
+pub(crate) const AUDIT_COLLECTION_FIELD_CHARS: usize = 1_024;
+const AUDIT_STATUS_FIELD_CHARS: usize = 128;
+const AUDIT_ERROR_FIELD_CHARS: usize = 768;
+const AUDIT_NOTE_FIELD_CHARS: usize = 256;
+const AUDIT_OPERATION_FIELD_CHARS: usize = 2_048;
+
+/// Bound raw metadata before it reaches SQLite. Valid batches of 200 UUIDs fit
+/// without truncation; malformed oversized input cannot create huge audit rows.
+fn bounded_audit_targets(targets: &[String]) -> (Vec<String>, Option<String>) {
+    let mut bounded = false;
+    let result = targets
+        .iter()
+        .take(MAX_BATCH_IDS)
+        .map(|target| {
+            if target.chars().count() > MAX_AUDIT_TARGET_CHARS {
+                bounded = true;
+            }
+            target.chars().take(MAX_AUDIT_TARGET_CHARS).collect()
+        })
+        .collect::<Vec<String>>();
+    if targets.len() > MAX_BATCH_IDS {
+        bounded = true;
+    }
+    let note = bounded.then(|| {
+        format!(
+            "audit targets bounded to {MAX_BATCH_IDS} IDs and {MAX_AUDIT_TARGET_CHARS} characters per ID"
+        )
+    });
+    (result, note)
+}
+
+fn audit_segment(detail: Option<String>, max_chars: usize) -> Option<String> {
+    detail
+        .filter(|detail| !detail.is_empty())
+        .map(|detail| bounded_audit_text(&detail, max_chars))
+}
+
+fn join_audit_segments(segments: &[Option<String>]) -> Option<String> {
+    let mut detail = String::new();
+    for segment in segments.iter().flatten() {
+        if !detail.is_empty() {
+            detail.push_str("; ");
+        }
+        detail.push_str(segment);
+    }
+    (!detail.is_empty()).then(|| bounded_audit_detail(&detail))
+}
+
+fn merge_details(first: Option<String>, second: Option<String>) -> Option<String> {
+    join_audit_segments(&[
+        audit_segment(first, AUDIT_NOTE_FIELD_CHARS),
+        audit_segment(second, AUDIT_OPERATION_FIELD_CHARS),
+    ])
+}
+
+/// Each safety field has an independent budget. Even with every segment present,
+/// their 3,968 characters plus four separators fit within the 4,096 total.
+fn complete_audit_detail(
+    status: CommitStatus,
+    deferred: Option<String>,
+    reconciliation: Option<String>,
+    target_note: Option<String>,
+    operation: Option<String>,
+) -> Option<String> {
+    join_audit_segments(&[
+        audit_segment(
+            Some(format!("commit_status={}", status.as_str())),
+            AUDIT_STATUS_FIELD_CHARS,
+        ),
+        audit_segment(
+            deferred.map(|deferred| format!("deferred_error={deferred}")),
+            AUDIT_ERROR_FIELD_CHARS,
+        ),
+        audit_segment(reconciliation, AUDIT_ERROR_FIELD_CHARS),
+        audit_segment(target_note, AUDIT_NOTE_FIELD_CHARS),
+        audit_segment(operation, AUDIT_OPERATION_FIELD_CHARS),
+    ])
+}
+
+fn finish_tracked(state: &McpState, pending: &PendingAudit) -> Result<(), ErrorData> {
+    #[cfg(test)]
+    if state.fail_audit_finishes {
+        return Err(internal("injected audit finalization failure"));
+    }
+    finish_audit(
+        &state.catalog,
+        pending.id,
+        pending.outcome,
+        pending.detail.as_deref(),
+    )?;
+    #[cfg(test)]
+    if state.fail_audit_after_finish {
+        return Err(internal(
+            "injected audit failure after the outcome was persisted",
+        ));
+    }
+    Ok(())
+}
+
+/// Finish outcomes left by a prior committed/failed operation before any new
+/// write or audit listing. A still-failing finalization blocks new writes, not retries of
+/// the already-completed mutation.
+pub(crate) fn retry_pending_audits(state: &mut McpState) -> Result<(), ErrorData> {
+    while !state.pending_audits.is_empty() {
+        let pending = state.pending_audits[0].clone();
+        if pending_audit_is_persisted(state, &pending)? {
+            state.pending_audits.remove(0);
+            continue;
+        }
+        match finish_tracked(state, &pending) {
+            Ok(()) => {
+                state.pending_audits.remove(0);
+            }
+            Err(error) => {
+                // SQLite can report an I/O error after committing the UPDATE.
+                // Accept only the exact outcome and bounded detail we intended;
+                // a different finished record remains blocked for diagnosis.
+                if pending_audit_is_persisted(state, &pending)? {
+                    state.pending_audits.remove(0);
+                    continue;
+                }
+                return Err(internal(format!(
+                    "audit finalization for record {} is still failing; no new catalog operation was started: {error}",
+                    pending.id
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn pending_audit_is_persisted(state: &McpState, pending: &PendingAudit) -> Result<bool, ErrorData> {
+    let expected_detail = pending.detail.as_deref().map(bounded_audit_detail);
+    let entry = state.catalog.get_audit(pending.id).map_err(catalog_error)?;
+    Ok(entry.is_some_and(|entry| {
+        entry.finished_at.is_some()
+            && entry.outcome == pending.outcome
+            && entry.detail == expected_detail
+    }))
+}
+
+fn begin_audit(
+    catalog: &Catalog,
+    tool: &str,
+    targets: &[String],
+    detail: Option<&str>,
+) -> Result<i64, ErrorData> {
+    let detail = detail.map(bounded_audit_detail);
+    catalog
+        .begin_audit(AuditRecord {
+            transport: "stdio",
+            actor: "local",
+            tool,
+            target_ids: targets,
+            detail: detail.as_deref(),
+        })
+        .map_err(catalog_error)
+}
+
+fn finish_audit(
+    catalog: &Catalog,
+    id: i64,
+    outcome: AuditOutcome,
+    detail: Option<&str>,
+) -> Result<(), ErrorData> {
+    let detail = detail.map(bounded_audit_detail);
+    catalog
+        .finish_audit(id, outcome, detail.as_deref())
+        .map_err(catalog_error)
+}
+
+pub(crate) fn invalid(message: impl Into<String>) -> ErrorData {
+    ErrorData::invalid_params(message.into(), None)
+}
+
+pub(crate) fn internal(message: impl Into<String>) -> ErrorData {
+    ErrorData::internal_error(message.into(), None)
+}
+
+fn catalog_client_error(error: &CatalogError) -> bool {
+    matches!(
+        error,
+        CatalogError::ImageNotFound(_)
+            | CatalogError::EntryNotFound
+            | CatalogError::NameExists(_)
+            | CatalogError::InvalidKeyword
+            | CatalogError::InsideItself
+            | CatalogError::SmartFolder
+            | CatalogError::ProjectNesting
+    )
+}
+
+pub(crate) fn catalog_error(error: CatalogError) -> ErrorData {
+    if catalog_client_error(&error) {
+        invalid(error.to_string())
+    } else {
+        internal(error.to_string())
+    }
+}
+
+fn service_client_error(error: &ServiceError) -> bool {
+    match error {
+        ServiceError::Catalog(catalog) => catalog_client_error(catalog),
+        ServiceError::LayerNotFound(_)
+        | ServiceError::NotAGroup(_)
+        | ServiceError::PresetMissing(_)
+        | ServiceError::NestedRule
+        | ServiceError::NothingToGroup
+        | ServiceError::NotABrush(_)
+        | ServiceError::MaskIndexOutOfBounds(_)
+        | ServiceError::InvalidParameter(_) => true,
+        _ => false,
+    }
+}
+
+pub(crate) fn service_error(error: ServiceError) -> ErrorData {
+    if service_client_error(&error) {
+        invalid(error.to_string())
+    } else {
+        internal(error.to_string())
+    }
+}
+
+pub(crate) fn flag_name(flag: Flag) -> &'static str {
+    match flag {
+        Flag::Pick => "pick",
+        Flag::Reject => "reject",
+        Flag::None => "none",
+    }
+}
+
+pub(crate) fn folder_info(state: &McpState, folder: &Folder) -> FolderInfo {
+    FolderInfo {
+        id: folder.id.0,
+        name: folder.name.clone(),
+        parent_id: folder.parent.map(|parent| parent.0),
+        is_smart: folder.rule.is_some(),
+        is_project: folder.is_project,
+        rule: folder
+            .rule
+            .as_ref()
+            .and_then(|rule| serde_json::to_value(rule).ok()),
+        photo_count: state.library.count(Place::Folder(folder.id)),
+    }
+}
+
+pub(crate) fn keyword_info(state: &McpState, keyword: &Keyword) -> KeywordInfo {
+    KeywordInfo {
+        id: keyword.id.0,
+        name: keyword.name.clone(),
+        parent_id: keyword.parent.map(|parent| parent.0),
+        photo_count: state.library.count(Place::Keyword(keyword.id)),
+    }
+}
+
+pub(crate) fn audit_info(entry: AuditEntry) -> AuditEntryInfo {
+    AuditEntryInfo {
+        id: entry.id,
+        created_at: entry.created_at.to_rfc3339(),
+        finished_at: entry.finished_at.map(|time| time.to_rfc3339()),
+        transport: entry.transport,
+        actor: entry.actor,
+        tool: entry.tool,
+        target_ids: entry.target_ids,
+        outcome: entry.outcome.as_str().to_string(),
+        detail: entry.detail,
+    }
+}
+
+fn schema_resource(state: &McpState) -> Result<Value, ErrorData> {
+    let schema = state.catalog.schema_snapshot().map_err(catalog_error)?;
+    Ok(json!({
+        "version": schema.version,
+        "objects": schema.objects.into_iter().map(|object| json!({
+            "kind": object.kind,
+            "name": object.name,
+            "sql": object.sql,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+fn presets_resource(state: &McpState) -> Result<Value, ErrorData> {
+    let develop = state
+        .develop_presets
+        .presets()
+        .iter()
+        .map(|preset| {
+            json!({"kind": "develop", "name": preset.name, "builtin": false, "preset": preset})
+        })
+        .collect::<Vec<_>>();
+    let export = builtin_presets()
+        .iter()
+        .map(|preset| {
+            json!({"kind": "export", "name": preset.name, "builtin": true, "preset": preset})
+        })
+        .chain(state.export_presets.presets().iter().map(|preset| {
+            json!({"kind": "export", "name": preset.name, "builtin": false, "preset": preset})
         }))
-    }
+        .collect::<Vec<_>>();
+    Ok(json!({"develop": develop, "export": export}))
+}
 
-    /// List all virtual folders, smart folders, and projects.
-    #[tool(
-        name = "library_list_folders",
-        description = "List all virtual folders, smart folders, and projects in the library."
-    )]
-    fn library_list_folders(&self) -> Json<ListFoldersResponse> {
-        let folders = self
-            .library
-            .folders()
-            .iter()
-            .map(|folder| FolderInfo {
-                id: folder.id.0,
-                name: folder.name.clone(),
-                parent_id: folder.parent.map(|p| p.0),
-                is_smart: folder.rule.is_some(),
-                is_project: folder.is_project,
-            })
-            .collect();
-        Json(ListFoldersResponse { folders })
-    }
+fn json_resource(uri: String, value: Value) -> ReadResourceResponse {
+    ReadResourceResult::new(vec![
+        ResourceContents::text(value.to_string(), uri).with_mime_type("application/json"),
+    ])
+    .into()
+}
+
+fn prompt_definition(name: &str) -> Option<Prompt> {
+    let (description, arguments) = match name {
+        "cull-shoot" => (
+            "Guide an agent through selecting and reviewing a photo shoot.",
+            vec![
+                PromptArgument::new("image_ids")
+                    .with_description("Optional image IDs to review")
+                    .with_required(false),
+            ],
+        ),
+        "export-web-gallery" => (
+            "Guide an agent through preparing a web gallery; export tools are a follow-up phase.",
+            vec![
+                PromptArgument::new("preset")
+                    .with_description("Optional export preset name")
+                    .with_required(false),
+            ],
+        ),
+        "batch-retouch" => (
+            "Guide an agent through applying a develop preset to a batch of photos.",
+            vec![
+                PromptArgument::new("image_ids")
+                    .with_description("Image IDs to retouch")
+                    .with_required(true),
+                PromptArgument::new("preset")
+                    .with_description("Develop preset name")
+                    .with_required(true),
+            ],
+        ),
+        _ => return None,
+    };
+    Some(Prompt::new(name, Some(description), Some(arguments)))
+}
+
+fn prompt_text(name: &str, request: &GetPromptRequestParams) -> Result<String, ErrorData> {
+    let argument = |key: &str, required: bool| -> Result<String, ErrorData> {
+        match request
+            .arguments
+            .as_ref()
+            .and_then(|arguments| arguments.get(key))
+        {
+            Some(Value::String(text)) if required && text.trim().is_empty() => Err(invalid(
+                format!("prompt argument '{key}' must be a non-empty string"),
+            )),
+            Some(Value::String(text)) => Ok(text.clone()),
+            Some(_) => Err(invalid(format!("prompt argument '{key}' must be a string"))),
+            None if required => Err(invalid(format!(
+                "prompt argument '{key}' must be a non-empty string"
+            ))),
+            None => Ok(String::new()),
+        }
+    };
+    let required = name == "batch-retouch";
+    let ids = argument("image_ids", required)?;
+    let preset = argument("preset", required)?;
+    let text = match name {
+        "cull-shoot" => format!(
+            "Review the shoot with library_search and library_get_image. Image IDs: {ids}. \n\
+             Use ratings, labels, flags, and keywords to record culling decisions. \n\
+             ai_cull is not registered in this Phase 2 server; do not claim to have run it. \n\
+             A later phase will provide provider-routed focus, eye, and exposure analysis."
+        ),
+        "export-web-gallery" => format!(
+            "Select the gallery photos with library_search. Requested preset: {preset}. \n\
+             export_images and export_status are not registered in this Phase 2 server. \n\
+             Do not claim an export was queued; a later phase will add safe background export jobs."
+        ),
+        "batch-retouch" => format!(
+            "Apply the develop preset '{preset}' to these image IDs: {ids}. \n\
+             First inspect the preset resource and current graphs, then call develop_apply_preset. \n\
+             Review each per-image result and do not assume the batch is atomic."
+        ),
+        _ => return Err(invalid(format!("prompt not found: {name}"))),
+    };
+    Ok(text)
 }
 
 #[tool_handler]
 impl ServerHandler for LumenarkMcp {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(
-                "lumenark-mcp",
-                env!("CARGO_PKG_VERSION"),
-            ))
-            .with_instructions("Read-only access to a Lumenark photo catalog. Search the library, inspect images, and list folders.")
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .enable_prompts()
+                .build(),
+        )
+        .with_server_info(Implementation::new(
+            "lumenark-mcp",
+            env!("CARGO_PKG_VERSION"),
+        ))
+        .with_instructions(
+            "Headless Lumenark catalog access over stdio. Phase 2 includes library writes, non-rendering develop edits, resources, prompts, audit, and allowlisted headless settings. No destructive file tools, export/import/AI tools, thumbnails, HTTP, or desktop embedding are available in this phase.",
+        )
     }
-}
 
-/// Display name of a pick/reject flag.
-fn flag_name(flag: lumenark_core::Flag) -> &'static str {
-    match flag {
-        lumenark_core::Flag::Pick => "pick",
-        lumenark_core::Flag::Reject => "reject",
-        lumenark_core::Flag::None => "none",
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(ListResourcesResult::with_all_items(vec![
+            Resource::new("lumenark://catalog/schema", "catalog-schema")
+                .with_description("Actual migrated SQLite catalog schema")
+                .with_mime_type("application/json"),
+            Resource::new("lumenark://presets", "presets")
+                .with_description("Develop and export presets")
+                .with_mime_type("application/json"),
+        ]))
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use lumenark_core::{ImageFormat, ImageRef};
-    use std::collections::HashSet;
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, ErrorData> {
+        Ok(ListResourceTemplatesResult::with_all_items(vec![
+            ResourceTemplate::new("lumenark://image/{id}/edit-graph", "image-edit-graph")
+                .with_description("Current non-destructive edit graph for an image")
+                .with_mime_type("application/json"),
+        ]))
+    }
 
-    /// Build a server over an in-memory catalog with the named photos.
-    /// `ratings` sets the rating of each photo, in order.
-    fn test_server(names: &[&str], ratings: &[u8]) -> (LumenarkMcp, Vec<ImageId>) {
-        let catalog = Catalog::in_memory().unwrap();
-        let mut ids = Vec::new();
-        for name in names {
-            let path = format!("/photos/{name}").into();
-            let image = ImageRef::new(path, 60, 40, ImageFormat::Jpeg, String::new());
-            catalog.insert_image(&image).unwrap();
-            ids.push(image.id);
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        let uri = request.uri;
+        let state = self.lock_state()?;
+        match uri.as_str() {
+            "lumenark://catalog/schema" => Ok(json_resource(uri, schema_resource(&state)?)),
+            "lumenark://presets" => Ok(json_resource(uri, presets_resource(&state)?)),
+            _ => {
+                let Some(id) = uri
+                    .strip_prefix("lumenark://image/")
+                    .and_then(|rest| rest.strip_suffix("/edit-graph"))
+                else {
+                    return Err(ErrorData::resource_not_found(
+                        format!("resource not found: {uri}"),
+                        None,
+                    ));
+                };
+                let id = Self::parse_id(id)?;
+                let (_, graph) = match state.catalog.get_image(id) {
+                    Ok(image) => image,
+                    Err(CatalogError::ImageNotFound(_)) => {
+                        return Err(ErrorData::resource_not_found(
+                            format!("image resource not found: {id}"),
+                            None,
+                        ));
+                    }
+                    Err(error) => return Err(catalog_error(error)),
+                };
+                let value = serde_json::to_value(&graph)
+                    .map_err(|error| internal(format!("cannot serialize edit graph: {error}")))?;
+                Ok(json_resource(uri, value))
+            }
         }
-        for (id, rating) in ids.iter().zip(ratings) {
-            catalog.set_rating(&[*id], *rating).unwrap();
-        }
-        let server = LumenarkMcp::new(catalog).unwrap();
-        (server, ids)
     }
 
-    fn search(
-        server: &LumenarkMcp,
-        query: Option<&str>,
-        min_rating: Option<u8>,
-        limit: Option<u32>,
-    ) -> SearchResponse {
-        let Json(response) = server.library_search(Parameters(SearchRequest {
-            query: query.map(str::to_string),
-            min_rating,
-            limit,
-        }));
-        response
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        Ok(ListPromptsResult::with_all_items(
+            ["cull-shoot", "export-web-gallery", "batch-retouch"]
+                .into_iter()
+                .filter_map(prompt_definition)
+                .collect(),
+        ))
     }
 
-    fn result_ids(response: &SearchResponse) -> HashSet<String> {
-        response.images.iter().map(|i| i.id.clone()).collect()
-    }
-
-    #[test]
-    fn test_search_returns_all() {
-        let (server, ids) = test_server(&["a.jpg", "b.jpg", "c.jpg"], &[0, 0, 0]);
-        let response = search(&server, None, None, None);
-        assert_eq!(response.total, 3);
-        let expected: HashSet<String> = ids.iter().map(|id| id.to_string()).collect();
-        assert_eq!(result_ids(&response), expected);
-    }
-
-    #[test]
-    fn test_search_filters_by_min_rating() {
-        let (server, ids) = test_server(&["a.jpg", "b.jpg", "c.jpg"], &[5, 2, 4]);
-        let response = search(&server, None, Some(4), None);
-        assert_eq!(response.total, 2);
-        let expected: HashSet<String> = [ids[0].to_string(), ids[2].to_string()].into();
-        assert_eq!(result_ids(&response), expected);
-    }
-
-    #[test]
-    fn test_search_filters_by_text() {
-        let (server, ids) = test_server(&["sunset.jpg", "portrait.jpg", "sunrise.jpg"], &[0, 0, 0]);
-        let response = search(&server, Some("sun"), None, None);
-        assert_eq!(response.total, 2);
-        let expected: HashSet<String> = [ids[0].to_string(), ids[2].to_string()].into();
-        assert_eq!(result_ids(&response), expected);
-    }
-
-    #[test]
-    fn test_search_respects_limit() {
-        let (server, _ids) = test_server(&["a.jpg", "b.jpg", "c.jpg"], &[0, 0, 0]);
-        let response = search(&server, None, None, Some(2));
-        assert_eq!(response.total, 3, "total is before the limit");
-        assert_eq!(response.images.len(), 2, "only limit images returned");
-    }
-
-    #[test]
-    fn test_get_image_returns_metadata_and_graph_summary() {
-        let (server, ids) = test_server(&["a.jpg"], &[4]);
-        let Json(detail) = server
-            .library_get_image(Parameters(GetImageRequest {
-                id: ids[0].to_string(),
-            }))
-            .unwrap();
-        assert_eq!(detail.id, ids[0].to_string());
-        assert_eq!(detail.filename, "a.jpg");
-        assert_eq!(detail.rating, 4);
-        assert_eq!(detail.width, 60);
-        assert_eq!(detail.height, 40);
-        assert_eq!(detail.variant, 0);
-        assert_eq!(detail.layer_count, 0, "no layers on a fresh image");
-        assert_eq!(detail.repair_count, 0);
-        assert_eq!(detail.flag, "none");
-        assert_eq!(detail.label, None);
-    }
-
-    #[test]
-    fn test_get_image_rejects_invalid_uuid() {
-        let (server, _ids) = test_server(&["a.jpg"], &[0]);
-        let result = server.library_get_image(Parameters(GetImageRequest {
-            id: "not-a-uuid".into(),
-        }));
-        assert!(result.is_err(), "invalid UUID must be an error");
-    }
-
-    #[test]
-    fn test_get_image_rejects_unknown_id() {
-        let (server, _ids) = test_server(&["a.jpg"], &[0]);
-        let result = server.library_get_image(Parameters(GetImageRequest {
-            id: ImageId::new().to_string(), // valid UUID, not in catalog
-        }));
-        assert!(result.is_err(), "unknown image must be an error");
-    }
-
-    #[test]
-    fn test_list_folders_includes_projects_and_smart() {
-        let catalog = Catalog::in_memory().unwrap();
-        catalog.create_folder(None, "Trips").unwrap();
-        catalog.create_project("Wedding").unwrap();
-        let server = LumenarkMcp::new(catalog).unwrap();
-        let Json(response) = server.library_list_folders();
-        assert_eq!(response.folders.len(), 2);
-        let trips = response.folders.iter().find(|f| f.name == "Trips").unwrap();
-        assert!(!trips.is_project);
-        assert!(!trips.is_smart);
-        assert_eq!(trips.parent_id, None);
-        let wedding = response
-            .folders
-            .iter()
-            .find(|f| f.name == "Wedding")
-            .unwrap();
-        assert!(wedding.is_project);
-    }
-
-    #[test]
-    fn test_list_folders_empty() {
-        let (server, _ids) = test_server(&[], &[]);
-        let Json(response) = server.library_list_folders();
-        assert!(response.folders.is_empty());
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        let name = request.name.as_str();
+        let Some(description) = prompt_definition(name).and_then(|prompt| prompt.description)
+        else {
+            return Err(ErrorData::invalid_params(
+                format!("prompt not found: {name}"),
+                None,
+            ));
+        };
+        let text = prompt_text(name, &request)?;
+        Ok(
+            GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)])
+                .with_description(description)
+                .into(),
+        )
     }
 }

@@ -7,6 +7,7 @@
 mod backup;
 mod builtin_denoise;
 mod capture_time;
+mod develop_commands;
 mod develop_preset;
 mod edit_copy;
 mod error;
@@ -21,6 +22,7 @@ mod import_scan;
 mod layer_template;
 mod layers;
 mod library;
+mod library_query;
 mod library_steps;
 mod look_library;
 mod missing_files;
@@ -68,6 +70,7 @@ mod tethering;
 mod thumbnails;
 mod upright;
 mod usb_camera;
+mod validation;
 mod watched_folder;
 mod xmp;
 
@@ -77,8 +80,15 @@ pub use backup::{
 };
 pub use builtin_denoise::BuiltinDenoiseProvider;
 pub use capture_time::{NewTime, TimeChange};
+pub use develop_commands::{
+    DevelopCommand, DevelopCommandOutcome, LayerParameter, NewLayer, apply_develop_command,
+    apply_develop_command_detailed,
+};
 pub use develop_preset::{CopiedAdjustments, DevelopPreset, rename_develop_preset};
-pub use edit_copy::{EditChange, change_edits, copy_edits};
+pub use edit_copy::{
+    DevelopPresetOutcome, EditChange, apply_develop_preset, apply_develop_preset_detailed,
+    change_edit_graph, change_edits, copy_edits,
+};
 pub use error::ServiceError;
 pub use export::{
     ExportJob, ExportOutcome, OverwritePolicy, export_image, export_image_with_policy,
@@ -105,7 +115,8 @@ pub use layers::{
     set_mask_component_combine, set_mask_component_shape, set_mask_density,
     set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
-pub use library::Library;
+pub use library::{KeywordPathOutcome, Library};
+pub use library_query::parse_library_query;
 pub use library_steps::UndoneStep;
 pub use look_library::{CheckedLook, ImportedLook, LookFileKind, LookLibrary, LookPreviews};
 pub use lumenark_catalog::HistoryEntry;
@@ -127,7 +138,7 @@ pub use photo_import::{
 };
 pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
-pub use preset_store::{Preset, PresetStore};
+pub use preset_store::{Preset, PresetStore, PresetStoreError};
 pub use render_job::{PhotoKey, RenderJob};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,
@@ -154,4 +165,5 @@ pub use tethering::{
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails};
 pub use upright::UprightSearch;
 pub use usb_camera::UsbCamera;
+pub use validation::validate_develop_preset;
 pub use watched_folder::{NewPhotoOptions, WatchOptions, WatchUpdate, WatchedFolder};

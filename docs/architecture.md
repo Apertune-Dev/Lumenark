@@ -77,7 +77,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-tether` | Controls cameras with libgphoto2, which it loads when needed (ADR-030). Empty on Windows | Exists |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |
-| `lumenark-mcp` | MCP server frontend (rmcp) | Planned |
+| `lumenark-mcp` | Reusable MCP server frontend (rmcp), currently headless stdio | Exists |
 | `lumenark-cli` | Headless CLI frontend | Planned |
 
 **Dependency rule:** frontends → services → capability crates → core. A crate
@@ -162,16 +162,30 @@ OpenAI-compatible). Users configure routing per capability in settings.
 
 ### 5. MCP server
 
-The `lumenark-mcp` crate embeds an MCP server (via `rmcp`) inside the desktop
-app and also supports a standalone headless mode. It exposes:
+The `lumenark-mcp` crate is a reusable `rmcp` frontend. Headless Phase 2 serves
+one catalog over stdio with one synchronized owner for the catalog, library,
+and preset stores. It exposes:
 
-- **Tools:** search library, get image info, apply preset, export image,
-  run AI operation, create folder, add tags, etc.
-- **Resources:** catalog schema, image thumbnails, edit graphs
-- **Prompts:** pre-built prompts for common workflows ("cull this shoot",
-  "export web gallery")
+- **Tools:** library search/list/write operations, non-rendering develop graph,
+  preset and layer operations, audit listing, and allowlisted headless settings.
+- **Resources:** actual catalog schema, edit graphs, and develop/export presets.
+- **Prompts:** pre-built templates for culling, web-gallery, and batch-retouch
+  workflows, with unavailable follow-up tools identified explicitly.
 
-See `openspec/specs/mcp-server/spec.md` for the full specification.
+Decoded write calls that reach a handler are recorded in a persistent audit log
+before handler validation or mutation. Canonical sidecar locks coordinate
+headless processes, and state/settings locks have one acquisition order.
+Operations track clean/committed/unknown status, reconcile uncertain library
+writes or fail closed, and recover interrupted audit rows as `unknown` on
+restart. Smart rules and headless presets load strictly. Library writes go
+through `Library`; closed-graph develop writes validate the complete graph,
+including looks, before history initialization and use the service history path.
+Desktop embedding must share the
+desktop's state owner rather than opening an independent catalog/library, and
+non-cooperating writers must stay closed until ownership or optimistic
+concurrency is shared. Rendering, export/import/AI tools, HTTP authentication,
+remote confirmation, and the app-visible audit viewer are follow-up phases. See `docs/mcp-server.md`, `docs/roadmap.md`, and
+`openspec/specs/mcp-server/spec.md`.
 
 ### 6. Concurrency model
 

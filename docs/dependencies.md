@@ -95,8 +95,10 @@ safe Rust wrappers but are flagged below.
 | Need | Crate | License | Notes |
 |---|---|---|---|
 | MCP SDK | `rmcp` | MIT OR Apache-2.0 | Official Rust MCP SDK (modelcontextprotocol/rust-sdk) |
-| Transport | built into `rmcp` | — | stdio + Streamable HTTP |
+| Transport | built into `rmcp` | — | SDK supports stdio + Streamable HTTP; Phase 2 uses stdio only |
 | Schema generation | `schemars` | MIT | JSON Schema for tool definitions |
+| Interprocess writer ownership | `fs2` | MIT OR Apache-2.0 | Cross-platform advisory identity/path locks held for the headless server lifetime; coordinates catalog, settings, and preset files between MCP processes |
+| Atomic settings replacement | `tempfile` | MIT OR Apache-2.0 | Temporary sibling, file sync, and atomic persistence of headless settings |
 
 ## Release Tooling
 
@@ -117,7 +119,7 @@ safe Rust wrappers but are flagged below.
 | Directories | `directories` | MIT OR Apache-2.0 | Platform-correct config/cache paths |
 | UUID | `uuid` | MIT OR Apache-2.0 | Image IDs, job IDs |
 | Date/time | `chrono` | MIT OR Apache-2.0 | EXIF dates, catalog timestamps |
-| Same file under another path | `same-file` | Unlicense OR MIT | Export protection and model-download identity checks: detects links and replacements on all platforms without unsafe code |
+| Same file under another path | `same-file` | Unlicense OR MIT | Export protection, model-download identity checks, and MCP lock identities: detects links, hard-link aliases, and replacements on all platforms without unsafe code |
 | Windows executable icon (build only) | `winresource` | MIT | Build dependency. Embeds `assets/icons/windows/lumenark.ico`; does nothing on other targets |
 | Cancellation | `tokio-util` | MIT | CancellationToken for async ops |
 

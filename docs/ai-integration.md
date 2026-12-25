@@ -171,8 +171,7 @@ appears if photos are sent to another computer, which the user must allow.
 
 ## MCP Exposure
 
-The MCP server exposes AI operations as tools, allowing external agents to
-trigger AI workflows:
+The full MCP specification reserves these AI operations for a follow-up phase:
 
 - `ai_denoise` — apply AI denoise to image(s)
 - `ai_mask_subject` — generate a subject mask
@@ -180,8 +179,10 @@ trigger AI workflows:
 - `ai_cull` — rate images for focus/exposure/closed eyes
 - `ai_natural_edit` — apply a natural-language edit instruction
 
-Each tool call resolves through the same routing table as the UI, so an MCP
-client respects the user's provider preferences.
+They are **not registered by the Phase 2 headless server**. When implemented,
+each call must resolve through the same routing table and remote-image consent
+checks as the UI, so an MCP client respects the user's provider preferences.
+See `docs/mcp-server.md` and `docs/roadmap.md` for the current boundary.
 
 ## Security Considerations
 
