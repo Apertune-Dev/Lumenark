@@ -65,6 +65,9 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 blake3 = "1"
 same-file = "1"
+# Moves files to the OS trash/recycle bin behind the service TrashMover trait.
+# MIT; currently marked unmaintained upstream, so keep the adapter replaceable.
+trash = "5.4.2"
 # Cross-platform advisory file locks for headless catalog/configuration ownership.
 fs2 = "0.4"
 rustix = { version = "1.1.7", features = ["fs"] }

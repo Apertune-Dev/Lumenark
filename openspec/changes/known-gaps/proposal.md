@@ -5,7 +5,8 @@ The library could only be filled with JPEG and PNG files from drives. Photos cou
 removed, and there were few ways to find them again.
 
 ## What Changes
-- Photos can be removed from the library. Their files stay on disk
+- Photos can be removed from the library with a catalog-only action. Their files
+  stay on disk; a separate change defines the explicit OS trash action
 - Virtual folders can be moved into others
 - Keywords in a tree
 - Smart folders, created from the filter

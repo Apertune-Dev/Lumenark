@@ -152,6 +152,8 @@ Key ADRs:
 - **ADR-024:** Repairs (heal, clone) are patches in the photo, below the lens correction and layers
 - **ADR-025:** Perspective is a turn of the camera, saved with the crop
 - **ADR-026:** Black and white uses the color mixer, vignette and grain are adjustments
+- **ADR-036:** Only the explicit, confirmed OS-trash workflow moves originals after import;
+  virtual folders and catalog-only removal remain file-safe
 
 ## Key Constraints
 
@@ -168,8 +170,10 @@ Key ADRs:
   resulting works are prohibited. This does not itself require commercial
   redistribution rights for the software; that remains a separate policy check.
   See `docs/dependencies.md`.
-- **Non-destructive:** Original image files must never be modified. Edits are stored
-  in a catalog database and/or XMP sidecar files.
+- **Non-destructive:** Original image contents must never be modified. Edits are stored
+  in a catalog database and/or XMP sidecar files. The only exception to keeping files
+  in place is the explicit, confirmed OS-trash workflow in ADR-036; it never permanently
+  erases files and is not exposed through MCP.
 - **Privacy:** AI features must support fully local models. No image data leaves the
   machine unless the user explicitly configures a hosted AI provider.
 - **GPU-first:** Image operations go through the GPU pipeline (wgpu). CPU fallback
@@ -223,4 +227,5 @@ Key ADRs:
 - Do not deviate from ADRs without creating a superseding ADR.
 - Do not commit API keys, tokens, or secrets. AI provider credentials are configured
   by the end user at runtime, never hardcoded.
-- Do not modify original image files. Ever.
+- Do not modify original image contents. Ever. Do not move or delete originals except
+  through the explicit, confirmed OS-trash workflow specified in ADR-036.

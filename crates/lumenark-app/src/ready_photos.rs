@@ -38,6 +38,18 @@ impl NextPhotos {
         self.ready.clear();
     }
 
+    /// Whether a read-ahead worker is still running.
+    pub fn is_running(&self) -> bool {
+        self.ready.is_running()
+    }
+
+    /// Forget pending read-ahead requests after their photos were removed.
+    pub fn cancel(&mut self) {
+        self.ready.clear();
+        self.awaited = None;
+        self.waiting_since = None;
+    }
+
     /// Show a thumbnail if loading a photo takes longer.
     pub fn start_waiting(&mut self, ctx: &egui::Context) {
         self.waiting_since = Some(Instant::now());

@@ -60,6 +60,11 @@ impl ThumbnailTextures {
         self.entries.get(&id).is_some_and(|entry| entry.has_failed)
     }
 
+    /// Whether any thumbnail worker is still running.
+    pub fn is_running(&self) -> bool {
+        self.running > 0
+    }
+
     /// Forget photos that are not in the library any more.
     pub fn remove(&mut self, ids: &[ImageId]) {
         self.storage.remove(ids);
@@ -89,7 +94,10 @@ impl ThumbnailTextures {
         result: Result<LoadedThumbnail, TaskError>,
     ) {
         self.running -= 1;
-        let entry = self.entries.entry(id).or_default();
+        // A removed or evicted photo must not be reinserted by an old result.
+        let Some(entry) = self.entries.get_mut(&id) else {
+            return;
+        };
         let loaded = result.unwrap_or(LoadedThumbnail {
             image: None,
             is_missing: false,
@@ -154,5 +162,30 @@ impl LumenarkApp {
                 });
         }
         thumbnails.limit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removed_thumbnail_result_is_not_reinserted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut textures = ThumbnailTextures::new(Thumbnails::new(dir.path().join("cache")));
+        let id = ImageId::new();
+        textures.entries.insert(id, Entry::default());
+        textures.running = 1;
+        textures.remove(&[id]);
+        textures.finish(
+            &egui::Context::default(),
+            id,
+            Ok(LoadedThumbnail {
+                image: None,
+                is_missing: false,
+            }),
+        );
+        assert!(!textures.entries.contains_key(&id));
+        assert_eq!(textures.running, 0);
     }
 }

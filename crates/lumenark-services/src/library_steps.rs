@@ -82,6 +82,30 @@ impl Steps {
         self.undone.last().map(|step| step.name)
     }
 
+    /// Forget all steps after files were moved outside the catalog. In particular,
+    /// an older removal must not restore a photo whose original is now missing.
+    pub fn clear(&mut self, catalog: &Catalog) {
+        let removed: Vec<ImageId> = self
+            .done
+            .iter()
+            .chain(self.undone.iter())
+            .flat_map(|step| step.changes.iter())
+            .filter_map(|change| match change {
+                LibraryChange::Removed(ids) => Some(ids.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .copied()
+            .collect();
+        if !removed.is_empty()
+            && let Err(e) = catalog.forget_removed(&removed)
+        {
+            tracing::warn!(error = %e, "Failed to forget removed photos");
+        }
+        self.done.clear();
+        self.undone.clear();
+    }
+
     /// Undo the last step. If it fails, nothing changes.
     pub fn undo(&mut self, catalog: &Catalog) -> Result<Option<UndoneStep>, ServiceError> {
         let Some(step) = self.done.back() else {

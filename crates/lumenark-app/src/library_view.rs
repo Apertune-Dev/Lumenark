@@ -7,7 +7,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_catalog::Catalog;
 use lumenark_core::{CameraProfile, ColorLabel, Flag, FolderId, ImageId, PhotoFilter, Place};
-use lumenark_services::{Library, ServiceError};
+use lumenark_services::{Library, ServiceError, SystemTrash, TrashFailure, TrashReport};
 
 use crate::app::LumenarkApp;
 use crate::capture_time_dialog::TimeDialog;
@@ -15,7 +15,7 @@ use crate::description_editor::DescriptionEditor;
 use crate::focus_mode::show_panel;
 use crate::library_details::KeywordEditor;
 use crate::library_pairs::PairQuestion;
-use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
+use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_confirm_with, ui_drag_label};
 use crate::screen_map::ScreenMap;
 use crate::theme;
 use crate::thumbnail_textures::ThumbnailTextures;
@@ -67,6 +67,14 @@ pub(crate) struct LibraryView {
     pub node_to_delete: Option<Node>,
     /// The photos that the user is asked about.
     photos_to_remove: Vec<ImageId>,
+    /// Photos whose files the user is asked to move to the OS trash.
+    photos_to_trash: Vec<ImageId>,
+    /// Detailed failures from the last confirmed trash action.
+    trash_failures: Vec<TrashFailure>,
+    /// A library refresh failure after files were moved.
+    trash_refresh_error: Option<String>,
+    /// Removed IDs to keep hidden while a failed reload is retried.
+    removed_pending_reload: HashSet<ImageId>,
     /// Photos to read sidecars for if the user agrees.
     pub(crate) photos_to_reimport: Vec<ImageId>,
     pub(crate) pair_question: Option<PairQuestion>,
@@ -237,6 +245,37 @@ impl PhotoSelection {
     }
 }
 
+/// Only a successful reload clears the dirty flag and pending-removal filter.
+fn finish_reload(
+    is_outdated: &mut bool,
+    removed_pending_reload: &mut HashSet<ImageId>,
+    result: Result<(), ServiceError>,
+) -> Result<(), ServiceError> {
+    *is_outdated = result.is_err();
+    if result.is_ok() {
+        removed_pending_reload.clear();
+    }
+    result
+}
+
+/// Keep removed IDs hidden when a stale in-memory model rebuilds the grid.
+fn retain_pending_removals(visible: &mut Vec<ImageId>, pending: &HashSet<ImageId>) {
+    if !pending.is_empty() {
+        visible.retain(|id| !pending.contains(id));
+    }
+}
+
+/// Remove deleted catalog rows even when the post-delete library reload failed
+/// and the in-memory model could not be refreshed.
+fn remove_from_grid(
+    visible: &mut Vec<ImageId>,
+    selection: &mut PhotoSelection,
+    removed: &[ImageId],
+) {
+    visible.retain(|id| !removed.contains(id));
+    selection.retain(visible);
+}
+
 /// Something to do with the selected photos, chosen in a menu.
 pub(crate) enum PhotoAction {
     Open,
@@ -246,6 +285,8 @@ pub(crate) enum PhotoAction {
     /// Add a keyword that may not exist yet.
     AddKeyword(String),
     AskToRemove,
+    /// Move the original files and their companions to the OS trash.
+    AskToTrash,
     /// Correct when the photos were taken.
     AskForTime,
     /// Write the edits and metadata to sidecars.
@@ -302,6 +343,10 @@ impl LibraryView {
             renamed_node: None,
             node_to_delete: None,
             photos_to_remove: Vec::new(),
+            photos_to_trash: Vec::new(),
+            trash_failures: Vec::new(),
+            trash_refresh_error: None,
+            removed_pending_reload: HashSet::new(),
             photos_to_reimport: Vec::new(),
             pair_question: None,
             time_dialog: None,
@@ -315,12 +360,15 @@ impl LibraryView {
         }
     }
 
-    /// Read everything again.
+    /// Read everything again. A failed read stays outdated so a later frame can
+    /// retry instead of treating the stale model as current.
     fn reload(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
-        self.is_outdated = false;
-        self.library.reload(catalog)?;
-        self.refresh();
-        Ok(())
+        let result = self.library.reload(catalog).map(|()| self.refresh());
+        finish_reload(
+            &mut self.is_outdated,
+            &mut self.removed_pending_reload,
+            result,
+        )
     }
 
     /// Update what depends on the library, the place, or the filter.
@@ -346,6 +394,7 @@ impl LibraryView {
             self.edited_rule = None;
         }
         self.visible = self.library.photos(self.place, &self.filter);
+        retain_pending_removals(&mut self.visible, &self.removed_pending_reload);
         let missing = self.visible.iter().filter(|id| self.is_missing(**id));
         self.missing_count = missing.count();
         self.shows_only_missing &= !self.missing.is_empty();
@@ -432,6 +481,8 @@ impl LumenarkApp {
         }
         self.ui_delete_node(ui.ctx());
         self.ui_remove_photos(ui.ctx());
+        self.ui_trash_photos(ui.ctx());
+        self.ui_trash_report(ui.ctx());
     }
 
     /// Render the compare view: two photos side by side with synchronized zoom.
@@ -808,6 +859,7 @@ impl LumenarkApp {
         self.compare_active = false;
         self.compare_session = None;
         self.compare_photo_id = None;
+        self.compare_loading = false;
         match (mode, current) {
             (LibraryMode::Loupe, Some(id)) => {
                 self.loupe_active = true;
@@ -1094,13 +1146,143 @@ impl LumenarkApp {
         }
     }
 
+    /// Ask before moving photo files to the operating system trash.
+    fn ui_trash_photos(&mut self, ctx: &egui::Context) {
+        let count = self.library.photos_to_trash.len();
+        if count == 0 {
+            return;
+        }
+        let title = format!("Move {} to the trash?", photo_count(count));
+        let answer = ui_confirm_with(
+            ctx,
+            &title,
+            trash_confirmation_text(),
+            "Move to trash",
+            |ui| {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    "⚠ Files leave their current folders. This is separate from catalog-only removal",
+                );
+            },
+        );
+        let Some(is_confirmed) = answer else {
+            return;
+        };
+        let ids = std::mem::take(&mut self.library.photos_to_trash);
+        if !is_confirmed {
+            return;
+        }
+        let photo_work = self.is_loading
+            || self.next_photos.is_running()
+            || self.compare_loading
+            || self.library.thumbnails.is_running();
+        if self.import.is_running()
+            || self.watch.is_running()
+            || self.export_state.is_running()
+            || self.sidecars.is_running()
+            || photo_work
+        {
+            return self.show_error(
+                "Files were not moved",
+                &std::io::Error::other(
+                    "Wait for imports, watched folders, exports, sidecar writing, and photo loads to finish, then try again",
+                ),
+            );
+        }
+        if let Err(e) = self.save_edits() {
+            return self.show_error("Files were not moved because saving the edits failed", &e);
+        }
+        let result = self.change_library(|library, catalog| {
+            library.move_photos_to_trash(catalog, &ids, &SystemTrash)
+        });
+        if let Some(report) = result {
+            self.finish_trash(report);
+        }
+    }
+
+    /// Apply the app-side cleanup and present the result of a trash action.
+    fn finish_trash(&mut self, mut report: TrashReport) {
+        let removed = std::mem::take(&mut report.removed);
+        let moved_files = report.moved_files;
+        let failed = report.failed.len();
+        self.library.trash_failures = report.failed;
+        self.library.trash_refresh_error = report.refresh_error.take();
+        if moved_files > 0 {
+            self.missing_files.check();
+        }
+        if !removed.is_empty() {
+            self.invalidate_pending_loads();
+            self.forget_removed_photos(&removed);
+        }
+        let summary = trash_status_text(removed.len(), failed, moved_files);
+        let refresh_error = self.library.trash_refresh_error.clone();
+        if failed > 0 || refresh_error.is_some() {
+            let reason = refresh_error
+                .or_else(|| {
+                    self.library
+                        .trash_failures
+                        .first()
+                        .map(|failure| failure.reason.clone())
+                })
+                .unwrap_or_else(|| "See the report".to_string());
+            self.show_error(&summary, &std::io::Error::other(reason));
+        } else {
+            self.show_status(summary);
+        }
+    }
+
+    /// Show every failed unit and any files that were already moved.
+    fn ui_trash_report(&mut self, ctx: &egui::Context) {
+        if self.library.trash_failures.is_empty() && self.library.trash_refresh_error.is_none() {
+            return;
+        }
+        let failures = std::mem::take(&mut self.library.trash_failures);
+        let refresh_error = self.library.trash_refresh_error.take();
+        let mut close = false;
+        let modal = egui::Modal::new(egui::Id::unique("trash failure report")).show(ctx, |ui| {
+            ui.set_width(560.0);
+            ui.heading("⚠ Trash action needs attention");
+            ui.label(
+                "Failed photos remain in the library. Already-moved files are in the OS trash \
+                 and cannot be rolled back by Lumenark",
+            );
+            if let Some(error) = &refresh_error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            egui::ScrollArea::vertical()
+                .max_height(360.0)
+                .show(ui, |ui| {
+                    for failure in &failures {
+                        ui.group(|ui| {
+                            ui.label(trash_failure_text(failure));
+                        });
+                    }
+                });
+            if ui.button("Close").clicked() {
+                close = true;
+            }
+        });
+        if close || modal.should_close() {
+            return;
+        }
+        self.library.trash_failures = failures;
+        self.library.trash_refresh_error = refresh_error;
+    }
+
     /// Close photos that are not in the library any more.
     pub(crate) fn forget_removed_photos(&mut self, ids: &[ImageId]) {
+        if self.library.trash_refresh_error.is_some() {
+            self.library
+                .removed_pending_reload
+                .extend(ids.iter().copied());
+        }
+        remove_from_grid(&mut self.library.visible, &mut self.library.selection, ids);
         self.close_removed_photo(ids);
         if self.compare_photo_id.is_some_and(|id| ids.contains(&id)) {
             self.compare_active = false;
             self.compare_session = None;
             self.compare_photo_id = None;
+            self.compare_loading = false;
         }
         self.loupe_active &= self.session.is_some();
         self.library.thumbnails.remove(ids);
@@ -1160,6 +1342,11 @@ impl LumenarkApp {
                 });
             }
             PhotoAction::AskToRemove => self.library.photos_to_remove = ids,
+            PhotoAction::AskToTrash => {
+                self.library.trash_failures.clear();
+                self.library.trash_refresh_error = None;
+                self.library.photos_to_trash = ids;
+            }
             PhotoAction::AskForTime => self.ask_for_time(ids),
             PhotoAction::SaveSidecars => self.save_sidecars(ctx, ids),
             PhotoAction::AskToReimport => self.library.photos_to_reimport = ids,
@@ -1341,6 +1528,16 @@ impl LibraryView {
             if ui.button("Remove from the library…").clicked() {
                 *action = Some(PhotoAction::AskToRemove);
             }
+            ui.separator();
+            let warning = egui::RichText::new("⚠ Delete from disk…")
+                .color(ui.visuals().warn_fg_color);
+            if ui
+                .button(warning)
+                .on_hover_text("Move originals, XMP sidecars, and RAW+JPEG companions to the OS trash. This is not catalog-only removal")
+                .clicked()
+            {
+                *action = Some(PhotoAction::AskToTrash);
+            }
         });
         if let Some(image) = self.library.image(id)
             && !response.context_menu_opened()
@@ -1375,6 +1572,41 @@ pub(crate) fn photo_count(count: usize) -> String {
     format!("{count} photo{}", if count == 1 { "" } else { "s" })
 }
 
+fn trash_confirmation_text() -> &'static str {
+    "The original photos, existing XMP sidecars (both naming conventions), and RAW+JPEG \
+     companions with their sidecars will be moved to the OS trash/recycle bin, not permanently \
+     erased. After all files of a photo move successfully, its catalog entries, edits, ratings, \
+     and keywords are removed. Shared originals with unselected virtual copies are skipped. \
+     If imports, watched folders, exports, sidecar writing, or photo loads are active, Lumenark \
+     asks you to wait and retry. Lumenark cannot undo this action and clears library undo/redo \
+     history. If a file fails, \
+     earlier files may already be in the trash; the report lists them. Recover through the OS \
+     and reimport"
+}
+
+fn trash_status_text(removed: usize, failed: usize, moved_files: usize) -> String {
+    let success = match removed {
+        0 => "No photos removed from the library".to_string(),
+        count => format!("Moved {} to the trash", photo_count(count)),
+    };
+    if failed == 0 {
+        format!("{success} ({moved_files} files)")
+    } else {
+        format!("{success}; {} failed", photo_count(failed))
+    }
+}
+
+fn trash_failure_text(failure: &TrashFailure) -> String {
+    let mut text = format!("{}\n{}", failure.path.display(), failure.reason);
+    if !failure.moved.is_empty() {
+        text.push_str("\nAlready moved to trash:");
+        for path in &failure.moved {
+            text.push_str(&format!("\n• {}", path.display()));
+        }
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1402,5 +1634,96 @@ mod tests {
         assert_eq!(selected(&selection), [1]);
         selection.click(&visible, visible[2], none);
         assert_eq!(selected(&selection), [2]);
+    }
+
+    #[test]
+    fn removed_photos_stay_hidden_when_a_stale_grid_is_rebuilt() {
+        let mut visible: Vec<_> = (0..3).map(|_| ImageId::new()).collect();
+        let removed = visible[1];
+        let pending = HashSet::from([removed]);
+        let mut selection = PhotoSelection {
+            ids: visible.iter().copied().collect(),
+            current: Some(removed),
+        };
+
+        remove_from_grid(&mut visible, &mut selection, &[removed]);
+        for _ in 0..2 {
+            // A refresh from the stale model can append the ID again.
+            visible.push(removed);
+            selection.ids.insert(removed);
+            selection.current = Some(removed);
+            retain_pending_removals(&mut visible, &pending);
+            selection.retain(&visible);
+            assert!(!visible.contains(&removed));
+            assert!(!selection.ids.contains(&removed));
+            assert_eq!(selection.current, None);
+        }
+    }
+
+    #[test]
+    fn failed_reload_remains_outdated_for_a_later_retry() {
+        let mut is_outdated = false;
+        let mut pending = HashSet::from([ImageId::new()]);
+        assert!(
+            finish_reload(
+                &mut is_outdated,
+                &mut pending,
+                Err(ServiceError::PhotoMissing),
+            )
+            .is_err()
+        );
+        assert!(is_outdated);
+        assert!(!pending.is_empty());
+
+        finish_reload(&mut is_outdated, &mut pending, Ok(())).unwrap();
+        assert!(!is_outdated);
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn trash_confirmation_explains_scope_and_recovery() {
+        let text = trash_confirmation_text();
+        for expected in [
+            "OS trash/recycle bin",
+            "not permanently erased",
+            "XMP sidecars",
+            "RAW+JPEG",
+            "cannot undo",
+            "clears library undo/redo history",
+            "Recover through the OS",
+        ] {
+            assert!(text.contains(expected), "missing {expected:?}");
+        }
+    }
+
+    #[test]
+    fn trash_status_distinguishes_partial_success() {
+        assert_eq!(
+            trash_status_text(2, 0, 4),
+            "Moved 2 photos to the trash (4 files)"
+        );
+        assert_eq!(
+            trash_status_text(1, 2, 3),
+            "Moved 1 photo to the trash; 2 photos failed"
+        );
+        assert_eq!(
+            trash_status_text(0, 1, 0),
+            "No photos removed from the library; 1 photo failed"
+        );
+    }
+
+    #[test]
+    fn trash_report_includes_files_already_moved() {
+        let failure = TrashFailure {
+            ids: Vec::new(),
+            path: "/photos/a.jpg".into(),
+            reason: "permission denied".into(),
+            moved: vec!["/photos/a.jpg.xmp".into()],
+        };
+        let text = trash_failure_text(&failure);
+        assert!(text.contains("/photos/a.jpg"));
+        assert!(text.contains("permission denied"));
+        assert!(text.contains("Already moved to trash:"));
+        assert!(text.contains("/photos/a.jpg.xmp"));
     }
 }
