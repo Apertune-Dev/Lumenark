@@ -7,6 +7,7 @@ members = [
     "crates/lumenark-ai",
     "crates/lumenark-plugin",
     "crates/lumenark-tether",
+    "crates/lumenark-screen",
     "crates/lumenark-services",
     "crates/lumenark-app",
     "crates/lumenark-mcp",
@@ -72,6 +73,10 @@ mtp-rs = "0.43"
 # Loads libgphoto2 for tethering (ADR-030).
 libc = "0.2"
 libloading = "0.8"
+# Asks Windows whether it converts the colors of a screen.
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi",
+] }
 
 # Async runtime (ADR-006)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }

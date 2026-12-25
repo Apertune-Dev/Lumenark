@@ -4,7 +4,6 @@ use half::f16;
 use image::{DynamicImage, ImageBuffer, Rgba, RgbaImage};
 use lumenark_core::ColorSpace;
 
-use crate::color::decode;
 use crate::parallel::{for_each_part, for_each_row};
 use crate::profile::{Decoder, Encoder, FileProfile, Profile, convert_to_pro_photo};
 
@@ -177,14 +176,8 @@ impl LinearImage {
         self.convert(encoder, |value| (value * 255.0).round() as u8)
     }
 
-    /// Encode as flat sRGB RGBA f32 values (0.0–1.0).
-    /// Used by the soft proof transform, which operates on sRGB-encoded numbers.
-    pub(crate) fn encode_srgb_f32(&self) -> Vec<f32> {
-        self.encode_f32(Encoder::srgb())
-    }
-
     /// Encode as flat RGBA f32 values (0.0–1.0) using the given encoder.
-    fn encode_f32(&self, encoder: &Encoder) -> Vec<f32> {
+    pub(crate) fn encode_f32(&self, encoder: &Encoder) -> Vec<f32> {
         let mut result = vec![0.0f32; self.width as usize * self.height as usize * 4];
         let (pixels, _) = result.as_chunks_mut::<4>();
         for_each_row(pixels, self.width, |y, row, _: &mut ()| {
@@ -196,28 +189,6 @@ impl LinearImage {
             }
         });
         result
-    }
-
-    /// Build a `LinearImage` from flat sRGB RGBA f32 values (0.0–1.0).
-    /// The inverse of [`Self::encode_srgb_f32`].
-    pub(crate) fn from_srgb_f32(width: u32, height: u32, pixels: &[f32]) -> Option<Self> {
-        if pixels.len() != width as usize * height as usize * 4 {
-            return None;
-        }
-        let mut result = Self::new(width, height);
-        let (chunks, _) = pixels.as_chunks::<4>();
-        for_each_row(&mut result.pixels, width, |y, row, _: &mut ()| {
-            for (pixel, numbers) in row.iter_mut().zip(&chunks[y as usize * width as usize..]) {
-                let [r, g, b, a] = *numbers;
-                *pixel = [
-                    f16::from_f32(decode(r.clamp(0.0, 1.0))),
-                    f16::from_f32(decode(g.clamp(0.0, 1.0))),
-                    f16::from_f32(decode(b.clamp(0.0, 1.0))),
-                    f16::from_f32(a.clamp(0.0, 1.0)),
-                ];
-            }
-        });
-        Some(result)
     }
 
     pub(crate) fn encode_16(&self, encoder: &Encoder) -> Rgba16Image {

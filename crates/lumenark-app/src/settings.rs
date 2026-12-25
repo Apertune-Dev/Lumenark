@@ -164,6 +164,22 @@ impl Screen {
     }
 }
 
+/// What the user should know about the colors of the screen.
+fn screen_note(is_converted: bool) -> Option<&'static str> {
+    if cfg!(target_os = "macos") {
+        Some("macOS converts the colors for your screen, so there is nothing to choose.")
+    } else if is_converted {
+        Some(
+            "HDR or automatic color management is on for this screen, so Windows converts the \
+             colors. Your own choice is used again when both are off.",
+        )
+    } else if cfg!(target_os = "linux") {
+        Some("Choose sRGB if HDR is on, or if your desktop converts colors for the screen.")
+    } else {
+        None
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -310,9 +326,22 @@ impl Settings {
     }
 
     /// Controls for how the screen shows colors. Returns whether the user changed them.
-    pub fn ui_screen(&mut self, ui: &mut egui::Ui) -> bool {
+    ///
+    /// The choice has no effect while the system converts the colors.
+    pub fn ui_screen(&mut self, ui: &mut egui::Ui, is_converted: bool) -> bool {
         let before = self.screen.clone();
+        ui.add_enabled_ui(!is_converted, |ui| {
+            ui.horizontal(|ui| self.ui_screen_choice(ui, is_converted));
+        });
+        if let Some(note) = screen_note(is_converted) {
+            ui.weak(note);
+        }
+        self.screen != before
+    }
+
+    fn ui_screen_choice(&mut self, ui: &mut egui::Ui, is_converted: bool) {
         let name = match &self.screen {
+            _ if is_converted => ColorSpace::Srgb.name().to_string(),
             Screen::Standard(color_space) => color_space.name().to_string(),
             Screen::Profile(path) => path
                 .file_name()
@@ -320,38 +349,32 @@ impl Settings {
                 .to_string_lossy()
                 .into_owned(),
         };
-        ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("screen")
-                .selected_text(name)
-                .show_ui(ui, |ui| {
-                    // No screen can show ProPhoto RGB.
-                    let color_spaces = ColorSpace::ALL
-                        .into_iter()
-                        .filter(|color_space| *color_space != ColorSpace::ProPhotoRgb);
-                    for color_space in color_spaces {
-                        let screen = Screen::Standard(color_space);
-                        ui.selectable_value(&mut self.screen, screen, color_space.name());
-                    }
-                })
-                .response
-                .on_hover_text(
-                    "The colors your screen can show. The screens of most new Macs have \
-                     Display P3.",
-                );
-            if ui
-                .button("Profile…")
-                .on_hover_text("Use the profile of a calibrated screen (ICC file).")
-                .clicked()
-            {
-                let file = rfd::FileDialog::new()
-                    .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
-                    .pick_file();
-                if let Some(path) = file {
-                    self.screen = Screen::Profile(path);
+        egui::ComboBox::from_id_salt("screen")
+            .selected_text(name)
+            .show_ui(ui, |ui| {
+                // No screen can show ProPhoto RGB.
+                let color_spaces = ColorSpace::ALL
+                    .into_iter()
+                    .filter(|color_space| *color_space != ColorSpace::ProPhotoRgb);
+                for color_space in color_spaces {
+                    let screen = Screen::Standard(color_space);
+                    ui.selectable_value(&mut self.screen, screen, color_space.name());
                 }
+            })
+            .response
+            .on_hover_text("The colors your screen can show.");
+        if ui
+            .button("Profile…")
+            .on_hover_text("Use the profile of a calibrated screen (ICC file).")
+            .clicked()
+        {
+            let file = rfd::FileDialog::new()
+                .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
+                .pick_file();
+            if let Some(path) = file {
+                self.screen = Screen::Profile(path);
             }
-        });
-        self.screen != before
+        }
     }
 
     pub fn encode_options(&self) -> EncodeOptions {
