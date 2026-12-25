@@ -55,6 +55,7 @@ mod subject;
 mod test_support;
 mod tiff_file;
 mod upright;
+mod video;
 mod view;
 mod watermark;
 

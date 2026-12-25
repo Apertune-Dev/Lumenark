@@ -17,7 +17,7 @@ use tracing::{info, warn};
 
 use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
-use crate::import::{capture_time, supported_format};
+use crate::import::{capture_time, library_format};
 use crate::look_library::starting_profile;
 use crate::pairs::{fill_missing, pair_files};
 use crate::photo_metadata::{FoundMetadata, find_metadata};
@@ -27,6 +27,15 @@ use crate::usb_camera::{CameraConnection, CameraFile, StagingFolder, UsbCamera, 
 
 /// Name of the folder with photos on every camera and memory card.
 pub(crate) const CAMERA_FOLDER: &str = "DCIM";
+/// Some cameras, such as those of Sony and Panasonic, have a folder for videos next to it.
+pub(crate) const VIDEO_FOLDER: &str = "PRIVATE";
+
+/// Whether a folder has previews and small versions of videos, which only the camera needs.
+/// `parent` is the name of the folder that contains it.
+pub(crate) fn is_camera_data(parent: &OsStr, name: &OsStr) -> bool {
+    let is = |name: &OsStr, expected: &str| name.eq_ignore_ascii_case(expected);
+    is(name, "THMBNL") || (is(parent, "M4ROOT") && is(name, "SUB"))
+}
 
 /// Where photos come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -282,7 +291,7 @@ impl ImportJob {
             Some(selection) => selection.iter().cloned().collect(),
             None => {
                 let include_subfolders = self.options.include_subfolders;
-                let found = find_photos(folder, include_subfolders, progress)?;
+                let found = find_at_source(folder, include_subfolders, progress)?;
                 report.unsupported = found.unsupported;
                 report.failed.extend(found.failed);
                 found.files
@@ -337,7 +346,7 @@ impl ImportJob {
         let connection = CameraConnection::open(camera)?;
         let (mut files, unreadable) = connection.find_files(progress)?;
         let found = files.len();
-        files.retain(|file| supported_format(Path::new(file.name())).is_ok());
+        files.retain(|file| library_format(Path::new(file.name())).is_ok());
         report.unsupported = found - files.len();
         report.failed.extend(camera.unreadable_files(unreadable));
         if let Some(selection) = &self.options.selection {
@@ -534,11 +543,11 @@ impl ImportJob {
             choice => choice.is_some(),
         };
 
-        let format = supported_format(source)?;
+        let format = library_format(source)?;
         let info = photo_info(source)?;
         let mut found = find_metadata(source, &info);
         let captured_at = capture_time(source, found.metadata.captured_at);
-        let file_hash = compute_file_hash(source)?;
+        let file_hash = hash_file(source, progress)?;
 
         let (same, with_companion) = if keeps_both {
             (Vec::new(), None)
@@ -646,8 +655,8 @@ impl ImportJob {
         let existing = self.catalog.find_by_path(photo)?;
         let existing =
             existing.ok_or_else(|| ServiceError::NothingToReplace(photo.to_path_buf()))?;
-        let format = supported_format(source)?;
-        if format.is_raw() != existing.format.is_raw() {
+        let format = library_format(source)?;
+        if !format.is_same_kind(existing.format) {
             // The same edits look completely different then.
             return Err(ServiceError::DifferentKind(photo.to_path_buf()));
         }
@@ -659,7 +668,7 @@ impl ImportJob {
         } else {
             capture_time(source, None)
         };
-        let file_hash = compute_file_hash(source)?;
+        let file_hash = hash_file(source, progress)?;
         let name = source.file_stem().unwrap_or_default();
         let stored = self.store_file(source, name, &file_hash, captured_at, progress)?;
         let (width, height) = info.size;
@@ -815,7 +824,40 @@ pub(crate) struct FoundFiles {
     pub failed: Vec<FailedFile>,
 }
 
-/// Find all photos in a folder. Fails only if the folder itself cannot be read.
+/// Find all photos and videos that can be imported from a folder. For the folder with the photos of
+/// a memory card, this includes the videos that are elsewhere on the card.
+pub(crate) fn find_at_source(
+    folder: &Path,
+    include_subfolders: bool,
+    progress: &ImportProgress,
+) -> Result<FoundFiles, ServiceError> {
+    let mut found = find_photos(folder, include_subfolders, progress)?;
+    let name = folder.file_name().unwrap_or_default();
+    if !include_subfolders || !name.eq_ignore_ascii_case(CAMERA_FOLDER) {
+        return Ok(found);
+    }
+    let videos = folder.with_file_name(VIDEO_FOLDER);
+    if videos.is_dir() {
+        // Other files there are not interesting, and problems must not hide the photos.
+        match find_photos(&videos, true, progress) {
+            Ok(others) => {
+                let others = others.files.into_iter();
+                found.files.extend(others.filter(|path| is_video(path)));
+            }
+            Err(e) => found.failed.push(FailedFile {
+                path: videos,
+                reason: e.to_string(),
+            }),
+        }
+    }
+    Ok(found)
+}
+
+pub(crate) fn is_video(path: &Path) -> bool {
+    library_format(path).is_ok_and(|format| format.is_video())
+}
+
+/// Find all photos and videos in a folder. Fails only if the folder itself cannot be read.
 pub(crate) fn find_photos(
     folder: &Path,
     include_subfolders: bool,
@@ -844,14 +886,16 @@ fn add_photos(
         let path = entry.path();
         // Does not follow links to folders, which could lead in circles.
         if entry.file_type()?.is_dir() {
+            let parent = folder.file_name().unwrap_or_default();
             if include_subfolders
+                && !is_camera_data(parent, &entry.file_name())
                 && let Err(e) = add_photos(&path, include_subfolders, progress, found)
             {
                 let reason = e.to_string();
                 found.failed.push(FailedFile { path, reason });
             }
         } else if path.is_file() {
-            if supported_format(&path).is_ok() {
+            if library_format(&path).is_ok() {
                 found.files.push(path);
             } else if !sidecar::is_sidecar(&path) {
                 found.unsupported += 1;
@@ -988,6 +1032,35 @@ impl StoredFile {
     }
 }
 
+/// Like [`compute_file_hash`], but can be canceled, because videos can be very large.
+fn hash_file(path: &Path, progress: &ImportProgress) -> Result<String, ServiceError> {
+    let mut hasher = blake3::Hasher::new();
+    read_content(path, progress, |bytes| {
+        hasher.update(bytes);
+        Ok(())
+    })?;
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
+/// Read a file in parts, and return it to ask for more.
+fn read_content(
+    path: &Path,
+    progress: &ImportProgress,
+    mut use_bytes: impl FnMut(&[u8]) -> std::io::Result<()>,
+) -> Result<File, ServiceError> {
+    let mut file = File::open(path)?;
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        if progress.is_cancelled() {
+            return Err(ServiceError::Cancelled);
+        }
+        match file.read(&mut buffer)? {
+            0 => return Ok(file),
+            length => use_bytes(&buffer[..length])?,
+        }
+    }
+}
+
 /// Copy a file and compare the result. Deletes the copy if anything goes wrong.
 fn copy_verified(
     source: &Path,
@@ -997,7 +1070,7 @@ fn copy_verified(
     progress: &ImportProgress,
 ) -> Result<(), ServiceError> {
     let result = copy_content(source, copy, progress).and_then(|()| {
-        if compute_file_hash(path)? == hash {
+        if hash_file(path, progress)? == hash {
             Ok(())
         } else {
             Err(ServiceError::DamagedCopy)
@@ -1015,17 +1088,7 @@ fn copy_content(
     mut copy: File,
     progress: &ImportProgress,
 ) -> Result<(), ServiceError> {
-    let mut original = File::open(source)?;
-    let mut buffer = vec![0; 1 << 20];
-    loop {
-        if progress.is_cancelled() {
-            return Err(ServiceError::Cancelled);
-        }
-        match original.read(&mut buffer)? {
-            0 => break,
-            length => copy.write_all(&buffer[..length])?,
-        }
-    }
+    let original = read_content(source, progress, |bytes| copy.write_all(bytes))?;
     // Not every drive can store it.
     if let Ok(time) = original.metadata()?.modified() {
         let _ = copy.set_modified(time);
@@ -1317,7 +1380,7 @@ mod tests {
         let first = setup.photo("photos/a.png", 1);
         let second = setup.photo("photos/trip/b.png", 2);
         setup.photo("photos/trip/.hidden.png", 3);
-        std::fs::write(setup.path("photos/movie.mp4"), "").unwrap();
+        std::fs::write(setup.path("photos/notes.txt"), "").unwrap();
         std::fs::write(setup.path("photos/broken.jpg"), "no image").unwrap();
 
         let report = setup.import(setup.options("photos"));
@@ -1344,8 +1407,8 @@ mod tests {
     fn test_photos_are_moved_from_a_camera() {
         let setup = Setup::new();
         let source = setup.photo("card/DCIM/100/a.png", 1);
-        let movie = setup.path("card/DCIM/100/movie.mp4");
-        std::fs::write(&movie, "").unwrap();
+        let notes = setup.path("card/DCIM/100/notes.txt");
+        std::fs::write(&notes, "").unwrap();
         let content = std::fs::read(&source).unwrap();
 
         let in_place = ImportJob::new(&setup.catalog, setup.options("card"));
@@ -1357,7 +1420,68 @@ mod tests {
         assert_eq!(std::fs::read(&stored).unwrap(), content);
         assert_eq!(setup.catalog_paths(), [stored]);
         assert!(!source.exists());
-        assert!(movie.exists());
+        assert!(notes.exists());
+    }
+
+    #[test]
+    fn test_videos_of_a_memory_card() {
+        let setup = Setup::new();
+        setup.photo("card/DCIM/100/a.png", 1);
+        setup.photo("card/PRIVATE/M4ROOT/THMBNL/C1T01.png", 2);
+        let videos = [
+            "DCIM/100/a.MOV",
+            "PRIVATE/M4ROOT/CLIP/C1.MP4",
+            "PRIVATE/M4ROOT/SUB/C1S03.MP4",
+        ];
+        for (index, name) in videos.into_iter().enumerate() {
+            let path = setup.path(&format!("card/{name}"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, [index as u8; 3]).unwrap();
+        }
+        let mut options = setup.options_to("card/DCIM", true);
+        options.keywords = vec![vec!["Trip".into()]];
+        let report = setup.import(options.clone());
+        assert_eq!((report.added, report.unsupported), (3, 0), "{report:?}");
+        assert_eq!((report.failed.len(), report.not_removed.len()), (0, 0));
+        let stored = ["C1.MP4", "a.MOV", "a.png"].map(|name| setup.path("library").join(name));
+        assert_eq!(setup.catalog_paths(), stored);
+        // Small versions of videos stay on the card, and other videos are moved like photos.
+        let is_left = videos.map(|name| setup.path(&format!("card/{name}")).exists());
+        assert_eq!(is_left, [false, false, true]);
+
+        let video = setup.catalog.find_by_path(&stored[0]).unwrap().unwrap();
+        assert_eq!((video.format.as_str(), video.width), ("video", 0));
+        assert!(video.captured_at.is_some());
+        let (_, graph) = setup.catalog.get_image(video.id).unwrap();
+        assert!(graph.is_unedited());
+
+        std::fs::copy(&stored[0], setup.path("card/DCIM/100/copy.mp4")).unwrap();
+        let again = setup.import(options);
+        assert_eq!((again.added, again.duplicates), (0, 1), "{again:?}");
+    }
+
+    #[test]
+    fn test_videos_of_a_usb_camera() {
+        let setup = Setup::new();
+        setup.photo("camera/DCIM/100/a.png", 1);
+        setup.photo("camera/PRIVATE/M4ROOT/THMBNL/C1T01.png", 2);
+        setup.photo("camera/PRIVATE/M4ROOT/CLIP/other.png", 3);
+        for name in [
+            "DCIM/100/a.mp4",
+            "PRIVATE/M4ROOT/CLIP/C1.MP4",
+            "Movies/b.mp4",
+        ] {
+            let path = setup.path(&format!("camera/{name}"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, name).unwrap();
+        }
+        let camera = connect_camera(&setup, "camera");
+        let mut options = setup.options_to("", false);
+        options.source = ImportSource::Camera(camera);
+        let report = setup.import(options);
+        assert_eq!((report.added, report.unsupported), (3, 0), "{report:?}");
+        let stored = ["C1.MP4", "a.mp4", "a.png"].map(|name| setup.path("library").join(name));
+        assert_eq!(setup.catalog_paths(), stored);
     }
 
     #[test]
@@ -1677,8 +1801,8 @@ mod tests {
         let second = setup.photo("camera/DCIM/101/a.png", 2);
         let copy = setup.photo("camera/DCIM/101/copy.png", 1);
         setup.photo("camera/Music/cover.png", 3);
-        let movie = setup.path("camera/DCIM/100/movie.mp4");
-        std::fs::write(&movie, "").unwrap();
+        let notes = setup.path("camera/DCIM/100/notes.txt");
+        std::fs::write(&notes, "").unwrap();
         let broken = setup.path("camera/DCIM/100/broken.jpg");
         std::fs::write(&broken, "no image").unwrap();
         let contents = [&first, &second].map(|path| std::fs::read(path).unwrap());
@@ -1716,7 +1840,7 @@ mod tests {
         assert_eq!(report.not_removed, []);
         assert!(!setup.path("camera/DCIM/101/new.png").exists());
         assert!(first.exists() && second.exists() && copy.exists());
-        assert!(movie.exists() && broken.exists());
+        assert!(notes.exists() && broken.exists());
 
         // The temporary folder is gone.
         assert_eq!(std::fs::read_dir(setup.path("library")).unwrap().count(), 3);

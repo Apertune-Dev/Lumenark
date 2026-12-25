@@ -151,6 +151,12 @@ impl LumenarkApp {
             let storage = thumbnails.storage.clone();
             let renderer = Arc::clone(&self.renderer);
             let work = move || {
+                if image.format.is_video() {
+                    return Ok(LoadedThumbnail {
+                        is_missing: !image.path.exists(),
+                        image: None,
+                    });
+                }
                 let is_missing = !image.path.exists();
                 let image = match storage.load(&renderer, &image, &graph) {
                     Ok(image) => Some(renderer.display().convert_srgb(image)),

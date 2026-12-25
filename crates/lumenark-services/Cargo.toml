@@ -21,6 +21,7 @@ chrono = { workspace = true }
 flate2 = { workspace = true }
 image = { workspace = true }
 mtp-rs = { workspace = true }
+open = { workspace = true }
 pollster = { workspace = true }
 reqwest = { workspace = true }
 same-file = { workspace = true }

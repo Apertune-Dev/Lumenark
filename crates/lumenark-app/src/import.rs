@@ -30,6 +30,8 @@ pub struct ImportSettings {
     pub only_new: bool,
     /// Make JPEG files a part of the RAW photo with the same name.
     pub combines_pairs: bool,
+    /// Offer videos as well.
+    pub includes_videos: bool,
 }
 
 impl Default for ImportSettings {
@@ -42,6 +44,7 @@ impl Default for ImportSettings {
             removes_source: false,
             only_new: false,
             combines_pairs: true,
+            includes_videos: true,
         }
     }
 }

@@ -16,6 +16,7 @@ use crate::error::ServiceError;
 use crate::pairs::pair_files;
 use crate::photo_import::{
     FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource, find_photos,
+    is_video,
 };
 
 /// A JPEG waits this long for a RAW file that is still being written.
@@ -299,7 +300,11 @@ impl Watcher {
         );
         let found = match found {
             Ok(_) if self.progress.is_cancelled() => return Vec::new(),
-            Ok(found) => found,
+            Ok(mut found) => {
+                // Videos are written for minutes, so nobody knows when they are complete.
+                found.files.retain(|path| !is_video(path));
+                found
+            }
             Err(e) => {
                 self.problem = Some(e.to_string());
                 return Vec::new();

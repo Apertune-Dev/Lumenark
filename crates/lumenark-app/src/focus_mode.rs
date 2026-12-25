@@ -56,7 +56,8 @@ impl LumenarkApp {
     pub(crate) fn can_focus(&self) -> bool {
         match self.module {
             Module::Library => {
-                self.library.selection.current.is_some()
+                let current = self.library.selection.current;
+                current.is_some_and(|id| !self.library.is_video(id))
                     && !self.compare_active
                     && !self.import.is_choosing()
                     && !self.tether.is_live()

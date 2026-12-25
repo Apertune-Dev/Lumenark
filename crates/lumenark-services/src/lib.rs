@@ -80,6 +80,7 @@ mod trash;
 mod upright;
 mod usb_camera;
 mod validation;
+mod video_player;
 mod watched_folder;
 mod xmp;
 
@@ -190,4 +191,5 @@ pub use trash::{SystemTrash, TrashFailure, TrashMover, TrashReport};
 pub use upright::UprightSearch;
 pub use usb_camera::UsbCamera;
 pub use validation::validate_develop_preset;
+pub use video_player::play_video;
 pub use watched_folder::{NewPhotoOptions, WatchOptions, WatchUpdate, WatchedFolder};

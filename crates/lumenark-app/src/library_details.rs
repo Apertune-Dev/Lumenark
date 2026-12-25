@@ -6,7 +6,7 @@ use lumenark_core::{ColorLabel, Flag, ImageId, Place};
 use crate::app::LumenarkApp;
 use crate::library_filter::{ui_label_button, ui_stars};
 use crate::library_sidebar::Node;
-use crate::library_view::{LibraryView, PhotoAction, photo_count};
+use crate::library_view::{LibraryView, PhotoAction, file_count};
 use crate::shortcuts::ShortcutAction;
 
 /// How many existing keywords are suggested.
@@ -38,19 +38,25 @@ impl LumenarkApp {
         let images: Vec<_> = ids.iter().filter_map(|id| library.image(*id)).collect();
         let Some(&first) = images.first() else {
             ui.weak("Select a photo to rate it or to add it to folders.");
-            ui.weak("Double-click a photo to edit it.");
+            ui.weak("Double-click a photo to edit it, or a video to play it.");
             return;
         };
 
         let mut action = None;
+        let has_photos = images.iter().any(|image| !image.format.is_video());
         if images.len() == 1 {
             ui.strong(&first.filename);
         } else {
-            ui.strong(photo_count(images.len()));
+            let videos = images.iter().filter(|image| image.format.is_video());
+            ui.strong(file_count(images.len(), videos.count()));
         }
         ui.horizontal(|ui| {
-            if ui.button("Open").on_hover_text("Edit this photo").clicked() {
+            let hint = self.library.open_hint(first.id);
+            if ui.button("Open").on_hover_text(hint).clicked() {
                 action = Some(PhotoAction::Open);
+            }
+            if !has_photos {
+                return;
             }
             let hint = "Export the selected photos";
             if ui.button("Export…").on_hover_text(hint).clicked() {
@@ -110,7 +116,7 @@ impl LumenarkApp {
         self.library.ui_keywords(ui, &mut editor, &ids, &mut action);
         self.library.keyword_editor = editor;
         let hint = "Let AI find keywords for the selected photos";
-        if ui.button("Suggest keywords").on_hover_text(hint).clicked() {
+        if has_photos && ui.button("Suggest keywords").on_hover_text(hint).clicked() {
             action = Some(PhotoAction::AutoTag);
         }
 
@@ -133,8 +139,10 @@ impl LumenarkApp {
                 ui.weak("Date");
                 ui.label(time.format("%Y-%m-%d %H:%M:%S").to_string());
             }
-            ui.weak("Size");
-            ui.label(format!("{}×{}", first.width, first.height));
+            if first.width > 0 {
+                ui.weak("Size");
+                ui.label(format!("{}×{}", first.width, first.height));
+            }
         }
 
         ui.separator();

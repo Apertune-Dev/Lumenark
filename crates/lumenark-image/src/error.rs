@@ -35,6 +35,9 @@ pub enum ImageError {
         source: image::ImageError,
     },
 
+    #[error("{0} is a video. Open it from the Library to play it in another program")]
+    Video(PathBuf),
+
     #[error("Unsupported image format: {0}")]
     UnsupportedFormat(String),
 
