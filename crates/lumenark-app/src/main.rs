@@ -52,6 +52,7 @@ mod ready_photos;
 mod repair_search;
 mod repair_tool;
 mod screen_colors;
+mod screen_hdr;
 mod screen_map;
 mod screen_settings;
 mod second_window;

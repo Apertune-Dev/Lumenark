@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use half::f16;
 use image::RgbaImage;
 use lumenark_core::{
     Adjustments, EditGraph, Geometry, Layer, LayerType, LensCorrection, Mask, MaskImage,
@@ -17,6 +18,7 @@ use crate::dust;
 use crate::error::ImageError;
 use crate::gpu::{GpuHistogram, GpuRenderer, GpuSource};
 use crate::grade;
+use crate::hdr;
 use crate::histogram::Histogram;
 use crate::lens::Warp;
 use crate::linear_image::LinearImage;
@@ -111,10 +113,15 @@ impl Photo {
 
 /// A rendered preview, wherever it was made.
 pub enum Preview {
-    /// Colors for the screen, decoded like sRGB after multiplying them by alpha.
+    /// Colors for the screen, encoded and then multiplied by alpha.
     Texture(wgpu::Texture),
     /// Colors for the screen, with separate alpha.
     Image(RgbaImage),
+    /// Like `Texture`, for a window with a high dynamic range.
+    Bright {
+        size: [u32; 2],
+        pixels: Vec<[f16; 4]>,
+    },
 }
 
 /// A histogram that is being calculated.
@@ -270,6 +277,10 @@ impl Renderer {
         let patches = photo.patches(&graph.repairs);
         self.without_failing_effects(photo, graph, |plan| {
             let mut plan = plan.clone();
+            // A print is never brighter than its paper.
+            if display.headroom().is_some() && !self.has_proof() {
+                plan.brighten();
+            }
             if let Some(mask) = shown_mask {
                 plan.show_mask(mask);
             }
@@ -297,7 +308,13 @@ impl Renderer {
         })
         .unwrap_or_else(|| {
             let image = cpu::render_plan(&photo.repaired(patches), plan, view)?;
-            Ok(Preview::Image(display.convert(&image)))
+            Ok(match display.headroom() {
+                Some(headroom) => Preview::Bright {
+                    size: image.dimensions().into(),
+                    pixels: hdr::for_screen(&image, headroom),
+                },
+                None => Preview::Image(display.convert(&image)),
+            })
         })
     }
 
@@ -357,6 +374,18 @@ impl Renderer {
     /// Render everything the crop contains at full resolution.
     pub fn render_full(&self, photo: &Photo, graph: &EditGraph) -> Result<LinearImage, ImageError> {
         self.render_full_plan(photo, graph, &photo.plan(graph)?)
+    }
+
+    /// Like [`render_full`](Self::render_full), but highlights can be brighter than white, for
+    /// files with a high dynamic range.
+    pub fn render_full_bright(
+        &self,
+        photo: &Photo,
+        graph: &EditGraph,
+    ) -> Result<LinearImage, ImageError> {
+        let mut plan = photo.plan(graph)?;
+        plan.brighten();
+        self.render_full_plan(photo, graph, &plan)
     }
 
     fn render_full_plan(

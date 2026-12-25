@@ -59,8 +59,10 @@ pub enum Operation {
     Look(Arc<Look>),
     /// Correct the colors of a camera.
     HueTable(Arc<HueTable>),
-    /// Replace every color, which must be for a display.
+    /// Replace every color, which must be for a display. Light above white counts as white.
     ColorTable(Arc<ColorTable>),
+    /// The same, but light above white stays brighter.
+    BrightColorTable(Arc<ColorTable>),
     /// Mix the visible color with the same amount of another one, in linear
     /// light. Colors brighter than white count as white, so that overexposed
     /// areas get the same tint as others.
@@ -191,6 +193,22 @@ impl Plan {
             geometry: graph.geometry,
             steps,
         })
+    }
+
+    /// Change the plan so that highlights become brighter than white, for a high dynamic range.
+    pub fn brighten(&mut self) {
+        for step in &mut self.steps {
+            let Step::Apply(operation, _) = step else {
+                continue;
+            };
+            match operation {
+                Operation::Look(look) => *look = Arc::new(look.extended()),
+                Operation::ColorTable(table) => {
+                    *operation = Operation::BrightColorTable(Arc::clone(table));
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Color the area that `mask` selects, on top of all edits.

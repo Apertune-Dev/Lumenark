@@ -20,6 +20,8 @@ moxcms = { workspace = true }
 tiff = { workspace = true }
 image-webp = { workspace = true }
 jpeg-encoder = { workspace = true }
+avif-serialize = { workspace = true }
+rav1e = { workspace = true }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }
 chrono = { workspace = true }

@@ -23,6 +23,8 @@ mod error;
 mod focus;
 mod gpu;
 mod grade;
+mod hdr;
+mod hdr_file;
 mod highlights;
 mod histogram;
 mod hot_pixels;
@@ -62,7 +64,10 @@ pub use decode::{
 };
 pub use detail::{apply_denoise, sharpen_for_export};
 pub use display::Display;
-pub use encode::{BitDepth, EncodeOptions, copy_file, encode_image, encode_image_to_memory};
+pub use encode::{
+    BitDepth, EncodeOptions, copy_file, encode_hdr_image, encode_image, encode_image_to_memory,
+    supports_hdr,
+};
 pub use error::ImageError;
 pub use gpu::GpuRenderer;
 pub use grade::hue_color;

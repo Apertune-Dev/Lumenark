@@ -175,6 +175,10 @@ impl LumenarkApp {
                 if self.settings.ui_screens(ui, &screens) {
                     self.apply_screen();
                 }
+                next_title(ui, "High dynamic range");
+                if self.ui_hdr_settings(ui) {
+                    self.save_settings();
+                }
                 next_title(ui, "Soft proof");
                 if self.settings.ui_soft_proof(ui) {
                     self.apply_soft_proof();

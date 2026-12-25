@@ -9,6 +9,7 @@ use eframe::egui::{
 use eframe::egui_wgpu::RenderState;
 use lumenark_image::{Display, Preview, View};
 use lumenark_services::{ImageSession, PhotoKey, Renderer, Shown};
+use wgpu::util::DeviceExt;
 
 use crate::background::Background;
 use crate::tasks::TaskError;
@@ -58,6 +59,11 @@ struct Rendered {
 
 enum RenderedImage {
     Texture(wgpu::Texture),
+    /// Like it, with four numbers of 16 bits for each pixel.
+    Bright {
+        size: [u32; 2],
+        content: Vec<u8>,
+    },
     Image(ColorImage),
 }
 
@@ -289,7 +295,13 @@ impl PreviewTexture {
         is_draft: bool,
     ) {
         let texture = match image {
-            RenderedImage::Texture(texture) => self.show_gpu_texture(&texture),
+            RenderedImage::Texture(texture) => {
+                // The preview has exactly one pixel per screen pixel.
+                self.show_gpu_texture(&texture, wgpu::FilterMode::Nearest)
+            }
+            RenderedImage::Bright { size, content } => {
+                self.show_bright_image(size, &content, is_draft)
+            }
             RenderedImage::Image(image) => Some(self.show_cpu_image(ctx, image, is_draft)),
         };
         self.current = texture.map(|texture| {
@@ -302,11 +314,49 @@ impl PreviewTexture {
         });
     }
 
-    fn show_gpu_texture(&mut self, texture: &wgpu::Texture) -> Option<TextureId> {
+    /// `egui` has no images that are brighter than white.
+    fn show_bright_image(
+        &mut self,
+        [width, height]: [u32; 2],
+        content: &[u8],
+        is_draft: bool,
+    ) -> Option<TextureId> {
+        let state = self.render_state.as_ref()?;
+        let descriptor = wgpu::TextureDescriptor {
+            label: Some("bright preview"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        };
+        let texture = state.device.create_texture_with_data(
+            &state.queue,
+            &descriptor,
+            wgpu::util::TextureDataOrder::LayerMajor,
+            content,
+        );
+        let filter = if is_draft {
+            wgpu::FilterMode::Linear
+        } else {
+            wgpu::FilterMode::Nearest
+        };
+        self.show_gpu_texture(&texture, filter)
+    }
+
+    fn show_gpu_texture(
+        &mut self,
+        texture: &wgpu::Texture,
+        filter: wgpu::FilterMode,
+    ) -> Option<TextureId> {
         let state = self.render_state.as_ref()?;
         let view = texture.create_view(&Default::default());
-        // The preview has exactly one pixel per screen pixel.
-        let filter = wgpu::FilterMode::Nearest;
         let mut egui_renderer = state.renderer.write();
 
         let slot = match self.gpu_slot {
@@ -351,6 +401,11 @@ impl From<Preview> for RenderedImage {
     fn from(preview: Preview) -> Self {
         match preview {
             Preview::Texture(texture) => Self::Texture(texture),
+            Preview::Bright { size, pixels } => {
+                let values = pixels.iter().flatten();
+                let content = values.flat_map(|value| value.to_ne_bytes()).collect();
+                Self::Bright { size, content }
+            }
             Preview::Image(image) => {
                 let size = [image.width() as usize, image.height() as usize];
                 Self::Image(ColorImage::from_rgba_unmultiplied(size, image.as_raw()))

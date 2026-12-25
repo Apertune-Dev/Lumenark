@@ -34,6 +34,9 @@ pub enum ImageError {
     #[error("CMYK profiles do not work with {0} files. Choose JPEG or TIFF")]
     CmykFormat(lumenark_core::ImageFormat),
 
+    #[error("Files with a high dynamic range must be JPEG or AVIF, and have no own color profile")]
+    HdrFormat,
+
     #[error("Cannot render this edit yet: {0}")]
     UnsupportedEdit(String),
 

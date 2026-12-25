@@ -1439,8 +1439,6 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.38.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e82e660b4546ed85f3130a3aed566861d59fa3b01ed2dc61c42b63224c64088e"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -3101,6 +3099,7 @@ name = "lumenark-image"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "avif-serialize",
  "bytemuck",
  "chrono",
  "flashraw",
@@ -3113,6 +3112,7 @@ dependencies = [
  "lumenark-core",
  "moxcms",
  "pollster 0.4.0",
+ "rav1e",
  "roxmltree",
  "tempfile",
  "thiserror 2.0.21",
@@ -3170,6 +3170,8 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "tracing",
+ "wayland-client",
+ "wayland-protocols",
  "windows-sys 0.61.2",
  "x11rb",
 ]
@@ -3284,6 +3286,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ea1f30cedd69f0a2954655f7188c6a834246d2bcf1e315e2ac40c4b24dc9519"
 dependencies = [
  "cfg-if",
+ "rayon",
 ]
 
 [[package]]

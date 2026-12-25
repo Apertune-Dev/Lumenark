@@ -17,6 +17,8 @@ safe Rust wrappers but are flagged below.
 | UI framework | `egui` / `eframe` | MIT OR Apache-2.0 | **CONFIRMED** — see `ui-framework-decision.md` |
 | Dockable panels | `egui_dock` (`serde`) | MIT | Panel layout system. The feature stores the layout |
 | Extra widgets | `egui_extras` | MIT OR Apache-2.0 | Tables, spinners, date picker |
+| Windows with a high dynamic range | `egui-wgpu` with changes, in `vendor/egui-wgpu/` | MIT OR Apache-2.0 | A copy, because `egui` only has windows with 8 bits (ADR-037). Update it together with `egui` |
+| Dynamic range of screens on Wayland | `wayland-client`, `wayland-protocols` | MIT | Already used by `winit`. Pure Rust |
 | Native file dialogs | `rfd` | MIT | Async, cross-platform |
 | Global hotkeys | `global-hotkey` | Apache-2.0 | System-wide shortcuts (optional) |
 
@@ -28,7 +30,7 @@ safe Rust wrappers but are flagged below.
 | Shader parameters | `bytemuck` | Zlib OR Apache-2.0 OR MIT | Typed data to GPU buffers |
 | Waiting for GPU setup | `pollster` | Apache-2.0 OR MIT | Runs `wgpu` async calls without a runtime |
 | Image types & basic ops | `image` | MIT OR Apache-2.0 | Decode/encode JPEG, PNG, WebP, TIFF, AVIF, etc. |
-| AVIF encoding (via `image`) | `ravif` + `rav1e` | BSD-3-Clause / BSD-2-Clause | Pure-Rust AVIF encoder. Pulled in by the `avif` feature of `image`. 8-bit encode only. Lumenark adds the ICC profile |
+| AVIF encoding (via `image`) | `ravif` + `rav1e` | BSD-3-Clause / BSD-2-Clause | Pure-Rust AVIF encoder. Pulled in by the `avif` feature of `image`. 8-bit encode only. Lumenark adds the ICC profile, and uses `rav1e` with `avif-serialize` (BSD-3-Clause) directly for 10 bits and HDR (ADR-037) |
 | 16-bit floating point | `half` | MIT OR Apache-2.0 | Pixels of photos (ADR-018). Also used by `wgpu` |
 | RAW decoding | `flashraw` (`rayon`, `simd`) | MIT OR Apache-2.0 | Decodes and develops RAW files. Pure Rust (ADR-016) |
 | Color science | `palette` | MIT OR Apache-2.0 | Color spaces, conversions, LAB/LCH |

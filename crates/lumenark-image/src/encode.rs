@@ -11,11 +11,12 @@ use image::codecs::png::PngEncoder;
 use image::error::EncodingError;
 use image::{ImageEncoder, RgbImage, RgbaImage};
 use image_webp::WebPEncoder;
-use lumenark_core::ImageFormat;
+use lumenark_core::{ExportColor, ImageFormat};
 use tracing::debug;
 
 use crate::embed_xmp;
 use crate::error::ImageError;
+use crate::hdr_file;
 use crate::linear_image::LinearImage;
 use crate::metadata::Metadata;
 use crate::output_color::OutputColor;
@@ -40,13 +41,16 @@ pub struct EncodeOptions {
     pub jpeg_quality: u8,
     /// Bits per channel of PNG and TIFF files. JPEG files always have 8.
     pub bit_depth: BitDepth,
+    /// Whether the file should have highlights that are brighter than white. See
+    /// [`encode_hdr_image`].
+    pub is_hdr: bool,
 }
 
 /// Encode an image to a file.
 ///
 /// The format is determined from the file extension. JPEG, PNG, TIFF, WebP
-/// (lossless), and AVIF are supported. AVIF is 8-bit only (accepted
-/// limitation, see docs/roadmap.md). DNG export is handled separately in
+/// (lossless), and AVIF are supported. AVIF has 8 bits here,
+/// and 10 with a high dynamic range (see [`encode_hdr_image`]). DNG export is handled separately in
 /// `lumenark-services` as a file copy, not an encode. The image is written
 /// to a temporary file in the same folder, which replaces `path` only once
 /// it is complete. If anything fails, a file that was already at `path`
@@ -68,20 +72,76 @@ pub fn encode_image(
     let format = detect_format(path)?;
     validate_export_format(format)?;
     options.color.check_format(format)?;
+    write_file(path, |writer| {
+        write_image(image, metadata, format, options, writer)
+    })?;
 
+    debug!(path = %path.display(), "Image encoded successfully");
+    Ok(())
+}
+
+/// Whether [`encode_hdr_image`] can write files of this format with these colors.
+pub fn supports_hdr(format: ImageFormat, color: &ExportColor) -> bool {
+    match format {
+        // The light itself, whose color space is always the same.
+        ImageFormat::Avif => true,
+        // Together with the usual photo.
+        ImageFormat::Jpeg => matches!(color, ExportColor::Standard(_)),
+        _ => false,
+    }
+}
+
+/// Encode a photo with a high dynamic range to a file, like [`encode_image`].
+///
+/// `bright` can contain light that is brighter than white. JPEG files also contain `standard`, the
+/// same photo without that, for apps and screens that cannot show more. AVIF files do not need it.
+/// The files have no transparency.
+pub fn encode_hdr_image(
+    standard: Option<&LinearImage>,
+    bright: &LinearImage,
+    metadata: &Metadata,
+    path: &Path,
+    options: EncodeOptions,
+) -> Result<(), ImageError> {
+    let format = detect_format(path)?;
+    let quality = options.jpeg_quality;
+    match (format, standard, &options.color) {
+        (ImageFormat::Avif, ..) => {
+            let metadata = metadata.with_color_space(false);
+            let file = hdr_file::avif(bright, quality, metadata.exif())
+                .map_err(|e| encoding_error(image::ImageFormat::Avif, e));
+            write_file(path, |writer| {
+                write_with_xmp(file?, &metadata, format, writer)
+            })
+        }
+        (ImageFormat::Jpeg, Some(standard), OutputColor::Standard(color_space)) => {
+            let metadata = metadata.with_color_space(options.color.is_srgb());
+            let xmp = metadata.xmp();
+            let file = standard_jpeg(standard, &metadata, &options).and_then(|file| {
+                let images = [standard, bright];
+                hdr_file::jpeg(&file, xmp.as_deref(), images, *color_space, quality)
+                    .map_err(|e| encoding_error(image::ImageFormat::Jpeg, e))
+            });
+            write_file(path, |writer| Ok(writer.write_all(&file?)?))
+        }
+        _ => Err(ImageError::HdrFormat),
+    }
+}
+
+/// Write a file completely before it replaces the one at `path`.
+fn write_file(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<&mut File>) -> image::ImageResult<()>,
+) -> Result<(), ImageError> {
     let mut temporary = TemporaryFile::next_to(path)?;
     let mut writer = BufWriter::new(&mut temporary.file);
-    write_image(image, metadata, format, options, &mut writer).map_err(|source| {
-        ImageError::Encode {
-            path: path.to_path_buf(),
-            source,
-        }
+    write(&mut writer).map_err(|source| ImageError::Encode {
+        path: path.to_path_buf(),
+        source,
     })?;
     writer.flush()?;
     drop(writer);
     temporary.replace(path)?;
-
-    debug!(path = %path.display(), "Image encoded successfully");
     Ok(())
 }
 
@@ -139,13 +199,7 @@ fn write_image(
             write_with_xmp(file, &metadata, format, writer)
         }
         ImageFormat::Jpeg => {
-            // JPEG has no alpha channel.
-            let rgb: RgbImage =
-                image::DynamicImage::ImageRgba8(image.encode_file_8(&encoder)).into_rgb8();
-            let mut file = Vec::new();
-            let mut jpeg = JpegEncoder::new_with_quality(&mut file, options.jpeg_quality);
-            add_metadata(&mut jpeg, metadata.jpeg_exif(), profile)?;
-            rgb.write_with_encoder(jpeg)?;
+            let file = standard_jpeg(image, &metadata, &options)?;
             write_with_xmp(file, &metadata, format, writer)
         }
         ImageFormat::Webp => {
@@ -204,6 +258,22 @@ fn write_image(
             write_with_xmp(file, &metadata, format, writer)
         }
     }
+}
+
+/// A JPEG file with red, green, and blue, without XMP.
+fn standard_jpeg(
+    image: &LinearImage,
+    metadata: &Metadata,
+    options: &EncodeOptions,
+) -> image::ImageResult<Vec<u8>> {
+    let encoder = options.color.encoder();
+    // JPEG has no alpha channel.
+    let rgb: RgbImage = image::DynamicImage::ImageRgba8(image.encode_file_8(&encoder)).into_rgb8();
+    let mut file = Vec::new();
+    let mut jpeg = JpegEncoder::new_with_quality(&mut file, options.jpeg_quality);
+    add_metadata(&mut jpeg, metadata.jpeg_exif(), options.color.icc_data())?;
+    rgb.write_with_encoder(jpeg)?;
+    Ok(file)
 }
 
 /// A JPEG file with four inks, which the encoder of `image` cannot write.
@@ -355,6 +425,7 @@ mod tests {
             jpeg_quality,
             color: OutputColor::Standard(ColorSpace::Srgb),
             bit_depth: BitDepth::Eight,
+            is_hdr: false,
         }
     }
     use crate::linear_image::Rgba16Image;
@@ -606,6 +677,67 @@ mod tests {
         }
     }
 
+    /// Grey steps up to 8 times as bright as white, and a red one.
+    fn bright_image() -> LinearImage {
+        let steps = [0.0, 0.18, 1.0, 1.5, 4.0, 8.0];
+        let pixels = (0..64 * 192).map(|i| {
+            let light = match steps.get(i % 192 / 24) {
+                Some(light) => [*light; 3],
+                None => [2.0, 0.1, 0.1],
+            };
+            let [r, g, b] = light.map(half::f16::from_f32);
+            [r, g, b, half::f16::ONE]
+        });
+        LinearImage::from_pixels(192, 64, pixels.collect()).unwrap()
+    }
+
+    #[test]
+    fn test_hdr_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let bright = bright_image();
+        let standard = LinearImage::from(bright.to_rgba8());
+        let options = EncodeOptions {
+            color: OutputColor::Standard(ColorSpace::DisplayP3),
+            ..with_quality(95)
+        };
+        let encode = |name: &str| {
+            let path = dir.path().join(name);
+            let metadata = Metadata::default();
+            encode_hdr_image(Some(&standard), &bright, &metadata, &path, options.clone())
+                .map(|()| std::fs::read(path).unwrap())
+        };
+        let contains = |file: &[u8], part: &[u8]| file.windows(part.len()).any(|p| p == part);
+
+        let avif = encode("a.avif").unwrap();
+        // Primaries, curve, and matrix as numbers.
+        assert!(contains(&avif, b"nclx\0\x09\0\x10\0\x09\x80"));
+        assert!(contains(&avif, b"clli"));
+
+        let jpeg = encode("a.jpg").unwrap();
+        assert!(contains(&jpeg, b"hdrgm:Version=\"1.0\""));
+        assert!(contains(&jpeg, b"MPF\0"));
+        // Other apps show the usual photo.
+        let shown = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+        assert_eq!(shown.dimensions(), (192, 64));
+        assert!(shown.get_pixel(110, 30).0.iter().all(|value| *value > 250));
+        // The second image is where the list says, and has half the size.
+        let list = jpeg.windows(4).position(|part| part == b"MPF\0").unwrap() + 4;
+        let number = |position: usize| {
+            u32::from_be_bytes(jpeg[position..position + 4].try_into().unwrap()) as usize
+        };
+        let second = list + 50 + 16;
+        let (length, start) = (number(second + 4), list + number(second + 8));
+        assert_eq!(number(list + 50 + 4), start);
+        assert_eq!(start + length, jpeg.len());
+        let map = image::load_from_memory(&jpeg[start..]).unwrap().to_rgb8();
+        assert_eq!(map.dimensions(), (96, 32));
+        let gain = |x: u32| map.get_pixel(x, 15)[0];
+        assert!(gain(6) < 10 && gain(42) > 60 && gain(54) > gain(42) + 50);
+
+        assert!(matches!(encode("a.png"), Err(ImageError::HdrFormat)));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
     #[test]
     fn test_encode_dng_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
@@ -632,6 +764,7 @@ mod tests {
             jpeg_quality: 90,
             color: OutputColor::Standard(ColorSpace::Srgb),
             bit_depth: BitDepth::Sixteen,
+            is_hdr: false,
         };
         encode_image(&image.into(), &Metadata::default(), &path, options).unwrap();
 
@@ -818,6 +951,7 @@ mod tests {
                 color: OutputColor::Standard(color_space),
                 jpeg_quality: 90,
                 bit_depth: BitDepth::Sixteen,
+                is_hdr: false,
             };
             encode_image(&image, &Metadata::default(), &path, options).unwrap();
             let actual = crate::decode_image(&path).unwrap().image.get(0, 0);
@@ -843,6 +977,7 @@ mod tests {
             color: OutputColor::Standard(ColorSpace::ProPhotoRgb),
             jpeg_quality: 90,
             bit_depth: BitDepth::Sixteen,
+            is_hdr: false,
         };
         encode_image(&decoded.image, &decoded.metadata, &path, options).unwrap();
 

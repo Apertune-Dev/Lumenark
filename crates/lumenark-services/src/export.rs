@@ -10,8 +10,8 @@ use lumenark_core::{
     WatermarkConfig,
 };
 use lumenark_image::{
-    EncodeOptions, ExifInfo, Metadata, Photo, Renderer, apply_watermark, copy_file, encode_image,
-    resize_image, sharpen_for_export,
+    EncodeOptions, ExifInfo, LinearImage, Metadata, Photo, Renderer, apply_watermark, copy_file,
+    encode_hdr_image, encode_image, resize_image, sharpen_for_export,
 };
 use same_file::Handle;
 use serde::{Deserialize, Serialize};
@@ -195,7 +195,20 @@ impl ExportJob {
             return self.copy_as_dng(&path);
         }
 
-        let mut image = renderer.render_full(&self.photo, &self.graph)?;
+        let image = self.finish(renderer.render_full(&self.photo, &self.graph)?)?;
+        let metadata = self.exported_metadata()?;
+        if self.options.is_hdr {
+            let bright = self.finish(renderer.render_full_bright(&self.photo, &self.graph)?)?;
+            encode_hdr_image(Some(&image), &bright, &metadata, &path, self.options)?;
+        } else {
+            encode_image(&image, &metadata, &path, self.options)?;
+        }
+        info!(path = %path.display(), "Exported image");
+        Ok(ExportOutcome::Written(path))
+    }
+
+    /// Everything that happens to the pixels after the edits.
+    fn finish(&self, mut image: LinearImage) -> Result<LinearImage, ServiceError> {
         if let Some(target) = self.resize {
             image = resize_image(&image, target);
         }
@@ -205,10 +218,7 @@ impl ExportJob {
         if let Some(watermark) = &self.watermark {
             apply_watermark(&mut image, watermark)?;
         }
-        let metadata = self.exported_metadata()?;
-        encode_image(&image, &metadata, &path, self.options)?;
-        info!(path = %path.display(), "Exported image");
-        Ok(ExportOutcome::Written(path))
+        Ok(image)
     }
 
     fn exported_metadata(&self) -> Result<Metadata, ServiceError> {

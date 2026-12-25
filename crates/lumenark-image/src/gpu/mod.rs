@@ -217,8 +217,10 @@ impl GpuRenderer {
         let mut pool = self.lock();
         let shown = self.catch_errors(|| {
             let output = working_texture(&self.device, view.output);
-            let matrix = display.matrix().map(|[r, g, b]| [r, g, b, 0.0]);
-            let matrix = self.buffer(&matrix, wgpu::BufferUsages::UNIFORM);
+            let [red, green, blue] = display.matrix().map(|[r, g, b]| [r, g, b, 0.0]);
+            let headroom = [display.headroom().unwrap_or(0.0), 0.0, 0.0, 0.0];
+            let params = [red, green, blue, headroom];
+            let params = self.buffer(&params, wgpu::BufferUsages::UNIFORM);
             let table = self.buffer(display.table(), wgpu::BufferUsages::STORAGE);
             let mut encoder = self.device.create_command_encoder(&Default::default());
             dispatch(
@@ -228,7 +230,7 @@ impl GpuRenderer {
                 &[
                     wgpu::BindingResource::TextureView(&linear.create_view(&Default::default())),
                     wgpu::BindingResource::TextureView(&output.create_view(&Default::default())),
-                    matrix.as_entire_binding(),
+                    params.as_entire_binding(),
                     table.as_entire_binding(),
                 ],
                 view.output,

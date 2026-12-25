@@ -27,6 +27,9 @@ pub struct ExportPreset {
     pub jpeg_quality: u8,
     /// Whether PNG and TIFF have 16 bits per channel instead of 8.
     pub is_16_bits: bool,
+    /// Whether JPEG and AVIF have highlights that are brighter than white.
+    #[serde(default)]
+    pub is_hdr: bool,
     /// Target color space.
     pub color_space: ExportColor,
     /// Optional resize applied before encoding.
@@ -57,6 +60,7 @@ impl ExportPreset {
         self.format == current.format
             && self.jpeg_quality == current.jpeg_quality
             && self.is_16_bits == current.is_16_bits
+            && self.is_hdr == current.is_hdr
             && self.color_space == current.color_space
             && self.resize == current.resize
             && self.output_sharpening == current.output_sharpening
@@ -110,6 +114,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Tiff,
             jpeg_quality: 95,
             is_16_bits: true,
+            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
             resize: None,
             output_sharpening: None,
@@ -124,6 +129,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 80,
             is_16_bits: false,
+            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(1080)),
             output_sharpening: Some(OutputSharpening {
@@ -141,6 +147,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 85,
             is_16_bits: false,
+            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(2048)),
             output_sharpening: Some(OutputSharpening {
@@ -158,6 +165,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Webp,
             jpeg_quality: 85,
             is_16_bits: false,
+            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(2048)),
             output_sharpening: Some(OutputSharpening {
@@ -175,6 +183,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Tiff,
             jpeg_quality: 95,
             is_16_bits: true,
+            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
             resize: None,
             output_sharpening: Some(OutputSharpening {
@@ -192,6 +201,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 95,
             is_16_bits: false,
+            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
             resize: None,
             output_sharpening: Some(OutputSharpening {
@@ -209,6 +219,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 75,
             is_16_bits: false,
+            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(1024)),
             output_sharpening: Some(OutputSharpening {
@@ -226,6 +237,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Dng,
             jpeg_quality: 95,
             is_16_bits: true,
+            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
             resize: None,
             output_sharpening: None,

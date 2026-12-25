@@ -12,7 +12,7 @@ that parts of milestones 4 to 6 did not work. Those are fixed in
 [fix-review-findings](../openspec/changes/fix-review-findings/).
 
 The desktop app can organize RAW, JPEG, and PNG photos, edit them, and export them as
-JPEG, PNG, TIFF, WebP, or AVIF (8-bit) with their metadata, with 16 bits per channel from start to end.
+JPEG, PNG, TIFF, WebP, or AVIF (8-bit, or 10-bit with HDR) with their metadata, with 16 bits per channel from start to end.
 DNG export copies the original RAW file. Mass export from the Library supports presets
 (Instagram, Web, Print, Email, DNG Archive) with resize and overwrite policies:
 
@@ -121,6 +121,7 @@ fallback. There is no release yet.
 | Rec. 2020 and own export profiles | Exports in Rec. 2020 or in an ICC file of the user, for example of a print lab. Soft proofs convert colors in the same way | 🔍 Implemented, needs checking by hand with the profile of a real print lab ([change](../openspec/changes/export-profiles/)) |
 | CMYK, black point, and ICC files in backups | Exports (JPEG and TIFF) and soft proofs with CMYK profiles, black point compensation, and backups with the ICC files that settings and presets use | 🔍 Implemented, needs checking by hand with the profile of a real print lab ([change](../openspec/changes/cmyk-black-point-backup/)) |
 | Screen detection | Uses the profile that is set in the system for each screen, also in the second window. Photos have the colors of Display P3 on Macs | 🔍 Implemented, needs checking by hand on Windows and macOS with two screens ([change](../openspec/changes/screen-detection/)) |
+| High dynamic range | Highlights brighter than white on HDR screens, and HDR exports as JPEG (Ultra HDR) and AVIF (HDR10) | 🔍 Implemented and tried in GNOME 50 without a real screen. Needs checking by hand on HDR screens with Fedora, Ubuntu, Windows, and macOS ([change](../openspec/changes/high-dynamic-range/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -144,7 +145,9 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Table-based profiles of screens are sampled as an approximation. On Wayland, the app assumes that the desktop converts colors from sRGB. After moving a window to another screen, its colors change once the pointer is over it. Thumbnails of the import view keep the colors of the earlier screen | Unassigned |
 | CMYK photos are opened without their color profile, so their colors are not exact. Soft proofs do not simulate the color of the paper | Unassigned |
 | Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
-| Photos are limited to the colors of sRGB on Wayland, and on Windows with HDR or automatic color management. Highlights are never brighter than white on HDR screens | Unassigned |
+| Photos are limited to the colors of sRGB on Wayland, and on Windows with HDR or automatic color management, unless HDR is turned on in the app | Unassigned |
+| HDR was never tried on a real HDR screen. GNOME does not tell the brightness of the screen, so the user has to choose it. On Linux it needs GNOME 48 or KDE Plasma 6.3, and Mesa 25.1, so it does not work on Ubuntu 24.04 | Before the first release (needs hardware) |
+| There are no separate edits for HDR. The histogram, soft proofs, thumbnails, and layer thumbnails have no highlights brighter than white. HDR files of others are opened without their brighter highlights | Unassigned |
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
 | AI masks can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings | Unassigned |
 | Ollama keyword suggestions remain the only user-facing AI feature. The ONNX foundation has linear tiles, executable health checks, bounded prepared-model caching, halo-aware scale-aware tiling, direct PixelShuffle, both DepthToSpace modes, and opset-11/13 Pad constant, reflection, and edge support. Sixteen generated fixtures pass on CPU and wgpu. An authorized ONNX Model Zoo ×3 graph also executed on CPU/wgpu with independent output checks, but its fixed 224×224 one-channel input needs YCbCr and fixed-tiling design, and its decomposed PixelShuffle leaves direct-export real-model validation open. A generic explicit model-download domain/service implementation has 39 focused offline Unix service tests and 9 domain tests for verified streaming, hashing, cancellation, identity-checked atomic no-overwrite storage, and executable health checks. It remains crate-private with no compiled registry, settings UI, public app boundary, or real catalog entry. Unix staging uses descriptor-relative creation and no-replace rename, identity-checked directory cleanup, verified mode 0700, and staging/final-validation panic cleanup; Windows fails closed before staging pending a native owner-only ACL and Windows validation. Residual pathname TOCTOU, platform atomicity validation, and forcible blocked-filesystem/native-call termination hardening remain before enablement. Performance work, app settings and buttons, Develop-layer/export integration, and AI denoise, sharpening, super-resolution, object removal, culling, and text edits remain missing | Unassigned |
@@ -159,7 +162,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Very large repairs take a moment to calculate, so moving them is not smooth | Unassigned |
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
-| AVIF exports are 8-bit only | Accepted limitation of the `image` crate's encoder |
+| AVIF exports without HDR are 8-bit only | Accepted limitation of the `image` crate's encoder |
 | Painted masks and subjects must be checked after using a layer template, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
 | The second window has to be opened and placed again after a restart | Unassigned |
 | Focus points were tested with photos from Canon, Sony, Fujifilm, Olympus, Panasonic, Leica, and Apple, but not from Nikon. Nikon cameras with a mirror store only the number of a point, whose position is not known. Pentax and Ricoh are not supported, and points cannot be shown for photos that another application cropped or turned | Unassigned |
