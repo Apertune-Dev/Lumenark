@@ -33,7 +33,7 @@ impl LumenarkApp {
     /// Position of the current photo in the filmstrip.
     fn filmstrip_position(&self) -> Option<usize> {
         let current = self.current_photo()?;
-        self.library.visible.iter().position(|id| *id == current)
+        self.library.photos.iter().position(|id| *id == current)
     }
 
     /// Open the next photo, or the previous one if `distance` is negative.
@@ -42,7 +42,7 @@ impl LumenarkApp {
             Some(position) => position.checked_add_signed(distance),
             None => Some(0),
         };
-        let next = position.and_then(|position| self.library.visible.get(position));
+        let next = position.and_then(|position| self.library.photos.get(position));
         if let Some(&id) = next {
             self.open_from_filmstrip(ctx, id);
         }
@@ -61,7 +61,7 @@ impl LumenarkApp {
         self.ui_photo_line(ui, position);
 
         let cell = cell_size(ui.ctx());
-        let count = self.library.visible.len();
+        let count = self.library.photos.len();
         if count == 0 {
             ui.allocate_ui(vec2(ui.available_width(), cell.y), |ui| {
                 ui.centered_and_justified(|ui| ui.weak("The library shows no photos"));
@@ -92,7 +92,7 @@ impl LumenarkApp {
                     let first = (viewport.left() / step).max(0.0) as usize;
                     let last = (viewport.right() / step).ceil().max(0.0) as usize;
                     for index in first..last.min(count) {
-                        let id = self.library.visible[index];
+                        let id = self.library.photos[index];
                         shown.push(id);
                         let is_current = position == Some(index);
                         if self
@@ -115,7 +115,7 @@ impl LumenarkApp {
 
     /// Render the name and rating of the photo, and buttons to go to the next one.
     fn ui_photo_line(&mut self, ui: &mut egui::Ui, position: Option<usize>) {
-        let count = self.library.visible.len();
+        let count = self.library.photos.len();
         ui.horizontal(|ui| {
             for (name, help, action, distance) in [
                 ("⏴", "Previous photo", ShortcutAction::PreviousPhoto, -1),

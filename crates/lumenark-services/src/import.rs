@@ -252,6 +252,16 @@ pub(crate) fn capture_time(path: &Path, stored: Option<NaiveDateTime>) -> Option
     stored.or_else(modified)
 }
 
+/// The format of a photo or video that the library can contain.
+pub(crate) fn library_format(path: &Path) -> Result<ImageFormat, ImageError> {
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    match extension.and_then(ImageFormat::from_extension) {
+        Some(format) if format.is_video() => Ok(format),
+        _ => supported_format(path),
+    }
+}
+
+/// The format of a photo that can be edited.
 pub(crate) fn supported_format(path: &Path) -> Result<ImageFormat, ImageError> {
     let ext = path
         .extension()

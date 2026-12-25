@@ -41,7 +41,7 @@ impl std::fmt::Display for ImageId {
     }
 }
 
-/// Supported image file formats.
+/// Supported file formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ImageFormat {
@@ -63,12 +63,14 @@ pub enum ImageFormat {
     Orf,
     Rw2,
     Pef,
+    /// Any video. Lumenark keeps videos next to photos, but other programs play them.
+    Video,
 }
 
 impl ImageFormat {
     /// Every format, for exhaustive tests.
     #[cfg(test)]
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 18] = [
         Self::Jpeg,
         Self::Png,
         Self::Tiff,
@@ -86,9 +88,15 @@ impl ImageFormat {
         Self::Orf,
         Self::Rw2,
         Self::Pef,
+        Self::Video,
     ];
 
-    /// Extensions of all files that can be opened, in lower case.
+    /// Extensions of videos that cameras and phones record, in lower case.
+    pub const VIDEO_EXTENSIONS: [&str; 10] = [
+        "mp4", "mov", "m4v", "avi", "mts", "m2ts", "mkv", "3gp", "mpg", "wmv",
+    ];
+
+    /// Extensions of all photos that can be opened, in lower case.
     pub const SUPPORTED_EXTENSIONS: [&str; 20] = [
         "jpg", "jpeg", "png", "tiff", "tif", "heic", "heif", "hif", "avif", "cr2", "cr3", "nef",
         "nrw", "arw", "srw", "dng", "raf", "orf", "rw2", "pef",
@@ -99,7 +107,8 @@ impl ImageFormat {
     /// This is the only place that maps text to formats. Every `as_str` name must
     /// be accepted here because the catalog stores formats by that name.
     pub fn from_extension(ext: &str) -> Option<Self> {
-        match ext.to_lowercase().as_str() {
+        let ext = ext.to_lowercase();
+        match ext.as_str() {
             "jpg" | "jpeg" => Some(Self::Jpeg),
             "png" => Some(Self::Png),
             "tiff" | "tif" => Some(Self::Tiff),
@@ -117,7 +126,8 @@ impl ImageFormat {
             "orf" => Some(Self::Orf),
             "rw2" => Some(Self::Rw2),
             "pef" => Some(Self::Pef),
-            _ => None,
+            "video" => Some(Self::Video),
+            _ => (Self::VIDEO_EXTENSIONS.contains(&ext.as_str())).then_some(Self::Video),
         }
     }
 
@@ -141,6 +151,7 @@ impl ImageFormat {
             Self::Orf => "orf",
             Self::Rw2 => "rw2",
             Self::Pef => "pef",
+            Self::Video => "video",
         }
     }
 
@@ -164,8 +175,24 @@ impl ImageFormat {
     pub fn is_raw(&self) -> bool {
         !matches!(
             self,
-            Self::Jpeg | Self::Png | Self::Tiff | Self::Webp | Self::Avif | Self::Heic
+            Self::Jpeg
+                | Self::Png
+                | Self::Tiff
+                | Self::Webp
+                | Self::Avif
+                | Self::Heic
+                | Self::Video
         )
+    }
+
+    pub fn is_video(&self) -> bool {
+        *self == Self::Video
+    }
+
+    /// Whether files in both formats can be the same shot: both RAW, both videos, or both
+    /// finished photos.
+    pub fn is_same_kind(&self, other: Self) -> bool {
+        (self.is_raw(), self.is_video()) == (other.is_raw(), other.is_video())
     }
 }
 
@@ -192,7 +219,7 @@ pub struct ImageRef {
     /// The JPEG that the camera saved together with this RAW photo.
     #[serde(default)]
     pub companion: Option<PathBuf>,
-    /// Image width in pixels.
+    /// Image width in pixels. 0 for videos if it is not known.
     pub width: u32,
     /// Image height in pixels.
     pub height: u32,
@@ -225,8 +252,14 @@ impl ImageRef {
         format: ImageFormat,
         file_hash: String,
     ) -> Self {
-        debug_assert!(width > 0, "Image width must be positive: {path:?}");
-        debug_assert!(height > 0, "Image height must be positive: {path:?}");
+        debug_assert!(
+            width > 0 || format.is_video(),
+            "Image width must be positive: {path:?}"
+        );
+        debug_assert!(
+            height > 0 || format.is_video(),
+            "Image height must be positive: {path:?}"
+        );
         let filename = path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())

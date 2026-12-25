@@ -34,6 +34,8 @@ pub enum TaskResult {
         path: PathBuf,
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
+    /// A video is shown in another program, or could not be opened.
+    VideoOpened(Result<(), TaskError>),
     /// A photo for the compare view's right side is ready.
     CompareLoaded {
         id: ImageId,

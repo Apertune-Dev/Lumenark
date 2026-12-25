@@ -124,15 +124,15 @@ impl LumenarkApp {
         let Some(open) = self.session.as_ref().map(|session| session.image_ref()) else {
             return;
         };
-        let visible = &self.library.visible;
-        let Some(position) = visible.iter().position(|id| *id == open.id) else {
+        let photos = &self.library.photos;
+        let Some(position) = photos.iter().position(|id| *id == open.id) else {
             return;
         };
         let around = self.next_photos.follow(open.id, position);
         let candidates: Vec<_> = around
             .into_iter()
             .flatten()
-            .filter_map(|position| self.library.library.image(*visible.get(position)?))
+            .filter_map(|position| self.library.library.image(*photos.get(position)?))
             .map(|image| Candidate {
                 path: image.path.clone(),
                 size: [image.width, image.height],

@@ -19,7 +19,8 @@ use crate::import_duplicates::{Choice, Review};
 use crate::import_presets::NewPhotoChoice;
 use crate::library_sidebar::{Node, NodeTree};
 use crate::library_view::{
-    FOOTER, GridLayout, paint_badge, paint_no_preview, paint_pair_badge, paint_texture, photo_count,
+    FOOTER, GridLayout, file_count, paint_badge, paint_no_preview, paint_pair_badge, paint_texture,
+    paint_video, photo_count,
 };
 use crate::tasks::{TaskError, TaskResult};
 
@@ -132,15 +133,16 @@ impl PhotoList {
     /// What the button to start the import says.
     fn import_text(&self) -> String {
         let visible = self.visible.iter().map(|index| &self.items[*index]);
-        let (mut imported, mut skipped) = (0, 0);
+        let (mut imported, mut skipped, mut videos) = (0, 0, 0);
         for item in visible.filter(|item| item.is_selected) {
             if item.is_skipped() {
                 skipped += 1;
             } else {
                 imported += 1;
+                videos += usize::from(item.candidate.format.is_video());
             }
         }
-        let text = format!("Import {}", photo_count(imported));
+        let text = format!("Import {}", file_count(imported, videos));
         if skipped > 0 {
             format!("{text}, skip {skipped}")
         } else {
@@ -340,6 +342,7 @@ impl ImportView {
             source,
             include_subfolders,
             combines_pairs: settings.combines_pairs,
+            includes_videos: settings.includes_videos,
         })
     }
 
@@ -403,6 +406,7 @@ impl ImportView {
             ui.checkbox(&mut settings.include_subfolders, "Include subfolders");
         });
         settings.ui_pairs(ui);
+        settings.ui_videos(ui);
         // Looking at a memory card can be slow, so not in every frame.
         if self.source != self.checked_source {
             self.checked_source.clone_from(&self.source);
@@ -624,7 +628,10 @@ fn ui_photo(
             UNSELECTED
         };
         paint_texture(&painter, texture, area, tint);
-    } else if item.has_failed {
+    }
+    if item.candidate.format.is_video() {
+        paint_video(&painter, area, weak);
+    } else if item.texture.is_none() && item.has_failed {
         paint_no_preview(&painter, area, weak);
     }
 
@@ -706,6 +713,7 @@ impl ImportSettings {
         ui.checkbox(&mut self.include_subfolders, "Include subfolders");
         ui.checkbox(&mut self.only_new, "Only show new photos");
         self.ui_pairs(ui);
+        self.ui_videos(ui);
         ui.add_space(4.0);
         ui.label("Files");
         self.ui_files(ui, false);
@@ -715,6 +723,13 @@ impl ImportSettings {
         let hint = "A RAW and a JPEG or HEIC file with the same name in the same folder become one photo. \
                     Lumenark edits the RAW file and keeps the other one with it";
         ui.checkbox(&mut self.combines_pairs, "Combine RAW and JPEG")
+            .on_hover_text(hint);
+    }
+
+    fn ui_videos(&mut self, ui: &mut egui::Ui) {
+        let hint = "Videos get ratings, keywords, and folders like photos. They open in the default \
+                    player of the system";
+        ui.checkbox(&mut self.includes_videos, "Include videos")
             .on_hover_text(hint);
     }
 

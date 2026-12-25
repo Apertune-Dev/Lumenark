@@ -44,6 +44,9 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
 
 /// `with_gain_map` can be left out for what never gets brighter than white.
 fn decode_file(path: &Path, with_gain_map: bool) -> Result<DecodedImage, ImageError> {
+    if is_video(path) {
+        return Err(ImageError::Video(path.to_path_buf()));
+    }
     debug!(path = %path.display(), "Decoding image");
     if heif::is_heif(path)? {
         return heif::decode(path, with_gain_map);
@@ -137,16 +140,21 @@ fn is_jpeg(path: &Path) -> std::io::Result<bool> {
 
 /// Many RAW files look like TIFF files, so their content does not tell the format.
 fn is_raw(path: &Path) -> bool {
-    let extension = path.extension().and_then(|e| e.to_str());
-    extension
-        .and_then(ImageFormat::from_extension)
-        .is_some_and(|format| format.is_raw())
+    format_of(path).is_some_and(|format| format.is_raw())
+}
+
+fn is_video(path: &Path) -> bool {
+    format_of(path).is_some_and(|format| format.is_video())
+}
+
+fn format_of(path: &Path) -> Option<ImageFormat> {
+    ImageFormat::from_extension(path.extension()?.to_str()?)
 }
 
 /// Facts about an image file that can be read without decoding the pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhotoInfo {
-    /// Width and height of the upright image.
+    /// Width and height of the upright image. 0 for a video if it is not known.
     pub size: (u32, u32),
     /// Capture time stored by the camera, in its time zone.
     pub exif: ExifInfo,
@@ -159,10 +167,13 @@ pub struct PhotoInfo {
     pub is_processed: bool,
 }
 
-/// Read size and metadata. This is much faster than decoding the image.
+/// Read size and metadata of a photo or video. This is much faster than decoding the image.
 pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     if is_raw(path) {
         return raw_info(path);
+    }
+    if is_video(path) {
+        return crate::video::info(path);
     }
     if heif::is_heif(path)? {
         return heif::info(path);
