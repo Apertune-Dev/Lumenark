@@ -610,7 +610,8 @@ impl ImportJob {
                     found.start = starting_detail(info.exif.iso);
                 }
                 if format.is_raw() {
-                    found.start_lens = starting_lens(&info.shot, info.lens_profile.clone());
+                    found.start_lens =
+                        starting_lens(&info.shot, info.lens_profile.clone(), [width, height]);
                 }
                 let mut graph = EditGraph::starting_with(image.id, found.start)
                     .with_start_lens(found.start_lens.clone());

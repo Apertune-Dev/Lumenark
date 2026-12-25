@@ -1228,6 +1228,47 @@ fn test_lens_correction() {
     }
 }
 
+#[test]
+fn test_gpu_reports_actual_f32_lens_error() {
+    // The f64 whole-domain bound accepts this correction, but actual f32 Horner evaluation
+    // at pixel [1.5, 0.5] produces light 3.8800001 and gain -0.48453617.
+    let image = RgbaImage::from_pixel(3, 4, Rgba([255; 4]));
+    let mut graph = graph(vec![]);
+    graph.lens.profile = Some(LensProfile {
+        lens: "f32-rounding".into(),
+        is_embedded: false,
+        focal_length: 25.0,
+        aperture: Some(2.8),
+        distortion: None,
+        fringes: None,
+        vignetting: Some([-128_447_424.0, 713_614_208.0, -991_155_008.0]),
+    });
+    graph.lens.vignetting_amount = 200.0;
+    let plan = plan(&graph);
+    for (name, renderer) in RENDERERS.iter() {
+        let source = renderer.upload(&image.clone().into()).unwrap();
+        let result = renderer.render_to_image(&source, &plan, View::full([3, 4]));
+        assert!(matches!(result, Err(ImageError::LensCorrection)), "{name}");
+    }
+    for (name, renderer) in VIEW_RENDERERS.iter() {
+        let photo = renderer.prepare(image.clone(), None);
+        assert!(
+            matches!(
+                renderer.render_view(&photo, &graph, View::full([3, 4])),
+                Err(ImageError::LensCorrection)
+            ),
+            "{name} preview"
+        );
+        assert!(
+            matches!(
+                renderer.render_full(&photo, &graph),
+                Err(ImageError::LensCorrection)
+            ),
+            "{name} export"
+        );
+    }
+}
+
 /// Both filters, for a whole photo and in a layer with a mask.
 fn filtered_graph() -> EditGraph {
     let noise_reduction = NoiseReduction {

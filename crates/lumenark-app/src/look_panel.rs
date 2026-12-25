@@ -387,7 +387,7 @@ impl LumenarkApp {
         let previews = LookPreviews::new(session, looks.collect());
         let renderer = Arc::clone(&self.renderer);
         panel.rendering = Some(key);
-        let work = move || Ok(previews.run(&renderer));
+        let work = move || previews.run(&renderer);
         self.tasks.run(ctx, work, TaskResult::LooksRendered);
     }
 

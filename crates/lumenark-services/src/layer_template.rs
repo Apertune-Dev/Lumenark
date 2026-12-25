@@ -613,7 +613,7 @@ pub struct TemplateSearch {
 
 impl TemplateSearch {
     /// This is slow if the template has subjects.
-    pub fn run(self) -> PlacedLayers {
+    pub fn run(self) -> Result<PlacedLayers, ServiceError> {
         find_masks(self.layers, Some(&self.photo), &self.graph)
     }
 }
@@ -637,16 +637,16 @@ fn find_masks(
     mut layers: Vec<Layer>,
     photo: Option<&Arc<Photo>>,
     graph: &EditGraph,
-) -> PlacedLayers {
+) -> Result<PlacedLayers, ServiceError> {
     let mut finder = SubjectFinder {
         photo,
         graph,
         found: Vec::new(),
         doubts: Vec::new(),
     };
-    finder.visit(&mut layers);
+    finder.visit(&mut layers)?;
     let doubts = finder.doubts;
-    PlacedLayers { layers, doubts }
+    Ok(PlacedLayers { layers, doubts })
 }
 
 struct SubjectFinder<'a> {
@@ -658,10 +658,11 @@ struct SubjectFinder<'a> {
 }
 
 impl SubjectFinder<'_> {
-    fn visit(&mut self, layers: &mut [Layer]) {
+    fn visit(&mut self, layers: &mut [Layer]) -> Result<(), ServiceError> {
         for layer in layers {
             let mut doubt = None;
             if let Some(mask) = &mut layer.mask {
+                let mut failure = None;
                 mask.components.retain_mut(|component| {
                     let area = match &component.shape {
                         MaskShape::Brush { .. } => {
@@ -671,38 +672,56 @@ impl SubjectFinder<'_> {
                         MaskShape::Subject { area, .. } => *area,
                         _ => return true,
                     };
-                    if let Some(shape) = self.subject(area) {
-                        component.shape = shape;
-                        if doubt != Some(MaskDoubt::MissingSubject) {
-                            doubt = Some(MaskDoubt::FoundSubject);
+                    match self.subject(area) {
+                        Ok(Some(shape)) => {
+                            component.shape = shape;
+                            if doubt != Some(MaskDoubt::MissingSubject) {
+                                doubt = Some(MaskDoubt::FoundSubject);
+                            }
+                            true
                         }
-                        true
-                    } else {
-                        doubt = Some(MaskDoubt::MissingSubject);
-                        false
+                        Ok(None) => {
+                            doubt = Some(MaskDoubt::MissingSubject);
+                            false
+                        }
+                        Err(e) => {
+                            failure = Some(e);
+                            false
+                        }
                     }
                 });
+                if let Some(e) = failure {
+                    return Err(e);
+                }
             }
             if doubt == Some(MaskDoubt::MissingSubject) {
                 layer.enabled = false;
             }
             self.doubts.extend(doubt.map(|doubt| (layer.id, doubt)));
             if let LayerType::Group { layers } = &mut layer.layer_type {
-                self.visit(layers);
+                self.visit(layers)?;
             }
         }
+        Ok(())
     }
 
-    fn subject(&mut self, area: [[f32; 2]; 2]) -> Option<MaskShape> {
+    fn subject(&mut self, area: [[f32; 2]; 2]) -> Result<Option<MaskShape>, ServiceError> {
         if let Some((_, shape)) = self.found.iter().find(|(known, _)| *known == area) {
-            return shape.clone();
+            return Ok(shape.clone());
         }
-        let shape = self.photo.and_then(|photo| {
-            let search = SubjectSearch::new(Arc::clone(photo), area, self.graph);
-            search.run().ok()
-        });
+        let shape = match self.photo {
+            Some(photo) => {
+                let search = SubjectSearch::new(Arc::clone(photo), area, self.graph);
+                match search.run() {
+                    Ok(shape) => Some(shape),
+                    Err(ServiceError::NoSubject) => None,
+                    Err(e) => return Err(e),
+                }
+            }
+            None => None,
+        };
         self.found.push((area, shape.clone()));
-        shape
+        Ok(shape)
     }
 }
 
@@ -769,11 +788,11 @@ fn fit(
 ) -> Result<PlacedLayers, ServiceError> {
     let layers = template.placed(&graph.geometry, size)?;
     if !has_subject(&layers) {
-        return Ok(find_masks(layers, None, graph));
+        return find_masks(layers, None, graph);
     }
     let decoded = decode_image(path)?;
     let photo = Arc::new(Renderer::cpu().prepare(decoded.image, decoded.look));
-    Ok(find_masks(layers, Some(&photo), graph))
+    find_masks(layers, Some(&photo), graph)
 }
 
 /// Add layers to a photo that is not open, as a step of its history.

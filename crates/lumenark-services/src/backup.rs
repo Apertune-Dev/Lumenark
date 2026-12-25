@@ -467,6 +467,7 @@ mod tests {
                 themes: dir.path().join("config/themes.json"),
                 add_ons: AddOns {
                     looks: dir.path().join("looks"),
+                    lens_profiles: dir.path().join("lens-profiles"),
                     plugins: dir.path().join("plugins"),
                 },
                 color_profiles: dir.path().join("color-profiles"),

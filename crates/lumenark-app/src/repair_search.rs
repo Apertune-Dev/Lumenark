@@ -135,7 +135,7 @@ impl LumenarkApp {
         self.repair_sharing.is_searching = true;
         self.tasks.run(
             ctx,
-            move || Ok(search.run()),
+            move || search.run(),
             move |result| TaskResult::Repairs { id, result },
         );
     }

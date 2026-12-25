@@ -310,7 +310,7 @@ impl LumenarkApp {
             crop_tool: CropTool::default(),
             repair_tool: RepairTool::default(),
             repair_sharing: RepairSharing::default(),
-            lens_panel: LensPanel::default(),
+            lens_panel: LensPanel::load(lens_profiles_path()),
             export_state: crate::export_run::ExportState::default(),
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),
@@ -535,7 +535,9 @@ impl LumenarkApp {
                     if let Ok(loaded) = &result {
                         self.library.set_missing(id, loaded.is_missing);
                     }
-                    self.library.thumbnails.finish(ctx, id, result);
+                    if let Err(e) = self.library.thumbnails.finish(ctx, id, result) {
+                        self.show_error("Failed to create thumbnail", &*e);
+                    }
                 }
                 TaskResult::AiTagged { id, result } => {
                     self.finish_auto_tag(id, result);
@@ -543,6 +545,7 @@ impl LumenarkApp {
                 TaskResult::PluginChecked(result) => self.finish_plugin_check(result),
                 TaskResult::LooksRendered(result) => self.finish_look_previews(ctx, result),
                 TaskResult::LookChecked(result) => self.finish_look_check(result),
+                TaskResult::LensProfilesChecked(result) => self.finish_lens_profile_check(result),
                 TaskResult::ProfileChecked { pending, fitting } => {
                     self.finish_profile_check(&pending, fitting);
                 }
@@ -936,9 +939,10 @@ impl LumenarkApp {
         });
     }
 
-    /// Use the looks, camera profiles, and plugins that were restored from a backup.
+    /// Use the looks, camera and lens profiles, and plugins that were restored from a backup.
     pub(crate) fn reload_add_ons(&mut self) {
         self.look_panel.reload(looks_path());
+        self.lens_panel.reload(lens_profiles_path());
         self.plugin_window = PluginWindow::load(plugins_path());
         self.show_other_effects();
     }
@@ -1512,21 +1516,32 @@ impl LumenarkApp {
         let Some(session) = &mut self.session else {
             return;
         };
-        if session.pick_white_balance(position, layer) {
-            self.mask_tools.tool = CanvasTool::None;
-            self.mark_edits_dirty();
-            self.show_status("White balance set");
-        } else {
-            self.show_status("Too dark to see a color there. Click on a brighter gray");
+        match session.pick_white_balance(position, layer) {
+            Ok(true) => {
+                self.mask_tools.tool = CanvasTool::None;
+                self.mark_edits_dirty();
+                self.show_status("White balance set");
+            }
+            Ok(false) => {
+                self.show_status("Too dark to see a color there. Click on a brighter gray");
+            }
+            Err(e) => self.show_error("Failed to pick white balance", &e),
         }
     }
 
     /// Choose the color at a position in the color mixer.
     fn pick_mixer_color(&mut self, position: [f32; 2]) {
         let Some(session) = &self.session else { return };
-        let Some(color) = session.mixer_color_at(position, self.selection.primary()) else {
-            self.show_status("There is no color to change. Click on something less gray");
-            return;
+        let color = match session.mixer_color_at(position, self.selection.primary()) {
+            Ok(Some(color)) => color,
+            Ok(None) => {
+                self.show_status("There is no color to change. Click on something less gray");
+                return;
+            }
+            Err(e) => {
+                self.show_error("Failed to pick a mixer color", &e);
+                return;
+            }
         };
         self.adjustment_tools.color.mixer_color = color;
         self.mask_tools.tool = CanvasTool::None;
@@ -1691,6 +1706,7 @@ pub(crate) fn backup_files() -> AppFiles {
         themes: themes_path(),
         add_ons: AddOns {
             looks: looks_path(),
+            lens_profiles: lens_profiles_path(),
             plugins: plugins_path(),
         },
         color_profiles: default_catalog().with_file_name("color-profiles"),
@@ -1723,6 +1739,11 @@ fn catalog_path(app: &str, extension: &str) -> PathBuf {
 /// Folder with imported looks and camera profiles, next to the catalog.
 fn looks_path() -> PathBuf {
     default_catalog().with_file_name("looks")
+}
+
+/// Folder with imported lens profiles, next to the catalog.
+fn lens_profiles_path() -> PathBuf {
+    default_catalog().with_file_name("lens-profiles")
 }
 
 /// Folder with the user's plugins, next to the catalog.

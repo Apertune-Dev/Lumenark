@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use lumenark_core::{BrushStroke, Layer, LayerType, LensCorrection, Mask, MaskShape};
-use lumenark_image::LensMove;
+use lumenark_image::{ImageError, LensMove, validate_lens_correction};
 
 /// Longest straight part of a stroke, as a fraction of the photo. Longer ones would not follow
 /// the bend of the lens.
@@ -25,33 +25,43 @@ struct Change {
 
 impl MasksBefore {
     /// Fit the masks of `layers` to `new`. They belong to `old`.
+    /// Neither the masks nor the history change when either correction is invalid.
     pub fn follow(
         &mut self,
         layers: &mut Vec<Layer>,
         old: &LensCorrection,
         new: &LensCorrection,
         photo: [u32; 2],
-    ) {
+    ) -> Result<(), ImageError> {
+        // Empty layer lists and unchanged corrections must not bypass validation.
+        validate_lens_correction(old, photo)?;
         if layers.is_empty() || old == new {
-            return;
+            if old != new {
+                validate_lens_correction(new, photo)?;
+            }
+            return Ok(());
         }
         let is_same = |change: &Change| change.after.0 == *old && change.after.1 == *layers;
-        let before = match self.0.take() {
-            Some(change) if is_same(&change) => change.before,
+        let before = match self.0.as_ref() {
+            Some(change) if is_same(change) => change.before.clone(),
             _ => (old.clone(), layers.clone()),
         };
-        layers.clone_from(&before.1);
-        if let Some(lens) = LensMove::new(&before.0, new, photo) {
-            for_each_mask(layers, &mut |mask| {
+        // Build both warps before changing anything, so an error is transactional.
+        let moved = LensMove::new(&before.0, new, photo)?;
+        let mut after = before.1.clone();
+        if let Some(lens) = moved {
+            for_each_mask(&mut after, &mut |mask| {
                 for component in &mut mask.components {
                     move_shape(&mut component.shape, &lens, photo);
                 }
             });
         }
+        layers.clone_from(&after);
         self.0 = Some(Change {
             before,
-            after: (new.clone(), layers.clone()),
+            after: (new.clone(), after),
         });
+        Ok(())
     }
 }
 
@@ -181,7 +191,7 @@ fn scale_at(
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{ManualLens, MaskCombine, MaskComponent, MaskImage};
+    use lumenark_core::{LensProfile, ManualLens, MaskCombine, MaskComponent, MaskImage};
 
     use super::*;
 
@@ -195,6 +205,21 @@ mod tests {
             },
             ..LensCorrection::default()
         }
+    }
+
+    fn invalid() -> LensCorrection {
+        let mut correction = lens(0.0);
+        correction.profile = Some(LensProfile {
+            lens: "Invalid".into(),
+            is_embedded: false,
+            focal_length: 25.0,
+            aperture: Some(2.8),
+            distortion: None,
+            fringes: None,
+            vignetting: Some([3.0, 0.0, 0.0]),
+        });
+        correction.vignetting_amount = 200.0;
+        correction
     }
 
     fn layer(shape: MaskShape) -> Layer {
@@ -238,7 +263,9 @@ mod tests {
             Layer::group("Group", vec![layer(subject), Layer::exposure(0.0)]),
         ];
         let mut at_once = start.clone();
-        MasksBefore::default().follow(&mut at_once, &lens(0.0), &lens(60.0), PHOTO);
+        MasksBefore::default()
+            .follow(&mut at_once, &lens(0.0), &lens(60.0), PHOTO)
+            .unwrap();
         assert_ne!(at_once[0], start[0]);
         assert_ne!(at_once[1], start[1]);
 
@@ -246,23 +273,71 @@ mod tests {
         let mut before = MasksBefore::default();
         for value in 0..60u8 {
             let value = f32::from(value);
-            before.follow(&mut layers, &lens(value), &lens(value + 1.0), PHOTO);
+            before
+                .follow(&mut layers, &lens(value), &lens(value + 1.0), PHOTO)
+                .unwrap();
         }
         assert_eq!(layers, at_once);
-        before.follow(&mut layers, &lens(60.0), &lens(0.0), PHOTO);
+        before
+            .follow(&mut layers, &lens(60.0), &lens(0.0), PHOTO)
+            .unwrap();
         assert_eq!(layers, start);
 
         // What the user does in between is kept.
-        before.follow(&mut layers, &lens(0.0), &lens(60.0), PHOTO);
+        before
+            .follow(&mut layers, &lens(0.0), &lens(60.0), PHOTO)
+            .unwrap();
         layers.pop();
         layers.push(layer(line(vec![[0.8, 0.8]])));
-        before.follow(&mut layers, &lens(60.0), &lens(0.0), PHOTO);
+        before
+            .follow(&mut layers, &lens(60.0), &lens(0.0), PHOTO)
+            .unwrap();
         assert_eq!(layers.len(), 2);
         let MaskShape::Brush { strokes } = shape(&layers[1]) else {
             panic!("no brush");
         };
-        let expected = LensMove::new(&lens(60.0), &lens(0.0), PHOTO).unwrap();
+        let expected = LensMove::new(&lens(60.0), &lens(0.0), PHOTO)
+            .unwrap()
+            .unwrap();
         assert_eq!(strokes[0].points, [expected.point([0.8, 0.8])]);
+    }
+
+    #[test]
+    fn test_empty_layers_still_validate() {
+        for (old, new) in [
+            (lens(0.0), invalid()),
+            (invalid(), invalid()),
+            (invalid(), lens(0.0)),
+        ] {
+            let mut layers = Vec::new();
+            assert!(matches!(
+                MasksBefore::default().follow(&mut layers, &old, &new, PHOTO),
+                Err(ImageError::LensCorrection)
+            ));
+            assert!(layers.is_empty());
+        }
+    }
+
+    #[test]
+    fn test_invalid_change_preserves_masks_and_history() {
+        let start = vec![layer(line(vec![[0.1, 0.1], [0.9, 0.9]]))];
+        let mut layers = start.clone();
+        let mut before = MasksBefore::default();
+        before
+            .follow(&mut layers, &lens(0.0), &lens(60.0), PHOTO)
+            .unwrap();
+        let valid = layers.clone();
+
+        assert!(matches!(
+            before.follow(&mut layers, &lens(60.0), &invalid(), PHOTO),
+            Err(ImageError::LensCorrection)
+        ));
+        assert_eq!(layers, valid);
+
+        before
+            .follow(&mut layers, &lens(60.0), &lens(0.0), PHOTO)
+            .unwrap();
+        assert_eq!(layers, start);
     }
 
     #[test]
@@ -273,7 +348,9 @@ mod tests {
             rotation_degrees: 20.0,
         })];
         let moved = |layers: &mut Vec<Layer>| {
-            MasksBefore::default().follow(layers, &lens(0.0), &lens(100.0), PHOTO);
+            MasksBefore::default()
+                .follow(layers, &lens(0.0), &lens(100.0), PHOTO)
+                .unwrap();
             let MaskShape::RadialGradient {
                 center,
                 radius,
@@ -305,7 +382,9 @@ mod tests {
     #[test]
     fn test_long_lines_bend() {
         let mut layers = vec![layer(line(vec![[0.05, 0.05], [0.95, 0.05]]))];
-        MasksBefore::default().follow(&mut layers, &lens(0.0), &lens(100.0), PHOTO);
+        MasksBefore::default()
+            .follow(&mut layers, &lens(0.0), &lens(100.0), PHOTO)
+            .unwrap();
         let MaskShape::Brush { strokes } = shape(&layers[0]) else {
             panic!("no brush");
         };
@@ -322,7 +401,9 @@ mod tests {
         let mut corners = lens(0.0);
         corners.manual.corners = 50.0;
         let mut layers = start.clone();
-        MasksBefore::default().follow(&mut layers, &lens(0.0), &corners, PHOTO);
+        MasksBefore::default()
+            .follow(&mut layers, &lens(0.0), &corners, PHOTO)
+            .unwrap();
         assert_eq!(layers, start);
     }
 }

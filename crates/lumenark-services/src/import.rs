@@ -10,6 +10,7 @@ use lumenark_core::{
 };
 use lumenark_image::{
     DecodedImage, ImageError, LensDatabase, Metadata, Photo, Renderer, decode_image, photo_info,
+    validate_lens_correction,
 };
 use tracing::{info, warn};
 
@@ -29,7 +30,6 @@ pub struct LoadedPhoto {
     captured_at: Option<NaiveDateTime>,
     photo: Photo,
     metadata: Metadata,
-    lens: Option<String>,
     /// Whether it needs no sharpening and noise reduction to start with, although it is RAW.
     is_processed: bool,
     found: FoundMetadata,
@@ -63,7 +63,6 @@ impl LoadedPhoto {
             captured_at: self.captured_at,
             photo: self.photo.in_memory(),
             metadata: self.metadata.clone(),
-            lens: self.lens.clone(),
             is_processed: self.is_processed,
             found: self.found.clone(),
             state: self.state,
@@ -125,13 +124,13 @@ pub fn read_photo(path: &Path) -> Result<LoadedPhoto, ServiceError> {
         metadata,
         gain_map,
     } = decode_image(path)?;
-    // Here, because reading the database takes a moment the first time.
-    let lens = LensDatabase::shared().find(&metadata.shot());
+    // Read the database on the worker thread. Detection itself happens in `open_loaded`,
+    // so a cached read cannot retain a stale result after profiles are imported.
+    drop(LensDatabase::shared());
     let info = photo_info(path)?;
     // A damaged sidecar is not a reason not to open the photo.
     let found = find_metadata(path, &info);
     Ok(LoadedPhoto {
-        lens: lens.map(|lens| lens.name.clone()),
         is_processed: info.is_processed,
         path: path.to_path_buf(),
         format,
@@ -195,7 +194,11 @@ pub fn open_loaded(
                 (CameraProfile::Standard, StartingDetail::default())
             };
             let start_lens = if format.is_raw() {
-                starting_lens(&shot, loaded.metadata.lens_profile().cloned())
+                starting_lens(
+                    &shot,
+                    loaded.metadata.lens_profile().cloned(),
+                    [width, height],
+                )
             } else {
                 None
             };
@@ -231,6 +234,8 @@ pub fn open_loaded(
             }
         }
     };
+    // A damaged or older saved graph must not silently render without its lens correction.
+    validate_lens_correction(&graph.lens, [width, height])?;
     if let Some(catalog) = catalog
         && let Err(e) = catalog.set_focus(&image_ref.path, loaded.metadata.focus())
     {
@@ -241,12 +246,16 @@ pub fn open_loaded(
         Some(catalog) => History::load_from(catalog, image_ref.id, &graph)?,
         None => History::fresh(&graph),
     };
+    // Use the current registry, which may have changed since this photo was read or read ahead.
+    let detected_lens = LensDatabase::shared()
+        .find(&loaded.metadata.shot())
+        .map(|lens| lens.name.clone());
     Ok(ImageSession::new(
         image_ref,
         graph,
         loaded.photo,
         loaded.metadata,
-        loaded.lens,
+        detected_lens,
         history,
     ))
 }

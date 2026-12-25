@@ -11,9 +11,9 @@ use image::RgbaImage;
 use lumenark_ai::ProviderConfig;
 use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_services::{
-    BackupFile, BatchExportReport, CheckedLook, FileSearchReport, FoundRepairs, ImportReport,
-    ImportSource, LoadedPhoto, PlacedLayers, Plugin, RepairCopyReport, RestoreReport,
-    SavedSidecars, ServiceError, SidecarReport, TemplateReport,
+    BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, FileSearchReport,
+    FoundRepairs, ImportReport, ImportSource, LoadedPhoto, PlacedLayers, Plugin, RepairCopyReport,
+    RestoreReport, SavedSidecars, ServiceError, SidecarReport, TemplateReport,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -93,6 +93,8 @@ pub enum TaskResult {
     LooksRendered(Result<Vec<(CreativeLook, RgbaImage)>, TaskError>),
     /// A look or camera profile that the user wants to import, and that works.
     LookChecked(Result<Box<CheckedLook>, TaskError>),
+    /// A lens-profile XML file that the user wants to import, and that works.
+    LensProfilesChecked(Result<Box<CheckedLensProfiles>, TaskError>),
     /// Photos that can use a camera profile that they are about to get.
     ProfileChecked {
         pending: Box<PendingEdits>,

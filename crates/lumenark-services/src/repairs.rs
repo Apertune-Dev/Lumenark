@@ -65,13 +65,16 @@ pub fn add_repair(
     settings: RepairSettings,
 ) -> Result<usize, ServiceError> {
     let settings = settings.limited();
-    let points = path.iter().map(|point| {
-        let point = session.to_original(*point);
-        point.map(|value| value.clamp(0.0, 1.0))
-    });
+    let points = path
+        .iter()
+        .map(|point| {
+            let point = session.to_original(*point)?;
+            Ok(point.map(|value| value.clamp(0.0, 1.0)))
+        })
+        .collect::<Result<Vec<_>, ServiceError>>()?;
     let mut repair = Repair {
         kind: settings.kind,
-        points: thinned(points, settings.radius, session.photo_size()),
+        points: thinned(points.into_iter(), settings.radius, session.photo_size()),
         radius: settings.radius,
         softness: settings.softness,
         offset: [0.0, 0.0],
@@ -118,7 +121,7 @@ pub fn move_repair(
     index: usize,
     position: [f32; 2],
 ) -> Result<(), ServiceError> {
-    let position = session.to_original(position);
+    let position = session.to_original(position)?;
     let repair = find(session, index)?;
     let by = movement(&repair.points, position);
     repair.move_area(by);
@@ -131,7 +134,7 @@ pub fn move_repair_source(
     index: usize,
     position: [f32; 2],
 ) -> Result<(), ServiceError> {
-    let position = session.to_original(position);
+    let position = session.to_original(position)?;
     let repair = find(session, index)?;
     repair.offset = movement(&repair.points, position);
     Ok(())
@@ -154,23 +157,28 @@ pub fn middle_of(path: &[[f32; 2]]) -> usize {
 
 impl ImageSession {
     /// Where all repairs are, in their order.
-    pub fn repair_places(&self) -> Vec<RepairPlace> {
+    pub fn repair_places(&self) -> Result<Vec<RepairPlace>, ServiceError> {
         let shown = |[x, y]: [f32; 2], offset: [f32; 2]| {
             let position = [x + offset[0], y + offset[1]];
-            self.photo.corrected_position(position, &self.graph.lens)
+            Ok(self.photo.corrected_position(position, &self.graph.lens)?)
         };
         let place = |repair: &Repair| {
             let points = repair.points.iter();
-            RepairPlace {
-                area: points.clone().map(|p| shown(*p, [0.0, 0.0])).collect(),
-                source: points.map(|p| shown(*p, repair.offset)).collect(),
-            }
+            Ok(RepairPlace {
+                area: points
+                    .clone()
+                    .map(|p| shown(*p, [0.0, 0.0]))
+                    .collect::<Result<Vec<_>, ServiceError>>()?,
+                source: points
+                    .map(|p| shown(*p, repair.offset))
+                    .collect::<Result<Vec<_>, ServiceError>>()?,
+            })
         };
         self.graph.repairs.iter().map(place).collect()
     }
 
-    fn to_original(&self, position: [f32; 2]) -> [f32; 2] {
-        self.photo.original_position(position, &self.graph.lens)
+    fn to_original(&self, position: [f32; 2]) -> Result<[f32; 2], ServiceError> {
+        Ok(self.photo.original_position(position, &self.graph.lens)?)
     }
 }
 

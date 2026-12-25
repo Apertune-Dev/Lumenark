@@ -6,7 +6,8 @@ use std::sync::Arc;
 use eframe::egui;
 use image::RgbaImage;
 use lumenark_core::ImageId;
-use lumenark_services::Thumbnails;
+use lumenark_image::ImageError;
+use lumenark_services::{ServiceError, Thumbnails};
 
 use crate::app::LumenarkApp;
 use crate::tasks::{TaskError, TaskResult};
@@ -92,16 +93,19 @@ impl ThumbnailTextures {
         ctx: &egui::Context,
         id: ImageId,
         result: Result<LoadedThumbnail, TaskError>,
-    ) {
+    ) -> Result<(), TaskError> {
         self.running -= 1;
         // A removed or evicted photo must not be reinserted by an old result.
         let Some(entry) = self.entries.get_mut(&id) else {
-            return;
+            return Ok(());
         };
-        let loaded = result.unwrap_or(LoadedThumbnail {
-            image: None,
-            is_missing: false,
-        });
+        let loaded = match result {
+            Ok(loaded) => loaded,
+            Err(e) => {
+                entry.has_failed = true;
+                return Err(e);
+            }
+        };
         entry.has_failed = loaded.image.is_none();
         if let Some(image) = loaded.image {
             let size = [image.width() as usize, image.height() as usize];
@@ -109,6 +113,7 @@ impl ThumbnailTextures {
             let options = egui::TextureOptions::LINEAR;
             entry.texture = Some(ctx.load_texture("thumbnail", pixels, options));
         }
+        Ok(())
     }
 
     /// Forget the thumbnails that were not shown for the longest time.
@@ -152,14 +157,18 @@ impl LumenarkApp {
                         image: None,
                     });
                 }
-                let result = storage.load(&renderer, &image, &graph);
-                Ok(LoadedThumbnail {
-                    is_missing: !image.path.exists(),
-                    image: result
-                        .inspect_err(|e| tracing::warn!(error = %e, "No thumbnail"))
-                        .map(|image| renderer.display().convert_srgb(image))
-                        .ok(),
-                })
+                let is_missing = !image.path.exists();
+                let image = match storage.load(&renderer, &image, &graph) {
+                    Ok(image) => Some(renderer.display().convert_srgb(image)),
+                    Err(e @ ServiceError::Image(ImageError::LensCorrection)) => {
+                        return Err(e);
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = %e, "No thumbnail");
+                        None
+                    }
+                };
+                Ok(LoadedThumbnail { image, is_missing })
             };
             self.tasks
                 .run(ctx, work, move |result| TaskResult::Thumbnail {
@@ -183,15 +192,32 @@ mod tests {
         textures.entries.insert(id, Entry::default());
         textures.running = 1;
         textures.remove(&[id]);
-        textures.finish(
-            &egui::Context::default(),
-            id,
-            Ok(LoadedThumbnail {
-                image: None,
-                is_missing: false,
-            }),
-        );
+        textures
+            .finish(
+                &egui::Context::default(),
+                id,
+                Ok(LoadedThumbnail {
+                    image: None,
+                    is_missing: false,
+                }),
+            )
+            .unwrap();
         assert!(!textures.entries.contains_key(&id));
+        assert_eq!(textures.running, 0);
+    }
+
+    #[test]
+    fn lens_error_is_returned_and_marks_the_entry_as_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut textures = ThumbnailTextures::new(Thumbnails::new(dir.path().join("cache")));
+        let id = ImageId::new();
+        textures.entries.insert(id, Entry::default());
+        textures.running = 1;
+        let error = Box::new(ServiceError::Image(ImageError::LensCorrection)) as TaskError;
+
+        let result = textures.finish(&egui::Context::default(), id, Err(error));
+        assert!(result.is_err());
+        assert!(textures.entries[&id].has_failed);
         assert_eq!(textures.running, 0);
     }
 }

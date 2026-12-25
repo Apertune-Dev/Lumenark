@@ -3,6 +3,7 @@
 use lumenark_core::{LensCorrection, MaskImage};
 
 use super::Warp;
+use crate::error::ImageError;
 
 /// Moves positions in a photo from one lens correction to another, so that they stay at the same
 /// part of the scene. Positions are fractions of the width and height.
@@ -14,15 +15,22 @@ pub struct LensMove {
 }
 
 impl LensMove {
-    /// `None` if everything stays where it is.
-    pub fn new(from: &LensCorrection, to: &LensCorrection, size: [u32; 2]) -> Option<Self> {
-        let bend = |lens| Warp::new(lens, size).map_or(Bend::NONE, |warp| Bend::new(&warp));
-        let (from, to) = (bend(from), bend(to));
-        (from != to).then_some(Self {
+    /// `Ok(None)` if everything stays where it is.
+    pub fn new(
+        from: &LensCorrection,
+        to: &LensCorrection,
+        size: [u32; 2],
+    ) -> Result<Option<Self>, ImageError> {
+        let bend = |lens: &LensCorrection| -> Result<Bend, ImageError> {
+            let warp = Warp::new(lens, size)?;
+            Ok(warp.as_ref().map_or(Bend::NONE, Bend::new))
+        };
+        let (from, to) = (bend(from)?, bend(to)?);
+        Ok((from != to).then_some(Self {
             size: size.map(f64::from),
             from,
             to,
-        })
+        }))
     }
 
     pub fn point(&self, point: [f32; 2]) -> [f32; 2] {
@@ -218,12 +226,12 @@ mod tests {
         light.manual.corners = 80.0;
         light.manual.red_cyan = 50.0;
         light.defringe.purple = 50.0;
-        assert_eq!(LensMove::new(&none, &light, SIZE), None);
+        assert_eq!(LensMove::new(&none, &light, SIZE).unwrap(), None);
         let mut off = manual(50.0);
         off.is_enabled = false;
-        assert_eq!(LensMove::new(&none, &off, SIZE), None);
-        assert_eq!(LensMove::new(&profile(), &profile(), SIZE), None);
-        assert!(LensMove::new(&none, &manual(50.0), SIZE).is_some());
+        assert_eq!(LensMove::new(&none, &off, SIZE).unwrap(), None);
+        assert_eq!(LensMove::new(&profile(), &profile(), SIZE).unwrap(), None);
+        assert!(LensMove::new(&none, &manual(50.0), SIZE).unwrap().is_some());
     }
 
     /// Both positions show the same pixel of the file.
@@ -237,15 +245,18 @@ mod tests {
         ];
         let source = |lens: &LensCorrection, point: [f32; 2]| {
             let pixel = [0, 1].map(|axis| point[axis] * SIZE[axis] as f32);
-            let place = Warp::new(lens, SIZE).map_or(pixel, |warp| warp.source(pixel).0[1]);
+            let place = match Warp::new(lens, SIZE).unwrap() {
+                Some(warp) => warp.source(pixel).unwrap().0[1],
+                None => pixel,
+            };
             [0, 1].map(|axis| place[axis] / SIZE[axis] as f32)
         };
         for from in &lenses {
             for to in &lenses {
-                let Some(moved) = LensMove::new(from, to, SIZE) else {
+                let Some(moved) = LensMove::new(from, to, SIZE).unwrap() else {
                     continue;
                 };
-                let back = LensMove::new(to, from, SIZE).unwrap();
+                let back = LensMove::new(to, from, SIZE).unwrap().unwrap();
                 for point in [[0.5, 0.5], [0.0, 0.0], [0.9, 0.2], [0.31, 1.0]] {
                     let new = moved.point(point);
                     if new.iter().all(|value| (0.0..=1.0).contains(value)) {
@@ -262,6 +273,25 @@ mod tests {
     }
 
     #[test]
+    fn test_invalid_correction_is_an_error() {
+        let mut invalid = manual(0.0);
+        invalid.profile = Some(LensProfile {
+            lens: "Invalid".into(),
+            is_embedded: false,
+            focal_length: 25.0,
+            aperture: Some(2.8),
+            distortion: None,
+            fringes: None,
+            vignetting: Some([0.0, 2e38, 2e38]),
+        });
+        invalid.vignetting_amount = 200.0;
+        assert!(matches!(
+            LensMove::new(&LensCorrection::default(), &invalid, SIZE),
+            Err(ImageError::LensCorrection)
+        ));
+    }
+
+    #[test]
     fn test_pictures() {
         // A bright spot near a corner.
         let spot = |[x, y]: [f32; 2], width: u32, height: u32| {
@@ -274,7 +304,9 @@ mod tests {
             });
             MaskImage::new(width, height, values.collect()).unwrap()
         };
-        let moved = LensMove::new(&manual(-100.0), &manual(100.0), SIZE).unwrap();
+        let moved = LensMove::new(&manual(-100.0), &manual(100.0), SIZE)
+            .unwrap()
+            .unwrap();
         let picture = moved.picture(&spot([0.85, 0.2], 300, 200)).unwrap();
         let mut sum = [0.0; 3];
         for (i, value) in (0..).zip(picture.values()) {

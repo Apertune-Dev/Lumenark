@@ -1,8 +1,8 @@
 use image::{Rgba, RgbaImage};
 mod file_tests;
 
-use lumenark_core::{BrushStroke, ImageFormat, ImageRef, MaskCombine, MaskComponent};
-use lumenark_image::Metadata;
+use lumenark_core::{BrushStroke, ImageFormat, ImageRef, LensProfile, MaskCombine, MaskComponent};
+use lumenark_image::{ImageError, Metadata};
 
 use super::*;
 use crate::layers::{add_brush_stroke, add_layer, add_mask_component, group_layers};
@@ -70,7 +70,7 @@ fn template(session: &ImageSession, ids: &[LayerId]) -> LayerTemplate {
 }
 
 fn apply(template: &LayerTemplate, session: &mut ImageSession) -> Vec<(LayerId, MaskDoubt)> {
-    let placed = session.template_search(template).unwrap().run();
+    let placed = session.template_search(template).unwrap().run().unwrap();
     let doubts = placed.doubts.clone();
     add_placed_layers(session, placed);
     doubts
@@ -300,6 +300,28 @@ fn test_layer_without_subject_is_hidden() {
         layer.mask.as_ref().unwrap().components,
         [] as [MaskComponent; 0]
     );
+}
+
+#[test]
+fn test_invalid_lens_is_not_reported_as_a_missing_subject() {
+    let template = template(&session_with_subject(), &[]);
+    let mut target = session([120, 80], Geometry::default(), true);
+    target.graph_mut().lens.profile = Some(LensProfile {
+        lens: "Damaged saved profile".into(),
+        is_embedded: false,
+        focal_length: 25.0,
+        aperture: Some(2.8),
+        distortion: None,
+        fringes: None,
+        vignetting: Some([3.4e38, 1e38, -3.4e38]),
+    });
+    target.graph_mut().lens.vignetting_amount = 200.0;
+
+    let result = target.template_search(&template).unwrap().run();
+    assert!(matches!(
+        result,
+        Err(ServiceError::Image(ImageError::LensCorrection))
+    ));
 }
 
 #[test]

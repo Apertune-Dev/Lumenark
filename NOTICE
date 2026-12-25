@@ -402,7 +402,7 @@ Creative Commons Notice
 
 #### `assets/lensfun/README.md`
 
-**Text SHA-256:** `24444615bba687257a89968a5b29a2f997c8d2d1004dbdc4a26a093314ace7f9`
+**Text SHA-256:** `7019661a0b0bbceb8313ab246772e93a19c26b9ab1eed3f698d3704f84a52ddb`
 
 ````text
 # Lens database
@@ -422,6 +422,10 @@ assets/lensfun/update.sh path/to/lensfun
 ```
 
 Then run the tests. The code of the Lensfun library (LGPL) is not used. See ADR-021.
+
+Profiles that users import are stored separately in the user's data folder. They are not
+part of this bundled database, and importing them does not change their license. Users are
+responsible for having the rights needed to use and share their own profile files.
 ````
 
 ### Roboto Regular

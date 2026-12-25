@@ -137,7 +137,7 @@ enum Action {
 }
 
 const CONTENT: &str = "A backup contains your library, all edits, presets, and settings. Also \
-                       imported looks, camera profiles, plugins, and the color profiles that \
+                       imported looks, camera and lens profiles, plugins, and the color profiles that \
                        you chose, but not the photos themselves.";
 
 impl LumenarkApp {

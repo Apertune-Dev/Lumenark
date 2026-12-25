@@ -1557,7 +1557,7 @@ files.
    for color fringes, and 2% for brightness. This includes lenses with another center
 3. **Only what `flashraw` confirmed is used.** Dark corners of Sony cameras are left out. In two photos
    of an ILCE-7M5, the JPEG files of the camera had 0.02 stops where the table said 0.14
-4. **The database comes first** if it knows the lens, because it often also has dark corners. The user
+4. **The database comes first** if it or an imported profile knows the lens, because it often also has dark corners. The user
    can choose between both
 5. **A setting lets new RAW photos start with a corrected lens.** It is off at first. What a photo
    started with is saved, so that this is no edit, and resetting returns to it

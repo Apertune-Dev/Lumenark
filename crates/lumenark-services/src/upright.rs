@@ -20,7 +20,7 @@ impl UprightSearch {
     /// beyond the photo now. This is slow.
     pub fn run(self) -> Result<Geometry, ServiceError> {
         let found = self.photo.find_upright(&self.graph, self.upright);
-        found.ok_or(ServiceError::NoLines)
+        found?.ok_or(ServiceError::NoLines)
     }
 }
 
