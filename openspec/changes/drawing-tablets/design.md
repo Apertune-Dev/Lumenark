@@ -52,7 +52,7 @@ buttons, phase }`. Like `lumenark-screen`, it keeps `unsafe` and the systems apa
 |---|---|---|
 | Linux, Wayland | `tablet-v2` on the connection of the window, with an own event queue | Was: no clicks, no pressure. Now implemented |
 | Linux, X11 | XInput 2 | Works like a mouse, without pressure |
-| Windows | Pointer messages. `winit` already passes on position and pressure. Eraser, buttons, and tilt need the messages themselves | Pressure arrives in `egui`, but is not used |
+| Windows | Pointer messages. `winit` already passes on position and pressure. Eraser, buttons, and tilt need the messages themselves | Pressure arrives in `egui` and is used. Not tried |
 | macOS | Tablet data of mouse events in AppKit | Works like a mouse, without pressure |
 
 "State today" follows from the source code of `winit` and `egui`, and was not tried with a tablet.
@@ -93,9 +93,14 @@ Drivers usually send keys as shortcuts, which work already. If the desktop repor
 - Between points, values are interpolated. CPU and GPU use the same formula, and existing tests compare
   them. Empty lists mean 1 and give exactly the picture of today.
 - Points are also kept if they are close but the pressure changed by more than 5%.
+- If the pressure changes by more than about 3% from one point to the next, points are added between.
+  Each point covers a circle, so quick strokes would have visible steps otherwise.
+- A stroke that starts with exactly half of the pressure counts as one without pressure, because
+  Windows reports this for touch screens that cannot measure it.
+- The end of a stroke with pressure is smoothed. When the pen is lifted, the line ends where the pen was.
 - The edit graph gets the next version. Older versions of the app cannot read it.
 - The new lists are part of copies, layer templates, and XMP sidecars, like the strokes themselves. Following the
-  lens correction moves the points only.
+  lens correction moves the points. New points between them get values between theirs.
 
 ## Settings page "Pen and tablet"
 
