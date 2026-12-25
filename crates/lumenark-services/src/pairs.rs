@@ -44,7 +44,7 @@ pub(crate) fn pair_files<'a>(
 }
 
 /// The name without its extension. Cameras always use upper case, but computers may not.
-fn stem(path: &Path) -> String {
+pub(crate) fn stem(path: &Path) -> String {
     let stem = path.file_stem().unwrap_or(OsStr::new(""));
     stem.to_string_lossy().to_lowercase()
 }

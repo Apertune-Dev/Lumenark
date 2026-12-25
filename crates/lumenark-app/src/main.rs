@@ -27,6 +27,7 @@ mod focus_points;
 mod histogram;
 mod icon;
 mod import;
+mod import_duplicates;
 mod import_presets;
 mod import_view;
 mod layer_templates;

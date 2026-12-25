@@ -357,6 +357,30 @@ impl Catalog {
         Ok(())
     }
 
+    /// Let a photo and its virtual copies use another file from now on. Edits and everything that
+    /// the user said about the photo stay.
+    pub fn replace_file(&self, old: &Path, new: &NewFile) -> Result<(), CatalogError> {
+        let filename = new.path.file_name().unwrap_or_default().to_string_lossy();
+        let tx = self.write_transaction()?;
+        let count = self.conn.execute(
+            "UPDATE images SET path = ?1, filename = ?2, format = ?3, file_hash = ?4, focus = NULL
+             WHERE path = ?5",
+            params![
+                new.path.to_string_lossy(),
+                filename,
+                new.format.as_str(),
+                new.file_hash,
+                old.to_string_lossy()
+            ],
+        )?;
+        if count == 0 {
+            return Err(CatalogError::ImageNotFound(old.display().to_string()));
+        }
+        self.update_file_info(&new.path, new.size, (new.captured_at, new.has_capture_time))?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// List all variants (virtual copies) of an image, ordered by variant number.
     ///
     /// Returns an empty vector if the image is not in the catalog.
@@ -368,6 +392,19 @@ impl Catalog {
         let variants: Vec<ImageRef> = rows.collect::<Result<Vec<_>, _>>()?;
         Ok(variants)
     }
+}
+
+/// A file that [replaces](Catalog::replace_file) the one of a photo.
+#[derive(Debug, Clone)]
+pub struct NewFile {
+    pub path: PathBuf,
+    pub format: ImageFormat,
+    pub file_hash: String,
+    /// Width and height.
+    pub size: [u32; 2],
+    pub captured_at: Option<chrono::NaiveDateTime>,
+    /// Whether the capture time is more than the date of the file.
+    pub has_capture_time: bool,
 }
 
 /// Columns needed by [`image_from_row`]. Excludes the potentially large edit graph.

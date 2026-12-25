@@ -159,11 +159,12 @@ pub(crate) fn paint_badge(
     align: Align2,
     text: &str,
     color: Color32,
-) {
+) -> Rect {
     let galley = painter.layout_no_wrap(text.into(), FontId::proportional(12.0), color);
     let badge = align.anchor_size(position, galley.size() + vec2(8.0, 4.0));
     painter.rect_filled(badge, 3.0, Color32::from_black_alpha(190));
     painter.galley(badge.min + vec2(4.0, 2.0), galley, color);
+    badge
 }
 
 /// Show on top of a photo that it is a RAW and a JPEG file.
@@ -877,7 +878,10 @@ impl LumenarkApp {
         if let Some(view) = &mut self.import.view {
             // Escape closes the list of a combo box first.
             if !egui::Popup::is_any_open(ctx) && pressed(none, egui::Key::Escape) {
-                self.import.view = None;
+                // The comparison closes first, which goes back to all photos.
+                if view.review.take().is_none() {
+                    self.import.view = None;
+                }
             } else if shortcuts.consume(ShortcutAction::SelectAll, ctx) {
                 view.photos.select_visible(true);
             }

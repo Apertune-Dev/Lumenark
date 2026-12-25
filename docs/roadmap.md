@@ -111,6 +111,7 @@ fallback. There is no release yet.
 | Camera profiles of many photos | Copied edits contain the camera profile, and the Library can change it for all selected photos that can use it | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/copy-camera-profile/)) |
 | Looks and plugins in backups | Backups contain imported looks, camera profiles, and plugins. After restoring, a window lists what photos use but is missing | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/backup-looks-plugins/)) |
 | Opening photos faster | The next and the previous photo are read in advance, other photos show their thumbnail until they are ready, and RAW files are decoded faster | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/faster-opening/)) |
+| Choices for duplicates | The import view compares photos that the library may have, side by side. The user skips them, replaces the photo in the library, or keeps both | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-duplicates/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -164,7 +165,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Tethering cannot move the focus, take videos, or use wireless cameras. A camera must be connected again by hand after it was unplugged | Unassigned |
 | New photos in a watched folder take on the adjustments of the photo before them, but not its layers, repairs, crop, and lens corrections. If the user keeps editing an older photo, the changes do not reach the next one | Unassigned |
 | One folder can be watched at a time, not during a tethered session, and only until the app closes. A transfer that pauses for more than two seconds can be imported incomplete. Copied photos are then added once more when they are complete | Unassigned |
-| Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
+| Duplicates are recognized by their content, or by name and capture time. Photos that only look similar are not found. A replaced photo cannot be taken back with undo | Unassigned |
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
 | Undo in the Library does not include imports, and ends when the app closes | Unassigned |
