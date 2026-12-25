@@ -1,6 +1,7 @@
 //! Opening image files and registering them in the catalog.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use chrono::{DateTime, Local, NaiveDateTime};
 use lumenark_catalog::{Catalog, NewPhoto};
@@ -29,9 +30,48 @@ pub struct LoadedPhoto {
     metadata: Metadata,
     lens: Option<String>,
     found: FoundMetadata,
+    state: Option<FileState>,
+}
+
+/// Size and modification time of a file, which change with its content.
+type FileState = (u64, SystemTime);
+
+fn file_state(path: &Path) -> Option<FileState> {
+    let file = std::fs::metadata(path).ok()?;
+    Some((file.len(), file.modified().ok()?))
 }
 
 impl LoadedPhoto {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Whether the file is still the same as when it was read.
+    pub fn is_current(&self) -> bool {
+        self.state.is_some() && self.state == file_state(&self.path)
+    }
+
+    /// The same photo, but not on the graphics card. This needs hardly any more memory.
+    pub fn in_memory(&self) -> Self {
+        Self {
+            path: self.path.clone(),
+            format: self.format,
+            file_hash: self.file_hash.clone(),
+            captured_at: self.captured_at,
+            photo: self.photo.in_memory(),
+            metadata: self.metadata.clone(),
+            lens: self.lens.clone(),
+            found: self.found.clone(),
+            state: self.state,
+        }
+    }
+
+    /// Put it on the graphics card if there is one. Needed before opening it.
+    pub fn prepare(mut self, renderer: &Renderer) -> Self {
+        self.photo = renderer.upload(self.photo);
+        self
+    }
+
     /// Applications with edits that cannot be used, if the photo is new.
     pub fn foreign_edits(&self, catalog: &Catalog) -> &[&'static str] {
         match catalog.find_by_path(&self.path) {
@@ -63,11 +103,18 @@ pub fn photo_path(catalog: &Catalog, path: PathBuf) -> Result<PathBuf, ServiceEr
     Ok(photo.map_or(path, |photo| photo.path))
 }
 
-/// Read and decode a photo. This is the slow part of opening it.
+/// Read and decode a photo, and prepare it for rendering. This is the slow part of opening it.
 pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, ServiceError> {
+    Ok(read_photo(path)?.prepare(renderer))
+}
+
+/// Read and decode a photo, but do not [prepare](LoadedPhoto::prepare) it yet.
+pub fn read_photo(path: &Path) -> Result<LoadedPhoto, ServiceError> {
     info!(path = %path.display(), "Opening image");
 
     let format = supported_format(path)?;
+    // Before reading it, in case it changes meanwhile.
+    let state = file_state(path);
     let DecodedImage {
         image,
         look,
@@ -85,8 +132,9 @@ pub fn load_photo(renderer: &Renderer, path: &Path) -> Result<LoadedPhoto, Servi
         file_hash: compute_file_hash(path)?,
         captured_at: capture_time(path, found.metadata.captured_at),
         found,
-        photo: renderer.prepare(image, look),
+        photo: Photo::new(image, look),
         metadata,
+        state,
     })
 }
 

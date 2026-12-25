@@ -50,3 +50,16 @@ pub fn for_each_part<T: Sync, R: Send>(items: &[T], f: impl Fn(&[T]) -> R + Sync
             .collect()
     })
 }
+
+/// Run two calculations at the same time.
+pub fn both<A: Send, B>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B) -> (A, B) {
+    std::thread::scope(|scope| {
+        let a = scope.spawn(a);
+        let b = b();
+        let a = a.join();
+        (
+            a.unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            b,
+        )
+    })
+}

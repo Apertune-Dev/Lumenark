@@ -59,6 +59,7 @@ mod photo_metadata;
 mod plugins;
 mod preset_store;
 mod profile_check;
+mod ready_photos;
 mod render_job;
 mod repair_search;
 mod repairs;
@@ -104,7 +105,7 @@ pub use export_batch::{
 pub use export_preset::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
 pub use export_queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 pub use history::History;
-pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path};
+pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, read_photo};
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
 pub use import_scan::{ImportCandidate, ImportScan, ScanOptions, ScanUpdate};
 pub use layer_template::{
@@ -144,6 +145,7 @@ pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
 pub use preset_store::{Preset, PresetStore, PresetStoreError};
 pub use profile_check::ProfileCheck;
+pub use ready_photos::{Candidate, ReadyPhotos};
 pub use render_job::{PhotoKey, RenderJob};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,
