@@ -20,8 +20,10 @@
 - The outline of the brush, the red mask, and unfinished strokes appear in both. In the window without
   the pen, the outline is only a sign, and cannot be used.
 - The bar has brush, eraser, repair, move, size, strength, show mask, undo, redo, and full screen. It can
-  be on the left or the right, so the hand does not cover it. Targets are at least 9 mm wide, calculated
-  from the size of the screen if the system tells it, and otherwise 44 points.
+  be on the left or the right, so the hand does not cover it. Targets are 44 points wide, which is about 9 mm
+  with the usual scaling.
+- The bar appears when a pen is used in the window for the first time, so that a window for viewing
+  stays as it is. It can also be there always or never.
 - If no brush mask is selected, painting creates a layer with one, like the button in the main window.
 - Mask handles, crop, and color pickers stay in the main window at first.
 - If the desktop mirrors the main screen on the tablet, no second window is needed. The settings say so
@@ -29,11 +31,15 @@
 
 ### Placing the window
 
-The screen is remembered by manufacturer, model, and serial number, or by its connector if these are
-missing. This also closes the known gap that the second window must be placed again after a restart.
+The user chooses the screen in the settings. It is remembered by manufacturer and model on Wayland, also
+if its cable moves to another connector, and by the name of the system elsewhere. This also closes the
+known gap that the second window must be placed again after a restart. If two screens of the same model
+are connected, only the connector tells them apart.
 Programs cannot place windows on Wayland, but can fill a chosen screen. So there the window opens in full
 screen, and leaving full screen lets the desktop decide where it goes. If the tablet is missing, the
-window does not open, and it closes if the tablet is unplugged. Unfinished strokes are kept.
+window does not open, and it closes if the tablet is unplugged. It opens again when the tablet is back.
+Unfinished strokes are kept. `egui` can only fill a screen, so the window opens in full screen on all
+systems. The app asks for the list of screens every two seconds, because it is not told about changes.
 
 ### Speed
 
@@ -76,7 +82,7 @@ buttons, phase }`. Like `lumenark-screen`, it keeps `unsafe` and the systems apa
 ### Pen, touch, and mouse
 
 - The eraser end removes from the mask, like Alt. Switching back restores the tool.
-- Touch never paints. One finger moves the photo and two zoom it. Touch is ignored while the pen is
+- Touch never paints, unless the user turns this off. One finger moves the photo and two zoom it. Touch is ignored while the pen is
   near the tablet and for 300 ms after, so that the palm does nothing.
 - Pens without pressure paint like a mouse.
 
@@ -115,10 +121,9 @@ Drivers usually send keys as shortcuts, which work already. If the desktop repor
 | Eraser end | Erases, does nothing | Erases |
 | Lower button, upper button | Right click, move the photo, brush size, erase, undo, show mask, nothing | Move the photo, right click |
 | **Tablet window** | | |
-| Tools in the second window | On, off | On if a pen is used there |
-| Screen | List of screens | The one it was last on |
+| Tools in the second window | When a pen is used there, always, never | When a pen is used there |
+| Screen | List of screens, or where the desktop puts it | Where the desktop puts it |
 | Open with the app if the tablet is connected | On, off | Off |
-| Full screen | On, off | On |
 | Main window shows | Own part of the photo, same part as the tablet | Own part |
 | Show the pen in the main window | On, off | On |
 | Bar | Left, right | Left |
