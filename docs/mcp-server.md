@@ -1,10 +1,12 @@
 # MCP server guide
 
 Lumenark's Model Context Protocol (MCP) frontend uses [`rmcp`](architecture-decisions.md#adr-009-rmcp-for-mcp-server)
-(the official Rust MCP SDK). The Headless Phase 2 change provides a stdio server
-for local automation. Its exact scope and follow-up phases are recorded in
+(the official Rust MCP SDK). The headless Phase 2 and Phase 3 changes provide a
+stdio server for local automation, including strict rendered previews and
+thumbnail resources. Their exact scope and follow-up phases are recorded in
 [`openspec/changes/mcp-server-phase2/`](../openspec/changes/mcp-server-phase2/)
-and the current project status is in [`docs/roadmap.md`](roadmap.md).
+and [`openspec/changes/mcp-server-phase3/`](../openspec/changes/mcp-server-phase3/);
+the current project status is in [`docs/roadmap.md`](roadmap.md).
 
 ## Run the headless server
 
@@ -33,7 +35,7 @@ a follow-up.
 | `--settings <path>` | Headless MCP settings JSON; defaults to `mcp-settings.json` in Lumenark's user configuration directory |
 | `--develop-presets <path>` | Develop preset JSON; defaults to the desktop's `presets.json` |
 | `--export-presets <path>` | Export preset JSON; defaults to the desktop's `export-presets.json` |
-| `--read-only` | Reject catalog and develop writes, including changes requested by a client |
+| `--read-only` | Reject catalog and develop writes, including changes requested by a client; side-effect-free preview rendering remains available |
 | `-h`, `--help` | Print usage |
 
 The settings file is strict JSON. A damaged file or an out-of-range value stops
@@ -87,6 +89,7 @@ not decode every photo merely to imitate those filters.
 | `develop_apply_preset` | Apply a named preset from the configured develop preset store; returns per-image results |
 | `develop_create_layer` | Add an adjustment layer with optional validated non-AI mask, opacity, visibility, and blend mode |
 | `develop_set_layer_param` | Change `name`, `enabled`, `opacity`, `blend_mode`, or `adjustments`; adjustments accepts a recursive JSON merge patch |
+| `develop_export_render` | Strictly render the stored edit graph and return a native JPEG or PNG MCP image block without writing an export or cache file |
 
 Every changed graph is saved through the service layer's edit-history path, not
 through a raw graph overwrite. Before history, the MCP-editable graph subset is
@@ -104,9 +107,74 @@ initializing a missing history baseline still counts as a catalog change. Plugin
 need additional runtime context and are rejected rather than accepted with
 unverifiable values.
 
-`develop_export_render` is not registered in this phase. Rendering needs an
-injected renderer, encoded-image API, side-effect-free job behavior, and response
-limits.
+#### Rendered previews
+
+`develop_export_render` accepts exactly one of `id` or `image_id`, plus optional
+`max_edge`, `format`, and `quality`. The longest output side defaults to 1,024
+and accepts 1–2,048; `format` is `jpeg`, `jpg`, or `png` (default `jpeg`); JPEG
+quality defaults to 85 and accepts 1–100. Numbers use JSON Schema integer
+semantics: zero-fraction forms such as `1024.0` and `1e3` are accepted, while
+fractional values are rejected. A line codec evaluates the original JSON lexemes
+before rmcp creates `Value`, validating exact integers and replacing invalid
+values with same-or-shorter invalid literals, without an `f64` rounding step or
+any increase in line length. A bounded span lexer handles nested metadata, and
+recognized input that cannot be validated fails closed without dispatch. Invalid values are rejected rather than clamped,
+and `quality` is rejected for PNG. The published schema states these ranges,
+non-null types, the format enum, the ID alias rule, and the PNG/quality
+condition. Within the arguments object, wrong JSON types, explicit nulls,
+negative, fractional, or overflowing numbers, both ID aliases, and unknown fields
+receive bounded structured errors rather than generic extractor errors.
+Repeated keys within one object are not accepted input: `serde_json` resolves
+them last-value-wins, so clients must not emit them. Protocol-invalid envelopes
+rejected by rmcp before a tool call are outside this tool-argument contract.
+The result is a native MCP image block containing standard base64, without a
+`data:` prefix, and the declared `image/jpeg` or `image/png` MIME type.
+
+Rendering uses the stored edit graph and a bounded view, preserves aspect ratio,
+and never upscales. Unsupported edits, profiles, looks, repairs, or plugin
+effects fail the render instead of being silently omitted; every requested
+repair must produce renderable patches, and duplicate repairs keep their exact
+order on CPU and GPU. Strict patch reuse is keyed by the complete ordered repair
+stack, so identical repeated renders reuse patches while any reorder or
+multiplicity change recomputes their context. RAW decoding never substitutes an
+embedded preview for
+unsupported sensor data. A look-less RAW is rejected for Standard, Neutral,
+Flat, Embedded, and file profiles; only Linear can use the equivalent default
+development. Desktop decoding remains lenient. Strict mode does not disable the
+RAW decoder's corruption recovery, and RAW classification is extension-based.
+Output is 8-bit sRGB with default metadata; catalog, EXIF, and XMP metadata are
+not copied into the response. PNG preserves straight alpha, while JPEG drops
+alpha using the existing encoder behavior.
+
+The source must have a nonempty stored BLAKE3 hash that still matches the file.
+Nonzero stored dimensions must also match the decoded image. A missing,
+changed, or unverifiable source returns a structured error and no image. The
+server snapshots the image and graph under the catalog state lock, releases
+that lock, and performs decode/render/encode on a blocking worker. A lazy
+headless GPU renderer is used when available, with CPU fallback. Only one tool
+or thumbnail render can be active at a time; other catalog requests can proceed
+while a render waits or runs.
+
+Encoded tool responses are limited to 4 MiB and complete response frames to
+8 MiB, including a 64 KiB metadata/error reserve. Base64 length and actual
+output dimensions are checked before returning the payload. The stdio transport
+also measures the exact serialized JSON-RPC response, including its request ID,
+result or error, and newline. An oversized frame is replaced by a bounded
+`response_too_large` error when that error can echo the request ID within
+budget. Otherwise the server closes the connection without writing an invalid
+or oversized frame. Reusing an ID while its previous request is pending or its
+response is still being written, including after cancellation, also closes the
+session rather than risking ambiguous responses or budget inheritance; an ID can
+be reused only after its response flush completes. These limits do not cap full-source decode memory, and blocking
+rendering is not cancellable once it starts.
+
+Preview rendering is side-effect-free and remains available under
+`--read-only`. It does not write the catalog, edit history, settings, original
+images, export destinations, thumbnail caches, or audit log. It deliberately
+does not enter the write-audit boundary because it is a read operation. Error
+`data.kind` values are `invalid_image_id`, `invalid_resource_uri`,
+`image_not_found`, `invalid_render_options`, `source_changed`, `render_failed`,
+`render_join`, and `response_too_large`.
 
 ### Audit and settings
 
@@ -180,24 +248,36 @@ follow-up.
 |---|---|
 | `lumenark://catalog/schema` | Actual migrated schema version and user-defined SQLite objects |
 | `lumenark://image/{id}/edit-graph` | The same current edit graph JSON as `develop_get_edit_graph` |
+| `lumenark://image/{id}/thumbnail` | A strictly rendered JPEG binary blob using the same side-effect-free preview workflow |
 | `lumenark://presets` | Develop presets and built-in/user export presets, with kind and origin |
 
-Thumbnail resources are not registered in this phase. A well-formed edit-graph
-URI for an unknown image returns `resource_not_found`; a malformed UUID returns
-`invalid_params`.
+The thumbnail template advertises `image/jpeg`. Its longest side is fixed at
+384 pixels with JPEG quality 85, without upscaling. The resource returns one
+blob containing standard base64 and the request URI. Encoded thumbnails are
+limited to 1 MiB and complete response frames to 2 MiB, including the same 64
+KiB reserve and exact transport measurement. No thumbnail cache file is read or
+written.
+
+A well-formed image URI for an unknown image returns `resource_not_found`; a
+malformed UUID returns `invalid_params`. Resource URIs are limited to 512
+characters and render error messages to 1,024 Unicode characters. IDs are
+limited to 128 characters. Errors retain a structured `data.kind` and do not
+echo unbounded input.
 
 The `cull-shoot`, `export-web-gallery`, and `batch-retouch` prompts are available.
 Required arguments must be present as non-empty strings, and supplied values
-must be strings. Their text identifies unavailable follow-up tools explicitly;
-in particular, a prompt must not be used as evidence that an AI analysis or
-export actually ran.
+must be strings. Their text identifies unavailable follow-up tools explicitly.
+Rendering a preview does not queue an export, and a prompt must not be used as
+evidence that an AI analysis or background export actually ran.
 
 ## Safety and follow-up phases
 
 No tool deletes an original, overwrites an original, removes an import source,
-or exposes arbitrary filesystem deletion. Export/import and AI tools are not
-registered as placeholders. Desktop embedding, shared desktop/MCP state,
-Streamable HTTP, authentication, remote-write confirmation, secret storage,
-desktop participation in file ownership (or optimistic concurrency/reload), and
-the app-visible audit viewer remain follow-up work. See the Phase 2 proposal and
-[`docs/roadmap.md`](roadmap.md) for the current boundaries.
+or exposes arbitrary filesystem deletion. `develop_export_render` returns image
+pixels only; it does not write to an export destination. Export/import background
+jobs and AI tools are not registered as placeholders. Desktop embedding, shared
+desktop/MCP state, Streamable HTTP, authentication, remote-write confirmation,
+secret storage, desktop participation in file ownership (or optimistic
+concurrency/reload), and the app-visible audit viewer remain follow-up work. See
+the Phase 2 and Phase 3 proposals and [`docs/roadmap.md`](roadmap.md) for the
+current boundaries.

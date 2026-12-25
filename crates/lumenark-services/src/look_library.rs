@@ -512,6 +512,7 @@ mod tests {
     }
 
     /// Everything in one test, because the files are shared by the whole process.
+    #[allow(clippy::cognitive_complexity)]
     #[test]
     fn test_library() {
         let dir = tempfile::tempdir().unwrap();

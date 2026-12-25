@@ -6,7 +6,7 @@ use std::path::Path;
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader};
-use lumenark_core::{FocusInfo, ImageFormat};
+use lumenark_core::{CameraProfile, FocusInfo, ImageFormat};
 use tracing::debug;
 
 use crate::error::ImageError;
@@ -15,7 +15,7 @@ use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::metadata::{ExifInfo, Metadata, read_exif, tiff_profile, tiff_xmp};
 use crate::profile::{FileProfile, Profile};
-use crate::raw::{decode_raw, raw_info};
+use crate::raw::{decode_raw, decode_raw_strict, raw_info};
 
 /// A decoded image file.
 #[derive(Debug)]
@@ -66,6 +66,34 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
         look: None,
         metadata,
     })
+}
+
+/// Decode without silently substituting a RAW preview or omitting profile development.
+/// Non-RAW files have no preview fallback and use [`decode_image`]. Only the Linear RAW
+/// profile can use the default development when the decoder supplies no look; every other
+/// profile needs that look and fails here instead of rendering an incomplete image.
+pub fn decode_image_strict(
+    path: &Path,
+    profile: &CameraProfile,
+) -> Result<DecodedImage, ImageError> {
+    if !is_raw(path) {
+        return decode_image(path);
+    }
+    let decoded = decode_raw_strict(path)?;
+    require_raw_development(profile, decoded.look.as_ref())?;
+    Ok(decoded)
+}
+
+fn require_raw_development(profile: &CameraProfile, look: Option<&Look>) -> Result<(), ImageError> {
+    if look.is_none() && *profile != CameraProfile::Linear {
+        return Err(ImageError::LookFile {
+            name: profile.name().to_string(),
+            message:
+                "the RAW decoder did not provide the development look required by this profile"
+                    .to_string(),
+        });
+    }
+    Ok(())
 }
 
 /// Decode an image file for a small view of it. This is faster than [`decode_image`],
@@ -196,6 +224,30 @@ mod tests {
         let decoded = decode_image(&path).unwrap().image;
         assert_eq!(decoded.width(), 50);
         assert_eq!(decoded.height(), 50);
+        let strict = decode_image_strict(&path, &CameraProfile::Standard)
+            .unwrap()
+            .image;
+        assert_eq!(strict.dimensions(), (50, 50));
+    }
+
+    #[test]
+    fn test_strict_raw_development_requires_a_look_except_for_linear() {
+        for profile in [
+            CameraProfile::Standard,
+            CameraProfile::Neutral,
+            CameraProfile::Flat,
+            CameraProfile::Embedded,
+            CameraProfile::File {
+                name: "Custom".to_string(),
+                file: "missing".to_string(),
+            },
+        ] {
+            assert!(matches!(
+                require_raw_development(&profile, None),
+                Err(ImageError::LookFile { .. })
+            ));
+        }
+        assert!(require_raw_development(&CameraProfile::Linear, None).is_ok());
     }
 
     #[test]

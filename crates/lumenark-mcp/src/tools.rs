@@ -13,6 +13,7 @@ use lumenark_services::{
 use rmcp::{
     ErrorData,
     handler::server::wrapper::{Json, Parameters},
+    model::CallToolResult,
     tool, tool_router,
 };
 use serde_json::Value;
@@ -30,7 +31,7 @@ impl LumenarkMcp {
     /// Search the library with text, rating, label, flag, date, and place filters.
     #[tool(
         name = "library_search",
-        description = "Search photos with text and supported structured filters. Camera/lens filters and thumbnails are not available in Phase 2."
+        description = "Search photos with text and supported structured filters. Camera/lens filters and search thumbnails are not available in Phase 3."
     )]
     fn library_search(
         &self,
@@ -608,6 +609,18 @@ impl LumenarkMcp {
         Ok(Json(response))
     }
 
+    /// Render an in-memory preview without writing an export or changing the catalog.
+    #[tool(
+        name = "develop_export_render",
+        description = "Render a bounded JPEG or PNG preview from the stored edit graph. Returns native MCP image content; does not write files, history, or audit entries."
+    )]
+    async fn develop_export_render(
+        &self,
+        Parameters(request): Parameters<DevelopRenderRequest>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.render_tool(request).await
+    }
+
     /// List persistent MCP write audit records.
     #[tool(
         name = "mcp_audit_list",
@@ -859,7 +872,9 @@ mod tests {
 
     fn test_server(names: &[&str]) -> (LumenarkMcp, Vec<ImageId>) {
         let (catalog, ids) = test_catalog(names);
-        (LumenarkMcp::new(catalog).unwrap(), ids)
+        let server = LumenarkMcp::new(catalog).unwrap();
+        server.use_cpu_renderer();
+        (server, ids)
     }
 
     fn test_server_with_options(
@@ -867,7 +882,9 @@ mod tests {
         options: McpOptions,
     ) -> (LumenarkMcp, Vec<ImageId>) {
         let (catalog, ids) = test_catalog(names);
-        (LumenarkMcp::with_options(catalog, options).unwrap(), ids)
+        let server = LumenarkMcp::with_options(catalog, options).unwrap();
+        server.use_cpu_renderer();
+        (server, ids)
     }
 
     fn test_catalog(names: &[&str]) -> (lumenark_catalog::Catalog, Vec<ImageId>) {

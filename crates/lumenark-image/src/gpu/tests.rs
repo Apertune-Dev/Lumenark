@@ -7,7 +7,7 @@ use lumenark_core::{
     Adjustments, BlendMode, BrushStroke, ColorChange, ColorGrading, ColorSpace, ColorStrength,
     EditGraph, Fringes, Geometry, Grain, Layer, LensCorrection, LensProfile, Light, ManualLens,
     Mask, MaskCombine, MaskComponent, MaskImage, MaskShape, MixerColor, NoiseReduction,
-    Perspective, Sharpening, ToneTint, Vignette, WhiteBalance,
+    Perspective, Repair, RepairKind, Sharpening, ToneTint, Vignette, WhiteBalance,
 };
 
 use super::*;
@@ -41,6 +41,24 @@ static RENDERERS: LazyLock<Vec<(String, GpuRenderer)>> = LazyLock::new(|| {
             let name = format!("{} ({})", info.name, info.backend);
             eprintln!("testing on {name}");
             (name, GpuRenderer::from_adapter(adapter).unwrap())
+        })
+        .collect();
+    assert!(
+        !renderers.is_empty() || std::env::var_os("LUMENARK_REQUIRE_GPU").is_none(),
+        "no graphics adapter found"
+    );
+    renderers
+});
+
+/// Strict view tests use the public Renderer wrapper and are also never dropped.
+static VIEW_RENDERERS: LazyLock<Vec<(String, Renderer)>> = LazyLock::new(|| {
+    let renderers: Vec<_> = adapters()
+        .iter()
+        .map(|adapter| {
+            let info = adapter.get_info();
+            let name = format!("{} ({})", info.name, info.backend);
+            let gpu = GpuRenderer::from_adapter(adapter).unwrap();
+            (name, Renderer::gpu(gpu))
         })
         .collect();
     assert!(
@@ -92,6 +110,57 @@ fn compare_within(tolerance: u8, case: &str, image: &RgbaImage, graph: &EditGrap
 
 fn compare_whole(case: &str, graph: &EditGraph) {
     compare(case, &photo(61, 47), graph, View::full([61, 47]));
+}
+
+#[test]
+fn test_strict_render_view_matches_cpu_with_translucency() {
+    let image = RgbaImage::from_fn(61, 47, |x, y| {
+        Rgba([
+            (x * 255 / 61) as u8,
+            (y * 255 / 47) as u8,
+            ((x * 7 + y * 13) % 256) as u8,
+            128,
+        ])
+    });
+    let graph = complex_graph();
+    let view = View {
+        output: [31, 23],
+        ..View::full([61, 47])
+    };
+    let cpu = Renderer::cpu();
+    let photo = cpu.prepare(LinearImage::from(image.clone()), None);
+    let expected = cpu.render_view(&photo, &graph, view).unwrap().to_rgba8();
+
+    for (name, renderer) in VIEW_RENDERERS.iter() {
+        let photo = renderer.prepare(LinearImage::from(image.clone()), None);
+        let actual = renderer.render_view(&photo, &graph, view).unwrap();
+        assert_close(name, "strict render_view", &actual, &expected, 2);
+        assert!(actual.to_rgba8().pixels().all(|pixel| pixel.0[3] == 128));
+    }
+}
+
+#[test]
+fn test_strict_render_view_applies_duplicate_repairs_in_order() {
+    let image = RgbaImage::from_fn(8, 1, |x, _| Rgba([(x as u8 + 1) * 10, 0, 0, 255]));
+    let repair = Repair {
+        kind: RepairKind::Clone,
+        points: vec![[0.25, 0.5]],
+        radius: 0.08,
+        softness: 0.0,
+        offset: [0.125, 0.0],
+    };
+    let mut graph = graph(vec![]);
+    graph.repairs = vec![repair.clone(), repair];
+    let view = View::full([8, 1]);
+    let cpu = Renderer::cpu();
+    let photo = cpu.prepare(LinearImage::from(image.clone()), None);
+    let expected = cpu.render_view(&photo, &graph, view).unwrap().to_rgba8();
+
+    for (name, renderer) in VIEW_RENDERERS.iter() {
+        let photo = renderer.prepare(LinearImage::from(image.clone()), None);
+        let actual = renderer.render_view(&photo, &graph, view).unwrap();
+        assert_close(name, "duplicate strict repairs", &actual, &expected, 2);
+    }
 }
 
 #[test]

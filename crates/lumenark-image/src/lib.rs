@@ -56,10 +56,12 @@ pub use color::{
     Matrix as ColorMatrix, Rgb as ColorRgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode as decode_srgb,
     encode as encode_srgb, multiply as multiply_color,
 };
-pub use decode::{DecodedImage, PhotoInfo, decode_image, decode_reduced, photo_info};
+pub use decode::{
+    DecodedImage, PhotoInfo, decode_image, decode_image_strict, decode_reduced, photo_info,
+};
 pub use detail::{apply_denoise, sharpen_for_export};
 pub use display::Display;
-pub use encode::{BitDepth, EncodeOptions, copy_file, encode_image};
+pub use encode::{BitDepth, EncodeOptions, copy_file, encode_image, encode_image_to_memory};
 pub use error::ImageError;
 pub use gpu::GpuRenderer;
 pub use grade::hue_color;

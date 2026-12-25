@@ -45,9 +45,9 @@ library, and preset stores so writes cannot leave those views inconsistent.
 
 ## Follow-up phases (not implemented here)
 
-- `develop_export_render` and `lumenark://image/{id}/thumbnail`: these need an
-  injected renderer, encoded-image service API, response limits, and a
-  side-effect-free render workflow.
+- `develop_export_render` and `lumenark://image/{id}/thumbnail`: active in
+  [Phase 3](../mcp-server-phase3/), with an injected renderer, encoded-image
+  service API, response limits, and a side-effect-free render workflow.
 - Camera/lens search filters and thumbnails in search results: the current
   catalog does not persist those EXIF fields or thumbnail data. They must not be
   simulated by decoding every search result.

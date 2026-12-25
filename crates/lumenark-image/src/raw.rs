@@ -28,10 +28,25 @@ use crate::parallel::{both, for_each_part};
 ///
 /// With `is_reduced`, it has half the width and height, which is much faster.
 pub(crate) fn decode_raw(path: &Path, is_reduced: bool) -> Result<DecodedImage, ImageError> {
+    decode_raw_impl(path, is_reduced, true)
+}
+
+/// Decode a full RAW without substituting an embedded preview for unsupported sensor data.
+pub(crate) fn decode_raw_strict(path: &Path) -> Result<DecodedImage, ImageError> {
+    decode_raw_impl(path, false, false)
+}
+
+fn decode_raw_impl(
+    path: &Path,
+    is_reduced: bool,
+    allow_preview: bool,
+) -> Result<DecodedImage, ImageError> {
     with_file(path, |raw| {
         let (image, look) = match develop(raw, is_reduced) {
-            // Cameras add new ways of compression. The preview is better than nothing.
-            Err(flashraw::Error::UnsupportedCompression { .. }) => (decode_preview(raw)?, None),
+            // Cameras add new ways of compression. Interactive decoding can use the preview.
+            Err(flashraw::Error::UnsupportedCompression { .. }) if allow_preview => {
+                (decode_preview(raw)?, None)
+            }
             result => result.map_err(|e| e.to_string())?,
         };
         Ok(DecodedImage {
@@ -352,15 +367,91 @@ fn with_file<T>(
 #[cfg(test)]
 mod tests {
     use crate::OutputColor;
-    use crate::decode::{decode_image, decode_reduced, photo_info};
+    use crate::decode::{decode_image, decode_image_strict, decode_reduced, photo_info};
     use crate::encode::{BitDepth, EncodeOptions, encode_image};
     use crate::renderer::Renderer;
     use crate::test_support::{graph, sample_dng, sample_dng_with_balance};
-    use lumenark_core::ColorSpace;
+    use lumenark_core::{CameraProfile, ColorSpace};
 
     use super::*;
 
     const RED: [u16; 4] = [40000, 4000, 4000, 4000];
+
+    fn tiff_entry(file: &[u8], tag: u16) -> usize {
+        let count = u16::from_le_bytes([file[8], file[9]]) as usize;
+        (0..count)
+            .map(|index| 10 + index * 12)
+            .find(|offset| u16::from_le_bytes([file[*offset], file[*offset + 1]]) == tag)
+            .unwrap()
+    }
+
+    /// A DNG whose sensor samples are unsupported but which has a full-size RGB preview.
+    fn sample_dng_with_preview() -> Vec<u8> {
+        const SHORT: u16 = 3;
+        const LONG: u16 = 4;
+        let (width, height) = (64, 48);
+        let mut file = sample_dng(width, height, 1, RED);
+        let bits = tiff_entry(&file, 258);
+        file[bits + 8..bits + 10].copy_from_slice(&32u16.to_le_bytes());
+        if !file.len().is_multiple_of(2) {
+            file.push(0);
+        }
+
+        let preview_offset = file.len() as u32;
+        let ifd_count = u16::from_le_bytes([file[8], file[9]]) as usize;
+        let next = 10 + ifd_count * 12;
+        file[next..next + 4].copy_from_slice(&preview_offset.to_le_bytes());
+
+        let numbers = |values: &[u32]| {
+            values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect::<Vec<_>>()
+        };
+        let count = 10u16;
+        let data_start = preview_offset as usize + 2 + count as usize * 12 + 4;
+        let pixel_offset = (data_start + 6) as u32;
+        let pixel_bytes = width * height * 3;
+        let entries: Vec<(u16, u16, u32, Vec<u8>)> = vec![
+            (256, LONG, 1, numbers(&[width])),
+            (257, LONG, 1, numbers(&[height])),
+            (258, SHORT, 3, vec![8, 0, 8, 0, 8, 0]),
+            (259, SHORT, 1, numbers(&[1])),
+            (262, SHORT, 1, numbers(&[2])),
+            (273, LONG, 1, numbers(&[pixel_offset])),
+            (277, SHORT, 1, numbers(&[3])),
+            (278, LONG, 1, numbers(&[height])),
+            (279, LONG, 1, numbers(&[pixel_bytes])),
+            (284, SHORT, 1, numbers(&[1])),
+        ];
+        let mut preview = count.to_le_bytes().to_vec();
+        let mut data = Vec::new();
+        for (tag, kind, count, mut value) in entries {
+            preview.extend([tag.to_le_bytes(), kind.to_le_bytes()].concat());
+            preview.extend(count.to_le_bytes());
+            if value.len() <= 4 {
+                value.resize(4, 0);
+                preview.extend(value);
+            } else {
+                preview.extend(((data_start + data.len()) as u32).to_le_bytes());
+                data.extend(value);
+            }
+        }
+        preview.extend([0; 4]);
+        debug_assert_eq!(preview_offset as usize + preview.len(), data_start);
+        preview.extend(data);
+        debug_assert_eq!(
+            preview_offset as usize + preview.len(),
+            pixel_offset as usize
+        );
+        preview.extend(
+            (0..pixel_bytes)
+                .map(|index| (index.wrapping_mul(37) % 256) as u8)
+                .collect::<Vec<_>>(),
+        );
+        file.extend(preview);
+        file
+    }
 
     #[test]
     fn test_decode_raw() {
@@ -373,6 +464,11 @@ mod tests {
         let [r, g, b, a] = decoded.image.get(30, 20);
         assert!(r > 0.5 && r > 2.0 * g && r > 2.0 * b, "{r} {g} {b}");
         assert_eq!(a, 1.0);
+        for profile in CameraProfile::BUILT_IN {
+            let strict = decode_image_strict(&path, &profile).unwrap();
+            assert!(strict.look.is_some(), "{profile:?}");
+            assert_eq!(strict.image.dimensions(), (64, 48));
+        }
 
         let reduced = decode_reduced(&path).unwrap();
         assert_eq!(reduced.image.dimensions(), (32, 24));
@@ -381,6 +477,33 @@ mod tests {
         assert_eq!(info.size, (64, 48));
         let time = info.exif.captured_at.unwrap().to_string();
         assert_eq!(time, "2025-03-14 19:12:05");
+    }
+
+    #[test]
+    fn test_strict_raw_rejects_embedded_preview_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preview.dng");
+        std::fs::write(&path, sample_dng_with_preview()).unwrap();
+
+        let lenient = decode_image(&path).unwrap();
+        assert!(lenient.look.is_none());
+        assert_eq!(lenient.image.dimensions(), (64, 48));
+        for profile in [
+            CameraProfile::Standard,
+            CameraProfile::Neutral,
+            CameraProfile::Flat,
+            CameraProfile::Embedded,
+            CameraProfile::Linear,
+            CameraProfile::File {
+                name: "Custom".to_string(),
+                file: "missing".to_string(),
+            },
+        ] {
+            assert!(
+                decode_image_strict(&path, &profile).is_err(),
+                "{profile:?} must not use the embedded preview"
+            );
+        }
     }
 
     #[test]
