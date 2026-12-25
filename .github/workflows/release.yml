@@ -106,6 +106,32 @@ jobs:
       - name: Build
         run: dist build $DIST_TAG ${{ matrix.dist_args }}
 
+      - name: Check cargo-dist archive notices (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: |
+          found=0
+          for archive in target/distrib/*.tar.xz target/distrib/*.zip; do
+            [ -f "$archive" ] || continue
+            found=1
+            case "$archive" in
+              *.tar.xz) prefix=$(basename "$archive" .tar.xz) ;;
+              *.zip) prefix="" ;;
+            esac
+            python3 packaging/check_package_notices.py "$archive" --prefix "$prefix"
+          done
+          [ "$found" -eq 1 ]
+
+      - name: Check cargo-dist archive notices (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archives = @(Get-ChildItem target/distrib/*.zip)
+          if ($archives.Count -eq 0) { throw "No cargo-dist archives found" }
+          foreach ($archive in $archives) {
+            python3 packaging/check_package_notices.py $archive.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Bundle macOS app
         if: runner.os == 'macOS'
         run: |
@@ -119,21 +145,45 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0
-          mkdir package
-          tar -xf target/distrib/*.tar.xz -C package --strip-components=1
-          xvfb-run -a packaging/smoke-test.sh package/lumenark
+          rm -rf package
+          mkdir -p package/archives
+          for archive in target/distrib/*.tar.xz; do
+            name=$(basename "$archive" .tar.xz)
+            destination="package/archives/$name"
+            mkdir -p "$destination"
+            tar -xf "$archive" -C "$destination" --strip-components=1
+            python3 packaging/check_package_notices.py "$destination"
+          done
+          xvfb-run -a packaging/smoke-test.sh "package/archives/lumenark-app-${{ matrix.targets[0] }}/lumenark"
 
       - name: Test package (Windows)
         if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          pwsh -c "Expand-Archive target/distrib/*.zip -DestinationPath package"
-          packaging/smoke-test.sh "$(find package -name lumenark.exe)"
+          Remove-Item -Recurse -Force package -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory package | Out-Null
+          $archives = @(Get-ChildItem target/distrib/*.zip)
+          if ($archives.Count -eq 0) { throw "No cargo-dist archives found" }
+          foreach ($archive in $archives) {
+            $destination = Join-Path package $archive.BaseName
+            Expand-Archive $archive.FullName -DestinationPath $destination
+            python3 packaging/check_package_notices.py $destination
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        run: packaging/smoke-test.sh "$(find package -name lumenark.exe -type f | head -1)"
 
       - name: Test package (macOS)
         if: runner.os == 'macOS'
         run: |
+          archive="target/distrib/Lumenark-${{ matrix.targets[0] }}.app.zip"
+          python3 packaging/check_package_notices.py "$archive" --prefix Lumenark.app/Contents/Resources
+          rm -rf package
           mkdir package
-          ditto -x -k target/distrib/*.app.zip package
+          ditto -x -k "$archive" package
+          python3 packaging/check_package_notices.py package/Lumenark.app/Contents/Resources
           codesign --verify --strict --verbose package/Lumenark.app
           program=package/Lumenark.app/Contents/MacOS/lumenark
           # An Intel Mac cannot start programs for Apple Silicon.
@@ -178,6 +228,7 @@ jobs:
         run: |
           find target/distrib -type f | sort > archives.txt
           dist build $DIST_TAG --artifacts=global
+          python3 packaging/customize_installers.py
           # Upload only what this job added.
           mkdir installers
           find target/distrib -maxdepth 1 -type f | sort | comm -13 archives.txt - \
@@ -236,6 +287,11 @@ jobs:
           mkdir -p /tmp/lumenark-${VERSION}/usr/bin
           cp target/release/lumenark /tmp/lumenark-${VERSION}/usr/bin/
           SHARE=/tmp/lumenark-${VERSION}/usr/share
+          install -Dm644 LICENSE "$SHARE/licenses/lumenark/LICENSE"
+          install -Dm644 NOTICE "$SHARE/licenses/lumenark/NOTICE"
+          # The SRPM embeds this staging directory; keep a root pair for --single-root.
+          install -Dm644 LICENSE "/tmp/lumenark-${VERSION}/LICENSE"
+          install -Dm644 NOTICE "/tmp/lumenark-${VERSION}/NOTICE"
           install -Dm644 assets/icons/linux/lumenark.desktop "$SHARE/applications/lumenark.desktop"
           install -Dm644 assets/icons/lumenark.svg "$SHARE/icons/hicolor/scalable/apps/lumenark.svg"
           cp -r assets/icons/linux/hicolor "$SHARE/icons/"
@@ -276,6 +332,8 @@ jobs:
           /usr/bin/lumenark
           /usr/share/applications/lumenark.desktop
           /usr/share/icons/hicolor/*/apps/lumenark.*
+          /usr/share/licenses/lumenark/LICENSE
+          /usr/share/licenses/lumenark/NOTICE
 
           %changelog
           * $(date "+%a %b %d %Y") Apertune Dev <dev@apertune.dev> - ${VERSION}-1
@@ -312,10 +370,24 @@ jobs:
           name: artifacts-fedora-rpm
           path: rpm/
 
+      - name: Check source RPM notices
+        run: |
+          set -euo pipefail
+          dnf install -y rpm-build cpio python3
+          rm -rf srpm
+          mkdir srpm
+          src_rpm=$(find "$PWD/rpm" -name '*.src.rpm' -print -quit)
+          test -n "$src_rpm"
+          (cd srpm && rpm2cpio "$src_rpm" | cpio -idm --no-absolute-filenames)
+          source_archive=$(find "$PWD/srpm" -maxdepth 1 -type f -name 'lumenark-*.tar.gz' -print -quit)
+          test -n "$source_archive"
+          python3 packaging/check_package_notices.py "$source_archive" --single-root
+
       - name: Install
         run: |
-          dnf install -y "$(find "$PWD/rpm" -name '*.x86_64.rpm')"
+          dnf install -y "$(find "$PWD/rpm" -name '*.x86_64.rpm')" python3
           rpm -ql lumenark
+          python3 packaging/check_package_notices.py /usr/share/licenses/lumenark
           if ldd /usr/bin/lumenark | grep "not found"; then exit 1; fi
 
       - name: Check menu entry and icon

@@ -17,6 +17,8 @@ install -m 755 "$binary" "$app/Contents/MacOS/lumenark"
 cp "$here/../../assets/icons/macos/lumenark.icns" "$app/Contents/Resources/"
 # These versions may only contain numbers and dots.
 sed "s/@VERSION@/${version%%-*}/" "$here/Info.plist" > "$app/Contents/Info.plist"
+cp "$here/../../LICENSE" "$app/Contents/Resources/LICENSE"
+cp "$here/../../NOTICE" "$app/Contents/Resources/NOTICE"
 
 # Apple Silicon runs only signed programs. "-" signs without a developer
 # certificate, so users must still confirm the first start in System Settings.
