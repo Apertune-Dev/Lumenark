@@ -1090,9 +1090,9 @@ impl LumenarkApp {
         if let Some(session) = &self.session
             && let Err(e) = self.histogram.update(ui.ctx(), &self.renderer, session)
         {
-            self.show_error("Failed to calculate histogram", &e);
+            self.show_error("Failed to calculate histogram", &*e);
         }
-        self.histogram.ui(ui);
+        self.histogram.ui(ui, &mut self.settings.histogram_style);
         ui.separator();
     }
 
@@ -1371,35 +1371,38 @@ impl LumenarkApp {
                 ui,
                 image_size,
                 |view| {
-                    result = self
-                        .preview
-                        .update(&ctx, &self.renderer, session, view, shown);
-                    self.preview.texture()
+                    let frame;
+                    (frame, result) =
+                        self.preview
+                            .update(&ctx, &self.renderer, session, view, shown);
+                    frame
                 },
                 |view| {
-                    result_before = self.preview_before.update(
+                    let frame;
+                    (frame, result_before) = self.preview_before.update(
                         &ctx,
                         &self.renderer,
                         session,
                         view,
                         shown_before,
                     );
-                    self.preview_before.texture()
+                    frame
                 },
             )
         } else {
             self.canvas.ui(ui, image_size, |view| {
-                result = self
+                let frame;
+                (frame, result) = self
                     .preview
                     .update(&ctx, &self.renderer, session, view, shown);
-                self.preview.texture()
+                frame
             })
         };
         if let Err(e) = result {
-            self.show_error("Failed to update preview", &e);
+            self.show_error("Failed to update preview", &*e);
         }
         if let Err(e) = result_before {
-            self.show_error("Failed to update before preview", &e);
+            self.show_error("Failed to update before preview", &*e);
         }
 
         let drawn = self.canvas.image_rect(area, image_size);

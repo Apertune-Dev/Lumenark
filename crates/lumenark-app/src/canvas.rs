@@ -1,7 +1,9 @@
 //! Image canvas widget — displays the current image with zoom.
 
-use eframe::egui::{self, Color32, Pos2, Rect, TextureId, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, Vec2, pos2, vec2};
 use lumenark_image::View;
+
+use crate::preview::Frame;
 
 /// Part of the canvas an image fills when fitted.
 const FIT_MARGIN: f32 = 0.95;
@@ -74,14 +76,14 @@ impl ImageCanvas {
 
     /// Show an image of the given size.
     ///
-    /// `render` is called with the visible part and returns the texture for it.
+    /// `render` is called with the visible part and returns what to draw for it.
     /// Widgets added on top afterwards get clicks and drags first. Returns where the user
     /// clicked, if nothing else took the click.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         image_size: [u32; 2],
-        render: impl FnOnce(View) -> Option<TextureId>,
+        render: impl FnOnce(View) -> Option<Frame>,
     ) -> Option<Pos2> {
         let area = ui.available_rect_before_wrap();
         let clicked = self.handle_input(ui, area, image_size);
@@ -92,10 +94,11 @@ impl ImageCanvas {
         let pixels_per_point = ui.ctx().pixels_per_point();
         let image_rect = self.image_rect(area, image_size);
         if let Some((visible, view)) = visible_part(area, image_rect, image_size, pixels_per_point)
-            && let Some(texture) = render(view)
+            && let Some(frame) = render(view)
         {
             let whole_texture = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            painter.image(texture, visible, whole_texture, Color32::WHITE);
+            let place = frame.place(visible, view, image_size);
+            painter.image(frame.texture, place, whole_texture, Color32::WHITE);
         }
         clicked
     }
@@ -111,8 +114,8 @@ impl ImageCanvas {
         &mut self,
         ui: &mut egui::Ui,
         image_size: [u32; 2],
-        render_after: impl FnOnce(View) -> Option<TextureId>,
-        render_before: impl FnOnce(View) -> Option<TextureId>,
+        render_after: impl FnOnce(View) -> Option<Frame>,
+        render_before: impl FnOnce(View) -> Option<Frame>,
     ) -> Option<Pos2> {
         let area = ui.available_rect_before_wrap();
         let clicked = self.handle_input(ui, area, image_size);
@@ -132,17 +135,19 @@ impl ImageCanvas {
             let divider_x = image_rect.left() + image_rect.width() * position;
 
             // Edited photo on the right of the divider.
-            if let Some(texture) = render_after(view) {
+            if let Some(frame) = render_after(view) {
                 let clip = Rect::from_min_max(pos2(divider_x, visible.min.y), visible.max);
                 let painter = painter.with_clip_rect(clip.intersect(area));
-                painter.image(texture, visible, whole_texture, Color32::WHITE);
+                let place = frame.place(visible, view, image_size);
+                painter.image(frame.texture, place, whole_texture, Color32::WHITE);
             }
 
             // Unedited photo on the left of the divider.
-            if let Some(texture) = render_before(view) {
+            if let Some(frame) = render_before(view) {
                 let clip = Rect::from_min_max(visible.min, pos2(divider_x, visible.max.y));
                 let painter = painter.with_clip_rect(clip.intersect(area));
-                painter.image(texture, visible, whole_texture, Color32::WHITE);
+                let place = frame.place(visible, view, image_size);
+                painter.image(frame.texture, place, whole_texture, Color32::WHITE);
             }
         }
 

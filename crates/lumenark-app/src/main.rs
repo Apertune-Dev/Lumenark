@@ -8,6 +8,7 @@ mod ai_settings;
 mod ai_tasks;
 mod app;
 mod area_tools;
+mod background;
 mod backup_window;
 mod canvas;
 mod capture_time_dialog;

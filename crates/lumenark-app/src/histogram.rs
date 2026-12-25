@@ -1,21 +1,85 @@
 //! Histogram of the open image.
 
+use std::sync::Arc;
+
 use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2};
 use lumenark_image::{Histogram, HistogramTask};
-use lumenark_services::{ImageSession, Renderer, ServiceError};
+use lumenark_services::{ImageSession, Renderer};
+use serde::{Deserialize, Serialize};
+
+use crate::background::Background;
+use crate::tasks::TaskError;
 
 const HEIGHT: f32 = 84.0;
+/// About the width of the buttons for the style.
+const BUTTONS_WIDTH: f32 = 62.0;
 /// Dark in every theme, because the colors of the curves are added to it.
 const BACKGROUND: Color32 = Color32::from_gray(0x14);
 /// Neighboring values drawn as one point. Brightening 8-bit photos leaves gaps
 /// between values, which would look like a comb.
 const VALUES_PER_POINT: usize = 4;
 
+/// What the histogram shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum HistogramStyle {
+    /// Red, green, blue, and the brightness on top of each other.
+    #[default]
+    Colors,
+    /// Only the brightness, from shadows to highlights.
+    Brightness,
+}
+
+impl HistogramStyle {
+    const ALL: [(Self, &str, &str); 2] = [
+        (Self::Colors, "RGB", "Show red, green, blue, and brightness"),
+        (
+            Self::Brightness,
+            "Light",
+            "Show only the brightness, from shadows on the left to highlights on the right",
+        ),
+    ];
+
+    /// Buttons to choose one.
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        for (style, name, hint) in Self::ALL {
+            ui.selectable_value(self, style, name).on_hover_text(hint);
+        }
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Self::Colors => Self::Brightness,
+            Self::Brightness => Self::Colors,
+        }
+    }
+
+    /// The curves to draw on top of each other. Colors without alpha are added, so that
+    /// overlaps become brighter.
+    fn curves(self, histogram: &Histogram) -> Vec<(&[u32; 256], Color32)> {
+        match self {
+            Self::Colors => vec![
+                (&histogram.luminosity, Color32::from_gray(50)),
+                (&histogram.red, Color32::from_rgb_additive(130, 40, 36)),
+                (&histogram.green, Color32::from_rgb_additive(36, 95, 46)),
+                (&histogram.blue, Color32::from_rgb_additive(38, 70, 134)),
+            ],
+            Self::Brightness => vec![(&histogram.luminosity, Color32::from_gray(0xb8))],
+        }
+    }
+}
+
+/// A histogram that is not finished.
+enum Running {
+    /// The CPU is calculating it, or the GPU is starting on another thread.
+    Thread(Background<HistogramTask>),
+    Task(HistogramTask),
+}
+
 /// Shows the histogram and keeps it up to date without blocking the UI.
 #[derive(Default)]
 pub struct HistogramView {
     shown: Option<Histogram>,
-    running: Option<HistogramTask>,
+    running: Option<Running>,
     is_outdated: bool,
 }
 
@@ -39,27 +103,49 @@ impl HistogramView {
     pub fn update(
         &mut self,
         ctx: &egui::Context,
-        renderer: &Renderer,
+        renderer: &Arc<Renderer>,
         session: &ImageSession,
-    ) -> Result<(), ServiceError> {
-        if let Some(task) = self.running.take() {
+    ) -> Result<(), TaskError> {
+        self.running = match self.running.take() {
+            Some(Running::Thread(work)) => match work.result() {
+                Some(task) => Some(Running::Task(task?)),
+                None => Some(Running::Thread(work)),
+            },
+            running => running,
+        };
+        if let Some(Running::Task(task)) = self.running.take_if(|r| matches!(r, Running::Task(_))) {
             match session.finish_histogram(renderer, task)? {
                 Ok(histogram) => self.shown = Some(histogram),
-                Err(task) => self.running = Some(task),
+                Err(task) => self.running = Some(Running::Task(task)),
             }
         }
         if self.running.is_none() && std::mem::take(&mut self.is_outdated) {
-            self.running = Some(session.start_histogram(renderer)?);
+            let job = session.render_job();
+            self.running = Some(if job.is_slow(renderer) {
+                let renderer = Arc::clone(renderer);
+                let work = move || job.start_histogram(&renderer);
+                Running::Thread(Background::start(ctx, work))
+            } else {
+                Running::Task(job.start_histogram(renderer)?)
+            });
         }
-        if self.running.is_some() {
+        // A thread asks for a new frame itself.
+        if matches!(self.running, Some(Running::Task(_))) {
             ctx.request_repaint();
         }
         Ok(())
     }
 
-    pub fn ui(&self, ui: &mut egui::Ui) {
+    /// `style` changes if the user chooses another one.
+    pub fn ui(&self, ui: &mut egui::Ui, style: &mut HistogramStyle) {
         let size = vec2(ui.available_width(), HEIGHT);
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        if response
+            .on_hover_text("Click to switch between colors and brightness")
+            .clicked()
+        {
+            *style = style.other();
+        }
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, BACKGROUND);
         for quarter in [0.25, 0.5, 0.75] {
@@ -69,14 +155,10 @@ impl HistogramView {
         }
 
         if let Some(histogram) = &self.shown {
-            // Colors without alpha are added, so that overlaps become brighter.
-            let curves = [
-                (&histogram.luminosity, Color32::from_gray(50)),
-                (&histogram.red, Color32::from_rgb_additive(130, 40, 36)),
-                (&histogram.green, Color32::from_rgb_additive(36, 95, 46)),
-                (&histogram.blue, Color32::from_rgb_additive(38, 70, 134)),
-            ];
-            let curves = curves.map(|(counts, color)| (group(counts), color));
+            let curves = style.curves(histogram).into_iter();
+            let curves: Vec<_> = curves
+                .map(|(counts, color)| (group(counts), color))
+                .collect();
             let highest = scale(curves.iter().map(|(heights, _)| heights.as_slice()));
             for (heights, color) in &curves {
                 painter.add(filled_curve(rect, heights, highest, *color));
@@ -85,7 +167,16 @@ impl HistogramView {
 
         let clipping = |part: fn(&Histogram) -> f32| self.shown.as_ref().map(part);
         ui.horizontal(|ui| {
+            let width = ui.available_width();
+            let first = ui.cursor().left();
             ui_clipping(ui, "Shadows", clipping(Histogram::clipped_shadows));
+            // In the middle, so that they do not move when the numbers change.
+            ui.spacing_mut().button_padding.x = 5.0;
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let start = first + (width - BUTTONS_WIDTH) / 2.0;
+            ui.add_space((start - ui.cursor().left()).max(0.0));
+            ui.style_mut().override_text_style = Some(egui::TextStyle::Small);
+            style.ui(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui_clipping(ui, "Highlights", clipping(Histogram::clipped_highlights));
             });
@@ -158,6 +249,33 @@ mod tests {
         let heights = group(&counts);
         assert_eq!(heights.len(), 64);
         assert_eq!(scale([heights.as_slice()].into_iter()), 50.0);
+    }
+
+    #[test]
+    fn test_finished_in_the_background_without_a_graphics_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.png");
+        let gray = image::Rgb([128, 128, 128]);
+        image::RgbImage::from_pixel(8, 8, gray).save(&path).unwrap();
+        let renderer = Arc::new(Renderer::cpu());
+        let session = lumenark_services::open_image(None, &renderer, &path).unwrap();
+        let mut view = HistogramView::default();
+        view.reset();
+        let ctx = egui::Context::default();
+        view.update(&ctx, &renderer, &session).unwrap();
+        assert!(view.shown.is_none(), "does not wait");
+        for _ in 0..500 {
+            if view.shown.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            view.update(&ctx, &renderer, &session).unwrap();
+        }
+        let histogram = view.shown.unwrap();
+        assert_eq!(histogram.luminosity[128], 64);
+        let curves = HistogramStyle::Brightness.curves(&histogram);
+        assert_eq!(curves.len(), 1);
+        assert_eq!(HistogramStyle::Colors.curves(&histogram).len(), 4);
     }
 
     #[test]

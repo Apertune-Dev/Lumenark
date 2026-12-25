@@ -16,7 +16,7 @@ use lumenark_services::{
     ImportProgress, ImportSource, Library, LookLibrary, OverwritePolicy, Renderer, RepairCopyJob,
     RepairSettings, ServiceError, SidecarNaming, add_found_repairs, add_layer, add_repair,
     clear_repairs, export_image, export_image_with_policy, finish_repair_copy, move_repair_source,
-    open_image, reimport_sidecars, remove_repair, render_layer_thumbnail, write_sidecars,
+    open_image, reimport_sidecars, remove_repair, write_sidecars,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
@@ -737,7 +737,10 @@ fn pickers_subjects_and_layer_thumbnails_see_repairs() {
     };
     let thumbnail = |session: &lumenark_services::ImageSession| {
         let count = session.graph().layers.len();
-        let image = render_layer_thumbnail(&Renderer::cpu(), session, count).unwrap();
+        let image = session
+            .render_job()
+            .layer_thumbnail(&Renderer::cpu(), count)
+            .unwrap();
         *image.get_pixel(image.width() / 2, image.height() / 2)
     };
     assert!(session.mixer_color_at(middle, None).is_some());
