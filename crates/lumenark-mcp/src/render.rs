@@ -9,6 +9,7 @@ use lumenark_image::{GpuRenderer, Renderer};
 use lumenark_services::{
     DEFAULT_JPEG_QUALITY, DEFAULT_PREVIEW_EDGE, EncodedPreview, MAX_PREVIEW_BYTES,
     MAX_PREVIEW_EDGE, MAX_THUMBNAIL_BYTES, PreviewFormat, PreviewJob, PreviewOptions, ServiceError,
+    THUMBNAIL_SIZE,
 };
 use rmcp::{
     ErrorData,
@@ -18,7 +19,7 @@ use rmcp::{
 };
 use serde_json::json;
 
-use crate::dto::{DevelopRenderRequest, RenderRequestError};
+use crate::dto::{DevelopRenderRequest, RenderRequestError, SearchItemError, SearchThumbnail};
 use crate::server::{LumenarkMcp, McpState};
 use crate::transport::{THUMBNAIL_FRAME_BUDGET, TOOL_FRAME_BUDGET};
 
@@ -26,6 +27,8 @@ const MAX_ID_CHARS: usize = 128;
 pub(crate) const MAX_URI_CHARS: usize = 512;
 const MAX_ERROR_CHARS: usize = 1_024;
 const METADATA_RESERVE: usize = 64 * 1024;
+pub(crate) const SEARCH_THUMBNAIL_BYTES: usize = 64 * 1024;
+const SEARCH_ERROR_KIND_CHARS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PreviewKind {
@@ -59,6 +62,19 @@ fn invalid_kind(kind: &'static str, message: impl AsRef<str>) -> ErrorData {
 
 fn internal_kind(kind: &'static str, message: impl AsRef<str>) -> ErrorData {
     ErrorData::internal_error(bounded(message), Some(json!({"kind": kind})))
+}
+
+pub(crate) fn search_item_error(error: ErrorData) -> SearchItemError {
+    let kind = error
+        .data
+        .as_ref()
+        .and_then(|data| data.get("kind"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("render_failed");
+    SearchItemError {
+        kind: bounded_audit_text(kind, SEARCH_ERROR_KIND_CHARS),
+        message: bounded(error.message.as_ref()),
+    }
 }
 
 fn invalid_image_id() -> ErrorData {
@@ -158,6 +174,16 @@ fn preview_job(
     PreviewJob::new(image, graph, options).map_err(render_service_error)
 }
 
+pub(crate) fn search_preview_job(state: &McpState, id: ImageId) -> Result<PreviewJob, ErrorData> {
+    let (image, graph) = state.catalog.get_image(id).map_err(render_catalog_error)?;
+    PreviewJob::new(
+        image,
+        graph,
+        PreviewOptions::thumbnail().with_max_bytes(SEARCH_THUMBNAIL_BYTES),
+    )
+    .map_err(render_service_error)
+}
+
 fn headless_renderer() -> Arc<Renderer> {
     match GpuRenderer::headless() {
         Ok(gpu) => Arc::new(Renderer::gpu(gpu)),
@@ -199,7 +225,6 @@ fn encode_preview(
             kind.max_bytes() as u64,
         ));
     }
-
     let base64_len = base64::encoded_len(preview.bytes.len(), true)
         .ok_or_else(|| response_too_large(u64::MAX, kind.max_bytes() as u64))?;
     let max_base64_len = base64::encoded_len(kind.max_bytes(), true)
@@ -221,6 +246,60 @@ fn encode_preview(
         ));
     }
     Ok((data, mime_type(preview.format)))
+}
+
+fn encode_search_thumbnail(preview: EncodedPreview) -> Result<SearchThumbnail, ErrorData> {
+    if preview.format != PreviewFormat::Jpeg {
+        return Err(internal_kind(
+            "render_failed",
+            "a search thumbnail was not encoded as JPEG",
+        ));
+    }
+    let (width, height, max_edge) = (preview.width, preview.height, preview.max_edge);
+    if width == 0 || height == 0 || max_edge == 0 || max_edge > THUMBNAIL_SIZE {
+        return Err(response_too_large(
+            u64::from(max_edge),
+            u64::from(THUMBNAIL_SIZE),
+        ));
+    }
+    let pixels = u64::from(width)
+        .checked_mul(u64::from(height))
+        .ok_or_else(|| {
+            response_too_large(
+                u64::MAX,
+                u64::from(THUMBNAIL_SIZE) * u64::from(THUMBNAIL_SIZE),
+            )
+        })?;
+    let max_pixels = u64::from(max_edge) * u64::from(max_edge);
+    if width.max(height) > max_edge || pixels > max_pixels {
+        return Err(response_too_large(pixels, max_pixels));
+    }
+    if preview.bytes.len() > SEARCH_THUMBNAIL_BYTES {
+        return Err(response_too_large(
+            preview.bytes.len() as u64,
+            SEARCH_THUMBNAIL_BYTES as u64,
+        ));
+    }
+    let base64_len = base64::encoded_len(preview.bytes.len(), true)
+        .ok_or_else(|| response_too_large(u64::MAX, SEARCH_THUMBNAIL_BYTES as u64))?;
+    let max_base64_len = base64::encoded_len(SEARCH_THUMBNAIL_BYTES, true)
+        .ok_or_else(|| internal_kind("render_failed", "base64 limit overflow"))?;
+    if base64_len > max_base64_len {
+        return Err(response_too_large(base64_len as u64, max_base64_len as u64));
+    }
+    let data = STANDARD.encode(&preview.bytes);
+    if data.len() != base64_len {
+        return Err(internal_kind(
+            "render_failed",
+            "base64 length changed during encoding",
+        ));
+    }
+    Ok(SearchThumbnail {
+        data,
+        mime_type: mime_type(preview.format).to_string(),
+        width,
+        height,
+    })
 }
 
 fn image_tool_result(
@@ -291,6 +370,14 @@ impl LumenarkMcp {
         };
         let preview = self.render_preview(job).await?;
         image_tool_result(preview, PreviewKind::Tool)
+    }
+
+    pub(crate) async fn render_search_thumbnail(
+        &self,
+        job: PreviewJob,
+    ) -> Result<SearchThumbnail, ErrorData> {
+        let preview = self.render_preview(job).await?;
+        encode_search_thumbnail(preview)
     }
 
     async fn thumbnail_result(
@@ -658,5 +745,72 @@ mod tests {
             error.data.as_ref().unwrap()["actual"],
             serde_json::json!(MAX_PREVIEW_BYTES + 1)
         );
+    }
+
+    #[test]
+    fn search_thumbnail_limit_and_format_are_rechecked() {
+        let preview = EncodedPreview {
+            bytes: vec![0; SEARCH_THUMBNAIL_BYTES + 1],
+            format: PreviewFormat::Jpeg,
+            width: 1,
+            height: 1,
+            max_edge: 1,
+        };
+        let error = expect_error(encode_search_thumbnail(preview));
+        assert_kind(&error, "response_too_large");
+        assert_eq!(
+            error.data.as_ref().unwrap()["actual"],
+            serde_json::json!(SEARCH_THUMBNAIL_BYTES + 1)
+        );
+
+        let preview = EncodedPreview {
+            bytes: vec![0; 8],
+            format: PreviewFormat::Jpeg,
+            width: 2,
+            height: 1,
+            max_edge: 1,
+        };
+        let error = expect_error(encode_search_thumbnail(preview));
+        assert_kind(&error, "response_too_large");
+
+        let preview = EncodedPreview {
+            bytes: vec![0; 8],
+            format: PreviewFormat::Png,
+            width: 1,
+            height: 1,
+            max_edge: 1,
+        };
+        let error = expect_error(encode_search_thumbnail(preview));
+        assert_kind(&error, "render_failed");
+    }
+
+    #[test]
+    fn encoded_preview_validation_verifies_actual_bytes_and_dimensions() {
+        let dir = tempfile::tempdir().unwrap();
+        let png_path = dir.path().join("actual.png");
+        RgbaImage::from_pixel(2, 2, Rgba([1, 2, 3, 255]))
+            .save(&png_path)
+            .unwrap();
+        let preview = EncodedPreview {
+            bytes: std::fs::read(&png_path).unwrap(),
+            format: PreviewFormat::Jpeg,
+            width: 2,
+            height: 2,
+            max_edge: 2,
+        };
+        assert!(lumenark_services::validate_encoded_preview(&preview).is_err());
+
+        let jpeg_path = dir.path().join("actual.jpg");
+        image::RgbImage::from_pixel(2, 2, image::Rgb([10, 20, 30]))
+            .save(&jpeg_path)
+            .unwrap();
+        let preview = EncodedPreview {
+            bytes: std::fs::read(&jpeg_path).unwrap(),
+            format: PreviewFormat::Jpeg,
+            width: 1,
+            height: 1,
+            max_edge: 1,
+        };
+        assert!(lumenark_services::validate_encoded_preview(&preview).is_err());
     }
 }

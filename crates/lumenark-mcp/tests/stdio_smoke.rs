@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::{Rgba, RgbaImage};
-use lumenark_core::{EditGraph, ImageFormat, ImageRef, compute_file_hash};
+use lumenark_core::{CameraInfo, EditGraph, ImageFormat, ImageRef, compute_file_hash};
 use serde_json::{Value, json};
 
 /// Create a file-based catalog with two photos and one folder. Returns one image ID.
@@ -404,6 +404,138 @@ fn assert_oversized_frame(response: &str, budget: usize, expected_id: Value) {
     assert!(message.chars().count() <= 1024);
 }
 
+fn exercise_search(mcp: &mut McpChild, image_id: &str) {
+    let search = mcp.call(
+        40,
+        "library_search",
+        json!({"camera": "eos r5", "lens": "50mm"}),
+    );
+    let value: Value = serde_json::from_str(&search).unwrap();
+    let structured = value
+        .pointer("/result/structuredContent")
+        .unwrap_or_else(|| panic!("missing search result: {search}"));
+    assert_eq!(structured["total"], json!(1));
+    assert_eq!(structured["thumbnail_limit"], json!(12));
+    assert_eq!(structured["thumbnails_returned"], json!(1));
+    let summary = &structured["images"][0];
+    assert_eq!(summary["id"].as_str(), Some(image_id));
+    assert_eq!(summary["camera"]["maker"], json!("Canon"));
+    assert_eq!(summary["camera"]["model"], json!("EOS R5"));
+    assert_eq!(summary["camera"]["lens"], json!("RF 50mm f/1.2L"));
+    assert!(summary["thumbnail_error"].is_null());
+    let thumbnail = &summary["thumbnail"];
+    assert_eq!(thumbnail["mime_type"], json!("image/jpeg"));
+    assert_eq!(thumbnail["width"], json!(384));
+    assert_eq!(thumbnail["height"], json!(192));
+    let encoded = thumbnail["data"].as_str().unwrap();
+    assert!(!encoded.starts_with("data:"));
+    let bytes = STANDARD.decode(encoded).unwrap();
+    assert!(bytes.len() <= 64 * 1024);
+    assert_eq!(STANDARD.encode(&bytes), encoded);
+    assert_eq!(
+        image::guess_format(&bytes).unwrap(),
+        image::ImageFormat::Jpeg
+    );
+    let decoded = image::load_from_memory(&bytes).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (384, 192));
+
+    let zero = mcp.call(41, "library_search", json!({"thumbnails": 0}));
+    let value: Value = serde_json::from_str(&zero).unwrap();
+    let structured = value.pointer("/result/structuredContent").unwrap();
+    assert_eq!(structured["thumbnail_limit"], json!(0));
+    assert_eq!(structured["thumbnails_returned"], json!(0));
+    assert!(structured["images"][0]["thumbnail"].is_null());
+    assert!(structured["images"][0]["thumbnail_error"].is_null());
+
+    exercise_search_validation(mcp, image_id);
+}
+
+fn exercise_search_validation(mcp: &mut McpChild, image_id: &str) {
+    let query = mcp.call(
+        42,
+        "library_search",
+        json!({"query": "camera:Canon lens=50mm", "thumbnails": 0}),
+    );
+    let value: Value = serde_json::from_str(&query).unwrap();
+    assert_eq!(
+        value.pointer("/result/structuredContent/total"),
+        Some(&json!(1))
+    );
+    for (request_id, value) in [
+        (43, json!(21)),
+        (47, json!(-1)),
+        (48, json!(4_294_967_296u64)),
+    ] {
+        let invalid = mcp.call(request_id, "library_search", json!({"thumbnails": value}));
+        assert_eq!(error_code(&invalid), -32602, "{invalid}");
+        assert!(invalid.contains("thumbnails"), "{invalid}");
+    }
+    let empty = mcp.call(44, "library_search", json!({"camera": "  "}));
+    assert_eq!(error_code(&empty), -32602, "{empty}");
+    for (request_id, value) in [(45, json!("many")), (49, json!(1.5)), (50, json!(null))] {
+        let wrong_type = mcp.call(request_id, "library_search", json!({"thumbnails": value}));
+        let wrong_type = tool_error_text(&wrong_type);
+        assert!(wrong_type.contains("thumbnails"), "{wrong_type}");
+        assert!(wrong_type.contains("integer"), "{wrong_type}");
+    }
+
+    exercise_search_exact_numbers(mcp);
+
+    let detail = mcp.call(46, "library_get_image", json!({"id": image_id}));
+    let value: Value = serde_json::from_str(&detail).unwrap();
+    assert_eq!(
+        value.pointer("/result/structuredContent/camera/lens"),
+        Some(&json!("RF 50mm f/1.2L"))
+    );
+}
+
+fn exercise_search_exact_numbers(mcp: &mut McpChild) {
+    for (request_id, literal) in [
+        (51, "1.0000000000000001"),
+        (52, "-1.5"),
+        (53, "21.5"),
+        (54, "1e-999999999999999999999"),
+    ] {
+        let arguments = format!(r#"{{"thumbnails":{literal}}}"#);
+        let request = format!(
+            r#"{{"jsonrpc":"2.0","id":{request_id},"method":"tools/call","params":{{"name":"library_search","arguments":{arguments}}}}}"#
+        );
+        mcp.send(&request);
+        let response = mcp.read_response();
+        let error = tool_error_text(&response);
+        assert!(error.contains("thumbnails"), "{error}");
+        assert!(error.contains("integer"), "{error}");
+    }
+
+    for (request_id, literal) in [(56, "-0"), (57, "-0.0"), (58, "-0e10")] {
+        let arguments = format!(r#"{{"thumbnails":{literal}}}"#);
+        let request = format!(
+            r#"{{"jsonrpc":"2.0","id":{request_id},"method":"tools/call","params":{{"name":"library_search","arguments":{arguments}}}}}"#
+        );
+        mcp.send(&request);
+        let response = mcp.read_response();
+        let value: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(
+            value.pointer("/result/structuredContent/thumbnail_limit"),
+            Some(&json!(0)),
+            "{response}"
+        );
+        assert_eq!(
+            value.pointer("/result/structuredContent/thumbnails_returned"),
+            Some(&json!(0)),
+            "{response}"
+        );
+    }
+
+    let arguments = r#"{"thumbnails":1e999999999999999999999}"#;
+    let request = format!(
+        r#"{{"jsonrpc":"2.0","id":55,"method":"tools/call","params":{{"name":"library_search","arguments":{arguments}}}}}"#
+    );
+    mcp.send(&request);
+    let response = mcp.read_response();
+    assert_eq!(error_code(&response), -32602, "{response}");
+}
+
 fn exercise_render_number_forms(mcp: &mut McpChild, image_id: &str) {
     for (request_id, max_edge, quality) in [
         (24, "64.0", "80.0"),
@@ -480,13 +612,18 @@ fn test_stdio_phase3_native_rendering_is_side_effect_free() {
         .unwrap();
     let original = std::fs::read(&source_path).unwrap();
     let hash = compute_file_hash(&source_path).unwrap();
-    let image = ImageRef::new(
+    let mut image = ImageRef::new(
         source_path.clone(),
         800,
         400,
         ImageFormat::Png,
         hash.clone(),
     );
+    image.camera = Some(CameraInfo {
+        maker: Some("Canon".into()),
+        model: Some("EOS R5".into()),
+        lens: Some("RF 50mm f/1.2L".into()),
+    });
     let image_id = image.id.to_string();
     let mut graph = EditGraph::new(image.id);
     graph.base.light.exposure = 0.5;
@@ -546,6 +683,9 @@ fn test_stdio_phase3_native_rendering_is_side_effect_free() {
         image::ImageFormat::Jpeg,
         (384, 192),
     );
+
+    exercise_search(&mut mcp, &image_id);
+
     let audit = mcp.call(7, "mcp_audit_list", json!({"limit": 20}));
     assert!(audit_entries(&audit).is_empty(), "{audit}");
     assert_eq!(std::fs::read(&source_path).unwrap(), original);
@@ -621,13 +761,23 @@ fn test_stdio_phase3_native_rendering_is_side_effect_free() {
 
     drop(mcp.stdin);
     assert!(mcp.child.wait().unwrap().success());
-    let catalog = lumenark_catalog::Catalog::open(&catalog_path).unwrap();
+    assert_render_catalog(&catalog_path, &source_path, &image, &hash, &graph);
+}
+
+fn assert_render_catalog(
+    catalog_path: &std::path::Path,
+    source_path: &std::path::Path,
+    image: &ImageRef,
+    hash: &str,
+    graph: &EditGraph,
+) {
+    let catalog = lumenark_catalog::Catalog::open(catalog_path).unwrap();
     assert!(catalog.list_audit(20).unwrap().is_empty());
     let (stored, stored_graph) = catalog.get_image(image.id).unwrap();
-    assert_eq!(stored.path, source_path);
+    assert_eq!(stored.path.as_path(), source_path);
     assert_eq!(stored.file_hash, hash);
     assert_eq!((stored.width, stored.height), (800, 400));
-    assert_eq!(stored_graph, graph);
+    assert_eq!(&stored_graph, graph);
 }
 
 fn spawn_frame_server(dir: &std::path::Path) -> (McpChild, String) {
@@ -673,6 +823,14 @@ fn test_stdio_render_frame_budget_includes_the_json_rpc_id() {
     );
     assert_oversized_frame(&echoed, 2 * 1024 * 1024, json!(echoed_id));
 
+    let search_id = "s".repeat(8 * 1024 * 1024 - 512);
+    let searched = mcp.request_value(
+        json!(search_id.clone()),
+        "tools/call",
+        json!({"name": "library_search", "arguments": {}}),
+    );
+    assert_oversized_frame(&searched, 8 * 1024 * 1024, json!(search_id));
+
     let audit = mcp.call(90, "mcp_audit_list", json!({"limit": 20}));
     assert!(audit_entries(&audit).is_empty(), "{audit}");
     drop(mcp.stdin);
@@ -716,6 +874,20 @@ fn test_stdio_unechoable_frame_ids_close_the_connection() {
     );
     drop(malformed_mcp.stdin);
     let _ = malformed_mcp.child.wait().unwrap();
+
+    let search_dir = tempfile::tempdir().unwrap();
+    let (mut search_mcp, _) = spawn_frame_server(search_dir.path());
+    let search = search_mcp.request_value(
+        json!("q".repeat(9 * 1024 * 1024)),
+        "tools/call",
+        json!({"name": "library_search", "arguments": []}),
+    );
+    assert!(
+        search.is_empty(),
+        "expected EOF for malformed search params, got {search}"
+    );
+    drop(search_mcp.stdin);
+    let _ = search_mcp.child.wait().unwrap();
 }
 
 #[test]

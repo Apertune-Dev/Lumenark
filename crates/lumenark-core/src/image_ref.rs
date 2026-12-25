@@ -202,6 +202,17 @@ impl std::fmt::Display for ImageFormat {
     }
 }
 
+/// What a camera stored about itself and its lens.
+///
+/// This is file-derived metadata, not a user-editable description or a lens
+/// correction profile.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CameraInfo {
+    pub maker: Option<String>,
+    pub model: Option<String>,
+    pub lens: Option<String>,
+}
+
 /// Reference to an image file tracked in the catalog.
 ///
 /// Contains metadata about the file but never the image data itself.
@@ -235,6 +246,9 @@ pub struct ImageRef {
     /// Whether the camera or another application stored the capture time.
     #[serde(default)]
     pub has_capture_time: bool,
+    /// Camera/lens metadata read from the file. `None` if it has not been read yet.
+    #[serde(default)]
+    pub camera: Option<CameraInfo>,
     #[serde(default)]
     pub description: Description,
     /// 0 to 5 stars.
@@ -278,6 +292,7 @@ impl ImageRef {
             imported_at: Utc::now(),
             captured_at: None,
             has_capture_time: false,
+            camera: None,
             description: Description::default(),
             rating: 0,
             label: None,
@@ -552,6 +567,26 @@ mod tests {
         let target = ResizeTarget::LongEdge(2048);
         assert_eq!(target.dimensions(0, 100), None);
         assert_eq!(target.dimensions(100, 0), None);
+    }
+
+    #[test]
+    fn test_camera_metadata_serde_distinguishes_unread_from_empty() {
+        let mut image = ImageRef::new(
+            PathBuf::from("/a.jpg"),
+            6,
+            4,
+            ImageFormat::Jpeg,
+            "hash".into(),
+        );
+        image.camera = Some(CameraInfo::default());
+        let value = serde_json::to_value(&image).unwrap();
+        let read: ImageRef = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(read.camera, Some(CameraInfo::default()));
+
+        let mut legacy = value;
+        legacy.as_object_mut().unwrap().remove("camera");
+        let read: ImageRef = serde_json::from_value(legacy).unwrap();
+        assert_eq!(read.camera, None);
     }
 
     #[test]

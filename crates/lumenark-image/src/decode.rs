@@ -157,8 +157,10 @@ fn format_of(path: &Path) -> Option<ImageFormat> {
 pub struct PhotoInfo {
     /// Width and height of the upright image. 0 for a video if it is not known.
     pub size: (u32, u32),
-    /// Capture time stored by the camera, in its time zone.
+    /// Capture time and other metadata stored by the camera, in its time zone.
     pub exif: ExifInfo,
+    /// Camera, lens, and exposure metadata stored by the camera.
+    pub shot: Shot,
     /// Where the camera focused.
     pub focus: FocusInfo,
     /// XMP inside of the file.
@@ -166,8 +168,6 @@ pub struct PhotoInfo {
     /// Whether this is a RAW photo whose noise the camera or another app already reduced, like
     /// Apple ProRAW. It contains finished colors for each pixel.
     pub is_processed: bool,
-    /// The camera and lens. Only for RAW photos.
-    pub shot: Shot,
     /// How to correct the lens, if a RAW photo contains it.
     pub lens_profile: Option<LensProfile>,
 }
@@ -187,9 +187,11 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     let exif = read_exif(&mut decoder, path);
     let orientation = crate::metadata::Orientation::new(read_orientation(&mut decoder).to_exif());
     let (size, focus) = size_and_focus(decoder.dimensions(), orientation, exif.as_deref());
+    let shot = Metadata::new(exif.clone(), orientation).shot();
     Ok(PhotoInfo {
         size,
         exif: exif.map(ExifInfo::read).unwrap_or_default(),
+        shot,
         focus,
         xmp: decoder
             .xmp_metadata()
@@ -198,7 +200,6 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
             .or_else(|| tiff_xmp(path))
             .and_then(to_text),
         is_processed: false,
-        shot: Shot::default(),
         lens_profile: None,
     })
 }

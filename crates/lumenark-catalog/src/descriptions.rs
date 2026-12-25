@@ -204,7 +204,8 @@ mod tests {
         let (catalog, id) = catalog_with_photo();
         let time = chrono::DateTime::UNIX_EPOCH.naive_utc();
         let other = time + chrono::TimeDelta::days(1);
-        let update = |time| catalog.update_file_info("/a.jpg".as_ref(), [9, 9], (Some(time), true));
+        let update =
+            |time| catalog.update_file_info("/a.jpg".as_ref(), [9, 9], (Some(time), true), None);
         update(other).unwrap();
         assert_eq!(catalog.image(id).unwrap().captured_at, Some(other));
 

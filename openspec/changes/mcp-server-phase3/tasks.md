@@ -13,6 +13,7 @@
 ## Explicit follow-up phases
 
 - [ ] Persist camera/lens metadata and add filters/thumbnails to library search
+  (active in [Phase 4](../mcp-server-phase4/))
 - [ ] Add export/import job registry and safe job tools
 - [ ] Add shared AI routing, consent, providers, and AI tools
 - [ ] Add desktop embedding/settings, shared state and ownership, HTTP authentication,

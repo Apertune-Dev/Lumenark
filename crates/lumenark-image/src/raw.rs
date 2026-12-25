@@ -343,17 +343,20 @@ pub(crate) fn raw_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     with_file(path, |raw| {
         let (size, focus) = raw_size_and_focus(raw);
         let exif = raw.exif_bytes().map(<[u8]>::to_vec);
-        let shot = Metadata::new(exif.clone(), crate::metadata::Orientation::default()).shot();
+        let orientation =
+            crate::metadata::Orientation::new(exif_number(raw.metadata().orientation));
+        let shot = Metadata::new(exif.clone(), orientation).shot();
+        let lens_profile = embedded_profile(raw, &shot);
         Ok(PhotoInfo {
-            lens_profile: embedded_profile(raw, &shot),
-            shot,
             size,
-            focus,
             exif: exif.map(ExifInfo::read).unwrap_or_default(),
+            shot,
+            focus,
             xmp: raw.xmp_bytes().map(<[u8]>::to_vec).and_then(to_text),
             // Some cameras also store finished colors in small RAW files, but not less noise.
             is_processed: raw.metadata().dng.is_some()
                 && raw.frame_info().layout == SensorLayout::Linear,
+            lens_profile,
         })
     })
 }

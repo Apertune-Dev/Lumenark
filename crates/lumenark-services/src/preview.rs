@@ -15,7 +15,7 @@ pub const DEFAULT_JPEG_QUALITY: u8 = 85;
 pub const MAX_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_THUMBNAIL_BYTES: usize = 1024 * 1024;
 
-/// Encoded formats exposed by the Phase 3 MCP frontend.
+/// Encoded formats exposed by the MCP frontend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewFormat {
     Jpeg,
@@ -107,6 +107,34 @@ pub struct EncodedPreview {
     pub max_edge: u32,
 }
 
+/// Inspect the encoded header instead of trusting its requested format and dimensions.
+/// This does not decode pixels or allocate a full image.
+pub fn validate_encoded_preview(preview: &EncodedPreview) -> Result<(), ServiceError> {
+    let expected = match preview.format {
+        PreviewFormat::Jpeg => image::ImageFormat::Jpeg,
+        PreviewFormat::Png => image::ImageFormat::Png,
+    };
+    let reader = image::ImageReader::new(std::io::Cursor::new(preview.bytes.as_slice()))
+        .with_guessed_format()
+        .map_err(ImageError::Io)?;
+    let actual = reader
+        .format()
+        .ok_or_else(|| ImageError::UnsupportedFormat("unknown encoded format".into()))?;
+    if actual != expected {
+        return Err(ImageError::UnsupportedFormat(format!(
+            "expected {expected:?}, got {actual:?}"
+        ))
+        .into());
+    }
+    let (width, height) = reader
+        .into_dimensions()
+        .map_err(|source| ImageError::EncodeMemory { source })?;
+    if (width, height) != (preview.width, preview.height) {
+        return Err(ImageError::InvalidDimensions { width, height }.into());
+    }
+    Ok(())
+}
+
 impl PreviewJob {
     pub fn new(
         image: ImageRef,
@@ -174,13 +202,15 @@ impl PreviewJob {
                 limit: self.options.max_bytes,
             });
         }
-        Ok(EncodedPreview {
+        let preview = EncodedPreview {
             bytes,
             format: self.options.format,
             width,
             height,
             max_edge: self.options.max_edge,
-        })
+        };
+        validate_encoded_preview(&preview)?;
+        Ok(preview)
     }
 }
 

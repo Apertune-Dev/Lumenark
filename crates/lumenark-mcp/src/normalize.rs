@@ -8,12 +8,13 @@ use tokio_util::bytes::{Bytes, BytesMut};
 use tokio_util::codec::{Decoder, FramedRead};
 use tokio_util::io::StreamReader;
 
-use crate::json_spans::{nested_fields, string, top_fields};
+use crate::dto::MAX_SEARCH_THUMBNAILS;
+use crate::json_spans::{Fields, nested_fields, string, top_fields};
 
 const UTF8_BOM: &[u8; 3] = b"\xEF\xBB\xBF";
 
-/// Normalize render numbers in a byte stream while leaving framing and all other
-/// messages to rmcp's existing `AsyncRwTransport`.
+/// Normalize render/search numbers in a byte stream while leaving framing and all
+/// other messages to rmcp's existing `AsyncRwTransport`.
 pub fn normalize_render_input<R>(read: R) -> impl AsyncRead + Send + Unpin + 'static
 where
     R: AsyncRead + Send + Unpin + 'static,
@@ -44,7 +45,7 @@ impl RenderNumberCodec {
                 Err(()) => {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
-                        "recognized render input could not be validated",
+                        "recognized tool input could not be validated",
                     ));
                 }
             }
@@ -129,13 +130,16 @@ fn exact_json_integer(text: &str, maximum: u32) -> Option<u32> {
     } else {
         (text, 0)
     };
-    if mantissa.starts_with('-') {
-        return None;
-    }
+    let (negative, mantissa) = mantissa
+        .strip_prefix('-')
+        .map_or((false, mantissa), |mantissa| (true, mantissa));
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     let digits = || whole.bytes().chain(fraction.bytes());
     if digits().all(|digit| digit == b'0') {
         return Some(0);
+    }
+    if negative {
+        return None;
     }
 
     let fraction_length = i64::try_from(fraction.len()).unwrap_or(i64::MAX);
@@ -167,10 +171,83 @@ fn exact_json_integer(text: &str, maximum: u32) -> Option<u32> {
     Some(value)
 }
 
-/// Replace only invalid `max_edge` and `quality` lexemes in a develop-render
-/// arguments object. Valid integers remain byte-for-byte unchanged. Every
-/// replacement is no longer than the original number, so rmcp's input limit is
-/// never made stricter by normalization.
+/// Whether an exact JSON decimal is mathematically integral, without converting
+/// it to a bounded integer or an `f64`.
+fn exact_json_is_integer(text: &str) -> Option<bool> {
+    let (mantissa, exponent) = if let Some(index) = text.find(['e', 'E']) {
+        (&text[..index], json_exponent(&text[index + 1..])?)
+    } else {
+        (text, 0)
+    };
+    let mantissa = mantissa.strip_prefix('-').unwrap_or(mantissa);
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if whole.is_empty() {
+        return None;
+    }
+    let digits = || whole.bytes().chain(fraction.bytes());
+    if !digits().all(|digit| digit.is_ascii_digit()) {
+        return None;
+    }
+    if digits().all(|digit| digit == b'0') {
+        return Some(true);
+    }
+
+    let fraction_length = i64::try_from(fraction.len()).unwrap_or(i64::MAX);
+    let scale = exponent.saturating_sub(fraction_length);
+    if scale >= 0 {
+        return Some(true);
+    }
+    let discarded = usize::try_from(scale.unsigned_abs()).unwrap_or(usize::MAX);
+    let total = whole.len().saturating_add(fraction.len());
+    if discarded >= total {
+        return Some(false);
+    }
+    let kept = total - discarded;
+    Some(digits().skip(kept).all(|digit| digit == b'0'))
+}
+
+fn search_thumbnail_replacement(
+    line: &[u8],
+    prefix_len: usize,
+    json: &[u8],
+    arguments: &Fields,
+) -> Result<Option<(usize, usize, &'static str)>, ()> {
+    let Some(span) = arguments.get("thumbnails") else {
+        return Ok(None);
+    };
+    let Some(raw) = json.get(span.clone()) else {
+        return Err(());
+    };
+    let Ok(lexeme) = std::str::from_utf8(raw) else {
+        return Err(());
+    };
+    if !lexeme
+        .as_bytes()
+        .first()
+        .is_some_and(|byte| *byte == b'-' || byte.is_ascii_digit())
+        || exact_json_integer(lexeme, MAX_SEARCH_THUMBNAILS).is_some()
+    {
+        return Ok(None);
+    }
+    let replacement = if exact_json_is_integer(lexeme).ok_or(())? {
+        "-1"
+    } else {
+        "[]"
+    };
+    if replacement == lexeme {
+        return Ok(None);
+    }
+    let start = prefix_len.checked_add(span.start).ok_or(())?;
+    let end = prefix_len.checked_add(span.end).ok_or(())?;
+    if end > line.len() {
+        return Err(());
+    }
+    Ok(Some((start, end, replacement)))
+}
+
+/// Replace invalid render/search number lexemes in tool arguments. Valid
+/// integers remain byte-for-byte unchanged. Every replacement is no longer than
+/// the original number, so rmcp's input limit is never made stricter.
 fn normalize_render_line(line: &[u8]) -> Result<Option<Vec<u8>>, ()> {
     let (prefix, json) = if let Some(rest) = line.strip_prefix(UTF8_BOM) {
         (&UTF8_BOM[..], rest)
@@ -180,7 +257,7 @@ fn normalize_render_line(line: &[u8]) -> Result<Option<Vec<u8>>, ()> {
     let json = json.strip_suffix(b"\n").unwrap_or(json);
     let json = json.strip_suffix(b"\r").unwrap_or(json);
     let Some(top) = top_fields(json) else {
-        return if contains_render_name(json) {
+        return if contains_validated_tool_name(json) {
             Err(())
         } else {
             Ok(None)
@@ -207,7 +284,7 @@ fn normalize_render_line(line: &[u8]) -> Result<Option<Vec<u8>>, ()> {
     let Some(name) = string(json, name_span.clone()) else {
         return Ok(None);
     };
-    if name != "develop_export_render" {
+    if name != "develop_export_render" && name != "library_search" {
         return Ok(None);
     }
     let Some(arguments_span) = params.get("arguments") else {
@@ -222,38 +299,48 @@ fn normalize_render_line(line: &[u8]) -> Result<Option<Vec<u8>>, ()> {
     };
 
     let mut replacements = Vec::new();
-    for (field, maximum) in [("max_edge", 2048), ("quality", 100)] {
-        let Some(span) = arguments.get(field) else {
-            continue;
-        };
-        let Some(raw) = json.get(span.clone()) else {
-            return Err(());
-        };
-        let Ok(lexeme) = std::str::from_utf8(raw) else {
-            return Err(());
-        };
-        if !lexeme
-            .as_bytes()
-            .first()
-            .is_some_and(|byte| *byte == b'-' || byte.is_ascii_digit())
+    if name == "library_search" {
+        if let Some(replacement) =
+            search_thumbnail_replacement(line, prefix.len(), json, &arguments)?
         {
-            continue;
+            replacements.push(replacement);
         }
-        if exact_json_integer(lexeme, maximum).is_some_and(|value| (1..=maximum).contains(&value)) {
-            continue;
+    } else {
+        for (field, maximum) in [("max_edge", 2048), ("quality", 100)] {
+            let Some(span) = arguments.get(field) else {
+                continue;
+            };
+            let Some(raw) = json.get(span.clone()) else {
+                return Err(());
+            };
+            let Ok(lexeme) = std::str::from_utf8(raw) else {
+                return Err(());
+            };
+            if !lexeme
+                .as_bytes()
+                .first()
+                .is_some_and(|byte| *byte == b'-' || byte.is_ascii_digit())
+            {
+                continue;
+            }
+            if exact_json_integer(lexeme, maximum)
+                .is_some_and(|value| (1..=maximum).contains(&value))
+            {
+                continue;
+            }
+            // Zero is the only invalid one-byte JSON number. Every other invalid
+            // number has room for -1; both are rejected by the existing DTO/policy.
+            let replacement = if lexeme.len() == 1 { "0" } else { "-1" };
+            if replacement == lexeme {
+                continue;
+            }
+            let start = prefix.len().checked_add(span.start).ok_or(())?;
+            let end = prefix.len().checked_add(span.end).ok_or(())?;
+            if end > line.len() {
+                return Err(());
+            }
+            replacements.push((start, end, replacement));
         }
-        // Zero is the only invalid one-byte JSON number. Every other invalid
-        // number has room for -1; both are rejected by the existing DTO/policy.
-        let replacement = if lexeme.len() == 1 { "0" } else { "-1" };
-        if replacement == lexeme {
-            continue;
-        }
-        let start = prefix.len().checked_add(span.start).ok_or(())?;
-        let end = prefix.len().checked_add(span.end).ok_or(())?;
-        if end > line.len() {
-            return Err(());
-        }
-        replacements.push((start, end, replacement));
     }
     if replacements.is_empty() {
         return Ok(None);
@@ -281,9 +368,11 @@ fn normalize_render_line(line: &[u8]) -> Result<Option<Vec<u8>>, ()> {
     Ok(Some(output))
 }
 
-fn contains_render_name(json: &[u8]) -> bool {
-    const NAME: &[u8] = b"develop_export_render";
-    json.windows(NAME.len()).any(|window| window == NAME)
+fn contains_validated_tool_name(json: &[u8]) -> bool {
+    const NAMES: &[&[u8]] = &[b"develop_export_render", b"library_search"];
+    NAMES
+        .iter()
+        .any(|name| json.windows(name.len()).any(|window| window == *name))
 }
 
 #[cfg(test)]
@@ -295,6 +384,20 @@ pub(crate) fn decode_normalized_arguments(literal: &str) -> serde_json::Value {
         Ok(Some(normalized)) => normalized,
         Ok(None) => line.into_bytes(),
         Err(()) => panic!("render input must be valid in this test"),
+    };
+    let value: serde_json::Value = serde_json::from_slice(&normalized).unwrap();
+    value.pointer("/params/arguments").unwrap().clone()
+}
+
+#[cfg(test)]
+pub(crate) fn decode_normalized_search_arguments(literal: &str) -> serde_json::Value {
+    let line = format!(
+        r#"{{"jsonrpc":"2.0","id":"test","method":"tools/call","params":{{"name":"library_search","arguments":{literal}}}}}"#
+    );
+    let normalized = match normalize_render_line(line.as_bytes()) {
+        Ok(Some(normalized)) => normalized,
+        Ok(None) => line.into_bytes(),
+        Err(()) => panic!("search input must be valid in this test"),
     };
     let value: serde_json::Value = serde_json::from_slice(&normalized).unwrap();
     value.pointer("/params/arguments").unwrap().clone()
@@ -332,10 +435,56 @@ mod tests {
                 85.0,
             ),
             (r#"{"max_edge":32,"quality":80}"#, 32.0, 80.0),
+            (r#"{"max_edge":-0,"quality":-0.0}"#, -1.0, -1.0),
         ] {
             let arguments = decode_normalized_arguments(literal);
             assert_eq!(arguments["max_edge"].as_f64(), Some(expected_edge));
             assert_eq!(arguments["quality"].as_f64(), Some(expected_quality));
+        }
+    }
+
+    #[test]
+    fn exact_search_thumbnail_numbers_are_validated_before_value_parsing() {
+        for (literal, expected) in [
+            (r#"{"thumbnails":0}"#, 0.0),
+            (r#"{"thumbnails":-0}"#, 0.0),
+            (r#"{"thumbnails":-0.0}"#, 0.0),
+            (r#"{"thumbnails":-0e10}"#, 0.0),
+            (r#"{"thumbnails":12}"#, 12.0),
+            (r#"{"thumbnails":12.0}"#, 12.0),
+            (r#"{"thumbnails":1e1}"#, 10.0),
+            (r#"{"thumbnails":20.0}"#, 20.0),
+            (r#"{"thumbnails":1.0000000000000000}"#, 1.0),
+        ] {
+            let arguments = decode_normalized_search_arguments(literal);
+            assert_eq!(
+                arguments["thumbnails"].as_f64(),
+                Some(expected),
+                "{literal}"
+            );
+        }
+        for (literal, expected) in [
+            (
+                r#"{"thumbnails":1.0000000000000001}"#,
+                serde_json::json!([]),
+            ),
+            (r#"{"thumbnails":1.5}"#, serde_json::json!([])),
+            (r#"{"thumbnails":-1.5}"#, serde_json::json!([])),
+            (r#"{"thumbnails":21.5}"#, serde_json::json!([])),
+            (
+                r#"{"thumbnails":1e-999999999999999999999}"#,
+                serde_json::json!([]),
+            ),
+            (r#"{"thumbnails":21}"#, serde_json::json!(-1)),
+            (r#"{"thumbnails":-1}"#, serde_json::json!(-1)),
+            (r#"{"thumbnails":4294967296}"#, serde_json::json!(-1)),
+            (
+                r#"{"thumbnails":1e999999999999999999999}"#,
+                serde_json::json!(-1),
+            ),
+        ] {
+            let arguments = decode_normalized_search_arguments(literal);
+            assert_eq!(arguments["thumbnails"], expected, "{literal}");
         }
     }
 

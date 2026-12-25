@@ -24,6 +24,7 @@ const MIGRATIONS: &[&str] = &[
     UNIQUE_NODE_IDS,
     FOCUS,
     AUDIT_LOG,
+    CAMERA_INFO,
 ];
 
 /// SQL statements to create the initial schema.
@@ -327,6 +328,12 @@ CREATE TABLE audit_log (
 CREATE INDEX idx_audit_log_id ON audit_log(id DESC);
 ";
 
+/// Version 15: camera maker, model, and lens, as JSON.
+///
+/// NULL if the file was not read for them yet. An object means extraction was
+/// attempted, even when every field is null.
+const CAMERA_INFO: &str = "ALTER TABLE images ADD COLUMN camera TEXT;";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -449,6 +456,31 @@ mod tests {
 
         // Reopening must not run the ALTER TABLE again (it would fail).
         apply(&conn, &migrations, check_version(&conn).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn test_camera_migration_preserves_legacy_rows_as_unread() {
+        let conn = Connection::open_in_memory().unwrap();
+        apply(&conn, &MIGRATIONS[..14], 0).unwrap();
+        conn.execute(
+            "INSERT INTO images (id, path, filename, width, height, format, file_hash,
+                 imported_at, edit_graph)
+             VALUES ('id', '/a.jpg', 'a.jpg', 3, 2, 'jpeg', 'h', 't', 'e')",
+            [],
+        )
+        .unwrap();
+
+        apply(&conn, &MIGRATIONS[..15], check_version(&conn).unwrap()).unwrap();
+
+        assert_eq!(check_version(&conn).unwrap(), 15);
+        let unread: bool = conn
+            .query_row(
+                "SELECT camera IS NULL FROM images WHERE id = 'id'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(unread);
     }
 
     #[test]

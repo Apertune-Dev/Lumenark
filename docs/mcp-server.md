@@ -1,11 +1,13 @@
 # MCP server guide
 
 Lumenark's Model Context Protocol (MCP) frontend uses [`rmcp`](architecture-decisions.md#adr-009-rmcp-for-mcp-server)
-(the official Rust MCP SDK). The headless Phase 2 and Phase 3 changes provide a
-stdio server for local automation, including strict rendered previews and
-thumbnail resources. Their exact scope and follow-up phases are recorded in
-[`openspec/changes/mcp-server-phase2/`](../openspec/changes/mcp-server-phase2/)
-and [`openspec/changes/mcp-server-phase3/`](../openspec/changes/mcp-server-phase3/);
+(the official Rust MCP SDK). The headless Phase 2 through Phase 4 changes provide
+a stdio server for local automation, including strict rendered previews,
+thumbnail resources, persisted camera/lens filters, and inline search thumbnails.
+Their exact scope and follow-up phases are recorded in
+[`openspec/changes/mcp-server-phase2/`](../openspec/changes/mcp-server-phase2/),
+[`openspec/changes/mcp-server-phase3/`](../openspec/changes/mcp-server-phase3/), and
+[`openspec/changes/mcp-server-phase4/`](../openspec/changes/mcp-server-phase4/);
 the current project status is in [`docs/roadmap.md`](roadmap.md).
 
 ## Run the headless server
@@ -35,7 +37,7 @@ a follow-up.
 | `--settings <path>` | Headless MCP settings JSON; defaults to `mcp-settings.json` in Lumenark's user configuration directory |
 | `--develop-presets <path>` | Develop preset JSON; defaults to the desktop's `presets.json` |
 | `--export-presets <path>` | Export preset JSON; defaults to the desktop's `export-presets.json` |
-| `--read-only` | Reject catalog and develop writes, including changes requested by a client; side-effect-free preview rendering remains available |
+| `--read-only` | Reject catalog and develop writes, including changes requested by a client; side-effect-free search and preview rendering remain available |
 | `-h`, `--help` | Print usage |
 
 The settings file is strict JSON. A damaged file or an out-of-range value stops
@@ -56,8 +58,8 @@ desktop's separate lenient preset loader is unchanged.
 
 | Tool | Operation |
 |---|---|
-| `library_search` | Search with text, the supported query terms (`rating>=4`, `label:green`, `flag:pick`, `from:YYYY-MM-DD`, `to:YYYY-MM-DD`), structured rating/label/flag/date filters, folder/keyword placement, OR matching, and a bounded result limit |
-| `library_get_image` | Read file metadata, keywords, capture time, variant, and layer/repair counts |
+| `library_search` | Search with text, supported query terms, structured rating/label/flag/date/camera/lens filters, folder/keyword placement, OR matching, a bounded result limit, and optional inline JPEG thumbnails |
+| `library_get_image` | Read file metadata, persisted camera/lens metadata, keywords, capture time, variant, and layer/repair counts |
 | `library_list_folders` | List virtual folders, smart folders, projects, rules, and photo counts |
 | `library_list_keywords` | List the hierarchical keyword tree and photo counts |
 | `library_create_folder` | Create a regular virtual folder or a top-level smart folder |
@@ -77,9 +79,64 @@ success that hides the uncertainty. An empty label is invalid; use the explicit 
 and invalid smart-folder nesting returns `invalid_params` with audit outcome
 `rejected`. Tag results and audit details include newly created keyword IDs.
 
-Camera/lens filters and thumbnails in search results are not part of this
-phase. The catalog does not yet persist those EXIF fields, and the server does
-not decode every photo merely to imitate those filters.
+#### Camera/lens filters and inline search thumbnails
+
+New bulk imports, new single-photo imports, photo opens with a matching stored
+hash, and file replacement persist the camera maker, model, and lens read
+through the existing EXIF `Shot` parser. The value is stored for every virtual copy of the path. In JSON results,
+`camera: null` means the file has not been read for this metadata; a camera
+object means extraction was attempted and can still have `maker`, `model`, or
+`lens` set to null. Legacy rows therefore remain distinguishable from photos
+whose files simply contain no lens.
+
+**Legacy rows are not automatically backfilled.** They gain camera metadata
+when opened with a matching stored hash or explicitly replaced. If the file
+hash differs, the previous/unread camera value is preserved so new metadata is
+never paired with an old hash; explicit replacement is required. MCP startup
+and `library_search` never decode a library merely to imitate missing values,
+and search performs no catalog writes.
+
+Camera and lens filters use case-insensitive substring matching. Camera matches
+maker or model; lens matches the lens name. Structured `camera` and `lens`
+request fields support multiword values and override query terms. Query terms
+`camera:Canon`, `camera=Canon`, `lens:50mm`, and `lens=50mm` accept one
+non-whitespace token. Empty values are rejected. Unread records and read records
+missing the requested field do not meet that active condition. AND mode requires
+all active conditions; OR mode requires any, so another condition can still match
+a legacy photo. Folder/keyword placement remains mandatory in both modes.
+
+The optional `thumbnails` request field defaults to 12 and accepts 0–20; zero
+disables rendering, numeric values outside the range (including negative and
+overflowing integers) return `invalid_params`, and wrong JSON types are rejected
+as tool parameter errors. Fractional lexemes are rejected exactly, including
+when `f64` would round them to an integer. The published schema declares an
+integer with minimum 0, maximum 20, and default 12. The first requested items on
+the returned page are selected in existing result order. Each successful
+summary has a `thumbnail` object containing standard base64 `data` without a
+`data:` prefix, `mime_type: "image/jpeg"`, and actual `width`/`height`. The JPEG
+uses the stored edit graph, strict source hash/dimension checks, no upscaling,
+a longest side of at most 384, quality 85, default metadata, and at most 64 KiB
+of encoded bytes. Before base64 encoding, `PreviewJob` inspects the encoded
+header inside the shared blocking render permit to verify actual format and
+dimensions without a full pixel decode or a second decode on an async worker.
+The response also reports `thumbnail_limit` and the successful
+`thumbnails_returned` count.
+
+For an unselected item, `thumbnail` and `thumbnail_error` are both null. A
+selected source/render/encoding failure leaves `thumbnail` null and adds a
+bounded `thumbnail_error` with `kind` and `message`; unrelated summaries are
+still returned. Catalog snapshot failures remain request-level errors. Rendering
+uses an owned snapshot after releasing the catalog state lock, the existing
+lazy headless GPU renderer with CPU fallback, and the shared single-render
+permit. It does not use or write the desktop thumbnail cache.
+
+The complete search response has an 8 MiB JSON-RPC frame budget for typed and
+raw custom requests. The transport measures the actual serialized frame,
+including its request ID and newline and both rmcp's `structuredContent` and
+serialized text copy. Oversized frames receive the bounded `response_too_large`
+behavior instead of truncated JSON or base64. Search thumbnails remain available
+in read-only mode and do not write the catalog, history, settings, originals,
+exports, caches, or audit log.
 
 ### Develop
 
@@ -151,9 +208,9 @@ Nonzero stored dimensions must also match the decoded image. A missing,
 changed, or unverifiable source returns a structured error and no image. The
 server snapshots the image and graph under the catalog state lock, releases
 that lock, and performs decode/render/encode on a blocking worker. A lazy
-headless GPU renderer is used when available, with CPU fallback. Only one tool
-or thumbnail render can be active at a time; other catalog requests can proceed
-while a render waits or runs.
+headless GPU renderer is used when available, with CPU fallback. Only one tool,
+thumbnail-resource, or search-thumbnail render can be active at a time; other
+catalog requests can proceed while a render waits or runs.
 
 Encoded tool responses are limited to 4 MiB and complete response frames to
 8 MiB, including a 64 KiB metadata/error reserve. Base64 length and actual
@@ -278,6 +335,6 @@ pixels only; it does not write to an export destination. Export/import backgroun
 jobs and AI tools are not registered as placeholders. Desktop embedding, shared
 desktop/MCP state, Streamable HTTP, authentication, remote-write confirmation,
 secret storage, desktop participation in file ownership (or optimistic
-concurrency/reload), and the app-visible audit viewer remain follow-up work. See
-the Phase 2 and Phase 3 proposals and [`docs/roadmap.md`](roadmap.md) for the
-current boundaries.
+concurrency/reload), the app-visible audit viewer, and automatic legacy
+camera/lens metadata backfill remain follow-up work. See the Phase 2 through
+Phase 4 proposals and [`docs/roadmap.md`](roadmap.md) for the current boundaries.

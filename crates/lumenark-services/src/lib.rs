@@ -163,6 +163,7 @@ pub use preset_store::{Preset, PresetStore, PresetStoreError};
 pub use preview::{
     DEFAULT_JPEG_QUALITY, DEFAULT_PREVIEW_EDGE, EncodedPreview, MAX_PREVIEW_BYTES,
     MAX_PREVIEW_EDGE, MAX_THUMBNAIL_BYTES, PreviewFormat, PreviewJob, PreviewOptions,
+    validate_encoded_preview,
 };
 pub use profile_check::ProfileCheck;
 pub use ready_photos::{Candidate, ReadyPhotos};
