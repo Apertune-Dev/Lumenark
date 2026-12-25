@@ -105,6 +105,8 @@ output/
 # Allow small test fixtures (overrides the ignore rules above)
 !crates/*/tests/fixtures/**
 !tests/fixtures/**
+!crates/lumenark-heif/src/sample.heic
+!crates/lumenark-image/src/test_files/**
 
 # Allow app icons
 !assets/icons/**
