@@ -127,6 +127,8 @@ fallback. There is no release yet.
 | HDR photos | JPEG photos of phones keep their highlights brighter than white, on HDR screens and in HDR exports. The histogram continues above white | 🔍 Implemented, and compared with other software for two iPhone photos. Needs checking by hand on an HDR screen ([change](../openspec/changes/open-hdr-photos/)) |
 | HEIC, AVIF, and ProRAW | Opens photos of iPhones and newer cameras in HEIC, AVIF photos, and Apple ProRAW with JPEG XL, with their metadata and HDR highlights. RAW photos that a phone has processed start without sharpening and noise reduction | 🔍 Implemented and tried on Linux with files of iPhones, Canon, Sony, and others. Needs checking by hand on macOS and Windows ([change](../openspec/changes/open-heic-avif-proraw/)) |
 | Videos | Videos of cameras, phones, memory cards, and folders are imported with photos, and can be sorted like them. Opening one starts the default player | 🔍 Implemented and tried on Linux. Needs checking by hand on macOS and Windows, and with a real camera ([change](../openspec/changes/import-videos/)) |
+| Lens data in RAW photos | Lenses that are missing in the database are corrected with what the camera stored in the photo. A setting lets new RAW photos start with a corrected lens | 🔍 Implemented and checked with two photos of a Sony A7 V. Other cameras and photos with straight lines need checking by hand ([change](../openspec/changes/embedded-lens-correction/)) |
+| Pens of drawing tablets | Pens work like a mouse on Wayland, with the eraser and both buttons. The lower button moves the photo, and so does the middle mouse button | 🔍 Implemented and tried on Linux with a simulated tablet. Needs checking by hand with a real one on GNOME and KDE ([change](../openspec/changes/drawing-tablets/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -164,6 +166,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Suggesting keywords for many photos shows no progress and cannot be canceled | Unassigned |
 | Perspective is corrected as for a common wide-angle lens, not the one of the photo, so proportions can be off by about a percent, and more for strong corrections. Finding lines was tested with few photos | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
+| Dark corners are not corrected with the data in photos of Sony cameras, because its meaning is not confirmed. The data of Canon cameras is used only as far as `flashraw` knows it | Unassigned |
 | The starting sharpness and noise reduction depend on the ISO value only, not on the camera. They were chosen with four photos | Unassigned |
 | Hot pixels next to each other or in fine structures stay, and so do damaged rows and pixels that are too dark. Removal was never tried with a real photo from an X-Trans sensor | Unassigned |
 | Purple or green things at strong edges lose color as well if fringes are removed. The correction cannot be limited to a part of the photo | Unassigned |
@@ -173,7 +176,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Masks follow the lens correction with small differences: ellipses stay ellipses, and a brush stroke has one width. Masks that shifted in an older version have to be corrected by hand. An assistant (MCP) cannot change the edits of a photo with an ellipse or brush larger than the photo | Unassigned |
 | AVIF exports without HDR are 8-bit only | Accepted limitation of the `image` crate's encoder |
 | Painted masks and subjects must be checked after using a layer template, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
-| The second window has to be opened and placed again after a restart | Unassigned |
+| The second window has to be opened and placed again after a restart | Planned with drawing tablets ([change](../openspec/changes/drawing-tablets/)) |
+| The pressure of pens is not used yet, and nothing can be edited in the second window. On GNOME, a pen cannot use the title bars of windows | Next steps of drawing tablets ([change](../openspec/changes/drawing-tablets/)) |
 | Focus points were tested with photos from Canon, Sony, Fujifilm, Olympus, Panasonic, Leica, and Apple, but not from Nikon. Nikon cameras with a mirror store only the number of a point, whose position is not known. Pentax and Ricoh are not supported, and points cannot be shown for photos that another application cropped or turned | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
 | While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |

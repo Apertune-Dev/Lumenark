@@ -6,7 +6,7 @@ use std::path::Path;
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader};
-use lumenark_core::{CameraProfile, FocusInfo, ImageFormat};
+use lumenark_core::{CameraProfile, FocusInfo, ImageFormat, LensProfile};
 use tracing::debug;
 
 use crate::error::ImageError;
@@ -168,6 +168,8 @@ pub struct PhotoInfo {
     /// Whether this is a RAW photo whose noise the camera or another app already reduced, like
     /// Apple ProRAW. It contains finished colors for each pixel.
     pub is_processed: bool,
+    /// How to correct the lens, if a RAW photo contains it.
+    pub lens_profile: Option<LensProfile>,
 }
 
 /// Read size and metadata of a photo or video. This is much faster than decoding the image.
@@ -198,6 +200,7 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
             .or_else(|| tiff_xmp(path))
             .and_then(to_text),
         is_processed: false,
+        lens_profile: None,
     })
 }
 

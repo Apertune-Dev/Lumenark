@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use lumenark_core::{
     ColorLabel, EditGraph, Flag, Folder, FolderId, ImageId, ImageRef, Keyword, KeywordId,
-    MAX_RATING, ProjectSettings, SmartRule, StartingDetail,
+    LensProfile, MAX_RATING, ProjectSettings, SmartRule, StartingDetail,
 };
 use rusqlite::{OptionalExtension, ToSql, params};
 
@@ -32,6 +32,7 @@ pub struct NewPhoto {
     pub added_edits: Option<EditGraph>,
     /// What the photo starts with, if `metadata` has no edits.
     pub start: StartingDetail,
+    pub start_lens: Option<LensProfile>,
 }
 
 impl Catalog {
@@ -444,8 +445,10 @@ impl Catalog {
                 Some(existing) => existing.id,
                 None => {
                     let edits = photo.metadata.edits.clone();
-                    let mut graph =
-                        edits.unwrap_or_else(|| EditGraph::starting_with(image.id, photo.start));
+                    let mut graph = edits.unwrap_or_else(|| {
+                        EditGraph::starting_with(image.id, photo.start)
+                            .with_start_lens(photo.start_lens.clone())
+                    });
                     // It can come from the catalog of another computer.
                     graph.image_id = image.id;
                     self.insert_image_with_graph(image, &graph)?;
@@ -647,6 +650,7 @@ mod tests {
             added_keywords: Vec::new(),
             added_edits: None,
             start: StartingDetail::default(),
+            start_lens: None,
         };
         let photos = [
             new_photo("a.jpg", &["Italy"]), // in the library already
@@ -732,6 +736,7 @@ mod tests {
                 added_keywords: Vec::new(),
                 added_edits: None,
                 start: StartingDetail::default(),
+                start_lens: None,
             };
             catalog.add_photos(&[photo], None).unwrap();
         }

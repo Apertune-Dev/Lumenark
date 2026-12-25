@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumenark_catalog::{Catalog, CatalogError, PhotoMetadata};
-use lumenark_core::{CameraInfo, Description, EditGraph, StartingDetail};
+use lumenark_core::{CameraInfo, Description, EditGraph, LensProfile, StartingDetail};
 use lumenark_image::{PhotoInfo, Shot, photo_info};
 use tracing::warn;
 
@@ -23,6 +23,7 @@ pub(crate) struct FoundMetadata {
     pub added_keywords: Vec<Vec<String>>,
     pub added_edits: Option<EditGraph>,
     pub start: StartingDetail,
+    pub start_lens: Option<LensProfile>,
     /// Applications with edits that cannot be used here.
     pub foreign_edits: Vec<&'static str>,
     /// A sidecar that could not be read.

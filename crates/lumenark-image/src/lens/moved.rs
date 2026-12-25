@@ -202,6 +202,7 @@ mod tests {
         LensCorrection {
             profile: Some(LensProfile {
                 lens: "Test".into(),
+                is_embedded: false,
                 focal_length: 24.0,
                 aperture: None,
                 distortion: Some([0.02, -0.09, 0.03, 0.0]),
@@ -276,6 +277,7 @@ mod tests {
         let mut invalid = manual(0.0);
         invalid.profile = Some(LensProfile {
             lens: "Invalid".into(),
+            is_embedded: false,
             focal_length: 25.0,
             aperture: Some(2.8),
             distortion: None,

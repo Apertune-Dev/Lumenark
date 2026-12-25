@@ -12,7 +12,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
     AddOns, AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown,
-    Thumbnails, open_loaded, photo_path, use_starting_detail,
+    Thumbnails, open_loaded, photo_path, use_starting_detail, use_starting_lens,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -225,9 +225,9 @@ pub struct LumenarkApp {
     /// The preview texture for the right side of the compare view.
     pub(crate) compare_preview: PreviewTexture,
     /// Last known zoom of the left canvas, for change detection.
-    pub(crate) compare_last_left_zoom: f32,
+    pub(crate) compare_last_left_view: (f32, egui::Vec2),
     /// Last known zoom of the right canvas, for change detection.
-    pub(crate) compare_last_right_zoom: f32,
+    pub(crate) compare_last_right_view: (f32, egui::Vec2),
     /// The name typed for a new snapshot in the history panel.
     pub(crate) snapshot_name: String,
     pub(crate) focus_points: FocusPoints,
@@ -256,6 +256,7 @@ impl LumenarkApp {
         let settings = settings_profiles.at_start(settings);
         theme::apply(&cc.egui_ctx, &settings.theme);
 
+        crate::pen::install(cc);
         let main_screen = WindowScreen::new(cc);
         let main_hdr = WindowHdr::new(cc);
         let mut app = Self {
@@ -326,8 +327,8 @@ impl LumenarkApp {
             compare_loading: false,
             compare_canvas: ImageCanvas::default(),
             compare_preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
-            compare_last_left_zoom: 1.0,
-            compare_last_right_zoom: 1.0,
+            compare_last_left_view: ImageCanvas::default().view(),
+            compare_last_right_view: ImageCanvas::default().view(),
             snapshot_name: String::new(),
             focus_points: FocusPoints::default(),
             focus_mode: None,
@@ -350,6 +351,7 @@ impl LumenarkApp {
         app.apply_screen();
         app.apply_soft_proof();
         use_starting_detail(app.settings.sharpens_new_raw);
+        use_starting_lens(app.settings.corrects_lens_of_new_raw);
         Ok(app)
     }
 
@@ -981,6 +983,7 @@ impl LumenarkApp {
         self.apply_screen();
         self.apply_soft_proof();
         use_starting_detail(self.settings.sharpens_new_raw);
+        use_starting_lens(self.settings.corrects_lens_of_new_raw);
         self.save_settings();
         let message = std::mem::replace(&mut self.status_message, before);
         let has_failed = std::mem::replace(&mut self.status_is_error, was_error);

@@ -578,7 +578,7 @@ impl LumenarkApp {
         self.ui_compare_side(ui, right_area, false);
 
         // Synchronize zoom between the two canvases.
-        self.sync_compare_zoom();
+        self.sync_compare_views();
 
         // Divider line between the two photos.
         ui.painter().line_segment(
@@ -671,24 +671,17 @@ impl LumenarkApp {
         });
     }
 
-    /// Synchronize zoom between the left and right compare canvases.
+    /// Show the same part of both photos.
     ///
-    /// Detects which canvas changed zoom since the last frame and copies
-    /// it to the other. Pan is always centered, so only zoom needs syncing.
-    fn sync_compare_zoom(&mut self) {
-        let left_zoom = self.canvas.zoom();
-        let right_zoom = self.compare_canvas.zoom();
-        const EPSILON: f32 = 0.001;
-
-        if (left_zoom - self.compare_last_left_zoom).abs() > EPSILON {
-            // Left changed — sync to right.
-            self.compare_canvas.set_zoom(left_zoom);
-        } else if (right_zoom - self.compare_last_right_zoom).abs() > EPSILON {
-            // Right changed — sync to left.
-            self.canvas.set_zoom(right_zoom);
+    /// Detects which canvas was zoomed or moved since the last frame, and copies it to the other.
+    fn sync_compare_views(&mut self) {
+        if self.canvas.view() != self.compare_last_left_view {
+            self.compare_canvas.set_view(self.canvas.view());
+        } else if self.compare_canvas.view() != self.compare_last_right_view {
+            self.canvas.set_view(self.compare_canvas.view());
         }
-        self.compare_last_left_zoom = self.canvas.zoom();
-        self.compare_last_right_zoom = self.compare_canvas.zoom();
+        self.compare_last_left_view = self.canvas.view();
+        self.compare_last_right_view = self.compare_canvas.view();
     }
 
     /// Render the bottom navigation bar for the compare view.
@@ -920,8 +913,8 @@ impl LumenarkApp {
         }
 
         // Reset zoom sync state.
-        self.compare_last_left_zoom = self.canvas.zoom();
-        self.compare_last_right_zoom = self.compare_canvas.zoom();
+        self.compare_last_left_view = self.canvas.view();
+        self.compare_last_right_view = self.compare_canvas.view();
     }
 
     /// Change the library and the catalog, and update what is shown.

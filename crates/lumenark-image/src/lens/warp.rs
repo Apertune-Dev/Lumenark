@@ -572,6 +572,7 @@ mod tests {
         let mut lens = LensCorrection {
             profile: Some(LensProfile {
                 lens: "Test".into(),
+                is_embedded: false,
                 focal_length: 24.0,
                 aperture: Some(2.8),
                 distortion: None,
@@ -608,6 +609,7 @@ mod tests {
         let lens = LensCorrection {
             profile: Some(LensProfile {
                 lens: "Extreme".into(),
+                is_embedded: false,
                 focal_length: 50.0,
                 aperture: Some(2.8),
                 distortion: Some([0.0, 1e37, 0.0, 0.0]),
@@ -627,6 +629,7 @@ mod tests {
         let lens = LensCorrection {
             profile: Some(LensProfile {
                 lens: "Extreme vignetting".into(),
+                is_embedded: false,
                 focal_length: 25.0,
                 aperture: Some(2.8),
                 distortion: None,
@@ -649,6 +652,7 @@ mod tests {
         let lens = LensCorrection {
             profile: Some(LensProfile {
                 lens: "Interior overflow".into(),
+                is_embedded: false,
                 focal_length: 25.0,
                 aperture: Some(2.8),
                 distortion: None,
@@ -676,6 +680,7 @@ mod tests {
         let lens = LensCorrection {
             profile: Some(LensProfile {
                 lens: "Dependent terms".into(),
+                is_embedded: false,
                 focal_length: 25.0,
                 aperture: Some(2.8),
                 distortion: None,
@@ -711,6 +716,7 @@ mod tests {
         let lens = LensCorrection {
             profile: Some(LensProfile {
                 lens: "Cancellation".into(),
+                is_embedded: false,
                 focal_length: 25.0,
                 aperture: Some(2.8),
                 distortion: None,

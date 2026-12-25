@@ -1,7 +1,7 @@
 //! The window with all settings, divided into pages.
 
 use eframe::egui;
-use lumenark_services::use_starting_detail;
+use lumenark_services::{use_starting_detail, use_starting_lens};
 
 use crate::app::{LumenarkApp, Module};
 use crate::settings::default_dock;
@@ -245,6 +245,13 @@ impl LumenarkApp {
         let choice = ui.checkbox(&mut self.settings.sharpens_new_raw, text);
         if choice.on_hover_text(hint).changed() {
             use_starting_detail(self.settings.sharpens_new_raw);
+        }
+        let hint = "Uses the lens database, or what the camera stored in the photo. Photos that \
+                    are in the library already do not change.";
+        let corrects_lens = &mut self.settings.corrects_lens_of_new_raw;
+        let choice = ui.checkbox(corrects_lens, "Start with a corrected lens");
+        if choice.on_hover_text(hint).changed() {
+            use_starting_lens(self.settings.corrects_lens_of_new_raw);
         }
         next_title(ui, "Watched folder");
         self.settings.watch.ui_source(ui);

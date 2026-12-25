@@ -101,6 +101,7 @@ pub(crate) fn info(path: &Path) -> Result<PhotoInfo, ImageError> {
             focus,
             xmp: file.xmp().and_then(to_text),
             is_processed: false,
+            lens_profile: None,
         })
     })
 }

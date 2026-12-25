@@ -211,6 +211,7 @@ mod tests {
         let mut correction = lens(0.0);
         correction.profile = Some(LensProfile {
             lens: "Invalid".into(),
+            is_embedded: false,
             focal_length: 25.0,
             aperture: Some(2.8),
             distortion: None,

@@ -44,6 +44,7 @@ pub(crate) fn info(path: &Path) -> Result<PhotoInfo, ImageError> {
         focus: FocusInfo::default(),
         xmp: None,
         is_processed: false,
+        lens_profile: None,
     })
 }
 
