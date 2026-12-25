@@ -138,6 +138,7 @@ crates = [
     "lumenark-heif 0.1.0",
     "lumenark-image 0.1.0",
     "lumenark-mcp 0.1.0",
+    "lumenark-pen 0.1.0",
     "lumenark-plugin 0.1.0",
     "lumenark-screen 0.1.0",
     "lumenark-services 0.1.0",

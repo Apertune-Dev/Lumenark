@@ -18,7 +18,8 @@ pub struct ImageCanvas {
     zoom: f32,
     /// How far the user moved the image, as fractions of its size.
     pan: Vec2,
-    /// Whether the image fills the canvas without a margin, and can be moved by dragging it.
+    /// Whether the image fills the canvas without a margin, and every drag moves it. Otherwise, only
+    /// the middle button does.
     pub is_full: bool,
     /// Divider position for before/after compare, as a fraction of the image
     /// width (0.0 = left edge, 1.0 = right edge). `None` when compare is off.
@@ -51,12 +52,7 @@ impl ImageCanvas {
         self.pan = Vec2::ZERO;
     }
 
-    /// The current zoom factor (1.0 = fit to view).
-    pub fn zoom(&self) -> f32 {
-        self.zoom
-    }
-
-    /// Set the zoom factor, for synchronizing with another canvas.
+    /// Set the zoom factor (1.0 = fit to view).
     pub fn set_zoom(&mut self, zoom: f32) {
         self.zoom = zoom.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
     }
@@ -286,10 +282,22 @@ impl ImageCanvas {
             egui::Sense::click()
         };
         let response = ui.interact(area, ui.scope_id().with("canvas"), sense);
-        if response.dragged() {
+        // Works above the handles and tools for masks as well, which use the first button.
+        let has_middle = |i: &egui::InputState| {
+            i.pointer.middle_down() && i.pointer.press_origin().is_some_and(|at| area.contains(at))
+        };
+        let is_above = ui.rect_contains_pointer(area) || response.dragged();
+        let moved = if is_above && ui.input(has_middle) {
+            ui.input(|i| i.pointer.delta())
+        } else if response.dragged() {
+            response.drag_delta()
+        } else {
+            Vec2::ZERO
+        };
+        if moved != Vec2::ZERO {
             // Starts from where it is shown, so that dragging back works at once.
             let shown = self.image_rect(area, image_size);
-            let center = shown.center() + response.drag_delta() - area.center();
+            let center = shown.center() + moved - area.center();
             self.pan = center / shown.size().max(Vec2::splat(1.0));
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
@@ -323,9 +331,6 @@ impl ImageCanvas {
         let margin = if self.is_full { 1.0 } else { FIT_MARGIN };
         let fit = (area.width() / image.x).min(area.height() / image.y) * margin;
         let size = image * fit * self.zoom;
-        if !self.is_full {
-            return Rect::from_center_size(area.center(), size);
-        }
         // The background is only visible where the image is too small.
         let limit = ((size - area.size()) / 2.0).max(Vec2::ZERO);
         let offset = (self.pan * size).clamp(-limit, limit);
@@ -439,6 +444,44 @@ mod tests {
     }
 
     #[test]
+    fn test_middle_button_moves_the_image() {
+        let ctx = egui::Context::default();
+        let mut canvas = ImageCanvas::default();
+        canvas.set_zoom(2.0);
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(AREA),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| canvas.ui(ui, IMAGE, |_| None));
+            });
+            output.textures_delta.clear(); // `egui` panics if they are dropped unused
+            canvas.image_rect(AREA, IMAGE).center() - AREA.center()
+        };
+        let start = AREA.center();
+        for (button, expected) in [
+            (egui::PointerButton::Primary, Vec2::ZERO),
+            (egui::PointerButton::Middle, vec2(30.0, -20.0)),
+        ] {
+            let press = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(start)]);
+            frame(vec![press(start, true)]);
+            let end = start + vec2(30.0, -20.0);
+            let moved = frame(vec![egui::Event::PointerMoved(end)]);
+            // The panel around the canvas has a margin, which changes the scale a little.
+            assert!((moved - expected).length() < 1.5, "{moved:?} {button:?}");
+            frame(vec![press(end, false)]);
+        }
+    }
+
+    #[test]
     fn test_zoom_keeps_image_centered() {
         let mut canvas = ImageCanvas::default();
         for factor in [ZOOM_STEP, ZOOM_STEP, 1.0 / ZOOM_STEP, 1000.0] {
@@ -478,7 +521,7 @@ mod tests {
             [0.3 * 6400.0, 0.0],
         );
 
-        canvas.is_full = false;
+        canvas.reset_view();
         assert_eq!(canvas.image_rect(AREA, IMAGE).center(), AREA.center());
     }
 

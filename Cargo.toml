@@ -7,6 +7,7 @@ members = [
     "crates/lumenark-ai",
     "crates/lumenark-plugin",
     "crates/lumenark-tether",
+    "crates/lumenark-pen",
     "crates/lumenark-screen",
     "crates/lumenark-heif",
     "crates/lumenark-services",
@@ -81,7 +82,7 @@ same-file = "1"
 trash = "5.4.2"
 # Cross-platform advisory file locks for headless catalog/configuration ownership.
 fs2 = "0.4"
-rustix = { version = "1.1.7", features = ["fs"] }
+rustix = { version = "1.1.7", features = ["event", "fs"] }
 kamadak-exif = "0.6"
 roxmltree = "0.21"
 mtp-rs = "0.43"
@@ -99,6 +100,10 @@ windows = { version = "0.62", default-features = false, features = [
 # Asks for the dynamic range of screens on Wayland, same versions as in winit (ADR-037)
 wayland-client = "0.31.11"
 wayland-protocols = { version = "0.32.9", features = ["client", "staging"] }
+# Read the pens of tablets on Wayland, same versions as in winit (ADR-043). The toolkit is only used to
+# recognize the title bars that winit draws.
+raw-window-handle = { version = "0.6", features = ["std"] }
+smithay-client-toolkit = { version = "0.19.2", default-features = false }
 # The profiles that desktops set for X11, same version as in winit (ADR-035)
 x11rb = { version = "0.13", features = ["randr"] }
 # Wide colors on macOS, same versions as in wgpu (ADR-035)

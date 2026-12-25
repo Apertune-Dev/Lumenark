@@ -1,6 +1,6 @@
 //! Shows only the photo, without panels.
 
-use eframe::egui::{self, Align2, Color32, FontId, Rect, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Vec2, vec2};
 use lumenark_core::{Flag, ImageId};
 use lumenark_services::ImageSession;
 
@@ -26,7 +26,7 @@ pub(crate) struct FocusMode {
 /// What is shown again afterwards.
 struct ViewBefore {
     photo: Option<ImageId>,
-    zoom: f32,
+    view: (f32, Vec2),
     compare_position: Option<f32>,
     show_before: bool,
     loupe_active: bool,
@@ -81,7 +81,7 @@ impl LumenarkApp {
             active_at: ctx.input(|i| i.time),
             before: ViewBefore {
                 photo: self.session.as_ref().map(|s| s.image_ref().id),
-                zoom: self.canvas.zoom(),
+                view: self.canvas.view(),
                 compare_position: self.canvas.compare_position,
                 show_before: self.show_before,
                 loupe_active: self.loupe_active,
@@ -132,7 +132,7 @@ impl LumenarkApp {
         self.canvas.compare_position = before.compare_position;
         self.show_before = false;
         if before.photo == self.session.as_ref().map(|s| s.image_ref().id) {
-            self.canvas.set_zoom(before.zoom);
+            self.canvas.set_view(before.view);
             self.show_before = before.show_before;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(true));

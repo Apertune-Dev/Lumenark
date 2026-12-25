@@ -59,6 +59,10 @@ impl SecondWindow {
     }
 }
 
+pub(crate) fn viewport_id() -> ViewportId {
+    ViewportId::from_hash_of("second_window")
+}
+
 impl LumenarkApp {
     pub(crate) fn toggle_second_window(&mut self) {
         let window = &mut self.second_window;
@@ -125,8 +129,7 @@ impl LumenarkApp {
             .with_icon(Arc::clone(icon))
             .with_min_inner_size([320.0, 240.0])
             .with_inner_size([960.0, 640.0]);
-        let id = ViewportId::from_hash_of("second_window");
-        ctx.show_viewport_immediate(id, builder, |ui, _| {
+        ctx.show_viewport_immediate(viewport_id(), builder, |ui, _| {
             let ctx = ui.ctx().clone();
             let is_hdr = self.is_any_window_hdr();
             let window = &mut self.second_window;

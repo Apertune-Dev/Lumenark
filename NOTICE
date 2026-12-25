@@ -113881,7 +113881,7 @@ DEALINGS IN THE SOFTWARE.
 
 | License | Crate count |
 |---|---:|
-| Apache License 2.0 | 484 |
+| Apache License 2.0 | 485 |
 | BSD 2-Clause "Simplified" License | 13 |
 | BSD 3-Clause "New" or "Revised" License | 7 |
 | Boost Software License 1.0 | 2 |
@@ -114685,6 +114685,7 @@ limitations under the License.
 - [`lumenark-heif 0.1.0`](https://github.com/Apertune-Dev/Lumenark) — `Apache-2.0`
 - [`lumenark-image 0.1.0`](https://github.com/Apertune-Dev/Lumenark) — `Apache-2.0`
 - [`lumenark-mcp 0.1.0`](https://github.com/Apertune-Dev/Lumenark) — `Apache-2.0`
+- [`lumenark-pen 0.1.0`](https://github.com/Apertune-Dev/Lumenark) — `Apache-2.0`
 - [`lumenark-plugin 0.1.0`](https://github.com/Apertune-Dev/Lumenark) — `Apache-2.0`
 - [`lumenark-screen 0.1.0`](https://github.com/Apertune-Dev/Lumenark) — `Apache-2.0`
 - [`lumenark-services 0.1.0`](https://github.com/Apertune-Dev/Lumenark) — `Apache-2.0`

@@ -59,6 +59,8 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] Apple ProRAW photos of an iPhone 12 to 15, and of a newer one with JPEG XL, open with similar brightness as on the phone
 - [ ] Importing from a camera or phone and from a memory card (with videos of a Sony or Panasonic camera, if possible) also imports the videos. A double-click opens them in the default player on Windows, macOS, and Linux
 - [ ] Lens profile stored in a RAW photo (Sony, Fujifilm, Nikon Z, Panasonic, or Olympus): straight lines are straight, and color fringes at the corners disappear
+- [ ] Drawing tablet on Wayland (GNOME and KDE): the pen clicks, drags, and paints, its other end erases, the lower button moves the photo, and the upper one opens menus in the Library. The same in the second window
+- [ ] The middle mouse button moves a zoomed photo in Develop
 - [ ] HDR photos (JPEG and HEIC) of an Android phone and an iPhone are about as bright as on the phone while **HDR** is on, and the histogram continues above white
 - [ ] Without an HDR screen, the **HDR** button is gray and explains why
 
