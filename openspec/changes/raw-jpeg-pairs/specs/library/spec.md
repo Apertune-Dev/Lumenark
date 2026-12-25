@@ -36,11 +36,17 @@ folders but without edits.
 
 ### Requirement: Pairs Are One Photo
 
-The library SHALL mark pairs, and SHALL show where both files are.
+The library SHALL mark pairs, and SHALL show where both files are. Catalog-only
+removal SHALL leave both files on disk. The separate confirmed OS trash action
+SHALL include both files and their existing sidecars.
 
 #### Scenario: Remove a pair
-- **WHEN** a user removes a pair from the library
+- **WHEN** a user removes a pair from the library with the catalog-only action
 - **THEN** the library SHALL forget both files, and both SHALL stay on disk
+
+#### Scenario: Trash a pair
+- **WHEN** a user confirms the OS trash action for a pair
+- **THEN** both files SHALL be moved before their catalog entries are removed
 
 #### Scenario: Open the JPEG
 - **WHEN** a user opens the JPEG file of a pair

@@ -73,6 +73,7 @@ mod step_name;
 mod tethering;
 pub mod theme;
 mod thumbnails;
+mod trash;
 mod upright;
 mod usb_camera;
 mod validation;
@@ -175,6 +176,7 @@ pub use tethering::{
     ConnectedCamera, LiveFrame, SessionFolder, SessionSubfolders, Tethering, setting_text,
 };
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails};
+pub use trash::{SystemTrash, TrashFailure, TrashMover, TrashReport};
 pub use upright::UprightSearch;
 pub use usb_camera::UsbCamera;
 pub use validation::validate_develop_preset;

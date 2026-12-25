@@ -21,7 +21,10 @@ DNG export copies the original RAW file. Mass export from the Library supports p
   and see each new photo large as soon as it appears there
 - **Library:** thumbnails, virtual
   folders, smart folders, keywords, ratings, color labels, flags, a filter, a loupe
-  view (L key) for culling, and a compare view (C key) with synchronized zoom
+  view (L key) for culling, and a compare view (C key) with synchronized zoom.
+  Catalog-only removal stays undoable; a separate warning-confirmed action moves
+  originals, XMP sidecars, and RAW+JPEG companions to the OS trash, protects shared
+  files, and reports partial failures
 - **Adjustments:** white balance, light, curves, color, color mixer, and color grading with
   wheels, for the whole photo or separately in every layer
 - **Black and white:** brightness of each color, with presets like colored filters
@@ -72,6 +75,7 @@ fallback. There is no release yet.
 | M7: Adjustments | White balance, light, curves, color, several adjustments per layer | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-7-adjustments/)) |
 | M8: Library | Import, photo grid, virtual folders, ratings, labels, flags, filter | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/milestone-8-library/)) |
 | Known gaps | RAW files, USB cameras, keywords, smart folders, moving folders, removing photos | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/known-gaps/)) |
+| OS trash deletion | Warning-confirmed filesystem deletion through the OS trash, with sidecars, pairs, shared-file protection, and partial-failure reports | 🔍 Implemented, needs hand testing on Linux, Windows, and macOS and backend review ([change](../openspec/changes/delete-photos-to-trash/)) |
 | High bit depth | 16-bit floating point editing, highlight recovery for RAW files, 16-bit PNG | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/high-bit-depth/)) |
 | Color management | Profiles for photos, exports, and screens, TIFF export, light above white in curves and blend modes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-management/)) |
 | Develop workspace | Layers in Develop, tool bar, crop and straighten, filmstrip, subject selection, all adjustments per layer | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/develop-workspace/)) |
@@ -171,6 +175,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
 | Undo in the Library does not include imports, and ends when the app closes | Unassigned |
+| The OS trash backend uses the unmaintained `trash` crate. It is isolated behind `TrashMover`, but needs hand testing on every desktop OS and a maintained replacement or sustained ownership | Before the first release |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
 | Custom metadata fields cannot be edited, and there is only one metadata template | Unassigned |
 | Time zones of photos are not stored. After changing a capture time, the original one is only known until the app closes. If a photo has no EXIF time, exports contain a changed one in XMP only | Unassigned |

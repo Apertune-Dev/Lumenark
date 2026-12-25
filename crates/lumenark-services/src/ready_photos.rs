@@ -39,6 +39,11 @@ impl ReadyPhotos {
         self.running.as_deref() == Some(path)
     }
 
+    /// Whether any read-ahead photo is being read.
+    pub fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
     /// Keep a photo until others are more likely to be opened.
     pub fn keep(&mut self, photo: &LoadedPhoto) {
         self.photos.retain(|other| other.path() != photo.path());

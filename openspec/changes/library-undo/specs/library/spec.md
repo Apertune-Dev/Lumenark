@@ -27,13 +27,22 @@ application closes.
 
 ### Requirement: Undo Removing Photos
 
-The system SHALL let users undo removing photos from the library. This SHALL restore their edits,
-history, metadata, keywords, folders, and the JPEG file of a RAW and JPEG pair.
+The system SHALL let users undo removing photos from the library through the
+catalog-only removal action. This SHALL restore their edits, history, metadata,
+keywords, folders, and the JPEG file reference of a RAW and JPEG pair.
+Filesystem trash deletion SHALL NOT create an undo step. After a successful
+trash deletion, library undo/redo history SHALL be cleared so older steps cannot
+restore catalog rows whose files are no longer present.
 
 #### Scenario: Restore photos
-- **WHEN** a user removes photos and undoes it
+- **WHEN** a user removes photos with the catalog-only action and undoes it
 - **THEN** the photos SHALL be in the library as before, and SHALL be selected
 
 #### Scenario: Imported again
 - **WHEN** a removed photo was imported again before the removal is undone
 - **THEN** the restored photo SHALL be added as a virtual copy, and both SHALL keep their edits
+
+#### Scenario: Files were moved to trash
+- **WHEN** a user successfully moves photos to the OS trash
+- **THEN** Lumenark SHALL NOT offer to undo that filesystem action
+- **THEN** older undo/redo steps SHALL NOT restore the removed catalog entries

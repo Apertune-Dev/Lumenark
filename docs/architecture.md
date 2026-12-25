@@ -89,7 +89,9 @@ in `lumenark-services`. Only importing, the library, editing and exporting exist
 
 ### 1. Non-destructive editing model
 
-- **Originals are immutable.** The catalog stores file paths + content hashes.
+- **Originals are immutable during editing.** The catalog stores file paths + content hashes.
+  Only the explicit, confirmed OS-trash workflow may move them after import (ADR-035);
+  virtual-folder and catalog-only operations never do.
 - **Edits are data, not pixels.** Every adjustment is a node in an edit graph
   (layer stack). The graph is serialized to the catalog (SQLite) and can be
   exported to XMP sidecars.
