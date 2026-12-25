@@ -682,11 +682,16 @@ impl LumenarkApp {
         let whole = ui.available_rect_before_wrap();
         // The zoom buttons would cover the bar below otherwise.
         let area = whole.with_max_y(whole.bottom() - BAR_HEIGHT);
+        if self.ui_opening_photo(ui, area) {
+            self.ui_loupe_bar(ui, whole, None);
+            return;
+        }
         let photo_size = session.photo_size();
         let image_size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
 
+        let mut has_preview = true;
         let clicked = ui
             .scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                 self.canvas.ui(ui, image_size, |view| {
@@ -694,6 +699,7 @@ impl LumenarkApp {
                     (frame, result) =
                         self.preview
                             .update(&ctx, &self.renderer, session, view, shown);
+                    has_preview = frame.is_some() || result.is_err();
                     frame
                 })
             })
@@ -703,6 +709,9 @@ impl LumenarkApp {
         }
 
         let drawn = self.canvas.image_rect(area, image_size);
+        if !has_preview {
+            self.paint_until_preview(ui, area, drawn);
+        }
         let map = ScreenMap::new(drawn, &geometry, photo_size);
         self.paint_focus_points(ui, area, &map);
 

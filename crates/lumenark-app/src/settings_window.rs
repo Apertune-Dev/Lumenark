@@ -206,6 +206,9 @@ impl LumenarkApp {
         next_title(ui, "Develop");
         let text = "Show the filmstrip below the photo";
         ui.checkbox(&mut self.settings.show_filmstrip, text);
+        let text = "Read the next and previous photo in advance";
+        ui.checkbox(&mut self.settings.reads_ahead, text)
+            .on_hover_text("They open faster, but need up to 1 GB of memory");
         ui.horizontal(|ui| {
             ui.label("Histogram");
             self.settings.histogram_style.ui(ui);

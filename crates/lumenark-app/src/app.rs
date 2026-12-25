@@ -12,7 +12,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
     AddOns, AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown,
-    Thumbnails, load_photo, open_loaded, photo_path, use_starting_detail,
+    Thumbnails, open_loaded, photo_path, use_starting_detail,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -165,12 +165,14 @@ pub struct LumenarkApp {
     /// Loads and exports photos in the background (ADR-006).
     pub(crate) tasks: Tasks,
     /// Whether a photo is being loaded.
-    is_loading: bool,
+    pub(crate) is_loading: bool,
+    /// Photos that are ready before the user opens them.
+    pub(crate) next_photos: crate::ready_photos::NextPhotos,
     /// Whether the user went back to the open photo while another one was loading.
     is_outdated_load: bool,
     /// The photo to load after that. Only the latest one counts, so that stepping
     /// through photos quickly does not load all of them.
-    waiting: Option<OpenRequest>,
+    pub(crate) waiting: Option<OpenRequest>,
     /// The virtual copy to open when loading has finished.
     requested_variant: Option<ImageId>,
     /// The photo of the library that the user chose, until it is shown.
@@ -236,9 +238,9 @@ pub struct LumenarkApp {
 }
 
 /// A photo that the user wants to open.
-struct OpenRequest {
-    path: PathBuf,
-    variant: Option<ImageId>,
+pub(crate) struct OpenRequest {
+    pub path: PathBuf,
+    pub variant: Option<ImageId>,
 }
 
 impl LumenarkApp {
@@ -287,6 +289,7 @@ impl LumenarkApp {
             menu_icon: None,
             tasks: Tasks::new()?,
             is_loading: false,
+            next_photos: Default::default(),
             is_outdated_load: false,
             waiting: None,
             requested_variant: None,
@@ -447,14 +450,10 @@ impl LumenarkApp {
         self.is_loading = true;
         self.is_outdated_load = false;
         self.requested_variant = variant;
+        self.next_photos.start_waiting(ctx);
         self.show_status(format!("Opening {}…", path.display()));
 
-        let renderer = Arc::clone(&self.renderer);
-        self.tasks.run(
-            ctx,
-            move || load_photo(&renderer, &path).map(Box::new),
-            TaskResult::Loaded,
-        );
+        self.start_loading(ctx, path);
     }
 
     /// Forget a photo that is still loading.
@@ -478,12 +477,9 @@ impl LumenarkApp {
         self.compare_session = None;
         self.compare_preview.invalidate();
 
-        let renderer = Arc::clone(&self.renderer);
-        self.tasks.run(
-            ctx,
-            move || load_photo(&renderer, &path).map(Box::new),
-            move |result| TaskResult::CompareLoaded { id, result },
-        );
+        let work = self.loading_work(path);
+        let to_result = move |result| TaskResult::CompareLoaded { id, result };
+        self.tasks.run(ctx, work, to_result);
     }
 
     /// Show results of background tasks.
@@ -491,6 +487,9 @@ impl LumenarkApp {
         while let Some(result) = self.tasks.next_result() {
             match result {
                 TaskResult::Loaded(result) => self.finish_loading(ctx, result),
+                TaskResult::ReadAhead { path, result } => {
+                    self.finish_reading_ahead(ctx, path, result);
+                }
                 TaskResult::CompareLoaded { id, result } => {
                     self.finish_compare_loading(ctx, id, result);
                 }
@@ -551,6 +550,7 @@ impl LumenarkApp {
             Ok(photo) => photo,
             Err(e) => return self.show_error("Failed to open image", e.as_ref()),
         };
+        self.keep_for_later(&photo);
         // Saves edits first, in case it is the same photo.
         if !self.may_close_session() {
             self.show_status("Ready");
@@ -572,11 +572,7 @@ impl LumenarkApp {
                 ));
                 self.show_session(session);
                 self.apply_project_develop_preset();
-                if self.module == Module::Library
-                    && !self.loupe_active
-                    && !self.compare_active
-                    && !self.second_window.is_only_here(self.requested_variant)
-                {
+                if self.shows_in_develop(self.requested_variant) {
                     self.set_module(Module::Develop);
                 }
             }
@@ -697,6 +693,7 @@ impl LumenarkApp {
         self.session = None;
         self.unsaved_edits = false;
         self.cancel_opening();
+        self.next_photos.clear();
         self.compare_session = None;
         self.compare_photo_id = None;
         self.compare_active = false;
@@ -1231,6 +1228,12 @@ impl LumenarkApp {
             return;
         }
 
+        if self.shown_opening().is_some() {
+            // The others would change the photo before it.
+            self.handle_neighbor_shortcuts(ctx);
+            return;
+        }
+
         let shortcuts = self.settings.shortcuts.clone();
 
         // Extra modifiers are ignored, so the ones with Shift come first.
@@ -1249,17 +1252,22 @@ impl LumenarkApp {
         }
     }
 
-    fn handle_develop_shortcuts(&mut self, ctx: &egui::Context) {
-        let shortcuts = self.settings.shortcuts.clone();
-
+    fn handle_neighbor_shortcuts(&mut self, ctx: &egui::Context) {
         // They change a slider that has the focus.
-        if ctx.memory(|memory| memory.focused().is_none()) {
-            if shortcuts.consume(ShortcutAction::PreviousPhoto, ctx) {
-                self.open_neighbor(ctx, -1);
-            } else if shortcuts.consume(ShortcutAction::NextPhoto, ctx) {
-                self.open_neighbor(ctx, 1);
-            }
+        if ctx.memory(|memory| memory.focused().is_some()) {
+            return;
         }
+        let shortcuts = &self.settings.shortcuts;
+        if shortcuts.consume(ShortcutAction::PreviousPhoto, ctx) {
+            self.open_neighbor(ctx, -1);
+        } else if shortcuts.consume(ShortcutAction::NextPhoto, ctx) {
+            self.open_neighbor(ctx, 1);
+        }
+    }
+
+    fn handle_develop_shortcuts(&mut self, ctx: &egui::Context) {
+        self.handle_neighbor_shortcuts(ctx);
+        let shortcuts = self.settings.shortcuts.clone();
         if let Some(id) = self.session.as_ref().map(|s| s.image_ref().id)
             && self.library.library.image(id).is_some()
         {
@@ -1352,6 +1360,9 @@ impl LumenarkApp {
 
     /// Render the canvas with the visible part of the image, and the tools on top.
     pub(crate) fn ui_canvas(&mut self, ui: &mut egui::Ui) {
+        if self.ui_opening_photo(ui, ui.available_rect_before_wrap()) {
+            return;
+        }
         let (geometry, is_cropping) = self.shown_geometry();
         let comparing = self.canvas.compare_position.is_some()
             && !is_cropping
@@ -1379,6 +1390,7 @@ impl LumenarkApp {
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
         let mut result_before = Ok(());
+        let mut has_preview = true;
 
         let clicked = if comparing {
             self.canvas.ui_compare(
@@ -1409,6 +1421,7 @@ impl LumenarkApp {
                 (frame, result) = self
                     .preview
                     .update(&ctx, &self.renderer, session, view, shown);
+                has_preview = frame.is_some() || result.is_err();
                 frame
             })
         };
@@ -1420,6 +1433,9 @@ impl LumenarkApp {
         }
 
         let drawn = self.canvas.image_rect(area, image_size);
+        if !has_preview && !is_cropping {
+            self.paint_until_preview(ui, area, drawn);
+        }
         let map = ScreenMap::new(drawn, &geometry, photo_size);
         self.paint_focus_points(ui, area, &map);
         if self.is_focused() {
@@ -1498,11 +1514,16 @@ impl LumenarkApp {
     /// Render the photo with the panels for editing it.
     fn ui_editor(&mut self, ui: &mut egui::Ui) {
         let is_shown = !self.is_focused();
+        // The panels still belong to the photo before it.
+        let is_opening = self.shown_opening().is_some();
         let panel = egui::Panel::right("side_dock")
             .default_size(300.0)
             .size_range(240.0..=500.0)
             .resizable(true);
         show_panel(ui, panel, is_shown, |ui| {
+            if is_opening {
+                ui.disable();
+            }
             ui.add_space(6.0);
             self.ui_develop_tabs(ui);
             self.ui_variant_selector(ui);
@@ -1519,6 +1540,9 @@ impl LumenarkApp {
             self.ui_develop_tab(ui);
         });
         show_panel(ui, egui::Panel::top("tool_bar"), is_shown, |ui| {
+            if is_opening {
+                ui.disable();
+            }
             ui.add_space(3.0);
             self.ui_tool_bar(ui);
             ui.add_space(3.0);
@@ -1768,6 +1792,8 @@ impl eframe::App for LumenarkApp {
         });
 
         match self.module {
+            // The photo is shown there when it is ready.
+            Module::Library if self.is_opening_in_develop() => self.ui_editor(ui),
             Module::Library => self.ui_library(ui),
             Module::Develop => self.ui_editor(ui),
             Module::Export => self.ui_export(ui),
@@ -1811,6 +1837,7 @@ impl eframe::App for LumenarkApp {
             self.read_descriptions_automatically(ctx);
         }
         self.save_export_queue(ctx);
+        self.read_ahead(ctx);
         // Every setting is changed with the mouse.
         if ctx.input(|i| i.pointer.any_released()) {
             self.save_settings();

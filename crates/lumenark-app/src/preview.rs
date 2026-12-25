@@ -124,6 +124,11 @@ impl PreviewTexture {
         }
     }
 
+    /// Whether the preview is not as it should be yet.
+    pub fn is_busy(&self) -> bool {
+        self.running.is_some() || self.progress != Progress::Finished
+    }
+
     /// Render `view`, unless the texture shows it already.
     ///
     /// Returns what to draw, which is an earlier preview while a slow one is calculated in the

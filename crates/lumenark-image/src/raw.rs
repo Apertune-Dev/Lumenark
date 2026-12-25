@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use flashraw::{DecodeOptions, Demosaic, FlashRaw, Orientation, OutputFormat, RawFrame};
 use half::f16;
+use half::slice::{HalfBitsSliceExt, HalfFloatSliceExt};
 use image::{ImageDecoder, ImageReader, RgbaImage};
 use lumenark_core::FocusInfo;
 
@@ -20,7 +21,7 @@ use crate::lens::Shot;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::metadata::{ExifInfo, Metadata};
-use crate::parallel::for_each_part;
+use crate::parallel::{both, for_each_part};
 
 /// Develop a RAW file with the white balance that the camera chose. The result is upright
 /// and has the light of the scene, including light above white.
@@ -99,48 +100,56 @@ fn develop(raw: &FlashRaw, is_reduced: bool) -> flashraw::Result<(LinearImage, O
     let mut unbalanced_options = options.clone();
     unbalanced_options.white_balance_multipliers = Some([1.0; 3]);
 
-    // Half the size is only for small pictures, where nobody sees single pixels.
-    let hot_pixels = (!is_reduced).then(|| HotPixels::find(raw)).transpose()?;
-    let decode = |options| -> flashraw::Result<RawFrame> {
-        let mut frame = raw.decode(options)?;
-        if let Some(hot_pixels) = &hot_pixels {
-            hot_pixels.repair(&mut frame);
-        }
-        Ok(frame)
-    };
-
     let Some(colors) = colors else {
-        let frame = decode(options)?;
-        return Ok(finish(raw, &frame, |_, color| color));
+        // Half the size is only for small pictures, where nobody sees single pixels.
+        let frame = if is_reduced {
+            raw.decode(options)?
+        } else {
+            let (hot_pixels, frame) = both(|| HotPixels::find(raw), || raw.decode(options));
+            let mut frame = frame?;
+            hot_pixels?.repair(&mut frame);
+            frame
+        };
+        return Ok(finish(raw, &frame, None, |color, _| color));
     };
     if is_reduced {
         // Without interpolation, the white balance makes no difference for decoding.
         let frame = raw.decode(unbalanced_options)?;
         let limits = highest_values(&frame, &colors);
-        return Ok(finish(raw, &frame, |_, color| {
+        return Ok(finish(raw, &frame, None, |color, _| {
             colors.balance(color, limits)
         }));
     }
-    // Interpolation is better with a white balance, but cuts off highlights. Decoding again
-    // without it takes as long as the first time, so only do it if there are any.
-    let frame = decode(options)?;
+    // Interpolation is better with a white balance, but cuts off highlights. Almost every photo
+    // has some, so decode without it at the same time. A decoder cannot use all cores.
+    let ((hot_pixels, unbalanced), frame) = both(
+        || both(|| HotPixels::find(raw), || raw.decode(unbalanced_options)),
+        || raw.decode(options),
+    );
+    let hot_pixels = hot_pixels?;
+    let mut frame = frame?;
+    hot_pixels.repair(&mut frame);
     if !has_highlights(&frame, &colors) {
-        return Ok(finish(raw, &frame, |_, color| color));
+        return Ok(finish(raw, &frame, None, |color, _| color));
     }
-    let unbalanced = decode(unbalanced_options)?;
+    let mut unbalanced = unbalanced?;
+    hot_pixels.repair(&mut unbalanced);
     let limits = highest_values(&unbalanced, &colors);
-    let (unbalanced, _) = samples(&unbalanced).as_chunks::<3>();
-    Ok(finish(raw, &frame, |index, color| {
-        colors.recover(color, to_color(unbalanced[index]), limits)
-    }))
+    Ok(finish(
+        raw,
+        &frame,
+        Some(&unbalanced),
+        |color, unbalanced| colors.recover(color, unbalanced, limits),
+    ))
 }
 
-/// Turn a frame upright and expose it like the camera. `change` gets the index and color
-/// of each pixel.
+/// Turn a frame upright and expose it like the camera. `change` gets the color of each pixel in
+/// `frame` and in `other`.
 fn finish(
     raw: &FlashRaw,
     frame: &RawFrame,
-    change: impl Fn(usize, Rgb) -> Rgb + Sync,
+    other: Option<&RawFrame>,
+    change: impl Fn(Rgb, Rgb) -> Rgb + Sync,
 ) -> (LinearImage, Option<Look>) {
     let hint = frame.tone_hint.as_ref();
     let exposure = hint.map_or(0.0, |hint| hint.exposure as f32).exp2();
@@ -159,26 +168,69 @@ fn finish(
     } else {
         LinearImage::new(width, height)
     };
-    let (colors, _) = samples(frame).as_chunks::<3>();
-    image.for_each_row(|y, row, _: &mut ()| {
-        for (x, pixel) in (0..).zip(row) {
-            let (column, line) = match orientation {
-                Orientation::Normal => (x, y),
-                Orientation::FlipH => (width - 1 - x, y),
-                Orientation::Rotate180 => (width - 1 - x, height - 1 - y),
-                Orientation::FlipV => (x, height - 1 - y),
-                Orientation::Transpose => (y, x),
-                Orientation::Rotate90 => (y, height - 1 - x),
-                Orientation::Transverse => (width - 1 - y, height - 1 - x),
-                Orientation::Rotate270 => (width - 1 - y, x),
-            };
-            let index = line as usize * width as usize + column as usize;
-            let [r, g, b] =
-                change(index, to_color(colors[index])).map(|light| f16::from_f32(light * exposure));
-            *pixel = [r, g, b, f16::ONE];
+    let pixels = samples(frame);
+    let other = other.map(samples);
+    let stride = width as isize;
+    image.for_each_row(|y, row, buffers: &mut [Vec<f32>; 3]| {
+        // Where the row starts in the frame, and how far away the next pixel is.
+        let (column, line, step) = match orientation {
+            Orientation::Normal => (0, y, 1),
+            Orientation::FlipH => (width - 1, y, -1),
+            Orientation::Rotate180 => (width - 1, height - 1 - y, -1),
+            Orientation::FlipV => (0, height - 1 - y, 1),
+            Orientation::Transpose => (y, 0, stride),
+            Orientation::Rotate90 => (y, height - 1, -stride),
+            Orientation::Transverse => (width - 1 - y, height - 1, -stride),
+            Orientation::Rotate270 => (width - 1 - y, 0, stride),
+        };
+        let line = Line {
+            start: line as usize * width as usize + column as usize,
+            step,
+            length: row.len(),
+        };
+        let [colors, other_colors, result] = buffers;
+        line.read(pixels, colors);
+        match other {
+            Some(other) => line.read(other, other_colors),
+            None => other_colors.resize(colors.len(), 0.0),
         }
+        result.resize(row.len() * 4, 1.0);
+        let (colors, _) = colors.as_chunks::<3>();
+        let (other_colors, _) = other_colors.as_chunks::<3>();
+        let (results, _) = result.as_chunks_mut::<4>();
+        for ((color, other), result) in colors.iter().zip(other_colors).zip(results) {
+            let [r, g, b] = change(*color, *other).map(|light| light * exposure);
+            *result = [r, g, b, 1.0];
+        }
+        row.as_flattened_mut().convert_from_f32_slice(result);
     });
     (image, look)
+}
+
+/// Pixels of a frame that are next to each other in the upright photo.
+struct Line {
+    /// Index of the first pixel.
+    start: usize,
+    /// How far away the next one is.
+    step: isize,
+    length: usize,
+}
+
+impl Line {
+    /// Replace the content of `colors`. Many numbers together are converted much faster.
+    fn read(&self, samples: &[f16], colors: &mut Vec<f32>) {
+        colors.resize(self.length * 3, 0.0);
+        if self.step == 1 {
+            let samples = &samples[self.start * 3..][..colors.len()];
+            return samples.convert_to_f32_slice(colors);
+        }
+        let (pixels, _) = samples.as_chunks::<3>();
+        let (colors, _) = colors.as_chunks_mut::<3>();
+        for (index, color) in (0..).zip(colors) {
+            let pixel = pixels[self.start.wrapping_add_signed(index * self.step)];
+            *color = pixel.map(f16::to_f32);
+        }
+    }
 }
 
 fn decode_preview(raw: &FlashRaw) -> Result<LinearImage, String> {
@@ -192,24 +244,39 @@ fn decode_preview(raw: &FlashRaw) -> Result<LinearImage, String> {
         .into())
 }
 
-fn samples(frame: &RawFrame) -> &[u16] {
+fn samples(frame: &RawFrame) -> &[f16] {
     let samples = frame.data.as_f16_bits().unwrap_or_default();
     debug_assert_eq!(
         samples.len(),
         frame.width as usize * frame.height as usize * 3
     );
-    samples
+    samples.reinterpret_cast()
 }
 
-fn to_color(pixel: [u16; 3]) -> Rgb {
-    pixel.map(|bits| f16::from_bits(bits).to_f32())
+/// Split a frame into one part per CPU core, and combine the colors of each.
+fn combine_colors<T: Copy + Send + Sync>(
+    frame: &RawFrame,
+    start: T,
+    combine: impl Fn(T, Rgb) -> T + Sync,
+) -> Vec<T> {
+    // Many numbers together are converted much faster.
+    const BLOCK: usize = 512;
+
+    let (pixels, _) = samples(frame).as_chunks::<3>();
+    for_each_part(pixels, |part| {
+        let mut colors = [[0.0; 3]; BLOCK];
+        part.chunks(BLOCK).fold(start, |value, pixels| {
+            let colors = &mut colors[..pixels.len()];
+            let samples = pixels.as_flattened();
+            samples.convert_to_f32_slice(colors.as_flattened_mut());
+            colors.iter().copied().fold(value, &combine)
+        })
+    })
 }
 
 fn has_highlights(frame: &RawFrame, colors: &CameraColors) -> bool {
-    let (pixels, _) = samples(frame).as_chunks::<3>();
-    let parts = for_each_part(pixels, |part| {
-        part.iter()
-            .any(|pixel| colors.is_nearly_white(to_color(*pixel)))
+    let parts = combine_colors(frame, false, |has_highlights, color| {
+        has_highlights || colors.is_nearly_white(color)
     });
     parts.contains(&true)
 }
@@ -218,11 +285,8 @@ fn has_highlights(frame: &RawFrame, colors: &CameraColors) -> bool {
 /// that the file states.
 fn highest_values(frame: &RawFrame, colors: &CameraColors) -> Rgb {
     let higher = |a: Rgb, b: Rgb| std::array::from_fn(|i| a[i].max(b[i]));
-    let (pixels, _) = samples(frame).as_chunks::<3>();
-    let parts = for_each_part(pixels, |part| {
-        part.iter()
-            .map(|pixel| colors.camera_color(to_color(*pixel)))
-            .fold([0.0; 3], higher)
+    let parts = combine_colors(frame, [0.0; 3], |highest, color| {
+        higher(highest, colors.camera_color(color))
     });
     // Interpolation can exceed the limit.
     parts
@@ -358,6 +422,49 @@ mod tests {
             assert!((full - reduced).abs() < 0.02, "{full} and {reduced}");
         }
         [full[0], full[1], full[2]]
+    }
+
+    #[test]
+    fn test_all_orientations_show_the_same_pixels() {
+        const WIDTH: u32 = 24;
+        const HEIGHT: u32 = 16;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.dng");
+        // Every pixel is different, and some are cut off.
+        let decode = |orientation: u32| {
+            let mut file = sample_dng_with_balance(WIDTH, HEIGHT, orientation, RED, [2, 1, 2]);
+            let pixels = file.len() - (WIDTH * HEIGHT * 2) as usize;
+            let (values, _) = file[pixels..].as_chunks_mut::<2>();
+            for (index, value) in (1_u16..).zip(values) {
+                *value = index.saturating_mul(200).to_le_bytes();
+            }
+            std::fs::write(&path, file).unwrap();
+            decode_image(&path).unwrap().image
+        };
+        let stored = decode(1);
+        assert_ne!(stored.get(3, 3), stored.get(4, 3));
+        let [right, bottom] = [WIDTH - 1, HEIGHT - 1];
+        let position = |orientation, x, y| match orientation {
+            2 => (right - x, y),
+            3 => (right - x, bottom - y),
+            4 => (x, bottom - y),
+            5 => (y, x),
+            6 => (y, bottom - x),
+            7 => (right - y, bottom - x),
+            _ => (right - y, x),
+        };
+        for orientation in 2..=8 {
+            let upright = decode(orientation);
+            let is_turned = orientation >= 5;
+            assert_eq!(upright.width() == HEIGHT, is_turned);
+            for y in 0..upright.height() {
+                for x in 0..upright.width() {
+                    let (column, line) = position(orientation, x, y);
+                    let expected = stored.get(column, line);
+                    assert_eq!(upright.get(x, y), expected, "{orientation}: {x}, {y}");
+                }
+            }
+        }
     }
 
     #[test]

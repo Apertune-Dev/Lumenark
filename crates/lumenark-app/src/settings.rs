@@ -71,6 +71,8 @@ pub struct Settings {
     pub description_template: lumenark_core::DescriptionTemplate,
     /// Whether the Develop module shows the photos of the library.
     pub show_filmstrip: bool,
+    /// Whether the photos next to the open one are read before the user opens them.
+    pub reads_ahead: bool,
     pub histogram_style: HistogramStyle,
     /// Whether new RAW photos start with sharpening and noise reduction.
     pub sharpens_new_raw: bool,
@@ -187,6 +189,7 @@ impl Default for Settings {
             sidecars: SidecarSettings::default(),
             description_template: Default::default(),
             show_filmstrip: true,
+            reads_ahead: true,
             histogram_style: HistogramStyle::default(),
             sharpens_new_raw: true,
             active_profile: None,
@@ -546,6 +549,7 @@ mod tests {
         settings.theme = Theme::built_in(Palette::Light);
         settings.export_quality = 75;
         settings.show_filmstrip = false;
+        settings.reads_ahead = false;
         settings.develop_tab = DevelopTab::Lens;
         settings.export_color_space = ColorSpace::AdobeRgb;
         settings.export_sharpen_preset = Some(SharpenPreset::PrintMatte);
@@ -568,6 +572,7 @@ mod tests {
         assert_eq!(restored.theme, Theme::built_in(Palette::Light));
         assert_eq!(restored.export_quality, 75);
         assert!(!restored.show_filmstrip);
+        assert!(!restored.reads_ahead);
         assert_eq!(restored.develop_tab, DevelopTab::Lens);
         assert_eq!(restored.export_color_space, ColorSpace::AdobeRgb);
         assert_eq!(

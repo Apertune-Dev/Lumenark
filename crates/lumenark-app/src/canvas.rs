@@ -296,6 +296,15 @@ impl ImageCanvas {
             .filter(|_| response.clicked())
     }
 
+    /// Where an image lies that is neither enlarged nor moved.
+    pub fn fitting_rect(&self, area: Rect, image_size: [u32; 2]) -> Rect {
+        let canvas = Self {
+            is_full: self.is_full,
+            ..Self::default()
+        };
+        canvas.image_rect(area, image_size)
+    }
+
     /// Where the whole image lies, including parts outside the canvas.
     /// The image is centered, unless it is larger than the canvas and was moved.
     pub fn image_rect(&self, area: Rect, [width, height]: [u32; 2]) -> Rect {

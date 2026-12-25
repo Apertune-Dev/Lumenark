@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::error::Error;
+use std::path::PathBuf;
 
 use eframe::egui;
 use image::RgbaImage;
@@ -28,6 +29,11 @@ pub type TaskError = Box<dyn Error + Send + Sync>;
 pub enum TaskResult {
     /// A photo is ready to be shown, or could not be opened.
     Loaded(Result<Box<LoadedPhoto>, TaskError>),
+    /// A photo that the user could open next.
+    ReadAhead {
+        path: PathBuf,
+        result: Result<Box<LoadedPhoto>, TaskError>,
+    },
     /// A photo for the compare view's right side is ready.
     CompareLoaded {
         id: ImageId,

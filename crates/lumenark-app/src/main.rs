@@ -47,6 +47,7 @@ mod node_view;
 mod plugin_window;
 mod preset_dialog;
 mod preview;
+mod ready_photos;
 mod repair_search;
 mod repair_tool;
 mod screen_map;

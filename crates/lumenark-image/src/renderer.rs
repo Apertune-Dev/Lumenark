@@ -77,6 +77,29 @@ pub struct Photo {
     gpu: Option<GpuSource>,
 }
 
+impl Photo {
+    /// A photo that is not on the graphics card. See [`Renderer::upload`].
+    pub fn new(image: impl Into<LinearImage>, look: Option<Look>) -> Self {
+        Self::with_source(Arc::new(Source::new(image)), look.map(Arc::new))
+    }
+
+    /// The same photo, but not on the graphics card. Both share their pixels.
+    pub fn in_memory(&self) -> Self {
+        Self::with_source(Arc::clone(&self.source), self.look.clone())
+    }
+
+    fn with_source(source: Arc<Source>, look: Option<Arc<Look>>) -> Self {
+        Self {
+            source,
+            patches: Mutex::default(),
+            repaired: Mutex::default(),
+            small: Mutex::default(),
+            look,
+            gpu: None,
+        }
+    }
+}
+
 /// A rendered preview, wherever it was made.
 pub enum Preview {
     /// Colors for the screen, decoded like sRGB after multiplying them by alpha.
@@ -205,20 +228,20 @@ impl Renderer {
     ///
     /// `look` is applied after all edits.
     pub fn prepare(&self, image: impl Into<LinearImage>, look: Option<Look>) -> Photo {
-        let image = image.into();
-        let gpu = self.gpu.as_ref().and_then(|gpu| {
-            gpu.upload(&image)
+        self.upload(Photo::new(image, look))
+    }
+
+    /// Put a photo on the graphics card, if there is one and the photo is not there yet.
+    pub fn upload(&self, mut photo: Photo) -> Photo {
+        if photo.gpu.is_none()
+            && let Some(gpu) = &self.gpu
+        {
+            photo.gpu = gpu
+                .upload(photo.source.image())
                 .inspect_err(|e| self.report_fallback(e))
-                .ok()
-        });
-        Photo {
-            source: Arc::new(Source::new(image)),
-            patches: Mutex::default(),
-            repaired: Mutex::default(),
-            small: Mutex::default(),
-            look: look.map(Arc::new),
-            gpu,
+                .ok();
         }
+        photo
     }
 
     /// Whether the CPU probably has to do the work, which can take long.
