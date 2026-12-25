@@ -153,6 +153,8 @@ fn move_stroke(stroke: &mut BrushStroke, lens: &LensMove, photo: [u32; 2]) {
         (a[0] - b[0]).hypot(a[1] - b[1])
     };
     let mut points = Vec::with_capacity(stroke.points.len());
+    // Between the old points, as in rendering.
+    let mut places = Vec::with_capacity(stroke.points.len());
     let mut scales = 0.0;
     for (i, point) in stroke.points.iter().enumerate() {
         if let Some(previous) = i.checked_sub(1).map(|i| stroke.points[i]) {
@@ -160,17 +162,26 @@ fn move_stroke(stroke: &mut BrushStroke, lens: &LensMove, photo: [u32; 2]) {
             let pieces = pieces.ceil().min(1000.0) as u16;
             points.extend((1..pieces).map(|piece| {
                 let part = f32::from(piece) / f32::from(pieces);
+                places.push((i - 1, part));
                 let between = |axis: usize| previous[axis] + (point[axis] - previous[axis]) * part;
                 lens.point([between(0), between(1)])
             }));
         }
         points.push(lens.point(*point));
+        places.push((i, 0.0));
         scales += scale_at(*point, lens, distance);
     }
     if !stroke.points.is_empty() {
         stroke.radius *= scales / stroke.points.len() as f32;
     }
     stroke.points = points;
+    for factors in [&mut stroke.sizes, &mut stroke.strengths] {
+        if !factors.is_empty() {
+            let at = |i: usize| factors.get(i).copied().unwrap_or(1.0);
+            let between = |(i, part): &(usize, f32)| at(*i) + (at(i + 1) - at(*i)) * part;
+            *factors = places.iter().map(between).collect();
+        }
+    }
 }
 
 /// How much larger things get at a point.
@@ -243,6 +254,8 @@ mod tests {
                 hardness: 0.5,
                 strength: 1.0,
                 erase: false,
+                sizes: Vec::new(),
+                strengths: Vec::new(),
             }],
         }
     }
@@ -393,6 +406,27 @@ mod tests {
         let middle = points[points.len() / 2];
         assert!(middle[1] - points[0][1] > 0.02, "{points:?}");
         assert!(strokes[0].radius > 0.02);
+    }
+
+    #[test]
+    fn test_pressure_follows_new_points() {
+        let mut shape = line(vec![[0.05, 0.05], [0.95, 0.05]]);
+        if let MaskShape::Brush { strokes } = &mut shape {
+            strokes[0].strengths = vec![0.2, 1.0];
+        }
+        let mut layers = vec![layer(shape)];
+        MasksBefore::default()
+            .follow(&mut layers, &lens(0.0), &lens(100.0), PHOTO)
+            .unwrap();
+        let MaskShape::Brush { strokes } = self::shape(&layers[0]) else {
+            panic!("no brush");
+        };
+        let strengths = &strokes[0].strengths;
+        assert_eq!(strengths.len(), strokes[0].points.len());
+        assert_eq!((strengths[0], strengths.last()), (0.2, Some(&1.0)));
+        assert!(strengths.is_sorted());
+        assert!((strengths[strengths.len() / 2] - 0.6).abs() < 0.05);
+        assert!(strokes[0].sizes.is_empty());
     }
 
     #[test]

@@ -191,6 +191,7 @@ pub struct LumenarkApp {
     pub(crate) adjustment_tools: AdjustmentTools,
     /// Tools for editing masks on the canvas.
     pub(crate) mask_tools: MaskTools,
+    pub(crate) pen_trial: crate::pen_settings::PenTrial,
     /// Crop and rotation of the photo.
     pub(crate) crop_tool: CropTool,
     pub(crate) repair_tool: RepairTool,
@@ -308,6 +309,7 @@ impl LumenarkApp {
             layer_thumbnails: crate::layer_thumbnails::LayerThumbnailCache::new(),
             adjustment_tools: AdjustmentTools::default(),
             mask_tools: MaskTools::default(),
+            pen_trial: Default::default(),
             crop_tool: CropTool::default(),
             repair_tool: RepairTool::default(),
             repair_sharing: RepairSharing::default(),
@@ -1499,7 +1501,10 @@ impl LumenarkApp {
                 ui.ctx().request_repaint();
             }
         } else if let Some((session, layer)) = self.session.as_mut().zip(self.selection.primary()) {
-            match self.mask_tools.ui(ui, area, map, session, layer) {
+            match self
+                .mask_tools
+                .ui(ui, area, map, session, layer, &self.settings.pen)
+            {
                 Ok(outcome) => {
                     if outcome.changed {
                         self.mark_edits_dirty();

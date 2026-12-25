@@ -449,7 +449,7 @@ fn test_adjustments_together_and_through_a_mask() {
     compare_whole("all adjustments", &graph);
 }
 
-/// A stroke of several pieces, an erased dot, and a weaker stroke.
+/// A stroke of a pen with pressure, one of several pieces, an erased dot, and a weaker stroke.
 fn brush() -> MaskShape {
     let stroke = |points, strength, erase| BrushStroke {
         points,
@@ -457,13 +457,26 @@ fn brush() -> MaskShape {
         hardness: 0.4,
         strength,
         erase,
+        sizes: Vec::new(),
+        strengths: Vec::new(),
     };
     let curve = (0..40).map(|i| {
         let along = i as f32 / 39.0;
         [0.1 + along * 0.8, 0.5 + 0.3 * (along * 7.0).sin()]
     });
+    let factors = |phase: u8| {
+        let factor = move |i: u8| 0.5 + 0.5 * f32::from(i * 5 + phase).to_radians().sin();
+        (0..20).map(factor).collect::<Vec<f32>>()
+    };
+    let line = (0..20_u8).map(|i| [0.95 - f32::from(i) * 0.04, 0.1 + f32::from(i) * 0.045]);
+    let pressed = BrushStroke {
+        sizes: factors(0),
+        strengths: factors(120),
+        ..stroke(line.collect(), 0.9, false)
+    };
     MaskShape::Brush {
         strokes: vec![
+            pressed,
             stroke(curve.collect(), 1.0, false),
             stroke(vec![[0.5, 0.4]], 0.8, true),
             stroke(vec![[0.2, 0.9], [0.9, 0.2]], 0.5, false),

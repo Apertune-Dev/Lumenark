@@ -286,7 +286,10 @@ impl ShapeParams {
                         shape.first_piece = first_piece;
                         shape.piece_count = pieces.len() as u32;
                         first_piece += shape.piece_count;
-                        first_point += pieces.iter().map(|p| p.points.len()).sum::<usize>();
+                        first_point += pieces
+                            .iter()
+                            .map(|p| p.points.len() + p.factors.len())
+                            .sum::<usize>();
                     }
                     Prepared::Colors(colors) => {
                         shape.first_piece = first_point as u32;
@@ -365,7 +368,8 @@ pub struct PieceParams {
     strength: f32,
     erase: u32,
     ends_stroke: u32,
-    padding: u32,
+    /// Whether a pair of factors for each point follows after the points.
+    has_factors: u32,
 }
 
 impl PieceParams {
@@ -403,9 +407,10 @@ impl PieceParams {
                     strength: piece.strength,
                     erase: piece.erase.into(),
                     ends_stroke: piece.ends_stroke.into(),
-                    padding: 0,
+                    has_factors: u32::from(!piece.factors.is_empty()),
                 });
                 points.extend(piece.points.iter().copied().map(in_pixels));
+                points.extend(&piece.factors);
             }
         }
         if pieces.is_empty() {

@@ -1,7 +1,9 @@
 //! Pens of drawing tablets work like a mouse everywhere in the app (ADR-043).
 
+use std::sync::Arc;
+
 use eframe::egui::{
-    self, Context, CursorIcon, Event, FullOutput, PointerButton, RawInput, ViewportId, pos2,
+    self, Context, CursorIcon, Event, FullOutput, PointerButton, Pos2, RawInput, ViewportId, pos2,
 };
 use lumenark_pen::{PenAction, PenButton, PenCursor, PenEvent, PenReader, PenWindow};
 
@@ -37,6 +39,62 @@ pub(crate) fn is_eraser(ctx: &Context) -> bool {
     ctx.data(|data| data.get_temp(eraser_id()).unwrap_or(false))
 }
 
+/// Windows reports this for touch screens that cannot measure pressure.
+pub(crate) const NO_PRESSURE: f32 = 0.5;
+
+/// Whether a pen with pressure was used since the start of the app.
+pub(crate) fn was_pressure_seen(ctx: &Context) -> bool {
+    ctx.data(|data| data.get_temp(pressure_seen_id()).unwrap_or(false))
+}
+
+/// The input of the current window, with the pressure from 0.0 to 1.0 for what a pen did.
+///
+/// On Windows, pens are touches with a force, and the same as a mouse follows each of them.
+pub(crate) fn events_with_pressure(ctx: &Context) -> Vec<(Event, Option<f32>)> {
+    let pressures: Option<PenPressures> =
+        ctx.data(|data| data.get_temp(pressures_id(ctx.viewport_id())));
+    let pressures = pressures.unwrap_or_default();
+    let events = join_pressure(ctx.input(|i| i.events.clone()), &pressures);
+    let is_seen = |(_, pressure): &(Event, Option<f32>)| pressure.is_some_and(|p| p != NO_PRESSURE);
+    if events.iter().any(is_seen) {
+        ctx.data_mut(|data| data.insert_temp(pressure_seen_id(), true));
+    }
+    events
+}
+
+/// What the pen did in this frame: where, and how hard it was pressed.
+type PenPressures = Arc<Vec<(Pos2, Option<f32>)>>;
+
+fn join_pressure(
+    events: Vec<Event>,
+    pressures: &[(Pos2, Option<f32>)],
+) -> Vec<(Event, Option<f32>)> {
+    let mut pen = pressures.iter().peekable();
+    let mut touch = None;
+    let join = |event: Event| {
+        let pressure = match &event {
+            Event::Touch { force, .. } => {
+                touch = *force;
+                None
+            }
+            Event::PointerMoved(pos) | Event::PointerButton { pos, .. } => pen
+                .next_if(|(pen_pos, _)| pen_pos == pos)
+                .map_or(touch, |(_, pressure)| *pressure),
+            _ => None,
+        };
+        (event, pressure)
+    };
+    events.into_iter().map(join).collect()
+}
+
+fn pressure_seen_id() -> egui::Id {
+    egui::Id::unique("pen_pressure_seen")
+}
+
+fn pressures_id(window: ViewportId) -> egui::Id {
+    egui::Id::unique(("pen_pressures", window))
+}
+
 fn eraser_id() -> egui::Id {
     egui::Id::unique("pen_is_eraser")
 }
@@ -68,7 +126,9 @@ impl egui::Plugin for PenPlugin {
             PenWindow::Second
         };
         let events = reader.take(window);
+        let pressures_id = pressures_id(input.viewport_id);
         let Some(last) = events.last() else {
+            ctx.data_mut(|data| data.remove::<PenPressures>(pressures_id));
             return;
         };
         // The pen can only be turned around while it is away. So this belongs to all events, also if
@@ -81,10 +141,20 @@ impl egui::Plugin for PenPlugin {
         });
         let modifiers =
             changed.unwrap_or_else(|| ctx.input_for(input.viewport_id, |i| i.modifiers));
+        let mut pressures = Vec::new();
         for event in &events {
+            let count = input.events.len();
             self.mouse.add(event, zoom, modifiers, &mut input.events);
+            for added in &input.events[count..] {
+                if let Event::PointerMoved(pos) | Event::PointerButton { pos, .. } = added {
+                    pressures.push((*pos, event.pressure));
+                }
+            }
         }
-        ctx.data_mut(|data| data.insert_temp(eraser_id(), is_eraser));
+        ctx.data_mut(|data| {
+            data.insert_temp(eraser_id(), is_eraser);
+            data.insert_temp::<PenPressures>(pressures_id, Arc::new(pressures));
+        });
     }
 
     fn output_hook(&mut self, _: &Context, output: &mut FullOutput) {
@@ -183,6 +253,34 @@ mod tests {
             _ => None,
         });
         buttons.collect()
+    }
+
+    #[test]
+    fn test_pressure_belongs_to_pens() {
+        let moved = |x| Event::PointerMoved(pos2(x, 0.0));
+        let touch = |x, force| Event::Touch {
+            device_id: egui::TouchDeviceId(1),
+            id: egui::TouchId(1),
+            phase: egui::TouchPhase::Move,
+            pos: pos2(x, 0.0),
+            force,
+        };
+        let pressures = |events, pen: &[(Pos2, Option<f32>)]| {
+            let joined = join_pressure(events, pen).into_iter();
+            joined.map(|(_, pressure)| pressure).collect::<Vec<_>>()
+        };
+        // A mouse, and then a pen on Wayland.
+        let pen = [(pos2(2.0, 0.0), Some(0.3)), (pos2(3.0, 0.0), Some(0.4))];
+        let events = vec![moved(1.0), moved(2.0), Event::PointerGone, moved(3.0)];
+        assert_eq!(pressures(events, &pen), [None, Some(0.3), None, Some(0.4)]);
+        // A pen on Windows, and a finger.
+        let events = vec![
+            touch(1.0, Some(0.7)),
+            moved(1.0),
+            touch(2.0, None),
+            moved(2.0),
+        ];
+        assert_eq!(pressures(events, &[]), [None, Some(0.7), None, None]);
     }
 
     #[test]

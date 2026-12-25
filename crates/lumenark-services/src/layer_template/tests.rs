@@ -232,6 +232,8 @@ fn test_painted_masks_should_be_checked() {
         hardness: 0.5,
         strength: 1.0,
         erase: false,
+        sizes: Vec::new(),
+        strengths: Vec::new(),
     };
     add_mask_component(
         &mut source,

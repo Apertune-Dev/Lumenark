@@ -368,6 +368,15 @@ fn validate_component(
                     &format!("component {index} brush strength"),
                     stroke.strength,
                 )?;
+                for factors in [&stroke.sizes, &stroke.strengths] {
+                    let name = format!("component {index} brush pressure");
+                    if !factors.is_empty() && factors.len() != stroke.points.len() {
+                        return Err(invalid(format!("{name} must have a value for each point")));
+                    }
+                    for factor in factors {
+                        validate_unit(&name, *factor)?;
+                    }
+                }
             }
         }
         MaskShape::Subject { area, .. } if is_stored => {
@@ -510,6 +519,8 @@ mod tests {
                         hardness: 0.5,
                         strength: 1.0,
                         erase: false,
+                        sizes: Vec::new(),
+                        strengths: Vec::new(),
                     }],
                 },
             },

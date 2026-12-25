@@ -17,6 +17,7 @@ pub(crate) enum SettingsPage {
     Import,
     Metadata,
     Color,
+    Pen,
     Export,
     Backup,
     Ai,
@@ -25,12 +26,13 @@ pub(crate) enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::General,
         Self::Appearance,
         Self::Import,
         Self::Metadata,
         Self::Color,
+        Self::Pen,
         Self::Export,
         Self::Backup,
         Self::Ai,
@@ -45,6 +47,7 @@ impl SettingsPage {
             Self::Import => "Import",
             Self::Metadata => "Metadata",
             Self::Color => "Screen and print",
+            Self::Pen => "Pen and tablet",
             Self::Export => "Export",
             Self::Backup => "Backup",
             Self::Ai => "AI",
@@ -86,13 +89,13 @@ pub(crate) fn centered<'a>(window: egui::Window<'a>, ctx: &egui::Context) -> egu
 }
 
 /// Render the title of a group of settings.
-fn title(ui: &mut egui::Ui, text: &str) {
+pub(crate) fn title(ui: &mut egui::Ui, text: &str) {
     ui.strong(text);
     ui.add_space(2.0);
 }
 
 /// Render the title of another group on the same page.
-fn next_title(ui: &mut egui::Ui, text: &str) {
+pub(crate) fn next_title(ui: &mut egui::Ui, text: &str) {
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(4.0);
@@ -185,6 +188,7 @@ impl LumenarkApp {
                     self.save_settings();
                 }
             }
+            SettingsPage::Pen => self.ui_pen_page(ui),
             SettingsPage::Export => {
                 ui.weak(
                     "These are the same choices as in Export. They are used for every photo that \

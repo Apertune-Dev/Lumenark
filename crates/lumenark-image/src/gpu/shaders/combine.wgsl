@@ -74,6 +74,8 @@ struct Piece {
     strength: f32,
     erase: u32,
     ends_stroke: u32,
+    // Whether the parts of radius and strength at each point follow after the points.
+    has_factors: u32,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -451,7 +453,11 @@ fn brush_strength(component: Component, position: vec2f) -> f32 {
         let outer = piece.radius * (1.0 + feather);
         let inner = piece.radius * piece.hardness * max(1.0 - feather, 0.0);
         if all(position >= piece.low - outer) && all(position <= piece.high + outer) {
-            stroke = max(stroke, fade(inner, outer, distance_to_path(piece, position)));
+            if piece.has_factors != 0u {
+                stroke = max(stroke, pressed_strength(piece, inner, outer, position));
+            } else {
+                stroke = max(stroke, fade(inner, outer, distance_to_path(piece, position)));
+            }
         }
         if piece.ends_stroke != 0u {
             let amount = stroke * piece.strength;
@@ -460,6 +466,32 @@ fn brush_strength(component: Component, position: vec2f) -> f32 {
         }
     }
     return painted;
+}
+
+// Strength of a piece whose radius and strength change along the path. `inner` and `outer` belong to
+// the full radius. The points are checked as well, because a large one can reach further than the
+// closest part of the path.
+fn pressed_strength(piece: Piece, inner: f32, outer: f32, position: vec2f) -> f32 {
+    let last = piece.point_count - 1u;
+    var strongest = 0.0;
+    for (var i = 0u; i <= last; i++) {
+        let next = min(i + 1u, last);
+        let start = points[piece.first_point + i];
+        let path = points[piece.first_point + next] - start;
+        let from_factors = points[piece.first_point + piece.point_count + i];
+        let to_factors = points[piece.first_point + piece.point_count + next];
+        let offset = position - start;
+        let length_squared = dot(path, path);
+        var along = 0.0;
+        if length_squared > 0.0 {
+            along = clamp(dot(offset, path) / length_squared, 0.0, 1.0);
+        }
+        let between = from_factors + (to_factors - from_factors) * along;
+        let on_path = fade(inner * between.x, outer * between.x, length(offset - along * path));
+        let at_start = fade(inner * from_factors.x, outer * from_factors.x, length(offset));
+        strongest = max(strongest, max(on_path * between.y, at_start * from_factors.y));
+    }
+    return strongest;
 }
 
 fn distance_to_path(piece: Piece, position: vec2f) -> f32 {
