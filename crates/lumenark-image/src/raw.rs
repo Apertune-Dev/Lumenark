@@ -57,6 +57,7 @@ fn decode_raw_impl(
                 crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
             )
             .with_focus(raw_size_and_focus(raw).1),
+            gain_map: None,
         })
     })
 }

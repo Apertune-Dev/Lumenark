@@ -21,12 +21,15 @@ use wgpu::util::DeviceExt;
 use crate::detail::Filter;
 use crate::display::Display;
 use crate::error::ImageError;
+use crate::glow::Glow;
 use crate::histogram::{Histogram, sample_view};
 use crate::linear_image::{LinearImage, Pixel};
 use crate::plan::{Combine, Operation, Plan, Step};
 use crate::repair::Patch;
 use crate::view::{Sampling, View};
-use params::{CombineParams, LensParams, PieceParams, SampleParams, ShapeParams, table_params};
+use params::{
+    BrightenParams, CombineParams, LensParams, PieceParams, SampleParams, ShapeParams, table_params,
+};
 use pipelines::{Pipelines, WORKING_FORMAT};
 use shaders::ShaderSources;
 
@@ -306,6 +309,7 @@ impl GpuRenderer {
         &self,
         source: &GpuSource,
         plan: &Plan,
+        headroom: Option<f32>,
     ) -> Result<GpuHistogram, ImageError> {
         let linear = self.render(
             source,
@@ -313,12 +317,12 @@ impl GpuRenderer {
             sample_view(plan.geometry.output_size(source.size)),
         )?;
         let mut pool = self.lock();
-        let task = self.catch_errors(|| self.count_tones(&linear))?;
+        let task = self.catch_errors(|| self.count_tones(&linear, headroom))?;
         pool.textures.push(linear);
         Ok(task)
     }
 
-    fn count_tones(&self, linear: &wgpu::Texture) -> GpuHistogram {
+    fn count_tones(&self, linear: &wgpu::Texture, headroom: Option<f32>) -> GpuHistogram {
         let size = size_of::<Histogram>() as u64;
         let create_buffer = |usage| {
             self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -328,6 +332,8 @@ impl GpuRenderer {
                 mapped_at_creation: false,
             })
         };
+        let headroom = [headroom.unwrap_or(0.0), 0.0, 0.0, 0.0];
+        let headroom = self.buffer(&[headroom], wgpu::BufferUsages::UNIFORM);
         // New buffers contain zeros.
         let counters = create_buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
         let buffer = create_buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
@@ -340,6 +346,7 @@ impl GpuRenderer {
             &[
                 wgpu::BindingResource::TextureView(&linear.create_view(&Default::default())),
                 counters.as_entire_binding(),
+                headroom.as_entire_binding(),
             ],
             [linear.width(), linear.height()],
         );
@@ -381,6 +388,30 @@ impl GpuRenderer {
     }
 
     fn run(&self, plan: &Plan, source: &GpuSource, view: View, pool: &mut Pool) -> wgpu::Texture {
+        let edited = self.run_edits(plan, source, view, pool);
+        let Some(glow) = &plan.glow else {
+            return edited;
+        };
+        // The renderer uses the CPU without it.
+        let Some(map) = &glow.map.gpu else {
+            return edited;
+        };
+        let mut frame = self.frame(plan, source, view, pool);
+        frame.sampling = Glow::sampling(plan, view, source.size);
+        let factors = frame.sample_level(map, glow.view(view, source.size));
+        let result = frame.brighten(&edited, &factors, glow);
+        self.queue.submit([frame.encoder.finish()]);
+        pool.textures.extend([edited, factors]);
+        result
+    }
+
+    fn run_edits(
+        &self,
+        plan: &Plan,
+        source: &GpuSource,
+        view: View,
+        pool: &mut Pool,
+    ) -> wgpu::Texture {
         let Some((inner, start, step)) = view.before_filters(plan) else {
             return self.run_steps(plan, source, view, pool);
         };
@@ -607,7 +638,13 @@ struct Frame<'a> {
 impl Frame<'_> {
     /// Copy the visible part of the photo at output size.
     fn sample(&mut self, source: &GpuSource) -> wgpu::Texture {
-        let level = self.view.mip_level(source.texture.mip_level_count());
+        self.sample_level(source, self.view)
+    }
+
+    /// The same, with the mipmap level for another view. `source` covers the whole photo, but
+    /// can have fewer pixels.
+    fn sample_level(&mut self, source: &GpuSource, view: View) -> wgpu::Texture {
+        let level = view.mip_level(source.texture.mip_level_count());
         let at_level = |side: u32| (side >> level).max(1);
         let level_size = source.size.map(at_level);
         let params = SampleParams {
@@ -642,6 +679,34 @@ impl Frame<'_> {
                 params.as_entire_binding(),
                 wgpu::BindingResource::TextureView(&tiles),
                 wgpu::BindingResource::TextureView(&output.create_view(&Default::default())),
+            ],
+        );
+        output
+    }
+
+    /// Multiply light with the factors of a gain map.
+    fn brighten(
+        &mut self,
+        photo: &wgpu::Texture,
+        factors: &wgpu::Texture,
+        glow: &Glow,
+    ) -> wgpu::Texture {
+        let params = BrightenParams {
+            weight: glow.weight,
+            is_gray: glow.is_gray.into(),
+            padding: [0; 2],
+        };
+        let params = self.buffer(&[params], wgpu::BufferUsages::UNIFORM);
+        let output = self.working_texture();
+        let [photo, factors, target] =
+            [photo, factors, &output].map(|t| t.create_view(&Default::default()));
+        self.dispatch(
+            |pipelines| &pipelines.brighten,
+            &[
+                wgpu::BindingResource::TextureView(&photo),
+                wgpu::BindingResource::TextureView(&factors),
+                wgpu::BindingResource::TextureView(&target),
+                params.as_entire_binding(),
             ],
         );
         output

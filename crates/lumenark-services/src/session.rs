@@ -124,6 +124,12 @@ impl ImageSession {
         self.photo.size()
     }
 
+    /// How many stops brighter than white the file can get on a screen with a high dynamic range.
+    /// RAW photos have no fixed limit.
+    pub fn brighter_stops(&self) -> Option<f32> {
+        self.photo.brighter_stops()
+    }
+
     /// Crop, straighten, turn, or flip the photo. A crop that reaches beyond the photo is
     /// reduced.
     pub fn set_geometry(&mut self, geometry: Geometry) {

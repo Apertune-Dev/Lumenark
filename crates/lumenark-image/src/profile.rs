@@ -19,7 +19,7 @@ use crate::linear_image::{LinearImage, Pixel};
 use crate::output_color::FileEncoder;
 use crate::printer_table::{ColorTable, Light, Numbers, channels, table_from_printer, to_lab};
 
-const IDENTITY: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+pub(crate) const IDENTITY: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// Steps between black and white when curves are sampled.
 const STEPS: usize = 4096;
@@ -27,7 +27,7 @@ const STEPS: usize = 4096;
 /// How the numbers of a file or a screen relate to light.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
-    to_linear: Matrix,
+    pub(crate) to_linear: Matrix,
     pub(crate) from_linear: Matrix,
     /// Light for evenly spaced values of each channel.
     curves: [Vec<f32>; 3],

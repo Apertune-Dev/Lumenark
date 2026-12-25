@@ -476,6 +476,33 @@ fn panasonic(block: Block, directory: usize) -> Option<FocusInfo> {
     Some(single([position.decimal(0)?, position.decimal(1)?], None))
 }
 
+/// How many stops brighter than white an iPhone photo can get, from the notes of the camera.
+///
+/// Apple describes the formula in "Applying Apple HDR effect to your photos". Later phones write
+/// the result next to the map instead.
+pub(crate) fn apple_brightness(exif: &[u8]) -> Option<f32> {
+    let exif = Exif::new(exif)?;
+    let note = exif.block.find(exif.details, 0x927c)?.bytes();
+    let block = Block {
+        data: note.strip_prefix(b"Apple iOS\0").and(Some(note))?,
+        is_little: note.get(12..14)? == b"II",
+    };
+    let value = |tag| {
+        let value = block.find(14, tag)?;
+        let part = |offset| Some(block.number(value.start + offset, 4)? as u32 as i32);
+        let (above, below) = (part(0)?, part(4)?);
+        (value.kind == 10 && below != 0).then_some(above as f32 / below as f32)
+    };
+    let (headroom, gain) = (value(0x21)?, value(0x30).unwrap_or(0.0));
+    let stops = match (headroom < 1.0, gain <= 0.01) {
+        (true, true) => 1.8 - 20.0 * gain,
+        (true, false) => 1.601 - 0.101 * gain,
+        (false, true) => 3.0 - 70.0 * gain,
+        (false, false) => 2.303 - 0.303 * gain,
+    };
+    (stops > 0.0).then_some(stops)
+}
+
 /// Read where the camera focused. `size` is that of the pixels in the file, before turning them
 /// upright. The result is for the upright photo.
 pub(crate) fn read_focus(exif: &[u8], orientation: Orientation, size: [u32; 2]) -> FocusInfo {
@@ -778,5 +805,34 @@ mod tests {
                 example[position] = before;
             }
         }
+    }
+
+    #[test]
+    fn test_apple_brightness() {
+        let stops = |entries: &[(u16, [i32; 2])]| {
+            let note = |_| {
+                let entries: Vec<_> = entries
+                    .iter()
+                    .map(|(tag, [above, below])| (*tag, 10, longs(&[*above as u32, *below as u32])))
+                    .collect();
+                [&b"Apple iOS\0\0\x01II"[..], &directory(14, &entries)].concat()
+            };
+            apple_brightness(&exif("Apple", "iPhone", &size(4032, 3024), note))
+        };
+        // Photos of an iPhone 13 and 15, whose brightness other software knows.
+        let near = |stops: Option<f32>, factor: f32| {
+            let actual = stops.unwrap().exp2();
+            assert!((actual - factor).abs() < 1e-3, "{actual}, {factor}");
+        };
+        near(stops(&[(0x21, [784, 1000])]), 3.482_202);
+        near(
+            stops(&[(0x21, [101, 100]), (0x30, [1_300_573, 1_000_000])]),
+            3.755_272,
+        );
+        near(stops(&[(0x21, [1, 2]), (0x30, [1, 1])]), 1.5_f32.exp2());
+        near(stops(&[(0x21, [2, 1]), (0x30, [0, 1])]), 8.0);
+        assert_eq!(stops(&[]), None);
+        assert_eq!(stops(&[(0x21, [1, 0])]), None);
+        assert_eq!(apple_brightness(b"damaged"), None);
     }
 }
