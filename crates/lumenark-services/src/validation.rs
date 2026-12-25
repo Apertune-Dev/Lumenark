@@ -11,10 +11,20 @@ use crate::develop_preset::DevelopPreset;
 use crate::error::ServiceError;
 
 pub(crate) fn validate_edit_graph(graph: &EditGraph) -> Result<(), ServiceError> {
+    validate_graph(graph, false)
+}
+
+/// Template masks can grow during crop and aspect-ratio reprojection. Only their
+/// radii are relaxed; all other graph and mask rules stay the same.
+pub(crate) fn validate_template_edit_graph(graph: &EditGraph) -> Result<(), ServiceError> {
+    validate_graph(graph, true)
+}
+
+fn validate_graph(graph: &EditGraph, allow_large_mask_radius: bool) -> Result<(), ServiceError> {
     validate_adjustments(&graph.base)?;
     validate_look(graph.look.as_ref())?;
     for layer in &graph.layers {
-        validate_layer(layer)?;
+        validate_layer(layer, allow_large_mask_radius)?;
     }
     Ok(())
 }
@@ -44,19 +54,19 @@ pub fn validate_develop_preset(preset: &DevelopPreset) -> Result<(), ServiceErro
     validate_look(preset.look.as_ref())
 }
 
-fn validate_layer(layer: &Layer) -> Result<(), ServiceError> {
+fn validate_layer(layer: &Layer, allow_large_mask_radius: bool) -> Result<(), ServiceError> {
     if layer.name.trim().is_empty() {
         return Err(invalid(format!("layer {} has an empty name", layer.id.0)));
     }
     validate_unit("layer opacity", layer.opacity)?;
     if let Some(mask) = &layer.mask {
-        validate_mask(mask, true)?;
+        validate_mask_with_radius(mask, true, allow_large_mask_radius)?;
     }
     match &layer.layer_type {
         LayerType::Adjustments(adjustments) => validate_adjustments(adjustments)?,
         LayerType::Group { layers } => {
             for child in layers {
-                validate_layer(child)?;
+                validate_layer(child, allow_large_mask_radius)?;
             }
         }
         LayerType::Effect(_) => {}
@@ -247,11 +257,19 @@ fn validate_effects(adjustments: &Adjustments) -> Result<(), ServiceError> {
 }
 
 pub(crate) fn validate_mask(mask: &Mask, allow_subject: bool) -> Result<(), ServiceError> {
+    validate_mask_with_radius(mask, allow_subject, false)
+}
+
+fn validate_mask_with_radius(
+    mask: &Mask,
+    allow_subject: bool,
+    allow_large_mask_radius: bool,
+) -> Result<(), ServiceError> {
     validate_unit("mask feather", mask.feather)?;
     validate_unit("mask edge smoothness", mask.edge_smoothness)?;
     validate_unit("mask density", mask.density)?;
     for (index, component) in mask.components.iter().enumerate() {
-        validate_component(component, index, allow_subject)?;
+        validate_component(component, index, allow_subject, allow_large_mask_radius)?;
     }
     Ok(())
 }
@@ -260,6 +278,7 @@ fn validate_component(
     component: &MaskComponent,
     index: usize,
     allow_subject: bool,
+    allow_large_mask_radius: bool,
 ) -> Result<(), ServiceError> {
     match &component.shape {
         MaskShape::LinearGradient { start, end } => {
@@ -272,7 +291,13 @@ fn validate_component(
             rotation_degrees,
         } => {
             validate_point(&format!("component {index} radial center"), *center)?;
-            validate_point(&format!("component {index} radial radius"), *radius)?;
+            if allow_large_mask_radius {
+                for (axis, value) in radius.iter().enumerate() {
+                    validate_length(&format!("component {index} radial radius {axis}"), *value)?;
+                }
+            } else {
+                validate_point(&format!("component {index} radial radius"), *radius)?;
+            }
             if !rotation_degrees.is_finite() {
                 return Err(invalid(format!(
                     "component {index} rotation must be finite"
@@ -314,7 +339,11 @@ fn validate_component(
                 for point in &stroke.points {
                     validate_point(&format!("component {index} brush point"), *point)?;
                 }
-                validate_unit(&format!("component {index} brush radius"), stroke.radius)?;
+                if allow_large_mask_radius {
+                    validate_length(&format!("component {index} brush radius"), stroke.radius)?;
+                } else {
+                    validate_unit(&format!("component {index} brush radius"), stroke.radius)?;
+                }
                 validate_unit(
                     &format!("component {index} brush hardness"),
                     stroke.hardness,
@@ -368,6 +397,16 @@ fn validate_point(name: &str, point: [f32; 2]) -> Result<(), ServiceError> {
     validate_unit(&format!("{name} y"), point[1])
 }
 
+fn validate_length(name: &str, value: f32) -> Result<(), ServiceError> {
+    if !value.is_finite() {
+        return Err(invalid(format!("{name} must be finite")));
+    }
+    if value < 0.0 {
+        return Err(invalid(format!("{name} must not be negative")));
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_unit(name: &str, value: f32) -> Result<(), ServiceError> {
     check(value, 0.0..=1.0, name)
 }
@@ -392,7 +431,9 @@ fn invalid(message: impl Into<String>) -> ServiceError {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{ImageFormat, Layer, MaskCombine, MaskComponent, MaskShape, MixerColor};
+    use lumenark_core::{
+        BrushStroke, ImageFormat, Layer, MaskCombine, MaskComponent, MaskShape, MixerColor,
+    };
 
     use super::*;
 
@@ -438,6 +479,38 @@ mod tests {
             },
         }]);
         assert!(validate_mask(&mask, false).is_ok());
+    }
+
+    #[test]
+    fn template_masks_allow_reprojected_radii() {
+        let mut graph = EditGraph::new(lumenark_core::ImageId::new());
+        let mut layer = Layer::exposure(1.0);
+        layer.mask = Some(Mask::new(vec![
+            MaskComponent {
+                combine: MaskCombine::Add,
+                shape: MaskShape::RadialGradient {
+                    center: [0.5, 0.5],
+                    radius: [2.0, 1.5],
+                    rotation_degrees: 45.0,
+                },
+            },
+            MaskComponent {
+                combine: MaskCombine::Add,
+                shape: MaskShape::Brush {
+                    strokes: vec![BrushStroke {
+                        points: vec![[0.25, 0.25]],
+                        radius: 2.0,
+                        hardness: 0.5,
+                        strength: 1.0,
+                        erase: false,
+                    }],
+                },
+            },
+        ]));
+        graph.add_layer(layer);
+
+        assert!(validate_edit_graph(&graph).is_err());
+        assert!(validate_template_edit_graph(&graph).is_ok());
     }
 
     #[test]

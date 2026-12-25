@@ -1,12 +1,13 @@
 //! Saving layers as templates, and using them in other photos.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use lumenark_core::{ImageId, LayerId};
 use lumenark_services::{
-    LayerTemplate, MaskDoubt, PlacedLayers, PresetStore, TemplateJob, TemplateReport,
-    add_placed_layers, finish_template,
+    LAYER_TEMPLATE_EXTENSION, LayerTemplate, MaskDoubt, PlacedLayers, PresetStore, TemplateJob,
+    TemplateReport, add_placed_layers, export_templates, finish_template, import_templates,
 };
 
 use crate::app::{LumenarkApp, layer_templates_path};
@@ -38,6 +39,12 @@ enum Dialog {
 enum Choice {
     Save { name: String, only_selected: bool },
     Change(PresetChange),
+    File(FileChoice),
+}
+
+enum FileChoice {
+    Import,
+    Export(Vec<String>),
 }
 
 impl LayerTemplates {
@@ -121,6 +128,7 @@ impl LumenarkApp {
             .session
             .as_ref()
             .is_some_and(|session| !session.graph().layers.is_empty());
+        let mut file_choice = None;
         let menu = ui.menu_button("Templates", |ui| {
             let mut chosen = None;
             for template in self.layer_templates.store.presets() {
@@ -145,7 +153,21 @@ impl LumenarkApp {
                 let has_several = self.outermost_selected().len() > 1;
                 self.ask_to_save_template(has_several);
             }
-            let manage = egui::Button::new("Rename or delete…");
+            if ui.button("Import…").clicked() {
+                file_choice = Some(FileChoice::Import);
+            }
+            let export_all = ui.add_enabled(!is_empty, egui::Button::new("Export all…"));
+            if export_all.clicked() {
+                let names = self
+                    .layer_templates
+                    .store
+                    .presets()
+                    .iter()
+                    .map(|template| template.name.clone())
+                    .collect();
+                file_choice = Some(FileChoice::Export(names));
+            }
+            let manage = egui::Button::new("Manage templates…");
             if ui.add_enabled(!is_empty, manage).clicked() {
                 self.layer_templates.dialog = Some(Dialog::Manage { renamed: None });
             }
@@ -155,6 +177,11 @@ impl LumenarkApp {
         });
         menu.response
             .on_hover_text("Use the same layers in several photos");
+        match file_choice {
+            Some(FileChoice::Import) => self.import_template_files(),
+            Some(FileChoice::Export(names)) => self.export_template_files(&names),
+            None => {}
+        }
     }
 
     pub(crate) fn ask_to_save_template(&mut self, only_selected: bool) {
@@ -210,12 +237,40 @@ impl LumenarkApp {
                 Dialog::Manage { renamed } => {
                     ui.heading("Layer templates");
                     ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.menu_button("Export…", |ui| {
+                            for template in store.presets() {
+                                if ui.button(&template.name).clicked() {
+                                    choice = Some(Choice::File(FileChoice::Export(vec![
+                                        template.name.clone(),
+                                    ])));
+                                    is_done = true;
+                                }
+                            }
+                        });
+                        if ui.button("Export all…").clicked() {
+                            let names = store
+                                .presets()
+                                .iter()
+                                .map(|template| template.name.clone())
+                                .collect();
+                            choice = Some(Choice::File(FileChoice::Export(names)));
+                            is_done = true;
+                        }
+                        if ui.button("Import…").clicked() {
+                            choice = Some(Choice::File(FileChoice::Import));
+                            is_done = true;
+                        }
+                    });
+                    ui.add_space(8.0);
                     let change = ui_manage_presets(ui, store, renamed, |template| {
                         layer_count(template.layer_count())
                     });
-                    choice = change.map(Choice::Change);
+                    if change.is_some() {
+                        choice = change.map(Choice::Change);
+                    }
                     ui.add_space(8.0);
-                    is_done = ui.button("Close").clicked();
+                    is_done |= ui.button("Close").clicked();
                 }
             }
         });
@@ -235,6 +290,10 @@ impl LumenarkApp {
             Some(Choice::Change(PresetChange::Delete(name))) => {
                 self.layer_templates.store.remove(&name);
                 self.save_templates(format!("Deleted the template “{name}”"));
+            }
+            Some(Choice::File(FileChoice::Import)) => self.import_template_files(),
+            Some(Choice::File(FileChoice::Export(names))) => {
+                self.export_template_files(&names);
             }
             None => {}
         }
@@ -263,6 +322,54 @@ impl LumenarkApp {
         match self.layer_templates.store.save() {
             Ok(()) => self.show_status(message),
             Err(e) => self.show_error("Failed to save the templates", &e),
+        }
+    }
+
+    fn import_template_files(&mut self) {
+        let Some(path) = choose_template_file() else {
+            return;
+        };
+        let report = match import_templates(&path, &self.layer_templates.store) {
+            Ok(report) => report,
+            Err(e) => return self.show_error("Failed to import layer templates", &e),
+        };
+        let names: Vec<String> = report
+            .templates
+            .iter()
+            .map(|template| template.name.clone())
+            .collect();
+        let renamed = report.renamed;
+        let needs_mask_check = report.needs_mask_check;
+        for template in report.templates {
+            self.layer_templates.store.upsert(template);
+        }
+        let message = import_message(&names, renamed, needs_mask_check, &path);
+        self.save_templates(message);
+    }
+
+    fn export_template_files(&mut self, names: &[String]) {
+        let templates: Vec<LayerTemplate> = names
+            .iter()
+            .filter_map(|name| self.layer_templates.store.find(name).cloned())
+            .collect();
+        if templates.len() != names.len() {
+            return self.show_status("A template is not saved any more");
+        }
+        let default_name = if names.len() == 1 {
+            names[0].as_str()
+        } else {
+            "layer-templates"
+        };
+        let Some(path) = choose_new_template_file(default_name) else {
+            return;
+        };
+        match export_templates(&path, &templates) {
+            Ok(()) => self.show_status(format!(
+                "Exported {} to {}",
+                template_count(templates.len()),
+                path.display()
+            )),
+            Err(e) => self.show_error("Failed to export layer templates", &e),
         }
     }
 
@@ -377,6 +484,52 @@ impl LumenarkApp {
     }
 }
 
+fn template_count(count: usize) -> String {
+    format!("{count} template{}", if count == 1 { "" } else { "s" })
+}
+
+fn import_message(names: &[String], renamed: usize, needs_mask_check: bool, path: &Path) -> String {
+    let mut message = format!(
+        "Imported {} from {}",
+        template_count(names.len()),
+        path.display()
+    );
+    if renamed > 0 {
+        message += &format!(". Conflicts renamed; final names: {}", names.join(", "));
+    }
+    if needs_mask_check {
+        message += ". Check masks marked ⚠ after applying them";
+    }
+    message
+}
+
+fn safe_template_filename(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " -_".contains(*c))
+        .collect();
+    let name = name.trim();
+    if name.is_empty() {
+        "layer-template".into()
+    } else {
+        name.into()
+    }
+}
+
+fn choose_template_file() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Layer templates", &[LAYER_TEMPLATE_EXTENSION])
+        .pick_file()
+}
+
+fn choose_new_template_file(name: &str) -> Option<PathBuf> {
+    let name = safe_template_filename(name);
+    rfd::FileDialog::new()
+        .add_filter("Layer templates", &[LAYER_TEMPLATE_EXTENSION])
+        .set_file_name(format!("{name}.{LAYER_TEMPLATE_EXTENSION}"))
+        .save_file()
+}
+
 /// Returns what to save, and whether the dialog is done.
 fn ui_save(
     ui: &mut egui::Ui,
@@ -424,4 +577,31 @@ fn ui_save(
     });
     let is_done = choice.is_some() || is_cancelled;
     (choice, is_done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_filenames_are_safe_and_nonempty() {
+        assert_eq!(safe_template_filename("Portrait: Sky"), "Portrait Sky");
+        assert_eq!(safe_template_filename("a/b\\c"), "abc");
+        assert_eq!(safe_template_filename("!!!"), "layer-template");
+        assert_eq!(safe_template_filename("  "), "layer-template");
+    }
+
+    #[test]
+    fn import_status_reports_renames_and_mask_review() {
+        let names = vec!["Test 2".to_string(), "Second".to_string()];
+        let message = import_message(&names, 1, true, Path::new("/tmp/templates.lumtemplate"));
+        assert!(message.contains("Imported 2 templates"), "{message}");
+        assert!(message.contains("final names: Test 2, Second"), "{message}");
+        assert!(message.contains("Check masks marked ⚠"), "{message}");
+
+        let plain = import_message(&["One".to_string()], 0, false, Path::new("one.lumtemplate"));
+        assert!(plain.contains("Imported 1 template"), "{plain}");
+        assert!(!plain.contains("Conflicts renamed"), "{plain}");
+        assert!(!plain.contains("Check masks"), "{plain}");
+    }
 }
