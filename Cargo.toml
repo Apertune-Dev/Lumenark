@@ -66,6 +66,7 @@ egui_dock = { version = "0.23", features = ["serde"] }
 # Must match eframe's wgpu version, so update egui, eframe and wgpu together.
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
+open = "5.4"
 pollster = "0.4"
 rfd = "0.18"
 

@@ -76,6 +76,7 @@ safe Rust wrappers but are flagged below.
 |---|---|---|---|
 | Import from USB cameras and phones | `mtp-rs` | MIT OR Apache-2.0 | MTP and PTP in pure Rust (ADR-017). The feature `virtual-device` simulates a camera in tests |
 | Waiting for camera requests | `pollster` | Apache-2.0 OR MIT | See above. Imports run on a thread of their own |
+| Playing videos | `open` | MIT | Starts the default program of the system for a video (ADR-041) |
 | Tethered capture | libgphoto2 2.5, loaded with `libloading` | LGPLv2.1 (libgphoto2) ⚠️, ISC (`libloading`) | Not linked and not shipped. Users install it. Not on Windows (ADR-030) |
 | Freeing memory of libgphoto2 | `libc` | MIT OR Apache-2.0 | Not on Windows. Already used by other dependencies |
 | Colors of screens on Windows | `windows-sys` | MIT OR Apache-2.0 | ADR-034, ADR-035. Already used by other dependencies |

@@ -502,6 +502,12 @@ impl LumenarkApp {
                 TaskResult::ReadAhead { path, result } => {
                     self.finish_reading_ahead(ctx, path, result);
                 }
+                TaskResult::VideoOpened(Ok(())) => {
+                    self.show_status("The video is open in the default player");
+                }
+                TaskResult::VideoOpened(Err(e)) => {
+                    self.show_error("Failed to play the video", e.as_ref());
+                }
                 TaskResult::CompareLoaded { id, result } => {
                     self.finish_compare_loading(ctx, id, result);
                 }

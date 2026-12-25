@@ -19,9 +19,9 @@ use lumenark_image::{Renderer, photo_info};
 use tracing::warn;
 
 use crate::error::ServiceError;
-use crate::import::supported_format;
+use crate::import::{capture_time, library_format};
 use crate::pairs::{pair_files, stem};
-use crate::photo_import::{FailedFile, ImportProgress, ImportSource, find_photos};
+use crate::photo_import::{FailedFile, ImportProgress, ImportSource, find_at_source, is_video};
 use crate::thumbnails::{THUMBNAIL_SIZE, create_thumbnail};
 use crate::usb_camera::{CameraConnection, CameraFile, UsbCamera};
 
@@ -78,6 +78,8 @@ pub struct ScanOptions {
     pub include_subfolders: bool,
     /// Show the RAW and JPEG file of a photo as one.
     pub combines_pairs: bool,
+    /// Show videos as well. They are not counted otherwise.
+    pub includes_videos: bool,
 }
 
 /// News from a running scan. The numbers are positions in the list of candidates.
@@ -159,6 +161,7 @@ impl ImportScan {
             updates: sender,
             on_change: Arc::new(on_change),
             combines_pairs: options.combines_pairs,
+            includes_videos: options.includes_videos,
         };
         let thread = std::thread::spawn(move || {
             if let Some(previous) = previous {
@@ -255,6 +258,7 @@ struct Scanner {
     updates: Sender<ScanUpdate>,
     on_change: Arc<dyn Fn() + Send + Sync>,
     combines_pairs: bool,
+    includes_videos: bool,
 }
 
 impl Scanner {
@@ -266,7 +270,10 @@ impl Scanner {
     }
 
     fn scan_folder(&self, folder: &Path, include_subfolders: bool) -> Result<(), ServiceError> {
-        let mut found = find_photos(folder, include_subfolders, &self.shared.progress)?;
+        let mut found = find_at_source(folder, include_subfolders, &self.shared.progress)?;
+        if !self.includes_videos {
+            found.files.retain(|path| !is_video(path));
+        }
         found.files.sort();
         let catalog = Catalog::open(&self.catalog)?;
         let companions = self.companions(&found.files);
@@ -280,7 +287,7 @@ impl Scanner {
             candidates.push(ImportCandidate {
                 path: path.clone(),
                 companion,
-                format: supported_format(path)?,
+                format: library_format(path)?,
                 is_imported: is_known.then_some(true),
                 matches: Vec::new(),
             });
@@ -315,7 +322,13 @@ impl Scanner {
                     Step::Check => {
                         if let Some(index) = unchecked.pop() {
                             let photo = &candidates[index];
-                            let same = |path| find_content(&catalog, path);
+                            let same = |path| {
+                                if photo.format.is_video() {
+                                    known.same_video(path)
+                                } else {
+                                    find_content(&catalog, path)
+                                }
+                            };
                             let mut matches = same(&photo.path);
                             let is_imported = !matches.is_empty()
                                 && photo.companion.iter().all(|path| !same(path).is_empty());
@@ -348,6 +361,7 @@ impl Scanner {
             updates: self.updates.clone(),
             on_change: Arc::clone(&self.on_change),
             combines_pairs: self.combines_pairs,
+            includes_videos: self.includes_videos,
         }
     }
 
@@ -382,10 +396,14 @@ impl Scanner {
     fn scan_camera(&self, camera: &UsbCamera) -> Result<(), ServiceError> {
         let connection = CameraConnection::open(camera)?;
         let (files, unreadable) = connection.find_files(&self.shared.progress)?;
+        let mut files = files;
+        if !self.includes_videos {
+            files.retain(|file| !is_video(Path::new(file.name())));
+        }
         let count = files.len();
         let known = KnownPhotos::new(Catalog::open(&self.catalog)?.list_images()?);
         let photos = files.into_iter().filter_map(|file| {
-            let format = supported_format(Path::new(file.name())).ok()?;
+            let format = library_format(Path::new(file.name())).ok()?;
             Some((file.display_path(camera), format, file))
         });
         let mut photos: Vec<_> = photos.collect();
@@ -550,14 +568,26 @@ impl KnownPhotos {
     /// Cameras use names again, and all RAW files of some have the same size. If in doubt, the
     /// photo counts as new, because nobody should miss it. The import compares the content.
     fn same_files(&self, file: &CameraFile) -> Vec<LibraryMatch> {
-        let Some(time) = file.time() else {
-            return Vec::new();
-        };
         let name = Path::new(file.name());
+        let time = file.time();
+        time.map_or_else(Vec::new, |time| self.same_size(name, file.size(), time))
+    }
+
+    /// The same for a video on a disk, because reading all of it takes long.
+    fn same_video(&self, path: &Path) -> Vec<LibraryMatch> {
+        let size = std::fs::metadata(path).map(|data| data.len());
+        let time = capture_time(path, original_time(path));
+        match (size, time) {
+            (Ok(size), Some(time)) => self.same_size(path, size, time),
+            _ => Vec::new(),
+        }
+    }
+
+    fn same_size(&self, name: &Path, size: u64, time: NaiveDateTime) -> Vec<LibraryMatch> {
         let lower_name = |path: &Path| path.file_name().map(OsStr::to_ascii_lowercase);
         let is_same = |known: &&KnownFile| {
             lower_name(&known.path) == lower_name(name)
-                && std::fs::metadata(&known.path).is_ok_and(|data| data.len() == file.size())
+                && std::fs::metadata(&known.path).is_ok_and(|data| data.len() == size)
                 && known.was_taken_at(time)
         };
         let same = self.named_like(name).filter(is_same);
@@ -576,9 +606,8 @@ impl KnownPhotos {
         format: ImageFormat,
         time: NaiveDateTime,
     ) -> Vec<LibraryMatch> {
-        let is_same_kind = |path: &Path| {
-            supported_format(path).is_ok_and(|other| other.is_raw() == format.is_raw())
-        };
+        let is_same_kind =
+            |path: &Path| library_format(path).is_ok_and(|other| other.is_same_kind(format));
         let shots = self.named_like(path).filter(|known| {
             // A RAW file and a JPEG are different things, and a companion is not a photo.
             known.companion_of.is_none() && is_same_kind(&known.path) && known.was_taken_at(time)
@@ -647,6 +676,7 @@ mod tests {
                 source,
                 include_subfolders: true,
                 combines_pairs: true,
+                includes_videos: true,
             };
             ImportScan::start(&self.catalog, renderer, options, previous, || {})
         }
@@ -704,7 +734,7 @@ mod tests {
         let new = setup.photo("card/sub/c.png", 2);
         let broken = setup.path("card/sub/d.jpg");
         std::fs::write(&broken, "no image").unwrap();
-        std::fs::write(setup.path("card/movie.mp4"), "").unwrap();
+        std::fs::write(setup.path("card/notes.txt"), "").unwrap();
         std::fs::write(setup.path("card/a.png.xmp"), "").unwrap();
         let source = || ImportSource::Folder(setup.path("card"));
         assert_eq!(setup.import(source(), &[&known]).added, 1);
@@ -757,11 +787,51 @@ mod tests {
     }
 
     #[test]
+    fn test_videos_of_a_folder() {
+        let setup = Setup::new();
+        // Like a “live photo”: with the same name, at the same time.
+        let photo = setup.photo("card/a.png", 1);
+        let videos = ["card/a.mov", "card/b.mp4"].map(|name| setup.path(name));
+        for video in &videos {
+            std::fs::write(video, "video").unwrap();
+        }
+        let source = || ImportSource::Folder(setup.path("card"));
+        assert_eq!(setup.import(source(), &[&photo, &videos[1]]).added, 2);
+
+        let scan = setup.scan(source(), None);
+        let (found, _) = candidates(&scan);
+        assert!(found[0].format.is_video() && found[2].format.is_video());
+        for expected in [false, true, true].into_iter().enumerate() {
+            let ScanUpdate::Checked {
+                index,
+                is_imported,
+                matches,
+            } = next(&scan)
+            else {
+                panic!("nothing else was requested");
+            };
+            assert_eq!((index, is_imported), expected);
+            assert_eq!(matches.is_empty(), !is_imported);
+        }
+        let options = ScanOptions {
+            source: source(),
+            include_subfolders: true,
+            combines_pairs: true,
+            includes_videos: false,
+        };
+        let renderer = Arc::new(Renderer::cpu());
+        let scan = ImportScan::start(&setup.catalog, renderer, options, Some(scan), || {});
+        let (found, unsupported) = candidates(&scan);
+        assert_eq!((found.len(), unsupported), (1, 0));
+        scan.stop();
+    }
+
+    #[test]
     fn test_photos_of_a_camera() {
         let setup = Setup::new();
         setup.photo("camera/DCIM/a.png", 1);
         setup.photo("camera/DCIM/b.png", 2);
-        std::fs::write(setup.path("camera/DCIM/movie.mp4"), "").unwrap();
+        std::fs::write(setup.path("camera/DCIM/notes.txt"), "").unwrap();
         let camera = crate::usb_camera::simulate_camera(setup.path("camera"));
         let source = || ImportSource::Camera(camera.clone());
         let scan = setup.scan(source(), None);

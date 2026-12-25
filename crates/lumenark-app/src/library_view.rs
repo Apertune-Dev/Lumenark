@@ -17,6 +17,7 @@ use crate::library_details::KeywordEditor;
 use crate::library_pairs::PairQuestion;
 use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_confirm_with, ui_drag_label};
 use crate::screen_map::ScreenMap;
+use crate::tasks::TaskResult;
 use crate::theme;
 use crate::thumbnail_textures::ThumbnailTextures;
 
@@ -37,6 +38,8 @@ pub(crate) struct LibraryView {
     pub dates: [String; 2],
     /// Photos in the grid.
     pub visible: Vec<ImageId>,
+    /// The same without videos, for everything that shows one photo after another.
+    pub photos: Vec<ImageId>,
     pub counts: Counts,
     pub folders: Rc<NodeTree>,
     pub keywords: Rc<NodeTree>,
@@ -160,6 +163,18 @@ pub(crate) fn paint_no_preview(painter: &egui::Painter, area: Rect, color: Color
     );
 }
 
+/// Paint the sign for playing on top of the picture of a video, or instead of it.
+pub(crate) fn paint_video(painter: &egui::Painter, area: Rect, color: Color32) {
+    let center = area.center();
+    let radius = (area.width().min(area.height()) * 0.2).clamp(6.0, 26.0);
+    let stroke = egui::Stroke::new((radius / 12.0).max(1.0), color);
+    painter.circle(center, radius, Color32::from_black_alpha(130), stroke);
+    let corner = |x, y| center + vec2(x, y) * radius;
+    // Its middle is a third of the way from the left, so it looks centered.
+    let sign = vec![corner(-0.3, -0.5), corner(0.6, 0.0), corner(-0.3, 0.5)];
+    painter.add(egui::Shape::convex_polygon(sign, color, egui::Stroke::NONE));
+}
+
 /// Paint a short text on top of a photo.
 pub(crate) fn paint_badge(
     painter: &egui::Painter,
@@ -183,6 +198,7 @@ pub(crate) fn paint_pair_badge(painter: &egui::Painter, area: Rect) {
 
 /// Of the bar below the loupe and the compared photos.
 const BAR_HEIGHT: f32 = 36.0;
+const NOT_FOR_VIDEOS: &str = "This works only with photos. Double-click a video to play it";
 const BACK: &str = "Back to the grid (Esc)";
 
 /// How the Library shows photos.
@@ -316,6 +332,24 @@ pub(crate) enum PhotoAction {
     AutoTag,
 }
 
+impl PhotoAction {
+    /// Whether it is not about how a photo looks.
+    fn works_with_videos(&self) -> bool {
+        !matches!(
+            self,
+            Self::Export
+                | Self::CopyEdits
+                | Self::PasteEdits
+                | Self::PasteRepairs
+                | Self::ApplyPreset(_)
+                | Self::UseProfile(_)
+                | Self::AskToReset
+                | Self::ApplyTemplate(_)
+                | Self::AutoTag
+        )
+    }
+}
+
 impl LibraryView {
     pub fn new(thumbnails: ThumbnailTextures) -> Self {
         Self {
@@ -325,6 +359,7 @@ impl LibraryView {
             filter: PhotoFilter::default(),
             dates: Default::default(),
             visible: Vec::new(),
+            photos: Vec::new(),
             counts: Counts::default(),
             folders: Rc::default(),
             keywords: Rc::default(),
@@ -402,6 +437,26 @@ impl LibraryView {
             self.visible.retain(|id| self.missing.contains(id));
         }
         self.selection.retain(&self.visible);
+        self.photos = self.without_videos(self.visible.clone());
+    }
+
+    pub fn is_video(&self, id: ImageId) -> bool {
+        (self.library.image(id)).is_some_and(|image| image.format.is_video())
+    }
+
+    /// Only the photos, for what does not work with videos.
+    pub fn without_videos(&self, mut ids: Vec<ImageId>) -> Vec<ImageId> {
+        ids.retain(|id| !self.is_video(*id));
+        ids
+    }
+
+    /// The photo at some distance to `current`, or the first or last one. Leaves out videos.
+    fn neighbor(&self, current: Option<ImageId>, distance: isize) -> Option<ImageId> {
+        let position = |id| self.photos.iter().position(|other| *other == id);
+        let position = current.and_then(position).unwrap_or(0);
+        let last = self.photos.len().checked_sub(1)?;
+        let next = position.saturating_add_signed(distance).min(last);
+        self.photos.get(next).copied()
     }
 
     /// Selected photos in the order of the grid.
@@ -663,9 +718,9 @@ impl LumenarkApp {
 
                 // Position indicator for the candidate.
                 if let Some(current) = self.compare_photo_id
-                    && let Some(pos) = self.library.visible.iter().position(|id| *id == current)
+                    && let Some(pos) = self.library.photos.iter().position(|id| *id == current)
                 {
-                    ui.weak(format!("{} of {}", pos + 1, self.library.visible.len()));
+                    ui.weak(format!("{} of {}", pos + 1, self.library.photos.len()));
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -683,20 +738,7 @@ impl LumenarkApp {
 
     /// Move the candidate photo in compare view.
     fn compare_step(&mut self, ctx: &egui::Context, direction: isize) {
-        let visible = &self.library.visible;
-        if visible.is_empty() {
-            return;
-        }
-        let current = self.compare_photo_id;
-        let pos = current
-            .and_then(|id| visible.iter().position(|v| *v == id))
-            .unwrap_or(0);
-        let new_pos = if direction >= 0 {
-            (pos + direction as usize).min(visible.len() - 1)
-        } else {
-            pos.saturating_sub(direction.unsigned_abs())
-        };
-        if let Some(&id) = visible.get(new_pos) {
+        if let Some(id) = self.library.neighbor(self.compare_photo_id, direction) {
             self.compare_open(ctx, id);
         }
     }
@@ -804,9 +846,9 @@ impl LumenarkApp {
 
                 // Position indicator.
                 if let Some(current) = self.library.selection.current
-                    && let Some(pos) = self.library.visible.iter().position(|id| *id == current)
+                    && let Some(pos) = self.library.photos.iter().position(|id| *id == current)
                 {
-                    ui.weak(format!("{} of {}", pos + 1, self.library.visible.len()));
+                    ui.weak(format!("{} of {}", pos + 1, self.library.photos.len()));
                 }
                 ui.separator();
                 self.ui_focus_points_button(ui, true);
@@ -824,20 +866,8 @@ impl LumenarkApp {
 
     /// Move to the next or previous photo in loupe view.
     fn loupe_step(&mut self, ctx: &egui::Context, direction: isize) {
-        let visible = &self.library.visible;
-        if visible.is_empty() {
-            return;
-        }
         let current = self.library.selection.current;
-        let pos = current
-            .and_then(|id| visible.iter().position(|v| *v == id))
-            .unwrap_or(0);
-        let new_pos = if direction >= 0 {
-            (pos + direction as usize).min(visible.len() - 1)
-        } else {
-            pos.saturating_sub(direction.unsigned_abs())
-        };
-        if let Some(&id) = visible.get(new_pos) {
+        if let Some(id) = self.library.neighbor(current, direction) {
             self.library.select_photo(id);
             self.open_from_library(ctx, id);
         }
@@ -853,6 +883,10 @@ impl LumenarkApp {
         };
         let current = self.library.selection.current;
         if is_shown || (current.is_none() && mode != LibraryMode::Grid) {
+            return;
+        }
+        if mode != LibraryMode::Grid && current.is_some_and(|id| self.library.is_video(id)) {
+            self.show_status(NOT_FOR_VIDEOS);
             return;
         }
         self.loupe_active = false;
@@ -879,14 +913,10 @@ impl LumenarkApp {
         self.open_from_library(ctx, reference_id);
 
         // Load the next photo as the candidate.
-        let visible = &self.library.visible;
-        if let Some(pos) = visible.iter().position(|id| *id == reference_id) {
-            let next_pos = (pos + 1).min(visible.len() - 1);
-            if let Some(&candidate_id) = visible.get(next_pos)
-                && candidate_id != reference_id
-            {
-                self.compare_open(ctx, candidate_id);
-            }
+        if let Some(candidate_id) = self.library.neighbor(Some(reference_id), 1)
+            && candidate_id != reference_id
+        {
+            self.compare_open(ctx, candidate_id);
         }
 
         // Reset zoom sync state.
@@ -911,9 +941,25 @@ impl LumenarkApp {
         }
     }
 
-    /// Open a photo of the library.
+    /// Open a photo to edit it, or play a video in another program.
+    pub(crate) fn open_or_play(&mut self, ctx: &egui::Context, id: ImageId) {
+        let image = self.library.library.image(id);
+        let Some(image) = image.filter(|image| image.format.is_video()) else {
+            return self.open_from_library(ctx, id);
+        };
+        let path = image.path.clone();
+        self.show_status(format!("Opening {} in the video player…", image.filename));
+        self.tasks.run(
+            ctx,
+            move || lumenark_services::play_video(&path),
+            TaskResult::VideoOpened,
+        );
+    }
+
+    /// Open a photo of the library. Does nothing for videos.
     pub(crate) fn open_from_library(&mut self, ctx: &egui::Context, id: ImageId) {
-        let Some(image) = self.library.library.image(id) else {
+        let image = self.library.library.image(id);
+        let Some(image) = image.filter(|image| !image.format.is_video()) else {
             return;
         };
         let path = image.path.clone();
@@ -955,7 +1001,7 @@ impl LumenarkApp {
         if shortcuts.consume(ShortcutAction::CopyAdjustments, ctx) {
             self.copy_adjustments(ctx);
         } else if shortcuts.consume(ShortcutAction::PasteAdjustments, ctx) {
-            let ids = self.library.selected();
+            let ids = self.library.without_videos(self.library.selected());
             if !ids.is_empty() {
                 self.paste_adjustments_to(ctx, &ids);
             }
@@ -1030,7 +1076,7 @@ impl LumenarkApp {
         if shortcuts.consume(ShortcutAction::OpenPhoto, ctx)
             && let Some(id) = self.library.selection.current.or(ids.first().copied())
         {
-            self.open_from_library(ctx, id);
+            self.open_or_play(ctx, id);
         }
     }
 
@@ -1277,6 +1323,7 @@ impl LumenarkApp {
                 .extend(ids.iter().copied());
         }
         remove_from_grid(&mut self.library.visible, &mut self.library.selection, ids);
+        self.library.photos.retain(|id| !ids.contains(id));
         self.close_removed_photo(ids);
         if self.compare_photo_id.is_some_and(|id| ids.contains(&id)) {
             self.compare_active = false;
@@ -1313,13 +1360,19 @@ impl LumenarkApp {
     }
 
     pub(crate) fn apply_photo_action(&mut self, ctx: &egui::Context, action: PhotoAction) {
-        let ids = self.library.selected();
+        let mut ids = self.library.selected();
+        if !action.works_with_videos() {
+            ids = self.library.without_videos(ids);
+            if ids.is_empty() {
+                return self.show_status(NOT_FOR_VIDEOS);
+            }
+        }
         match action {
             PhotoAction::Open => {
                 let current = self.library.selection.current;
                 let current = current.filter(|id| ids.contains(id));
                 if let Some(id) = current.or(ids.first().copied()) {
-                    self.open_from_library(ctx, id);
+                    self.open_or_play(ctx, id);
                 }
             }
             PhotoAction::AddTo(node) => self.add_to_node(node, &ids),
@@ -1478,8 +1531,20 @@ impl LibraryView {
                 _ => Color32::WHITE,
             };
             paint_texture(painter, texture, area, tint);
-        } else if self.thumbnails.has_failed(id) {
+        } else if self.thumbnails.has_failed(id) && !self.is_video(id) {
             paint_no_preview(painter, area, weak);
+        }
+        if self.is_video(id) {
+            paint_video(painter, area, weak);
+        }
+    }
+
+    /// What opening does.
+    pub(crate) fn open_hint(&self, id: ImageId) -> &'static str {
+        if self.is_video(id) {
+            "Play this video in the default player of the system"
+        } else {
+            "Edit this photo"
         }
     }
 
@@ -1498,6 +1563,10 @@ impl LibraryView {
             let modifiers = ui.input(|i| i.modifiers);
             self.selection.click(&self.visible, id, modifiers);
         }
+        if response.secondary_clicked() && self.selection.ids.contains(&id) {
+            // The menu opens the photo that was clicked, not another selected one.
+            self.selection.current = Some(id);
+        }
         // Dragging or right-clicking another photo is not about the selected ones.
         if (response.drag_started() || response.secondary_clicked())
             && !self.selection.ids.contains(&id)
@@ -1510,13 +1579,16 @@ impl LibraryView {
         }
         response.context_menu(|ui| {
             let ids = self.selected();
-            if ui.button("Open").clicked() {
+            let open = ui.button("Open");
+            if open.on_hover_text(self.open_hint(id)).clicked() {
                 *action = Some(PhotoAction::Open);
             }
-            if ui.button("Export…").clicked() {
-                *action = Some(PhotoAction::Export);
+            if ids.iter().any(|id| !self.is_video(*id)) {
+                if ui.button("Export…").clicked() {
+                    *action = Some(PhotoAction::Export);
+                }
+                ui.menu_button("Edits", |ui| self.ui_edit_actions(ui, action));
             }
-            ui.menu_button("Edits", |ui| self.ui_edit_actions(ui, action));
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
             self.ui_remove_from_folder(ui, action);
             if ui.button("Change capture time…").clicked() {
@@ -1572,6 +1644,16 @@ pub(crate) fn photo_count(count: usize) -> String {
     format!("{count} photo{}", if count == 1 { "" } else { "s" })
 }
 
+/// Like [`photo_count`], if `videos` of the files are not photos.
+pub(crate) fn file_count(count: usize, videos: usize) -> String {
+    let video_count = |count| format!("{count} {}", if count == 1 { "video" } else { "videos" });
+    match (count - videos, videos) {
+        (photos, 0) => photo_count(photos),
+        (0, videos) => video_count(videos),
+        (photos, videos) => format!("{} and {}", photo_count(photos), video_count(videos)),
+    }
+}
+
 fn trash_confirmation_text() -> &'static str {
     "The original photos, existing XMP sidecars (both naming conventions), and RAW+JPEG \
      companions with their sidecars will be moved to the OS trash/recycle bin, not permanently \
@@ -1610,6 +1692,13 @@ fn trash_failure_text(failure: &TrashFailure) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_counting_photos_and_videos() {
+        assert_eq!(file_count(2, 0), "2 photos");
+        assert_eq!(file_count(1, 1), "1 video");
+        assert_eq!(file_count(5, 2), "3 photos and 2 videos");
+    }
 
     #[test]
     fn test_selecting_photos() {

@@ -13,7 +13,9 @@ use pollster::block_on;
 use tracing::warn;
 
 use crate::error::ServiceError;
-use crate::photo_import::{CAMERA_FOLDER, FailedFile, ImportProgress};
+use crate::photo_import::{
+    CAMERA_FOLDER, FailedFile, ImportProgress, VIDEO_FOLDER, is_camera_data, is_video,
+};
 
 /// How long to wait for a camera to stop sending a file.
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(2);
@@ -111,7 +113,8 @@ impl CameraConnection {
     }
 
     /// Find all files in the folders for photos, sorted by path. Without such a
-    /// folder, all files on the camera.
+    /// folder, all files on the camera. Also finds videos in the folder that some cameras have for
+    /// them.
     ///
     /// Also returns the paths of files and folders that could not be read.
     pub fn find_files(
@@ -130,7 +133,11 @@ impl CameraConnection {
             let mut next: Vec<(Vec<String>, ObjectInfo)> = root
                 .objects
                 .into_iter()
-                .filter(|object| !has_camera_folder || is_camera_folder(object))
+                .filter(|object| {
+                    let is_wanted = is_camera_folder(object)
+                        || object.is_folder() && object.filename.eq_ignore_ascii_case(VIDEO_FOLDER);
+                    !has_camera_folder || is_wanted
+                })
                 .map(|object| (Vec::new(), object))
                 .collect();
             while let Some((folders, object)) = next.pop() {
@@ -141,12 +148,22 @@ impl CameraConnection {
                 if object.filename.starts_with('.') {
                     continue;
                 }
+                let top = folders.first();
+                let is_for_videos = has_camera_folder
+                    && top.is_some_and(|name| name.eq_ignore_ascii_case(VIDEO_FOLDER));
                 if object.is_file() {
+                    if is_for_videos && !is_video(Path::new(&object.filename)) {
+                        continue;
+                    }
                     files.push(CameraFile {
                         storage: index,
                         object,
                         folders,
                     });
+                    continue;
+                }
+                let parent = folders.last().map_or("", String::as_str);
+                if is_camera_data(parent.as_ref(), object.filename.as_ref()) {
                     continue;
                 }
                 let content = block_on(storage.collect_objects(Some(object.handle)))?;
