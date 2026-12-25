@@ -29,6 +29,8 @@ pub struct LoadedPhoto {
     photo: Photo,
     metadata: Metadata,
     lens: Option<String>,
+    /// Whether it needs no sharpening and noise reduction to start with, although it is RAW.
+    is_processed: bool,
     found: FoundMetadata,
     state: Option<FileState>,
 }
@@ -61,6 +63,7 @@ impl LoadedPhoto {
             photo: self.photo.in_memory(),
             metadata: self.metadata.clone(),
             lens: self.lens.clone(),
+            is_processed: self.is_processed,
             found: self.found.clone(),
             state: self.state,
         }
@@ -128,6 +131,7 @@ pub fn read_photo(path: &Path) -> Result<LoadedPhoto, ServiceError> {
     let found = find_metadata(path, &info);
     Ok(LoadedPhoto {
         lens: lens.map(|lens| lens.name.clone()),
+        is_processed: info.is_processed,
         path: path.to_path_buf(),
         format,
         file_hash: compute_file_hash(path)?,
@@ -180,7 +184,11 @@ pub fn open_loaded(
                 let camera = (shot.camera_maker.as_deref(), shot.camera.as_deref());
                 (
                     starting_profile(camera.0, camera.1),
-                    starting_detail(shot.iso),
+                    if loaded.is_processed {
+                        StartingDetail::default()
+                    } else {
+                        starting_detail(shot.iso)
+                    },
                 )
             } else {
                 (CameraProfile::Standard, StartingDetail::default())

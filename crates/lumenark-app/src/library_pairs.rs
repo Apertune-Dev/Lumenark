@@ -24,7 +24,7 @@ impl LibraryView {
     ) {
         let mut images = ids.iter().filter_map(|id| self.library.image(*id));
         if ids.len() > 1 {
-            let hint = "Selected RAW and JPEG photos with the same name become one photo, if they \
+            let hint = "Selected RAW and JPEG or HEIC photos with the same name become one photo, if they \
                         are in the same folder or were taken at the same time. The files stay \
                         where they are";
             let button = ui.button("Combine RAW and JPEG");

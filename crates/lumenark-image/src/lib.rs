@@ -27,6 +27,7 @@ mod gpu;
 mod grade;
 mod hdr;
 mod hdr_file;
+mod heif;
 mod highlights;
 mod histogram;
 mod hot_pixels;

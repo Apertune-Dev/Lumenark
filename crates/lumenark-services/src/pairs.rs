@@ -19,7 +19,7 @@ use crate::sidecar::metadata_of;
 /// Files store times with a precision of up to two seconds.
 const TIME_TOLERANCE_SECONDS: i64 = 2;
 
-/// Find JPEG files that belong to a RAW file: those with the same name in the same folder. Returns
+/// Find JPEG and HEIC files that belong to a RAW file: those with the same name in the same folder. Returns
 /// the RAW file for each. Names with several RAW or JPEG files are not clear, so they are left out.
 pub(crate) fn pair_files<'a>(
     paths: impl IntoIterator<Item = &'a PathBuf>,
@@ -32,7 +32,7 @@ pub(crate) fn pair_files<'a>(
         let (raw, jpeg) = names.entry((path.parent(), stem(path))).or_default();
         if format.is_raw() {
             raw.push(path);
-        } else if format == ImageFormat::Jpeg {
+        } else if is_finished(format) {
             jpeg.push(path);
         }
     }
@@ -41,6 +41,12 @@ pub(crate) fn pair_files<'a>(
         _ => None,
     });
     pairs.collect()
+}
+
+/// Whether cameras save photos in this format next to the RAW file. Everywhere else, “JPEG” also
+/// stands for HEIC.
+fn is_finished(format: ImageFormat) -> bool {
+    matches!(format, ImageFormat::Jpeg | ImageFormat::Heic)
 }
 
 /// The name without its extension. Cameras always use upper case, but computers may not.
@@ -89,7 +95,7 @@ pub fn find_pairs(catalog: &Catalog, ids: &[ImageId]) -> Result<Pairs, ServiceEr
         let (raw, jpeg) = names.entry(stem(&image.path)).or_default();
         if image.format.is_raw() {
             raw.push(image);
-        } else if image.format == ImageFormat::Jpeg {
+        } else if is_finished(image.format) {
             jpeg.push(image);
         }
     }
@@ -313,6 +319,24 @@ mod tests {
         fn image(&self, id: ImageId) -> ImageRef {
             self.catalog.get_image(id).unwrap().0
         }
+    }
+
+    #[test]
+    fn test_heic_files_are_paired_like_jpeg_files() {
+        let files = [
+            "/1/a.CR3",
+            "/1/a.HIF",
+            "/1/b.dng",
+            "/1/b.heic",
+            "/1/b.jpg",
+            "/1/c.nef",
+        ];
+        let pairs = pair_files(&files.map(PathBuf::from));
+        // It is not clear which of two files belongs to the RAW photo.
+        assert_eq!(
+            pairs,
+            HashMap::from([("/1/a.HIF".into(), "/1/a.CR3".into())])
+        );
     }
 
     #[test]

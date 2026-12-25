@@ -1,11 +1,12 @@
-//! Reads the second image of JPEG files with a high dynamic range, which tells how much brighter
-//! each part of the photo is on a screen that can show it.
+//! Reads the second image of JPEG, HEIC, and AVIF files with a high dynamic range, which tells how
+//! much brighter each part of the photo is on a screen that can show it.
 //!
 //! Three formats are known: ISO 21496-1, Ultra HDR of Android, and the older one of iPhones.
 //! [`hdr_file`](crate::hdr_file) writes the first two.
 
 use half::f16;
 use image::{DynamicImage, RgbImage};
+use lumenark_heif::{GainMapFormat, HeifPhoto};
 use roxmltree::{Document, Node};
 use tracing::warn;
 
@@ -68,6 +69,44 @@ impl GainMap {
         Some(Self {
             factors: format.factors(&map.into_rgb8(), photo, own_profile.as_ref().or(profile)),
             range: format.range,
+        })
+    }
+
+    /// Like [`read`](Self::read), for a HEIC or AVIF file.
+    pub(crate) fn read_heif(
+        file: &HeifPhoto,
+        exif: Option<&[u8]>,
+        photo: &LinearImage,
+        profile: Option<&FileProfile>,
+    ) -> Option<Self> {
+        file.gain_maps().find_map(|stored| {
+            let (format, own_profile) = match &stored.format {
+                GainMapFormat::Iso {
+                    description,
+                    icc,
+                    cicp,
+                } => (
+                    iso(description)?,
+                    (icc.as_deref().and_then(FileProfile::parse))
+                        .or_else(|| FileProfile::from_cicp((*cicp)?)),
+                ),
+                GainMapFormat::Apple { xmp } => (apple(xmp.as_deref(), exif)?, None),
+            };
+            if !format.is_usable() {
+                return None;
+            }
+            let own_profile = own_profile.filter(|_| format.uses_own_colors);
+            let mut map = file
+                .decode_gain_map(&stored)
+                .inspect_err(|e| warn!(error = %e, "The brighter highlights are damaged"))
+                .ok()?;
+            if let Some(orientation) = image::metadata::Orientation::from_exif(stored.orientation) {
+                map.apply_orientation(orientation);
+            }
+            Some(Self {
+                factors: format.factors(&map.into_rgb8(), photo, own_profile.as_ref().or(profile)),
+                range: format.range,
+            })
         })
     }
 
@@ -285,6 +324,23 @@ fn iso(content: &[u8]) -> Option<Format> {
     })
 }
 
+/// The description of older iPhones: how bright the photo gets is in XMP data, or in the notes of
+/// the camera.
+fn apple(xmp: Option<&[u8]>, exif: Option<&[u8]>) -> Option<Format> {
+    let stored = xmp.and_then(|content| {
+        let text = std::str::from_utf8(content).ok()?;
+        let document = Document::parse(text.trim_end_matches('\0')).ok()?;
+        let [value, ..] = values(&document, APPLE, "HDRGainMapHeadroom")?;
+        Some(value)
+    });
+    let highest = stored.or_else(|| apple_brightness(exif?).map(f32::exp2))?;
+    Some(Format {
+        kind: Kind::Light(highest),
+        range: [0.0, highest.log2()],
+        uses_own_colors: false,
+    })
+}
+
 /// The description in XMP, of Android or Apple.
 fn xmp(content: &[u8], exif: Option<&[u8]>) -> Option<Format> {
     let text = std::str::from_utf8(content).ok()?;
@@ -297,13 +353,7 @@ fn xmp(content: &[u8], exif: Option<&[u8]>) -> Option<Format> {
             .flat_map(|node| node.attributes())
             .any(|attribute| attribute.value() == APPLE_KIND)
     {
-        let stored = values(&document, APPLE, "HDRGainMapHeadroom").map(|[value, ..]| value);
-        let highest = stored.or_else(|| apple_brightness(exif?).map(f32::exp2))?;
-        return Some(Format {
-            kind: Kind::Light(highest),
-            range: [0.0, highest.log2()],
-            uses_own_colors: false,
-        });
+        return apple(Some(content), exif);
     }
     let find = |name| values(&document, GAIN_MAP, name);
     let or = |name, usual: f32| find(name).unwrap_or([usual; 3]);
