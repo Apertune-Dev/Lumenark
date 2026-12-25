@@ -13,7 +13,7 @@ use tiff::{Directory, TiffResult};
 use crate::encode::BitDepth;
 use crate::linear_image::LinearImage;
 use crate::metadata::Metadata;
-use crate::profile::Encoder;
+use crate::output_color::FileEncoder;
 
 /// Values of the main directory that do not describe how pixels are stored.
 const MAIN_TAGS: [exif::Tag; 8] = [
@@ -33,7 +33,7 @@ pub const XMP: u16 = 700;
 
 pub fn write(
     image: &LinearImage,
-    colors: &Encoder,
+    colors: &FileEncoder,
     bit_depth: BitDepth,
     metadata: &Metadata,
     profile: Option<Vec<u8>>,
@@ -51,18 +51,18 @@ pub fn write(
     let size = image.dimensions();
     match (bit_depth, image.is_opaque()) {
         (BitDepth::Eight, true) => {
-            let pixels = without_alpha(&image.encode_8(colors));
+            let pixels = without_alpha(&image.encode_file_8(colors));
             write_pixels::<RGB8, _>(&mut file, size, &pixels, &tags)
         }
         (BitDepth::Eight, false) => {
-            write_pixels::<RGBA8, _>(&mut file, size, &image.encode_8(colors), &tags)
+            write_pixels::<RGBA8, _>(&mut file, size, &image.encode_file_8(colors), &tags)
         }
         (BitDepth::Sixteen, true) => {
-            let pixels = without_alpha(&image.encode_16(colors));
+            let pixels = without_alpha(&image.encode_file_16(colors));
             write_pixels::<RGB16, _>(&mut file, size, &pixels, &tags)
         }
         (BitDepth::Sixteen, false) => {
-            write_pixels::<RGBA16, _>(&mut file, size, &image.encode_16(colors), &tags)
+            write_pixels::<RGBA16, _>(&mut file, size, &image.encode_file_16(colors), &tags)
         }
     }
 }

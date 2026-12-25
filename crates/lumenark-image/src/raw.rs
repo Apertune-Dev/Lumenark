@@ -351,6 +351,7 @@ fn with_file<T>(
 
 #[cfg(test)]
 mod tests {
+    use crate::OutputColor;
     use crate::decode::{decode_image, decode_reduced, photo_info};
     use crate::encode::{BitDepth, EncodeOptions, encode_image};
     use crate::renderer::Renderer;
@@ -395,7 +396,7 @@ mod tests {
         let export = dir.path().join("export.jpg");
         let options = EncodeOptions {
             jpeg_quality: 90,
-            color_space: ColorSpace::Srgb,
+            color: OutputColor::Standard(ColorSpace::Srgb),
             bit_depth: BitDepth::Eight,
         };
         encode_image(&decoded.image, &decoded.metadata, &export, options).unwrap();

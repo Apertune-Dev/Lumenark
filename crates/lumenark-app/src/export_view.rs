@@ -5,11 +5,14 @@
 //! shows the queue, the export settings, and the builtin presets.
 //! [`crate::export_run`] runs the export.
 
+use std::path::PathBuf;
+
 use eframe::egui::{self, Align2, Color32, Rect, Sense, pos2, vec2};
 use lumenark_core::{
-    ColorSpace, ImageFormat, ImageId, MetadataChoice, ResizeTarget, SharpenPreset,
+    ColorSpace, ExportColor, ExportProfile, ImageFormat, ImageId, MetadataChoice, RenderingIntent,
+    ResizeTarget, SharpenPreset,
 };
-use lumenark_services::OverwritePolicy;
+use lumenark_services::{OutputColor, OverwritePolicy};
 
 use crate::app::{LumenarkApp, Module};
 use crate::export_run::{QueuedPhoto, describe};
@@ -48,6 +51,12 @@ const POLICIES: [(OverwritePolicy, &str); 4] = [
 const PHOTO_WIDTH: f32 = 150.0;
 /// Height of the queue below the preview. Shows one row and the start of the next one.
 const QUEUE_HEIGHT: f32 = 210.0;
+
+fn pick_profile() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
+        .pick_file()
+}
 
 impl LumenarkApp {
     /// Queue photos for export and switch to the Export module.
@@ -329,20 +338,66 @@ impl LumenarkApp {
                 ui.radio_value(&mut self.settings.export_16_bits, false, "8 bits");
             });
         }
+        self.ui_export_color(ui);
+    }
+
+    /// The color space of the files, or the user's own profile.
+    fn ui_export_color(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label("Color space");
+            let color = &mut self.settings.export_color_space;
             egui::ComboBox::from_id_salt("export color space")
-                .selected_text(self.settings.export_color_space.name())
+                .selected_text(color.name())
+                .truncate()
                 .show_ui(ui, |ui| {
                     for color_space in ColorSpace::ALL {
-                        ui.selectable_value(
-                            &mut self.settings.export_color_space,
-                            color_space,
-                            color_space.name(),
-                        );
+                        let choice = ExportColor::Standard(color_space);
+                        ui.selectable_value(color, choice, color_space.name());
                     }
                 });
+            if ui
+                .button("Profile…")
+                .on_hover_text("Use an ICC file, for example the one of your print lab.")
+                .clicked()
+            {
+                self.choose_export_profile();
+            }
         });
+        let ExportColor::Profile(profile) = &mut self.settings.export_color_space else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            ui.label("Intent");
+            egui::ComboBox::from_id_salt("export intent")
+                .selected_text(profile.intent.name())
+                .show_ui(ui, |ui| {
+                    for intent in RenderingIntent::ALL {
+                        ui.selectable_value(&mut profile.intent, intent, intent.name());
+                    }
+                })
+                .response
+                .on_hover_text(
+                    "What happens to colors that cannot be printed. Perceptual compresses all \
+                     colors to make room for them, and relative colorimetric only cuts them \
+                     off. Profiles without tables always do the latter.",
+                );
+        });
+    }
+
+    fn choose_export_profile(&mut self) {
+        let Some(path) = pick_profile() else {
+            return;
+        };
+        let intent = match &self.settings.export_color_space {
+            ExportColor::Profile(profile) => profile.intent,
+            ExportColor::Standard(_) => RenderingIntent::default(),
+        };
+        let color = ExportColor::Profile(ExportProfile { path, intent });
+        // Better now than when the export starts.
+        match OutputColor::new(&color) {
+            Ok(_) => self.settings.export_color_space = color,
+            Err(e) => self.show_error("The profile cannot be used", &e),
+        }
     }
 
     fn ui_export_size_section(&mut self, ui: &mut egui::Ui) {

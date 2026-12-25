@@ -4,6 +4,7 @@ use half::f16;
 use image::{DynamicImage, ImageBuffer, Rgba, RgbaImage};
 use lumenark_core::ColorSpace;
 
+use crate::output_color::FileEncoder;
 use crate::parallel::{for_each_part, for_each_row};
 use crate::profile::{Decoder, Encoder, FileProfile, Profile, convert_to_pro_photo};
 
@@ -22,6 +23,10 @@ pub struct LinearImage {
     width: u32,
     height: u32,
     pixels: Vec<Pixel>,
+}
+
+fn to_8_bits(value: f32) -> u8 {
+    (value * 255.0).round() as u8
 }
 
 impl LinearImage {
@@ -173,32 +178,37 @@ impl LinearImage {
     }
 
     pub(crate) fn encode_8(&self, encoder: &Encoder) -> RgbaImage {
-        self.convert(encoder, |value| (value * 255.0).round() as u8)
+        self.convert(|row, numbers| encoder.encode_row(row, numbers), to_8_bits)
+    }
+
+    /// For a file, whose colors can be more complicated than those of a screen.
+    pub(crate) fn encode_file_8(&self, encoder: &FileEncoder) -> RgbaImage {
+        self.convert(|row, numbers| encoder.encode_row(row, numbers), to_8_bits)
+    }
+
+    pub(crate) fn encode_file_16(&self, encoder: &FileEncoder) -> Rgba16Image {
+        self.convert(
+            |row, numbers| encoder.encode_row(row, numbers),
+            |value| (value * 65535.0).round() as u16,
+        )
     }
 
     /// Encode as flat RGBA f32 values (0.0–1.0) using the given encoder.
     pub(crate) fn encode_f32(&self, encoder: &Encoder) -> Vec<f32> {
-        let mut result = vec![0.0f32; self.width as usize * self.height as usize * 4];
-        let (pixels, _) = result.as_chunks_mut::<4>();
-        for_each_row(pixels, self.width, |y, row, _: &mut ()| {
-            let source = &self.pixels[y as usize * self.width as usize..];
-            for (result, pixel) in row.iter_mut().zip(source) {
-                let [r, g, b, a] = pixel.map(f16::to_f32);
-                let [r, g, b] = encoder.apply([r, g, b]);
-                *result = [r, g, b, a.clamp(0.0, 1.0)];
-            }
-        });
-        result
+        self.convert(|row, numbers| encoder.encode_row(row, numbers), |v| v)
+            .into_raw()
     }
 
-    pub(crate) fn encode_16(&self, encoder: &Encoder) -> Rgba16Image {
-        self.convert(encoder, |value| (value * 65535.0).round() as u16)
+    pub(crate) fn encode_file_f32(&self, encoder: &FileEncoder) -> Vec<f32> {
+        self.convert(|row, numbers| encoder.encode_row(row, numbers), |v| v)
+            .into_raw()
     }
 
-    /// `quantize` gets values from 0 to 1.
+    /// `encode` replaces the content of a list with the numbers of a row. `quantize` gets
+    /// values from 0 to 1.
     fn convert<T>(
         &self,
-        encoder: &Encoder,
+        encode: impl Fn(&[Pixel], &mut Vec<[f32; 4]>) + Sync,
         quantize: impl Fn(f32) -> T + Sync,
     ) -> ImageBuffer<Rgba<T>, Vec<T>>
     where
@@ -207,12 +217,11 @@ impl LinearImage {
     {
         let mut result = ImageBuffer::new(self.width, self.height);
         let (pixels, _) = result.as_chunks_mut::<4>();
-        for_each_row(pixels, self.width, |y, row, _: &mut ()| {
-            let source = &self.pixels[y as usize * self.width as usize..];
-            for (result, pixel) in row.iter_mut().zip(source) {
-                let [r, g, b, a] = pixel.map(f16::to_f32);
-                let [r, g, b] = encoder.apply([r, g, b]);
-                *result = [r, g, b, a.clamp(0.0, 1.0)].map(&quantize);
+        for_each_row(pixels, self.width, |y, row, numbers| {
+            let start = y as usize * self.width as usize;
+            encode(&self.pixels[start..start + row.len()], numbers);
+            for (result, numbers) in row.iter_mut().zip(numbers) {
+                *result = numbers.map(&quantize);
             }
         });
         result
@@ -290,7 +299,8 @@ mod tests {
             let value = (x * 8) as u16;
             Rgba([value, value, value, u16::MAX])
         });
-        let result = LinearImage::from(image.clone()).encode_16(Encoder::srgb());
+        let result = LinearImage::from(image.clone())
+            .encode_file_16(&FileEncoder::Curves(Encoder::srgb().clone()));
         let errors = image.iter().zip(result.iter()).map(|(a, b)| a.abs_diff(*b));
         // Much finer than a step of an 8-bit image, which is 257.
         assert!(errors.max().unwrap() <= 16);
@@ -303,7 +313,9 @@ mod tests {
         assert_eq!(image.get(0, 0)[0], 2.0);
         assert_eq!(image.to_rgba8().as_raw(), &[255, 0, 0, 255]);
         assert_eq!(
-            image.encode_16(Encoder::srgb()).as_raw(),
+            image
+                .encode_file_16(&FileEncoder::Curves(Encoder::srgb().clone()))
+                .as_raw(),
             &[65535, 0, 0, 65535]
         );
         assert!(LinearImage::from_pixels(2, 1, vec![pixel]).is_none());

@@ -328,8 +328,15 @@ impl LumenarkApp {
             );
             return;
         }
+        let options = match self.settings.encode_options() {
+            Ok(options) => options,
+            Err(e) => {
+                self.show_error("Export failed", &e);
+                return;
+            }
+        };
         let run = ExportRun {
-            options: self.settings.encode_options(),
+            options,
             format: self.settings.export_format,
             resize: self.settings.export_resize,
             output_sharpening: self.settings.output_sharpening(),
