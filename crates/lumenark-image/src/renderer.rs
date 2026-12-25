@@ -16,6 +16,8 @@ use crate::cpu;
 use crate::display::Display;
 use crate::dust;
 use crate::error::ImageError;
+use crate::gain_map::GainMap;
+use crate::glow::{Glow, RepairedMap};
 use crate::gpu::{GpuHistogram, GpuRenderer, GpuSource};
 use crate::grade;
 use crate::hdr;
@@ -71,6 +73,12 @@ struct StrictPatchCache {
     patches: Vec<Arc<Patch>>,
 }
 
+/// The gain map with the latest repairs.
+struct ShownMap {
+    repairs: Vec<Repair>,
+    map: Arc<RepairedMap>,
+}
+
 /// A decoded photo, ready to render.
 pub struct Photo {
     source: Arc<Source>,
@@ -83,6 +91,9 @@ pub struct Photo {
     /// The latest small copy with patches.
     small: Mutex<Option<SmallCopy>>,
     look: Option<Arc<Look>>,
+    /// Brighter highlights for a high dynamic range.
+    gain_map: Option<Arc<GainMap>>,
+    shown_map: Mutex<Option<ShownMap>>,
     /// Missing without a GPU, or if the photo did not fit into its memory.
     gpu: Option<GpuSource>,
 }
@@ -95,7 +106,21 @@ impl Photo {
 
     /// The same photo, but not on the graphics card. Both share their pixels.
     pub fn in_memory(&self) -> Self {
-        Self::with_source(Arc::clone(&self.source), self.look.clone())
+        Self {
+            gain_map: self.gain_map.clone(),
+            ..Self::with_source(Arc::clone(&self.source), self.look.clone())
+        }
+    }
+
+    /// Add brighter highlights, which only a high dynamic range shows.
+    pub fn with_gain_map(mut self, gain_map: Option<GainMap>) -> Self {
+        self.gain_map = gain_map.map(Arc::new);
+        self
+    }
+
+    /// How many stops brighter than white the photo can get because of its gain map.
+    pub fn brighter_stops(&self) -> Option<f32> {
+        self.gain_map.as_ref().map(|map| map.stops())
     }
 
     fn with_source(source: Arc<Source>, look: Option<Arc<Look>>) -> Self {
@@ -106,6 +131,8 @@ impl Photo {
             repaired: Mutex::default(),
             small: Mutex::default(),
             look,
+            gain_map: None,
+            shown_map: Mutex::default(),
             gpu: None,
         }
     }
@@ -277,10 +304,7 @@ impl Renderer {
         let patches = photo.patches(&graph.repairs);
         self.without_failing_effects(photo, graph, |plan| {
             let mut plan = plan.clone();
-            // A print is never brighter than its paper.
-            if display.headroom().is_some() && !self.has_proof() {
-                plan.brighten();
-            }
+            self.brighten_for(display, photo, &graph.repairs, &mut plan);
             if let Some(mask) = shown_mask {
                 plan.show_mask(mask);
             }
@@ -384,8 +408,74 @@ impl Renderer {
         graph: &EditGraph,
     ) -> Result<LinearImage, ImageError> {
         let mut plan = photo.plan(graph)?;
-        plan.brighten();
+        self.brighten(photo, &graph.repairs, &mut plan, hdr::FILE_HEADROOM);
         self.render_full_plan(photo, graph, &plan)
+    }
+
+    /// Change a plan so that it uses the high dynamic range of a screen, if it has one. Returns
+    /// how many times brighter than white light can be then.
+    fn brighten_for(
+        &self,
+        display: &Display,
+        photo: &Photo,
+        repairs: &[Repair],
+        plan: &mut Plan,
+    ) -> Option<f32> {
+        // A print is never brighter than its paper.
+        let headroom = display.headroom().filter(|_| !self.has_proof())?;
+        self.brighten(photo, repairs, plan, headroom);
+        Some(headroom)
+    }
+
+    /// Change a plan so that highlights become up to `headroom` times as bright as white.
+    fn brighten(&self, photo: &Photo, repairs: &[Repair], plan: &mut Plan, headroom: f32) {
+        plan.brighten();
+        let Some(gain_map) = &photo.gain_map else {
+            return;
+        };
+        let weight = gain_map.weight(headroom);
+        if weight > 0.0 {
+            plan.glow = Some(Glow {
+                map: self.repaired_map(photo, gain_map, repairs),
+                weight,
+                is_gray: plan.replaces_colors(),
+            });
+        }
+    }
+
+    /// The gain map after the same repairs as in the photo.
+    fn repaired_map(
+        &self,
+        photo: &Photo,
+        gain_map: &GainMap,
+        repairs: &[Repair],
+    ) -> Arc<RepairedMap> {
+        let mut shown = photo
+            .shown_map
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(shown) = shown.as_ref().filter(|shown| shown.repairs == repairs) {
+            return Arc::clone(&shown.map);
+        }
+        let factors = &gain_map.factors;
+        let patches = PatchCache::default().patches(factors, repairs);
+        let image = Patched::new(factors, &patches, &Area::whole(factors.dimensions()))
+            .copy(&Area::whole(factors.dimensions()));
+        // Without the photo on the graphics card, the CPU does the rest as well.
+        let gpu = self.gpu.as_ref().filter(|_| photo.gpu.is_some());
+        let map = Arc::new(RepairedMap {
+            gpu: gpu.and_then(|gpu| {
+                gpu.upload(&image)
+                    .inspect_err(|e| self.report_fallback(e))
+                    .ok()
+            }),
+            source: Source::new(image),
+        });
+        *shown = Some(ShownMap {
+            repairs: repairs.to_vec(),
+            map: Arc::clone(&map),
+        });
+        map
     }
 
     fn render_full_plan(
@@ -417,7 +507,8 @@ impl Renderer {
         })
     }
 
-    /// Start calculating the histogram of the whole photo with its edits.
+    /// Start calculating the histogram of the whole photo with its edits. It contains light above
+    /// white if the screen can show it.
     ///
     /// Without a GPU, the result is ready when this returns.
     pub fn start_histogram(
@@ -427,10 +518,15 @@ impl Renderer {
     ) -> Result<HistogramTask, ImageError> {
         let patches = photo.patches(&graph.repairs);
         self.without_failing_effects(photo, graph, |plan| {
-            self.on_repaired(photo, plan, &patches, |gpu, source| {
-                gpu.start_histogram(source, plan).map(TaskState::Running)
+            let mut plan = plan.clone();
+            let headroom = self.brighten_for(&self.display(), photo, &graph.repairs, &mut plan);
+            self.on_repaired(photo, &plan, &patches, |gpu, source| {
+                gpu.start_histogram(source, &plan, headroom)
+                    .map(TaskState::Running)
             })
-            .unwrap_or_else(|| cpu_histogram(photo, graph, plan).map(TaskState::Finished))
+            .unwrap_or_else(|| {
+                cpu_histogram(photo, graph, &plan, headroom).map(TaskState::Finished)
+            })
             .map(HistogramTask)
         })
     }
@@ -454,7 +550,9 @@ impl Renderer {
         })
         .unwrap_or_else(|| {
             self.without_failing_effects(photo, graph, |plan| {
-                cpu_histogram(photo, graph, plan).map(|histogram| Ok(*histogram))
+                let mut plan = plan.clone();
+                let headroom = self.brighten_for(&self.display(), photo, &graph.repairs, &mut plan);
+                cpu_histogram(photo, graph, &plan, headroom).map(|histogram| Ok(*histogram))
             })
         })
     }
@@ -524,7 +622,8 @@ impl Renderer {
         patches: &[Arc<Patch>],
         render: impl FnOnce(&GpuRenderer, &GpuSource) -> Result<T, ImageError>,
     ) -> Option<Result<T, ImageError>> {
-        if plan.has_effects() {
+        let has_map = |glow: &Glow| glow.map.gpu.is_some();
+        if plan.has_effects() || !plan.glow.as_ref().is_none_or(has_map) {
             return None;
         }
         self.on_gpu(photo, |gpu, source| {
@@ -562,13 +661,17 @@ fn cpu_histogram(
     photo: &Photo,
     graph: &EditGraph,
     plan: &Plan,
+    headroom: Option<f32>,
 ) -> Result<Box<Histogram>, ImageError> {
     // Use reduced sampling for CPU fallback — halves computation time
     // compared to the GPU sample rate while staying visually accurate.
     let view = crate::histogram::cpu_sample_view(plan.geometry.output_size(photo.size()));
     let source = photo.repaired(&photo.patches(&graph.repairs));
     let image = cpu::render_plan(&source, plan, view)?;
-    Ok(Box::new(Histogram::of(&image.to_rgba8())))
+    Ok(Box::new(match headroom {
+        Some(headroom) => Histogram::of_bright(&image, headroom),
+        None => Histogram::of(&image.to_rgba8()),
+    }))
 }
 
 impl Photo {
@@ -726,6 +829,7 @@ impl Photo {
             lens: lens.clone(),
             geometry: Default::default(),
             steps: Vec::new(),
+            glow: None,
         };
         cpu::render_pixels(&self.repaired_for(repairs, &plan, view), &plan, view)
     }

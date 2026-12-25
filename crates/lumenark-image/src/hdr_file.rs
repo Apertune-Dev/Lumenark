@@ -233,8 +233,8 @@ impl GainMap {
     }
 }
 
-const GAIN_MAP: &str = "http://ns.adobe.com/hdr-gain-map/1.0/";
-const ISO_NAME: &[u8] = b"urn:iso:std:iso:ts:21496:-1\0";
+pub(crate) const GAIN_MAP: &str = "http://ns.adobe.com/hdr-gain-map/1.0/";
+pub(crate) const ISO_NAME: &[u8] = b"urn:iso:std:iso:ts:21496:-1\0";
 
 /// Turn a finished JPEG file of the usual photo into one with a high dynamic range. `xmp` is what
 /// the file should contain, and is not in it yet.

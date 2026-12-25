@@ -21,6 +21,8 @@ mod embed_xmp;
 mod encode;
 mod error;
 mod focus;
+mod gain_map;
+mod glow;
 mod gpu;
 mod grade;
 mod hdr;
@@ -69,6 +71,7 @@ pub use encode::{
     supports_hdr,
 };
 pub use error::ImageError;
+pub use gain_map::GainMap;
 pub use gpu::GpuRenderer;
 pub use grade::hue_color;
 pub use histogram::Histogram;

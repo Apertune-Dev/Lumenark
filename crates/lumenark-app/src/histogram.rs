@@ -55,15 +55,30 @@ impl HistogramStyle {
 
     /// The curves to draw on top of each other. Colors without alpha are added, so that
     /// overlaps become brighter.
-    fn curves(self, histogram: &Histogram) -> Vec<(&[u32; 256], Color32)> {
+    fn curves(self, histogram: &Histogram) -> Vec<(&[u32], Color32)> {
+        // The other values are only used with a high dynamic range.
+        let end = if histogram.is_bright() {
+            Histogram::VALUES
+        } else {
+            Histogram::WHITE
+        };
         match self {
             Self::Colors => vec![
-                (&histogram.luminosity, Color32::from_gray(50)),
-                (&histogram.red, Color32::from_rgb_additive(130, 40, 36)),
-                (&histogram.green, Color32::from_rgb_additive(36, 95, 46)),
-                (&histogram.blue, Color32::from_rgb_additive(38, 70, 134)),
+                (&histogram.luminosity[..end], Color32::from_gray(50)),
+                (
+                    &histogram.red[..end],
+                    Color32::from_rgb_additive(130, 40, 36),
+                ),
+                (
+                    &histogram.green[..end],
+                    Color32::from_rgb_additive(36, 95, 46),
+                ),
+                (
+                    &histogram.blue[..end],
+                    Color32::from_rgb_additive(38, 70, 134),
+                ),
             ],
-            Self::Brightness => vec![(&histogram.luminosity, Color32::from_gray(0xb8))],
+            Self::Brightness => vec![(&histogram.luminosity[..end], Color32::from_gray(0xb8))],
         }
     }
 }
@@ -140,18 +155,31 @@ impl HistogramView {
     pub fn ui(&self, ui: &mut egui::Ui, style: &mut HistogramStyle) {
         let size = vec2(ui.available_width(), HEIGHT);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        if response
-            .on_hover_text("Click to switch between colors and brightness")
-            .clicked()
-        {
+        let is_bright = self.shown.as_ref().is_some_and(Histogram::is_bright);
+        let mut hint = "Click to switch between colors and brightness".to_string();
+        if is_bright {
+            let stops = Histogram::STOPS;
+            hint += &format!(
+                "\nRight of the bright line: highlights brighter than white, up to {stops} stops"
+            );
+        }
+        if response.on_hover_text(hint).clicked() {
             *style = style.other();
         }
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, BACKGROUND);
-        for quarter in [0.25, 0.5, 0.75] {
-            let x = egui::lerp(rect.x_range(), quarter);
-            let line = Stroke::new(1.0_f32, Color32::from_gray(0x1d));
+        let white = if is_bright {
+            Histogram::WHITE as f32 / Histogram::VALUES as f32
+        } else {
+            1.0
+        };
+        let line = |part: f32, gray: u8| {
+            let x = egui::lerp(rect.x_range(), part);
+            let line = Stroke::new(1.0_f32, Color32::from_gray(gray));
             painter.vline(x, rect.y_range(), line);
+        };
+        for quarter in [0.25, 0.5, 0.75] {
+            line(quarter * white, 0x1d);
         }
 
         if let Some(histogram) = &self.shown {
@@ -164,12 +192,21 @@ impl HistogramView {
                 painter.add(filled_curve(rect, heights, highest, *color));
             }
         }
+        if is_bright {
+            for stop in 1..Histogram::STOPS {
+                let part = stop as f32 / Histogram::STOPS as f32;
+                line(white + (1.0 - white) * part, 0x1d);
+            }
+            // On top of the curves, because this is the border to what other screens lose.
+            line(white, 0x70);
+        }
 
         let clipping = |part: fn(&Histogram) -> f32| self.shown.as_ref().map(part);
         ui.horizontal(|ui| {
             let width = ui.available_width();
             let first = ui.cursor().left();
-            ui_clipping(ui, "Shadows", clipping(Histogram::clipped_shadows));
+            let lost = "part of the photo with lost detail in at least one color channel";
+            ui_clipping(ui, "Shadows", lost, clipping(Histogram::clipped_shadows));
             // In the middle, so that they do not move when the numbers change.
             ui.spacing_mut().button_padding.x = 5.0;
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -178,14 +215,24 @@ impl HistogramView {
             ui.style_mut().override_text_style = Some(egui::TextStyle::Small);
             style.ui(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui_clipping(ui, "Highlights", clipping(Histogram::clipped_highlights));
+                let lost = if is_bright {
+                    "part of the photo that is brighter than this screen can show"
+                } else {
+                    lost
+                };
+                ui_clipping(
+                    ui,
+                    "Highlights",
+                    lost,
+                    clipping(Histogram::clipped_highlights),
+                );
             });
         });
     }
 }
 
 /// Show how much is clipped, in a warning color if it is visible in the number.
-fn ui_clipping(ui: &mut egui::Ui, name: &str, part: Option<f32>) {
+fn ui_clipping(ui: &mut egui::Ui, name: &str, meaning: &str, part: Option<f32>) {
     let percent = part.map(|part| part * 100.0);
     let color = if percent.is_some_and(|percent| percent >= 0.05) {
         ui.visuals().warn_fg_color
@@ -194,13 +241,11 @@ fn ui_clipping(ui: &mut egui::Ui, name: &str, part: Option<f32>) {
     };
     let text = percent.map_or("–".to_string(), |percent| format!("{percent:.1}%"));
     ui.colored_label(color, egui::RichText::new(format!("{name} {text}")).small())
-        .on_hover_text(format!(
-            "{name}: part of the photo with lost detail in at least one color channel"
-        ));
+        .on_hover_text(format!("{name}: {meaning}"));
 }
 
 /// Add up neighboring values.
-fn group(counts: &[u32; 256]) -> Vec<f32> {
+fn group(counts: &[u32]) -> Vec<f32> {
     counts
         .chunks(VALUES_PER_POINT)
         .map(|values| values.iter().sum::<u32>() as f32)

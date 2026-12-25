@@ -18,6 +18,7 @@ use crate::color_table::ColorTable;
 use crate::detail::{Defringe, Denoise, Filter, Sharpen};
 use crate::effects::Effects;
 use crate::error::ImageError;
+use crate::glow::Glow;
 use crate::hue_table::HueTable;
 use crate::look::Look;
 use crate::look_files;
@@ -31,6 +32,8 @@ pub struct Plan {
     /// Which part of the photo is shown.
     pub geometry: Geometry,
     pub steps: Vec<Step>,
+    /// Makes the result brighter at the end, for a high dynamic range.
+    pub glow: Option<Glow>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -192,6 +195,7 @@ impl Plan {
             lens: graph.lens.clone(),
             geometry: graph.geometry,
             steps,
+            glow: None,
         })
     }
 
@@ -209,6 +213,15 @@ impl Plan {
                 _ => {}
             }
         }
+    }
+
+    /// Whether the edits replace the colors of the photo with others, like black and white.
+    pub fn replaces_colors(&self) -> bool {
+        self.steps.iter().any(|step| match step {
+            Step::Apply(Operation::ColorTable(_) | Operation::BrightColorTable(_), _) => true,
+            Step::Apply(Operation::Adjust(adjust), _) => adjust.is_black_white(),
+            _ => false,
+        })
     }
 
     /// Color the area that `mask` selects, on top of all edits.
@@ -270,7 +283,7 @@ impl Plan {
     /// The factor by which this plan multiplies light, if it is the same for
     /// every pixel of the whole photo. Lets renderers take a shortcut for simple edits.
     pub fn uniform_gain(&self) -> Option<f32> {
-        if self.is_resampled() {
+        if self.is_resampled() || self.glow.is_some() {
             return None;
         }
         let mut gain = 1.0;

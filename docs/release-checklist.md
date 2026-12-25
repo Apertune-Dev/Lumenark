@@ -54,6 +54,7 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] On Windows, colors stay the same when HDR is turned on, and Settings > Screen and print explains why there is no choice
 - [ ] On an HDR screen (Fedora with GNOME and with KDE, Ubuntu, Windows, macOS), **HDR** in Develop makes highlights brighter than white. Buttons, panels, and ordinary parts of photos stay as they are
 - [ ] HDR stays right after moving the window to another screen, changing its size, opening the second window, and turning HDR off in the system
+- [ ] HDR photos (JPEG) of an Android phone and an iPhone are about as bright as on the phone while **HDR** is on, and the histogram continues above white
 - [ ] Without an HDR screen, the **HDR** button is gray and explains why
 
 ## Export

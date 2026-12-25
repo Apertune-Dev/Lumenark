@@ -63,6 +63,12 @@ impl Adjust {
         multiply(&SRGB_FROM_WIDE, self.change_tone(light))
     }
 
+    /// Whether no color is left.
+    pub fn is_black_white(&self) -> bool {
+        let is_gray = |mixer: &Mixer| mixer.colors.iter().all(|[_, _, color, _]| *color == -1.0);
+        self.saturation == -1.0 || self.mixer.as_ref().is_some_and(is_gray)
+    }
+
     /// Whether this only multiplies light.
     pub fn is_gain(&self) -> bool {
         self.table.is_empty()
