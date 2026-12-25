@@ -47,7 +47,8 @@ impl FileLock {
             .open(&lock_path)
             .map_err(|error| lock_error(&lock_path, error))?;
         file.try_lock_exclusive().map_err(|error| {
-            if error.kind() == std::io::ErrorKind::WouldBlock {
+            // Windows has its own code for this, which is not `WouldBlock`.
+            if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() {
                 McpError::Lock(format!(
                     "{} is already in use by another headless MCP server",
                     path.display()
@@ -193,8 +194,10 @@ mod tests {
         let catalog = dir.path().join("catalog.lumcat");
         std::fs::write(&catalog, b"test").unwrap();
         let first = FileLock::acquire(&catalog).unwrap();
-        let second = FileLock::acquire(&catalog);
-        assert!(second.is_err());
+        let Err(error) = FileLock::acquire(&catalog) else {
+            panic!("locked twice");
+        };
+        assert!(error.to_string().contains("already in use"), "{error}");
         drop(first);
         let second = FileLock::acquire(&catalog).unwrap();
         drop(second);
