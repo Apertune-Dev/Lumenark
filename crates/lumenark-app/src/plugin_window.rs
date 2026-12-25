@@ -11,6 +11,7 @@ use lumenark_services::{
 
 use crate::adjustments_panel::slider;
 use crate::app::LumenarkApp;
+use crate::settings_window::SettingsPage;
 use crate::tasks::{TaskError, TaskResult};
 
 const HINT: &str = "Plugins add effects, which you use as layers. They cannot read your files or \
@@ -18,7 +19,6 @@ const HINT: &str = "Plugins add effects, which you use as layers. They cannot re
 
 pub(crate) struct PluginWindow {
     pub plugins: Plugins,
-    pub is_open: bool,
     /// A file that is checked in the background.
     is_installing: bool,
     /// Why the last action failed.
@@ -38,72 +38,56 @@ impl PluginWindow {
     pub fn load(folder: PathBuf) -> Self {
         Self {
             plugins: Plugins::load(folder),
-            is_open: false,
             is_installing: false,
             problem: None,
             removing: None,
         }
     }
+
+    /// Forget messages and questions when the user leaves.
+    pub fn forget(&mut self) {
+        self.problem = None;
+        self.removing = None;
+    }
 }
 
 impl LumenarkApp {
-    /// Render the window with all plugins.
-    pub(crate) fn ui_plugins(&mut self, ctx: &egui::Context) {
+    /// Render the page of the settings with all plugins.
+    pub(crate) fn ui_plugins(&mut self, ui: &mut egui::Ui) {
         let window = &self.plugin_window;
-        if !window.is_open {
-            return;
-        }
-        let mut is_open = true;
         let mut action = None;
-        egui::Window::new("Plugins")
-            .open(&mut is_open)
-            .collapsible(false)
-            .default_width(440.0)
-            .show(ctx, |ui| {
-                ui.weak(HINT);
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let button = egui::Button::new("Install…");
-                    let button = ui.add_enabled(!window.is_installing, button);
-                    if button.on_hover_text("Choose a .wasm file").clicked() {
-                        action = Some(PluginAction::Install);
-                    }
-                    if window.is_installing {
-                        ui.spinner();
-                    }
-                });
-                if let Some(problem) = &window.problem {
-                    ui.colored_label(ui.visuals().error_fg_color, problem);
-                }
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .max_height(400.0)
-                    .show(ui, |ui| {
-                        if window.plugins.installed().is_empty() {
-                            ui.weak("No plugins are installed.");
-                        }
-                        for plugin in window.plugins.installed() {
-                            let is_removing =
-                                window.removing.as_ref() == Some(&plugin.manifest().id);
-                            action = ui_plugin(ui, plugin, is_removing).or(action.take());
-                            ui.separator();
-                        }
-                        for file in window.plugins.unusable() {
-                            let name = file.path.file_name().unwrap_or_default();
-                            let text = format!("{}: {}", name.display(), file.problem);
-                            let color = ui.visuals().warn_fg_color;
-                            ui.colored_label(color, text)
-                                .on_hover_text(file.path.display().to_string());
-                        }
-                    });
-            });
-        self.plugin_window.is_open = is_open;
-        if !is_open {
-            self.plugin_window.problem = None;
-            self.plugin_window.removing = None;
+        ui.weak(HINT);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let button = egui::Button::new("Install…");
+            let button = ui.add_enabled(!window.is_installing, button);
+            if button.on_hover_text("Choose a .wasm file").clicked() {
+                action = Some(PluginAction::Install);
+            }
+            if window.is_installing {
+                ui.spinner();
+            }
+        });
+        if let Some(problem) = &window.problem {
+            ui.colored_label(ui.visuals().error_fg_color, problem);
+        }
+        ui.separator();
+        if window.plugins.installed().is_empty() {
+            ui.weak("No plugins are installed.");
+        }
+        for plugin in window.plugins.installed() {
+            let is_removing = window.removing.as_ref() == Some(&plugin.manifest().id);
+            action = ui_plugin(ui, plugin, is_removing).or(action.take());
+            ui.separator();
+        }
+        for file in window.plugins.unusable() {
+            let name = file.path.file_name().unwrap_or_default();
+            let text = format!("{}: {}", name.display(), file.problem);
+            ui.colored_label(ui.visuals().warn_fg_color, text)
+                .on_hover_text(file.path.display().to_string());
         }
         if let Some(action) = action {
-            self.run_plugin_action(ctx, action);
+            self.run_plugin_action(ui.ctx(), action);
         }
     }
 
@@ -184,7 +168,7 @@ impl LumenarkApp {
             }
             ui.separator();
             if ui.button("Plugins…").clicked() {
-                self.plugin_window.is_open = true;
+                self.settings_window.open(Some(SettingsPage::Plugins));
             }
             if let Some(effect) = chosen {
                 self.add_new_layer(Layer::effect(effect));
@@ -206,7 +190,7 @@ impl LumenarkApp {
             );
             ui.colored_label(ui.visuals().warn_fg_color, text);
             if ui.button("Plugins…").clicked() {
-                self.plugin_window.is_open = true;
+                self.settings_window.open(Some(SettingsPage::Plugins));
             }
             ui.add_space(4.0);
         }

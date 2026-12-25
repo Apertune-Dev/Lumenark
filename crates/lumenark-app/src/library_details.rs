@@ -7,6 +7,7 @@ use crate::app::LumenarkApp;
 use crate::library_filter::{ui_label_button, ui_stars};
 use crate::library_sidebar::Node;
 use crate::library_view::{LibraryView, PhotoAction, photo_count};
+use crate::shortcuts::ShortcutAction;
 
 /// How many existing keywords are suggested.
 const MAX_SUGGESTIONS: usize = 6;
@@ -47,16 +48,20 @@ impl LumenarkApp {
         } else {
             ui.strong(photo_count(images.len()));
         }
-        if ui.button("Open").on_hover_text("Edit this photo").clicked() {
-            action = Some(PhotoAction::Open);
-        }
-        if ui
-            .button("Auto-Tag")
-            .on_hover_text("Suggest keywords using the assigned AI provider")
-            .clicked()
-        {
-            action = Some(PhotoAction::AutoTag);
-        }
+        ui.horizontal(|ui| {
+            if ui.button("Open").on_hover_text("Edit this photo").clicked() {
+                action = Some(PhotoAction::Open);
+            }
+            let hint = "Export the selected photos";
+            if ui.button("Export…").on_hover_text(hint).clicked() {
+                action = Some(PhotoAction::Export);
+            }
+            ui.menu_button("Edits ⏷", |ui| {
+                self.library.ui_edit_actions(ui, &mut action);
+            })
+            .response
+            .on_hover_text("Copy and paste edits, use presets, or reset");
+        });
 
         // Shows a value only if all photos have it.
         let same = |equal: &dyn Fn(&&lumenark_core::ImageRef) -> bool| images.iter().all(equal);
@@ -69,13 +74,14 @@ impl LumenarkApp {
             .inner;
         let mut new_flag = None;
         ui.horizontal(|ui| {
-            for (value, name, key) in [
-                (Flag::Pick, "Pick", "P"),
-                (Flag::None, "No flag", "U"),
-                (Flag::Reject, "Reject", "X"),
+            for (value, name, shortcut) in [
+                (Flag::Pick, "Pick", ShortcutAction::FlagPick),
+                (Flag::None, "No flag", ShortcutAction::FlagNone),
+                (Flag::Reject, "Reject", ShortcutAction::FlagReject),
             ] {
                 let button = ui.selectable_label(flag == Some(value), name);
-                if button.on_hover_text(key).clicked() {
+                let hint = self.settings.shortcuts.hint(name, shortcut);
+                if button.on_hover_text(hint).clicked() {
                     new_flag = Some(value);
                 }
             }
@@ -103,6 +109,10 @@ impl LumenarkApp {
         let mut editor = std::mem::take(&mut self.library.keyword_editor);
         self.library.ui_keywords(ui, &mut editor, &ids, &mut action);
         self.library.keyword_editor = editor;
+        let hint = "Let AI find keywords for the selected photos";
+        if ui.button("Suggest keywords").on_hover_text(hint).clicked() {
+            action = Some(PhotoAction::AutoTag);
+        }
 
         let single = (images.len() == 1).then(|| first.clone());
         ui.separator();
@@ -113,7 +123,7 @@ impl LumenarkApp {
             if self.library.is_missing(first.id) {
                 ui.colored_label(ui.visuals().error_fg_color, "The file is missing");
             }
-            ui.weak("Location");
+            ui.weak("File");
             ui.label(first.path.display().to_string());
             if let Some(companion) = &first.companion {
                 ui.weak("JPEG");
@@ -135,7 +145,6 @@ impl LumenarkApp {
         {
             action = Some(PhotoAction::AskForTime);
         }
-        self.library.ui_template_choice(ui, &mut action);
         self.library.ui_missing_actions(ui, &ids, &mut action);
         crate::sidecar_writer::ui_sidecar_actions(ui, &mut action);
         self.library.ui_pair_actions(ui, &ids, &mut action);

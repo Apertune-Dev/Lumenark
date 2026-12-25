@@ -60,15 +60,17 @@ impl LumenarkApp {
     }
 
     pub(crate) fn ui_focus_points_button(&mut self, ui: &mut egui::Ui, has_name: bool) {
-        let shortcuts = &self.settings.shortcuts;
-        let hint = shortcuts.get(ShortcutAction::ToggleFocusPoints).format();
+        let shortcuts = self.settings.shortcuts.clone();
         let is_shown = self.shows_focus_points();
         let button = ui.add_enabled_ui(self.has_focus_points(), |ui| {
             tool_button(ui, (Icon::Focus, "Focus points"), is_shown, has_name)
         });
         if button
             .inner
-            .on_hover_text(format!("Show where the camera focused ({hint})"))
+            .on_hover_text(shortcuts.hint(
+                "Show where the camera focused",
+                ShortcutAction::ToggleFocusPoints,
+            ))
             .on_disabled_hover_text(NOT_AVAILABLE)
             .clicked()
         {

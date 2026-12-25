@@ -12,7 +12,7 @@ use lumenark_services::ImageSession;
 const HEIGHT: f32 = 28.0;
 const ICON: f32 = 18.0;
 /// The bar shows names next to the icons if it is at least this wide.
-const WIDTH_WITH_NAMES: f32 = 1380.0;
+const WIDTH_WITH_NAMES: f32 = 1580.0;
 
 /// The edge of a plaster from the bottom left to the top right.
 const PLASTER: [(f32, f32); 9] = [
@@ -51,6 +51,11 @@ pub enum Icon {
     Dropper,
     Subject,
     Before,
+    Compare,
+    Grid,
+    Loupe,
+    Copy,
+    Paste,
     Mask,
     Focus,
     WholeWindow,
@@ -151,7 +156,7 @@ impl LumenarkApp {
             }
             let mut help = help.to_string();
             if let Some(action) = action {
-                help += &format!(" ({})", shortcuts.get(action).format());
+                help = shortcuts.hint(&help, action);
             }
             if index >= 2 {
                 help += &format!(
@@ -176,23 +181,25 @@ impl LumenarkApp {
         let can_undo = session.is_some_and(ImageSession::can_undo);
         let can_redo = session.is_some_and(ImageSession::can_redo);
         ui.add_enabled_ui(can_undo, |ui| {
-            let hint = self.settings.shortcuts.get(ShortcutAction::Undo).format();
+            let hint = shortcuts.hint("Undo", ShortcutAction::Undo);
             if tool_button(ui, (Icon::Undo, "Undo"), false, has_names)
-                .on_hover_text(format!("Undo ({hint})"))
+                .on_hover_text(hint)
                 .clicked()
             {
                 self.travel(ImageSession::undo);
             }
         });
         ui.add_enabled_ui(can_redo, |ui| {
-            let hint = self.settings.shortcuts.get(ShortcutAction::Redo).format();
+            let hint = shortcuts.hint("Redo", ShortcutAction::Redo);
             if tool_button(ui, (Icon::Redo, "Redo"), false, has_names)
-                .on_hover_text(format!("Redo ({hint})"))
+                .on_hover_text(hint)
                 .clicked()
             {
                 self.travel(ImageSession::redo);
             }
         });
+        ui.separator();
+        self.ui_copy_buttons(ui, has_names);
     }
 
     /// From right to left.
@@ -200,13 +207,11 @@ impl LumenarkApp {
         use crate::shortcuts::ShortcutAction;
 
         let is_shown = self.settings.show_filmstrip;
-        let hint = self
-            .settings
-            .shortcuts
-            .get(ShortcutAction::ToggleFilmstrip)
-            .format();
+        let shortcuts = self.settings.shortcuts.clone();
+        let hint = "Show the photos of the library below";
+        let hint = shortcuts.hint(hint, ShortcutAction::ToggleFilmstrip);
         if tool_button(ui, (Icon::Filmstrip, "Filmstrip"), is_shown, has_names)
-            .on_hover_text(format!("Show the photos of the library below ({hint})"))
+            .on_hover_text(hint)
             .clicked()
         {
             self.settings.show_filmstrip = !is_shown;
@@ -216,41 +221,30 @@ impl LumenarkApp {
         self.ui_focus_points_button(ui, has_names);
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             let is_shown = self.mask_tools.show_mask;
-            let hint = self
-                .settings
-                .shortcuts
-                .get(ShortcutAction::ToggleMaskOverlay)
-                .format();
+            let hint = "Color the mask of the selected layer red";
+            let hint = shortcuts.hint(hint, ShortcutAction::ToggleMaskOverlay);
             if tool_button(ui, (Icon::Mask, "Mask"), is_shown, has_names)
                 .on_hover_text(format!(
-                    "Color the mask of the selected layer red ({hint}).\n\
+                    "{hint}.\n\
                      Layers without any changes always show it."
                 ))
                 .clicked()
             {
                 self.mask_tools.show_mask = !is_shown;
             }
-            let hint = self
-                .settings
-                .shortcuts
-                .get(ShortcutAction::ShowBefore)
-                .format();
+            let hint = "Show the photo without edits";
+            let hint = shortcuts.hint(hint, ShortcutAction::ShowBefore);
             if tool_button(ui, (Icon::Before, "Before"), self.show_before, has_names)
-                .on_hover_text(format!("Show the photo without edits ({hint})"))
+                .on_hover_text(hint)
                 .clicked()
             {
                 self.toggle_before();
             }
-            let hint = self
-                .settings
-                .shortcuts
-                .get(ShortcutAction::ToggleCompare)
-                .format();
+            let hint = "Split view: unedited left, edited right. Drag the divider";
+            let hint = shortcuts.hint(hint, ShortcutAction::ToggleCompare);
             let comparing = self.canvas.compare_position.is_some();
-            if tool_button(ui, (Icon::Before, "Compare"), comparing, has_names)
-                .on_hover_text(format!(
-                    "Split view: unedited left, edited right. Drag the divider ({hint})"
-                ))
+            if tool_button(ui, (Icon::Compare, "Compare"), comparing, has_names)
+                .on_hover_text(hint)
                 .clicked()
             {
                 self.toggle_compare();
@@ -399,6 +393,13 @@ impl Icon {
                 painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
                 line(&[(9.0, 1.0), (9.0, 17.0)]);
             }
+            Self::Compare
+            | Self::Grid
+            | Self::Copy
+            | Self::Paste
+            | Self::Loupe
+            | Self::SecondWindow
+            | Self::Filmstrip => self.paint_windows(painter, rect, color),
             Self::Mask => {
                 let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
                 painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
@@ -406,20 +407,6 @@ impl Icon {
             }
             Self::Focus => paint_focus(painter, rect, stroke),
             Self::WholeWindow => paint_arrows(painter, rect, stroke),
-            Self::SecondWindow => {
-                let back = Rect::from_min_max(at(5.5, 2.5), at(16.5, 11.0));
-                painter.rect_stroke(back, 1.0, stroke, StrokeKind::Middle);
-                let front = Rect::from_min_max(at(1.5, 7.5), at(10.5, 15.5));
-                painter.rect_filled(front, 1.0, color);
-            }
-            Self::Filmstrip => {
-                let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
-                painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
-                for x in [4.0, 7.5, 11.0] {
-                    let photo = Rect::from_min_size(at(x, 11.0), vec2(2.5, 2.5));
-                    painter.rect_filled(photo, 0.0, color);
-                }
-            }
             Self::Color => {
                 for (x, y, alpha) in [(9.0, 6.0, 0.9), (5.8, 11.5, 0.55), (12.2, 11.5, 0.3)] {
                     painter.circle_filled(at(x, y), 4.5, color.gamma_multiply(alpha));
@@ -470,6 +457,70 @@ impl Icon {
                 line(&[(15.0, 9.0), (11.0, 6.0)]);
                 line(&[(15.0, 9.0), (11.0, 12.0)]);
             }
+        }
+    }
+
+    /// The icons for ways to show photos, and for copying.
+    fn paint_windows(self, painter: &Painter, rect: Rect, color: Color32) {
+        let stroke = Stroke::new(1.5_f32, color);
+        let at = |x: f32, y: f32| rect.min + vec2(x, y) * (rect.width() / 18.0);
+        let line = |points: &[(f32, f32)]| {
+            let points: Vec<Pos2> = points.iter().map(|(x, y)| at(*x, *y)).collect();
+            painter.add(Shape::line(points, stroke));
+        };
+        match self {
+            Self::Compare => {
+                // Two photos next to each other.
+                for (left, right) in [(1.0, 8.0), (10.0, 17.0)] {
+                    let photo = Rect::from_min_max(at(left, 4.0), at(right, 14.0));
+                    painter.rect_stroke(photo, 1.0, stroke, StrokeKind::Middle);
+                }
+                line(&[(2.0, 12.0), (4.5, 8.0), (7.0, 12.0)]);
+                line(&[(11.0, 12.0), (13.5, 8.0), (16.0, 12.0)]);
+            }
+            Self::Grid => {
+                for (x, y) in [(2.0, 2.0), (10.0, 2.0), (2.0, 10.0), (10.0, 10.0)] {
+                    let photo = Rect::from_min_size(at(x, y), vec2(6.0, 6.0));
+                    painter.rect_filled(photo, 1.0, color);
+                }
+            }
+            Self::Copy => {
+                let back = Rect::from_min_max(at(2.0, 2.0), at(11.0, 12.0));
+                painter.rect_stroke(back, 1.0, stroke, StrokeKind::Middle);
+                let front = Rect::from_min_max(at(6.5, 6.0), at(16.0, 16.5));
+                painter.rect_filled(front, 1.0, color);
+            }
+            Self::Paste => {
+                // A clipboard with an arrow into the photo.
+                let board = Rect::from_min_max(at(3.0, 3.0), at(15.0, 16.5));
+                painter.rect_stroke(board, 1.0, stroke, StrokeKind::Middle);
+                let clip = Rect::from_min_max(at(6.0, 1.0), at(12.0, 5.0));
+                painter.rect_filled(clip, 1.0, color);
+                line(&[(9.0, 7.0), (9.0, 13.5)]);
+                line(&[(6.2, 10.8), (9.0, 13.5), (11.8, 10.8)]);
+            }
+            Self::Loupe => {
+                painter.circle_stroke(at(7.5, 7.5), 5.0, stroke);
+                painter.line_segment(
+                    [at(11.2, 11.2), at(16.0, 16.0)],
+                    Stroke::new(2.5_f32, color),
+                );
+            }
+            Self::SecondWindow => {
+                let back = Rect::from_min_max(at(5.5, 2.5), at(16.5, 11.0));
+                painter.rect_stroke(back, 1.0, stroke, StrokeKind::Middle);
+                let front = Rect::from_min_max(at(1.5, 7.5), at(10.5, 15.5));
+                painter.rect_filled(front, 1.0, color);
+            }
+            Self::Filmstrip => {
+                let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
+                painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
+                for x in [4.0, 7.5, 11.0] {
+                    let photo = Rect::from_min_size(at(x, 11.0), vec2(2.5, 2.5));
+                    painter.rect_filled(photo, 0.0, color);
+                }
+            }
+            _ => {}
         }
     }
 }

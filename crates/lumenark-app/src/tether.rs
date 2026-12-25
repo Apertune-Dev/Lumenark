@@ -41,6 +41,32 @@ impl Default for TetherSettings {
     }
 }
 
+impl TetherSettings {
+    /// Render all choices, for the settings.
+    pub(crate) fn ui(&mut self, ui: &mut egui::Ui) {
+        self.ui_folder(ui);
+        self.ui_pairs(ui);
+    }
+
+    fn ui_folder(&mut self, ui: &mut egui::Ui) {
+        ui_folder_field(ui, &mut self.folder, "Folder for all sessions");
+        egui::ComboBox::from_id_salt("session subfolders")
+            .selected_text(self.subfolders.name())
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                for subfolders in SessionSubfolders::ALL {
+                    ui.selectable_value(&mut self.subfolders, subfolders, subfolders.name());
+                }
+            });
+    }
+
+    fn ui_pairs(&mut self, ui: &mut egui::Ui) {
+        let hint = "The RAW and the JPEG file of a shot become one photo";
+        ui.checkbox(&mut self.combines_pairs, "Combine RAW and JPEG")
+            .on_hover_text(hint);
+    }
+}
+
 /// What the user chooses before a session.
 #[derive(Default)]
 struct StartDialog {
@@ -157,23 +183,13 @@ impl StartDialog {
         ui.add(field.desired_width(f32::INFINITY));
         ui.add_space(4.0);
         ui.label("Save its folder in");
-        ui_folder_field(ui, &mut settings.folder, "Folder for all sessions");
-        egui::ComboBox::from_id_salt("session subfolders")
-            .selected_text(settings.subfolders.name())
-            .width(ui.available_width())
-            .show_ui(ui, |ui| {
-                for subfolders in SessionSubfolders::ALL {
-                    ui.selectable_value(&mut settings.subfolders, subfolders, subfolders.name());
-                }
-            });
+        settings.ui_folder(ui);
         let folder = Path::new(settings.folder.trim());
         let name = self.name.trim();
         if !name.is_empty() && folder.is_absolute() && folder.join(name).is_dir() {
             ui.weak("This session exists already, and is continued.");
         }
-        let hint = "The RAW and the JPEG file of a shot become one photo";
-        ui.checkbox(&mut settings.combines_pairs, "Combine RAW and JPEG")
-            .on_hover_text(hint);
+        settings.ui_pairs(ui);
         ui.separator();
         self.library_folder.ui(ui, folders);
         ui.separator();
@@ -328,10 +344,7 @@ fn ui_capture_button(ui: &mut egui::Ui, camera: &ConnectedCamera, shortcut: Opti
     };
     let button = egui::Button::new(text).min_size(vec2(84.0, 26.0));
     let button = ui.add_enabled(camera.is_ready() && !camera.is_capturing(), button);
-    let hint = shortcut.map_or_else(
-        || "Take a photo".to_string(),
-        |shortcut| format!("Take a photo ({shortcut})"),
-    );
+    let hint = shortcut.unwrap_or("Take a photo");
     button.on_hover_text(hint).clicked()
 }
 
@@ -567,8 +580,8 @@ impl LumenarkApp {
     }
 
     fn ui_cameras(&mut self, ui: &mut egui::Ui) {
-        let shortcut = self.settings.shortcuts.get(ShortcutAction::Capture);
-        let shortcut = shortcut.format();
+        let shortcuts = &self.settings.shortcuts;
+        let capture_hint = shortcuts.hint("Take a photo", ShortcutAction::Capture);
         let Some(session) = &mut self.tether.session else {
             return;
         };
@@ -581,7 +594,7 @@ impl LumenarkApp {
         }
         let mut action = None;
         for (index, camera) in session.tethering.cameras().iter().enumerate() {
-            let shortcut = (index == session.main_camera).then_some(shortcut.as_str());
+            let shortcut = (index == session.main_camera).then_some(capture_hint.as_str());
             ui.push_id(index, |ui| {
                 if let Some(new) = ui_camera(ui, camera, shortcut) {
                     action = Some((index, new));

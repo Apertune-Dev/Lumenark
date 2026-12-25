@@ -7,7 +7,7 @@ use eframe::egui_wgpu::RenderState;
 use lumenark_image::View;
 use lumenark_services::Shown;
 
-use crate::app::LumenarkApp;
+use crate::app::{LumenarkApp, Module};
 use crate::develop_tabs::DevelopTab;
 use crate::mask_tools::CanvasTool;
 use crate::preview::PreviewTexture;
@@ -125,6 +125,10 @@ impl LumenarkApp {
         drawn: Rect,
         clicked: Option<Pos2>,
     ) {
+        // Export shows the photo on the same canvas.
+        if self.module != Module::Develop {
+            return;
+        }
         if self.develop_tab() != DevelopTab::Detail || self.mask_tools.tool != CanvasTool::None {
             return;
         }

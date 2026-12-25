@@ -92,8 +92,8 @@ impl AdjustmentTools {
                         let changed = white_balance(ui, &mut adjustments.white_balance);
                         let is_picking = *tool == CanvasTool::PickGrey;
                         if ui
-                            .selectable_label(is_picking, "Pick grey")
-                            .on_hover_text("Click on something in the photo that should be grey")
+                            .selectable_label(is_picking, "Pick gray")
+                            .on_hover_text("Click on something in the photo that should be gray")
                             .clicked()
                         {
                             *tool = if is_picking {

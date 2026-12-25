@@ -11,6 +11,7 @@ use lumenark_services::{
 
 use crate::app::{LumenarkApp, layer_templates_path};
 use crate::library_view::{LibraryView, PhotoAction, photo_count};
+use crate::preset_dialog::{PresetChange, ui_manage_presets};
 use crate::tasks::{TaskError, TaskResult};
 
 pub(crate) struct LayerTemplates {
@@ -36,8 +37,7 @@ enum Dialog {
 /// What the user chose in a dialog.
 enum Choice {
     Save { name: String, only_selected: bool },
-    Rename { from: String, to: String },
-    Delete(String),
+    Change(PresetChange),
 }
 
 impl LayerTemplates {
@@ -208,7 +208,12 @@ impl LumenarkApp {
                         ui_save(ui, store, (name, only_selected), (selected, all), is_first);
                 }
                 Dialog::Manage { renamed } => {
-                    choice = ui_manage(ui, store, renamed);
+                    ui.heading("Layer templates");
+                    ui.add_space(8.0);
+                    let change = ui_manage_presets(ui, store, renamed, |template| {
+                        layer_count(template.layer_count())
+                    });
+                    choice = change.map(Choice::Change);
                     ui.add_space(8.0);
                     is_done = ui.button("Close").clicked();
                 }
@@ -222,12 +227,12 @@ impl LumenarkApp {
                 name,
                 only_selected,
             }) => self.save_template(name, only_selected),
-            Some(Choice::Rename { from, to }) => {
+            Some(Choice::Change(PresetChange::Rename { from, to })) => {
                 if self.layer_templates.store.rename(&from, &to) {
                     self.save_templates(format!("Renamed the template to “{to}”"));
                 }
             }
-            Some(Choice::Delete(name)) => {
+            Some(Choice::Change(PresetChange::Delete(name))) => {
                 self.layer_templates.store.remove(&name);
                 self.save_templates(format!("Deleted the template “{name}”"));
             }
@@ -419,63 +424,4 @@ fn ui_save(
     });
     let is_done = choice.is_some() || is_cancelled;
     (choice, is_done)
-}
-
-fn ui_manage(
-    ui: &mut egui::Ui,
-    store: &PresetStore<LayerTemplate>,
-    renamed: &mut Option<(String, String)>,
-) -> Option<Choice> {
-    let mut choice = None;
-    ui.heading("Layer templates");
-    ui.add_space(8.0);
-    if store.presets().is_empty() {
-        ui.weak("No templates");
-    }
-    egui::ScrollArea::vertical()
-        .max_height(300.0)
-        .show(ui, |ui| {
-            for template in store.presets() {
-                if let Some((from, to)) =
-                    renamed.as_mut().filter(|(from, _)| *from == template.name)
-                {
-                    let mut is_done = false;
-                    ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(to).desired_width(200.0));
-                        let name = to.trim();
-                        let is_free = !name.is_empty() && store.find(name).is_none();
-                        let button = ui
-                            .add_enabled(is_free, egui::Button::new("Rename"))
-                            .on_disabled_hover_text("Enter a name that is not used yet");
-                        if button.clicked() {
-                            choice = Some(Choice::Rename {
-                                from: from.clone(),
-                                to: name.to_string(),
-                            });
-                            is_done = true;
-                        }
-                        is_done |= ui.button("Cancel").clicked();
-                    });
-                    if is_done {
-                        *renamed = None;
-                    }
-                    continue;
-                }
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Delete").clicked() {
-                            choice = Some(Choice::Delete(template.name.clone()));
-                        }
-                        if ui.button("Rename").clicked() {
-                            *renamed = Some((template.name.clone(), template.name.clone()));
-                        }
-                        ui.weak(layer_count(template.layer_count()));
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.add(egui::Label::new(&template.name).truncate());
-                        });
-                    });
-                });
-            }
-        });
-    choice
 }

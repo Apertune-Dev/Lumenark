@@ -94,7 +94,7 @@ impl ProofIntent {
     pub fn name(self) -> &'static str {
         match self {
             Self::Perceptual => "Perceptual",
-            Self::RelativeColorimetric => "Relative Colorimetric",
+            Self::RelativeColorimetric => "Relative colorimetric",
         }
     }
 
@@ -244,7 +244,10 @@ impl Settings {
         let before = self.soft_proof.clone();
 
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.soft_proof.enabled, "Soft proof");
+            ui.checkbox(
+                &mut self.soft_proof.enabled,
+                "Show the photo as it would look printed",
+            );
             if self.soft_proof.enabled {
                 let name = self
                     .soft_proof
@@ -255,7 +258,7 @@ impl Settings {
                     .unwrap_or_else(|| "No profile".to_string());
                 if ui
                     .button(format!("Profile: {name}"))
-                    .on_hover_text("Printer ICC profile to simulate.")
+                    .on_hover_text("The ICC profile of the printer and paper")
                     .clicked()
                 {
                     let file = rfd::FileDialog::new()

@@ -8,6 +8,7 @@ use lumenark_core::{ColorLabel, Flag, ImageId};
 use crate::app::LumenarkApp;
 use crate::library_filter::{ui_label_button, ui_stars};
 use crate::library_view::LibraryView;
+use crate::shortcuts::ShortcutAction;
 
 /// Height of the whole panel: a line of controls, the photos, and a scroll bar.
 pub const HEIGHT: f32 = 126.0;
@@ -107,15 +108,15 @@ impl LumenarkApp {
     fn ui_photo_line(&mut self, ui: &mut egui::Ui, position: Option<usize>) {
         let count = self.library.visible.len();
         ui.horizontal(|ui| {
-            for (name, help, distance) in [
-                ("⏴", "Previous photo (left arrow key)", -1),
-                ("⏵", "Next photo (right arrow key)", 1),
+            for (name, help, action, distance) in [
+                ("⏴", "Previous photo", ShortcutAction::PreviousPhoto, -1),
+                ("⏵", "Next photo", ShortcutAction::NextPhoto, 1),
             ] {
                 let next = position.map_or(Some(0), |at| at.checked_add_signed(distance));
                 let is_enabled = next.is_some_and(|next| next < count);
                 if ui
                     .add_enabled(is_enabled, egui::Button::new(name))
-                    .on_hover_text(help)
+                    .on_hover_text(self.settings.shortcuts.hint(help, action))
                     .clicked()
                 {
                     self.open_neighbor(ui.ctx(), distance);
@@ -151,13 +152,17 @@ impl LumenarkApp {
     }
 
     /// Render flag, color label, and rating, from right to left.
-    fn ui_photo_marks(&mut self, ui: &mut egui::Ui, image: &lumenark_core::ImageRef) {
+    pub(crate) fn ui_photo_marks(&mut self, ui: &mut egui::Ui, image: &lumenark_core::ImageRef) {
         let ids = [image.id];
-        for (flag, name, key) in [(Flag::Reject, "Reject", "X"), (Flag::Pick, "Pick", "P")] {
+        let shortcuts = self.settings.shortcuts.clone();
+        for (flag, name, action) in [
+            (Flag::Reject, "Reject", ShortcutAction::FlagReject),
+            (Flag::Pick, "Pick", ShortcutAction::FlagPick),
+        ] {
             let is_on = image.flag == flag;
             if ui
                 .selectable_label(is_on, name)
-                .on_hover_text(key)
+                .on_hover_text(shortcuts.hint(name, action))
                 .clicked()
             {
                 let flag = if is_on { Flag::None } else { flag };

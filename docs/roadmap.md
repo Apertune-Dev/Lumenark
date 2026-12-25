@@ -102,6 +102,7 @@ fallback. There is no release yet.
 | Node view | Shows layers and masks as connected nodes, and moves masks between layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/node-view/)) |
 | Plugins | Effects from other people as layers, in a sandbox, with a window to manage them and a kit for authors ([guide](plugins.md)) | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/plugins/)) |
 | Camera profiles and looks | Built-in and imported camera profiles for RAW photos, and styles like film and black and white on top of all edits | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/profiles-and-looks/)) |
+| UI consistency | One settings window with pages, shortcuts that can be searched and exchanged, copying, presets, and reset for selected photos, and named history steps | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/ui-consistency/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -175,3 +176,5 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Plugins only add effects. Export formats, AI providers, and tools on the photo are missing | Unassigned |
 | Photos with effects of plugins are rendered on the CPU, so previews are slower | Unassigned |
 | Plugins are not a part of backups, and the example plugins are not a part of releases | Unassigned |
+| Themes cannot be changed: accent color, density, background of the photo, and font size are fixed | Unassigned |
+| The next layer cannot be selected with the keyboard | Unassigned |

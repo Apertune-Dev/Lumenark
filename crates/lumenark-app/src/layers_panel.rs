@@ -17,6 +17,7 @@ use lumenark_services::{
 use crate::app::LumenarkApp;
 use crate::develop_tabs::DevelopTab;
 use crate::mask_tools::{BrushSettings, CanvasTool};
+use crate::shortcuts::ShortcutAction;
 
 const BLEND_MODES: [BlendMode; 13] = [
     BlendMode::Normal,
@@ -236,6 +237,23 @@ impl LumenarkApp {
         }
     }
 
+    /// Hide all selected layers, or show them if they are hidden.
+    pub(crate) fn toggle_selected_layers(&mut self) {
+        let ids = self.outermost_selected();
+        let Some(session) = &self.session else { return };
+        let is_shown = |id: &LayerId| session.graph().layer(*id).is_some_and(|l| l.enabled);
+        let is_enabled = !ids.iter().any(is_shown);
+        if ids.is_empty() {
+            return;
+        }
+        self.edit("Failed to toggle layers", |session| {
+            for id in &ids {
+                set_layer_enabled(session, *id, is_enabled)?;
+            }
+            Ok(())
+        });
+    }
+
     pub(crate) fn group_selected_layers(&mut self) {
         let ids = self.outermost_selected();
         if ids.is_empty() {
@@ -287,7 +305,7 @@ impl LumenarkApp {
         ui.separator();
 
         let Some(session) = &self.session else {
-            ui.label("No image open");
+            ui.label("No photo is open");
             return;
         };
 
@@ -328,11 +346,16 @@ impl LumenarkApp {
     }
 
     fn ui_layer_toolbar(&mut self, ui: &mut egui::Ui) {
-        let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
+        let shortcuts = self.settings.shortcuts.clone();
+        let whole_photo = shortcuts.hint("Whole photo", ShortcutAction::NewLayer);
         ui.horizontal_wrapped(|ui| {
             ui.menu_button("+ Layer", |ui| {
                 ui.weak("Which area should it change?");
-                if ui.button("Whole photo").clicked() {
+                if ui
+                    .button("Whole photo")
+                    .on_hover_text(whole_photo)
+                    .clicked()
+                {
                     self.add_whole_layer();
                 }
                 for (tool, name) in AREA_TOOLS {
@@ -345,28 +368,23 @@ impl LumenarkApp {
                 self.ui_effect_menu(ui);
             })
             .response
-            .on_hover_text(format!(
-                "Add a layer with all adjustments, for the whole photo or a part of it.\n\
-                 {command}+Shift+N adds one for the whole photo."
-            ));
+            .on_hover_text("Add a layer with all adjustments, for the whole photo or a part of it");
 
             let has_selection = !self.selection.layers.is_empty();
-            let button = |ui: &mut egui::Ui, name: &str, help: String| {
+            let button = |ui: &mut egui::Ui, name: &str, action| {
+                let help = format!("{name} the selected layers");
                 ui.add_enabled(has_selection, egui::Button::new(name).small())
-                    .on_hover_text(help)
+                    .on_hover_text(shortcuts.hint(&help, action))
+                    .on_disabled_hover_text("Select a layer first")
                     .clicked()
             };
-            if button(ui, "Group", format!("Group selected layers ({command}+G)")) {
+            if button(ui, "Group", ShortcutAction::GroupLayers) {
                 self.group_selected_layers();
             }
-            if button(
-                ui,
-                "Dup",
-                format!("Duplicate selected layers ({command}+J)"),
-            ) {
+            if button(ui, "Duplicate", ShortcutAction::DuplicateLayer) {
                 self.duplicate_selected_layers();
             }
-            if button(ui, "Del", "Delete selected layers (Delete)".to_string()) {
+            if button(ui, "Delete", ShortcutAction::Delete) {
                 self.delete_selected_layers();
             }
             self.ui_template_menu(ui);
@@ -419,11 +437,13 @@ impl LumenarkApp {
                 .on_hover_and_drag_cursor(egui::CursorIcon::Grab)
                 .dnd_set_drag_payload(layer.id);
 
+            let shortcuts = &self.settings.shortcuts;
+            let eye_hint = shortcuts.hint("Show or hide", ShortcutAction::ToggleLayer);
             let eye =
                 egui::Button::selectable(layer.enabled, if layer.enabled { "👁" } else { "–" });
             if ui
                 .add_sized([20.0, 18.0], eye)
-                .on_hover_text("Show or hide")
+                .on_hover_text(eye_hint)
                 .clicked()
             {
                 self.edit("Failed to toggle layer", |session| {
@@ -621,15 +641,15 @@ impl LumenarkApp {
     /// Right-click menu of a layer. Except for renaming, it acts on all selected
     /// layers.
     pub(crate) fn ui_layer_menu(&mut self, ui: &mut egui::Ui, layer: &Layer) {
-        let shortcut = |modifiers, key| {
-            ui.ctx()
-                .format_shortcut(&egui::KeyboardShortcut::new(modifiers, key))
+        let shortcuts = self.settings.shortcuts.clone();
+        let shortcut = |action| {
+            let binding = shortcuts.get(action);
+            binding.map(|binding| binding.format()).unwrap_or_default()
         };
-        let command = egui::Modifiers::COMMAND;
-        let duplicate = shortcut(command, egui::Key::J);
-        let group = shortcut(command, egui::Key::G);
-        let ungroup = shortcut(command | egui::Modifiers::SHIFT, egui::Key::G);
-        let delete = shortcut(egui::Modifiers::NONE, egui::Key::Delete);
+        let duplicate = shortcut(ShortcutAction::DuplicateLayer);
+        let group = shortcut(ShortcutAction::GroupLayers);
+        let ungroup = shortcut(ShortcutAction::UngroupLayers);
+        let delete = shortcut(ShortcutAction::Delete);
         let item = |ui: &mut egui::Ui, name: &str, shortcut: String| {
             ui.add(egui::Button::new(name).shortcut_text(shortcut))
                 .clicked()
@@ -720,6 +740,19 @@ impl LumenarkApp {
         true
     }
 
+    /// The background has no mask, so offer layers that have one.
+    pub(crate) fn ui_background_mask(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(8.0);
+        ui.label("Add a layer for");
+        ui.horizontal_wrapped(|ui| {
+            for (tool, name) in AREA_TOOLS {
+                if ui.button(name).clicked() {
+                    self.choose_tool(tool);
+                }
+            }
+        });
+    }
+
     /// Render the mask of a layer, or just the button to add one.
     fn ui_mask_section(&mut self, ui: &mut egui::Ui, layer: LayerId, mask: Option<&Mask>) {
         ui.horizontal(|ui| {
@@ -733,10 +766,11 @@ impl LumenarkApp {
             .response
             .on_hover_text("Add an area to the mask of this layer");
             if mask.is_some() {
+                let hint = "Color the masked area red. Layers without any changes always show it";
+                let shortcuts = &self.settings.shortcuts;
+                let hint = shortcuts.hint(hint, ShortcutAction::ToggleMaskOverlay);
                 ui.toggle_value(&mut self.mask_tools.show_mask, "Show mask")
-                    .on_hover_text(
-                        "Color the masked area red (O). Layers without any changes always show it",
-                    );
+                    .on_hover_text(hint);
             }
         });
 

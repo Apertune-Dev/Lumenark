@@ -138,14 +138,14 @@ impl AdjustmentKind {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::NoiseReduction => "Noise Reduction",
-            Self::WhiteBalance => "White Balance",
+            Self::NoiseReduction => "Noise reduction",
+            Self::WhiteBalance => "White balance",
             Self::Light => "Light",
             Self::Curves => "Curves",
-            Self::Mixer => "Color Mixer",
-            Self::BlackWhite => "Black & White",
+            Self::Mixer => "Color mixer",
+            Self::BlackWhite => "Black & white",
             Self::Color => "Color",
-            Self::Grading => "Color Grading",
+            Self::Grading => "Color grading",
             Self::Sharpening => "Sharpening",
             Self::Vignette => "Vignette",
             Self::Grain => "Grain",

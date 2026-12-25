@@ -15,6 +15,7 @@ use lumenark_image::decode_reduced;
 use tokio_util::sync::CancellationToken;
 
 use crate::app::LumenarkApp;
+use crate::library_view::photo_count;
 use crate::tasks::TaskError;
 
 /// Longest side of photos for AI providers. Models reduce larger ones anyway.
@@ -45,7 +46,10 @@ impl LumenarkApp {
             );
         }
 
-        self.show_status(format!("Auto-tagging {} photos…", ids.len()));
+        self.show_status(format!(
+            "Looking for keywords for {}…",
+            photo_count(ids.len())
+        ));
 
         // Get photo paths from the catalog.
         let Some(catalog) = &self.catalog else {
@@ -101,7 +105,7 @@ impl LumenarkApp {
         let tags = match result {
             Ok(tags) => tags,
             Err(e) => {
-                self.show_status(format!("Auto-tagging failed: {e}"));
+                self.show_status(format!("No keywords could be suggested: {e}"));
                 return;
             }
         };

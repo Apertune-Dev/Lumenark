@@ -65,8 +65,8 @@ impl LumenarkApp {
 
     pub(crate) fn ui_second_window_button(&mut self, ui: &mut egui::Ui, has_name: bool) {
         let shortcuts = &self.settings.shortcuts;
-        let shortcut = shortcuts.get(ShortcutAction::ToggleSecondWindow).format();
-        let hint = format!("Show the photo in a window for another screen ({shortcut})");
+        let hint = "Show the photo in a window for another screen";
+        let hint = shortcuts.hint(hint, ShortcutAction::ToggleSecondWindow);
         let label = (Icon::SecondWindow, "Second window");
         if tool_button(ui, label, self.has_second_window(), has_name)
             .on_hover_text(hint)
@@ -192,7 +192,7 @@ impl LumenarkApp {
         self.second_window.canvas.ui_zoom(ui, area, size);
         let is_full_screen = is_full_screen(ui.ctx());
         let shortcuts = &self.settings.shortcuts;
-        let hint = shortcuts.get(ShortcutAction::ToggleFocusMode).format();
+        let hint = shortcuts.hint("Without a frame", ShortcutAction::ToggleFocusMode);
         let corner = egui::Rect::from_min_size(area.left_top(), vec2(200.0, 32.0));
         let builder = egui::UiBuilder::new().max_rect(corner.shrink(6.0));
         ui.scope_builder(builder, |ui| {

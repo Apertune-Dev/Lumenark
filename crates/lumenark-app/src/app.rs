@@ -45,10 +45,12 @@ use crate::screen_map::ScreenMap;
 use crate::second_window::SecondWindow;
 use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
 use crate::settings_profiles::SettingsProfiles;
+use crate::settings_window::{SettingsPage, centered};
+use crate::shortcuts::ShortcutAction;
 use crate::sidecar_writer::SidecarWriter;
 use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::tether::Tether;
-use crate::theme::{self, ThemePreset};
+use crate::theme;
 use crate::thumbnail_textures::ThumbnailTextures;
 use crate::watch::Watch;
 
@@ -150,10 +152,8 @@ pub struct LumenarkApp {
     status_is_error: bool,
     pub(crate) settings: Settings,
     settings_file: SettingsFile,
-    /// Whether the settings panel is open.
-    pub(crate) settings_open: bool,
-    /// The settings scroll to the AI section when they are drawn next.
-    pub(crate) shows_ai_settings: bool,
+    pub(crate) step_names: crate::develop_tabs::StepNames,
+    pub(crate) settings_window: crate::settings_window::SettingsWindow,
     pub(crate) ai_check: AiCheck,
     /// AI providers get one photo at a time.
     pub(crate) ai_queue: std::sync::Arc<tokio::sync::Semaphore>,
@@ -161,8 +161,6 @@ pub struct LumenarkApp {
     about_open: bool,
     /// The hamburger icon of the app menu, loaded on first use.
     menu_icon: Option<egui::TextureHandle>,
-    /// The shortcut currently being rebound in settings, if any.
-    rebinding_shortcut: Option<crate::shortcuts::ShortcutAction>,
     /// Loads and exports photos in the background (ADR-006).
     pub(crate) tasks: Tasks,
     /// Whether a photo is being loaded.
@@ -203,10 +201,8 @@ pub struct LumenarkApp {
     pub(crate) export_presets: lumenark_services::PresetStore<lumenark_services::ExportPreset>,
     pub(crate) import_presets: lumenark_services::PresetStore<lumenark_services::ImportPreset>,
     pub(crate) layer_templates: LayerTemplates,
-    /// Name typed for a new preset.
-    preset_name_input: String,
-    /// Whether the preset name input is shown.
-    preset_save_open: bool,
+    /// The dialog for develop presets.
+    pub(crate) preset_window: Option<crate::edit_presets::PresetWindow>,
     /// Whether to show the photo without edits.
     pub(crate) show_before: bool,
     /// Whether the Library module shows a large loupe view instead of the grid.
@@ -281,13 +277,12 @@ impl LumenarkApp {
             status_is_error: false,
             settings,
             settings_file,
-            settings_open: false,
-            shows_ai_settings: false,
+            step_names: Default::default(),
+            settings_window: Default::default(),
             ai_check: AiCheck::default(),
             ai_queue: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             about_open: false,
             menu_icon: None,
-            rebinding_shortcut: None,
             tasks: Tasks::new()?,
             is_loading: false,
             is_outdated_load: false,
@@ -309,8 +304,7 @@ impl LumenarkApp {
             export_presets: lumenark_services::PresetStore::load(export_presets_path()),
             import_presets: lumenark_services::PresetStore::load(import_presets_path()),
             layer_templates: LayerTemplates::load(),
-            preset_name_input: String::new(),
-            preset_save_open: false,
+            preset_window: None,
             show_before: false,
             loupe_active: false,
             compare_active: false,
@@ -338,7 +332,7 @@ impl LumenarkApp {
     }
 
     /// Show photos with the colors of the screen that the user chose.
-    fn apply_screen(&mut self) {
+    pub(crate) fn apply_screen(&mut self) {
         let display = self.settings.screen.display().unwrap_or_else(|e| {
             self.show_error("Colors are shown as sRGB", &e);
             self.settings.screen = Screen::default();
@@ -350,7 +344,7 @@ impl LumenarkApp {
     }
 
     /// Apply or clear the soft proof transform on the renderer.
-    fn apply_soft_proof(&mut self) {
+    pub(crate) fn apply_soft_proof(&mut self) {
         let settings = &self.settings.soft_proof;
         if !settings.enabled {
             self.renderer.set_proof(None, false);
@@ -860,13 +854,19 @@ impl LumenarkApp {
                     egui::vec2(18.0, 18.0),
                 ))
                 .tint(ui.visuals().text_color());
+                let shortcuts = &self.settings.shortcuts;
+                let settings_hint = shortcuts.hint("Settings", ShortcutAction::Settings);
                 ui.menu_image_button(image, |ui| {
-                    if ui.button("Settings…").clicked() {
-                        self.settings_open = true;
+                    if ui
+                        .button("Settings…")
+                        .on_hover_text(settings_hint)
+                        .clicked()
+                    {
+                        self.settings_window.open(None);
                     }
                     self.ui_profile_menu(ui);
                     if ui.button("Plugins…").clicked() {
-                        self.plugin_window.is_open = true;
+                        self.settings_window.open(Some(SettingsPage::Plugins));
                     }
                     if ui.button("Catalog backup…").clicked() {
                         self.open_backups();
@@ -936,7 +936,7 @@ impl LumenarkApp {
         settings: Settings,
     ) -> (Settings, Option<String>) {
         let previous = std::mem::replace(&mut self.settings, settings);
-        self.rebinding_shortcut = None;
+        self.settings_window.shortcuts.cancel();
         self.ai_registry = self.settings.ai.registry();
         self.ai_check = AiCheck::default();
         theme::apply_preset(ctx, self.settings.theme);
@@ -961,101 +961,6 @@ impl LumenarkApp {
         }
     }
 
-    /// Render the settings panel as an overlay window.
-    fn ui_settings(&mut self, ctx: &egui::Context) {
-        if !self.settings_open {
-            return;
-        }
-
-        // Cancel rebinding when the window closes.
-        if self.rebinding_shortcut.is_some() && !self.settings_open {
-            self.rebinding_shortcut = None;
-        }
-
-        let mut open = self.settings_open;
-        egui::Window::new("Settings")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .default_size(egui::vec2(420.0, 500.0))
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.strong("Profile");
-                    self.ui_settings_profiles(ui);
-
-                    ui.separator();
-                    ui.strong("Start with");
-                    ui.horizontal(|ui| {
-                        let start = &mut self.settings.start_module;
-                        ui.selectable_value(start, Module::Library, "Library");
-                        ui.selectable_value(start, Module::Develop, "Develop");
-                    });
-
-                    ui.separator();
-                    ui.strong("Theme");
-                    ui.horizontal(|ui| {
-                        for preset in ThemePreset::all() {
-                            if ui
-                                .selectable_label(self.settings.theme == *preset, preset.name())
-                                .clicked()
-                            {
-                                self.settings.theme = *preset;
-                                theme::apply_preset(ui.ctx(), *preset);
-                            }
-                        }
-                    });
-
-                    ui.separator();
-                    ui.strong("Watermark");
-                    if self.settings.ui_watermark(ui) {
-                        self.save_settings();
-                    }
-
-                    ui.separator();
-                    ui.strong("Screen");
-                    if self.settings.ui_screen(ui) {
-                        self.apply_screen();
-                    }
-
-                    ui.separator();
-                    ui.strong("Soft Proof");
-                    if self.settings.ui_soft_proof(ui) {
-                        self.apply_soft_proof();
-                        self.save_settings();
-                    }
-
-                    ui.separator();
-                    let title = ui.strong("AI");
-                    if std::mem::take(&mut self.shows_ai_settings) {
-                        title.scroll_to_me(Some(egui::Align::TOP));
-                    }
-                    self.ui_ai_settings(ui);
-
-                    ui.separator();
-                    ui.strong("Creator and copyright");
-                    self.ui_template_settings(ui);
-
-                    ui.separator();
-                    ui.strong("XMP sidecars");
-                    self.ui_sidecar_settings(ui);
-
-                    ui.separator();
-                    ui.strong("Panels");
-                    if ui.button("Restore layout").clicked() {
-                        self.settings.dock = default_dock();
-                    }
-
-                    ui.separator();
-                    ui.strong("Keyboard Shortcuts");
-                    self.ui_shortcuts(ui);
-                });
-            });
-        self.settings_open = open;
-        if !open {
-            self.rebinding_shortcut = None;
-        }
-    }
-
     /// Render the About dialog as an overlay window.
     fn ui_about(&mut self, ctx: &egui::Context) {
         if !self.about_open {
@@ -1063,155 +968,38 @@ impl LumenarkApp {
         }
 
         let mut open = self.about_open;
-        egui::Window::new("About Lumenark")
+        let window = egui::Window::new("About Lumenark")
             .open(&mut open)
             .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.strong("Credits");
-                    for credit in crate::credits::credits() {
-                        ui.horizontal(|ui| {
-                            ui.strong(credit.name);
-                            if !credit.version.is_empty() {
-                                ui.weak(credit.version.as_str());
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            ui.weak("License:");
-                            ui.hyperlink_to(credit.license, credit.license_url);
-                            if let Some(url) = credit.url {
-                                ui.hyperlink_to("Home page", url);
-                            }
-                        });
-                        ui.add_space(6.0);
-                    }
-                });
-            });
-        self.about_open = open;
-    }
-
-    /// Render the keyboard shortcuts list with rebind interaction.
-    fn ui_shortcuts(&mut self, ui: &mut egui::Ui) {
-        use crate::shortcuts::ShortcutAction;
-
-        // If we're listening for a key press, capture it.
-        if let Some(action) = self.rebinding_shortcut {
-            ui.colored_label(
-                egui::Color32::YELLOW,
-                format!("Press a key for \"{}\"... (Esc to cancel)", action.name()),
-            );
-            let input = ui.input(|i| i.clone());
-            // Check for Escape to cancel.
-            if input.key_pressed(egui::Key::Escape) {
-                self.rebinding_shortcut = None;
-                return;
-            }
-            // Find the first pressed key (non-modifier).
-            for event in &input.events {
-                if let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } = event
-                {
-                    // Ignore pure modifier presses.
-                    if matches!(
-                        key,
-                        egui::Key::ShiftLeft
-                            | egui::Key::ShiftRight
-                            | egui::Key::ControlLeft
-                            | egui::Key::ControlRight
-                            | egui::Key::AltLeft
-                            | egui::Key::AltRight
-                    ) {
-                        continue;
-                    }
-                    let binding = crate::shortcuts::KeyBinding {
-                        key: *key,
-                        primary: modifiers.command,
-                        shift: modifiers.shift,
-                        alt: modifiers.alt,
-                    };
-                    // Check for conflicts.
-                    if let Some(conflict) = self.settings.shortcuts.find_conflict(&binding, action)
-                    {
-                        self.show_status(format!(
-                            "Warning: {} is already bound to \"{}\"",
-                            binding.format(),
-                            conflict.name()
-                        ));
-                    }
-                    self.settings.shortcuts.set(action, binding);
-                    self.rebinding_shortcut = None;
-                    self.save_settings();
-                    return;
+            .resizable(false);
+        centered(window, ctx).show(ctx, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.strong("Credits");
+                for credit in crate::credits::credits() {
+                    ui.horizontal(|ui| {
+                        ui.strong(credit.name);
+                        if !credit.version.is_empty() {
+                            ui.weak(credit.version.as_str());
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.weak("License:");
+                        ui.hyperlink_to(credit.license, credit.license_url);
+                        if let Some(url) = credit.url {
+                            ui.hyperlink_to("Home page", url);
+                        }
+                    });
+                    ui.add_space(6.0);
                 }
-            }
-            return;
-        }
-
-        // Group shortcuts by category.
-        let mut categories: std::collections::BTreeMap<&str, Vec<ShortcutAction>> =
-            std::collections::BTreeMap::new();
-        for &action in ShortcutAction::ALL {
-            categories
-                .entry(action.category())
-                .or_default()
-                .push(action);
-        }
-
-        for (category, actions) in categories {
-            ui.label(egui::RichText::new(category).strong());
-            egui::Grid::new(("shortcuts", category))
-                .num_columns(3)
-                .spacing(egui::vec2(8.0, 4.0))
-                .show(ui, |ui| {
-                    for &action in &actions {
-                        let binding = self.settings.shortcuts.get(action);
-                        let customized = self.settings.shortcuts.is_customized(action);
-
-                        ui.label(action.name());
-
-                        // Binding button — click to rebind.
-                        let label = if customized {
-                            egui::RichText::new(binding.format()).strong()
-                        } else {
-                            egui::RichText::new(binding.format())
-                        };
-                        if ui.button(label).clicked() {
-                            self.rebinding_shortcut = Some(action);
-                        }
-
-                        // Reset button (only shown for customized bindings).
-                        if customized
-                            && ui
-                                .small_button("↺")
-                                .on_hover_text("Reset to default")
-                                .clicked()
-                        {
-                            self.settings.shortcuts.reset(action);
-                            self.save_settings();
-                        }
-                        ui.end_row();
-                    }
-                });
-            ui.add_space(4.0);
-        }
-
-        ui.separator();
-        if ui.button("Reset all shortcuts").clicked() {
-            self.settings.shortcuts.reset_all();
-            self.save_settings();
-        }
+            });
+        });
+        self.about_open = open;
     }
 
     /// Render the variant (virtual copy) selector.
     ///
-    /// Shows a dropdown when the current image has multiple variants,
-    /// plus a button to create a new variant.
+    /// Shows a dropdown when the current image has several, and a button to create another.
     fn ui_variant_selector(&mut self, ui: &mut egui::Ui) {
         let Some(session) = &self.session else {
             return;
@@ -1222,53 +1010,25 @@ impl LumenarkApp {
         let current_id = session.image_ref().id;
         let variants = self.variants.clone();
 
-        if variants.len() <= 1 {
-            // Only one variant — just show a "create copy" button
-            ui.horizontal(|ui| {
-                if ui
-                    .small_button("+ Variant")
-                    .on_hover_text("Create a virtual copy")
-                    .clicked()
-                {
-                    self.create_variant();
-                }
-            });
-            ui.separator();
-            return;
-        }
-
+        let name = |image: &ImageRef| copy_name(image.variant);
         ui.horizontal(|ui| {
-            ui.strong("Variant");
-            let current_label = variants
-                .iter()
-                .find(|v| v.id == current_id)
-                .map(|v| format!("#{}", v.variant))
-                .unwrap_or_else(|| "#0".to_string());
-
-            egui::ComboBox::from_id_salt("variant_selector")
-                .selected_text(&current_label)
-                .show_ui(ui, |ui| {
-                    for variant in &variants {
-                        let label = if variant.variant == 0 {
-                            "Original".to_string()
-                        } else {
-                            format!("Copy {}", variant.variant)
-                        };
-                        if ui
-                            .selectable_label(variant.id == current_id, &label)
-                            .clicked()
-                            && variant.id != current_id
-                        {
-                            self.switch_variant(variant.id);
+            if variants.len() > 1 {
+                let current = variants.iter().find(|variant| variant.id == current_id);
+                egui::ComboBox::from_id_salt("variant_selector")
+                    .selected_text(current.map(name).unwrap_or_default())
+                    .show_ui(ui, |ui| {
+                        for variant in &variants {
+                            let is_current = variant.id == current_id;
+                            if ui.selectable_label(is_current, name(variant)).clicked()
+                                && !is_current
+                            {
+                                self.switch_variant(variant.id);
+                            }
                         }
-                    }
-                });
-
-            if ui
-                .small_button("+")
-                .on_hover_text("Create a virtual copy")
-                .clicked()
-            {
+                    });
+            }
+            let hint = "Edit the same photo in another way. The file is not copied";
+            if ui.button("New virtual copy").on_hover_text(hint).clicked() {
                 self.create_variant();
             }
         });
@@ -1286,10 +1046,10 @@ impl LumenarkApp {
 
         match catalog.create_variant(session.image_ref().id) {
             Ok(new_ref) => {
-                self.show_status(format!("Created variant #{}", new_ref.variant));
+                self.show_status(format!("Created virtual copy {}", new_ref.variant));
                 self.switch_variant(new_ref.id);
             }
-            Err(e) => self.show_error("Failed to create variant", &e),
+            Err(e) => self.show_error("Failed to create a virtual copy", &e),
         }
     }
 
@@ -1314,12 +1074,12 @@ impl LumenarkApp {
             Ok((image_ref, graph, history)) => {
                 let variant = image_ref.variant;
                 session.replace_graph(image_ref, graph, history);
-                self.status_message = format!("Switched to variant #{variant}");
+                self.status_message = format!("Shown: {}", copy_name(variant));
                 self.status_is_error = false;
                 // The photo is the same, so there is no need to load it again.
                 self.show_other_edits();
             }
-            Err(e) => self.show_error("Failed to load variant", &e),
+            Err(e) => self.show_error("Failed to open the copy", &e),
         }
     }
 
@@ -1351,6 +1111,7 @@ impl LumenarkApp {
         ui.strong("Background");
         ui.weak("Changes the whole photo. Add a layer to change a part of it.");
         if self.develop_tab() == DevelopTab::Mask {
+            self.ui_background_mask(ui);
             return;
         }
         ui.add_space(4.0);
@@ -1406,11 +1167,8 @@ impl LumenarkApp {
         self.histogram.invalidate();
     }
 
-    /// Render the Export panel.
     /// Handle global keyboard shortcuts.
     pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
-        use crate::shortcuts::ShortcutAction;
-
         // Letters belong to a text field while the user types in it.
         if ctx.text_edit_focused() {
             return;
@@ -1420,8 +1178,27 @@ impl LumenarkApp {
             return;
         }
         // Don't trigger shortcuts while rebinding in settings.
-        if self.rebinding_shortcut.is_some() {
+        if self.settings_window.shortcuts.is_listening() {
             return;
+        }
+        let shortcuts = &self.settings.shortcuts;
+        let has_window = self.settings_window.is_open() || self.about_open;
+        if has_window
+            && !egui::Popup::is_any_open(ctx)
+            && shortcuts.consume(ShortcutAction::Cancel, ctx)
+        {
+            self.settings_window.close();
+            self.about_open = false;
+        }
+        if shortcuts.consume(ShortcutAction::Settings, ctx) {
+            self.settings_window.open(None);
+        } else if shortcuts.consume(ShortcutAction::Export, ctx) {
+            if self.can_export() {
+                self.open_export();
+            }
+        } else if shortcuts.consume(ShortcutAction::Import, ctx) && self.catalog.is_some() {
+            self.set_module(Module::Library);
+            self.open_import_view(ctx, self.library.folder_for_import());
         }
         self.handle_capture_shortcut(ctx);
         self.handle_focus_points_shortcut(ctx);
@@ -1456,8 +1233,6 @@ impl LumenarkApp {
     }
 
     fn handle_develop_shortcuts(&mut self, ctx: &egui::Context) {
-        use crate::shortcuts::ShortcutAction;
-
         let shortcuts = self.settings.shortcuts.clone();
 
         // They change a slider that has the focus.
@@ -1479,6 +1254,8 @@ impl LumenarkApp {
             self.group_selected_layers();
         } else if shortcuts.consume(ShortcutAction::DuplicateLayer, ctx) {
             self.duplicate_selected_layers();
+        } else if shortcuts.consume(ShortcutAction::ToggleLayer, ctx) {
+            self.toggle_selected_layers();
         } else if shortcuts.consume(ShortcutAction::Delete, ctx) {
             if self.mask_tools.tool == CanvasTool::Repair {
                 self.remove_selected_repair();
@@ -1486,7 +1263,7 @@ impl LumenarkApp {
                 self.delete_selected_layers();
             }
         } else if shortcuts.consume(ShortcutAction::CopyAdjustments, ctx) {
-            self.copy_adjustments();
+            self.copy_adjustments(ctx);
         } else if shortcuts.consume(ShortcutAction::PasteAdjustments, ctx) {
             self.paste_adjustments();
         } else if shortcuts.consume(ShortcutAction::BrushSizeDown, ctx) {
@@ -1538,43 +1315,6 @@ impl LumenarkApp {
         } else {
             "Before/after compare off"
         });
-    }
-
-    /// Copy the current photo's non-neutral base adjustments to the clipboard.
-    fn copy_adjustments(&mut self) {
-        let Some(session) = &self.session else {
-            return;
-        };
-        match lumenark_services::CopiedAdjustments::from_graph(session.graph()) {
-            Some(copied) => {
-                let count = copied.count();
-                self.copied_adjustments = Some(copied);
-                self.show_status(format!(
-                    "Copied {count} adjustment categor{}",
-                    if count == 1 { "y" } else { "ies" }
-                ));
-            }
-            None => self.show_status("No adjustments to copy"),
-        }
-    }
-
-    /// Paste the clipboard adjustments onto the current photo.
-    fn paste_adjustments(&mut self) {
-        let Some(copied) = self.copied_adjustments.clone() else {
-            self.show_status("Nothing to paste — copy adjustments first");
-            return;
-        };
-        let Some(session) = &mut self.session else {
-            return;
-        };
-        copied.paste_to_graph(session.graph_mut());
-        session.finish_step();
-        self.mark_edits_dirty();
-        self.show_status(format!(
-            "Pasted {} adjustment categor{}",
-            copied.count(),
-            if copied.count() == 1 { "y" } else { "ies" }
-        ));
     }
 
     /// The layer whose mask is edited on the photo.
@@ -1719,7 +1459,7 @@ impl LumenarkApp {
             self.mark_edits_dirty();
             self.show_status("White balance set");
         } else {
-            self.show_status("Too dark to see a color there. Click on a brighter grey");
+            self.show_status("Too dark to see a color there. Click on a brighter gray");
         }
     }
 
@@ -1727,7 +1467,7 @@ impl LumenarkApp {
     fn pick_mixer_color(&mut self, position: [f32; 2]) {
         let Some(session) = &self.session else { return };
         let Some(color) = session.mixer_color_at(position, self.selection.primary()) else {
-            self.show_status("There is no color to change. Click on something less grey");
+            self.show_status("There is no color to change. Click on something less gray");
             return;
         };
         self.adjustment_tools.color.mixer_color = color;
@@ -1782,87 +1522,6 @@ impl LumenarkApp {
         });
     }
 
-    /// Render the develop presets section.
-    fn ui_presets(&mut self, ui: &mut egui::Ui) {
-        if self.session.is_none() {
-            return;
-        }
-
-        egui::CollapsingHeader::new("Presets")
-            .default_open(false)
-            .show(ui, |ui| {
-                // Save current as a new preset.
-                ui.horizontal(|ui| {
-                    if ui.button("Save current as…").clicked() {
-                        self.preset_name_input = String::new();
-                        self.preset_save_open = true;
-                    }
-                    if self.copied_adjustments.is_some() {
-                        ui.weak("📋");
-                    }
-                });
-
-                // Preset name input (shown when saving).
-                if self.preset_save_open {
-                    ui.horizontal(|ui| {
-                        ui.text_edit_singleline(&mut self.preset_name_input);
-                        if ui.button("Save").clicked() {
-                            let name = self.preset_name_input.trim().to_string();
-                            if !name.is_empty()
-                                && let Some(session) = &self.session
-                                && let Some(preset) = lumenark_services::DevelopPreset::from_graph(
-                                    name,
-                                    session.graph(),
-                                )
-                            {
-                                self.preset_store.upsert(preset);
-                                if let Err(e) = self.preset_store.save() {
-                                    self.show_error("Failed to save presets", &e);
-                                }
-                            }
-                            self.preset_save_open = false;
-                        }
-                        if ui.button("Cancel").clicked() {
-                            self.preset_save_open = false;
-                        }
-                    });
-                }
-
-                ui.add_space(4.0);
-
-                // List saved presets.
-                let preset_names: Vec<String> = self
-                    .preset_store
-                    .presets()
-                    .iter()
-                    .map(|p| p.name.clone())
-                    .collect();
-                if preset_names.is_empty() {
-                    ui.weak("No saved presets");
-                }
-                for name in preset_names {
-                    ui.horizontal(|ui| {
-                        if ui.button(&name).clicked()
-                            && let Some(preset) = self.preset_store.find(&name).cloned()
-                            && let Some(session) = &mut self.session
-                        {
-                            preset.apply_to_graph(session.graph_mut());
-                            session.finish_step();
-                            self.mark_edits_dirty();
-                            self.show_status(format!("Applied preset: {name}"));
-                        }
-                        if ui.small_button("✕").clicked() {
-                            self.preset_store.remove(&name);
-                            if let Err(e) = self.preset_store.save() {
-                                self.show_error("Failed to save presets", &e);
-                            }
-                        }
-                    });
-                }
-            });
-        ui.add_space(4.0);
-    }
-
     /// Render the tools of the chosen tab.
     fn ui_develop_tab(&mut self, ui: &mut egui::Ui) {
         if self.mask_tools.tool == CanvasTool::Repair {
@@ -1900,12 +1559,11 @@ impl LumenarkApp {
         self.settings.dock = dock_state;
     }
 
-    /// Render the photo with the settings for exporting it.
     /// Render the status bar.
     fn ui_status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             let color = if self.status_is_error {
-                egui::Color32::RED
+                ui.visuals().error_fg_color
             } else {
                 ui.visuals().weak_text_color()
             };
@@ -1924,7 +1582,7 @@ impl LumenarkApp {
                         .image_count
                         .max(self.library.library.count(Place::AllPhotos));
                     ui.label(format!(
-                        "{} image{}",
+                        "{} photo{}",
                         count,
                         if count == 1 { "" } else { "s" }
                     ));
@@ -2090,6 +1748,9 @@ impl eframe::App for LumenarkApp {
         self.ui_description_question(ctx);
         self.ui_time_dialog(ctx);
         self.ui_template_dialog(ctx);
+        self.ui_preset_window(ctx);
+        self.ui_reset_photos(ctx);
+        self.update_preset_names();
         self.ui_node_view(ctx);
         self.ui_watch_dialog(ctx);
         self.ui_tether_dialogs(ctx);
@@ -2098,7 +1759,6 @@ impl eframe::App for LumenarkApp {
         // Settings overlay window
         self.ui_settings(ctx);
         self.ui_about(ctx);
-        self.ui_plugins(ctx);
         self.ui_second_window(ctx);
 
         if self.renderer.is_device_lost() {
@@ -2156,5 +1816,13 @@ impl Drop for LumenarkApp {
         if let Err(e) = self.save_edits() {
             error!(error = %e, "Failed to save edits");
         }
+    }
+}
+
+/// What the user sees for a virtual copy.
+fn copy_name(variant: u32) -> String {
+    match variant {
+        0 => "Original".to_string(),
+        number => format!("Copy {number}"),
     }
 }

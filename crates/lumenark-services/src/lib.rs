@@ -8,6 +8,7 @@ mod backup;
 mod builtin_denoise;
 mod capture_time;
 mod develop_preset;
+mod edit_copy;
 mod error;
 mod export;
 mod export_batch;
@@ -59,6 +60,7 @@ mod repairs;
 mod session;
 mod settings_profile;
 mod sidecar;
+mod step_name;
 #[cfg(unix)]
 mod tethering;
 mod thumbnails;
@@ -73,7 +75,8 @@ pub use backup::{
 };
 pub use builtin_denoise::BuiltinDenoiseProvider;
 pub use capture_time::{NewTime, TimeChange};
-pub use develop_preset::{CopiedAdjustments, DevelopPreset};
+pub use develop_preset::{CopiedAdjustments, DevelopPreset, rename_develop_preset};
+pub use edit_copy::{EditChange, change_edits, copy_edits};
 pub use error::ServiceError;
 pub use export::{
     ExportJob, ExportOutcome, OverwritePolicy, export_image, export_image_with_policy,
@@ -103,6 +106,7 @@ pub use layers::{
 pub use library::Library;
 pub use library_steps::UndoneStep;
 pub use look_library::{CheckedLook, ImportedLook, LookFileKind, LookLibrary, LookPreviews};
+pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_image::{BitDepth, EncodeOptions, Renderer, effect_problem, look_file_problem};
 pub use lumenark_plugin::{Manifest, Parameter, ParameterKind, Plugin, PluginError};
@@ -138,6 +142,7 @@ pub use sidecar::{
     ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
     reimport_sidecars, save_sidecars, write_sidecars,
 };
+pub use step_name::step_names;
 #[cfg(unix)]
 pub use tethering::{
     ConnectedCamera, LiveFrame, SessionFolder, SessionSubfolders, Tethering, setting_text,
