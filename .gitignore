@@ -8,6 +8,10 @@
 **/*.rs.bk
 *.pdb
 
+# === Python release tooling ===
+__pycache__/
+*.py[cod]
+
 # Cargo.lock is COMMITTED for this project (application, not library)
 # This ensures reproducible builds across all platforms.
 

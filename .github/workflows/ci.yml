@@ -61,6 +61,31 @@ jobs:
         run: dist plan
 
   # ────────────────────────────────────────────
+  # Third-party notices: generated file must match locked inputs
+  # ────────────────────────────────────────────
+  third-party-notices:
+    name: Third-party notices
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      # Must match cargo-about-version in packaging/notices.toml
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+
+      - name: Test notice tooling
+        run: python3 -m unittest discover -s packaging/tests -p 'test_*.py' -v
+
+      - name: Check NOTICE freshness
+        run: python3 packaging/generate_notices.py --check
+
+  # ────────────────────────────────────────────
   # Example plugins: a workspace of their own, compiled to WebAssembly
   # ────────────────────────────────────────────
   plugins:
@@ -273,7 +298,7 @@ jobs:
     name: All checks
     # A skipped job would count as passed.
     if: ${{ always() }}
-    needs: [lint, release-plan, test, test-fedora, build, build-fedora]
+    needs: [lint, release-plan, third-party-notices, test, test-fedora, build, build-fedora]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job did not succeed

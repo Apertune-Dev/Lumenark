@@ -175,6 +175,40 @@ Key ADRs:
 - **GPU-first:** Image operations go through the GPU pipeline (wgpu). CPU fallback
   only when GPU is unavailable. See `openspec/specs/gpu-compute/spec.md`.
 
+## Licensing and Distribution Notices
+
+- Review commercial use of user works and software redistribution separately for
+  every dependency and bundled asset. Record the authoritative source, license,
+  attribution, and redistribution obligations in `docs/dependencies.md`.
+- Preserve upstream NOTICE, patent, copyright, font, and other attribution notices.
+  Apache-2.0 does not make these optional; check each component instead of assuming
+  that no NOTICE is needed. The generator collects standard crate notice files,
+  explicit `[[crate_files]]` entries, and every validated `cargo-about` source path;
+  it rejects symlink escapes and external/ambiguous source ownership, and requires
+  reviewed encoding/provenance for legacy or canonical fallback texts.
+- After changing dependencies, features, release targets, bundled assets, or notice
+  generator inputs, run `python3 packaging/generate_notices.py`, review the generated
+  root `NOTICE`, and include it in the change. Never edit the generated file manually.
+  Canonical SPDX fallbacks in `packaging/notices.toml` must pin the exact text hash
+  and reviewed crate set: the complete set for sourceless variants, or the exact
+  unsourced subset for mixed variants. A new fallback crate must fail generation
+  until reviewed. External fetched-source paths are rejected pending explicit review.
+- Keep `about.toml`, `packaging/notices.toml`, the cargo-dist target list, and the CI
+  tool version aligned. Missing or unclear license information requires a reviewed
+  clarification; never silently omit a component.
+- Before releasing, run `python3 packaging/generate_notices.py --check`, the notice
+  unit tests, `dist plan`, and the package-content checks. Every release package and
+  enabled installer must include or install readable copies of the root `LICENSE`
+  and `NOTICE`: cargo-dist/source/npm archives, macOS resources, RPM and SRPM
+  source packages, Homebrew pkgshare, and shell/PowerShell `share/doc/lumenark`.
+- After `dist build --artifacts=global`, run
+  `python3 packaging/customize_installers.py`; use `--check` to verify the pinned
+  installer customizations and global archives without writing. Complete customized
+  blocks must occur exactly once, with no mixed original markers. Check every
+  application archive independently at its exact, canonical expected path.
+- Build-time code embedding, native libraries, and licenses with source, share-alike,
+  font, patent, or data obligations require human review. Automation does not replace it.
+
 ## What Not To Do
 
 - Do not commit directly to `main`; contribute through a named branch and a

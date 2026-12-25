@@ -18,6 +18,14 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 | Fedora | `lumenark-….x86_64.rpm` | `sudo dnf install ./lumenark-….rpm` |
 | Other Linux | `lumenark-app-x86_64-unknown-linux-gnu.tar.xz` | Start `lumenark` in it |
 
+## Licenses and installers
+
+- [ ] Every downloaded application, source, and npm archive contains the expected `LICENSE` and `NOTICE` bytes at its documented root
+- [ ] The macOS app has both files in `Contents/Resources`, and the Fedora RPM has them in `/usr/share/licenses/lumenark`
+- [ ] The Fedora SRPM's embedded source tarball has both files at its single source root
+- [ ] Shell and PowerShell installations have both files in `share/doc/lumenark` under the installation prefix
+- [ ] Homebrew installations have `NOTICE` in pkgshare and retain the expected license file
+
 ## Start and window
 
 - [ ] The app starts, with the right icon in the task bar or Dock, and without a console window

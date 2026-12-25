@@ -1,0 +1,41 @@
+# Licenses are tried in priority order for dual-licensed crates. Every license
+# family still carries its own attribution, source, or share-alike obligations;
+# acceptance here does not remove them. See docs/dependencies.md.
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "CC0-1.0",
+    "0BSD",
+    "MIT-0",
+    "Unlicense",
+    "NCSA",
+    "Unicode-3.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "BlueOak-1.0.0",
+    "CDLA-Permissive-2.0",
+    "MPL-2.0",
+]
+
+# Keep this list aligned with [workspace.metadata.dist] in Cargo.toml.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
+
+# Build-only and dev-only branches are not linked into release artifacts. Normal
+# dependencies, including procedural macros, remain included. Review any build
+# script that embeds third-party source or binary data separately.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }
