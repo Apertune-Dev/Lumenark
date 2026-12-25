@@ -21,6 +21,7 @@ pub struct LensCorrection {
     /// Whether to correct the color fringes in the profile.
     pub corrects_fringes: bool,
     pub manual: ManualLens,
+    pub defringe: Defringe,
 }
 
 impl Default for LensCorrection {
@@ -32,6 +33,7 @@ impl Default for LensCorrection {
             vignetting_amount: 100.0,
             corrects_fringes: true,
             manual: ManualLens::default(),
+            defringe: Defringe::default(),
         }
     }
 }
@@ -42,7 +44,33 @@ impl LensCorrection {
 
     /// Whether the photo stays as it is.
     pub fn is_neutral(&self) -> bool {
-        !self.is_enabled || (self.profile.is_none() && self.manual == ManualLens::default())
+        self.used_defringe().is_none() && !self.is_warping()
+    }
+
+    /// Whether something changes that depends on the place in the photo. Removing purple and
+    /// green fringes does not.
+    pub fn is_warping(&self) -> bool {
+        self.is_enabled && (self.profile.is_some() || self.manual != ManualLens::default())
+    }
+
+    /// How to remove purple and green fringes, if at all.
+    pub fn used_defringe(&self) -> Option<Defringe> {
+        Some(self.defringe).filter(|defringe| self.is_enabled && !defringe.is_neutral())
+    }
+}
+
+/// Removes purple and green fringes around bright areas, which no profile describes. Values
+/// are from 0 to 100.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Defringe {
+    pub purple: f32,
+    pub green: f32,
+}
+
+impl Defringe {
+    /// Whether this changes nothing.
+    pub fn is_neutral(&self) -> bool {
+        self.purple <= 0.0 && self.green <= 0.0
     }
 }
 

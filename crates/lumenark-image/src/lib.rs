@@ -24,6 +24,7 @@ mod gpu;
 mod grade;
 mod highlights;
 mod histogram;
+mod hot_pixels;
 mod hue_table;
 mod lens;
 mod linear_image;

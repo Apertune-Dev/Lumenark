@@ -219,6 +219,7 @@ impl ExportJob {
         let current = ExifInfo {
             camera_maker: None,
             camera: None,
+            iso: None,
             captured_at: self.current.captured_at,
             location: description.location,
             title: description.title,

@@ -12,7 +12,8 @@ use crate::history::History;
 pub enum EditChange {
     /// Use copied adjustments or those of a preset. Everything else stays.
     Paste(Box<CopiedAdjustments>),
-    /// Remove all edits. The camera profile stays, because it is how the photo is read.
+    /// Remove all edits. The camera profile stays, and a RAW photo gets the sharpening back
+    /// that it started with.
     Reset,
 }
 
@@ -21,12 +22,7 @@ impl EditChange {
     pub fn apply(&self, graph: &mut EditGraph) {
         match self {
             Self::Paste(copied) => copied.paste_to_graph(graph),
-            Self::Reset => {
-                *graph = EditGraph {
-                    profile: graph.profile.clone(),
-                    ..EditGraph::new(graph.image_id)
-                };
-            }
+            Self::Reset => *graph = graph.reset(),
         }
     }
 }

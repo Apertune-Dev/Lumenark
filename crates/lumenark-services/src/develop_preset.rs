@@ -23,9 +23,10 @@ pub struct CopiedAdjustments {
 }
 
 impl CopiedAdjustments {
-    /// Copy the look and all non-neutral categories from an edit graph's base.
+    /// Copy the look and all categories from an edit graph's base that were edited. What a RAW
+    /// photo started with depends on its ISO value, so it is not for others.
     pub fn from_graph(graph: &EditGraph) -> Option<Self> {
-        let categories = graph.base.non_neutral_categories();
+        let categories = graph.edited_categories();
         if categories.is_empty() && graph.look.is_none() {
             return None;
         }

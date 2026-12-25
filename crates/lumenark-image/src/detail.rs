@@ -1,6 +1,7 @@
-//! Filters that need the pixels around each pixel: noise reduction and sharpening (ADR-022).
+//! Filters that need the pixels around each pixel: noise reduction and sharpening (ADR-022),
+//! and the removal of fringes (ADR-033).
 //!
-//! Both work on encoded values, where noise is about equally strong in all tones. Lengths
+//! All work on encoded values, where noise is about equally strong in all tones. Lengths
 //! are given in photo pixels, and converted to the pixels of a view here.
 
 use lumenark_core::{NoiseReduction, OutputSharpening, Sharpening};
@@ -57,6 +58,7 @@ pub fn apply_denoise(image: &mut LinearImage, settings: &NoiseReduction) {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Filter {
+    Defringe(Defringe),
     Denoise(Denoise),
     Sharpen(Sharpen),
 }
@@ -65,6 +67,7 @@ impl Filter {
     /// How far away pixels can be that change a result.
     pub fn reach(&self, step: f32) -> u32 {
         match self {
+            Self::Defringe(defringe) => defringe.reach(step),
             Self::Denoise(denoise) => {
                 let levels = denoise.levels(step);
                 // Averages reach over two steps on each side, and comparisons over one.
@@ -75,6 +78,39 @@ impl Filter {
                 .weights(step)
                 .map_or(0, |weights| (weights.len() as u32 - 1).max(ACTIVITY_REACH)),
         }
+    }
+}
+
+/// Prepared removal of purple and green fringes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Defringe {
+    /// How much of the color to remove, from 0 to 1.
+    pub purple: f32,
+    pub green: f32,
+}
+
+impl Defringe {
+    /// Farthest distance to an edge in photo pixels.
+    const REACH: f32 = 9.0;
+    /// How much an edge counts less for each photo pixel of distance. Next to an edge from
+    /// black to white, everything up to 5 pixels away still counts completely.
+    const FALLOFF: f32 = 1.0 / Self::REACH;
+
+    pub fn new(settings: &lumenark_core::Defringe) -> Self {
+        let [purple, green] =
+            [settings.purple, settings.green].map(|value| (value / 100.0).clamp(0.0, 1.0));
+        Self { purple, green }
+    }
+
+    /// How far to look for an edge in a view with `step` photo pixels per pixel. Fringes are
+    /// not visible if they are smaller than a pixel, so 0 means that nothing changes.
+    pub fn reach(&self, step: f32) -> u32 {
+        (Self::REACH / step.max(1.0)) as u32
+    }
+
+    /// How much an edge counts less for each pixel of the view.
+    pub fn falloff(step: f32) -> f32 {
+        Self::FALLOFF * step.max(1.0)
     }
 }
 

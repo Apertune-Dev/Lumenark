@@ -156,12 +156,8 @@ fn has_conflict(raw: &PhotoMetadata, jpeg: &PhotoMetadata) -> bool {
     ];
     // Both can have started with the same ones, see `ImportOptions::adjustments`.
     let has_other_edits = jpeg.edits.as_ref().is_some_and(|edits| {
-        let mut edits = edits.clone();
         let raw = raw.edits.as_ref();
-        raw.is_none_or(|raw| {
-            edits.image_id = raw.image_id;
-            edits != *raw
-        })
+        raw.is_none_or(|raw| edits.moved_to(raw) != *raw)
     });
     has_other_edits
         || (raw.rating != 0 && jpeg.rating != 0 && raw.rating != jpeg.rating)
@@ -206,11 +202,11 @@ pub fn combine_pairs(
         fill_missing(&mut metadata, &other);
 
         let edits = metadata.edits.take().filter(|_| choice == PairChoice::Jpeg);
-        let Some(mut edits) = edits else {
+        let Some(edits) = edits else {
             catalog.combine_photos(pair.raw, pair.jpeg, &metadata, None)?;
             continue;
         };
-        edits.image_id = pair.raw;
+        let edits = edits.moved_to(&graph);
         let mut history = History::load_from(catalog, pair.raw, &graph)?;
         history.finish_step(&edits);
         let (new_entries, renamed) = history.pending_save();

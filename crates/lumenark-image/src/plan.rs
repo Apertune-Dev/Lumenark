@@ -15,7 +15,7 @@ use crate::brush::{self, Prepared};
 use crate::camera_profile::Development;
 use crate::color::Rgb;
 use crate::color_table::ColorTable;
-use crate::detail::{Denoise, Filter, Sharpen};
+use crate::detail::{Defringe, Denoise, Filter, Sharpen};
 use crate::effects::Effects;
 use crate::error::ImageError;
 use crate::hue_table::HueTable;
@@ -171,6 +171,11 @@ impl Plan {
             Step::Apply(operation, Combine::REPLACE)
         };
         let mut steps = Vec::new();
+        // First, because all other steps change colors.
+        let defringe = graph.lens.used_defringe();
+        steps.extend(
+            defringe.map(|settings| Step::Filter(Filter::Defringe(Defringe::new(&settings)))),
+        );
         steps.extend(development.before.map(change_colors));
         add_adjustments(&mut steps, &graph.base, Combine::REPLACE);
         add_layers(&mut steps, &graph.layers, skips_missing)?;
@@ -241,7 +246,7 @@ impl Plan {
 
     /// Whether pixels of the result are not those of the photo at the same place.
     pub fn is_resampled(&self) -> bool {
-        !(self.geometry.is_neutral() && self.lens.is_neutral())
+        !self.geometry.is_neutral() || self.lens.is_warping()
     }
 
     /// The factor by which this plan multiplies light, if it is the same for

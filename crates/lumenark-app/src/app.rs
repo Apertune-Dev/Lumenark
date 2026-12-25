@@ -12,7 +12,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
     AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown, Thumbnails,
-    load_photo, open_loaded, photo_path,
+    load_photo, open_loaded, photo_path, use_starting_detail,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -328,6 +328,7 @@ impl LumenarkApp {
         app.open_catalog();
         app.apply_screen();
         app.apply_soft_proof();
+        use_starting_detail(app.settings.sharpens_new_raw);
         Ok(app)
     }
 
@@ -629,7 +630,7 @@ impl LumenarkApp {
             return;
         };
         let graph = session.graph();
-        if !graph.base.non_neutral_categories().is_empty() || graph.look.is_some() {
+        if !graph.edited_categories().is_empty() || graph.look.is_some() {
             return;
         }
         preset.apply_to_graph(session.graph_mut());
@@ -944,6 +945,7 @@ impl LumenarkApp {
         let was_error = std::mem::replace(&mut self.status_is_error, false);
         self.apply_screen();
         self.apply_soft_proof();
+        use_starting_detail(self.settings.sharpens_new_raw);
         self.save_settings();
         let message = std::mem::replace(&mut self.status_message, before);
         let has_failed = std::mem::replace(&mut self.status_is_error, was_error);
@@ -1106,6 +1108,7 @@ impl LumenarkApp {
         }
         let kinds = self.develop_tab().adjustments();
         let mut adjustments = session.graph().base.clone();
+        let start = session.graph().start.adjustments();
         let repair_count = session.graph().repairs.len();
         let is_detail = self.develop_tab() == DevelopTab::Detail;
         ui.strong("Background");
@@ -1118,7 +1121,7 @@ impl LumenarkApp {
         let tool = &mut self.mask_tools.tool;
         if self
             .adjustment_tools
-            .ui(ui, None, kinds, &mut adjustments, tool)
+            .ui(ui, None, kinds, (&mut adjustments, &start), tool)
             && let Some(session) = &mut self.session
         {
             session.set_adjustments(adjustments);

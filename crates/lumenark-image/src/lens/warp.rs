@@ -39,7 +39,7 @@ impl Warp {
 
     /// `None` if there is nothing to correct.
     pub fn new(lens: &LensCorrection, size: [u32; 2]) -> Option<Self> {
-        if lens.is_neutral() {
+        if !lens.is_warping() {
             return None;
         }
         let [width, height] = size.map(|side| side as f32);

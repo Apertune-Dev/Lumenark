@@ -355,6 +355,43 @@ fn test_sharpening_makes_edges_steeper_but_not_noise() {
 }
 
 #[test]
+fn test_removing_fringes() {
+    const PURPLE: Rgba<u8> = Rgba([120, 60, 190, 255]);
+    const GREEN: Rgba<u8> = Rgba([60, 150, 90, 255]);
+    // Dark on the left and bright on the right, with a fringe between them. A flower of the same
+    // color is further away.
+    let photo = |fringe| {
+        RgbaImage::from_fn(100, 40, |x, _| match x {
+            0..=20 => fringe,
+            21..=49 => Rgba([30, 30, 30, 255]),
+            50..=52 => fringe,
+            _ => Rgba([240, 240, 240, 255]),
+        })
+    };
+    let mut graph = graph(vec![]);
+    graph.lens.defringe.purple = 100.0;
+    let edited = |fringe| {
+        let mut photo = photo(fringe);
+        apply_edit_graph(&mut photo, &graph).unwrap();
+        photo
+    };
+    let result = edited(PURPLE);
+    for x in 50..=52 {
+        let [r, g, b, _] = result.get_pixel(x, 20).0;
+        assert!(r.abs_diff(g) <= 1 && b.abs_diff(g) <= 1, "{r} {g} {b}");
+        assert!((60..120).contains(&g), "{g}");
+    }
+    assert_eq!(*result.get_pixel(5, 20), PURPLE);
+    assert_eq!(*result.get_pixel(60, 20), Rgba([240, 240, 240, 255]));
+    assert_eq!(*edited(GREEN).get_pixel(51, 20), GREEN);
+
+    graph.lens.is_enabled = false;
+    let mut unchanged = photo(PURPLE);
+    apply_edit_graph(&mut unchanged, &graph).unwrap();
+    assert_eq!(unchanged, photo(PURPLE));
+}
+
+#[test]
 fn test_view_with_filters_equals_that_part_of_the_photo() {
     let photo = noisy_edge(15);
     let mut graph = graph(vec![]);
