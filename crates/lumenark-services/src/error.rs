@@ -136,6 +136,12 @@ pub enum ServiceError {
     #[error("“{name}” cannot be used: {problem}")]
     LookFile { name: String, problem: String },
 
+    #[error("“{name}” cannot be used as a lens profile: {problem}")]
+    LensProfileFile { name: String, problem: String },
+
+    #[error("The lens profile library reached its file or decoded-size limit")]
+    LensProfileLibraryFull,
+
     #[error("There are not enough clear lines. Draw some along walls or edges")]
     NoLines,
 

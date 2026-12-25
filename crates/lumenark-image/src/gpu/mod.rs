@@ -15,7 +15,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
-use tracing::error;
+use tracing::{error, warn};
 use wgpu::util::DeviceExt;
 
 use crate::detail::Filter;
@@ -191,7 +191,8 @@ impl GpuRenderer {
 
     /// Render part of a photo to a texture in linear light.
     ///
-    /// Returns once the work is submitted. The GPU may still be busy with it.
+    /// Returns once the work is submitted and any actual f32 lens validation has been read
+    /// back. Without lens correction, the GPU may still be busy with the submitted work.
     fn render(
         &self,
         source: &GpuSource,
@@ -200,7 +201,10 @@ impl GpuRenderer {
     ) -> Result<wgpu::Texture, ImageError> {
         check_size(view.output)?;
         let mut pool = self.lock();
-        let result = self.catch_errors(|| self.run(plan, source, view, &mut pool));
+        let result = match self.catch_errors(|| self.run(plan, source, view, &mut pool)) {
+            Ok(result) => result,
+            Err(e) => Err(e),
+        };
         if result.is_err() {
             // Textures that could not be created must not be used again.
             pool.textures.clear();
@@ -387,22 +391,31 @@ impl GpuRenderer {
         self.pool.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn run(&self, plan: &Plan, source: &GpuSource, view: View, pool: &mut Pool) -> wgpu::Texture {
-        let edited = self.run_edits(plan, source, view, pool);
+    fn run(
+        &self,
+        plan: &Plan,
+        source: &GpuSource,
+        view: View,
+        pool: &mut Pool,
+    ) -> Result<wgpu::Texture, ImageError> {
+        let edited = self.run_edits(plan, source, view, pool)?;
         let Some(glow) = &plan.glow else {
-            return edited;
+            return Ok(edited);
         };
         // The renderer uses the CPU without it.
         let Some(map) = &glow.map.gpu else {
-            return edited;
+            return Ok(edited);
         };
-        let mut frame = self.frame(plan, source, view, pool);
-        frame.sampling = Glow::sampling(plan, view, source.size);
+        let mut frame = self.frame(plan, source, view, pool)?;
+        frame.sampling = Glow::sampling(plan, view, source.size)?;
         let factors = frame.sample_level(map, glow.view(view, source.size));
         let result = frame.brighten(&edited, &factors, glow);
         self.queue.submit([frame.encoder.finish()]);
+        for error in &frame.lens_errors {
+            self.check_lens_error(error)?;
+        }
         pool.textures.extend([edited, factors]);
-        result
+        Ok(result)
     }
 
     fn run_edits(
@@ -411,16 +424,19 @@ impl GpuRenderer {
         source: &GpuSource,
         view: View,
         pool: &mut Pool,
-    ) -> wgpu::Texture {
+    ) -> Result<wgpu::Texture, ImageError> {
         let Some((inner, start, step)) = view.before_filters(plan) else {
             return self.run_steps(plan, source, view, pool);
         };
-        let rendered = self.run_steps(plan, source, inner, pool);
-        let mut frame = self.frame(plan, source, view, pool);
+        let rendered = self.run_steps(plan, source, inner, pool)?;
+        let mut frame = self.frame(plan, source, view, pool)?;
         let result = frame.cut_out(&rendered, start, step);
         self.queue.submit([frame.encoder.finish()]);
+        for error in &frame.lens_errors {
+            self.check_lens_error(error)?;
+        }
         pool.textures.push(rendered);
-        result
+        Ok(result)
     }
 
     fn frame<'a>(
@@ -429,17 +445,18 @@ impl GpuRenderer {
         source: &GpuSource,
         view: View,
         pool: &'a mut Pool,
-    ) -> Frame<'a> {
+    ) -> Result<Frame<'a>, ImageError> {
         pool.keep_size(view.output);
-        Frame {
+        Ok(Frame {
             renderer: self,
             pipelines: self.pipelines(),
             encoder: self.device.create_command_encoder(&Default::default()),
             view,
-            sampling: view.sampling(plan, source.size),
+            sampling: view.sampling(plan, source.size)?,
             image_size: source.size.map(|side| side as f32),
             pool,
-        }
+            lens_errors: Vec::new(),
+        })
     }
 
     /// Run all steps. Filters give wrong results near the edges, see [`View::before_filters`].
@@ -449,8 +466,8 @@ impl GpuRenderer {
         source: &GpuSource,
         view: View,
         pool: &mut Pool,
-    ) -> wgpu::Texture {
-        let mut frame = self.frame(plan, source, view, pool);
+    ) -> Result<wgpu::Texture, ImageError> {
+        let mut frame = self.frame(plan, source, view, pool)?;
 
         let original = frame.sample(source);
         let mut current = original.clone();
@@ -516,12 +533,15 @@ impl GpuRenderer {
         }
 
         self.queue.submit([frame.encoder.finish()]);
+        for error in &frame.lens_errors {
+            self.check_lens_error(error)?;
+        }
         let guides = smoothed.into_iter().map(|(_, guide)| guide);
         frame.pool.textures.extend(guides);
         if current != original {
             frame.pool.textures.push(original);
         }
-        current
+        Ok(current)
     }
 
     /// Copy a texture to a buffer the CPU can read.
@@ -584,6 +604,31 @@ impl GpuRenderer {
         LinearImage::from_pixels(width, height, pixels)
             .ok_or(ImageError::InvalidDimensions { width, height })
     }
+
+    /// Return the actual f32 lens validation result recorded by the compute shader.
+    fn check_lens_error(&self, buffer: &wgpu::Buffer) -> Result<(), ImageError> {
+        let (sender, receiver) = mpsc::channel();
+        let slice = buffer.slice(..);
+        self.catch_errors(|| {
+            slice.map_async(wgpu::MapMode::Read, move |result| {
+                let _ = sender.send(result);
+            });
+        })?;
+        self.poll(wgpu::PollType::wait_indefinitely())?;
+        receiver
+            .recv()
+            .map_err(|e| ImageError::Gpu(e.to_string()))?
+            .map_err(|e| ImageError::Gpu(e.to_string()))?;
+        let bytes = slice
+            .get_mapped_range()
+            .map_err(|e| ImageError::Gpu(e.to_string()))?;
+        if bytemuck::pod_read_unaligned::<u32>(&bytes) == 0 {
+            Ok(())
+        } else {
+            warn!("Lens correction is outside the supported numeric range on the GPU");
+            Err(ImageError::LensCorrection)
+        }
+    }
 }
 
 /// Working textures that no render uses at the moment.
@@ -633,6 +678,8 @@ struct Frame<'a> {
     sampling: Sampling,
     image_size: [f32; 2],
     pool: &'a mut Pool,
+    /// Readback buffers for actual f32 lens errors in submitted sample passes.
+    lens_errors: Vec<wgpu::Buffer>,
 }
 
 impl Frame<'_> {
@@ -666,6 +713,7 @@ impl Frame<'_> {
 
     /// Read a texture at the positions that `params` describe.
     fn sample_texture(&mut self, params: SampleParams, texture: &wgpu::Texture) -> wgpu::Texture {
+        let validate_lens = params.lens.is_used();
         let params = self.buffer(&[params], wgpu::BufferUsages::UNIFORM);
         let tiles = texture.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -673,14 +721,34 @@ impl Frame<'_> {
         });
 
         let output = self.working_texture();
+        // The binding exists even without a lens because it is part of the shader layout.
+        // Only an active lens needs a readback and a wait after submission.
+        let lens_error = self.buffer(
+            &[0u32],
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        );
+        let readback = validate_lens.then(|| {
+            self.renderer.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("lens error readback"),
+                size: size_of::<u32>() as u64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
+        });
         self.dispatch(
             |pipelines| &pipelines.sample,
             &[
                 params.as_entire_binding(),
                 wgpu::BindingResource::TextureView(&tiles),
                 wgpu::BindingResource::TextureView(&output.create_view(&Default::default())),
+                lens_error.as_entire_binding(),
             ],
         );
+        if let Some(buffer) = readback {
+            self.encoder
+                .copy_buffer_to_buffer(&lens_error, 0, &buffer, 0, size_of::<u32>() as u64);
+            self.lens_errors.push(buffer);
+        }
         output
     }
 

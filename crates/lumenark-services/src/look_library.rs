@@ -5,7 +5,7 @@ use std::sync::{PoisonError, RwLock};
 
 use image::RgbaImage;
 use lumenark_core::{CameraProfile, CreativeLook, EditGraph, LookStyle, compute_file_hash};
-use lumenark_image::{LookFile, Photo, Renderer, Shot, View, set_look_files};
+use lumenark_image::{ImageError, LookFile, Photo, Renderer, Shot, View, set_look_files};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tracing::warn;
@@ -441,26 +441,40 @@ impl LookPreviews {
     }
 
     /// One picture for each look. Those that cannot be used are missing.
-    pub fn run(self, renderer: &Renderer) -> Vec<(CreativeLook, RgbaImage)> {
+    pub fn run(self, renderer: &Renderer) -> Result<Vec<(CreativeLook, RgbaImage)>, ServiceError> {
         let Self {
             photo,
             mut graph,
             view,
             looks,
         } = self;
-        let render = |look: CreativeLook| {
-            let problem = look.file().and_then(lumenark_image::look_file_problem);
-            graph.look = Some(look.clone());
-            let image = renderer.preview_cpu(&photo, &graph, view);
-            Some((look, image.ok().filter(|_| problem.is_none())?))
-        };
-        looks.into_iter().filter_map(render).collect()
+        let mut render =
+            |look: CreativeLook| -> Result<Option<(CreativeLook, RgbaImage)>, ServiceError> {
+                let problem = look.file().and_then(lumenark_image::look_file_problem);
+                graph.look = Some(look.clone());
+                let image = match renderer.preview_cpu(&photo, &graph, view) {
+                    Ok(image) => image,
+                    Err(e @ ImageError::LensCorrection) => return Err(e.into()),
+                    Err(e) => {
+                        warn!(error = %e, "No look preview");
+                        return Ok(None);
+                    }
+                };
+                Ok((problem.is_none()).then_some((look, image)))
+            };
+        let mut previews = Vec::new();
+        for look in looks {
+            if let Some(preview) = render(look)? {
+                previews.push(preview);
+            }
+        }
+        Ok(previews)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{ImageId, LookGroup};
+    use lumenark_core::{ImageId, LensProfile, LookGroup};
 
     use super::*;
 
@@ -565,7 +579,7 @@ mod tests {
         };
         all.push(CreativeLook::new("Missing", missing));
         let count = all.len();
-        let previews = LookPreviews::new(&session, all).run(&renderer);
+        let previews = LookPreviews::new(&session, all).run(&renderer).unwrap();
         assert_eq!(previews.len(), count - 1);
         assert_eq!(previews[0].1.dimensions(), (176, 88));
         let [r, g, b, _] = previews[0].1.get_pixel(80, 40).0;
@@ -602,6 +616,30 @@ mod tests {
         std::fs::write(&path, "Hello").unwrap();
         let problem = CheckedLook::read(path).err().unwrap().to_string();
         assert!(problem.contains("wrong.cube"), "{problem}");
+    }
+
+    #[test]
+    fn lens_errors_are_not_filtered_out_of_look_previews() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.png");
+        image::RgbImage::new(40, 20).save(&path).unwrap();
+        let renderer = Renderer::cpu();
+        let mut session = crate::open_image(None, &renderer, &path).unwrap();
+        session.graph_mut().lens.profile = Some(LensProfile {
+            lens: "Damaged saved profile".into(),
+            focal_length: 25.0,
+            aperture: Some(2.8),
+            distortion: None,
+            fringes: None,
+            vignetting: Some([3.4e38, 1e38, -3.4e38]),
+        });
+        session.graph_mut().lens.vignetting_amount = 200.0;
+
+        let result = LookPreviews::new(&session, LookGroup::BlackWhite.looks()).run(&renderer);
+        assert!(matches!(
+            result,
+            Err(ServiceError::Image(ImageError::LensCorrection))
+        ));
     }
 
     #[test]

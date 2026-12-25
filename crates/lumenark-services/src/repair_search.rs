@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use lumenark_catalog::{Catalog, HistorySave};
-use lumenark_core::{ImageId, Repair};
-use lumenark_image::{Orientation, Photo, Renderer, decode_image};
+use lumenark_core::{ImageId, LensCorrection, Repair};
+use lumenark_image::{Orientation, Photo, Renderer, decode_image, validate_lens_correction};
 use tracing::warn;
 
 use crate::error::ServiceError;
@@ -119,18 +119,22 @@ pub struct RepairSearch {
     photo: Arc<Photo>,
     existing: Vec<Repair>,
     wanted: Wanted,
+    lens: LensCorrection,
 }
 
 impl RepairSearch {
     /// This is slow.
-    pub fn run(self) -> FoundRepairs {
-        match self.wanted {
+    pub fn run(self) -> Result<FoundRepairs, ServiceError> {
+        // Dust is found in sensor space, but an invalid current correction must still be shown
+        // instead of silently substituting a neutral lens for this related operation.
+        validate_lens_correction(&self.lens, self.photo.size())?;
+        Ok(match self.wanted {
             Wanted::Copied(repairs) => FoundRepairs::new(&self.photo, &repairs, &self.existing),
             Wanted::Dust(sensitivity) => FoundRepairs {
-                repairs: self.photo.find_dust(&self.existing, sensitivity),
+                repairs: self.photo.find_dust(&self.existing, sensitivity)?,
                 without_source: 0,
             },
-        }
+        })
     }
 }
 
@@ -153,6 +157,7 @@ impl ImageSession {
             photo: Arc::clone(&self.photo),
             existing: self.graph.repairs.clone(),
             wanted,
+            lens: self.graph.lens.clone(),
         }
     }
 }

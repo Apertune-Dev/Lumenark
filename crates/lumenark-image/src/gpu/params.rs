@@ -47,6 +47,10 @@ pub struct LensParams {
 }
 
 impl LensParams {
+    pub fn is_used(&self) -> bool {
+        self.is_used != 0
+    }
+
     pub fn new(warp: Option<&Warp>) -> Self {
         let Some(warp) = warp else {
             return Self::default();

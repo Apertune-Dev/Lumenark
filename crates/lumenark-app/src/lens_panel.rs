@@ -1,11 +1,16 @@
 //! Settings for correcting the lens.
 
+use std::path::PathBuf;
+
 use eframe::egui;
 use lumenark_core::{Defringe, LensCorrection, LensProfile, ManualLens};
-use lumenark_services::ImageSession;
+use lumenark_services::{
+    CheckedLensProfiles, ImageSession, LensChoice, LensProfileImportReport, LensProfileLibrary,
+};
 
 use crate::adjustments_panel::{percentage, slider, strength};
 use crate::app::LumenarkApp;
+use crate::tasks::{TaskError, TaskResult};
 
 /// Longest list of lenses to show.
 const MAX_RESULTS: usize = 200;
@@ -20,7 +25,11 @@ pub struct LensPanel {
     query: String,
     /// The query that `results` belong to.
     searched: Option<String>,
-    results: Vec<&'static str>,
+    results: Vec<LensChoice>,
+    /// Persistent user-imported profiles.
+    library: LensProfileLibrary,
+    /// Files being checked in background tasks.
+    importing: usize,
 }
 
 /// What the user wants to change.
@@ -28,6 +37,7 @@ enum Change {
     Settings(LensCorrection),
     /// Lens, focal length, and aperture.
     Profile(Option<String>, Option<f32>, Option<f32>),
+    Import,
 }
 
 /// Render the title of a group. Returns whether the user wants to reset it.
@@ -42,6 +52,20 @@ fn title_with_reset(ui: &mut egui::Ui, text: &str) -> bool {
 }
 
 impl LensPanel {
+    /// Load the persistent imported-profile library.
+    pub fn load(folder: PathBuf) -> Self {
+        Self {
+            library: LensProfileLibrary::load(folder),
+            ..Self::default()
+        }
+    }
+
+    /// Read imported profiles again after a backup restore.
+    pub(crate) fn reload(&mut self, folder: PathBuf) {
+        self.library.reload(folder);
+        self.reset();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, session: &ImageSession) -> Option<Change> {
         let lens = &session.graph().lens;
         let mut settings = lens.clone();
@@ -89,7 +113,7 @@ impl LensPanel {
         ui.horizontal_wrapped(|ui| {
             let checkbox = ui
                 .checkbox(&mut is_used, "Use lens profile")
-                .on_hover_text("Measured by volunteers of the Lensfun project");
+                .on_hover_text("Bundled Lensfun data or an imported XML profile");
             if checkbox.changed() {
                 match detected {
                     _ if !is_used => change = Some(Change::Profile(None, None, None)),
@@ -102,6 +126,16 @@ impl LensPanel {
                 .clicked()
             {
                 self.is_choosing = !self.is_choosing;
+            }
+            if ui
+                .button("Import…")
+                .on_hover_text("Import Lensfun XML or XML.GZ lens profiles")
+                .clicked()
+            {
+                change = Some(Change::Import);
+            }
+            if self.importing > 0 {
+                ui.spinner();
             }
         });
 
@@ -138,13 +172,13 @@ impl LensPanel {
             // Keep values that the user entered.
             let focal_length = profile.map(|p| p.focal_length);
             let aperture = profile.and_then(|p| p.aperture);
-            change = Some(Change::Profile(Some(lens.into()), focal_length, aperture));
+            change = Some(Change::Profile(Some(lens), focal_length, aperture));
         }
         change
     }
 
     /// Show the lenses that contain the query. Returns the one that the user chose.
-    fn ui_list(&mut self, ui: &mut egui::Ui, session: &ImageSession) -> Option<&'static str> {
+    fn ui_list(&mut self, ui: &mut egui::Ui, session: &ImageSession) -> Option<String> {
         ui.add(
             egui::TextEdit::singleline(&mut self.query)
                 .hint_text("Search, for example: 24-70 2.8")
@@ -162,9 +196,14 @@ impl LensPanel {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for lens in self.results.iter().take(MAX_RESULTS) {
-                    let button = egui::Button::selectable(false, *lens).truncate();
-                    if ui.add(button).on_hover_text(*lens).clicked() {
-                        chosen = Some(*lens);
+                    let label = if lens.imported {
+                        format!("{} (imported)", lens.name)
+                    } else {
+                        lens.name.clone()
+                    };
+                    let button = egui::Button::selectable(false, label).truncate();
+                    if ui.add(button).on_hover_text(lens.name.as_str()).clicked() {
+                        chosen = Some(lens.name.clone());
                     }
                 }
             });
@@ -176,9 +215,12 @@ impl LensPanel {
         chosen
     }
 
-    /// Forget what belongs to the previous photo.
+    /// Forget what belongs to the previous photo, but keep the library and running imports.
     pub fn reset(&mut self) {
-        *self = Self::default();
+        self.is_choosing = false;
+        self.query.clear();
+        self.searched = None;
+        self.results.clear();
     }
 }
 
@@ -250,18 +292,117 @@ impl LumenarkApp {
         };
         let is_known = match self.lens_panel.ui(ui, session) {
             None => return,
-            Some(Change::Settings(lens)) => {
-                session.set_lens(lens);
-                true
-            }
+            Some(Change::Settings(lens)) => match session.set_lens(lens) {
+                Ok(()) => true,
+                Err(e) => {
+                    self.show_error("This lens correction cannot be used", &e);
+                    return;
+                }
+            },
             Some(Change::Profile(lens, focal_length, aperture)) => {
                 session.set_lens_profile(lens.as_deref(), focal_length, aperture)
+            }
+            Some(Change::Import) => {
+                self.import_lens_profiles(ui.ctx());
+                return;
             }
         };
         if is_known {
             self.mark_edits_dirty();
         } else {
-            self.show_status("This lens is not in the database any more");
+            self.show_status("This lens profile cannot be used for this photo");
         }
+    }
+
+    /// Check chosen files away from the UI thread.
+    fn import_lens_profiles(&mut self, ctx: &egui::Context) {
+        for path in choose_files() {
+            self.lens_panel.importing += 1;
+            let work = move || CheckedLensProfiles::read(path);
+            self.tasks.run(ctx, work, |result| {
+                TaskResult::LensProfilesChecked(result.map(Box::new))
+            });
+        }
+    }
+
+    /// Publish a file after its background validation has finished.
+    pub(crate) fn finish_lens_profile_check(
+        &mut self,
+        result: Result<Box<CheckedLensProfiles>, TaskError>,
+    ) {
+        self.lens_panel.importing = self.lens_panel.importing.saturating_sub(1);
+        let checked = match result {
+            Ok(checked) => checked,
+            Err(e) => return self.show_error("Failed to import lens profiles", &*e),
+        };
+        match self.lens_panel.library.add(*checked) {
+            Ok(report) => {
+                self.lens_panel.searched = None;
+                self.lens_panel.results.clear();
+                if let Some(session) = &mut self.session {
+                    session.refresh_lens_detection();
+                }
+                if let Some(session) = &mut self.compare_session {
+                    session.refresh_lens_detection();
+                }
+                self.show_status(import_status(&report));
+            }
+            Err(e) => self.show_error("Failed to import lens profiles", &e),
+        }
+    }
+}
+
+fn choose_files() -> Vec<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Lensfun XML profiles", &["xml", "gz"])
+        .pick_files()
+        .unwrap_or_default()
+}
+
+fn import_status(report: &LensProfileImportReport) -> String {
+    if report.already_present {
+        return "This lens profile file is already imported".to_string();
+    }
+    let noun = if report.added == 1 {
+        "entry"
+    } else {
+        "entries"
+    };
+    let mut message = format!("Imported {} lens profile {noun}", report.added);
+    if !report.renamed.is_empty() {
+        let mut names: Vec<String> = report
+            .renamed
+            .iter()
+            .take(3)
+            .map(|(old, new)| format!("“{old}” → “{new}”"))
+            .collect();
+        if report.renamed.len() > names.len() {
+            names.push(format!("and {} more", report.renamed.len() - names.len()));
+        }
+        message.push_str(&format!("; renamed {}", names.join(", ")));
+    }
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_status_reports_duplicates_and_renames() {
+        assert_eq!(
+            import_status(&LensProfileImportReport {
+                already_present: true,
+                ..LensProfileImportReport::default()
+            }),
+            "This lens profile file is already imported"
+        );
+        let status = import_status(&LensProfileImportReport {
+            added: 2,
+            renamed: vec![("Lens".into(), "Lens 2".into())],
+            already_present: false,
+        });
+        assert!(status.contains("2 lens profile entries"));
+        assert!(status.contains("“Lens” → “Lens 2”"));
     }
 }

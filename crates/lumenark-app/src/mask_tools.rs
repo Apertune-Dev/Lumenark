@@ -361,7 +361,7 @@ impl MaskTools {
         let Some(position) = picked_position(ui, area, map) else {
             return Ok(Outcome::default());
         };
-        let luminance = session.luminance_at(position);
+        let luminance = session.luminance_at(position)?;
         let shape = MaskShape::LuminanceRange {
             min: (luminance - PICKED_RANGE).max(0.0),
             max: (luminance + PICKED_RANGE).min(1.0),

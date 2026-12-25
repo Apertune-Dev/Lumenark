@@ -8,16 +8,17 @@ use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
 use lumenark_core::{
     Adjustments, CameraProfile, ColorSpace, DescriptionTemplate, EditGraph, ExportMetadata, Layer,
-    Mask, MaskCombine, MaskComponent, MaskShape, MetadataChoice, MetadataParts, MixerColor,
-    OutputSharpening, ResizeTarget, SharpenPreset,
+    LensProfile, Mask, MaskCombine, MaskComponent, MaskShape, MetadataChoice, MetadataParts,
+    MixerColor, OutputSharpening, ResizeTarget, SharpenPreset,
 };
+use lumenark_image::ImageError;
 use lumenark_services::{
-    BitDepth, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome, ImportJob, ImportOptions,
-    ImportProgress, ImportSource, Library, LookLibrary, OutputColor, OverwritePolicy, ProfileCheck,
-    Renderer, RepairCopyJob, RepairSettings, ServiceError, SidecarNaming, add_found_repairs,
-    add_layer, add_repair, clear_repairs, export_image, export_image_with_policy,
-    finish_repair_copy, move_repair_source, open_image, reimport_sidecars, remove_repair,
-    write_sidecars,
+    BitDepth, CheckedLensProfiles, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome,
+    ImportJob, ImportOptions, ImportProgress, ImportSource, LensProfileLibrary, Library,
+    LookLibrary, OutputColor, OverwritePolicy, ProfileCheck, Renderer, RepairCopyJob,
+    RepairSettings, ServiceError, SidecarNaming, add_found_repairs, add_layer, add_repair,
+    clear_repairs, export_image, export_image_with_policy, finish_repair_copy, move_repair_source,
+    open_image, reimport_sidecars, remove_repair, write_sidecars,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
@@ -362,6 +363,83 @@ fn unreadable_edits_fail_instead_of_opening_a_partial_session() {
 }
 
 #[test]
+fn invalid_saved_lens_correction_is_reported_when_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = write_png(dir.path(), "a.png");
+    let catalog = Catalog::in_memory().unwrap();
+    let id = open_image(Some(&catalog), &Renderer::cpu(), &source)
+        .unwrap()
+        .image_ref()
+        .id;
+
+    let mut graph = EditGraph::new(id);
+    graph.lens.profile = Some(LensProfile {
+        lens: "Damaged saved profile".into(),
+        focal_length: 25.0,
+        aperture: Some(2.8),
+        distortion: None,
+        fringes: None,
+        vignetting: Some([0.0, 2e38, 2e38]),
+    });
+    graph.lens.vignetting_amount = 200.0;
+    catalog.update_edit_graph(id, &graph).unwrap();
+
+    let result = open_image(Some(&catalog), &Renderer::cpu(), &source);
+    assert!(matches!(
+        result,
+        Err(ServiceError::Image(ImageError::LensCorrection))
+    ));
+}
+
+#[test]
+fn invalid_lens_change_preserves_graph_with_empty_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("empty.png");
+    RgbaImage::new(3, 4).save(&source).unwrap();
+    let mut session = open_image(None, &Renderer::cpu(), &source).unwrap();
+    session.graph_mut().layers.clear();
+    let before = session.graph().clone();
+    let mut correction = before.lens.clone();
+    correction.profile = Some(LensProfile {
+        lens: "Strong vignetting".into(),
+        focal_length: 25.0,
+        aperture: Some(2.8),
+        distortion: None,
+        fringes: None,
+        vignetting: Some([3.0, 0.0, 0.0]),
+    });
+    correction.vignetting_amount = 200.0;
+
+    assert!(matches!(
+        session.set_lens(correction),
+        Err(ServiceError::Image(ImageError::LensCorrection))
+    ));
+    assert_eq!(session.graph(), &before);
+}
+
+#[test]
+fn invalid_current_lens_is_reported_by_repair_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = write_png(dir.path(), "a.png");
+    let mut session = open_image(None, &Renderer::cpu(), &source).unwrap();
+    session.graph_mut().lens.profile = Some(LensProfile {
+        lens: "Damaged current profile".into(),
+        focal_length: 25.0,
+        aperture: Some(2.8),
+        distortion: None,
+        fringes: None,
+        vignetting: Some([3.4e38, 1e38, -3.4e38]),
+    });
+    session.graph_mut().lens.vignetting_amount = 200.0;
+
+    let result = session.dust_search(0.5).run();
+    assert!(matches!(
+        result,
+        Err(ServiceError::Image(ImageError::LensCorrection))
+    ));
+}
+
+#[test]
 fn unsupported_format_is_not_added_to_the_catalog() {
     let catalog = Catalog::in_memory().unwrap();
     let result = open_image(Some(&catalog), &Renderer::cpu(), Path::new("/photos/a.cr3"));
@@ -417,7 +495,7 @@ fn picked_white_balance_is_saved_and_exported_as_grey() {
     let renderer = Renderer::cpu();
 
     let mut session = open_image(Some(&catalog), &renderer, &source).unwrap();
-    assert!(session.pick_white_balance([0.5, 0.5], None));
+    assert!(session.pick_white_balance([0.5, 0.5], None).unwrap());
     session.save(&catalog).unwrap();
 
     let reopened = open_image(Some(&catalog), &renderer, &source).unwrap();
@@ -470,7 +548,12 @@ fn a_corrected_lens_is_saved_undone_and_exported() {
     let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
     // The file does not tell which lens it was.
     assert_eq!(session.detected_lens(), None);
-    assert!(session.search_lenses("24-70 2.8L II").contains(&LENS));
+    assert!(
+        session
+            .search_lenses("24-70 2.8L II")
+            .iter()
+            .any(|lens| lens.name == LENS)
+    );
     assert!(!session.set_lens_profile(Some("Unknown"), None, None));
     assert!(session.graph().lens.is_neutral());
 
@@ -493,6 +576,61 @@ fn a_corrected_lens_is_saved_undone_and_exported() {
     assert!(session.graph().lens.is_neutral());
     assert!(session.undo());
     assert!(session.graph().lens.profile.is_some());
+}
+
+#[test]
+fn imported_lens_profile_is_saved_without_its_file() {
+    const NAME: &str = "Workflow Example 25mm f/2.8";
+    const XML: &str = r#"<lensdatabase><lens>
+        <maker>Workflow</maker><model>Workflow Example 25mm f/2.8</model>
+        <mount>Workflow mount</mount><cropfactor>1</cropfactor><aspect-ratio>3:2</aspect-ratio>
+        <calibration>
+            <distortion model="ptlens" focal="25" a="0.01" b="-0.02" c="0.003"/>
+            <vignetting model="pa" focal="25" aperture="2.8" k1="-0.2" k2="0" k3="0"/>
+        </calibration>
+    </lens></lensdatabase>"#;
+
+    let dir = tempfile::tempdir().unwrap();
+    let xml = dir.path().join("custom.xml");
+    std::fs::write(&xml, XML).unwrap();
+    let profiles = dir.path().join("profiles");
+    let mut library = LensProfileLibrary::load(profiles.clone());
+    let report = library
+        .add(CheckedLensProfiles::read(xml).unwrap())
+        .unwrap();
+    assert_eq!(report.added, 1);
+
+    let source = dir.path().join("grey.png");
+    RgbaImage::from_pixel(60, 40, Rgba([100, 100, 100, 255]))
+        .save(&source)
+        .unwrap();
+    let original = std::fs::read(&source).unwrap();
+    let catalog = Catalog::in_memory().unwrap();
+    let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+    let choice = session
+        .search_lenses("Workflow")
+        .into_iter()
+        .find(|lens| lens.name == NAME)
+        .unwrap();
+    assert!(choice.imported);
+    assert!(session.set_lens_profile(Some(NAME), Some(25.0), Some(2.8)));
+    let saved = session.graph().lens.profile.clone().unwrap();
+    session.finish_step();
+    session.save(&catalog).unwrap();
+
+    // Removing the XML and publishing an empty library must not change saved edits.
+    drop(library);
+    std::fs::remove_dir_all(&profiles).unwrap();
+    let _empty = LensProfileLibrary::load(profiles);
+    let reopened = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+    assert_eq!(reopened.graph().lens.profile.as_ref(), Some(&saved));
+    assert!(reopened.search_lenses("Workflow").is_empty());
+
+    let output = dir.path().join("out.png");
+    export_image(None, &Renderer::cpu(), &reopened, &output, OPTIONS).unwrap();
+    let exported = image::open(&output).unwrap().to_rgba8();
+    assert!(exported.get_pixel(0, 0)[0] > 100);
+    assert_eq!(std::fs::read(&source).unwrap(), original);
 }
 
 #[test]
@@ -597,11 +735,11 @@ fn colors_picked_and_graded_are_saved_and_exported() {
     let mut session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
 
     assert_eq!(
-        session.mixer_color_at([0.5, 0.5], None),
+        session.mixer_color_at([0.5, 0.5], None).unwrap(),
         Some(MixerColor::Red)
     );
-    assert_eq!(session.mixer_color_at([0.85, 0.5], None), None);
-    let color = session.mixer_color_at([0.15, 0.5], None).unwrap();
+    assert_eq!(session.mixer_color_at([0.85, 0.5], None).unwrap(), None);
+    let color = session.mixer_color_at([0.15, 0.5], None).unwrap().unwrap();
     assert_eq!(color, MixerColor::Blue);
 
     let mut adjustments = Adjustments::default();
@@ -653,7 +791,7 @@ fn repaired_dust_is_saved_undone_and_exported() {
     let mut session = open_image(Some(&catalog), &Renderer::cpu(), &path).unwrap();
     let mut lens = session.graph().lens.clone();
     lens.manual.distortion = 40.0;
-    session.set_lens(lens);
+    session.set_lens(lens).unwrap();
     session.finish_step();
 
     // Where the dust is while the lens is corrected.
@@ -670,12 +808,12 @@ fn repaired_dust_is_saved_undone_and_exported() {
         ..RepairSettings::default()
     };
     let index = add_repair(&mut session, &[shown], settings).unwrap();
-    let place = session.repair_places()[index].area[0];
+    let place = session.repair_places().unwrap()[index].area[0];
     assert!((place[0] - shown[0]).abs() < 1e-3 && (place[1] - shown[1]).abs() < 1e-3);
     session.finish_step();
 
     // It stays on the dust without the correction.
-    session.set_lens(Default::default());
+    session.set_lens(Default::default()).unwrap();
     session.finish_step();
     session.save(&catalog).unwrap();
     let export = |session: &lumenark_services::ImageSession, name: &str| {
@@ -699,7 +837,7 @@ fn repaired_dust_is_saved_undone_and_exported() {
     let repair = &reopened.graph().repairs[0];
     assert!(repair.points[0][0] + repair.offset[0] <= 1.0);
     clear_repairs(&mut reopened);
-    reopened.set_lens(Default::default());
+    reopened.set_lens(Default::default()).unwrap();
     assert_eq!(export(&reopened, "original.png"), photo);
     assert!(matches!(
         remove_repair(&mut reopened, 0),
@@ -747,17 +885,17 @@ fn dust_is_found_and_repairs_are_copied_to_photos_held_differently() {
     let mut first = open(&paths[0]);
     assert!(CopiedRepairs::from_session(&first).is_none());
     assert!(has_dust(&first));
-    let found = first.dust_search(0.5).run();
+    let found = first.dust_search(0.5).run().unwrap();
     assert_eq!(add_found_repairs(&mut first, found), 1);
     assert!(!has_dust(&first));
     // Nothing is left to find.
-    let found = first.dust_search(0.5).run();
+    let found = first.dust_search(0.5).run().unwrap();
     assert_eq!(add_found_repairs(&mut first, found), 0);
     let copied = CopiedRepairs::from_session(&first).unwrap();
 
     let mut second = open(&paths[1]);
     assert_eq!(second.photo_size(), [400, 600]);
-    let found = second.copied_repair_search(&copied).run();
+    let found = second.copied_repair_search(&copied).run().unwrap();
     assert_eq!(add_found_repairs(&mut second, found.clone()), 1);
     assert_eq!(add_found_repairs(&mut second, found), 0);
     assert!(!has_dust(&second));
@@ -812,11 +950,11 @@ fn pickers_subjects_and_layer_thumbnails_see_repairs() {
             .unwrap();
         *image.get_pixel(image.width() / 2, image.height() / 2)
     };
-    assert!(session.mixer_color_at(middle, None).is_some());
+    assert!(session.mixer_color_at(middle, None).unwrap().is_some());
     assert!(subject(&session)[0] > 200);
     assert!(thumbnail(&session)[1] < 60);
-    let red = session.luminance_at(middle);
-    let red_color = session.range_color_at(middle);
+    let red = session.luminance_at(middle).unwrap();
+    let red_color = session.range_color_at(middle).unwrap();
     assert!(red_color[0] > red_color[1] + 0.3);
 
     let settings = RepairSettings {
@@ -824,10 +962,10 @@ fn pickers_subjects_and_layer_thumbnails_see_repairs() {
         ..RepairSettings::default()
     };
     add_repair(&mut session, &[middle], settings).unwrap();
-    assert_eq!(session.mixer_color_at(middle, None), None);
-    assert!((session.luminance_at(middle) - 120.0 / 255.0).abs() < 0.01);
+    assert_eq!(session.mixer_color_at(middle, None).unwrap(), None);
+    assert!((session.luminance_at(middle).unwrap() - 120.0 / 255.0).abs() < 0.01);
     assert!((red - 120.0 / 255.0).abs() > 0.05);
-    let [r, g, b] = session.range_color_at(middle);
+    let [r, g, b] = session.range_color_at(middle).unwrap();
     assert!((r - g).abs() < 0.01 && (g - b).abs() < 0.01);
     assert!(thumbnail(&session)[1].abs_diff(120) <= 1);
     let [blemish, blue] = subject(&session);

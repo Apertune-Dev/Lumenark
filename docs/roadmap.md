@@ -44,7 +44,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails. Layer templates can be imported and exported as versioned `.lumtemplate` files, with validation and automatic conflict renaming
 - **Masks:** gradients, brush, brightness range, color range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
-- **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings, presets, looks, camera profiles, ICC files, and plugins, and restoring them
+- **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings, presets, looks, camera and lens profiles, ICC files, and plugins, and restoring them
 - **Metadata editing:** title, caption, creator, copyright, location, and capture time of one or many photos.
   Creator and copyright can be filled in when importing, and new photos can get a preset and keywords
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
@@ -80,6 +80,7 @@ fallback. There is no release yet.
 | Color management | Profiles for photos, exports, and screens, TIFF export, light above white in curves and blend modes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-management/)) |
 | Develop workspace | Layers in Develop, tool bar, crop and straighten, filmstrip, subject selection, all adjustments per layer | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/develop-workspace/)) |
 | Develop tabs and lens correction | Tabs for Light, Color, Mask, Lens, Crop, and Info. Lens profiles from Lensfun | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/develop-tabs-lens/)) |
+| Custom lens profiles | Validated Lensfun XML and XML.GZ imports, persistent selection and metadata matching, stable conflict names, and backup/restore | 🔍 Implemented, needs checking by hand with a lens absent from the bundled database ([change](../openspec/changes/custom-lens-profiles/)) |
 | Sharpening and noise reduction | Detail tab with a 100% view. Both for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/detail-sharpening-noise/)) |
 | Color mixer and color grading | 8 colors with hue, saturation, and luminance. Color wheels for shadows, midtones, and highlights | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/color-mixer-grading/)) |
 | Spot removal | Heal and clone spots and painted lines, below all layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/spot-removal/)) |
@@ -163,7 +164,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Suggesting keywords for many photos shows no progress and cannot be canceled | Unassigned |
 | Perspective is corrected as for a common wide-angle lens, not the one of the photo, so proportions can be off by about a percent, and more for strong corrections. Finding lines was tested with few photos | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
-| Own lens profiles cannot be imported | Unassigned |
 | The starting sharpness and noise reduction depend on the ISO value only, not on the camera. They were chosen with four photos | Unassigned |
 | Hot pixels next to each other or in fine structures stay, and so do damaged rows and pixels that are too dark. Removal was never tried with a real photo from an X-Trans sensor | Unassigned |
 | Purple or green things at strong edges lose color as well if fringes are removed. The correction cannot be limited to a part of the photo | Unassigned |

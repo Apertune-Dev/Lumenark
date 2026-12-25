@@ -77,7 +77,10 @@ pub use gain_map::GainMap;
 pub use gpu::GpuRenderer;
 pub use grade::hue_color;
 pub use histogram::Histogram;
-pub use lens::{Lens, LensDatabase, LensMove, Shot};
+pub use lens::{
+    Lens, LensDatabase, LensImportReport, LensMove, MAX_IMPORT_NODES, Shot,
+    validate_lens_correction,
+};
 pub use linear_image::{LinearImage, Rgba16Image};
 pub use look::Look;
 pub use look_files::{LookFile, look_file_problem, set_look_files};

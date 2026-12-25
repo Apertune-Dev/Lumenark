@@ -539,9 +539,19 @@ impl LumenarkApp {
             ui.allocate_exact_size(size, egui::Sense::hover());
             return;
         };
-        let texture =
-            self.layer_thumbnails
-                .get(ui.ctx(), &self.renderer, session, layer_id, layer_count);
+        let texture = match self.layer_thumbnails.get(
+            ui.ctx(),
+            &self.renderer,
+            session,
+            layer_id,
+            layer_count,
+        ) {
+            Ok(texture) => texture,
+            Err(e) => {
+                self.show_error("Failed to render layer thumbnail", &*e);
+                None
+            }
+        };
         if let Some(texture) = texture {
             let sized = egui::load::SizedTexture::new(texture.id(), size);
             ui.add(egui::Image::from_texture(sized).corner_radius(3.0));

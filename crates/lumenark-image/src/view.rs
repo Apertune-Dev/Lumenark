@@ -3,6 +3,7 @@
 use lumenark_core::Frame;
 
 use crate::effects::Place;
+use crate::error::ImageError;
 use crate::lens::Warp;
 use crate::plan::Plan;
 
@@ -39,15 +40,31 @@ impl View {
     }
 
     /// Where the pixels of the view are in the photo.
-    pub(crate) fn sampling(&self, plan: &Plan, photo: [u32; 2]) -> Sampling {
+    pub(crate) fn sampling(&self, plan: &Plan, photo: [u32; 2]) -> Result<Sampling, ImageError> {
         let frame: Frame = plan.geometry.frame(photo);
         let step = self.pixel_step();
-        let warp = Warp::new(&plan.lens, photo);
+        let sampling_frame = Frame {
+            origin: [0, 1].map(|axis| {
+                let [x, y] = self.origin;
+                frame.origin[axis] + x * frame.across[axis] + y * frame.down[axis]
+            }),
+            across: frame.across.map(|value| value * step[0]),
+            down: frame.down.map(|value| value * step[1]),
+            weight: {
+                let [start, across, down] = frame.weight;
+                [
+                    start + self.origin[0] * across + self.origin[1] * down,
+                    across * step[0],
+                    down * step[1],
+                ]
+            },
+        };
+        let warp = Warp::for_frame(&plan.lens, photo, sampling_frame, self.output)?;
         let geometry = &plan.geometry;
         let is_moved = geometry.angle != 0.0
             || !geometry.perspective.is_neutral()
-            || warp.is_some_and(|warp| warp.moves());
-        Sampling {
+            || warp.as_ref().is_some_and(|warp| warp.moves());
+        Ok(Sampling {
             place: Place {
                 origin: self.origin,
                 step,
@@ -57,23 +74,8 @@ impl View {
             warp,
             // When reducing, mipmaps contain more than single pixels.
             is_sharp: is_moved && step.iter().all(|step| *step < 1.001),
-            frame: Frame {
-                origin: [0, 1].map(|axis| {
-                    let [x, y] = self.origin;
-                    frame.origin[axis] + x * frame.across[axis] + y * frame.down[axis]
-                }),
-                across: frame.across.map(|value| value * step[0]),
-                down: frame.down.map(|value| value * step[1]),
-                weight: {
-                    let [start, across, down] = frame.weight;
-                    [
-                        start + self.origin[0] * across + self.origin[1] * down,
-                        across * step[0],
-                        down * step[1],
-                    ]
-                },
-            },
-        }
+            frame: sampling_frame,
+        })
     }
 
     /// The view to render before applying filters, and where this view is in it: the first

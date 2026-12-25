@@ -567,6 +567,7 @@ impl Renderer {
     ) -> Result<T, ImageError> {
         loop {
             let plan = Plan::for_preview(graph, photo.look.as_ref())?;
+            Warp::validate(&plan.lens, photo.size())?;
             match render(&plan) {
                 Err(e @ ImageError::Effect { .. }) if plan.has_effects() => {
                     warn!(error = %e, "Rendering without an effect");
@@ -676,7 +677,9 @@ fn cpu_histogram(
 
 impl Photo {
     fn plan(&self, graph: &EditGraph) -> Result<Plan, ImageError> {
-        Plan::new(graph, self.look.as_ref())
+        let plan = Plan::new(graph, self.look.as_ref())?;
+        Warp::validate(&plan.lens, self.size())?;
+        Ok(plan)
     }
 
     fn patches(&self, repairs: &[Repair]) -> Vec<Arc<Patch>> {
@@ -788,7 +791,11 @@ impl Photo {
 
     /// Find dust that `repairs` do not cover yet, and repair it. A higher `sensitivity`, from 0
     /// to 1, finds more. This is slow.
-    pub fn find_dust(&self, repairs: &[Repair], sensitivity: f32) -> Vec<Repair> {
+    pub fn find_dust(
+        &self,
+        repairs: &[Repair],
+        sensitivity: f32,
+    ) -> Result<Vec<Repair>, ImageError> {
         /// Dust fades out, so the area has to be a bit larger than what is found.
         const MARGIN: f32 = 1.15;
 
@@ -797,7 +804,7 @@ impl Photo {
         let mut view = View::full([width, height]);
         view.output = view.size.map(|side| (side * scale).round().max(1.0) as u32);
         let spots = dust::find(
-            &self.unedited(&Default::default(), repairs, view),
+            &self.unedited(&Default::default(), repairs, view)?,
             sensitivity,
         );
         let range = Repair::RADIUS_RANGE;
@@ -808,23 +815,32 @@ impl Photo {
             softness: Repair::DEFAULT_SOFTNESS,
             offset: [0.0, 0.0],
         });
-        self.find_sources(&new.collect::<Vec<_>>(), repairs)
+        Ok(self.find_sources(&new.collect::<Vec<_>>(), repairs))
     }
 
     /// Change angle and perspective of the crop so that lines in the photo become vertical or
     /// horizontal. `None` if there are not enough clear lines. This is slow.
-    pub fn find_upright(&self, graph: &EditGraph, upright: Upright) -> Option<Geometry> {
+    pub fn find_upright(
+        &self,
+        graph: &EditGraph,
+        upright: Upright,
+    ) -> Result<Option<Geometry>, ImageError> {
         let size = self.size();
         let longest = size[0].max(size[1]) as f32;
         let scale = (upright::SIDE as f32 / longest).min(1.0);
         let mut view = View::full(size);
         view.output = view.size.map(|side| (side * scale).round().max(1.0) as u32);
-        let image = self.unedited(&graph.lens, &graph.repairs, view);
-        upright::find(&image, &graph.geometry, upright, size)
+        let image = self.unedited(&graph.lens, &graph.repairs, view)?;
+        Ok(upright::find(&image, &graph.geometry, upright, size))
     }
 
     /// Render the photo with nothing but the lens correction and repairs.
-    fn unedited(&self, lens: &LensCorrection, repairs: &[Repair], view: View) -> LinearImage {
+    fn unedited(
+        &self,
+        lens: &LensCorrection,
+        repairs: &[Repair],
+        view: View,
+    ) -> Result<LinearImage, ImageError> {
         let plan = Plan {
             lens: lens.clone(),
             geometry: Default::default(),
@@ -861,44 +877,52 @@ impl Photo {
         area: [[f32; 2]; 2],
         lens: &LensCorrection,
         repairs: &[Repair],
-    ) -> Option<MaskImage> {
+    ) -> Result<Option<MaskImage>, ImageError> {
         let image = self.source.image();
         if !lens.is_warping() && repairs.is_empty() {
-            return subject::find(image, area);
+            return Ok(subject::find(image, area));
         }
         let side = image.width().max(image.height());
         let scale = (subject::MASK_SIDE as f32 / side as f32).min(1.0);
         let mut view = View::full(self.size());
         view.output = view.size.map(|side| (side * scale).round().max(1.0) as u32);
-        subject::find(&self.unedited(lens, repairs, view), area)
+        Ok(subject::find(&self.unedited(lens, repairs, view)?, area))
     }
 
     /// Where a position in the photo with a corrected lens is in the original one. Both
     /// are fractions of its size.
-    pub fn original_position(&self, position: [f32; 2], lens: &LensCorrection) -> [f32; 2] {
+    pub fn original_position(
+        &self,
+        position: [f32; 2],
+        lens: &LensCorrection,
+    ) -> Result<[f32; 2], ImageError> {
         let size = self.size();
-        let Some(warp) = Warp::new(lens, size) else {
-            return position;
-        };
         let pixel = [0, 1].map(|axis| position[axis] * size[axis] as f32);
-        let ([_, green, _], _) = warp.source(pixel);
-        [0, 1].map(|axis| green[axis] / size[axis] as f32)
+        let Some(warp) = Warp::new(lens, size)? else {
+            return Ok(position);
+        };
+        let ([_, green, _], _) = warp.source(pixel)?;
+        Ok([0, 1].map(|axis| green[axis] / size[axis] as f32))
     }
 
     /// The reverse of [`original_position`](Self::original_position).
-    pub fn corrected_position(&self, position: [f32; 2], lens: &LensCorrection) -> [f32; 2] {
+    pub fn corrected_position(
+        &self,
+        position: [f32; 2],
+        lens: &LensCorrection,
+    ) -> Result<[f32; 2], ImageError> {
         /// Lenses change positions little, so each step removes most of the error.
         const STEPS: usize = 12;
 
         if !lens.is_warping() {
-            return position;
+            return Ok(position);
         }
         let mut corrected = position;
         for _ in 0..STEPS {
-            let found = self.original_position(corrected, lens);
+            let found = self.original_position(corrected, lens)?;
             corrected = [0, 1].map(|axis| corrected[axis] + position[axis] - found[axis]);
         }
-        corrected
+        Ok(corrected)
     }
 
     /// The curve of a RAW photo. `None` for others, whose colors are for a display already.
@@ -913,8 +937,12 @@ impl Photo {
 
     /// Temperature and tint that make the photo without adjustments grey at a position given
     /// as fractions of its size. `None` if it is too dark there.
-    pub fn neutral_white_balance(&self, position: [f32; 2], graph: &EditGraph) -> Option<[f32; 2]> {
-        adjust::neutralize(self.average_color(position, graph))
+    pub fn neutral_white_balance(
+        &self,
+        position: [f32; 2],
+        graph: &EditGraph,
+    ) -> Result<Option<[f32; 2]>, ImageError> {
+        Ok(adjust::neutralize(self.average_color(position, graph)?))
     }
 
     /// The range of colors that the mixer in `adjustments` changes at a position given as
@@ -925,8 +953,8 @@ impl Photo {
         graph: &EditGraph,
         before: Option<&Adjustments>,
         adjustments: &Adjustments,
-    ) -> Option<MixerColor> {
-        let mut color = self.average_color(position, graph);
+    ) -> Result<Option<MixerColor>, ImageError> {
+        let mut color = self.average_color(position, graph)?;
         if let Some(before) = before {
             color = Adjust::new(before).apply(color);
         }
@@ -937,23 +965,27 @@ impl Photo {
             ..adjustments.clone()
         };
         color = Adjust::new(&adjustments).apply(color);
-        grade::mixer_color(color)
+        Ok(grade::mixer_color(color))
     }
 
     /// The sRGB-encoded color of the photo without adjustments at a position given as fractions
     /// of its size, for color range masks.
-    pub fn range_color_at(&self, position: [f32; 2], graph: &EditGraph) -> [f32; 3] {
-        let color = self.average_color(position, graph);
-        color.map(|light| crate::color::encode(light.clamp(0.0, 1.0)))
+    pub fn range_color_at(
+        &self,
+        position: [f32; 2],
+        graph: &EditGraph,
+    ) -> Result<[f32; 3], ImageError> {
+        let color = self.average_color(position, graph)?;
+        Ok(color.map(|light| crate::color::encode(light.clamp(0.0, 1.0))))
     }
 
     /// The color of the photo with repairs, but without other edits, around a position in the
     /// photo with a corrected lens. In linear light.
-    fn average_color(&self, position: [f32; 2], graph: &EditGraph) -> [f32; 3] {
+    fn average_color(&self, position: [f32; 2], graph: &EditGraph) -> Result<[f32; 3], ImageError> {
         /// Averages the noise of single pixels.
         const RADIUS: u32 = 2;
 
-        let [x, y] = self.original_position(position, &graph.lens);
+        let [x, y] = self.original_position(position, &graph.lens)?;
 
         let image = self.source.image();
         let range = |position: f32, side: u32| {
@@ -973,16 +1005,18 @@ impl Photo {
                 *sum += value.to_f32();
             }
         }
-        sum.map(|sum| sum / image.pixels().len() as f32)
+        Ok(sum.map(|sum| sum / image.pixels().len() as f32))
     }
 
     /// Brightness of the photo with repairs and a corrected lens, but without other edits, at a
     /// position given as fractions of its size. Matches the values of luminance range masks.
-    pub fn luminance_at(&self, position: [f32; 2], graph: &EditGraph) -> f32 {
+    pub fn luminance_at(&self, position: [f32; 2], graph: &EditGraph) -> Result<f32, ImageError> {
         let size = self.size();
         let pixel = [0, 1].map(|axis| position[axis] * size[axis] as f32);
-        let warp = Warp::new(&graph.lens, size);
-        let ([_, [x, y], _], gain) = warp.map_or(([pixel; 3], 1.0), |warp| warp.source(pixel));
+        let ([_, [x, y], _], gain) = match Warp::new(&graph.lens, size)? {
+            Some(warp) => warp.source(pixel)?,
+            None => ([pixel; 3], 1.0),
+        };
         let image = self.source.image();
         let start = [
             (x as u32).min(image.width() - 1),
@@ -996,14 +1030,14 @@ impl Photo {
         let pixel = Patched::new(image, &patches, &area).copy(&area);
         let [red, green, blue, _] = pixel.get(0, 0);
         let light = [red, green, blue].map(|value| (value * gain).clamp(0.0, 1.0));
-        encode(luminance(light))
+        Ok(encode(luminance(light)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use image::{Rgba, RgbaImage};
-    use lumenark_core::ImageId;
+    use lumenark_core::{ImageId, LensProfile};
 
     use super::*;
 
@@ -1044,6 +1078,89 @@ mod tests {
         for (actual, expected) in pixel.into_iter().zip([200, 100, 50, 128]) {
             assert!(actual.abs_diff(expected) <= 1, "{pixel:?}");
         }
+    }
+
+    #[test]
+    fn invalid_lens_correction_is_not_silently_rendered_as_neutral() {
+        let renderer = Renderer::cpu();
+        let photo = renderer.prepare(RgbaImage::from_pixel(4, 2, Rgba([200, 100, 50, 255])), None);
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.lens.vignetting_amount = 200.0;
+        let view = View::full([4, 2]);
+
+        for vignetting in [
+            [0.0, 2e38, 2e38],
+            [3.4e38, 1e38, -3.4e38], // Overflows only at an interior radius.
+        ] {
+            graph.lens.profile = Some(LensProfile {
+                lens: "Damaged saved profile".into(),
+                focal_length: 25.0,
+                aperture: Some(2.8),
+                distortion: None,
+                fringes: None,
+                vignetting: Some(vignetting),
+            });
+            assert!(matches!(
+                renderer.render_view(&photo, &graph, view),
+                Err(ImageError::LensCorrection)
+            ));
+            assert!(matches!(
+                renderer.render_full(&photo, &graph),
+                Err(ImageError::LensCorrection)
+            ));
+            assert!(matches!(
+                renderer.preview(&photo, &graph, view, None),
+                Err(ImageError::LensCorrection)
+            ));
+            assert!(matches!(
+                photo.find_upright(&graph, Upright::for_guides(&[])),
+                Err(ImageError::LensCorrection)
+            ));
+            assert!(matches!(
+                photo.find_subject([[0.0, 0.0], [1.0, 1.0]], &graph.lens, &[]),
+                Err(ImageError::LensCorrection)
+            ));
+            assert!(matches!(
+                photo.original_position([0.5, 0.5], &graph.lens),
+                Err(ImageError::LensCorrection)
+            ));
+            assert!(matches!(
+                photo.corrected_position([0.5, 0.5], &graph.lens),
+                Err(ImageError::LensCorrection)
+            ));
+            assert!(matches!(
+                photo.luminance_at([0.5, 0.5], &graph),
+                Err(ImageError::LensCorrection)
+            ));
+        }
+    }
+
+    #[test]
+    fn outside_view_cannot_produce_non_finite_f16_output() {
+        let renderer = Renderer::cpu();
+        let photo = renderer.prepare(RgbaImage::from_pixel(1, 1, Rgba([255; 4])), None);
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.lens.profile = Some(LensProfile {
+            lens: "Outside-domain gain".into(),
+            focal_length: 25.0,
+            aperture: Some(2.8),
+            distortion: None,
+            fringes: None,
+            vignetting: Some([1.0, 0.0, 0.0]),
+        });
+        graph.lens.vignetting_amount = 200.0;
+        graph.lens.manual.corners = 100.0;
+        let view = View {
+            origin: [2.5, 0.0],
+            size: [1.0, 1.0],
+            output: [1, 1],
+            full_detail: false,
+        };
+
+        assert!(matches!(
+            renderer.render_view(&photo, &graph, view),
+            Err(ImageError::LensCorrection)
+        ));
     }
 
     #[test]

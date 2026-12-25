@@ -23,6 +23,7 @@ mod import_preset;
 mod import_scan;
 mod layer_template;
 mod layers;
+mod lens_profiles;
 mod library;
 mod library_query;
 mod library_steps;
@@ -126,6 +127,10 @@ pub use layers::{
     set_mask_component_combine, set_mask_component_shape, set_mask_density,
     set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
+pub use lens_profiles::{
+    CheckedLensProfiles, LensProfileImportReport, LensProfileLibrary, MAX_INPUT_BYTES,
+    MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES,
+};
 pub use library::{KeywordPathOutcome, Library};
 pub use library_query::parse_library_query;
 pub use library_steps::UndoneStep;
@@ -167,7 +172,7 @@ pub use repairs::{
     RepairPlace, RepairSettings, add_repair, clear_repairs, find_other_source, middle_of,
     move_repair, move_repair_source, remove_repair, set_repair_settings,
 };
-pub use session::{ImageSession, Shown, SubjectSearch};
+pub use session::{ImageSession, LensChoice, Shown, SubjectSearch};
 pub use settings_profile::{
     PROFILE_EXTENSION, SettingsProfile, free_profile_name, set_default_profile,
 };

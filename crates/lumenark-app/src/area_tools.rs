@@ -106,7 +106,13 @@ impl LumenarkApp {
     /// keeps the other colors.
     pub(crate) fn pick_range_color(&mut self, position: [f32; 2], is_added: bool) {
         let Some(session) = &self.session else { return };
-        let color = session.range_color_at(position);
+        let color = match session.range_color_at(position) {
+            Ok(color) => color,
+            Err(e) => {
+                self.show_error("Failed to pick a range color", &e);
+                return;
+            }
+        };
         let layer = self.selection.primary();
         let edited = layer.and_then(|id| {
             let mask = session.graph().layer(id)?.mask.as_ref()?;

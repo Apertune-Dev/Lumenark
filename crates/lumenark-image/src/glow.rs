@@ -1,11 +1,12 @@
 //! Applies the gain map of a photo after all edits (ADR-039).
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use half::f16;
 
 use crate::color::{Rgb, luminance};
+use crate::error::ImageError;
 use crate::gpu::GpuSource;
 use crate::linear_image::LinearImage;
 use crate::plan::Plan;
@@ -48,13 +49,13 @@ impl fmt::Debug for Glow {
 
 impl Glow {
     /// Where the map has to be read for a view of a photo. Positions are those in the photo.
-    pub fn sampling(plan: &Plan, view: View, photo: [u32; 2]) -> Sampling {
-        let mut sampling = view.sampling(plan, photo);
+    pub fn sampling(plan: &Plan, view: View, photo: [u32; 2]) -> Result<Sampling, ImageError> {
+        let mut sampling = view.sampling(plan, photo)?;
         // It moves with the photo, but its factors have no dark corners or fringes.
         sampling.warp = sampling.warp.map(|warp| warp.only_moves());
         // Sharp sampling would add dark and bright lines.
         sampling.is_sharp = false;
-        sampling
+        Ok(sampling)
     }
 
     /// The view with the resolution of the map, to choose a mipmap level.
@@ -68,20 +69,45 @@ impl Glow {
     }
 
     /// Make a rendered view of a photo brighter.
-    pub fn apply(&self, image: &mut LinearImage, plan: &Plan, view: View, photo: [u32; 2]) {
-        let sampling = Self::sampling(plan, view, photo);
+    pub fn apply(
+        &self,
+        image: &mut LinearImage,
+        plan: &Plan,
+        view: View,
+        photo: [u32; 2],
+    ) -> Result<(), ImageError> {
+        let sampling = Self::sampling(plan, view, photo)?;
         let level = self.map.source.level_for(self.view(view, photo));
         let scale = [level.width(), level.height()];
         let scale = [0, 1].map(|axis| scale[axis] as f32 / photo[axis] as f32);
+        let failure = Mutex::new(None);
         image.for_each_row(|y, row, _: &mut ()| {
+            if failure
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_some()
+            {
+                return;
+            }
             for (x, pixel) in (0..).zip(row) {
                 let at = sampling.position(x, y);
-                let [r, g, b, _] = crate::cpu::corrected(level, scale, &sampling, at);
+                let [r, g, b, _] = match crate::cpu::corrected(level, scale, &sampling, at) {
+                    Ok(color) => color,
+                    Err(e) => {
+                        *failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(e);
+                        return;
+                    }
+                };
                 let [red, green, blue, alpha] = pixel.map(f16::to_f32);
                 let color = self.brighten([red, green, blue], [r, g, b]);
                 *pixel = crate::cpu::to_pixel(color, alpha);
             }
         });
+        if let Some(e) = failure.into_inner().unwrap_or_else(PoisonError::into_inner) {
+            Err(e)
+        } else {
+            Ok(())
+        }
     }
 
     /// Must match `brighten.wgsl`.

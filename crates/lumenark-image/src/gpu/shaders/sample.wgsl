@@ -42,6 +42,7 @@ const LEAST_WEIGHT = 1e-3;
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var tiles: texture_2d_array<f32>;
 @group(0) @binding(2) var output: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var<storage, read_write> lens_error: atomic<u32>;
 
 fn load(position: vec2i) -> vec4f {
     let pixel = vec2u(clamp(position, vec2i(0), vec2i(params.level_size) - 1));
@@ -61,31 +62,59 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     textureStore(output, id.xy, corrected(position / weight));
 }
 
+// WGSL comparisons are false for NaN, and infinity is above every finite f32 value.
+fn finite(value: f32) -> bool {
+    return abs(value) <= 3.4028235e+38;
+}
+
+fn supported_coordinate(value: f32) -> bool {
+    return finite(value) && abs(value) <= 1.0e9;
+}
+
+fn supported_position(value: vec2f) -> bool {
+    return supported_coordinate(value.x) && supported_coordinate(value.y);
+}
+
 // Read the color of a position after correcting the lens.
 fn corrected(position: vec2f) -> vec4f {
     if params.has_lens == 0u {
         return sample(position);
     }
     let offset = (position - params.center) * params.scale;
-    var r = length(offset) / params.radius;
+    let input_r = length(offset) / params.radius;
     let d = params.distortion;
-    let bend = 1.0 + r * (d.x + r * (d.y + r * (d.z + r * d.w)));
+    let bend = 1.0 + input_r * (d.x + input_r * (d.y + input_r * (d.z + input_r * d.w)));
     let green = offset * bend;
-    // From here on, distances are those in the original photo.
-    r *= bend;
-
-    var color = sample(params.center + green);
-    if params.has_fringes != 0u {
-        let powers = vec3f(1.0, r, r * r);
-        color.r = sample(params.center + green * dot(params.red, powers)).r;
-        color.b = sample(params.center + green * dot(params.blue, powers)).b;
-    }
-
-    let square = r * r;
+    // From here on, distances are those in the original photo. Keep the operation order in
+    // sync with Warp::calculate; actual f32 validity is reported through lens_error below.
+    let corrected_r = input_r * bend;
+    let square = corrected_r * corrected_r;
     let v = params.vignetting;
     let light = 1.0 + square * (v.x + square * (v.y + square * v.z));
-    let gain = 1.0 + params.vignetting_amount * (1.0 / max(light, LEAST_LIGHT) - 1.0);
-    return vec4f(color.rgb * gain * exp2(params.corners * square), color.a);
+    let base_gain = 1.0 + params.vignetting_amount * (1.0 / max(light, LEAST_LIGHT) - 1.0);
+    let gain = base_gain * exp2(params.corners * square);
+
+    let red_factor = params.red.x + corrected_r * (params.red.y + corrected_r * params.red.z);
+    let blue_factor = params.blue.x + corrected_r * (params.blue.y + corrected_r * params.blue.z);
+    let red_position = params.center + green * red_factor;
+    let green_position = params.center + green;
+    let blue_position = params.center + green * blue_factor;
+    let valid = finite(input_r) && finite(corrected_r) && finite(bend) && finite(square)
+        && finite(light) && finite(gain) && gain >= 0.0
+        && supported_position(red_position) && supported_position(green_position)
+        && supported_position(blue_position);
+    if !valid {
+        atomicStore(&lens_error, 1u);
+        return vec4f(0.0, 0.0, 0.0, 1.0);
+    }
+
+    var color = sample(green_position);
+    if params.has_fringes != 0u {
+        color.r = sample(red_position).r;
+        color.b = sample(blue_position).b;
+    }
+    let corrected = color.rgb * gain;
+    return vec4f(clamp(corrected, vec3f(-65504.0), vec3f(65504.0)), color.a);
 }
 
 fn sample(position: vec2f) -> vec4f {

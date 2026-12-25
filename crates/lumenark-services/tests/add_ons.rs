@@ -38,6 +38,7 @@ fn backups(computer: &Path) -> Backups {
         themes: config("themes.json"),
         add_ons: AddOns {
             looks: computer.join("looks"),
+            lens_profiles: computer.join("lens-profiles"),
             plugins: computer.join("plugins"),
         },
         color_profiles: computer.join("color-profiles"),
