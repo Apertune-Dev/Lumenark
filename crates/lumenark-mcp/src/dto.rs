@@ -6,7 +6,92 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Number, Value};
 
-#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) const DEFAULT_SEARCH_THUMBNAILS: u32 = 12;
+pub(crate) const MAX_SEARCH_THUMBNAILS: u32 = 20;
+
+/// A missing count uses the default. Numeric values outside the accepted range
+/// reach the handler so they receive `invalid_params`; other JSON types are
+/// deserialization errors.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ThumbnailCount {
+    pub value: Option<u32>,
+    pub outside_range: bool,
+}
+
+impl ThumbnailCount {
+    fn outside_range() -> Self {
+        Self {
+            value: None,
+            outside_range: true,
+        }
+    }
+
+    fn from_u64(value: u64) -> Self {
+        if value > u64::from(MAX_SEARCH_THUMBNAILS) {
+            return Self::outside_range();
+        }
+        Self {
+            value: Some(value as u32),
+            outside_range: false,
+        }
+    }
+
+    fn from_value(value: Value) -> Result<Self, String> {
+        let Value::Number(number) = value else {
+            return Err("thumbnails must be an integer between 0 and 20".into());
+        };
+        if let Some(value) = number.as_u64() {
+            return Ok(Self::from_u64(value));
+        }
+        if let Some(value) = number.as_i64() {
+            return Ok(if value < 0 {
+                Self::outside_range()
+            } else {
+                Self::from_u64(value as u64)
+            });
+        }
+        let value = number
+            .as_f64()
+            .ok_or_else(|| "thumbnails must be an integer between 0 and 20".to_string())?;
+        if !value.is_finite() {
+            return Ok(Self::outside_range());
+        }
+        if value.fract() != 0.0 {
+            return Err("thumbnails must be an integer".into());
+        }
+        if value < 0.0 || value > f64::from(MAX_SEARCH_THUMBNAILS) {
+            return Ok(Self::outside_range());
+        }
+        Ok(Self::from(value as u32))
+    }
+}
+
+impl From<u32> for ThumbnailCount {
+    fn from(value: u32) -> Self {
+        Self::from_u64(u64::from(value))
+    }
+}
+
+impl<'de> Deserialize<'de> for ThumbnailCount {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Value::deserialize(deserializer)
+            .and_then(|value| Self::from_value(value).map_err(serde::de::Error::custom))
+    }
+}
+
+fn thumbnail_count_schema(_generator: &mut SchemaGenerator) -> Schema {
+    schemars::json_schema!({
+        "type": "integer",
+        "minimum": 0,
+        "maximum": MAX_SEARCH_THUMBNAILS,
+        "default": DEFAULT_SEARCH_THUMBNAILS
+    })
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchRequest {
     /// Text and supported terms such as `sunset rating>=4 label:green`.
@@ -18,6 +103,14 @@ pub struct SearchRequest {
     pub labels: Option<Vec<String>>,
     /// `pick`, `reject`, or `none`.
     pub flag: Option<String>,
+    /// Case-insensitive substring of the camera maker or model.
+    pub camera: Option<String>,
+    /// Case-insensitive substring of the lens name.
+    pub lens: Option<String>,
+    /// Maximum inline thumbnails on the returned page (default 12, range 0–20).
+    #[serde(default)]
+    #[schemars(schema_with = "thumbnail_count_schema")]
+    pub thumbnails: ThumbnailCount,
     /// First capture date, YYYY-MM-DD.
     pub from: Option<String>,
     /// Last capture date, YYYY-MM-DD.
@@ -36,6 +129,28 @@ pub struct SearchRequest {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
+pub struct CameraSummary {
+    pub maker: Option<String>,
+    pub model: Option<String>,
+    pub lens: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SearchThumbnail {
+    /// Standard base64 without a `data:` prefix.
+    pub data: String,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SearchItemError {
+    pub kind: String,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct ImageSummary {
     pub id: String,
     pub filename: String,
@@ -46,6 +161,12 @@ pub struct ImageSummary {
     pub captured_at: Option<String>,
     pub width: u32,
     pub height: u32,
+    /// Null when file metadata has not been read; fields can be null after a read.
+    pub camera: Option<CameraSummary>,
+    /// Present only for a selected, successfully rendered thumbnail.
+    pub thumbnail: Option<SearchThumbnail>,
+    /// Present only when a selected thumbnail failed.
+    pub thumbnail_error: Option<SearchItemError>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -53,6 +174,8 @@ pub struct SearchResponse {
     pub images: Vec<ImageSummary>,
     /// Total matches before `limit`.
     pub total: usize,
+    pub thumbnail_limit: usize,
+    pub thumbnails_returned: usize,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -254,6 +377,8 @@ pub struct ImageDetail {
     pub label: Option<String>,
     pub flag: String,
     pub captured_at: Option<String>,
+    /// Null when file metadata has not been read; fields can be null after a read.
+    pub camera: Option<CameraSummary>,
     pub keywords: Vec<String>,
     /// 0 for the first catalog entry of a file, 1+ for virtual copies.
     pub variant: u32,
@@ -498,6 +623,51 @@ mod tests {
 
     fn decode(value: Value) -> DevelopRenderRequest {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn search_thumbnail_count_schema_and_deserialization_are_consistent() {
+        let schema = serde_json::to_value(schemars::schema_for!(SearchRequest)).unwrap();
+        let rules = &schema["properties"]["thumbnails"];
+        assert_eq!(rules["type"], json!("integer"));
+        assert_eq!(rules["minimum"], json!(0));
+        assert_eq!(rules["maximum"], json!(MAX_SEARCH_THUMBNAILS));
+        assert_eq!(rules["default"], json!(DEFAULT_SEARCH_THUMBNAILS));
+
+        let missing: SearchRequest = serde_json::from_value(json!({})).unwrap();
+        assert!(!missing.thumbnails.outside_range);
+        assert_eq!(missing.thumbnails.value, None);
+        for (value, expected) in [
+            (json!(0), Some(0)),
+            (json!(-0.0), Some(0)),
+            (json!(20), Some(20)),
+            (json!(12.0), Some(12)),
+            (json!(1e1), Some(10)),
+        ] {
+            let request: SearchRequest =
+                serde_json::from_value(json!({"thumbnails": value})).unwrap();
+            assert!(!request.thumbnails.outside_range);
+            assert_eq!(request.thumbnails.value, expected);
+        }
+        for value in [json!(-1), json!(21), json!(4_294_967_296u64)] {
+            let request: SearchRequest =
+                serde_json::from_value(json!({"thumbnails": value})).unwrap();
+            assert!(request.thumbnails.outside_range, "{value}");
+        }
+        for value in [
+            json!(null),
+            json!("many"),
+            json!(1.5),
+            json!(-1.5),
+            json!(21.5),
+            json!(true),
+            json!([]),
+        ] {
+            assert!(
+                serde_json::from_value::<SearchRequest>(json!({"thumbnails": value})).is_err(),
+                "{value}"
+            );
+        }
     }
 
     #[test]

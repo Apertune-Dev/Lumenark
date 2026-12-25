@@ -4,7 +4,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use lumenark_core::{ColorLabel, Description, EditGraph, Flag, ImageFormat, ImageId, ImageRef};
+use lumenark_core::{
+    CameraInfo, ColorLabel, Description, EditGraph, Flag, ImageFormat, ImageId, ImageRef,
+};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use tracing::{debug, info};
@@ -154,9 +156,9 @@ impl Catalog {
         self.conn.execute(
             "INSERT INTO images (id, path, variant, filename, width, height, format, file_hash, imported_at, captured_at, rating, label, flag, edit_graph,
                  title, caption, copyright, creator, latitude, longitude, has_capture_time,
-                 location_is_removed)
+                 location_is_removed, camera)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                 ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
+                 ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
             params![
                 image.id.to_string(),
                 image.path.to_string_lossy().to_string(),
@@ -180,6 +182,7 @@ impl Catalog {
                 description.location.map(|[_, longitude]| longitude),
                 image.has_capture_time,
                 description.location_is_removed,
+                image.camera.as_ref().map(serde_json::to_string).transpose()?,
             ],
         )?;
 
@@ -243,22 +246,27 @@ impl Catalog {
 
     /// Correct what is stored about a file, including its virtual copies. The capture time comes
     /// with whether it was stored in the file. It stays if the user described the photo.
+    /// `None` for the camera leaves the previous value unchanged, so metadata from a changed
+    /// file cannot be associated with the old file hash.
     pub fn update_file_info(
         &self,
         path: &Path,
         [width, height]: [u32; 2],
         (captured_at, is_known): (Option<chrono::NaiveDateTime>, bool),
+        camera: Option<&CameraInfo>,
     ) -> Result<(), CatalogError> {
         self.conn.execute(
             "UPDATE images SET width = ?1, height = ?2,
                  captured_at = IIF(has_own_description AND has_capture_time, captured_at, ?3),
-                 has_capture_time = ?4 OR (has_own_description AND has_capture_time)
-             WHERE path = ?5",
+                 has_capture_time = ?4 OR (has_own_description AND has_capture_time),
+                 camera = COALESCE(?5, camera)
+             WHERE path = ?6",
             params![
                 width,
                 height,
                 captured_at.map(|time| time.format(CAPTURE_TIME).to_string()),
                 is_known,
+                camera.map(serde_json::to_string).transpose()?,
                 path.to_string_lossy()
             ],
         )?;
@@ -456,7 +464,12 @@ impl Catalog {
         if count == 0 {
             return Err(CatalogError::ImageNotFound(old.display().to_string()));
         }
-        self.update_file_info(&new.path, new.size, (new.captured_at, new.has_capture_time))?;
+        self.update_file_info(
+            &new.path,
+            new.size,
+            (new.captured_at, new.has_capture_time),
+            Some(&new.camera),
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -485,13 +498,15 @@ pub struct NewFile {
     pub captured_at: Option<chrono::NaiveDateTime>,
     /// Whether the capture time is more than the date of the file.
     pub has_capture_time: bool,
+    /// Camera/lens metadata read from the replacement file.
+    pub camera: CameraInfo,
 }
 
 /// Columns needed by [`image_from_row`]. Excludes the potentially large edit graph.
 pub(crate) const IMAGE_COLUMNS: &str =
     "id, path, variant, filename, width, height, format, file_hash, imported_at, \
      captured_at, rating, label, flag, title, caption, copyright, creator, latitude, longitude,
-     has_capture_time, location_is_removed, \
+     has_capture_time, location_is_removed, camera, \
      (SELECT c.path FROM companions AS c WHERE c.photo_path = images.path) AS companion";
 
 /// Format of capture times. They have no time zone, because cameras rarely store it.
@@ -511,6 +526,11 @@ pub(crate) fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
     let flag: i8 = row.get("flag")?;
     let latitude: Option<f64> = row.get("latitude")?;
     let longitude: Option<f64> = row.get("longitude")?;
+    let camera = row
+        .get::<_, Option<String>>("camera")?
+        .map(|text| serde_json::from_str::<CameraInfo>(&text))
+        .transpose()
+        .map_err(invalid_text)?;
 
     Ok(ImageRef {
         id: image_id(&id)?,
@@ -542,6 +562,7 @@ pub(crate) fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
         flag: Flag::from_number(flag)
             .ok_or_else(|| invalid_text(format!("Unknown flag: {flag}")))?,
         has_capture_time: row.get("has_capture_time")?,
+        camera,
         description: Description {
             title: row.get("title")?,
             caption: row.get("caption")?,
@@ -674,6 +695,71 @@ mod tests {
         assert_eq!(retrieved.height, image.height);
         assert_eq!(retrieved.format, image.format);
         assert!(graph.layers.is_empty());
+    }
+
+    #[test]
+    fn test_camera_metadata_round_trip_and_variant_update() {
+        let catalog = Catalog::in_memory().unwrap();
+        let mut image = make_test_image("camera.jpg");
+        image.camera = Some(CameraInfo {
+            maker: Some("Canon".into()),
+            model: Some("EOS R5".into()),
+            lens: Some("RF 50mm".into()),
+        });
+        catalog.insert_image(&image).unwrap();
+        let copy = catalog.create_variant(image.id).unwrap();
+        assert_eq!(copy.camera, image.camera);
+
+        let empty = CameraInfo::default();
+        catalog
+            .update_file_info(&image.path, [6000, 4000], (None, false), Some(&empty))
+            .unwrap();
+        for id in [image.id, copy.id] {
+            let (stored, _) = catalog.get_image(id).unwrap();
+            assert_eq!(stored.camera, Some(empty.clone()));
+        }
+    }
+
+    #[test]
+    fn test_replace_file_refreshes_camera_for_every_variant() {
+        let catalog = Catalog::in_memory().unwrap();
+        let image = make_test_image("old.jpg");
+        catalog.insert_image(&image).unwrap();
+        let copy = catalog.create_variant(image.id).unwrap();
+        let camera = CameraInfo {
+            maker: Some("Nikon".into()),
+            model: Some("Z6".into()),
+            lens: None,
+        };
+        let new = NewFile {
+            path: PathBuf::from("/photos/new.jpg"),
+            format: ImageFormat::Jpeg,
+            file_hash: "new hash".into(),
+            size: [12, 8],
+            captured_at: None,
+            has_capture_time: false,
+            camera: camera.clone(),
+        };
+        catalog.replace_file(&image.path, &new).unwrap();
+
+        for id in [image.id, copy.id] {
+            let (stored, _) = catalog.get_image(id).unwrap();
+            assert_eq!(stored.camera, Some(camera.clone()));
+            assert_eq!(stored.path, new.path);
+        }
+    }
+
+    #[test]
+    fn test_damaged_camera_metadata_is_an_error() {
+        let catalog = Catalog::in_memory().unwrap();
+        let image = make_test_image("damaged-camera.jpg");
+        catalog.insert_image(&image).unwrap();
+        catalog
+            .conn
+            .execute("UPDATE images SET camera = '{'", [])
+            .unwrap();
+        assert!(catalog.get_image(image.id).is_err());
+        assert!(catalog.list_images().is_err());
     }
 
     #[test]

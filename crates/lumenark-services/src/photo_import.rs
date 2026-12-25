@@ -20,7 +20,7 @@ use crate::error::ServiceError;
 use crate::import::{capture_time, library_format};
 use crate::look_library::starting_profile;
 use crate::pairs::{fill_missing, pair_files};
-use crate::photo_metadata::{FoundMetadata, find_metadata};
+use crate::photo_metadata::{FoundMetadata, camera_info, find_metadata};
 use crate::sidecar::{self, metadata_of};
 use crate::starting_detail::starting_detail;
 use crate::usb_camera::{CameraConnection, CameraFile, StagingFolder, UsbCamera, find_usb_cameras};
@@ -595,6 +595,7 @@ impl ImportJob {
             let path = stored.path.clone();
             let mut image = ImageRef::new(path, width, height, format, file_hash);
             image.captured_at = captured_at;
+            image.camera = Some(camera_info(&info.shot));
             report.with_sidecar += usize::from(found.has_sidecar);
             report.failed_sidecars.extend(found.failed.take());
             for name in &found.foreign_edits {
@@ -679,6 +680,7 @@ impl ImportJob {
             size: [width, height],
             captured_at,
             has_capture_time,
+            camera: camera_info(&info.shot),
         };
         if let Err(e) = self.catalog.replace_file(photo, &file) {
             stored.discard();
@@ -1284,6 +1286,7 @@ mod tests {
         let kept = setup.path("library/a.png");
         let photo = setup.catalog.find_by_path(&kept).unwrap().unwrap();
         assert_eq!((photo.rating, photo.variant), (0, 0));
+        assert_eq!(photo.camera, Some(lumenark_core::CameraInfo::default()));
 
         // The photo and its virtual copy have the new file, and everything else stays.
         let new = setup.path("library/b.png");
@@ -1293,6 +1296,7 @@ mod tests {
             assert_eq!((&photo.path, photo.width, photo.height), (&new, 12, 8));
             assert_eq!(photo.file_hash, compute_file_hash(&new).unwrap());
             assert_eq!(photo.filename, "b.png");
+            assert_eq!(photo.camera, Some(lumenark_core::CameraInfo::default()));
         }
         let (photo, stored) = setup.catalog.get_image(id).unwrap();
         assert_eq!((photo.rating, stored), (4, graph));

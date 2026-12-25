@@ -13,6 +13,7 @@ use lumenark_core::FocusInfo;
 
 use crate::PhotoInfo;
 use crate::error::ImageError;
+use crate::lens::Shot;
 use crate::metadata::ExifInfo;
 
 /// More than any camera writes. Damaged files must not use much time or memory.
@@ -39,6 +40,7 @@ pub(crate) fn info(path: &Path) -> Result<PhotoInfo, ImageError> {
             location: facts.location,
             ..ExifInfo::default()
         },
+        shot: Shot::default(),
         focus: FocusInfo::default(),
         xmp: None,
         is_processed: false,

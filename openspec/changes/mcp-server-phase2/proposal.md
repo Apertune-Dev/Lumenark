@@ -48,9 +48,10 @@ library, and preset stores so writes cannot leave those views inconsistent.
 - `develop_export_render` and `lumenark://image/{id}/thumbnail`: active in
   [Phase 3](../mcp-server-phase3/), with an injected renderer, encoded-image
   service API, response limits, and a side-effect-free render workflow.
-- Camera/lens search filters and thumbnails in search results: the current
-  catalog does not persist those EXIF fields or thumbnail data. They must not be
-  simulated by decoding every search result.
+- Camera/lens search filters and thumbnails in search results: active in
+  [Phase 4](../mcp-server-phase4/), with persisted metadata and bounded inline
+  JPEGs. Legacy rows remain unread until opened with a matching hash or
+  replaced; search must not simulate missing metadata by decoding every result.
 - Export/import job tools and AI provider-routed tools, including shared job
   status and AI consent/routing infrastructure.
 - Desktop embedding and its settings UI, shared desktop/MCP state, Streamable

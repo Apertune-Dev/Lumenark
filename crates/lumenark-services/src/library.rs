@@ -911,6 +911,8 @@ struct Condition<'a> {
     filter: &'a PhotoFilter,
     /// Each word in lower case, and the photos with a keyword that contains it.
     words: Vec<(String, HashSet<ImageId>)>,
+    camera: String,
+    lens: String,
     first_day: Option<NaiveDate>,
 }
 
@@ -938,6 +940,8 @@ impl<'a> Condition<'a> {
             is_inverted: place == Place::Unsorted,
             filter,
             words: words.collect(),
+            camera: filter.camera.trim().to_lowercase(),
+            lens: filter.lens.trim().to_lowercase(),
             first_day: filter.from.max(last_days),
         }
     }
@@ -945,6 +949,20 @@ impl<'a> Condition<'a> {
     fn matches(&self, image: &ImageRef) -> bool {
         let filter = self.filter;
         let day = image.captured_at.map(|time| time.date());
+        let contains = |value: &Option<String>, needle: &str| {
+            value
+                .as_ref()
+                .is_some_and(|value| value.to_lowercase().contains(needle))
+        };
+        let camera_met = self.camera.is_empty()
+            || image.camera.as_ref().is_some_and(|camera| {
+                contains(&camera.maker, &self.camera) || contains(&camera.model, &self.camera)
+            });
+        let lens_met = self.lens.is_empty()
+            || image
+                .camera
+                .as_ref()
+                .is_some_and(|camera| contains(&camera.lens, &self.lens));
 
         // The place/membership check is always ANDed with the filter result.
         let in_place = self
@@ -978,6 +996,9 @@ impl<'a> Condition<'a> {
             !filter.labels.is_empty(),
             // Flag: active when set.
             filter.flag.is_some(),
+            // Camera and lens: active when their trimmed values are nonempty.
+            !self.camera.is_empty(),
+            !self.lens.is_empty(),
             // Date range: active when from or to is set.
             self.first_day.is_some() || filter.to.is_some(),
         ];
@@ -986,6 +1007,8 @@ impl<'a> Condition<'a> {
             image.rating >= filter.min_rating,
             image.label.is_some_and(|l| filter.labels.contains(&l)),
             filter.flag.is_none_or(|flag| image.flag == flag),
+            camera_met,
+            lens_met,
             self.first_day
                 .is_none_or(|first| day.is_some_and(|d| d >= first))
                 && filter.to.is_none_or(|to| day.is_some_and(|d| d <= to)),
@@ -1152,7 +1175,7 @@ fn remove<Id: Eq + Hash>(
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::ImageFormat;
+    use lumenark_core::{CameraInfo, ImageFormat};
 
     use super::*;
 
@@ -1367,6 +1390,109 @@ mod tests {
         };
         assert_eq!(shown(days), [ids[2], ids[1]]);
         assert!(!default().is_active());
+    }
+
+    #[test]
+    fn test_camera_and_lens_filters() {
+        let (catalog, mut library, ids) = library(&["a.jpg", "b.jpg", "c.jpg"]);
+        let set_camera = |library: &mut Library, id: ImageId, camera: Option<CameraInfo>| {
+            let image = library
+                .images
+                .iter_mut()
+                .find(|image| image.id == id)
+                .unwrap();
+            image.camera = camera;
+        };
+        set_camera(
+            &mut library,
+            ids[0],
+            Some(CameraInfo {
+                maker: Some("Canon".into()),
+                model: Some("EOS R5".into()),
+                lens: Some("RF 50mm f/1.2L".into()),
+            }),
+        );
+        set_camera(
+            &mut library,
+            ids[1],
+            Some(CameraInfo {
+                maker: Some("Nikon".into()),
+                model: Some("Z6".into()),
+                lens: None,
+            }),
+        );
+        // ids[2] remains unread (None), unlike ids[1]'s read but missing lens.
+        library.set_rating(&catalog, &ids[1..], 4).unwrap();
+
+        let shown = |filter: PhotoFilter| library.photos(Place::AllPhotos, &filter);
+        let default = PhotoFilter::default;
+        assert_eq!(
+            shown(PhotoFilter {
+                camera: "canon".into(),
+                ..default()
+            }),
+            [ids[0]]
+        );
+        assert_eq!(
+            shown(PhotoFilter {
+                camera: "eos r5".into(),
+                ..default()
+            }),
+            [ids[0]]
+        );
+        assert_eq!(
+            shown(PhotoFilter {
+                camera: "Z6".into(),
+                ..default()
+            }),
+            [ids[1]]
+        );
+        assert_eq!(
+            shown(PhotoFilter {
+                lens: "50MM".into(),
+                ..default()
+            }),
+            [ids[0]]
+        );
+        assert!(
+            shown(PhotoFilter {
+                lens: "24mm".into(),
+                ..default()
+            })
+            .is_empty()
+        );
+        assert!(
+            shown(PhotoFilter {
+                camera: "Canon".into(),
+                lens: "24mm".into(),
+                ..default()
+            })
+            .is_empty()
+        );
+
+        // OR still lets an unread legacy photo match through another condition.
+        let either = PhotoFilter {
+            camera: "Canon".into(),
+            min_rating: 4,
+            match_any: true,
+            ..default()
+        };
+        assert_eq!(shown(either.clone()), [ids[2], ids[1], ids[0]]);
+        assert!(
+            shown(PhotoFilter {
+                match_any: false,
+                ..either
+            })
+            .is_empty()
+        );
+
+        let whitespace = PhotoFilter {
+            camera: " ".into(),
+            lens: "\t".into(),
+            ..default()
+        };
+        assert!(!whitespace.is_active());
+        assert_eq!(shown(whitespace), [ids[2], ids[1], ids[0]]);
     }
 
     #[test]

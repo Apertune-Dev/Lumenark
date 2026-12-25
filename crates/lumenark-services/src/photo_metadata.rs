@@ -4,8 +4,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumenark_catalog::{Catalog, CatalogError, PhotoMetadata};
-use lumenark_core::{Description, EditGraph, StartingDetail};
-use lumenark_image::{PhotoInfo, photo_info};
+use lumenark_core::{CameraInfo, Description, EditGraph, StartingDetail};
+use lumenark_image::{PhotoInfo, Shot, photo_info};
 use tracing::warn;
 
 use crate::error::ServiceError;
@@ -27,6 +27,15 @@ pub(crate) struct FoundMetadata {
     pub foreign_edits: Vec<&'static str>,
     /// A sidecar that could not be read.
     pub failed: Option<FailedFile>,
+}
+
+/// Keep the file-derived camera subset that the catalog can search.
+pub(crate) fn camera_info(shot: &Shot) -> CameraInfo {
+    CameraInfo {
+        maker: shot.camera_maker.clone(),
+        model: shot.camera.clone(),
+        lens: shot.lens.clone(),
+    }
 }
 
 /// Read the sidecar of a photo, XMP inside of the photo, and its EXIF data.

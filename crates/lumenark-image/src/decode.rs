@@ -13,6 +13,7 @@ use crate::error::ImageError;
 use crate::focus::read_focus;
 use crate::gain_map::GainMap;
 use crate::heif;
+use crate::lens::Shot;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::metadata::{ExifInfo, Metadata, read_exif, tiff_profile, tiff_xmp};
@@ -156,8 +157,10 @@ fn format_of(path: &Path) -> Option<ImageFormat> {
 pub struct PhotoInfo {
     /// Width and height of the upright image. 0 for a video if it is not known.
     pub size: (u32, u32),
-    /// Capture time stored by the camera, in its time zone.
+    /// Capture time and other metadata stored by the camera, in its time zone.
     pub exif: ExifInfo,
+    /// Camera, lens, and exposure metadata stored by the camera.
+    pub shot: Shot,
     /// Where the camera focused.
     pub focus: FocusInfo,
     /// XMP inside of the file.
@@ -182,9 +185,11 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     let exif = read_exif(&mut decoder, path);
     let orientation = crate::metadata::Orientation::new(read_orientation(&mut decoder).to_exif());
     let (size, focus) = size_and_focus(decoder.dimensions(), orientation, exif.as_deref());
+    let shot = Metadata::new(exif.clone(), orientation).shot();
     Ok(PhotoInfo {
         size,
         exif: exif.map(ExifInfo::read).unwrap_or_default(),
+        shot,
         focus,
         xmp: decoder
             .xmp_metadata()

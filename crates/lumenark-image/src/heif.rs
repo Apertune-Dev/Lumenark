@@ -93,9 +93,11 @@ pub(crate) fn info(path: &Path) -> Result<PhotoInfo, ImageError> {
         let orientation = Orientation::new(file.orientation());
         let size = file.size().ok_or(HeifError::Damaged)?;
         let (size, focus) = size_and_focus(size, orientation, exif.as_deref());
+        let shot = Metadata::new(exif.clone(), orientation).shot();
         Ok(PhotoInfo {
             size,
             exif: exif.map(ExifInfo::read).unwrap_or_default(),
+            shot,
             focus,
             xmp: file.xmp().and_then(to_text),
             is_processed: false,
