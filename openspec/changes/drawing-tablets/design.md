@@ -50,7 +50,7 @@ buttons, phase }`. Like `lumenark-screen`, it keeps `unsafe` and the systems apa
 
 | System | Source | State today |
 |---|---|---|
-| Linux, Wayland | `tablet-v2` on the connection of the window, with an own event queue | No clicks, no pressure |
+| Linux, Wayland | `tablet-v2` on the connection of the window, with an own event queue | Was: no clicks, no pressure. Now implemented |
 | Linux, X11 | XInput 2 | Works like a mouse, without pressure |
 | Windows | Pointer messages. `winit` already passes on position and pressure. Eraser, buttons, and tilt need the messages themselves | Pressure arrives in `egui`, but is not used |
 | macOS | Tablet data of mouse events in AppKit | Works like a mouse, without pressure |
@@ -61,6 +61,10 @@ buttons, phase }`. Like `lumenark-screen`, it keeps `unsafe` and the systems apa
   `eframe` is called for the main window only.
 - On Wayland, asking for tablets means that no mouse events arrive for the pen. So `lumenark-pen` must
   also produce them for the whole interface: hover, click, drag, and right click.
+- Only one button of the pen counts at a time. So touching the tablet while moving the photo does not
+  paint, and pressing a button by accident does not end a stroke.
+- On GNOME, `winit` draws the title bars, and moves windows for the mouse only. The pen does nothing there.
+- The cursor of the pen is chosen with the protocol for cursor shapes. Desktops without it may show none.
 - On other systems, the mouse events of a pen stay as they are, and pressure is joined to them by time.
   No stroke may be painted twice.
 - All positions between two frames are used, so that fast strokes have no corners.
@@ -129,6 +133,6 @@ Drivers usually send keys as shortcuts, which work already. If the desktop repor
 | Risk | What to do |
 |---|---|
 | The driver of XPPen on Linux may present the pen as a mouse, which has no pressure | Find out first, with `libinput debug-tablet` and `libinput list-devices`. Document which driver to use |
-| Reading `tablet-v2` on the connection of `winit` was not tried in this app | Small trial before anything else. Otherwise, wait for `winit` 0.31, and suggest X11 (`env -u WAYLAND_DISPLAY lumenark`) until then |
+| Reading `tablet-v2` on the connection of `winit` works with a simulated tablet in Weston, but was not tried with a real one | Check by hand. Until then, X11 is a way out (`env -u WAYLAND_DISPLAY lumenark`) |
 | Two 4K previews may be too slow without a fast graphics card | The other window skips previews, see above |
 | No tablet is available to the automatic tests | Simulated events for the logic, and by-hand checks for each system |

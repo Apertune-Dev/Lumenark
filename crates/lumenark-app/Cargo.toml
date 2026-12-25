@@ -18,6 +18,7 @@ lumenark-ai = { path = "../lumenark-ai" }
 lumenark-catalog = { path = "../lumenark-catalog" }
 lumenark-core = { path = "../lumenark-core" }
 lumenark-image = { path = "../lumenark-image" }
+lumenark-pen = { path = "../lumenark-pen" }
 lumenark-services = { path = "../lumenark-services" }
 lumenark-screen = { path = "../lumenark-screen" }
 chrono = { workspace = true }

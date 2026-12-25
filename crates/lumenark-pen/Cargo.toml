@@ -1,0 +1,32 @@
+[package]
+name = "lumenark-pen"
+description = "Reads the pens of drawing tablets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Like the workspace, but `unsafe` is allowed in `wayland.rs`.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+undocumented_unsafe_blocks = "warn"
+
+[dependencies]
+raw-window-handle = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true }
+smithay-client-toolkit = { workspace = true }
+wayland-client = { workspace = true, features = ["dlopen", "system"] }
+wayland-protocols = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+wayland-protocols = { workspace = true, features = ["server"] }
+wayland-server = "0.31"

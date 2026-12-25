@@ -2,11 +2,13 @@
 
 ## 1. Find out with the Artist Ultra 16
 - [ ] Linux (Fedora, Wayland): how the pen, touch, and the ACK05 remote appear, with and without the driver of XPPen
-- [ ] Small trial that reads `tablet-v2` in both windows of Lumenark
+- [x] Small trial that reads `tablet-v2` in both windows of Lumenark
 
 ## 2. Pen input
-- [ ] Crate `lumenark-pen` with Wayland, so that the pen works like a mouse in the whole app
-- [ ] Pressure, eraser, buttons, and tilt on Wayland
+- [x] Crate `lumenark-pen` with Wayland, so that the pen works like a mouse in the whole app
+- [x] Pressure, eraser, buttons, and tilt on Wayland (the app uses all but pressure and tilt so far)
+- [x] Move the zoomed photo in the main window with the lower button of the pen or the middle mouse button
+- [ ] Title bars that the app draws itself, which GNOME needs
 - [ ] X11, Windows, and macOS
 
 ## 3. Brush

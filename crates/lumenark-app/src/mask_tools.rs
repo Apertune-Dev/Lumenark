@@ -8,6 +8,7 @@ use lumenark_services::{
     ImageSession, ServiceError, add_brush_stroke, extend_brush_stroke, set_mask_component_shape,
 };
 
+use crate::pen;
 use crate::screen_map::{ScreenMap, ellipse_axes};
 
 const HANDLE_RADIUS: f32 = 6.0;
@@ -126,7 +127,7 @@ impl Default for BrushSettings {
 pub struct MaskTools {
     pub tool: CanvasTool,
     pub brush: BrushSettings,
-    /// Whether strokes remove from the mask. Alt does the same for one stroke.
+    /// Whether strokes remove from the mask. Alt and the eraser of a pen do the same for one stroke.
     pub erase: bool,
     /// Whether to show the mask in red.
     pub show_mask: bool,
@@ -282,8 +283,9 @@ impl MaskTools {
             || response.clicked()
             || response.drag_stopped();
         let events = ui.input(|i| i.events.clone());
+        let is_eraser = pen::is_eraser(ui.ctx());
         for event in events.iter().filter(|_| is_own_press) {
-            outcome.changed |= self.paint_event(event, map, session, layer)?;
+            outcome.changed |= self.paint_event(event, is_eraser, map, session, layer)?;
         }
         // The release is missing if the window lost the focus.
         self.is_painting &= ui.input(|i| i.pointer.primary_down());
@@ -311,6 +313,7 @@ impl MaskTools {
     fn paint_event(
         &mut self,
         event: &Event,
+        is_eraser: bool,
         map: &ScreenMap,
         session: &mut ImageSession,
         layer: LayerId,
@@ -327,7 +330,7 @@ impl MaskTools {
                     radius: self.brush.size,
                     hardness: self.brush.hardness,
                     strength: self.brush.strength,
-                    erase: self.erase || modifiers.alt,
+                    erase: self.erase || modifiers.alt || is_eraser,
                 };
                 add_brush_stroke(session, layer, self.component, stroke)?;
                 self.is_painting = true;
