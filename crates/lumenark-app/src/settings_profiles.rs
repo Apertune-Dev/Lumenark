@@ -396,7 +396,7 @@ fn choose_new_file(name: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use crate::theme::ThemePreset;
+    use lumenark_services::theme::{Palette, Theme};
 
     use super::*;
 
@@ -405,7 +405,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut profiles = SettingsProfiles::load(dir.path().join("profiles.json"));
         let saved = Settings {
-            theme: ThemePreset::Light,
+            theme: Theme::built_in(Palette::Light),
             export_quality: 61,
             active_profile: Some("Other".into()),
             ..Settings::default()
@@ -421,7 +421,7 @@ mod tests {
         let profiles = SettingsProfiles::load(dir.path().join("profiles.json"));
         let started = profiles.at_start(Settings::default());
         assert_eq!(started.export_quality, 61);
-        assert!(started.theme == ThemePreset::Light);
+        assert!(started.theme == Theme::built_in(Palette::Light));
         assert_eq!(started.active_profile.as_deref(), Some("Light"));
         // Also after reading it from the file.
         assert!(profiles.store.presets()[0].is_used_in(&started, &IGNORED));

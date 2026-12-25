@@ -169,11 +169,12 @@ pub struct AppFiles {
     pub import_presets: PathBuf,
     pub layer_templates: PathBuf,
     pub settings_profiles: PathBuf,
+    pub themes: PathBuf,
 }
 
 impl AppFiles {
     /// Names in the backup, which do not depend on the system.
-    fn named(&self) -> [(&'static str, &Path); 6] {
+    fn named(&self) -> [(&'static str, &Path); 7] {
         [
             ("settings.json", &self.settings),
             ("presets.json", &self.presets),
@@ -181,6 +182,7 @@ impl AppFiles {
             ("import-presets.json", &self.import_presets),
             ("layer-templates.json", &self.layer_templates),
             ("settings-profiles.json", &self.settings_profiles),
+            ("themes.json", &self.themes),
         ]
     }
 
@@ -428,6 +430,7 @@ mod tests {
                 import_presets: dir.path().join("config/import-presets.json"),
                 layer_templates: dir.path().join("config/layer-templates.json"),
                 settings_profiles: dir.path().join("config/settings-profiles.json"),
+                themes: dir.path().join("config/themes.json"),
             };
             let backups = Backups::new(dir.path().join("default.lumcat"), files, &settings);
             Self {
@@ -550,6 +553,7 @@ mod tests {
             import_presets,
             layer_templates,
             settings_profiles,
+            themes,
         } = &setup.backups.files;
         let read = |path: &Path| std::fs::read_to_string(path).unwrap();
         let write = |text: &str| {
@@ -560,6 +564,7 @@ mod tests {
             std::fs::write(import_presets, format!("\"imports {text}\"")).unwrap();
             std::fs::write(layer_templates, format!("\"layers {text}\"")).unwrap();
             std::fs::write(settings_profiles, format!("\"profiles {text}\"")).unwrap();
+            std::fs::write(themes, format!("\"themes {text}\"")).unwrap();
         };
         let without = setup.backups.create(BackupKind::Manual).unwrap();
         write("old");
@@ -580,6 +585,7 @@ mod tests {
         assert_eq!(read(import_presets), "\"imports old\"");
         assert_eq!(read(layer_templates), "\"layers old\"");
         assert_eq!(read(settings_profiles), "\"profiles old\"");
+        assert_eq!(read(themes), "\"themes old\"");
         let previous = settings.with_file_name("settings.previous.json");
         assert_eq!(read(&previous), "\"settings new\"");
 

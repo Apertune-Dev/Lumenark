@@ -107,6 +107,7 @@ fallback. There is no release yet.
 | UI consistency | One settings window with pages, shortcuts that can be searched and exchanged, copying, presets, and reset for selected photos, and named history steps | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/ui-consistency/)) |
 | Quality of RAW photos | Sharpening and noise reduction by ISO value for new RAW photos, automatic removal of hot pixels, and sliders for purple and green fringes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/raw-quality/)) |
 | Smooth previews | Previews, layer thumbnails, and the histogram no longer block the window without a graphics card, and the histogram can show only the brightness | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/smooth-previews/)) |
+| Themes | Accent color, spacing, the gray around the photo, and text size can be chosen, saved as themes, and exchanged as files | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/themes/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -182,5 +183,5 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Plugins only add effects. Export formats, AI providers, and tools on the photo are missing | Unassigned |
 | Photos with effects of plugins are rendered on the CPU, so previews are slower | Unassigned |
 | Plugins are not a part of backups, and the example plugins are not a part of releases | Unassigned |
-| Themes cannot be changed: accent color, density, background of the photo, and font size are fixed | Unassigned |
+| Themes change colors and sizes, but not fonts. Text in graphs and on photos keeps its size when the spacing is compact | Unassigned |
 | The next layer cannot be selected with the keyboard | Unassigned |

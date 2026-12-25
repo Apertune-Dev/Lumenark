@@ -51,6 +51,7 @@ use crate::sidecar_writer::SidecarWriter;
 use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::tether::Tether;
 use crate::theme;
+use crate::theme_settings::ThemeSettings;
 use crate::thumbnail_textures::ThumbnailTextures;
 use crate::watch::Watch;
 
@@ -230,6 +231,7 @@ pub struct LumenarkApp {
     /// Whether the layers are also shown as nodes.
     pub(crate) node_view_open: bool,
     pub(crate) settings_profiles: SettingsProfiles,
+    pub(crate) theme_settings: ThemeSettings,
     pub(crate) plugin_window: PluginWindow,
 }
 
@@ -244,7 +246,7 @@ impl LumenarkApp {
         let (settings_file, settings) = SettingsFile::load(settings_path());
         let settings_profiles = SettingsProfiles::load(settings_profiles_path());
         let settings = settings_profiles.at_start(settings);
-        theme::apply_preset(&cc.egui_ctx, settings.theme);
+        theme::apply(&cc.egui_ctx, &settings.theme);
 
         let mut app = Self {
             catalog: None,
@@ -318,6 +320,7 @@ impl LumenarkApp {
             focus_points: FocusPoints::default(),
             focus_mode: None,
             settings_profiles,
+            theme_settings: ThemeSettings::load(themes_path()),
             plugin_window: PluginWindow::load(plugins_path()),
             look_panel: LookPanel::load(looks_path()),
             node_view_open: false,
@@ -922,6 +925,7 @@ impl LumenarkApp {
         // were created since.
         let settings = Settings { backup, ..settings };
         self.settings_profiles = SettingsProfiles::load(settings_profiles_path());
+        self.theme_settings = ThemeSettings::load(themes_path());
         self.preset_store = lumenark_services::PresetStore::load(presets_path());
         self.export_presets = lumenark_services::PresetStore::load(export_presets_path());
         self.import_presets = lumenark_services::PresetStore::load(import_presets_path());
@@ -940,7 +944,7 @@ impl LumenarkApp {
         self.settings_window.shortcuts.cancel();
         self.ai_registry = self.settings.ai.registry();
         self.ai_check = AiCheck::default();
-        theme::apply_preset(ctx, self.settings.theme);
+        theme::apply(ctx, &self.settings.theme);
         let before = std::mem::take(&mut self.status_message);
         let was_error = std::mem::replace(&mut self.status_is_error, false);
         self.apply_screen();
@@ -1511,7 +1515,7 @@ impl LumenarkApp {
         });
         let panel = egui::Panel::bottom("filmstrip")
             .resizable(false)
-            .exact_size(filmstrip::HEIGHT);
+            .exact_size(filmstrip::height(ui.ctx()));
         show_panel(ui, panel, is_shown && self.settings.show_filmstrip, |ui| {
             ui.add_space(4.0);
             self.ui_filmstrip(ui);
@@ -1628,6 +1632,7 @@ pub(crate) fn backup_files() -> AppFiles {
         import_presets: import_presets_path(),
         layer_templates: layer_templates_path(),
         settings_profiles: settings_profiles_path(),
+        themes: themes_path(),
     }
 }
 
@@ -1700,6 +1705,11 @@ fn settings_profiles_path() -> PathBuf {
     presets_path().with_file_name("settings-profiles.json")
 }
 
+/// Location of the user's themes.
+fn themes_path() -> PathBuf {
+    presets_path().with_file_name("themes.json")
+}
+
 /// Location of the user's layer templates.
 pub(crate) fn layer_templates_path() -> PathBuf {
     presets_path().with_file_name("layer-templates.json")
@@ -1709,6 +1719,7 @@ impl eframe::App for LumenarkApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
 
+        self.follow_keyboard_zoom(ctx);
         self.handle_finished_tasks(ctx);
         self.handle_tethering(ctx);
         self.handle_watched_photos(ctx);
