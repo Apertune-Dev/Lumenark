@@ -15,7 +15,7 @@ const FORMAT: &str = "lumenark-settings-profile";
 const VERSION: u32 = 1;
 
 /// Settings that only make sense on one computer. Files do not contain them.
-const LOCAL: [&str; 1] = ["backup"];
+const LOCAL: [&str; 2] = ["backup", "screens"];
 
 /// Where settings contain files or folders: the path, what to replace if it does not exist, and what
 /// it is for.

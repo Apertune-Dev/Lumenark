@@ -41,10 +41,10 @@ use crate::plugin_window::PluginWindow;
 use crate::preview::PreviewTexture;
 use crate::repair_search::RepairSharing;
 use crate::repair_tool::RepairTool;
-use crate::screen_colors::ScreenColors;
+use crate::screen_colors::WindowScreen;
 use crate::screen_map::ScreenMap;
 use crate::second_window::SecondWindow;
-use crate::settings::{Screen, Settings, SettingsFile, Tab, default_dock};
+use crate::settings::{Settings, SettingsFile, Tab, default_dock};
 use crate::settings_profiles::SettingsProfiles;
 use crate::settings_window::{SettingsPage, centered};
 use crate::shortcuts::ShortcutAction;
@@ -231,7 +231,7 @@ pub struct LumenarkApp {
     /// Exists while only the photo is shown.
     pub(crate) focus_mode: Option<FocusMode>,
     pub(crate) second_window: SecondWindow,
-    pub(crate) screen_colors: ScreenColors,
+    pub(crate) main_screen: WindowScreen,
     /// Whether the layers are also shown as nodes.
     pub(crate) node_view_open: bool,
     pub(crate) settings_profiles: SettingsProfiles,
@@ -252,6 +252,7 @@ impl LumenarkApp {
         let settings = settings_profiles.at_start(settings);
         theme::apply(&cc.egui_ctx, &settings.theme);
 
+        let main_screen = WindowScreen::new(cc);
         let mut app = Self {
             catalog: None,
             library: LibraryView::new(ThumbnailTextures::new(Thumbnails::new(thumbnail_path()))),
@@ -329,8 +330,8 @@ impl LumenarkApp {
             plugin_window: PluginWindow::load(plugins_path()),
             look_panel: LookPanel::load(looks_path()),
             node_view_open: false,
-            second_window: SecondWindow::new(cc.wgpu_render_state.clone()),
-            screen_colors: ScreenColors::new(cc),
+            second_window: SecondWindow::new(cc.wgpu_render_state.clone(), main_screen.another()),
+            main_screen,
         };
 
         app.library.layer_templates = app.layer_templates.names();
@@ -339,24 +340,6 @@ impl LumenarkApp {
         app.apply_soft_proof();
         use_starting_detail(app.settings.sharpens_new_raw);
         Ok(app)
-    }
-
-    /// Show photos with the colors of the screen that the user chose, unless the system
-    /// converts them.
-    pub(crate) fn apply_screen(&mut self) {
-        let screen = if self.screen_colors.are_converted() {
-            Screen::default()
-        } else {
-            self.settings.screen.clone()
-        };
-        let display = screen.display().unwrap_or_else(|e| {
-            self.show_error("Colors are shown as sRGB", &e);
-            self.settings.screen = Screen::default();
-            Default::default()
-        });
-        self.renderer.set_display(display);
-        self.invalidate_previews();
-        self.library.thumbnails.invalidate_all();
     }
 
     /// Apply or clear the soft proof transform on the renderer.
@@ -714,7 +697,7 @@ impl LumenarkApp {
     }
 
     /// Render everything that shows the photo again.
-    fn invalidate_previews(&mut self) {
+    pub(crate) fn invalidate_previews(&mut self) {
         self.preview.invalidate();
         self.preview_before.invalidate();
         self.second_window.preview.invalidate();
@@ -1764,12 +1747,10 @@ pub(crate) fn layer_templates_path() -> PathBuf {
 }
 
 impl eframe::App for LumenarkApp {
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
 
-        if self.screen_colors.update(ctx, frame) {
-            self.apply_screen();
-        }
+        self.follow_screen(ctx);
 
         self.follow_keyboard_zoom(ctx);
         self.handle_finished_tasks(ctx);

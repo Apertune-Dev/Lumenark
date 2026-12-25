@@ -75,7 +75,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-metadata` | EXIF/IPTC read and write | Planned |
 | `lumenark-plugin` | Reads plugins and runs them in a WebAssembly sandbox (ADR-031) | Exists |
 | `lumenark-tether` | Controls cameras with libgphoto2, which it loads when needed (ADR-030). Empty on Windows | Exists |
-| `lumenark-screen` | Asks the system whether it converts colors for the screen (ADR-034) | Exists |
+| `lumenark-screen` | Asks the system for the color profiles of screens, and whether it converts colors itself (ADR-034, ADR-035) | Exists |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |
 | `lumenark-mcp` | Reusable MCP server frontend (rmcp), currently headless stdio | Exists |

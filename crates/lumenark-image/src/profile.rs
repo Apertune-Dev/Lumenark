@@ -65,11 +65,15 @@ impl Profile {
             path: path.to_path_buf(),
             message: message.to_string(),
         };
-        let content = std::fs::read(path)?;
-        let profile = ColorProfile::new_from_slice(&content).map_err(|e| error(&e.to_string()))?;
+        Self::from_content(&std::fs::read(path)?).map_err(|message| error(&message))
+    }
+
+    /// Like [`read`](Self::read), for the content of a file. Fails with a message.
+    pub fn from_content(content: &[u8]) -> Result<Self, String> {
+        let profile = ColorProfile::new_from_slice(content).map_err(|e| e.to_string())?;
         Self::from_icc_profile(&profile)
             .or_else(|| Self::from_table_profile(&profile))
-            .ok_or_else(|| error("only RGB profiles are supported"))
+            .ok_or_else(|| "only RGB profiles are supported".to_string())
     }
 
     /// Approximate a table-based (LUT) profile by sampling a `moxcms` transform

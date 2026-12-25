@@ -11,6 +11,7 @@ use crate::app::{LumenarkApp, Module};
 use crate::canvas::ImageCanvas;
 use crate::icon;
 use crate::preview::PreviewTexture;
+use crate::screen_colors::WindowScreen;
 use crate::screen_map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
@@ -21,6 +22,8 @@ pub(crate) struct SecondWindow {
     /// Zoom and position, independent of the main window.
     pub canvas: ImageCanvas,
     pub preview: PreviewTexture,
+    /// Can be another one than that of the main window.
+    pub screen: WindowScreen,
     icon: Option<Arc<egui::IconData>>,
     /// The photo that is only opened to show it here, because it is selected in the Library.
     follows: Option<ImageId>,
@@ -29,11 +32,12 @@ pub(crate) struct SecondWindow {
 }
 
 impl SecondWindow {
-    pub fn new(render_state: Option<RenderState>) -> Self {
+    pub fn new(render_state: Option<RenderState>, screen: WindowScreen) -> Self {
         Self {
             is_open: false,
             canvas: ImageCanvas::full(),
             preview: PreviewTexture::new(render_state),
+            screen,
             icon: None,
             follows: None,
             tried: None,
@@ -121,6 +125,9 @@ impl LumenarkApp {
         let id = ViewportId::from_hash_of("second_window");
         ctx.show_viewport_immediate(id, builder, |ui, _| {
             let ctx = ui.ctx().clone();
+            if self.second_window.screen.update(&ctx) {
+                self.apply_second_screen();
+            }
             self.handle_second_window_keys(&ctx, is_blocked);
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)

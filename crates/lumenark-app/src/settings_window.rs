@@ -167,10 +167,12 @@ impl LumenarkApp {
             }
             SettingsPage::Color => {
                 title(ui, "Colors of the screen");
-                if self
-                    .settings
-                    .ui_screen(ui, self.screen_colors.are_converted())
-                {
+                let mut screens = vec![self.main_screen.screen().clone()];
+                if self.has_second_window() {
+                    screens.push(self.second_window.screen.screen().clone());
+                    screens.dedup_by(|a, b| a.id == b.id);
+                }
+                if self.settings.ui_screens(ui, &screens) {
                     self.apply_screen();
                 }
                 next_title(ui, "Soft proof");
