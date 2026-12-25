@@ -139,8 +139,11 @@ fn brush_strength(pieces: &[Piece], feather: f32, input: MaskInput) -> f32 {
             && y >= low[1] * height - outer
             && y <= high[1] * height + outer;
         if is_near {
-            let distance = distance_to_path(&piece.points, input);
-            stroke = stroke.max(fade(inner, outer, distance));
+            stroke = stroke.max(if piece.factors.is_empty() {
+                fade(inner, outer, distance_to_path(&piece.points, input))
+            } else {
+                pressed_strength(piece, inner, outer, input)
+            });
         }
         if piece.ends_stroke {
             let amount = stroke * piece.strength;
@@ -153,6 +156,38 @@ fn brush_strength(pieces: &[Piece], feather: f32, input: MaskInput) -> f32 {
         }
     }
     painted
+}
+
+/// Strength of a piece whose radius and strength change along the path. `inner` and `outer` belong
+/// to the full radius.
+///
+/// The points are checked as well, because a large one can reach further than the closest part of
+/// the path.
+fn pressed_strength(piece: &Piece, inner: f32, outer: f32, input: MaskInput) -> f32 {
+    let last = piece.points.len() - 1;
+    let in_pixels = |i: usize| [0, 1].map(|axis| piece.points[i][axis] * input.image_size[axis]);
+    let mut strongest = 0.0_f32;
+    for i in 0..=last {
+        let next = (i + 1).min(last);
+        let [start, end] = [i, next].map(in_pixels);
+        let [from_factors, to_factors] = [i, next].map(|i| piece.factors[i]);
+        let path = [end[0] - start[0], end[1] - start[1]];
+        let offset = [input.position[0] - start[0], input.position[1] - start[1]];
+        let length_squared = path[0] * path[0] + path[1] * path[1];
+        let mut along = 0.0;
+        if length_squared > 0.0 {
+            along = (offset[0] * path[0] + offset[1] * path[1]) / length_squared;
+            along = along.clamp(0.0, 1.0);
+        }
+        let [size, strength] =
+            [0, 1].map(|k| from_factors[k] + (to_factors[k] - from_factors[k]) * along);
+        let away = (offset[0] - along * path[0]).hypot(offset[1] - along * path[1]);
+        let on_path = fade(inner * size, outer * size, away) * strength;
+        let [size, strength] = from_factors;
+        let at_start = fade(inner * size, outer * size, offset[0].hypot(offset[1])) * strength;
+        strongest = strongest.max(on_path).max(at_start);
+    }
+    strongest
 }
 
 /// Distance in pixels to the closest point of a path.
@@ -307,6 +342,8 @@ mod tests {
             hardness: 0.5,
             strength: 1.0,
             erase,
+            sizes: Vec::new(),
+            strengths: Vec::new(),
         }
     }
 
@@ -332,6 +369,65 @@ mod tests {
             strokes.push(dot(false));
         }
         assert_close(at(&erased, 0.5, 0.5), 1.0);
+    }
+
+    #[test]
+    fn test_pressure_changes_a_brush() {
+        let painted = |sizes, strengths| {
+            let line = stroke(vec![[0.2, 0.5], [0.8, 0.5]], false);
+            let strokes = vec![BrushStroke {
+                sizes,
+                strengths,
+                ..line
+            }];
+            mask(vec![(MaskCombine::Add, MaskShape::Brush { strokes })])
+        };
+        let full = painted(vec![1.0, 1.0], vec![1.0, 1.0]);
+        let usual = painted(vec![], vec![]);
+        for (x, y) in [
+            (0.5, 0.5),
+            (0.5, 0.59),
+            (0.5, 0.65),
+            (0.12, 0.45),
+            (0.9, 0.5),
+        ] {
+            assert_close(at(&full, x, y), at(&usual, x, y));
+        }
+
+        let weaker = painted(vec![], vec![0.0, 1.0]);
+        assert_close(at(&weaker, 0.35, 0.5), 0.25);
+        assert_close(at(&weaker, 0.5, 0.59), 0.5);
+
+        // Points are close enough where the pressure changes, see `extend_brush_stroke`.
+        let part = |i: u8| f32::from(i) / 32.0;
+        let strokes = vec![BrushStroke {
+            strengths: (0..=32).map(part).collect(),
+            ..stroke(
+                (0..=32).map(|i| [0.2 + 0.6 * part(i), 0.5]).collect(),
+                false,
+            )
+        }];
+        let rising = mask(vec![(MaskCombine::Add, MaskShape::Brush { strokes })]);
+        let mut before = at(&rising, 0.2, 0.5);
+        for step in 1..=60_u8 {
+            let value = at(&rising, 0.2 + f32::from(step) / 100.0, 0.5);
+            assert!((0.0..0.04).contains(&(value - before)), "no visible steps");
+            before = value;
+        }
+
+        // In the middle, the radius is 12 pixels.
+        let thinner = painted(vec![0.2, 1.0], vec![]);
+        assert_close(at(&thinner, 0.5, 0.55), 1.0);
+        assert_close(at(&thinner, 0.5, 0.63), 0.0);
+        assert!(at(&thinner, 0.8, 0.63) > 0.5);
+        // The round end is complete behind the closest part of the path as well.
+        let short = vec![[0.5, 0.5], [0.51, 0.5]];
+        let strokes = vec![BrushStroke {
+            sizes: vec![0.1, 1.0],
+            ..stroke(short, false)
+        }];
+        let dot = mask(vec![(MaskCombine::Add, MaskShape::Brush { strokes })]);
+        assert_close(at(&dot, 0.47, 0.5), 1.0);
     }
 
     #[test]

@@ -73,6 +73,8 @@ fn stroke(points: Vec<[f32; 2]>) -> BrushStroke {
         hardness: 0.5,
         strength: 1.0,
         erase: false,
+        sizes: Vec::new(),
+        strengths: Vec::new(),
     }
 }
 
@@ -247,6 +249,56 @@ fn masks_can_be_edited_inside_groups() {
 }
 
 #[test]
+fn pressure_is_kept_at_each_point() {
+    let mut session = session(&["a"]);
+    let a = id(&session, "a");
+    let brush = MaskShape::Brush { strokes: vec![] };
+    add_mask_component(&mut session, a, MaskCombine::Add, brush).unwrap();
+    let start = BrushStroke {
+        strengths: vec![0.1],
+        ..stroke(vec![[0.1, 0.1]])
+    };
+    add_brush_stroke(&mut session, a, 0, start).unwrap();
+    let mut extend = |x: f32, strength: Option<f32>| {
+        let factors = PenFactors {
+            size: Some(0.5), // Not used by this stroke.
+            strength,
+        };
+        extend_brush_stroke(&mut session, a, 0, [x, 0.1], factors).unwrap()
+    };
+    assert!(!extend(0.1, Some(0.12)));
+    assert!(extend(0.1, Some(0.5)), "pressed harder without moving");
+    assert!(extend(0.3, Some(0.5)));
+    assert!(!extend(0.3, None));
+    assert!(extend(0.5, None));
+
+    let mask = layer(&session, "a").mask.as_ref().unwrap();
+    let MaskShape::Brush { strokes } = &mask.components[0].shape else {
+        panic!("not a brush");
+    };
+    assert_eq!(strokes[0].strengths, [0.1, 0.5, 0.5, 0.5]);
+    assert_eq!(strokes[0].points.len(), 4);
+    assert!(strokes[0].sizes.is_empty());
+
+    // A quick stroke has no visible steps.
+    let stronger = PenFactors {
+        size: None,
+        strength: Some(1.0),
+    };
+    assert!(extend_brush_stroke(&mut session, a, 0, [0.9, 0.1], stronger).unwrap());
+    let mask = layer(&session, "a").mask.as_ref().unwrap();
+    let MaskShape::Brush { strokes } = &mask.components[0].shape else {
+        panic!("not a brush");
+    };
+    let stroke = &strokes[0];
+    assert_eq!(stroke.points.len(), stroke.strengths.len());
+    let steps = stroke.strengths[3..].windows(2);
+    assert!(steps.clone().count() >= 16);
+    assert!(steps.map(|pair| pair[1] - pair[0]).all(|step| step < 0.032));
+    assert_eq!(stroke.points.last(), Some(&[0.9, 0.1]));
+}
+
+#[test]
 fn brush_strokes_go_to_the_chosen_component() {
     let mut session = session(&["a"]);
     let a = id(&session, "a");
@@ -256,8 +308,8 @@ fn brush_strokes_go_to_the_chosen_component() {
 
     add_brush_stroke(&mut session, a, 1, stroke(vec![[0.1, 0.1]])).unwrap();
     // 8×4 pixels: 0.012 of the height is only 0.006 of the width.
-    assert!(!extend_brush_stroke(&mut session, a, 1, [0.1, 0.112]).unwrap());
-    assert!(extend_brush_stroke(&mut session, a, 1, [0.112, 0.1]).unwrap());
+    assert!(!extend_brush_stroke(&mut session, a, 1, [0.1, 0.112], PenFactors::default()).unwrap());
+    assert!(extend_brush_stroke(&mut session, a, 1, [0.112, 0.1], PenFactors::default()).unwrap());
 
     let strokes_of = |session: &ImageSession, index: usize| {
         let mask = layer(session, "a").mask.as_ref().unwrap();

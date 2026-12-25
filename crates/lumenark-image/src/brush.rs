@@ -20,6 +20,8 @@ pub struct Piece {
     pub points: Vec<[f32; 2]>,
     /// Smallest and largest position of the points.
     pub bounds: [[f32; 2]; 2],
+    /// Parts of the radius and the strength at each point. Empty if the stroke is the same everywhere.
+    pub factors: Vec<[f32; 2]>,
     /// Fraction of the image width.
     pub radius: f32,
     /// Part of the radius with full strength.
@@ -112,6 +114,10 @@ pub fn prepare(mask: &Mask) -> Vec<Prepared> {
 
 fn split(stroke: &BrushStroke) -> Vec<Piece> {
     let last = stroke.points.len().saturating_sub(1);
+    let has_factors = !stroke.sizes.is_empty() || !stroke.strengths.is_empty();
+    let factors_at = |i: usize| {
+        [&stroke.sizes, &stroke.strengths].map(|values| values.get(i).copied().unwrap_or(1.0))
+    };
     let starts = (0..last.max(1)).step_by(SEGMENTS_PER_PIECE);
     starts
         .filter_map(|start| {
@@ -121,8 +127,10 @@ fn split(stroke: &BrushStroke) -> Vec<Piece> {
                 let pick_both = |a: [f32; 2], b: &[f32; 2]| [pick(a[0], b[0]), pick(a[1], b[1])];
                 points.iter().fold(points[0], pick_both)
             });
+            let factors = has_factors.then(|| (start..=end).map(factors_at).collect());
             Some(Piece {
                 points,
+                factors: factors.unwrap_or_default(),
                 bounds,
                 radius: stroke.radius,
                 hardness: stroke.hardness,
@@ -145,6 +153,8 @@ mod tests {
             hardness: 0.5,
             strength: 1.0,
             erase: false,
+            sizes: Vec::new(),
+            strengths: Vec::new(),
         }
     }
 

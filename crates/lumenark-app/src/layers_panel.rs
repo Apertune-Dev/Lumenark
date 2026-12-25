@@ -958,6 +958,12 @@ impl LumenarkApp {
             if let Some(strength) = slider(ui, "Strength", brush.strength) {
                 brush.strength = strength;
             }
+            if crate::pen::was_pressure_seen(ui.ctx()) {
+                ui.horizontal(|ui| {
+                    ui.label("Pen pressure");
+                    crate::pen_settings::ui_pressure_use(ui, &mut self.settings.pen.pressure);
+                });
+            }
             ui.weak("Drag on the photo to paint. [ and ] change the size.");
         }
     }

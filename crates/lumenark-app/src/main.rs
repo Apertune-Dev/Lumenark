@@ -46,6 +46,7 @@ mod mask_tools;
 mod missing_files;
 mod node_view;
 mod pen;
+mod pen_settings;
 mod plugin_window;
 mod preset_dialog;
 mod preview;

@@ -11,6 +11,7 @@ use lumenark_core::{
 };
 
 use crate::error::ServiceError;
+use crate::pen_pressure::PenFactors;
 use crate::session::ImageSession;
 
 // ─── Layer CRUD ────────────────────────────────────────────────────────
@@ -378,31 +379,67 @@ pub fn add_brush_stroke(
 /// Points that are too close to the previous one to make a visible difference
 /// are left out, because every point costs rendering time. Returns whether the
 /// point was added.
+///
+/// `factors` come from the pressure of a pen. They only matter if the stroke started with them.
 pub fn extend_brush_stroke(
     session: &mut ImageSession,
     layer_id: LayerId,
     index: usize,
     point: [f32; 2],
+    factors: PenFactors,
 ) -> Result<bool, ServiceError> {
     /// Smallest distance between points, as a fraction of the image width.
     const MIN_DISTANCE: f32 = 0.002;
     /// The same, as a fraction of the brush radius.
     const MIN_DISTANCE_IN_RADII: f32 = 0.1;
+    /// Largest change by pressure from point to point. A point covers everything around it, so
+    /// larger ones would be visible as steps.
+    const MAX_PRESSURE_CHANGE: f32 = 1.0 / 32.0;
+    /// Smallest change by pressure that is kept without moving.
+    const MIN_PRESSURE_CHANGE: f32 = 0.05;
 
     let [width, height] = session.photo_size().map(|side| side as f32);
     let strokes = find_strokes_mut(session, layer_id, index)?;
     let Some(stroke) = strokes.last_mut() else {
         return Ok(false);
     };
+    // Missing pressure stays as it was, for example when the pen is lifted.
+    let next = |values: &[f32], factor: Option<f32>| {
+        let last = *values.last()?;
+        Some((last, factor.unwrap_or(last)))
+    };
+    let size = next(&stroke.sizes, factors.size);
+    let strength = next(&stroke.strengths, factors.strength);
     if let Some(last) = stroke.points.last() {
         let across = point[0] - last[0];
         let down = (point[1] - last[1]) * height / width;
-        let needed = MIN_DISTANCE.max(stroke.radius * MIN_DISTANCE_IN_RADII);
-        if across.hypot(down) < needed {
+        let radius = stroke.radius * size.map_or(1.0, |(last, _)| last);
+        let needed = MIN_DISTANCE.max(radius * MIN_DISTANCE_IN_RADII);
+        let change = [size, strength]
+            .into_iter()
+            .flatten()
+            .map(|(last, new)| (new - last).abs())
+            .fold(0.0, f32::max);
+        let is_moved = across.hypot(down) >= needed;
+        if !is_moved && change < MIN_PRESSURE_CHANGE {
             return Ok(false);
+        }
+        if is_moved {
+            let start = *last;
+            let steps = (change / MAX_PRESSURE_CHANGE).ceil() as u8;
+            for step in 1..steps {
+                let part = f32::from(step) / f32::from(steps);
+                let between = |(from, to): (f32, f32)| from + (to - from) * part;
+                let place = [0, 1].map(|axis| between((start[axis], point[axis])));
+                stroke.points.push(place);
+                stroke.sizes.extend(size.map(between));
+                stroke.strengths.extend(strength.map(between));
+            }
         }
     }
     stroke.points.push(point);
+    stroke.sizes.extend(size.map(|(_, new)| new));
+    stroke.strengths.extend(strength.map(|(_, new)| new));
     Ok(true)
 }
 

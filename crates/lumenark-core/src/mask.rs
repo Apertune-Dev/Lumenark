@@ -122,4 +122,11 @@ pub struct BrushStroke {
     pub strength: f32,
     /// Whether this stroke erases (subtracts) rather than adds.
     pub erase: bool,
+    /// Part of the radius at each point, from 0.0 to 1.0, painted with the pressure of a pen.
+    /// Empty if the whole stroke has the full radius.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sizes: Vec<f32>,
+    /// Part of the strength at each point, like `sizes`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strengths: Vec<f32>,
 }

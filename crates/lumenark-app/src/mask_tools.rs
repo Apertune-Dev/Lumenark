@@ -5,7 +5,8 @@ use eframe::egui::{
 };
 use lumenark_core::{BrushStroke, LayerId, MaskShape};
 use lumenark_services::{
-    ImageSession, ServiceError, add_brush_stroke, extend_brush_stroke, set_mask_component_shape,
+    ImageSession, PenFactors, PenSettings, ServiceError, add_brush_stroke, extend_brush_stroke,
+    set_mask_component_shape,
 };
 
 use crate::pen;
@@ -122,6 +123,21 @@ impl Default for BrushSettings {
     }
 }
 
+/// What a pen does at the moment of an event.
+struct PenState<'a> {
+    settings: &'a PenSettings,
+    /// `None` for mice and pens without pressure.
+    pressure: Option<f32>,
+    is_eraser: bool,
+}
+
+impl PenState<'_> {
+    fn factors(&self) -> PenFactors {
+        let factors = self.pressure.map(|p| self.settings.factors(p));
+        factors.unwrap_or_default()
+    }
+}
+
 /// The mask component that is edited, and how.
 #[derive(Default)]
 pub struct MaskTools {
@@ -135,6 +151,8 @@ pub struct MaskTools {
     pub component: usize,
     /// Whether the current drag continues a stroke.
     is_painting: bool,
+    /// The smoothed end of a stroke that is painted with the pressure of a pen, on the photo.
+    pen_position: Option<[f32; 2]>,
     /// Where the user started to draw a line.
     line_start: Option<Pos2>,
     /// Whether the edited component is being drawn.
@@ -201,6 +219,7 @@ impl MaskTools {
         map: &ScreenMap,
         session: &mut ImageSession,
         layer: LayerId,
+        pen: &PenSettings,
     ) -> Result<Outcome, ServiceError> {
         let shape = session
             .graph()
@@ -213,7 +232,7 @@ impl MaskTools {
 
         match (shape, self.tool) {
             (Some(MaskShape::Brush { .. }), CanvasTool::Brush) => {
-                self.paint(&ui, area, map, session, layer)
+                self.paint(&ui, area, map, session, layer, pen)
             }
             (Some(MaskShape::LuminanceRange { smoothness, .. }), CanvasTool::PickLuminance) => {
                 self.pick_luminance(&ui, area, map, session, layer, smoothness)
@@ -271,6 +290,7 @@ impl MaskTools {
         map: &ScreenMap,
         session: &mut ImageSession,
         layer: LayerId,
+        settings: &PenSettings,
     ) -> Result<Outcome, ServiceError> {
         let response = ui
             .interact(area, ui.scope_id().with("brush"), Sense::click_and_drag())
@@ -282,10 +302,16 @@ impl MaskTools {
             || response.is_pointer_button_down_on()
             || response.clicked()
             || response.drag_stopped();
-        let events = ui.input(|i| i.events.clone());
-        let is_eraser = pen::is_eraser(ui.ctx());
-        for event in events.iter().filter(|_| is_own_press) {
-            outcome.changed |= self.paint_event(event, is_eraser, map, session, layer)?;
+        if is_own_press {
+            let is_eraser = pen::is_eraser(ui.ctx());
+            for (event, pressure) in pen::events_with_pressure(ui.ctx()) {
+                let pen = PenState {
+                    settings,
+                    pressure,
+                    is_eraser,
+                };
+                outcome.changed |= self.paint_event(&event, &pen, map, session, layer)?;
+            }
         }
         // The release is missing if the window lost the focus.
         self.is_painting &= ui.input(|i| i.pointer.primary_down());
@@ -313,7 +339,7 @@ impl MaskTools {
     fn paint_event(
         &mut self,
         event: &Event,
-        is_eraser: bool,
+        pen: &PenState,
         map: &ScreenMap,
         session: &mut ImageSession,
         layer: LayerId,
@@ -325,19 +351,32 @@ impl MaskTools {
                 pressed: true,
                 modifiers,
             } => {
+                let position = map.to_photo(*pos);
+                let pressure = pen.pressure.filter(|p| *p != pen::NO_PRESSURE);
+                self.pen_position = pressure.map(|_| position);
+                let factors = pressure
+                    .map(|p| pen.settings.factors(p))
+                    .unwrap_or_default();
                 let stroke = BrushStroke {
-                    points: vec![map.to_photo(*pos)],
+                    points: vec![position],
                     radius: self.brush.size,
                     hardness: self.brush.hardness,
                     strength: self.brush.strength,
-                    erase: self.erase || modifiers.alt || is_eraser,
+                    erase: self.erase || modifiers.alt || pen.is_eraser,
+                    sizes: factors.size.into_iter().collect(),
+                    strengths: factors.strength.into_iter().collect(),
                 };
                 add_brush_stroke(session, layer, self.component, stroke)?;
                 self.is_painting = true;
                 Ok(true)
             }
             Event::PointerMoved(pos) if self.is_painting => {
-                extend_brush_stroke(session, layer, self.component, map.to_photo(*pos))
+                let mut position = map.to_photo(*pos);
+                if let Some(last) = &mut self.pen_position {
+                    position = pen.settings.smooth(*last, position);
+                    *last = position;
+                }
+                extend_brush_stroke(session, layer, self.component, position, pen.factors())
             }
             Event::PointerButton {
                 pos,
@@ -346,7 +385,8 @@ impl MaskTools {
                 ..
             } if self.is_painting => {
                 self.is_painting = false;
-                extend_brush_stroke(session, layer, self.component, map.to_photo(*pos))
+                let position = map.to_photo(*pos);
+                extend_brush_stroke(session, layer, self.component, position, pen.factors())
             }
             _ => Ok(false),
         }
