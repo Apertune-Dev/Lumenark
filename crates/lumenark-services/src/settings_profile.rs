@@ -19,12 +19,17 @@ const LOCAL: [&str; 1] = ["backup"];
 
 /// Where settings contain files or folders: the path, what to replace if it does not exist, and what
 /// it is for.
-const PATHS: [(&str, &str, &str); 7] = [
+const PATHS: [(&str, &str, &str); 8] = [
     ("/screen/Profile", "/screen", "Color profile of the screen"),
     (
         "/soft_proof/profile",
         "/soft_proof",
         "Profile for soft proofing",
+    ),
+    (
+        "/export_color_space/profile",
+        "/export_color_space",
+        "Color profile for exports",
     ),
     ("/export_folder", "/export_folder", "Folder for exports"),
     (

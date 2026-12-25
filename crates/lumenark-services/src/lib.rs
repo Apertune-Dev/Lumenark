@@ -127,7 +127,9 @@ pub use library_steps::UndoneStep;
 pub use look_library::{CheckedLook, ImportedLook, LookFileKind, LookLibrary, LookPreviews};
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
-pub use lumenark_image::{BitDepth, EncodeOptions, Renderer, effect_problem, look_file_problem};
+pub use lumenark_image::{
+    BitDepth, EncodeOptions, OutputColor, Renderer, effect_problem, look_file_problem,
+};
 pub use lumenark_plugin::{Manifest, Parameter, ParameterKind, Plugin, PluginError};
 #[cfg(unix)]
 pub use lumenark_tether::{

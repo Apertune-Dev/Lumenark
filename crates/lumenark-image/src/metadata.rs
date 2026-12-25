@@ -7,7 +7,7 @@ use std::path::Path;
 use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
 use image::metadata::Orientation as FileOrientation;
-use lumenark_core::{ColorSpace, FocusInfo, MetadataParts, is_same_location};
+use lumenark_core::{FocusInfo, MetadataParts, is_same_location};
 
 use crate::lens::Shot;
 
@@ -177,14 +177,10 @@ impl Metadata {
     }
 
     /// State whether the colors are sRGB. Anything else is only described by a profile.
-    pub(crate) fn with_color_space(&self, color_space: ColorSpace) -> Self {
+    pub(crate) fn with_color_space(&self, is_srgb: bool) -> Self {
         let mut result = self.clone();
         if let Some(exif) = &mut result.exif {
-            let value = if color_space == ColorSpace::Srgb {
-                1
-            } else {
-                u16::MAX
-            };
+            let value = if is_srgb { 1 } else { u16::MAX };
             // The value is missing in many files, and optional.
             let _ = replace_color_space(exif, value);
         }
@@ -481,9 +477,22 @@ pub(crate) fn read_exif(decoder: &mut impl ImageDecoder, path: &Path) -> Option<
 
 /// XMP of a TIFF file. The decoder of `image` refuses it if the image is smaller.
 pub(crate) fn tiff_xmp(path: &Path) -> Option<Vec<u8>> {
+    tiff_bytes(path, tiff::tags::Tag::Unknown(crate::tiff_file::XMP))
+}
+
+/// The color profile of a TIFF file. Those of printers can be larger than a small image, which the
+/// decoder of `image` refuses as well.
+pub(crate) fn tiff_profile(path: &Path) -> Option<Vec<u8>> {
+    tiff_bytes(path, tiff::tags::Tag::IccProfile)
+}
+
+fn tiff_bytes(path: &Path, tag: tiff::tags::Tag) -> Option<Vec<u8>> {
+    /// In memory, where every byte needs much more space than in the file.
+    const LIMIT: usize = 512 << 20;
+    let mut limits = tiff::decoder::Limits::default();
+    limits.ifd_value_size = LIMIT;
     let file = std::io::BufReader::new(File::open(path).ok()?);
-    let mut decoder = tiff::decoder::Decoder::new(file).ok()?;
-    let tag = tiff::tags::Tag::Unknown(crate::tiff_file::XMP);
+    let mut decoder = tiff::decoder::Decoder::new(file).ok()?.with_limits(limits);
     decoder.get_tag(tag).ok()?.into_u8_vec().ok()
 }
 

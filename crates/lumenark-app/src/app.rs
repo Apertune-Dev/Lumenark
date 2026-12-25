@@ -371,7 +371,7 @@ impl LumenarkApp {
             self.renderer.set_proof(None, false);
             return;
         };
-        match lumenark_image::ProofTransform::new(path, settings.intent.to_image()) {
+        match lumenark_image::ProofTransform::new(path, settings.intent) {
             Ok(proof) => {
                 self.renderer.set_proof(Some(proof), settings.gamut_warning);
             }

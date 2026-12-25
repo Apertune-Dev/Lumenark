@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use lumenark_catalog::Catalog;
 use lumenark_core::{
-    ColorSpace, ExportMetadata, ImageFormat, OutputSharpening, ResizeTarget, SharpenPreset,
-    WatermarkSettings,
+    ColorSpace, ExportColor, ExportMetadata, ImageFormat, OutputSharpening, ResizeTarget,
+    SharpenPreset, WatermarkSettings,
 };
 use serde::{Deserialize, Serialize};
 
@@ -28,7 +28,7 @@ pub struct ExportPreset {
     /// Whether PNG and TIFF have 16 bits per channel instead of 8.
     pub is_16_bits: bool,
     /// Target color space.
-    pub color_space: ColorSpace,
+    pub color_space: ExportColor,
     /// Optional resize applied before encoding.
     pub resize: Option<ResizeTarget>,
     /// Optional output sharpening applied after resizing, before encoding.
@@ -110,7 +110,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Tiff,
             jpeg_quality: 95,
             is_16_bits: true,
-            color_space: ColorSpace::ProPhotoRgb,
+            color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
             resize: None,
             output_sharpening: None,
             overwrite_policy: OverwritePolicy::Rename,
@@ -124,7 +124,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 80,
             is_16_bits: false,
-            color_space: ColorSpace::Srgb,
+            color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(1080)),
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
@@ -141,7 +141,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 85,
             is_16_bits: false,
-            color_space: ColorSpace::Srgb,
+            color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(2048)),
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
@@ -158,7 +158,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Webp,
             jpeg_quality: 85,
             is_16_bits: false,
-            color_space: ColorSpace::Srgb,
+            color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(2048)),
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
@@ -175,7 +175,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Tiff,
             jpeg_quality: 95,
             is_16_bits: true,
-            color_space: ColorSpace::AdobeRgb,
+            color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
             resize: None,
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::PrintGlossy,
@@ -192,7 +192,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 95,
             is_16_bits: false,
-            color_space: ColorSpace::AdobeRgb,
+            color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
             resize: None,
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::PrintGlossy,
@@ -209,7 +209,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 75,
             is_16_bits: false,
-            color_space: ColorSpace::Srgb,
+            color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(1024)),
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
@@ -226,7 +226,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Dng,
             jpeg_quality: 95,
             is_16_bits: true,
-            color_space: ColorSpace::ProPhotoRgb,
+            color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
             resize: None,
             output_sharpening: None,
             overwrite_policy: OverwritePolicy::Rename,
@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(instagram.format, ImageFormat::Jpeg);
         assert_eq!(instagram.jpeg_quality, 80);
         assert_eq!(instagram.resize, Some(ResizeTarget::LongEdge(1080)));
-        assert_eq!(instagram.color_space, ColorSpace::Srgb);
+        assert_eq!(instagram.color_space, ExportColor::default());
     }
 
     #[test]

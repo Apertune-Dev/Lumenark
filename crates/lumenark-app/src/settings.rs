@@ -6,12 +6,14 @@ use std::path::PathBuf;
 use eframe::egui;
 use egui_dock::{DockState, NodeIndex};
 use lumenark_core::{
-    ColorSpace, ImageFormat, OutputSharpening, ResizeTarget, SharpenPreset, WatermarkColor,
-    WatermarkConfig, WatermarkPosition, WatermarkSettings,
+    ColorSpace, ExportColor, ImageFormat, OutputSharpening, RenderingIntent, ResizeTarget,
+    SharpenPreset, WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings,
 };
 use lumenark_image::{Display, ImageError, Profile};
 use lumenark_services::theme::Theme;
-use lumenark_services::{BackupSettings, BitDepth, EncodeOptions, ExportPreset, SidecarSettings};
+use lumenark_services::{
+    BackupSettings, BitDepth, EncodeOptions, ExportPreset, OutputColor, SidecarSettings,
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
@@ -46,7 +48,7 @@ pub struct Settings {
     pub export_quality: u8,
     /// Whether PNG and TIFF exports have 16 bits per channel instead of 8.
     pub export_16_bits: bool,
-    pub export_color_space: ColorSpace,
+    pub export_color_space: ExportColor,
     /// Optional resize applied on export, before encoding.
     pub export_resize: Option<ResizeTarget>,
     /// Output sharpening preset for exports; None turns it off.
@@ -86,34 +88,6 @@ pub struct Settings {
     pub shortcuts: crate::shortcuts::Shortcuts,
 }
 
-/// Rendering intent for soft proofing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum ProofIntent {
-    /// Compresses the whole gamut so that all colors fit.
-    #[default]
-    Perceptual,
-    /// Keeps in-gamut colors exact and clips out-of-gamut colors.
-    RelativeColorimetric,
-}
-
-impl ProofIntent {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Perceptual => "Perceptual",
-            Self::RelativeColorimetric => "Relative colorimetric",
-        }
-    }
-
-    pub const ALL: [Self; 2] = [Self::Perceptual, Self::RelativeColorimetric];
-
-    pub(crate) fn to_image(self) -> lumenark_image::ProofIntent {
-        match self {
-            Self::Perceptual => lumenark_image::ProofIntent::Perceptual,
-            Self::RelativeColorimetric => lumenark_image::ProofIntent::RelativeColorimetric,
-        }
-    }
-}
-
 /// Soft proofing settings: simulating a printer profile in the preview.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -123,7 +97,7 @@ pub struct SoftProofSettings {
     /// Path of the printer ICC profile.
     pub profile: Option<PathBuf>,
     /// Rendering intent for the proof transform.
-    pub intent: ProofIntent,
+    pub intent: RenderingIntent,
     /// Whether to highlight colors the printer cannot reproduce.
     pub gamut_warning: bool,
 }
@@ -187,7 +161,7 @@ impl Default for Settings {
             export_format: ImageFormat::Jpeg,
             export_quality: 90,
             export_16_bits: true,
-            export_color_space: ColorSpace::Srgb,
+            export_color_space: ExportColor::default(),
             export_resize: None,
             export_sharpen_preset: None,
             export_sharpen_amount: 30.0,
@@ -226,7 +200,7 @@ impl Settings {
             format: self.export_format,
             jpeg_quality: self.export_quality,
             is_16_bits: self.export_16_bits,
-            color_space: self.export_color_space,
+            color_space: self.export_color_space.clone(),
             resize: self.export_resize,
             output_sharpening: self.output_sharpening(),
             overwrite_policy: self.export_overwrite_policy,
@@ -241,7 +215,7 @@ impl Settings {
         self.export_format = preset.format;
         self.export_quality = preset.jpeg_quality;
         self.export_16_bits = preset.is_16_bits;
-        self.export_color_space = preset.color_space;
+        self.export_color_space = preset.color_space.clone();
         self.export_resize = preset.resize;
         self.export_sharpen_preset = preset.output_sharpening.map(|s| s.preset);
         if let Some(sharpening) = preset.output_sharpening {
@@ -302,7 +276,7 @@ impl Settings {
                 egui::ComboBox::from_id_salt("proof intent")
                     .selected_text(self.soft_proof.intent.name())
                     .show_ui(ui, |ui| {
-                        for intent in ProofIntent::ALL {
+                        for intent in RenderingIntent::ALL {
                             ui.selectable_value(&mut self.soft_proof.intent, intent, intent.name());
                         }
                     });
@@ -352,11 +326,12 @@ impl Settings {
         egui::ComboBox::from_id_salt("screen")
             .selected_text(name)
             .show_ui(ui, |ui| {
-                // No screen can show ProPhoto RGB.
-                let color_spaces = ColorSpace::ALL
-                    .into_iter()
-                    .filter(|color_space| *color_space != ColorSpace::ProPhotoRgb);
-                for color_space in color_spaces {
+                // Screens cannot show all colors of the larger ones.
+                for color_space in [
+                    ColorSpace::Srgb,
+                    ColorSpace::DisplayP3,
+                    ColorSpace::AdobeRgb,
+                ] {
                     let screen = Screen::Standard(color_space);
                     ui.selectable_value(&mut self.screen, screen, color_space.name());
                 }
@@ -377,16 +352,23 @@ impl Settings {
         }
     }
 
-    pub fn encode_options(&self) -> EncodeOptions {
-        EncodeOptions {
+    /// Fails if the color profile cannot be used.
+    pub fn encode_options(&self) -> Result<EncodeOptions, ImageError> {
+        // Copies of the original keep their colors.
+        let color = if self.export_format == ImageFormat::Dng {
+            &ExportColor::default()
+        } else {
+            &self.export_color_space
+        };
+        Ok(EncodeOptions {
             jpeg_quality: self.export_quality,
-            color_space: self.export_color_space,
+            color: OutputColor::new(color)?,
             bit_depth: if self.export_16_bits {
                 BitDepth::Sixteen
             } else {
                 BitDepth::Eight
             },
-        }
+        })
     }
 
     /// Output sharpening for an export, or None when it is off.
@@ -574,7 +556,7 @@ mod tests {
         settings.show_filmstrip = false;
         settings.reads_ahead = false;
         settings.develop_tab = DevelopTab::Lens;
-        settings.export_color_space = ColorSpace::AdobeRgb;
+        settings.export_color_space = ExportColor::Standard(ColorSpace::AdobeRgb);
         settings.export_sharpen_preset = Some(SharpenPreset::PrintMatte);
         settings.export_sharpen_amount = 45.0;
         settings.screen = Screen::Profile("screen.icc".into());
@@ -597,7 +579,7 @@ mod tests {
         assert!(!restored.show_filmstrip);
         assert!(!restored.reads_ahead);
         assert_eq!(restored.develop_tab, DevelopTab::Lens);
-        assert_eq!(restored.export_color_space, ColorSpace::AdobeRgb);
+        assert_eq!(restored.export_color_space, settings.export_color_space);
         assert_eq!(
             restored.export_sharpen_preset,
             Some(SharpenPreset::PrintMatte)

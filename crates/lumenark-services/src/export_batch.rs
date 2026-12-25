@@ -228,7 +228,7 @@ impl ExportRun {
         destination: &Path,
     ) -> Result<ExportJob, ServiceError> {
         let policy = self.overwrite_policy;
-        let options = self.options;
+        let options = self.options.clone();
         let job =
             ExportJob::with_resize(catalog, session, destination, options, self.resize, policy)?;
         Ok(job
@@ -263,7 +263,7 @@ impl ExportRun {
 mod tests {
     use image::{Rgb, RgbImage};
     use lumenark_core::ColorSpace;
-    use lumenark_image::BitDepth;
+    use lumenark_image::{BitDepth, OutputColor};
 
     use super::*;
     use crate::import::open_image;
@@ -309,7 +309,7 @@ mod tests {
         fn batch(&self, items: &[ExportItem], overwrite_policy: OverwritePolicy) -> ExportBatch {
             let run = ExportRun {
                 options: EncodeOptions {
-                    color_space: ColorSpace::Srgb,
+                    color: OutputColor::Standard(ColorSpace::Srgb),
                     jpeg_quality: 90,
                     bit_depth: BitDepth::Eight,
                 },

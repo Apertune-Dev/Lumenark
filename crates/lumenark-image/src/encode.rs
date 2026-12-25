@@ -11,14 +11,14 @@ use image::codecs::png::PngEncoder;
 use image::error::EncodingError;
 use image::{ImageEncoder, RgbImage};
 use image_webp::WebPEncoder;
-use lumenark_core::{ColorSpace, ImageFormat};
+use lumenark_core::ImageFormat;
 use tracing::debug;
 
 use crate::embed_xmp;
 use crate::error::ImageError;
 use crate::linear_image::LinearImage;
 use crate::metadata::Metadata;
-use crate::profile::{Encoder, icc_data};
+use crate::output_color::OutputColor;
 use crate::tiff_file;
 
 /// Bits per channel of PNG and TIFF files.
@@ -32,10 +32,10 @@ pub enum BitDepth {
 }
 
 /// How to write an image file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct EncodeOptions {
     /// Colors that the file does not contain are clipped.
-    pub color_space: ColorSpace,
+    pub color: OutputColor,
     /// Quality of JPEG and AVIF files, from 1 to 100.
     pub jpeg_quality: u8,
     /// Bits per channel of PNG and TIFF files. JPEG files always have 8.
@@ -122,14 +122,14 @@ fn write_image(
     options: EncodeOptions,
     writer: &mut (impl Write + Seek),
 ) -> image::ImageResult<()> {
-    let metadata = metadata.with_color_space(options.color_space);
-    let profile = icc_data(options.color_space);
-    let encoder = Encoder::of(options.color_space);
+    let metadata = metadata.with_color_space(options.color.is_srgb());
+    let profile = options.color.icc_data();
+    let encoder = options.color.encoder();
     match format {
         ImageFormat::Jpeg => {
             // JPEG has no alpha channel.
             let rgb: RgbImage =
-                image::DynamicImage::ImageRgba8(image.encode_8(&encoder)).into_rgb8();
+                image::DynamicImage::ImageRgba8(image.encode_file_8(&encoder)).into_rgb8();
             let mut file = Vec::new();
             let mut jpeg = JpegEncoder::new_with_quality(&mut file, options.jpeg_quality);
             add_metadata(&mut jpeg, metadata.jpeg_exif(), profile)?;
@@ -139,7 +139,7 @@ fn write_image(
         ImageFormat::Webp => {
             // The image crate's WebP encoder is lossless-only (VP8L).
             // Lossy WebP would need libwebp bindings; tracked as a future enhancement.
-            let rgba = image.encode_8(&encoder);
+            let rgba = image.encode_file_8(&encoder);
             let mut webp = WebPEncoder::new(writer);
             // Empty blocks are not written.
             webp.set_icc_profile(profile.unwrap_or_default());
@@ -154,7 +154,7 @@ fn write_image(
             // Tracking: docs/roadmap.md known gaps. A future change could use
             // libavif bindings for more.
             // Speed 4 matches the `cavif` default: a reasonable size/time tradeoff.
-            let rgba = image.encode_8(&encoder);
+            let rgba = image.encode_file_8(&encoder);
             let mut file = Vec::new();
             let mut avif = AvifEncoder::new_with_speed_quality(&mut file, 4, options.jpeg_quality);
             if let Some(exif) = metadata.exif() {
@@ -186,8 +186,8 @@ fn write_image(
             let mut png = PngEncoder::new(&mut file);
             add_metadata(&mut png, metadata.exif(), profile)?;
             match options.bit_depth {
-                BitDepth::Eight => image.encode_8(&encoder).write_with_encoder(png),
-                BitDepth::Sixteen => image.encode_16(&encoder).write_with_encoder(png),
+                BitDepth::Eight => image.encode_file_8(&encoder).write_with_encoder(png),
+                BitDepth::Sixteen => image.encode_file_16(&encoder).write_with_encoder(png),
             }?;
             write_with_xmp(file, &metadata, format, writer)
         }
@@ -298,9 +298,11 @@ fn detect_format(path: &Path) -> Result<ImageFormat, ImageError> {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::MetadataParts;
+    use lumenark_core::{ColorSpace, MetadataParts};
 
     use super::*;
+    use crate::output_color::FileEncoder;
+    use crate::profile::{Encoder, icc_data};
 
     #[test]
     fn test_copy_file() {
@@ -319,7 +321,7 @@ mod tests {
     fn with_quality(jpeg_quality: u8) -> EncodeOptions {
         EncodeOptions {
             jpeg_quality,
-            color_space: ColorSpace::Srgb,
+            color: OutputColor::Standard(ColorSpace::Srgb),
             bit_depth: BitDepth::Eight,
         }
     }
@@ -452,7 +454,7 @@ mod tests {
             let image = RgbaImage::from_pixel(20, 10, Rgba([0, 0, 255, alpha])).into();
             for color_space in ColorSpace::ALL {
                 let options = EncodeOptions {
-                    color_space,
+                    color: OutputColor::Standard(color_space),
                     ..with_quality(80)
                 };
                 encode_image(&image, &Metadata::default(), &path, options).unwrap();
@@ -464,6 +466,32 @@ mod tests {
                     .count();
                 assert_eq!(count, 1, "{color_space:?}");
             }
+        }
+    }
+
+    #[test]
+    fn test_files_with_an_own_table_profile_look_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("own.icc");
+        std::fs::write(&profile, crate::output_color::tests::table_profile()).unwrap();
+        let color = lumenark_core::ExportColor::Profile(lumenark_core::ExportProfile {
+            path: profile,
+            intent: lumenark_core::RenderingIntent::Perceptual,
+        });
+        let color = OutputColor::new(&color).unwrap();
+        let expected = [200, 60, 40, 255];
+        let image = RgbaImage::from_pixel(20, 10, Rgba(expected)).into();
+        for name in ["a.jpg", "a.png", "a.tif", "a.webp"] {
+            let path = dir.path().join(name);
+            let options = EncodeOptions {
+                color: color.clone(),
+                ..with_quality(95)
+            };
+            encode_image(&image, &Metadata::default(), &path, options).unwrap();
+            let actual = crate::decode_image(&path).unwrap().image.to_rgba8();
+            let actual = actual.get_pixel(5, 5).0;
+            let is_same = actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 4);
+            assert!(is_same, "{name}: {actual:?}");
         }
     }
 
@@ -491,7 +519,7 @@ mod tests {
             Rgba16Image::from_fn(4, 1, |x, _| Rgba([30000 + x as u16 * 40, 0, 65535, 65535]));
         let options = EncodeOptions {
             jpeg_quality: 90,
-            color_space: ColorSpace::Srgb,
+            color: OutputColor::Standard(ColorSpace::Srgb),
             bit_depth: BitDepth::Sixteen,
         };
         encode_image(&image.into(), &Metadata::default(), &path, options).unwrap();
@@ -648,7 +676,7 @@ mod tests {
             for name in ["export.jpg", "export.png"] {
                 let path = dir.path().join(name);
                 let options = EncodeOptions {
-                    color_space,
+                    color: OutputColor::Standard(color_space),
                     ..with_quality(90)
                 };
                 encode_image(&decoded.image, &decoded.metadata, &path, options).unwrap();
@@ -676,7 +704,7 @@ mod tests {
         ] {
             let path = dir.path().join("export.png");
             let options = EncodeOptions {
-                color_space,
+                color: OutputColor::Standard(color_space),
                 jpeg_quality: 90,
                 bit_depth: BitDepth::Sixteen,
             };
@@ -701,7 +729,7 @@ mod tests {
         let decoded = crate::decode_image(&original).unwrap();
         let path = dir.path().join("export.tif");
         let options = EncodeOptions {
-            color_space: ColorSpace::ProPhotoRgb,
+            color: OutputColor::Standard(ColorSpace::ProPhotoRgb),
             jpeg_quality: 90,
             bit_depth: BitDepth::Sixteen,
         };
@@ -714,7 +742,7 @@ mod tests {
         assert_eq!(profile, icc_data(ColorSpace::ProPhotoRgb).unwrap());
         let expected = decoded
             .image
-            .encode_16(&Encoder::of(ColorSpace::ProPhotoRgb));
+            .encode_file_16(&FileEncoder::Curves(Encoder::of(ColorSpace::ProPhotoRgb)));
         let DecodingResult::U16(pixels) = file.read_image().unwrap() else {
             panic!("not 16 bits");
         };
