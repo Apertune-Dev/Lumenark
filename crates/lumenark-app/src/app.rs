@@ -367,11 +367,11 @@ impl LumenarkApp {
             self.invalidate_previews();
             return;
         }
-        let Some(path) = &settings.profile else {
+        let Some(printer) = settings.printer() else {
             self.renderer.set_proof(None, false);
             return;
         };
-        match lumenark_image::ProofTransform::new(path, settings.intent) {
+        match lumenark_image::ProofTransform::new(&printer) {
             Ok(proof) => {
                 self.renderer.set_proof(Some(proof), settings.gamut_warning);
             }
@@ -1680,6 +1680,7 @@ pub(crate) fn backup_files() -> AppFiles {
             looks: looks_path(),
             plugins: plugins_path(),
         },
+        color_profiles: default_catalog().with_file_name("color-profiles"),
     }
 }
 

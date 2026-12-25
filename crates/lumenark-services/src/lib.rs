@@ -8,6 +8,7 @@ mod add_ons;
 mod backup;
 mod builtin_denoise;
 mod capture_time;
+mod color_profiles;
 mod develop_commands;
 mod develop_preset;
 mod edit_copy;

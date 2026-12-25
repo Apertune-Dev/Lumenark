@@ -5,6 +5,7 @@
 //! the GPU results are tested against.
 
 mod adjust;
+mod black_point;
 mod brightness;
 mod brush;
 mod camera_profile;

@@ -1,7 +1,7 @@
 //! Backups of the catalog: when to offer them, which ones to keep, and restoring.
 //!
 //! A backup is a complete catalog that also contains the settings and presets of the app, and the
-//! looks, camera profiles, and plugins of the user. Its name says when and why it was created, so
+//! looks, camera profiles, plugins, and ICC files of the user. Its name says when and why it was created, so
 //! nothing else has to be stored, and backups can be moved or deleted at any time.
 
 use std::io::ErrorKind;
@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::add_ons::{AddOns, RestoredAddOns};
+use crate::color_profiles::{self, RestoredProfiles};
 use crate::error::ServiceError;
 
 const EXTENSION: &str = "lumcat";
@@ -174,6 +175,8 @@ pub struct AppFiles {
     pub settings_profiles: PathBuf,
     pub themes: PathBuf,
     pub add_ons: AddOns,
+    /// Folder for restored ICC files.
+    pub color_profiles: PathBuf,
 }
 
 impl AppFiles {
@@ -202,24 +205,34 @@ impl AppFiles {
                 Err(e) => return Err(e.into()),
             }
         }
+        files.extend(color_profiles::collect(&files)?);
         files.extend(self.add_ons.read()?);
         Ok(files)
     }
 
     /// Replace the files with those of a backup. The current ones are kept as `*.previous.json`,
     /// because there is no backup of them if the catalog is damaged.
-    fn restore(&self, files: &[ExtraFile]) -> RestoredSettings {
+    fn restore(&self, files: &[ExtraFile], profiles: &RestoredProfiles) -> RestoredSettings {
         let mut result = RestoredSettings::Missing;
         for (name, path) in self.named() {
             let Some(file) = files.iter().find(|file| file.name == name) else {
                 continue;
             };
             // The app would use defaults instead.
-            if serde_json::from_slice::<serde_json::Value>(&file.content).is_err() {
+            let Ok(content) = serde_json::from_slice::<serde_json::Value>(&file.content) else {
                 warn!(name, "The backup contains a damaged file");
                 continue;
-            }
-            if let Err(e) = replace_file(path, &file.content) {
+            };
+            let updated = profiles
+                .are_used()
+                .then(|| serde_json::to_vec_pretty(&profiles.update(content)));
+            let replaced = match updated {
+                Some(updated) => updated
+                    .map_err(std::io::Error::from)
+                    .and_then(|content| replace_file(path, &content)),
+                None => replace_file(path, &file.content),
+            };
+            if let Err(e) = replaced {
                 return RestoredSettings::Failed(e.to_string());
             }
             result = RestoredSettings::Restored;
@@ -398,12 +411,17 @@ impl Backups {
             self.create(BackupKind::BeforeRestore)?;
         }
         let damaged = replace_catalog(&self.catalog, backup)?;
+        let mut add_ons = self.files.add_ons.restore(&files, with_settings);
         let settings = if with_settings {
-            self.files.restore(&files)
+            // Only settings need ICC files.
+            let profiles = color_profiles::restore(&files, &self.files.color_profiles);
+            let settings = self.files.restore(&files, &profiles);
+            add_ons.added += profiles.added;
+            add_ons.failed.extend(profiles.failed);
+            settings
         } else {
             RestoredSettings::Kept
         };
-        let mut add_ons = self.files.add_ons.restore(&files, with_settings);
         match self.files.add_ons.missing(&self.catalog) {
             Ok(missing) => add_ons.missing = missing,
             // The catalog is restored anyway.
@@ -451,6 +469,7 @@ mod tests {
                     looks: dir.path().join("looks"),
                     plugins: dir.path().join("plugins"),
                 },
+                color_profiles: dir.path().join("color-profiles"),
             };
             let backups = Backups::new(dir.path().join("default.lumcat"), files, &settings);
             Self {
@@ -563,6 +582,45 @@ mod tests {
     }
 
     #[test]
+    fn test_icc_files_on_a_new_computer() {
+        let setup = Setup::new();
+        setup.add_photo("a");
+        let icc = setup.dir.path().join("Lab.icc");
+        let mut content = vec![0; 128];
+        content[36..40].copy_from_slice(b"acsp");
+        std::fs::write(&icc, &content).unwrap();
+        let files = &setup.backups.files;
+        std::fs::create_dir_all(files.settings.parent().unwrap()).unwrap();
+        let settings = serde_json::json!({"export_color_space": {"profile": icc}, "a": 0.1});
+        std::fs::write(&files.settings, settings.to_string()).unwrap();
+        let presets = serde_json::json!([{"color_space": {"profile": icc}}]);
+        std::fs::write(&files.export_presets, presets.to_string()).unwrap();
+        let backup = setup.backups.create(BackupKind::Manual).unwrap();
+        std::fs::remove_file(&icc).unwrap();
+
+        // The settings that stay do not need it.
+        let report = setup.backups.restore(&backup.path, false).unwrap();
+        assert_eq!(report.add_ons.added, 0);
+        assert!(!files.color_profiles.exists());
+
+        let report = setup.backups.restore(&backup.path, true).unwrap();
+        assert_eq!(report.settings, RestoredSettings::Restored);
+        assert_eq!((report.add_ons.added, report.add_ons.failed.len()), (1, 0));
+        let read = |path: &Path| -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+        };
+        let restored = read(&files.settings);
+        assert_eq!(restored["a"], 0.1);
+        let path = restored["export_color_space"]["profile"].as_str().unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), content);
+        assert_eq!(Path::new(path).file_name(), icc.file_name());
+        assert_eq!(
+            read(&files.export_presets)[0]["color_space"]["profile"],
+            path
+        );
+    }
+
+    #[test]
     fn test_settings_and_presets() {
         let setup = Setup::new();
         setup.add_photo("a");
@@ -575,6 +633,7 @@ mod tests {
             settings_profiles,
             themes,
             add_ons: _,
+            color_profiles: _,
         } = &setup.backups.files;
         let read = |path: &Path| std::fs::read_to_string(path).unwrap();
         let write = |text: &str| {

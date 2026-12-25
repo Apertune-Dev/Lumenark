@@ -5,9 +5,9 @@
 use std::io::{Seek, Write};
 
 use exif::{Context, Field, Value};
-use tiff::encoder::colortype::{ColorType, RGB8, RGB16, RGBA8, RGBA16};
+use tiff::encoder::colortype::{CMYK8, CMYK16, ColorType, RGB8, RGB16, RGBA8, RGBA16};
 use tiff::encoder::{DirectoryEncoder, TiffEncoder, TiffKindStandard, TiffValue};
-use tiff::tags::{ExtraSamples, Tag, Type};
+use tiff::tags::{ExtraSamples, PhotometricInterpretation, Tag, Type};
 use tiff::{Directory, TiffResult};
 
 use crate::encode::BitDepth;
@@ -49,6 +49,16 @@ pub fn write(
         xmp: metadata.xmp(),
     };
     let size = image.dimensions();
+    if colors.is_cmyk() {
+        return match bit_depth {
+            BitDepth::Eight => {
+                write_pixels::<CMYK8, _>(&mut file, size, &image.encode_file_8(colors), &tags)
+            }
+            BitDepth::Sixteen => {
+                write_pixels::<CMYK16, _>(&mut file, size, &image.encode_file_16(colors), &tags)
+            }
+        };
+    }
     match (bit_depth, image.is_opaque()) {
         (BitDepth::Eight, true) => {
             let pixels = without_alpha(&image.encode_file_8(colors));
@@ -115,7 +125,8 @@ where
     if let Some(xmp) = &tags.xmp {
         write_bytes(directory, Tag::Unknown(XMP), Type::BYTE, xmp)?;
     }
-    if C::BITS_PER_SAMPLE.len() == 4 {
+    let is_rgb = C::TIFF_VALUE == PhotometricInterpretation::RGB;
+    if is_rgb && C::BITS_PER_SAMPLE.len() == 4 {
         let alpha = [ExtraSamples::UnassociatedAlpha];
         directory.write_tag(Tag::ExtraSamples, &alpha[..])?;
     }

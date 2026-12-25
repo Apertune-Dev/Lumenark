@@ -40,6 +40,7 @@ fn backups(computer: &Path) -> Backups {
             looks: computer.join("looks"),
             plugins: computer.join("plugins"),
         },
+        color_profiles: computer.join("color-profiles"),
     };
     let catalog = computer.join("default.lumcat");
     Backups::new(catalog, files, &BackupSettings::default())

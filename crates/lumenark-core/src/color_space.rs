@@ -65,16 +65,24 @@ impl RenderingIntent {
 #[serde(untagged)]
 pub enum ExportColor {
     Standard(ColorSpace),
-    Profile(ExportProfile),
+    Profile(PrinterProfile),
 }
 
 /// An ICC profile of the user, for example the one of a print lab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExportProfile {
+pub struct PrinterProfile {
     #[serde(rename = "profile")]
     pub path: PathBuf,
     #[serde(default)]
     pub intent: RenderingIntent,
+    /// Whether black becomes the darkest color of the printer. Otherwise, all shadows that are
+    /// darker than it look the same.
+    #[serde(default = "yes")]
+    pub black_point_compensation: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for ExportColor {
@@ -88,7 +96,7 @@ impl ExportColor {
     pub fn name(&self) -> Cow<'static, str> {
         match self {
             Self::Standard(color_space) => color_space.name().into(),
-            Self::Profile(ExportProfile { path, .. }) => {
+            Self::Profile(PrinterProfile { path, .. }) => {
                 let name = path.file_name().unwrap_or(path.as_os_str());
                 name.to_string_lossy().into_owned().into()
             }
@@ -112,6 +120,7 @@ mod tests {
             panic!("{color:?}");
         };
         assert_eq!(profile.intent, RenderingIntent::Perceptual);
+        assert!(profile.black_point_compensation);
         let stored = serde_json::to_string(&color).unwrap();
         assert_eq!(serde_json::from_str::<ExportColor>(&stored).unwrap(), color);
     }

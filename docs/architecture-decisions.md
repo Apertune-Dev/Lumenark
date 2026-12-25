@@ -649,7 +649,8 @@ cut off light above white, which ADR-018 keeps everywhere else.
 3. **Profiles are applied when opening, exporting, and displaying.** Every export contains
    the profile of its color space: sRGB (default), Display P3, Adobe RGB, Rec. 2020, or
    ProPhoto RGB. The user can also choose an ICC file. Its tables are looked up directly,
-   because the conversion of `moxcms` is not exact enough.
+   because the conversion of `moxcms` is not exact enough and has no black point
+   compensation. This also works for CMYK.
    The user chooses the color space of the screen or its ICC profile.
 4. **Curves continue above white in their direction at white.** A curve that is flat there
    still cuts off light, because the user asked for it.
