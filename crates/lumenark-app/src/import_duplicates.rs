@@ -1,0 +1,983 @@
+//! Comparing photos at the source with those that the library may have already, to choose which
+//! ones to keep. It replaces the grid of the import view while it is open.
+
+use std::path::{Path, PathBuf};
+
+use eframe::egui::{self, Align2, Color32, Rect, Sense, Vec2, pos2, vec2};
+use lumenark_catalog::Catalog;
+use lumenark_core::{EditGraph, ImageId, ImageRef};
+use lumenark_services::{
+    DuplicateAction, ImageSession, ImportCandidate, LoadedPhoto, Shown, open_loaded,
+};
+
+use crate::app::LumenarkApp;
+use crate::background::Background;
+use crate::backup_window::size_text;
+use crate::canvas::ImageCanvas;
+use crate::import_view::{ImportView, Item, PhotoList};
+use crate::library_view::{paint_badge, paint_no_preview, paint_texture};
+use crate::tasks::TaskError;
+use crate::theme;
+
+/// Of the photos in the strip at the bottom.
+const STRIP_CELL: Vec2 = vec2(104.0, 78.0);
+/// Of the photos of the library, if there are several.
+const VERSION_CELL: Vec2 = vec2(84.0, 63.0);
+const GAP: f32 = 6.0;
+/// Between the lines about a photo.
+const FACTS_SPACING: f32 = 2.0;
+
+/// What happens to a photo that the library may have already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Choice {
+    Skip,
+    Replace,
+    KeepBoth,
+}
+
+impl Choice {
+    pub const ALL: [Self; 3] = [Self::Skip, Self::Replace, Self::KeepBoth];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Skip => "Skip",
+            Self::Replace => "Replace",
+            Self::KeepBoth => "Keep both",
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Self::Skip => "Keep only the photo in the library",
+            Self::Replace => "Use the new file, with the edits and rating of the library",
+            Self::KeepBoth => "Import the new file as another photo",
+        }
+    }
+
+    fn color(self) -> Color32 {
+        match self {
+            Self::Skip => Color32::WHITE,
+            Self::Replace => Color32::from_rgb(255, 180, 90),
+            Self::KeepBoth => Color32::from_rgb(130, 215, 140),
+        }
+    }
+}
+
+impl Item {
+    /// Whether the library may have the photo, so that the user can decide.
+    pub fn is_duplicate(&self) -> bool {
+        !self.candidate.matches.is_empty()
+    }
+
+    fn is_same_content(&self) -> bool {
+        let mut matches = self.candidate.matches.iter();
+        matches.any(|photo| photo.is_same_content)
+    }
+
+    pub fn choice(&self) -> Choice {
+        match &self.resolution {
+            _ if !self.is_selected => Choice::Skip,
+            Some(DuplicateAction::Replace(_)) => Choice::Replace,
+            Some(DuplicateAction::KeepBoth) => Choice::KeepBoth,
+            // Like an import without a choice.
+            None if self.is_same_content() => Choice::Skip,
+            None => Choice::KeepBoth,
+        }
+    }
+
+    /// Whether importing it does not add or replace a photo.
+    pub fn is_skipped(&self) -> bool {
+        let is_imported = self.candidate.is_imported == Some(true);
+        self.choice() == Choice::Skip || (is_imported && self.resolution.is_none())
+    }
+
+    /// What to show on top of the photo.
+    pub fn duplicate_badge(&self) -> (&'static str, Color32) {
+        let choice = self.choice();
+        let text = match (&self.resolution, choice) {
+            (Some(_), Choice::Replace) => "Replaces",
+            (Some(_), Choice::KeepBoth) => "Keep both",
+            _ if self.is_same_content() => "In library",
+            _ => "Similar in library",
+        };
+        let is_chosen = self.resolution.is_some();
+        let color = if is_chosen {
+            choice.color()
+        } else {
+            Color32::WHITE
+        };
+        (text, color)
+    }
+}
+
+impl PhotoList {
+    /// Positions of the photos that the library may have, without those that are not imported
+    /// because of their format.
+    pub fn duplicates(&self) -> Vec<usize> {
+        let items = self.items.iter().enumerate();
+        let duplicates = items.filter(|(_, item)| item.is_duplicate() && self.has_format(item));
+        duplicates.map(|(index, _)| index).collect()
+    }
+
+    /// Decide about a duplicate. `photo` is the file of the library to replace. Without it, that
+    /// is the first one that can be replaced.
+    pub fn choose(&mut self, index: usize, choice: Choice, photo: Option<&Path>) {
+        let resolution = match choice {
+            Choice::Skip => None,
+            Choice::KeepBoth => Some(DuplicateAction::KeepBoth),
+            Choice::Replace => {
+                let matches = &self.items[index].candidate.matches;
+                let mut matches = matches.iter().filter(|found| found.can_replace);
+                let found = matches.find(|found| photo.is_none_or(|path| found.photo == path));
+                let Some(found) = found else {
+                    return;
+                };
+                Some(DuplicateAction::Replace(found.photo.clone()))
+            }
+        };
+        if choice == Choice::Replace {
+            // Only one file can take the place of a photo.
+            for item in &mut self.items {
+                if item.resolution == resolution {
+                    (item.resolution, item.is_selected) = (None, false);
+                }
+            }
+        }
+        let item = &mut self.items[index];
+        item.is_selected = choice != Choice::Skip;
+        item.resolution = resolution;
+        self.apply_filter();
+    }
+
+    /// Photos that are duplicates in the same way as this one.
+    fn similar(&self, index: usize) -> Vec<usize> {
+        let is_same_content = self.items[index].is_same_content();
+        let mut similar = self.duplicates();
+        similar.retain(|other| self.items[*other].is_same_content() == is_same_content);
+        similar
+    }
+
+    /// Decide about all photos like this one.
+    fn choose_for_similar(&mut self, index: usize, choice: Choice) {
+        let mut replaced = Vec::new();
+        for other in self.similar(index) {
+            if choice == Choice::Replace {
+                let matches = &self.items[other].candidate.matches;
+                let mut free = matches
+                    .iter()
+                    .filter(|found| found.can_replace && !replaced.contains(&found.photo));
+                let Some(photo) = free.next().map(|found| found.photo.clone()) else {
+                    continue;
+                };
+                self.choose(other, choice, Some(&photo));
+                replaced.push(photo);
+            } else {
+                self.choose(other, choice, None);
+            }
+        }
+    }
+}
+
+/// A photo of the library that can be compared, which can be a virtual copy.
+struct Version {
+    image: ImageRef,
+    is_edited: bool,
+    file_size: Option<u64>,
+    can_replace: bool,
+}
+
+/// A file, and the entry of the library to open for it.
+type Source = (PathBuf, Option<ImageId>);
+
+/// One of the two large photos.
+#[derive(Default)]
+struct Side {
+    canvas: ImageCanvas,
+    session: Option<(Source, ImageSession)>,
+    /// The edits that the photo was opened with.
+    own_edits: Option<EditGraph>,
+    running: Option<(Source, Background<Box<LoadedPhoto>>)>,
+    failed: Option<(Source, String)>,
+}
+
+impl Side {
+    fn new() -> Self {
+        Self {
+            canvas: ImageCanvas::full(),
+            ..Self::default()
+        }
+    }
+
+    /// Load a photo unless it is there. One after the other, because each needs much memory.
+    fn load(
+        &mut self,
+        source: &Source,
+        catalog: Option<&Catalog>,
+        start: impl FnOnce(PathBuf) -> Background<Box<LoadedPhoto>>,
+    ) {
+        if let Some((of, work)) = &self.running
+            && let Some(result) = work.result()
+        {
+            if of == source {
+                let open = |photo: Box<LoadedPhoto>| -> Result<_, TaskError> {
+                    Ok(open_loaded(catalog, *photo, source.1)?)
+                };
+                match result.and_then(open) {
+                    Ok(session) => {
+                        self.own_edits = Some(session.graph().clone());
+                        self.session = Some((source.clone(), session));
+                    }
+                    Err(e) => self.failed = Some((source.clone(), e.to_string())),
+                }
+            }
+            self.running = None;
+        }
+        self.session.take_if(|(of, _)| of != source);
+        self.failed.take_if(|(of, _)| of != source);
+        if self.session.is_none() && self.failed.is_none() && self.running.is_none() {
+            self.running = Some((source.clone(), start(source.0.clone())));
+        }
+    }
+
+    fn session(&self) -> Option<&ImageSession> {
+        self.session.as_ref().map(|(_, session)| session)
+    }
+
+    /// Show the photo with other edits, or with its own again. Returns whether it looks different
+    /// now.
+    fn show_edits(&mut self, edits: Option<&EditGraph>) -> bool {
+        let Some((_, session)) = &mut self.session else {
+            return false;
+        };
+        let Some(mut wanted) = edits.or(self.own_edits.as_ref()).cloned() else {
+            return false;
+        };
+        wanted.image_id = session.image_ref().id;
+        let is_changed = *session.graph() != wanted;
+        if is_changed {
+            *session.graph_mut() = wanted;
+        }
+        is_changed
+    }
+}
+
+/// The photo that the user decides about, and what the library has.
+pub(crate) struct Review {
+    index: usize,
+    versions: Vec<Version>,
+    /// The version to compare with.
+    version: usize,
+    new_file_size: Option<u64>,
+    new: Side,
+    library: Side,
+    /// Zoom and position of both photos.
+    shared_view: (f32, Vec2),
+    /// Whether the strip must show the photo.
+    scrolls: bool,
+}
+
+impl Review {
+    pub fn new(catalog: &Catalog, photos: &PhotoList, index: usize) -> Self {
+        let mut review = Self {
+            index,
+            versions: Vec::new(),
+            version: 0,
+            new_file_size: None,
+            new: Side::new(),
+            library: Side::new(),
+            shared_view: (1.0, Vec2::ZERO),
+            scrolls: true,
+        };
+        review.show(catalog, photos, index);
+        review
+    }
+
+    /// Compare another photo.
+    fn show(&mut self, catalog: &Catalog, photos: &PhotoList, index: usize) {
+        let item = &photos.items[index];
+        (self.index, self.scrolls) = (index, true);
+        self.versions = versions(catalog, &item.candidate);
+        self.new_file_size = file_size(&item.candidate.path);
+        self.version = match &item.resolution {
+            Some(DuplicateAction::Replace(photo)) => {
+                let mut versions = self.versions.iter();
+                versions.position(|version| version.image.path == *photo)
+            }
+            _ => None,
+        }
+        .unwrap_or(0);
+        self.shared_view = (1.0, Vec2::ZERO);
+        self.new.canvas.reset_view();
+        self.library.canvas.reset_view();
+    }
+
+    /// Move one photo like the user moved the other one.
+    fn synchronize(&mut self) {
+        let sides = [&self.new, &self.library].map(|side| side.canvas.view());
+        let changed = sides.into_iter().find(|view| *view != self.shared_view);
+        if let Some(view) = changed {
+            self.shared_view = view;
+            self.new.canvas.set_view(view);
+            self.library.canvas.set_view(view);
+        }
+    }
+
+    fn chosen_version(&self) -> Option<&Version> {
+        self.versions.get(self.version)
+    }
+}
+
+fn file_size(path: &Path) -> Option<u64> {
+    std::fs::metadata(path).ok().map(|data| data.len())
+}
+
+/// All photos that the library has of this one, with their virtual copies.
+fn versions(catalog: &Catalog, candidate: &ImportCandidate) -> Vec<Version> {
+    let mut versions = Vec::new();
+    for found in &candidate.matches {
+        let images = catalog.list_variants(&found.photo).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "Failed to read a photo to compare");
+            Vec::new()
+        });
+        let file_size = file_size(&found.photo);
+        versions.extend(images.into_iter().map(|image| {
+            Version {
+                is_edited: catalog
+                    .get_image(image.id)
+                    .is_ok_and(|(_, graph)| !graph.is_unedited()),
+                image,
+                file_size,
+                can_replace: found.can_replace,
+            }
+        }));
+    }
+    versions
+}
+
+/// What the user can compare about a photo, as text. Unknown values are empty.
+#[derive(Default)]
+struct Facts([(&'static str, String); 6]);
+
+impl Facts {
+    fn new(image: Option<&ImageRef>, path: &Path, size: Option<u64>, edits: String) -> Self {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let folder = path.parent().unwrap_or(path).display().to_string();
+        let pixels = image.map(|image| format!("{} × {}", image.width, image.height));
+        let time = image.and_then(|image| image.captured_at);
+        let time = time.map(|time| time.format("%Y-%m-%d %H:%M:%S").to_string());
+        Self([
+            ("Name", name.into_owned()),
+            ("Pixels", pixels.unwrap_or_default()),
+            ("File size", size.map(size_text).unwrap_or_default()),
+            ("Taken", time.unwrap_or_default()),
+            ("Folder", folder),
+            ("Edits", edits),
+        ])
+    }
+
+    /// Render the values. Those that differ from the `other` photo stand out.
+    fn ui(&self, ui: &mut egui::Ui, id: &str, other: &Self) {
+        let grid = egui::Grid::new(id)
+            .num_columns(2)
+            .min_row_height(facts_row(ui))
+            .spacing([12.0, FACTS_SPACING]);
+        grid.show(ui, |ui| {
+            for ((name, value), (_, other)) in self.0.iter().zip(&other.0) {
+                ui.weak(*name);
+                let is_different = !value.is_empty() && !other.is_empty() && value != other;
+                let text = if value.is_empty() { "–" } else { value };
+                let text = egui::RichText::new(text);
+                let text = if is_different {
+                    text.strong()
+                } else {
+                    text.color(ui.visuals().weak_text_color())
+                };
+                ui.add(egui::Label::new(text).truncate());
+                ui.end_row();
+            }
+        });
+    }
+}
+
+/// Height of a line about a photo.
+fn facts_row(ui: &egui::Ui) -> f32 {
+    ui.text_style_height(&egui::TextStyle::Body)
+}
+
+/// What the user did to a photo in the library.
+fn edits_text(version: &Version) -> String {
+    let edits = if version.is_edited {
+        "Edited"
+    } else {
+        "Not edited"
+    };
+    let mut parts = vec![edits.to_string()];
+    if version.image.rating > 0 {
+        parts.push("★".repeat(version.image.rating.into()));
+    }
+    if version.image.variant > 0 {
+        parts.push(format!("virtual copy {}", version.image.variant));
+    }
+    parts.join(", ")
+}
+
+impl LumenarkApp {
+    /// Render the comparison instead of the grid of the import view.
+    pub(crate) fn ui_import_review(&mut self, ui: &mut egui::Ui) {
+        let Some(mut view) = self.import.view.take() else {
+            return;
+        };
+        if let Some(mut review) = view.review.take()
+            && self.ui_review(ui, &mut view, &mut review)
+        {
+            view.review = Some(review);
+        } else {
+            self.preview_before.invalidate();
+            self.compare_preview.invalidate();
+        }
+        self.import.view = Some(view);
+    }
+
+    /// Returns whether the comparison stays open.
+    fn ui_review(&mut self, ui: &mut egui::Ui, view: &mut ImportView, review: &mut Review) -> bool {
+        let duplicates = view.photos.duplicates();
+        let Some(position) = duplicates.iter().position(|index| *index == review.index) else {
+            return false;
+        };
+        let before = review.index;
+        let mut next = None;
+        let mut stays = true;
+        egui::Panel::top("review_top").show(ui, |ui| {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let help = "Back to all photos (Esc)";
+                stays = !ui.button("All photos").on_hover_text(help).clicked();
+                ui.separator();
+                for (name, help, target) in [
+                    (
+                        "⏴",
+                        "Previous photo (left arrow key)",
+                        position.checked_sub(1),
+                    ),
+                    ("⏵", "Next photo (right arrow key)", Some(position + 1)),
+                ] {
+                    let target = target.and_then(|position| duplicates.get(position));
+                    let button = ui.add_enabled(target.is_some(), egui::Button::new(name));
+                    if button.on_hover_text(help).clicked() {
+                        next = target.copied();
+                    }
+                }
+                ui.label(format!("{} of {}", position + 1, duplicates.len()));
+                ui.separator();
+                let item = &view.photos.items[review.index];
+                ui.strong(match item {
+                    item if !item.is_same_content() => "Same name and time, but another file",
+                    _ if view.camera.is_some() => "Same name, size, and time",
+                    _ => "The files are identical",
+                });
+            });
+            ui.add_space(4.0);
+        });
+        egui::Panel::bottom("review_bottom").show(ui, |ui| {
+            ui.add_space(6.0);
+            ui_choices(ui, &mut view.photos, review);
+            ui.add_space(6.0);
+            let (clicked, shown) = ui_strip(ui, &view.photos, &duplicates, review);
+            view.request_thumbnails(&shown);
+            next = clicked.or(next);
+            ui.add_space(4.0);
+        });
+        egui::CentralPanel::default().show(ui, |ui| self.ui_versions(ui, view, review));
+
+        if !ui.ctx().egui_wants_keyboard_input() {
+            next = review_shortcuts(ui.ctx(), &mut view.photos, review, &duplicates).or(next);
+        }
+        if let Some(index) = next.filter(|index| *index != before)
+            && let Some(catalog) = &self.catalog
+        {
+            review.show(catalog, &view.photos, index);
+        }
+        stays
+    }
+
+    /// Render the new photo next to one of the library.
+    fn ui_versions(&mut self, ui: &mut egui::Ui, view: &mut ImportView, review: &mut Review) {
+        self.load_versions(ui.ctx(), view, review);
+        let ids: Vec<_> = review.versions.iter().map(|v| v.image.id).collect();
+        self.request_thumbnails(ui.ctx(), &ids);
+
+        let item = &view.photos.items[review.index];
+        let replaces = item.choice() == Choice::Replace;
+        let new_edits = if replaces {
+            "Those of the photo in the library"
+        } else {
+            "As it is imported"
+        };
+        let new_image = review.new.session().map(ImageSession::image_ref);
+        let new_facts = Facts::new(
+            new_image,
+            &item.candidate.path,
+            review.new_file_size,
+            new_edits.into(),
+        );
+        let library_facts = review.chosen_version().map(|version| {
+            let (image, edits) = (&version.image, edits_text(version));
+            Facts::new(Some(image), &image.path, version.file_size, edits)
+        });
+        let library_facts = library_facts.unwrap_or_default();
+
+        let area = ui.available_rect_before_wrap();
+        let middle = area.center().x;
+        let left = Rect::from_min_max(area.min, pos2(middle - GAP, area.bottom()));
+        let right = Rect::from_min_max(pos2(middle + GAP, area.top()), area.max);
+        let facts_height = 6.0 * (facts_row(ui) + FACTS_SPACING) + GAP;
+        let versions_height = if review.versions.len() > 1 {
+            VERSION_CELL.y + 18.0 + GAP
+        } else {
+            0.0
+        };
+        let photo_height = (area.height() - facts_height - versions_height).max(80.0);
+        let photo = |side: Rect| Rect::from_min_size(side.min, vec2(side.width(), photo_height));
+        // The values of both photos are next to each other.
+        let facts = |side: Rect| {
+            let top = photo(side).bottom() + versions_height + GAP;
+            egui::UiBuilder::new().max_rect(side.with_min_y(top))
+        };
+
+        self.ui_side(ui, photo(left), review, item, true);
+        self.ui_side(ui, photo(right), review, item, false);
+        review.synchronize();
+
+        ui.scope_builder(facts(left), |ui| {
+            new_facts.ui(ui, "new_facts", &library_facts);
+        });
+        ui.scope_builder(facts(right), |ui| {
+            library_facts.ui(ui, "library_facts", &new_facts);
+        });
+        if review.versions.len() > 1 {
+            let row = right.with_min_y(photo(right).bottom() + GAP);
+            let row = row.with_max_y(row.top() + versions_height);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
+                self.ui_version_choice(ui, &mut view.photos, review);
+            });
+        }
+    }
+
+    fn load_versions(&mut self, ctx: &egui::Context, view: &ImportView, review: &mut Review) {
+        let catalog = self.catalog.as_ref();
+        let start = |path| Background::start(ctx, self.loading_work(path));
+        if let Some(version) = review.versions.get(review.version) {
+            let source = (version.image.path.clone(), Some(version.image.id));
+            review.library.load(&source, catalog, start);
+        }
+        // Photos on a camera can only be read completely by importing them.
+        if view.camera.is_some() {
+            return;
+        }
+        let item = &view.photos.items[review.index];
+        let source = (item.candidate.path.clone(), None);
+        review.new.load(&source, None, start);
+        // Replacing a photo keeps its edits, so the user sees what they will look like.
+        let edits = review.library.session().map(ImageSession::graph);
+        let edits = edits.filter(|_| item.choice() == Choice::Replace);
+        if review.new.show_edits(edits) {
+            self.preview_before.invalidate();
+        }
+    }
+
+    fn ui_side(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: Rect,
+        review: &mut Review,
+        item: &Item,
+        is_new: bool,
+    ) {
+        let version = review.versions.get(review.version).map(|v| v.image.id);
+        let (side, preview, title) = if is_new {
+            (&mut review.new, &mut self.preview_before, "New file")
+        } else {
+            (
+                &mut review.library,
+                &mut self.compare_preview,
+                "In the library",
+            )
+        };
+        let (ctx, renderer) = (ui.ctx().clone(), &self.renderer);
+        let color = theme::canvas_text_color(&ctx);
+        let builder = egui::UiBuilder::new().id_salt(title).max_rect(area);
+        ui.scope_builder(builder, |ui| {
+            if let Some((_, session)) = &side.session {
+                let geometry = session.graph().geometry;
+                let shown = Shown {
+                    geometry,
+                    mask: None,
+                    is_unedited: false,
+                };
+                let size = geometry.output_size(session.photo_size());
+                let mut result = Ok(());
+                side.canvas.ui(ui, size, |view| {
+                    let frame;
+                    (frame, result) = preview.update(&ctx, renderer, session, view, shown);
+                    frame
+                });
+                if let Err(e) = result {
+                    tracing::warn!(error = %e, "Failed to show a photo to compare");
+                }
+                side.canvas.ui_zoom(ui, area, size);
+                return;
+            }
+            let painter = ui.painter_at(area);
+            painter.rect_filled(area, 0.0, theme::canvas_color(&ctx));
+            let texture = if is_new {
+                item.texture.as_ref()
+            } else {
+                version.and_then(|id| self.library.thumbnails.get(id))
+            };
+            match texture {
+                Some(texture) => paint_texture(&painter, texture, area, Color32::WHITE),
+                None => paint_no_preview(&painter, area, color),
+            }
+            let note = match &side.failed {
+                Some((_, error)) => error,
+                None if side.running.is_some() => "Loading…",
+                None => "Only the small preview, until it is imported",
+            };
+            let position = area.center_bottom() - vec2(0.0, 8.0);
+            paint_badge(
+                &painter,
+                position,
+                Align2::CENTER_BOTTOM,
+                note,
+                Color32::WHITE,
+            );
+        });
+        let corner = area.left_top() + vec2(8.0, 8.0);
+        paint_badge(
+            &ui.painter_at(area),
+            corner,
+            Align2::LEFT_TOP,
+            title,
+            Color32::WHITE,
+        );
+    }
+
+    /// Let the user choose one of several photos of the library.
+    fn ui_version_choice(&self, ui: &mut egui::Ui, photos: &mut PhotoList, review: &mut Review) {
+        let mut clicked = None;
+        egui::ScrollArea::horizontal()
+            .id_salt("review_versions")
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for (position, version) in review.versions.iter().enumerate() {
+                        let image = &version.image;
+                        let size = VERSION_CELL + vec2(0.0, 18.0);
+                        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                        let is_shown = position == review.version;
+                        let name = match image.variant {
+                            0 => image.filename.clone(),
+                            number => format!("Copy {number}"),
+                        };
+                        response.widget_info(|| {
+                            let kind = egui::Role::RadioButton;
+                            egui::WidgetInfo::selected(kind, true, is_shown, &name)
+                        });
+                        let photo = Rect::from_min_size(rect.min, VERSION_CELL);
+                        let texture = self.library.thumbnails.get(image.id);
+                        paint_cell(ui, photo, texture, is_shown, true);
+                        let line = Rect::from_min_max(photo.left_bottom(), rect.max);
+                        let mut line = ui.new_child(egui::UiBuilder::new().max_rect(line));
+                        line.add(egui::Label::new(egui::RichText::new(name).small()).truncate());
+                        let hint = format!("{}\n{}", image.path.display(), edits_text(version));
+                        if response.on_hover_text(hint).clicked() {
+                            clicked = Some(position);
+                        }
+                    }
+                });
+            });
+        let Some(position) = clicked else {
+            return;
+        };
+        review.version = position;
+        let version = &review.versions[position];
+        if photos.items[review.index].choice() == Choice::Replace && version.can_replace {
+            photos.choose(review.index, Choice::Replace, Some(&version.image.path));
+        }
+    }
+}
+
+/// Render the three choices and a button to use one for all similar photos.
+fn ui_choices(ui: &mut egui::Ui, photos: &mut PhotoList, review: &Review) {
+    let chosen = photos.items[review.index].choice();
+    let version = review.chosen_version();
+    let can_replace = version.is_some_and(|version| version.can_replace);
+    let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0;
+    ui.horizontal(|ui| {
+        for (number, choice) in (1..).zip(Choice::ALL) {
+            let mut text = egui::text::LayoutJob {
+                halign: egui::Align::Center,
+                ..Default::default()
+            };
+            let is_chosen = choice == chosen;
+            let visuals = ui.visuals();
+            let on_highlight = visuals.selection.stroke.color;
+            let colors = [visuals.strong_text_color(), visuals.text_color()];
+            let [color, small_color] = if is_chosen { [on_highlight; 2] } else { colors };
+            let title = egui::TextFormat::simple(egui::FontId::proportional(15.0), color);
+            text.append(choice.name(), 0.0, title);
+            let small = egui::TextFormat::simple(egui::FontId::proportional(11.5), small_color);
+            text.append(&format!("\n{}", choice.description()), 0.0, small);
+            let button = egui::Button::new(text)
+                .selected(is_chosen)
+                .min_size(vec2(width, 44.0));
+            let is_enabled = choice != Choice::Replace || can_replace;
+            let hint = match choice {
+                Choice::Skip => String::new(),
+                Choice::Replace => "The previous file is not deleted. Virtual copies use the new \
+                                    file as well. "
+                    .into(),
+                Choice::KeepBoth => "The photo in the library does not change. ".into(),
+            };
+            let response = ui
+                .add_enabled_ui(is_enabled, |ui| ui.add_sized([width, 44.0], button))
+                .inner
+                .on_hover_text(format!("{hint}Key {number}"))
+                .on_disabled_hover_text(
+                    "The library has this file as the JPEG of a RAW photo, which cannot be \
+                     replaced by it",
+                );
+            if response.clicked() {
+                let photo = version.map(|version| version.image.path.as_path());
+                photos.choose(review.index, choice, photo);
+            }
+        }
+    });
+    let chosen = photos.items[review.index].choice();
+    let similar = photos.similar(review.index);
+    ui.horizontal(|ui| {
+        let kind = if photos.items[review.index].is_same_content() {
+            "identical"
+        } else {
+            "similar"
+        };
+        let is_done = (similar.iter()).all(|index| photos.items[*index].choice() == chosen);
+        let text = format!(
+            "Use “{}” for all {} {kind} photos",
+            chosen.name(),
+            similar.len()
+        );
+        if similar.len() > 1 && ui.add_enabled(!is_done, egui::Button::new(text)).clicked() {
+            photos.choose_for_similar(review.index, chosen);
+        }
+        ui.weak(counts_text(photos));
+    });
+}
+
+/// How many duplicates have which choice.
+fn counts_text(photos: &PhotoList) -> String {
+    let duplicates = photos.duplicates();
+    let counts = Choice::ALL.map(|choice| {
+        let has_choice = |index: &&usize| photos.items[**index].choice() == choice;
+        (choice.name(), duplicates.iter().filter(has_choice).count())
+    });
+    let parts = counts.into_iter().filter(|(_, count)| *count > 0);
+    let parts: Vec<_> = parts
+        .map(|(name, count)| format!("{name}: {count}"))
+        .collect();
+    parts.join(" · ")
+}
+
+/// Render all duplicates in a row. Returns the one that was clicked, and those that are visible.
+fn ui_strip(
+    ui: &mut egui::Ui,
+    photos: &PhotoList,
+    duplicates: &[usize],
+    review: &mut Review,
+) -> (Option<usize>, Vec<usize>) {
+    let step = STRIP_CELL.x + GAP;
+    let (mut clicked, mut shown) = (None, vec![review.index]);
+    egui::ScrollArea::horizontal()
+        .id_salt("review_photos")
+        .auto_shrink([false, true])
+        .show_viewport(ui, |ui, viewport| {
+            ui.set_width(duplicates.len() as f32 * step);
+            ui.set_height(STRIP_CELL.y);
+            let origin = ui.max_rect().min;
+            let first = (viewport.left() / step).max(0.0) as usize;
+            let last = ((viewport.right() / step).ceil() as usize).min(duplicates.len());
+            let cell = |position: usize| {
+                let start = origin + vec2(position as f32 * step, 0.0);
+                Rect::from_min_size(start, STRIP_CELL)
+            };
+            let current = duplicates.iter().position(|index| *index == review.index);
+            if std::mem::take(&mut review.scrolls)
+                && let Some(position) = current
+            {
+                ui.scroll_to_rect(cell(position), Some(egui::Align::Center));
+            }
+            for (position, &index) in duplicates.iter().enumerate().take(last).skip(first) {
+                shown.push(index);
+                let item = &photos.items[index];
+                let rect = cell(position);
+                let response = ui.interact(rect, ui.scope_id().with(index), Sense::click());
+                let name = item.candidate.name();
+                let choice = item.choice();
+                response.widget_info(|| {
+                    let kind = egui::Role::RadioButton;
+                    egui::WidgetInfo::selected(kind, true, index == review.index, &name)
+                });
+                let texture = item.texture.as_ref();
+                let is_imported = choice != Choice::Skip;
+                paint_cell(ui, rect, texture, index == review.index, is_imported);
+                let corner = rect.left_bottom() + vec2(4.0, -4.0);
+                let (align, color) = (Align2::LEFT_BOTTOM, choice.color());
+                paint_badge(&ui.painter_at(rect), corner, align, choice.name(), color);
+                if response.on_hover_text(name).clicked() {
+                    clicked = Some(index);
+                }
+            }
+        });
+    (clicked, shown)
+}
+
+/// Paint a small photo with a border.
+fn paint_cell(
+    ui: &egui::Ui,
+    rect: Rect,
+    texture: Option<&egui::TextureHandle>,
+    is_current: bool,
+    is_bright: bool,
+) {
+    let painter = ui.painter_at(rect.expand(1.0));
+    let visuals = ui.visuals();
+    painter.rect_filled(rect, 4.0, visuals.widgets.inactive.weak_bg_fill);
+    if let Some(texture) = texture {
+        let tint = if is_bright {
+            Color32::WHITE
+        } else {
+            Color32::from_gray(130)
+        };
+        paint_texture(&painter, texture, rect.shrink(3.0), tint);
+    }
+    if is_current {
+        let stroke = egui::Stroke::new(2.0, visuals.selection.bg_fill);
+        painter.rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
+    }
+}
+
+/// Returns the photo to go to.
+fn review_shortcuts(
+    ctx: &egui::Context,
+    photos: &mut PhotoList,
+    review: &Review,
+    duplicates: &[usize],
+) -> Option<usize> {
+    use egui::Key;
+
+    let pressed = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+    for (key, choice) in [Key::Num1, Key::Num2, Key::Num3]
+        .into_iter()
+        .zip(Choice::ALL)
+    {
+        if pressed(key) {
+            let version = review.chosen_version();
+            let photo = version.map(|version| version.image.path.as_path());
+            photos.choose(review.index, choice, photo);
+        }
+    }
+    let position = duplicates.iter().position(|index| *index == review.index)?;
+    let target = if pressed(Key::ArrowLeft) {
+        position.checked_sub(1)?
+    } else if pressed(Key::ArrowRight) {
+        position + 1
+    } else {
+        return None;
+    };
+    duplicates.get(target).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use lumenark_core::ImageFormat;
+    use lumenark_services::LibraryMatch;
+
+    use super::*;
+
+    /// Photos at the source, each with the photos of the library that may be the same.
+    fn list(photos: &[(&str, &[&str], bool)]) -> PhotoList {
+        let candidates = photos.iter().map(|&(name, matches, is_same_content)| {
+            let matches = matches.iter().map(|photo| LibraryMatch {
+                photo: photo.into(),
+                is_same_content,
+                can_replace: true,
+            });
+            ImportCandidate {
+                path: name.into(),
+                companion: None,
+                format: ImageFormat::Jpeg,
+                is_imported: Some(is_same_content),
+                matches: matches.collect(),
+            }
+        });
+        PhotoList::new(candidates.collect(), true)
+    }
+
+    fn choices(list: &PhotoList) -> Vec<Choice> {
+        list.items.iter().map(Item::choice).collect()
+    }
+
+    #[test]
+    fn test_choices_for_duplicates() {
+        use Choice::{KeepBoth, Replace, Skip};
+
+        let mut list = list(&[
+            ("same", &["x"], true),
+            ("similar", &["x", "y"], false),
+            ("new", &[], false),
+        ]);
+        assert_eq!(list.duplicates(), [0, 1]);
+        // Nobody loses a photo without a choice.
+        assert_eq!(choices(&list)[..2], [Skip, KeepBoth]);
+        assert_eq!(list.items[1].resolution, None);
+
+        // A hidden photo is shown again if the user wants to import it.
+        assert_eq!(list.selected().count(), 2);
+        list.choose(0, KeepBoth, None);
+        assert_eq!(list.selected().count(), 3);
+        assert_eq!(list.items[0].duplicate_badge().0, "Keep both");
+        list.choose(0, Skip, None);
+        assert_eq!(list.selected().count(), 2);
+        assert_eq!(list.items[0].duplicate_badge().0, "In library");
+
+        // Only one file can replace a photo.
+        list.choose(0, Replace, None);
+        list.choose(1, Replace, Some(Path::new("y")));
+        assert_eq!(choices(&list)[..2], [Replace, Replace]);
+        list.choose(1, Replace, Some(Path::new("x")));
+        assert_eq!(choices(&list)[..2], [Skip, Replace]);
+
+        list.items[0].candidate.matches[0].can_replace = false;
+        list.choose(0, Replace, None);
+        assert_eq!(choices(&list)[..2], [Skip, Replace]);
+    }
+
+    #[test]
+    fn test_choice_for_all_similar_photos() {
+        use Choice::{KeepBoth, Replace, Skip};
+
+        let mut list = list(&[
+            ("a", &["x"], true),
+            ("b", &["x"], true),
+            ("c", &["x", "z"], true),
+            ("d", &["w"], false),
+        ]);
+        list.choose_for_similar(0, Replace);
+        assert_eq!(choices(&list), [Replace, Skip, Replace, KeepBoth]);
+        let photo = DuplicateAction::Replace("z".into());
+        assert_eq!(list.items[2].resolution, Some(photo));
+        assert_eq!(counts_text(&list), "Skip: 1 · Replace: 2 · Keep both: 1");
+        list.choose_for_similar(0, KeepBoth);
+        list.choose_for_similar(3, Skip);
+        assert_eq!(choices(&list), [KeepBoth, KeepBoth, KeepBoth, Skip]);
+    }
+}

@@ -666,7 +666,7 @@ fn local_time(time: DateTime<Utc>) -> String {
     time.format("%Y-%m-%d %H:%M").to_string()
 }
 
-fn size_text(bytes: u64) -> String {
+pub(crate) fn size_text(bytes: u64) -> String {
     let kilobytes = bytes as f64 / 1000.0;
     if kilobytes < 1000.0 {
         format!("{kilobytes:.0} KB")

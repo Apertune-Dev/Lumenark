@@ -107,7 +107,7 @@ pub use export_queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, read_photo};
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
-pub use import_scan::{ImportCandidate, ImportScan, ScanOptions, ScanUpdate};
+pub use import_scan::{ImportCandidate, ImportScan, LibraryMatch, ScanOptions, ScanUpdate};
 pub use layer_template::{
     LayerTemplate, MaskDoubt, PlacedLayers, TemplateJob, TemplateReport, TemplateSearch,
     add_placed_layers, finish_template,
@@ -138,8 +138,8 @@ pub use pairs::{
     Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
 };
 pub use photo_import::{
-    Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
-    ImportedPhoto, find_devices, is_on_camera,
+    Destination, DuplicateAction, FailedFile, ImportJob, ImportOptions, ImportProgress,
+    ImportReport, ImportSource, ImportedPhoto, find_devices, is_on_camera,
 };
 pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};

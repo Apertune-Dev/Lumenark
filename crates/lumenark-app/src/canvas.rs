@@ -61,6 +61,17 @@ impl ImageCanvas {
         self.zoom = zoom.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
     }
 
+    /// The zoom factor, and how far the image was moved, for another canvas.
+    pub fn view(&self) -> (f32, Vec2) {
+        (self.zoom, self.pan)
+    }
+
+    /// Show the same part as another canvas.
+    pub fn set_view(&mut self, (zoom, pan): (f32, Vec2)) {
+        self.set_zoom(zoom);
+        self.pan = pan;
+    }
+
     /// Show the canvas without an image. Returns whether the user wants to choose one.
     pub fn ui_empty(ui: &mut egui::Ui) -> bool {
         let area = ui.available_rect_before_wrap();

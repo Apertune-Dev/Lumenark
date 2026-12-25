@@ -4,6 +4,7 @@
 //! twice, and because thumbnails are only created for photos that are visible.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -19,7 +20,7 @@ use tracing::warn;
 
 use crate::error::ServiceError;
 use crate::import::supported_format;
-use crate::pairs::pair_files;
+use crate::pairs::{pair_files, stem};
 use crate::photo_import::{FailedFile, ImportProgress, ImportSource, find_photos};
 use crate::thumbnails::{THUMBNAIL_SIZE, create_thumbnail};
 use crate::usb_camera::{CameraConnection, CameraFile, UsbCamera};
@@ -40,6 +41,21 @@ pub struct ImportCandidate {
     pub format: ImageFormat,
     /// Whether the library has the photo and its companion. `None` until its content was compared.
     pub is_imported: Option<bool>,
+    /// Photos of the library that seem to be the same, for the user to decide. Empty if the
+    /// library uses this very file.
+    pub matches: Vec<LibraryMatch>,
+}
+
+/// A photo of the library that seems to be the same as one at the source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryMatch {
+    /// The file of the photo.
+    pub photo: PathBuf,
+    /// Whether the files are the same. Otherwise only the name and the capture time are.
+    pub is_same_content: bool,
+    /// Whether the new file can be used instead. Not if the library has it as a part of a RAW
+    /// photo.
+    pub can_replace: bool,
 }
 
 impl ImportCandidate {
@@ -78,6 +94,7 @@ pub enum ScanUpdate {
     Checked {
         index: usize,
         is_imported: bool,
+        matches: Vec<LibraryMatch>,
     },
     /// `None` if it could not be created.
     Thumbnail {
@@ -265,8 +282,10 @@ impl Scanner {
                 companion,
                 format: supported_format(path)?,
                 is_imported: is_known.then_some(true),
+                matches: Vec::new(),
             });
         }
+        let known = KnownPhotos::new(catalog.list_images()?);
         let is_unchecked = |index: &usize| candidates[*index].is_imported.is_none();
         let mut unchecked = (0..candidates.len())
             .filter(is_unchecked)
@@ -295,9 +314,24 @@ impl Scanner {
                     Step::Thumbnail(index) => self.create_thumbnail(index, &files[index]),
                     Step::Check => {
                         if let Some(index) = unchecked.pop() {
-                            let mut files = candidates[index].files();
-                            let is_imported = files.all(|path| has_content(&catalog, path));
-                            self.send(ScanUpdate::Checked { index, is_imported });
+                            let photo = &candidates[index];
+                            let same = |path| find_content(&catalog, path);
+                            let mut matches = same(&photo.path);
+                            let is_imported = !matches.is_empty()
+                                && photo.companion.iter().all(|path| !same(path).is_empty());
+                            if !is_imported {
+                                // Without its JPEG, the photo is not complete yet.
+                                let is_new = matches.is_empty();
+                                let time = original_time(&photo.path).filter(|_| is_new);
+                                matches = time.map_or_else(Vec::new, |time| {
+                                    known.same_shots(&photo.path, photo.format, time)
+                                });
+                            }
+                            self.send(ScanUpdate::Checked {
+                                index,
+                                is_imported,
+                                matches,
+                            });
                         }
                     }
                 }
@@ -364,18 +398,27 @@ impl Scanner {
         photos.retain(|(path, _, file)| {
             let is_photo = !jpegs.contains(path);
             if !is_photo {
-                hidden.insert(path.clone(), known.contains(file));
+                hidden.insert(path.clone(), !known.same_files(file).is_empty());
             }
             is_photo
         });
         let candidates = photos.iter().map(|(path, format, file)| {
             let companion = companions.get(path).cloned();
             let has_companion = companion.as_ref().is_none_or(|path| hidden[path]);
+            let mut matches = known.same_files(file);
+            let is_imported = !matches.is_empty() && has_companion;
+            if !is_imported {
+                let time = file.time().filter(|_| matches.is_empty());
+                matches = time.map_or_else(Vec::new, |time| {
+                    known.same_shots(Path::new(file.name()), *format, time)
+                });
+            }
             ImportCandidate {
                 path: path.clone(),
                 companion,
                 format: *format,
-                is_imported: Some(known.contains(file) && has_companion),
+                is_imported: Some(is_imported),
+                matches,
             }
         });
         let candidates = candidates.collect();
@@ -397,22 +440,35 @@ impl Scanner {
     }
 }
 
-/// Whether the library has a file with the same content, like an import checks it.
-fn has_content(catalog: &Catalog, path: &Path) -> bool {
-    let find = || -> Result<bool, ServiceError> {
+/// Photos of the library with the same content, like an import finds them.
+fn find_content(catalog: &Catalog, path: &Path) -> Vec<LibraryMatch> {
+    let find = || -> Result<Vec<LibraryMatch>, ServiceError> {
         let hash = compute_file_hash(path)?;
         let same = catalog.find_by_hash(&hash)?;
-        if same.iter().any(|image| image.path.exists()) {
-            return Ok(true);
+        let mut matches: Vec<_> = same
+            .into_iter()
+            .filter(|image| image.path.exists())
+            .map(|image| LibraryMatch {
+                photo: image.path,
+                is_same_content: true,
+                can_replace: true,
+            })
+            .collect();
+        if let Some(photo) = catalog.photo_with_companion_hash(&hash)?
+            && photo.companion.is_some_and(|path| path.exists())
+        {
+            matches.push(LibraryMatch {
+                photo: photo.path,
+                is_same_content: true,
+                can_replace: false,
+            });
         }
-        let photo = catalog.photo_with_companion_hash(&hash)?;
-        let companion = photo.and_then(|photo| photo.companion);
-        Ok(companion.is_some_and(|path| path.exists()))
+        Ok(matches)
     };
     // The import tells the user about files that cannot be read.
     find().unwrap_or_else(|e| {
         warn!(path = %path.display(), error = %e, "Failed to compare photo");
-        false
+        Vec::new()
     })
 }
 
@@ -432,42 +488,122 @@ fn original_time(path: &Path) -> Option<NaiveDateTime> {
     photo_info(path).ok()?.exif.captured_at
 }
 
-/// Photos of the library by their name, to recognize those on a camera. Comparing the content
-/// would take as long as importing everything.
-struct KnownPhotos(HashMap<String, Vec<(PathBuf, NaiveDateTime)>>);
+/// Photos of the library by their name, to find those that show the same shot.
+struct KnownPhotos(HashMap<String, Vec<KnownFile>>);
+
+struct KnownFile {
+    path: PathBuf,
+    /// The photo that it belongs to, if it is a companion.
+    companion_of: Option<PathBuf>,
+    time: NaiveDateTime,
+}
+
+impl KnownFile {
+    /// Whether the photo was taken then. The user may have changed the time in the library.
+    fn was_taken_at(&self, time: NaiveDateTime) -> bool {
+        let is_same =
+            |other: NaiveDateTime| (time - other).num_seconds().abs() <= TIME_TOLERANCE_SECONDS;
+        is_same(self.time) || original_time(&self.path).is_some_and(is_same)
+    }
+}
 
 impl KnownPhotos {
     fn new(images: Vec<ImageRef>) -> Self {
         let mut photos = HashMap::<_, Vec<_>>::new();
+        // Virtual copies have the same file.
+        let mut paths = HashSet::new();
         for image in images {
             let Some(time) = image.captured_at else {
                 continue;
             };
-            for path in std::iter::once(image.path).chain(image.companion) {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let same_name = photos.entry(name.to_lowercase()).or_default();
-                same_name.push((path, time));
+            if !paths.insert(image.path.clone()) {
+                continue;
+            }
+            let companion = image.companion.map(|path| (path, Some(image.path.clone())));
+            for (path, companion_of) in std::iter::once((image.path, None)).chain(companion) {
+                let name = stem(&path);
+                let same_name: &mut Vec<_> =
+                    photos.entry(plain_name(&name).to_string()).or_default();
+                same_name.push(KnownFile {
+                    path,
+                    companion_of,
+                    time,
+                });
             }
         }
         Self(photos)
     }
 
-    /// Whether name, size, and time are the same. Cameras use names again, and all RAW files of
-    /// some have the same size. If in doubt, the photo counts as new, because nobody should
-    /// miss it. The import compares the content.
-    fn contains(&self, file: &CameraFile) -> bool {
-        let same_name = self.0.get(&file.name().to_lowercase());
-        let Some(file_time) = file.time() else {
-            return false;
-        };
-        same_name.into_iter().flatten().any(|(path, time)| {
-            let is_same = |time: NaiveDateTime| {
-                (file_time - time).num_seconds().abs() <= TIME_TOLERANCE_SECONDS
-            };
-            std::fs::metadata(path).is_ok_and(|data| data.len() == file.size())
-                // The user may have changed the time in the library.
-                && (is_same(*time) || original_time(path).is_some_and(is_same))
+    /// Files with this name, even if one of them got a number because the name was taken.
+    fn named_like(&self, path: &Path) -> impl Iterator<Item = &KnownFile> {
+        let name = stem(path);
+        let similar = self.0.get(plain_name(&name));
+        similar.into_iter().flatten().filter(move |known| {
+            let known = stem(&known.path);
+            known == name || plain_name(&known) == name || known == plain_name(&name)
         })
+    }
+
+    /// Photos on a camera that seem to be the same: name, size, and time. Comparing the content
+    /// would take as long as importing everything.
+    ///
+    /// Cameras use names again, and all RAW files of some have the same size. If in doubt, the
+    /// photo counts as new, because nobody should miss it. The import compares the content.
+    fn same_files(&self, file: &CameraFile) -> Vec<LibraryMatch> {
+        let Some(time) = file.time() else {
+            return Vec::new();
+        };
+        let name = Path::new(file.name());
+        let lower_name = |path: &Path| path.file_name().map(OsStr::to_ascii_lowercase);
+        let is_same = |known: &&KnownFile| {
+            lower_name(&known.path) == lower_name(name)
+                && std::fs::metadata(&known.path).is_ok_and(|data| data.len() == file.size())
+                && known.was_taken_at(time)
+        };
+        let same = self.named_like(name).filter(is_same);
+        same.map(|known| LibraryMatch {
+            photo: (known.companion_of.as_ref()).unwrap_or(&known.path).clone(),
+            is_same_content: true,
+            can_replace: known.companion_of.is_none(),
+        })
+        .collect()
+    }
+
+    /// Photos with the same name that were taken at the same time, but from another file.
+    fn same_shots(
+        &self,
+        path: &Path,
+        format: ImageFormat,
+        time: NaiveDateTime,
+    ) -> Vec<LibraryMatch> {
+        let is_same_kind = |path: &Path| {
+            supported_format(path).is_ok_and(|other| other.is_raw() == format.is_raw())
+        };
+        let shots = self.named_like(path).filter(|known| {
+            // A RAW file and a JPEG are different things, and a companion is not a photo.
+            known.companion_of.is_none() && is_same_kind(&known.path) && known.was_taken_at(time)
+        });
+        shots
+            .map(|known| LibraryMatch {
+                photo: known.path.clone(),
+                is_same_content: false,
+                can_replace: true,
+            })
+            .collect()
+    }
+}
+
+/// The name without the number that an import adds if the name is taken.
+fn plain_name(stem: &str) -> &str {
+    match stem.rsplit_once('_') {
+        Some((name, number))
+            if !name.is_empty()
+                && !number.starts_with('0')
+                && number.parse::<u16>().is_ok_and(|number| number < 100) =>
+        {
+            name
+        }
+        _ => stem,
     }
 }
 
@@ -531,6 +667,7 @@ mod tests {
                 combines_pairs: true,
                 adjustments: None,
                 keywords: Vec::new(),
+                duplicates: HashMap::new(),
             };
             let job = ImportJob::new(&self.catalog, options).unwrap();
             job.run(&ImportProgress::default()).unwrap()
@@ -590,7 +727,10 @@ mod tests {
         let formats = [found[1].format, found[3].format];
         assert_eq!(formats, [ImageFormat::Png, ImageFormat::Jpeg]);
         for expected in [true, true, false, false].into_iter().enumerate() {
-            let ScanUpdate::Checked { index, is_imported } = next(&scan) else {
+            let ScanUpdate::Checked {
+                index, is_imported, ..
+            } = next(&scan)
+            else {
                 panic!("nothing else was requested");
             };
             assert_eq!((index, is_imported), expected);
@@ -664,6 +804,76 @@ mod tests {
     }
 
     #[test]
+    fn test_photos_that_the_library_may_have() {
+        let setup = Setup::new();
+        let raw = |path: &str, content| {
+            let path = setup.path(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, crate::pairs::sample_raw(content)).unwrap();
+            path
+        };
+        let first = raw("old/a.dng", 1);
+        let library = |path: &str| setup.path("library").join(path);
+        setup.import(ImportSource::Folder(setup.path("old")), &[&first]);
+        raw("card/a.dng", 2);
+        raw("card/b.dng", 1);
+        raw("card/c.dng", 3);
+        // The import would give it this name.
+        raw("card/a_1.dng", 4);
+        setup.photo("card/a.jpg", 1);
+
+        let scan = setup.scan(ImportSource::Folder(setup.path("card")), None);
+        let (found, _) = candidates(&scan);
+        let names: Vec<_> = found.iter().map(ImportCandidate::name).collect();
+        assert_eq!(names, ["a.dng", "a_1.dng", "b.dng", "c.dng"]);
+        let same_shot = LibraryMatch {
+            photo: library("a.dng"),
+            is_same_content: false,
+            can_replace: true,
+        };
+        let same_content = LibraryMatch {
+            is_same_content: true,
+            ..same_shot.clone()
+        };
+        for expected in [
+            (0, false, vec![same_shot.clone()]),
+            (1, false, vec![same_shot]),
+            (2, true, vec![same_content]),
+            (3, false, Vec::new()),
+        ] {
+            let ScanUpdate::Checked {
+                index,
+                is_imported,
+                matches,
+            } = next(&scan)
+            else {
+                panic!("nothing else was requested");
+            };
+            assert_eq!((index, is_imported, matches), expected);
+        }
+    }
+
+    #[test]
+    fn test_names_of_the_same_shot() {
+        let known = |name: &str| {
+            let mut image = ImageRef::new(name.into(), 6, 4, ImageFormat::Cr3, "hash".into());
+            image.captured_at = Some(NaiveDateTime::default());
+            KnownPhotos::new(vec![image])
+        };
+        for (library, source, is_same) in [
+            ("/x/IMG_1234.CR3", "/card/img_1234.cr3", true),
+            ("/x/IMG_1234_2.CR3", "/card/IMG_1234.CR3", true),
+            ("/x/IMG_1234.CR3", "/card/IMG_1235.CR3", false),
+            // Photos of a series, taken in the same second.
+            ("/x/DSC_1.CR3", "/card/DSC_2.CR3", false),
+        ] {
+            let known = known(library);
+            let found = known.named_like(Path::new(source)).count();
+            assert_eq!(found == 1, is_same, "{library} {source}");
+        }
+    }
+
+    #[test]
     fn test_raw_and_jpeg_are_shown_as_one() {
         let setup = Setup::new();
         for folder in ["card", "camera/DCIM"] {
@@ -699,7 +909,10 @@ mod tests {
         let scan = setup.scan(ImportSource::Folder(setup.path("card")), None);
         candidates(&scan);
         for expected in [(0, true), (1, false)] {
-            let ScanUpdate::Checked { index, is_imported } = next(&scan) else {
+            let ScanUpdate::Checked {
+                index, is_imported, ..
+            } = next(&scan)
+            else {
                 panic!("nothing else was requested");
             };
             assert_eq!((index, is_imported), expected);

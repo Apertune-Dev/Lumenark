@@ -293,6 +293,7 @@ impl LumenarkApp {
             combines_pairs: settings.combines_pairs,
             adjustments,
             keywords: dialog.new_photos.keywords(),
+            duplicates: Default::default(),
         };
         let watch = WatchOptions {
             imports_existing: dialog.imports_existing,

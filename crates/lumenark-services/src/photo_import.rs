@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use chrono::{Datelike, NaiveDateTime};
-use lumenark_catalog::{Catalog, Companion, NewPhoto};
+use lumenark_catalog::{Catalog, Companion, NewFile, NewPhoto};
 use lumenark_core::{DescriptionTemplate, EditGraph, FolderId, ImageRef, compute_file_hash};
 use lumenark_image::photo_info;
 use tracing::{info, warn};
@@ -63,6 +63,19 @@ pub struct ImportOptions {
     pub adjustments: Option<CopiedAdjustments>,
     /// Keywords for new photos, each with the names of those that contain it.
     pub keywords: Vec<Vec<String>>,
+    /// What the user chose for photos that the library may have already. The keys are paths of
+    /// [`crate::ImportCandidate`]s. Without a choice, only files with new content are imported.
+    pub duplicates: HashMap<PathBuf, DuplicateAction>,
+}
+
+/// What to do with a photo that the library may have already.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DuplicateAction {
+    /// Import it as another photo, even if the content is the same.
+    KeepBoth,
+    /// The photo with this file uses the imported file from now on. Its edits and metadata stay,
+    /// and so does the file that it used before.
+    Replace(PathBuf),
 }
 
 /// A folder on disk that photos are copied to.
@@ -127,6 +140,8 @@ pub struct ImportReport {
     pub duplicates: usize,
     /// Photos whose file was missing. They use the imported file now.
     pub found_again: usize,
+    /// Photos that use the imported file instead of the one they had.
+    pub replaced: usize,
     /// Files in formats that are not supported.
     pub unsupported: usize,
     /// Every file that is in the library now. Only for folders.
@@ -282,8 +297,12 @@ impl ImportJob {
             if progress.is_cancelled() {
                 break;
             }
-            let folders = source_folders(folder, &path);
-            let imported = self.import_one(&path, pairs.raw_of(&path), folders, progress, report);
+            let origin = Origin {
+                folders: source_folders(folder, &path),
+                raw: pairs.raw_of(&path),
+                choice: self.options.duplicates.get(&path),
+            };
+            let imported = self.import_one(&path, origin, progress, report);
             match imported {
                 Ok(ImportedFile { photo, stored }) => {
                     report.photos.push(ImportedPhoto {
@@ -343,8 +362,12 @@ impl ImportJob {
                 break;
             }
             let path = file.display_path(camera);
-            let raw = pairs.raw_of(&path);
-            let source = (file, raw);
+            let origin = Origin {
+                folders: file.folders.clone(),
+                raw: pairs.raw_of(&path),
+                choice: self.options.duplicates.get(&path),
+            };
+            let source = (file, origin);
             match self.import_from_camera(&connection, source, &staging.0, progress, report) {
                 Ok(photo) => pairs.add(&path, photo),
                 Err(ServiceError::Cancelled) => break,
@@ -364,14 +387,13 @@ impl ImportJob {
     fn import_from_camera(
         &self,
         connection: &CameraConnection,
-        (file, raw): (&CameraFile, Option<&LibraryPhoto>),
+        (file, origin): (&CameraFile, Origin<'_>),
         staging: &Path,
         progress: &ImportProgress,
         report: &mut ImportReport,
     ) -> Result<LibraryPhoto, ServiceError> {
         let download = connection.download(file, staging, progress);
-        let result = download
-            .and_then(|path| self.import_one(&path, raw, file.folders.clone(), progress, report));
+        let result = download.and_then(|path| self.import_one(&path, origin, progress, report));
         // The name must be free for the next photo, which can have the same one.
         for entry in std::fs::read_dir(staging)? {
             std::fs::remove_file(entry?.path())?;
@@ -405,22 +427,19 @@ impl ImportJob {
         destination.is_some_and(|destination| destination.remove_source)
     }
 
-    /// Import one file, which was in `folders` at the source. `raw` is the photo that it belongs
-    /// to, if it is a JPEG.
     fn import_one(
         &self,
         source: &Path,
-        raw: Option<&LibraryPhoto>,
-        folders: Vec<String>,
+        origin: Origin<'_>,
         progress: &ImportProgress,
         report: &mut ImportReport,
     ) -> Result<ImportedFile, ServiceError> {
-        if let Some(raw) = raw
+        if let Some(raw) = origin.raw
             && let Some(imported) = self.import_companion(source, raw, progress, report)?
         {
             return Ok(imported);
         }
-        self.import_file(source, folders, progress, report)
+        self.import_file(source, origin, progress, report)
     }
 
     /// Import a JPEG as a part of a RAW photo. Returns `None` if it must be a photo of its own.
@@ -431,15 +450,19 @@ impl ImportJob {
         progress: &ImportProgress,
         report: &mut ImportReport,
     ) -> Result<Option<ImportedFile>, ServiceError> {
-        if self.catalog.has_file(source)? || self.catalog.companion_of(&raw.path)?.is_some() {
+        if self.catalog.has_file(source)?
+            || (!raw.is_chosen && self.catalog.companion_of(&raw.path)?.is_some())
+        {
             return Ok(None);
         }
         let file_hash = compute_file_hash(source)?;
-        if !self.catalog.find_by_hash(&file_hash)?.is_empty()
-            || self
-                .catalog
-                .photo_with_companion_hash(&file_hash)?
-                .is_some()
+        // The choice for the RAW file is about both files.
+        if !raw.is_chosen
+            && (!self.catalog.find_by_hash(&file_hash)?.is_empty()
+                || self
+                    .catalog
+                    .photo_with_companion_hash(&file_hash)?
+                    .is_some())
         {
             return Ok(None);
         }
@@ -482,16 +505,17 @@ impl ImportJob {
             photo: LibraryPhoto {
                 path: raw.path.clone(),
                 is_new: false,
+                is_chosen: raw.is_chosen,
             },
             stored: Some(copy_sidecars(source, stored.path, report)),
         }))
     }
 
-    /// Import one file, which was in `folders` at the source, as a photo of its own.
+    /// Import one file as a photo of its own.
     fn import_file(
         &self,
         source: &Path,
-        folders: Vec<String>,
+        origin: Origin<'_>,
         progress: &ImportProgress,
         report: &mut ImportReport,
     ) -> Result<ImportedFile, ServiceError> {
@@ -499,9 +523,16 @@ impl ImportJob {
             Some(existing) => Some(existing),
             None => self.catalog.photo_with_companion(source)?,
         };
+        let folders = origin.folders;
         if let Some(existing) = known {
             return self.import_duplicate(existing, folders, report);
         }
+        let keeps_both = match origin.choice {
+            Some(DuplicateAction::Replace(photo)) => {
+                return self.replace_photo(source, photo, folders, progress, report);
+            }
+            choice => choice.is_some(),
+        };
 
         let format = supported_format(source)?;
         let info = photo_info(source)?;
@@ -509,11 +540,15 @@ impl ImportJob {
         let captured_at = capture_time(source, found.metadata.captured_at);
         let file_hash = compute_file_hash(source)?;
 
-        let same = self.catalog.find_by_hash(&file_hash)?;
+        let (same, with_companion) = if keeps_both {
+            (Vec::new(), None)
+        } else {
+            let with_companion = self.catalog.photo_with_companion_hash(&file_hash)?;
+            (self.catalog.find_by_hash(&file_hash)?, with_companion)
+        };
         if let Some(existing) = same.iter().find(|image| image.path.exists()) {
             return self.import_duplicate(existing.clone(), folders, report);
         }
-        let with_companion = self.catalog.photo_with_companion_hash(&file_hash)?;
         if let Some(existing) = &with_companion
             && (existing.companion.as_ref()).is_some_and(|path| path.exists())
         {
@@ -525,6 +560,7 @@ impl ImportJob {
         let mut photo = LibraryPhoto {
             path: stored.path.clone(),
             is_new: false,
+            is_chosen: keeps_both,
         };
         let result = if let Some(missing) = same.first() {
             let mut found_again = missing.clone();
@@ -598,6 +634,69 @@ impl ImportJob {
         })
     }
 
+    /// Let the photo with the file `photo` use another file. Nothing happens to the previous one.
+    fn replace_photo(
+        &self,
+        source: &Path,
+        photo: &Path,
+        folders: Vec<String>,
+        progress: &ImportProgress,
+        report: &mut ImportReport,
+    ) -> Result<ImportedFile, ServiceError> {
+        let existing = self.catalog.find_by_path(photo)?;
+        let existing =
+            existing.ok_or_else(|| ServiceError::NothingToReplace(photo.to_path_buf()))?;
+        let format = supported_format(source)?;
+        if format.is_raw() != existing.format.is_raw() {
+            // The same edits look completely different then.
+            return Err(ServiceError::DifferentKind(photo.to_path_buf()));
+        }
+        let info = photo_info(source)?;
+        let stored_time = info.exif.captured_at;
+        let has_capture_time = stored_time.is_some() || existing.has_capture_time;
+        let captured_at = if has_capture_time {
+            stored_time.or(existing.captured_at)
+        } else {
+            capture_time(source, None)
+        };
+        let file_hash = compute_file_hash(source)?;
+        let name = source.file_stem().unwrap_or_default();
+        let stored = self.store_file(source, name, &file_hash, captured_at, progress)?;
+        let (width, height) = info.size;
+        let file = NewFile {
+            path: stored.path.clone(),
+            format,
+            file_hash,
+            size: [width, height],
+            captured_at,
+            has_capture_time,
+        };
+        if let Err(e) = self.catalog.replace_file(photo, &file) {
+            stored.discard();
+            return Err(e.into());
+        }
+        // From here on, the library needs the file.
+        report.replaced += 1;
+        if let Err(e) = self.catalog.set_focus(&stored.path, &info.focus) {
+            warn!(error = %e, "Failed to store the autofocus points");
+        }
+        let mut replaced = existing;
+        replaced.path.clone_from(&stored.path);
+        self.add_to_library(replaced, folders, FoundMetadata::default())?;
+        Ok(ImportedFile {
+            photo: LibraryPhoto {
+                path: stored.path.clone(),
+                is_new: false,
+                is_chosen: true,
+            },
+            // The library has other metadata than its sidecars, which stay where they are.
+            stored: Some(StoredWithSidecars {
+                path: stored.path,
+                sidecars: Vec::new(),
+            }),
+        })
+    }
+
     /// Only add a photo to the chosen folders, because the library has it already.
     fn import_duplicate(
         &self,
@@ -608,6 +707,7 @@ impl ImportJob {
         let photo = LibraryPhoto {
             path: existing.path.clone(),
             is_new: false,
+            is_chosen: false,
         };
         self.add_to_library(existing, folders, FoundMetadata::default())?;
         report.duplicates += 1;
@@ -772,12 +872,24 @@ fn source_folders(root: &Path, file: &Path) -> Vec<String> {
         .collect()
 }
 
+/// What is known about a file before it is imported.
+struct Origin<'a> {
+    /// Names of the folders that contained it at the source.
+    folders: Vec<String>,
+    /// The photo that it belongs to, if it is a JPEG.
+    raw: Option<&'a LibraryPhoto>,
+    /// What the user chose if the library may have it already.
+    choice: Option<&'a DuplicateAction>,
+}
+
 /// A photo that is in the library now.
 #[derive(Debug, Clone)]
 struct LibraryPhoto {
     path: PathBuf,
     /// Whether this import added it.
     is_new: bool,
+    /// Whether the user wants this file although the library had the photo already.
+    is_chosen: bool,
 }
 
 struct ImportedFile {
@@ -985,6 +1097,7 @@ mod tests {
                 combines_pairs: true,
                 adjustments: None,
                 keywords: Vec::new(),
+                duplicates: HashMap::new(),
             }
         }
 
@@ -1068,6 +1181,108 @@ mod tests {
         let (id, graph, keywords) = photo(&known);
         assert_eq!(graph, EditGraph::new(id));
         assert!(keywords.is_empty());
+    }
+
+    #[test]
+    fn test_duplicates_are_kept_or_replace_a_photo() {
+        let setup = Setup::new();
+        let old = setup.photo("old/a.png", 1);
+        setup.import(setup.options("old"));
+        let id = setup.catalog.find_by_path(&old).unwrap().unwrap().id;
+        let copy = setup.catalog.create_variant(id).unwrap().id;
+        let mut graph = EditGraph::new(id);
+        graph.base.light.exposure = 1.0;
+        setup.catalog.update_edit_graph(id, &graph).unwrap();
+        setup.catalog.set_rating(&[id], 4).unwrap();
+
+        let same = setup.photo("card/a.png", 1);
+        let larger = setup.path("card/b.png");
+        RgbImage::from_pixel(12, 8, Rgb([2; 3]))
+            .save(&larger)
+            .unwrap();
+        let options = |choices: &[(&PathBuf, DuplicateAction)]| {
+            let choices = choices
+                .iter()
+                .map(|(path, choice)| ((*path).clone(), choice.clone()));
+            ImportOptions {
+                duplicates: choices.collect(),
+                ..setup.options_to("card", true)
+            }
+        };
+
+        // The same content becomes a photo of its own, without the edits of the other one.
+        let replace = DuplicateAction::Replace(old.clone());
+        let report = setup.import(options(&[
+            (&same, DuplicateAction::KeepBoth),
+            (&larger, replace.clone()),
+        ]));
+        assert_eq!((report.added, report.duplicates), (1, 0), "{report:?}");
+        assert_eq!((report.replaced, report.failed.len()), (1, 0), "{report:?}");
+        let kept = setup.path("library/a.png");
+        let photo = setup.catalog.find_by_path(&kept).unwrap().unwrap();
+        assert_eq!((photo.rating, photo.variant), (0, 0));
+
+        // The photo and its virtual copy have the new file, and everything else stays.
+        let new = setup.path("library/b.png");
+        assert_eq!(setup.catalog_paths(), [kept, new.clone(), new.clone()]);
+        for id in [id, copy] {
+            let (photo, _) = setup.catalog.get_image(id).unwrap();
+            assert_eq!((&photo.path, photo.width, photo.height), (&new, 12, 8));
+            assert_eq!(photo.file_hash, compute_file_hash(&new).unwrap());
+            assert_eq!(photo.filename, "b.png");
+        }
+        let (photo, stored) = setup.catalog.get_image(id).unwrap();
+        assert_eq!((photo.rating, stored), (4, graph));
+        // Nothing is deleted, except for the source, because the user wanted that.
+        assert!(old.exists());
+        assert!(!same.exists() && !larger.exists());
+
+        // The photo does not have this file any more.
+        let another = setup.photo("card/c.png", 3);
+        let report = setup.import(options(&[(&another, replace)]));
+        assert_eq!((report.replaced, report.failed.len()), (0, 1));
+        assert!(another.exists());
+        assert!(!setup.path("library/c.png").exists());
+    }
+
+    #[test]
+    fn test_choices_for_raw_photos_include_the_jpeg() {
+        let setup = Setup::new();
+        let raw = setup.raw("old/a.dng", 1);
+        let jpeg = setup.photo("old/a.jpg", 1);
+        assert_eq!(setup.import(setup.options("old")).combined, 1);
+        let same = setup.raw("card/a.dng", 1);
+        std::fs::copy(&jpeg, setup.path("card/a.jpg")).unwrap();
+        let import = |choice: DuplicateAction| {
+            setup.import(ImportOptions {
+                duplicates: HashMap::from([(same.clone(), choice)]),
+                ..setup.options_to("card", false)
+            })
+        };
+        let companion = |path: &Path| {
+            let photo = setup.catalog.find_by_path(path).unwrap().unwrap();
+            photo.companion
+        };
+
+        let report = import(DuplicateAction::KeepBoth);
+        assert_eq!((report.added, report.combined), (1, 1), "{report:?}");
+        let kept = setup.path("library/a.dng");
+        assert_eq!(companion(&kept), Some(setup.path("library/a.jpg")));
+        assert_eq!(companion(&raw), Some(jpeg));
+
+        let report = import(DuplicateAction::Replace(raw.clone()));
+        assert_eq!((report.replaced, report.combined), (1, 1), "{report:?}");
+        let new = setup.path("library/a_1.dng");
+        assert_eq!(companion(&new), Some(setup.path("library/a_1.jpg")));
+        assert_eq!(setup.catalog_paths(), [kept, new.clone()]);
+
+        // The edits of a RAW photo do not fit to a JPEG.
+        let png = setup.photo("other/a.png", 5);
+        let report = setup.import(ImportOptions {
+            duplicates: HashMap::from([(png, DuplicateAction::Replace(new))]),
+            ..setup.options("other")
+        });
+        assert_eq!((report.replaced, report.failed.len()), (0, 1));
     }
 
     fn sidecar_with_rating(rating: u8) -> String {
@@ -1394,8 +1609,13 @@ mod tests {
         let progress = ImportProgress::default();
         progress.cancel();
         let job = ImportJob::new(&setup.catalog, setup.options_to("card", true)).unwrap();
+        let origin = Origin {
+            folders: Vec::new(),
+            raw: None,
+            choice: None,
+        };
         assert!(matches!(
-            job.import_file(&source, Vec::new(), &progress, &mut ImportReport::default()),
+            job.import_file(&source, origin, &progress, &mut ImportReport::default()),
             Err(ServiceError::Cancelled)
         ));
         assert!(source.exists());

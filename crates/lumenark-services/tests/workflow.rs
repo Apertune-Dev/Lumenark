@@ -82,6 +82,7 @@ fn new_photos_start_with_the_profile_of_their_camera() {
         combines_pairs: false,
         adjustments: None,
         keywords: Vec::new(),
+        duplicates: Default::default(),
     };
     let import = ImportJob::new(&catalog, options).unwrap();
     assert_eq!(import.run(&ImportProgress::default()).unwrap().added, 2);

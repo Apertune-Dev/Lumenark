@@ -607,6 +607,7 @@ mod tests {
                 combines_pairs: true,
                 adjustments: None,
                 keywords: Vec::new(),
+                duplicates: Default::default(),
             }
         }
 

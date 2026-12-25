@@ -140,7 +140,7 @@ pub struct LumenarkApp {
     /// The rendered preview of the session.
     pub(crate) preview: PreviewTexture,
     /// The unedited preview, for before/after comparison.
-    preview_before: PreviewTexture,
+    pub(crate) preview_before: PreviewTexture,
     /// A part of the photo at 100%.
     pub(crate) loupe: Loupe,
     /// Histogram of the session.
@@ -494,7 +494,7 @@ impl LumenarkApp {
                     self.finish_compare_loading(ctx, id, result);
                 }
                 TaskResult::Exported(result) => self.finish_export(result),
-                TaskResult::Imported(result) => self.finish_import(result),
+                TaskResult::Imported(result) => self.finish_import(ctx, result),
                 TaskResult::FilesChecked(result) => self.finish_checking_files(result),
                 TaskResult::FilesFound(result) => self.finish_finding_files(ctx, result),
                 TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
