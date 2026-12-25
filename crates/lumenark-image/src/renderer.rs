@@ -630,7 +630,7 @@ impl Photo {
         repairs: &[Repair],
     ) -> Option<MaskImage> {
         let image = self.source.image();
-        if lens.is_neutral() && repairs.is_empty() {
+        if !lens.is_warping() && repairs.is_empty() {
             return subject::find(image, area);
         }
         let side = image.width().max(image.height());
@@ -657,7 +657,7 @@ impl Photo {
         /// Lenses change positions little, so each step removes most of the error.
         const STEPS: usize = 12;
 
-        if lens.is_neutral() {
+        if !lens.is_warping() {
             return position;
         }
         let mut corrected = position;

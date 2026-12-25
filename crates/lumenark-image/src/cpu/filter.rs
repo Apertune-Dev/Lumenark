@@ -1,9 +1,10 @@
-//! Noise reduction and sharpening. Must match `denoise.wgsl` and `sharpen.wgsl`.
+//! Noise reduction, sharpening, and removal of fringes. Must match `denoise.wgsl`,
+//! `sharpen.wgsl`, and `defringe.wgsl`.
 
 use half::f16;
 
 use crate::color::{Rgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode, encode, luminance, multiply};
-use crate::detail::{Denoise, Filter, Sharpen};
+use crate::detail::{Defringe, Denoise, Filter, Sharpen};
 use crate::linear_image::LinearImage;
 use crate::parallel::for_each_row;
 
@@ -18,10 +19,18 @@ const AVERAGE_OF_5: [f32; 3] = [0.2; 3];
 const MOST_CHANGE: f32 = 0.2;
 /// Keeps nearly black pixels from getting much brighter.
 const DARK: f32 = 0.001;
+/// Hues of fringes: where they start, have their full strength, and end again. Between blue,
+/// which is 4 and the color of the sky, and red.
+const PURPLE: [f32; 4] = [3.9, 4.3, 5.4, 5.8];
+/// Between yellow, which is 1, and blue. Leaves are mostly below.
+const GREEN: [f32; 4] = [1.5, 1.9, 2.9, 3.3];
+/// Differences in brightness that count partly and completely as an edge.
+const CONTRAST: [f32; 2] = [0.15, 0.35];
 
 /// Apply a filter to an image with `step` photo pixels per pixel.
 pub fn apply(image: &mut LinearImage, filter: &Filter, step: f32) {
     match filter {
+        Filter::Defringe(filter) => defringe(image, filter, step),
         Filter::Denoise(filter) => denoise(image, filter, step),
         Filter::Sharpen(filter) => sharpen(image, filter, step),
     }
@@ -121,6 +130,84 @@ fn weighted_sum<'a, const N: usize>(
                 }
             }
         }
+    }
+}
+
+/// Removes the color of purple and green pixels near edges, but not their brightness.
+fn defringe(image: &mut LinearImage, filter: &Defringe, step: f32) {
+    let reach = filter.reach(step) as usize;
+    if reach == 0 {
+        return;
+    }
+    let falloff = Defringe::falloff(step);
+    // The highest and lowest brightness, which count less the farther away they are.
+    let extend = |[high, low]: &mut [f32; 2], found: [f32; 2], distance: usize| {
+        let less = falloff * distance as f32;
+        *high = high.max(found[0] - less);
+        *low = low.min(found[1] + less);
+    };
+    let brightness = Plane::of(image, |light| [encode(luminance(light).max(0.0))]);
+    let mut across = Plane::<2>::empty(brightness.width, brightness.values.len());
+    let last = [brightness.width - 1, image.height() as usize - 1];
+    for_each_row(&mut across.values, image.width(), |y, row, _: &mut ()| {
+        let values = brightness.row(y as usize);
+        for (x, result) in row.iter_mut().enumerate() {
+            *result = [values[x][0]; 2];
+            for distance in 1..=reach {
+                for x in [x.saturating_sub(distance), (x + distance).min(last[0])] {
+                    extend(result, [values[x][0]; 2], distance);
+                }
+            }
+        }
+    });
+    image.for_each_row(|y, row, around: &mut Vec<[f32; 2]>| {
+        let y = y as usize;
+        around.clear();
+        around.extend_from_slice(across.row(y));
+        for distance in 1..=reach {
+            for y in [y.saturating_sub(distance), (y + distance).min(last[1])] {
+                for (result, found) in around.iter_mut().zip(across.row(y)) {
+                    extend(result, *found, distance);
+                }
+            }
+        }
+        for (pixel, [high, low]) in row.iter_mut().zip(around) {
+            let [r, g, b, alpha] = pixel.map(f16::to_f32);
+            let color = [r, g, b];
+            let wide = multiply(&WIDE_FROM_SRGB, color).map(|light| encode(light.max(0.0)));
+            let hue = hue_of(wide);
+            let edge = rise(CONTRAST[0], CONTRAST[1], *high - *low);
+            let share =
+                edge * (filter.purple * band(PURPLE, hue) + filter.green * band(GREEN, hue));
+            if share > 0.0 {
+                let gray = luminance(color);
+                let color = color.map(|light| light + (gray - light) * share);
+                *pixel = super::to_pixel(color, alpha);
+            }
+        }
+    });
+}
+
+fn rise(start: f32, end: f32, value: f32) -> f32 {
+    ((value - start) / (end - start)).clamp(0.0, 1.0)
+}
+
+fn band([start, full, less, end]: [f32; 4], hue: f32) -> f32 {
+    rise(start, full, hue) * (1.0 - rise(less, end, hue))
+}
+
+/// From 0 to 6, where red is 0, green 2, and blue 4. Gray counts as red.
+fn hue_of([r, g, b]: Rgb) -> f32 {
+    let most = r.max(g).max(b);
+    let range = most - r.min(g).min(b);
+    if range <= 0.0 {
+        0.0
+    } else if most == g {
+        2.0 + (b - r) / range
+    } else if most == b {
+        4.0 + (r - g) / range
+    } else {
+        ((g - b) / range).rem_euclid(6.0)
     }
 }
 

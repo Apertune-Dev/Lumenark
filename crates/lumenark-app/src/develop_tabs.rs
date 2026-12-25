@@ -169,6 +169,11 @@ impl LumenarkApp {
         let graph = session.graph();
         let layer = self.selection.primary().and_then(|id| graph.layer(id));
         let neutral = Adjustments::default();
+        if layer.is_none() && tab == DevelopTab::Detail {
+            // What a RAW photo started with is not an edit.
+            let edited = graph.edited_categories();
+            return edited.iter().any(|kind| tab.adjustments().contains(kind));
+        }
         let adjustments = match layer.map(|layer| &layer.layer_type) {
             None => &graph.base,
             Some(LayerType::Adjustments(adjustments)) => adjustments,

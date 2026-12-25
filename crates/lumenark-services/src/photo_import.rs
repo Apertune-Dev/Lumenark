@@ -22,6 +22,7 @@ use crate::look_library::starting_profile;
 use crate::pairs::{fill_missing, pair_files};
 use crate::photo_metadata::{FoundMetadata, find_metadata};
 use crate::sidecar::{self, metadata_of};
+use crate::starting_detail::starting_detail;
 use crate::usb_camera::{CameraConnection, CameraFile, StagingFolder, UsbCamera, find_usb_cameras};
 
 /// Name of the folder with photos on every camera and memory card.
@@ -559,7 +560,10 @@ impl ImportJob {
             found.has_own_description = self.options.template.apply(description, year);
             found.added_keywords.clone_from(&self.options.keywords);
             if found.metadata.edits.is_none() {
-                let mut graph = EditGraph::new(image.id);
+                if format.is_raw() {
+                    found.start = starting_detail(info.exif.iso);
+                }
+                let mut graph = EditGraph::starting_with(image.id, found.start);
                 if format.is_raw() {
                     let camera = (&info.exif.camera_maker, &info.exif.camera);
                     graph.profile = starting_profile(camera.0.as_deref(), camera.1.as_deref());
@@ -567,7 +571,7 @@ impl ImportJob {
                 if let Some(adjustments) = &self.options.adjustments {
                     adjustments.paste_to_graph(&mut graph);
                 }
-                found.added_edits = Some(graph).filter(|graph| *graph != EditGraph::new(image.id));
+                found.added_edits = Some(graph).filter(|graph| !graph.is_unedited());
             }
             let added = self.add_to_library(image, folders, found);
             // Nobody misses a photo only because this is not known.
@@ -633,6 +637,7 @@ impl ImportJob {
             has_own_description: found.has_own_description,
             added_keywords: found.added_keywords,
             added_edits: found.added_edits,
+            start: found.start,
         };
         self.catalog.add_photos(&[photo], self.options.folder)?;
         Ok(())

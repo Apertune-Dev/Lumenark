@@ -717,10 +717,11 @@ impl LumenarkApp {
         match &layer.layer_type {
             LayerType::Adjustments(adjustments) => {
                 let mut adjustments = adjustments.clone();
+                let values = (&mut adjustments, &Adjustments::default());
                 let tool = &mut self.mask_tools.tool;
                 if self
                     .adjustment_tools
-                    .ui(ui, Some(id), tab.adjustments(), &mut adjustments, tool)
+                    .ui(ui, Some(id), tab.adjustments(), values, tool)
                 {
                     self.edit("Failed to change adjustments", |session| {
                         set_layer_adjustments(session, id, adjustments)

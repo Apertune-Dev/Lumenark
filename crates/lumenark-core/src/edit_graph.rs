@@ -7,11 +7,11 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::adjustments::Adjustments;
+use crate::adjustments::{AdjustmentKind, Adjustments, NoiseReduction, Sharpening};
 use crate::error::CoreError;
 use crate::geometry::Geometry;
 use crate::image_ref::ImageId;
-use crate::lens::LensCorrection;
+use crate::lens::{Defringe, LensCorrection};
 use crate::look::{CameraProfile, CreativeLook};
 use crate::mask::Mask;
 use crate::plugin_effect::PluginEffect;
@@ -187,6 +187,27 @@ pub struct EditGraph {
     pub profile: CameraProfile,
     /// A style on top of everything.
     pub look: Option<CreativeLook>,
+    /// What `base` started with. It never changes, so that everything can be reset to it.
+    pub start: StartingDetail,
+}
+
+/// Noise reduction and sharpening that a new RAW photo starts with. Cameras do the same to
+/// their JPEG files. The default is none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct StartingDetail {
+    pub noise_reduction: NoiseReduction,
+    pub sharpening: Sharpening,
+}
+
+impl StartingDetail {
+    /// Adjustments with nothing else.
+    pub fn adjustments(&self) -> Adjustments {
+        Adjustments {
+            noise_reduction: self.noise_reduction,
+            sharpening: self.sharpening,
+            ..Adjustments::default()
+        }
+    }
 }
 
 impl EditGraph {
@@ -195,7 +216,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 13;
+    pub const CURRENT_VERSION: u32 = 14;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -209,7 +230,63 @@ impl EditGraph {
             layers: Vec::new(),
             profile: CameraProfile::default(),
             look: None,
+            start: StartingDetail::default(),
         }
+    }
+
+    /// Create the edit graph of a new photo that starts with some sharpening.
+    pub fn starting_with(image_id: ImageId, start: StartingDetail) -> Self {
+        Self {
+            base: start.adjustments(),
+            start,
+            ..Self::new(image_id)
+        }
+    }
+
+    /// The same photo without edits. The camera profile stays, because it is how the photo is
+    /// read.
+    pub fn reset(&self) -> Self {
+        Self {
+            profile: self.profile.clone(),
+            ..Self::starting_with(self.image_id, self.start)
+        }
+    }
+
+    /// Whether the user changed nothing yet.
+    pub fn is_unedited(&self) -> bool {
+        *self == Self::starting_with(self.image_id, self.start)
+    }
+
+    /// The same edits for another version of the photo. Its camera profile stays, and also its
+    /// sharpening and noise reduction if they are not edited here.
+    pub fn moved_to(&self, other: &Self) -> Self {
+        let mut moved = self.clone();
+        let edited = self.edited_categories();
+        for kind in [AdjustmentKind::NoiseReduction, AdjustmentKind::Sharpening] {
+            if !edited.contains(&kind) {
+                let start = other.start.adjustments();
+                moved.base.apply_selective(&start, &[kind]);
+            }
+        }
+        moved.image_id = other.image_id;
+        moved.start = other.start;
+        moved.profile = other.profile.clone();
+        moved
+    }
+
+    /// The categories of the background that do something else than at the start.
+    pub fn edited_categories(&self) -> Vec<AdjustmentKind> {
+        let start = self.start.adjustments();
+        let has_effect = |kind: &AdjustmentKind| {
+            !self.base.category_is_neutral(*kind) || !start.category_is_neutral(*kind)
+        };
+        let is_changed = |kind: &AdjustmentKind| {
+            self.base.selective_copy(&[*kind]) != start.selective_copy(&[*kind])
+        };
+        AdjustmentKind::ALL
+            .into_iter()
+            .filter(|kind| has_effect(kind) && is_changed(kind))
+            .collect()
     }
 
     /// Add a layer to the top of the stack.
@@ -316,7 +393,13 @@ impl EditGraph {
                     graph = edit_graph_v10::upgrade(graph);
                 }
                 // Version 11 had no effects of plugins, and version 12 no profiles and looks.
-                graph["profile"] = serde_json::to_value(CameraProfile::Standard)?;
+                if version <= 12 {
+                    graph["profile"] = serde_json::to_value(CameraProfile::Standard)?;
+                }
+                // Version 13 had no purple and green fringes, and all photos started without
+                // sharpening.
+                graph["lens"]["defringe"] = serde_json::to_value(Defringe::default())?;
+                graph["start"] = serde_json::to_value(StartingDetail::default())?;
                 graph["version"] = Self::CURRENT_VERSION.into();
                 Ok(serde_json::from_value(graph)?)
             }
@@ -352,6 +435,57 @@ mod tests {
         };
         let restored = EditGraph::from_json(&expected.to_json().unwrap()).unwrap();
         assert_eq!(restored, expected);
+    }
+
+    #[test]
+    fn test_graphs_without_a_start_are_upgraded() {
+        let mut expected = EditGraph::new(ImageId::new());
+        expected.base.sharpening.amount = 12.0;
+        expected.profile = CameraProfile::File {
+            name: "Studio".into(),
+            file: "1234".into(),
+        };
+        let mut saved = serde_json::to_value(&expected).unwrap();
+        saved.as_object_mut().unwrap().remove("start").unwrap();
+        let lens = saved["lens"].as_object_mut().unwrap();
+        lens.remove("defringe").unwrap();
+        saved["version"] = 13.into();
+        assert_eq!(EditGraph::from_json(&saved.to_string()).unwrap(), expected);
+    }
+
+    #[test]
+    fn test_reset_returns_to_the_start() {
+        let start = StartingDetail {
+            sharpening: Sharpening {
+                amount: 40.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let new = EditGraph::starting_with(ImageId::new(), start);
+        assert!(new.is_unedited());
+        assert_eq!(new.edited_categories(), []);
+        assert_eq!(EditGraph::from_json(&new.to_json().unwrap()).unwrap(), new);
+
+        let mut graph = new.clone();
+        graph.base.light.exposure = 1.0;
+        graph.base.sharpening.amount = 0.0;
+        // Has no effect without an amount.
+        graph.base.noise_reduction.detail = 10.0;
+        assert!(!graph.is_unedited());
+        assert_eq!(
+            graph.edited_categories(),
+            [AdjustmentKind::Light, AdjustmentKind::Sharpening]
+        );
+        assert_eq!(graph.reset(), new);
+
+        // From a JPEG to a RAW file and back.
+        let mut jpeg = EditGraph::new(ImageId::new());
+        jpeg.base.light.exposure = 1.0;
+        let moved = jpeg.moved_to(&new);
+        assert_eq!(moved.edited_categories(), [AdjustmentKind::Light]);
+        assert_eq!((moved.image_id, moved.start), (new.image_id, start));
+        assert_eq!(moved.moved_to(&jpeg), jpeg);
     }
 
     #[test]

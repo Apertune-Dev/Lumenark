@@ -32,10 +32,12 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Effects:** vignette that follows the crop, and film grain, for the whole photo or in layers
 - **Crop:** aspect ratios, straighten, turn, and flip. Correct perspective by hand, by lines that
   are found, or by lines drawn on the photo
-- **Detail:** sharpening and noise reduction, for the whole photo or in layers
+- **Detail:** sharpening and noise reduction, for the whole photo or in layers. New RAW photos start with
+  values for their ISO value, and hot pixels are removed automatically
 - **Repair:** remove dust, blemishes, and thin lines by healing or cloning. Find dust
   automatically, and copy repairs to other photos
-- **Lens:** correct distortion, color fringes, and dark corners with a profile or by hand
+- **Lens:** correct distortion, color fringes, and dark corners with a profile or by hand, and remove purple
+  and green fringes at bright edges
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails
 - **Masks:** gradients, brush, brightness range, color range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
@@ -103,6 +105,7 @@ fallback. There is no release yet.
 | Plugins | Effects from other people as layers, in a sandbox, with a window to manage them and a kit for authors ([guide](plugins.md)) | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/plugins/)) |
 | Camera profiles and looks | Built-in and imported camera profiles for RAW photos, and styles like film and black and white on top of all edits | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/profiles-and-looks/)) |
 | UI consistency | One settings window with pages, shortcuts that can be searched and exchanged, copying, presets, and reset for selected photos, and named history steps | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/ui-consistency/)) |
+| Quality of RAW photos | Sharpening and noise reduction by ISO value for new RAW photos, automatic removal of hot pixels, and sliders for purple and green fringes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/raw-quality/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -131,8 +134,10 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Suggesting keywords for many photos shows no progress and cannot be canceled | Unassigned |
 | Perspective is corrected as for a common wide-angle lens, not the one of the photo, so proportions can be off by about a percent, and more for strong corrections. Finding lines was tested with few photos | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
-| Purple and green fringes at bright edges cannot be removed. Own lens profiles cannot be imported | Unassigned |
-| New RAW photos start without sharpening and noise reduction. Single hot pixels stay, unless the user repairs them by hand | Unassigned |
+| Own lens profiles cannot be imported | Unassigned |
+| The starting sharpness and noise reduction depend on the ISO value only, not on the camera. They were chosen with four photos, and RAW files that a phone has processed already get them as well | Unassigned |
+| Hot pixels next to each other or in fine structures stay, and so do damaged rows and pixels that are too dark. Removal was never tried with a real photo from an X-Trans sensor | Unassigned |
+| Purple or green things at strong edges lose color as well if fringes are removed. The correction cannot be limited to a part of the photo | Unassigned |
 | Finding dust also repairs a few small dark details that are not dust, and misses very weak dust in noisy photos | Unassigned |
 | Very large repairs take a moment to calculate, so moving them is not smooth | Unassigned |
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |

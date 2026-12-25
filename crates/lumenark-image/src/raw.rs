@@ -15,6 +15,7 @@ use crate::color::Rgb;
 use crate::decode::{DecodedImage, PhotoInfo, size_and_focus, to_text};
 use crate::error::ImageError;
 use crate::highlights::CameraColors;
+use crate::hot_pixels::HotPixels;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::metadata::{ExifInfo, Metadata};
@@ -72,8 +73,18 @@ fn develop(raw: &FlashRaw, is_reduced: bool) -> flashraw::Result<(LinearImage, O
     let mut unbalanced_options = options.clone();
     unbalanced_options.white_balance_multipliers = Some([1.0; 3]);
 
+    // Half the size is only for small pictures, where nobody sees single pixels.
+    let hot_pixels = (!is_reduced).then(|| HotPixels::find(raw)).transpose()?;
+    let decode = |options| -> flashraw::Result<RawFrame> {
+        let mut frame = raw.decode(options)?;
+        if let Some(hot_pixels) = &hot_pixels {
+            hot_pixels.repair(&mut frame);
+        }
+        Ok(frame)
+    };
+
     let Some(colors) = colors else {
-        let frame = raw.decode(options)?;
+        let frame = decode(options)?;
         return Ok(finish(raw, &frame, |_, color| color));
     };
     if is_reduced {
@@ -86,11 +97,11 @@ fn develop(raw: &FlashRaw, is_reduced: bool) -> flashraw::Result<(LinearImage, O
     }
     // Interpolation is better with a white balance, but cuts off highlights. Decoding again
     // without it takes as long as the first time, so only do it if there are any.
-    let frame = raw.decode(options)?;
+    let frame = decode(options)?;
     if !has_highlights(&frame, &colors) {
         return Ok(finish(raw, &frame, |_, color| color));
     }
-    let unbalanced = raw.decode(unbalanced_options)?;
+    let unbalanced = decode(unbalanced_options)?;
     let limits = highest_values(&unbalanced, &colors);
     let (unbalanced, _) = samples(&unbalanced).as_chunks::<3>();
     Ok(finish(raw, &frame, |index, color| {

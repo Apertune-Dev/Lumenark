@@ -457,7 +457,7 @@ pub(crate) fn metadata_of(
         label: image.label,
         flag: image.flag,
         keywords,
-        edits: (*graph != EditGraph::new(image.id)).then(|| graph.clone()),
+        edits: (!graph.is_unedited()).then(|| graph.clone()),
         description: image.description.clone(),
         captured_at: image.captured_at.filter(|_| image.has_capture_time),
     })

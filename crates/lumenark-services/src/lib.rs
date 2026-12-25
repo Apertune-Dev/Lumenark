@@ -60,6 +60,7 @@ mod repairs;
 mod session;
 mod settings_profile;
 mod sidecar;
+mod starting_detail;
 mod step_name;
 #[cfg(unix)]
 mod tethering;
@@ -142,6 +143,7 @@ pub use sidecar::{
     ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
     reimport_sidecars, save_sidecars, write_sidecars,
 };
+pub use starting_detail::use_starting_detail;
 pub use step_name::step_names;
 #[cfg(unix)]
 pub use tethering::{

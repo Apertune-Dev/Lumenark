@@ -51,6 +51,10 @@ fn new_photos_start_with_the_profile_of_their_camera() {
     let renderer = Renderer::cpu();
     let first = open_image(Some(&catalog), &renderer, &write_raw("a.dng", 1)).unwrap();
     assert_eq!(first.graph().profile, CameraProfile::Standard);
+    // They also start with some sharpening, which is not an edit.
+    assert!(!first.graph().base.sharpening.is_neutral());
+    assert!(!first.graph().base.noise_reduction.is_neutral());
+    assert!(first.graph().is_unedited());
     assert!(first.camera_profiles().contains(&CameraProfile::Flat));
 
     let mut library = LookLibrary::load(dir.path().join("looks"));
@@ -85,6 +89,9 @@ fn new_photos_start_with_the_profile_of_their_camera() {
         let image = catalog.find_by_path(&path).unwrap().unwrap();
         let (_, graph) = catalog.get_image(image.id).unwrap();
         assert_eq!(graph.profile, expected);
+        let is_raw = image.format.is_raw();
+        assert_eq!(!graph.base.sharpening.is_neutral(), is_raw);
+        assert_eq!(graph.edited_categories(), []);
     }
     // Photos that are in the library do not change.
     let first = open_image(Some(&catalog), &renderer, &dir.path().join("a.dng")).unwrap();

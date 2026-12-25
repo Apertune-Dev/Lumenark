@@ -38,7 +38,8 @@ pub struct Shown {
     pub geometry: Geometry,
     /// The layer whose mask is colored red.
     pub mask: Option<LayerId>,
-    /// Leave out all edits except the geometry and the camera profile.
+    /// Leave out all edits except the geometry, the camera profile, and what the photo
+    /// started with.
     pub is_unedited: bool,
 }
 
@@ -230,9 +231,8 @@ impl ImageSession {
             .and_then(|id| self.graph.layer(id))
             .and_then(|layer| layer.mask.as_ref());
         if shown.is_unedited {
-            let mut unedited = EditGraph::new(self.graph.image_id);
+            let mut unedited = self.graph.reset();
             unedited.geometry = shown.geometry;
-            unedited.profile = self.graph.profile.clone();
             return Ok(renderer.preview(&self.photo, &unedited, view, mask)?);
         }
         if shown.geometry != self.graph.geometry {
