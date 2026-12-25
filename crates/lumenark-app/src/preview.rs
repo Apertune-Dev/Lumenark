@@ -7,7 +7,7 @@ use eframe::egui::{
     self, ColorImage, Rect, TextureHandle, TextureId, TextureOptions, Vec2, ViewportId,
 };
 use eframe::egui_wgpu::RenderState;
-use lumenark_image::{Preview, View};
+use lumenark_image::{Display, Preview, View};
 use lumenark_services::{ImageSession, PhotoKey, Renderer, Shown};
 
 use crate::background::Background;
@@ -84,6 +84,8 @@ enum Progress {
 /// The rendered preview, as a texture `egui` can draw.
 pub struct PreviewTexture {
     render_state: Option<RenderState>,
+    /// The screen, unless it is that of the main window.
+    display: Option<Arc<Display>>,
     /// What the canvas needs, and since when.
     wanted: Option<(View, Shown)>,
     wanted_since: Instant,
@@ -104,6 +106,7 @@ impl PreviewTexture {
     pub fn new(render_state: Option<RenderState>) -> Self {
         Self {
             render_state,
+            display: None,
             wanted: None,
             wanted_since: Instant::now(),
             progress: Progress::Outdated,
@@ -113,6 +116,12 @@ impl PreviewTexture {
             gpu_slot: None,
             cpu_texture: None,
         }
+    }
+
+    /// Render for another screen than that of the main window from now on.
+    pub fn set_display(&mut self, display: Option<Arc<Display>>) {
+        self.display = display;
+        self.invalidate();
     }
 
     /// Render again on the next use, because the edits changed.
@@ -174,7 +183,7 @@ impl PreviewTexture {
         }
 
         let size = shown.geometry.output_size(session.photo_size());
-        let job = session.preview_job(&shown);
+        let job = session.preview_job(&shown).on(self.display.clone());
         if !job.is_slow(renderer) {
             let image = RenderedImage::from(job.preview(renderer, view)?);
             self.show(ctx, image, photo, view, size, false);
