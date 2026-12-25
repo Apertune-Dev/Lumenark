@@ -1,7 +1,7 @@
 //! Repairing blemishes directly on the photo, and the settings for it.
 
 use eframe::egui::{
-    self, Color32, CursorIcon, Event, PointerButton, Pos2, Rect, Sense, Stroke, Vec2,
+    self, Color32, CursorIcon, Event, PointerButton, Pos2, Rect, Sense, Stroke, Vec2, ViewportId,
 };
 use lumenark_core::{Repair, RepairKind};
 use lumenark_services::{
@@ -28,6 +28,8 @@ pub struct RepairTool {
     selected: Option<usize>,
     /// The path that the user is painting, on the shown photo.
     painted: Vec<[f32; 2]>,
+    /// The window in which that happens.
+    painted_in: Option<ViewportId>,
     /// Where a dragged repair is, seen from the pointer.
     grab_offset: Vec2,
 }
@@ -44,6 +46,18 @@ impl RepairTool {
     pub fn select(&mut self, index: Option<usize>) {
         self.selected = index;
         self.painted.clear();
+    }
+
+    /// End a path without a release, for example because its window is gone.
+    pub fn stop_painting(&mut self) {
+        self.painted.clear();
+        self.painted_in = None;
+    }
+
+    /// Show the size of new repairs at a position of the photo.
+    pub fn draw_pointer(&self, ui: &egui::Ui, map: &ScreenMap, position: [f32; 2]) {
+        let radius = map.radius_at(position, self.settings.radius);
+        draw_outline(ui, &[map.to_screen(position)], radius, Color32::WHITE);
     }
 
     /// Show all repairs and let the user change them.
@@ -143,11 +157,13 @@ impl RepairTool {
         let response = ui
             .interact(area, ui.scope_id().with("repair"), Sense::click_and_drag())
             .on_hover_cursor(CursorIcon::Crosshair);
+        let window = ui.ctx().viewport_id();
+        let is_elsewhere = !self.painted.is_empty() && self.painted_in != Some(window);
         let is_own_press = !self.painted.is_empty()
             || response.is_pointer_button_down_on()
             || response.clicked()
             || response.drag_stopped();
-        if !is_own_press {
+        if is_elsewhere || !is_own_press {
             return None;
         }
         let mut finished = None;
@@ -162,6 +178,7 @@ impl RepairTool {
                 } => {
                     if pressed {
                         self.painted = vec![map.to_photo(pos)];
+                        self.painted_in = Some(window);
                     } else if !self.painted.is_empty() {
                         self.painted.push(map.to_photo(pos));
                         finished = Some(Action::Add(std::mem::take(&mut self.painted)));
@@ -248,10 +265,26 @@ impl LumenarkApp {
         self.show_status("Deleted repair");
     }
 
-    pub(crate) fn change_repair_size(&mut self, is_larger: bool) {
+    /// The settings of the selected repair, or those of new ones.
+    fn current_repair_settings(&self) -> RepairSettings {
         let selected = self.selected_repair();
-        let mut settings =
-            selected.map_or(self.repair_tool.settings, |(_, r)| RepairSettings::of(r));
+        selected.map_or(self.repair_tool.settings, |(_, r)| RepairSettings::of(r))
+    }
+
+    pub(crate) fn repair_radius(&self) -> f32 {
+        self.current_repair_settings().radius
+    }
+
+    pub(crate) fn set_repair_radius(&mut self, radius: f32) {
+        let settings = RepairSettings {
+            radius,
+            ..self.current_repair_settings()
+        };
+        self.set_repair_settings(settings);
+    }
+
+    pub(crate) fn change_repair_size(&mut self, is_larger: bool) {
+        let mut settings = self.current_repair_settings();
         let range = Repair::RADIUS_RANGE;
         let factor = if is_larger {
             SIZE_FACTOR
@@ -276,9 +309,8 @@ impl LumenarkApp {
     pub(crate) fn ui_repair_settings(&mut self, ui: &mut egui::Ui) {
         let Some(session) = &self.session else { return };
         let count = session.graph().repairs.len();
-        let selected = self.selected_repair();
-        let current = selected.map_or(self.repair_tool.settings, |(_, r)| RepairSettings::of(r));
-        let selected = selected.map(|(index, _)| index);
+        let current = self.current_repair_settings();
+        let selected = self.selected_repair().map(|(index, _)| index);
 
         ui.strong(match selected {
             Some(index) => format!("Repair {} of {count}", index + 1),

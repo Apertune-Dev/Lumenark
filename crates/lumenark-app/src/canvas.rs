@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2, pos2, vec2};
 use lumenark_image::View;
 
+use crate::pen;
 use crate::preview::Frame;
 use crate::theme;
 
@@ -21,6 +22,8 @@ pub struct ImageCanvas {
     /// Whether the image fills the canvas without a margin, and every drag moves it. Otherwise, only
     /// the middle button does.
     pub is_full: bool,
+    /// Whether fingers move and zoom the image, instead of using what is above it.
+    pub fingers_move: bool,
     /// Divider position for before/after compare, as a fraction of the image
     /// width (0.0 = left edge, 1.0 = right edge). `None` when compare is off.
     pub compare_position: Option<f32>,
@@ -32,6 +35,7 @@ impl Default for ImageCanvas {
             zoom: 1.0,
             pan: Vec2::ZERO,
             is_full: false,
+            fingers_move: false,
             compare_position: None,
         }
     }
@@ -225,7 +229,10 @@ impl ImageCanvas {
     /// Show the zoom and buttons to change it in a corner of the canvas. Call this
     /// last, so that nothing on the canvas takes the clicks.
     pub fn ui_zoom(&mut self, ui: &mut egui::Ui, area: Rect, image_size: [u32; 2]) {
-        let corner = Rect::from_min_max(area.right_bottom() - vec2(180.0, 32.0), area.max);
+        let corner = Rect::from_min_max(area.right_bottom() - vec2(150.0, 32.0), area.max);
+        // Buttons only take clicks, so that the brush below would paint while they are pressed.
+        let id = ui.scope_id().with("below zoom");
+        ui.interact(corner, id, egui::Sense::click_and_drag());
         let layout = egui::Layout::right_to_left(egui::Align::Center);
         let builder = egui::UiBuilder::new()
             .max_rect(corner.shrink(6.0))
@@ -287,7 +294,10 @@ impl ImageCanvas {
             i.pointer.middle_down() && i.pointer.press_origin().is_some_and(|at| area.contains(at))
         };
         let is_above = ui.rect_contains_pointer(area) || response.dragged();
-        let moved = if is_above && ui.input(has_middle) {
+        let has_fingers = self.fingers_move && pen::is_finger(ui.ctx());
+        let moved = if has_fingers {
+            self.follow_fingers(ui, area, image_size)
+        } else if is_above && ui.input(has_middle) {
             ui.input(|i| i.pointer.delta())
         } else if response.dragged() {
             response.drag_delta()
@@ -313,6 +323,33 @@ impl ImageCanvas {
         response
             .interact_pointer_pos()
             .filter(|_| response.clicked())
+    }
+
+    /// Zoom with two fingers. What is between them stays there. Returns how far they moved.
+    fn follow_fingers(&mut self, ui: &egui::Ui, area: Rect, image_size: [u32; 2]) -> Vec2 {
+        let is_inside =
+            |i: &egui::InputState| i.pointer.press_origin().is_some_and(|at| area.contains(at));
+        if !ui.input(is_inside) {
+            return Vec2::ZERO;
+        }
+        let Some(touch) = ui.input(egui::InputState::multi_touch) else {
+            // The pointer jumps to where the first finger touches.
+            return ui.input(|i| {
+                let is_new = i.pointer.primary_pressed();
+                if is_new {
+                    Vec2::ZERO
+                } else {
+                    i.pointer.delta()
+                }
+            });
+        };
+        let before = self.image_rect(area, image_size);
+        let from_center = touch.center_pos - touch.translation_delta - before.center();
+        self.zoom_by(touch.zoom_delta);
+        let after = self.image_rect(area, image_size);
+        let growth = after.width() / before.width();
+        let wanted = before.center() + from_center * (1.0 - growth) + touch.translation_delta;
+        wanted - after.center()
     }
 
     /// Where an image lies that is neither enlarged nor moved.
@@ -441,6 +478,70 @@ mod tests {
         }]);
         assert!((zoomed - 0.1_f32.exp()).abs() < 1e-4);
         assert_eq!(frame(vec![]), zoomed, "nothing follows later");
+    }
+
+    #[test]
+    fn test_two_fingers_zoom_and_move_the_image() {
+        let ctx = egui::Context::default();
+        let mut canvas = ImageCanvas::full();
+        canvas.fingers_move = true;
+        canvas.set_zoom(2.0);
+        crate::pen::tests::use_fingers(&ctx);
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(AREA),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let panel = egui::CentralPanel::default().frame(egui::Frame::NONE);
+                panel.show(ui, |ui| canvas.ui(ui, IMAGE, |_| None));
+            });
+            output.textures_delta.clear(); // `egui` panics if they are dropped unused
+            canvas.image_rect(AREA, IMAGE)
+        };
+        let touch = |id, phase, pos| egui::Event::Touch {
+            device_id: egui::TouchDeviceId(1),
+            id: egui::TouchId(id),
+            phase,
+            pos,
+            force: None,
+        };
+        let press = |pos| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let (start, moved) = (egui::TouchPhase::Start, egui::TouchPhase::Move);
+        let [a, b] = [pos2(400.0, 300.0), pos2(500.0, 300.0)];
+        // The pointer comes from somewhere else, which must not move the image.
+        frame(vec![egui::Event::PointerMoved(pos2(900.0, 600.0))]);
+        let first = frame(vec![
+            touch(1, start, a),
+            egui::Event::PointerMoved(a),
+            press(a),
+        ]);
+        assert_eq!(first.center(), AREA.center());
+        // One finger.
+        let a = a + vec2(20.0, 10.0);
+        let second = frame(vec![touch(1, moved, a), egui::Event::PointerMoved(a)]);
+        assert!((second.center() - first.center() - vec2(20.0, 10.0)).length() < 0.1);
+        // Two fingers, whose middle moves while they go apart.
+        let before = frame(vec![touch(2, start, b)]);
+        let middle = a + (b - a) / 2.0;
+        let on_image = |rect: Rect, at: Pos2| (at - rect.min) / rect.size();
+        let held = on_image(before, middle);
+        let by = vec2(15.0, 5.0);
+        let (a, b) = (a + (a - b) * 0.1 + by, b + (b - a) * 0.1 + by);
+        let after = frame(vec![
+            touch(1, moved, a),
+            egui::Event::PointerMoved(a),
+            touch(2, moved, b),
+        ]);
+        assert!((after.width() / before.width() - 1.2).abs() < 0.01);
+        let now = on_image(after, middle + by);
+        assert!((now - held).length() < 0.001, "{now} is not {held}");
     }
 
     #[test]

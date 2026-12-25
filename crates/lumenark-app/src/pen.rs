@@ -1,17 +1,23 @@
 //! Pens of drawing tablets work like a mouse everywhere in the app (ADR-043).
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use eframe::egui::{
     self, Context, CursorIcon, Event, FullOutput, PointerButton, Pos2, RawInput, ViewportId, pos2,
 };
 use lumenark_pen::{PenAction, PenButton, PenCursor, PenEvent, PenReader, PenWindow};
 
+use crate::fingers::Fingers;
+
 /// Adds what pens do to the input of the windows.
 struct PenPlugin {
-    /// `None` after the app ended.
+    /// `None` after the app ended, and where pens work like a mouse already.
     reader: Option<PenReader>,
     mouse: PenMouse,
+    /// Whether a pen is above a window, or touches it.
+    is_near: bool,
+    fingers: Fingers,
 }
 
 /// Which mouse button a pen holds.
@@ -20,18 +26,39 @@ struct PenMouse {
     held: Option<(PenButton, PointerButton)>,
 }
 
-/// Start to read pens, if they do not work like a mouse already.
+/// Start to read pens, if they do not work like a mouse already, and to tell them from fingers.
 pub(crate) fn install(cc: &eframe::CreationContext<'_>) {
     let ctx = cc.egui_ctx.clone();
     let wake = move |window| ctx.request_repaint_of(viewport_of(window));
-    match PenReader::start(cc, wake) {
-        Ok(Some(reader)) => cc.egui_ctx.add_plugin(PenPlugin {
-            reader: Some(reader),
-            mouse: PenMouse::default(),
-        }),
-        Ok(None) => {}
-        Err(e) => tracing::warn!(error = %e, "Failed to start reading pens"),
-    }
+    let reader = PenReader::start(cc, wake).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "Failed to start reading pens");
+        None
+    });
+    cc.egui_ctx.add_plugin(PenPlugin {
+        reader,
+        mouse: PenMouse::default(),
+        is_near: false,
+        fingers: Fingers::default(),
+    });
+}
+
+/// Whether fingers do something in the current window, instead of a pen or a mouse.
+pub(crate) fn is_finger(ctx: &Context) -> bool {
+    let id = finger_id(ctx.viewport_id());
+    ctx.data(|data| data.get_temp(id).unwrap_or(false))
+}
+
+/// Whether a pen was used in a window since the start of the app.
+pub(crate) fn was_used_in(ctx: &Context, window: ViewportId) -> bool {
+    ctx.data(|data| data.get_temp(used_id(window)).unwrap_or(false))
+}
+
+fn finger_id(window: ViewportId) -> egui::Id {
+    egui::Id::unique(("finger_is_used", window))
+}
+
+fn used_id(window: ViewportId) -> egui::Id {
+    egui::Id::unique(("pen_was_used", window))
 }
 
 /// Whether the user turned the pen around, to use its eraser.
@@ -117,15 +144,29 @@ impl egui::Plugin for PenPlugin {
     }
 
     fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
-        let Some(reader) = &self.reader else {
-            return;
-        };
         let window = if input.viewport_id == ViewportId::ROOT {
             PenWindow::Main
         } else {
             PenWindow::Second
         };
-        let events = reader.take(window);
+        let reader = self.reader.as_ref();
+        let events = reader.map(|reader| reader.take(window)).unwrap_or_default();
+        if let Some(last) = events.last() {
+            self.is_near = last.action != PenAction::Left;
+        }
+        let is_noticed = self.is_near || !events.is_empty();
+        let is_pen_touch = |event: &Event| matches!(event, Event::Touch { force: Some(force), .. } if *force != NO_PRESSURE);
+        let is_used = !events.is_empty() || input.events.iter().any(is_pen_touch);
+        let id = input.viewport_id;
+        let is_finger = self
+            .fingers
+            .filter(id, is_noticed, Instant::now(), &mut input.events);
+        ctx.data_mut(|data| {
+            data.insert_temp(finger_id(id), is_finger);
+            if is_used {
+                data.insert_temp(used_id(id), true);
+            }
+        });
         let pressures_id = pressures_id(input.viewport_id);
         let Some(last) = events.last() else {
             ctx.data_mut(|data| data.remove::<PenPressures>(pressures_id));
@@ -223,8 +264,13 @@ fn cursor(icon: CursorIcon) -> PenCursor {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Pretend that fingers are used in the main window.
+    pub(crate) fn use_fingers(ctx: &Context) {
+        ctx.data_mut(|data| data.insert_temp(finger_id(ViewportId::ROOT), true));
+    }
 
     fn events(actions: &[PenAction]) -> Vec<(PointerButton, bool)> {
         let mut mouse = PenMouse::default();

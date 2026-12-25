@@ -9,6 +9,8 @@
 mod macos;
 #[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(target_os = "linux")]
+mod wayland_names;
 #[cfg(windows)]
 mod windows;
 #[cfg(target_os = "linux")]
@@ -62,6 +64,27 @@ type ScreenError = Box<dyn std::error::Error + Send + Sync>;
 pub fn hdr_screens_on_wayland() -> Result<Vec<HdrScreen>, ScreenError> {
     #[cfg(target_os = "linux")]
     return wayland::hdr_screens();
+    #[cfg(not(target_os = "linux"))]
+    Ok(Vec::new())
+}
+
+/// The name of a screen, to recognize it later.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NamedScreen {
+    /// Where it is connected, such as `DP-1`.
+    pub connector: String,
+    /// Manufacturer and model. Empty if the desktop does not know them.
+    pub name: String,
+    /// In pixels.
+    pub size: [u32; 2],
+}
+
+/// All screens on Wayland, in the order in which they were connected. Empty on other systems.
+///
+/// This waits for the desktop, so it must not be called for every frame.
+pub fn named_screens_on_wayland() -> Result<Vec<NamedScreen>, ScreenError> {
+    #[cfg(target_os = "linux")]
+    return wayland_names::named_screens();
     #[cfg(not(target_os = "linux"))]
     Ok(Vec::new())
 }

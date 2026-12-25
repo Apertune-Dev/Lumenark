@@ -25,6 +25,8 @@ use crate::histogram::HistogramStyle;
 use crate::import::ImportSettings;
 use crate::screen_hdr::HdrSettings;
 use crate::screen_settings::ScreenColors;
+use crate::second_screen::SecondScreen;
+use crate::tablet_bar::SecondWindowSettings;
 use crate::tether::TetherSettings;
 use crate::watch::WatchSettings;
 
@@ -77,6 +79,9 @@ pub struct Settings {
     pub ai: AiSettings,
     pub import: ImportSettings,
     pub pen: lumenark_services::PenSettings,
+    pub second_window: SecondWindowSettings,
+    /// Belongs to the computer, so it is not a part of settings profiles.
+    pub second_screen: SecondScreen,
     pub watch: WatchSettings,
     pub tether: TetherSettings,
     pub backup: BackupSettings,
@@ -185,6 +190,8 @@ impl Default for Settings {
             ai: AiSettings::default(),
             import: ImportSettings::default(),
             pen: Default::default(),
+            second_window: SecondWindowSettings::default(),
+            second_screen: SecondScreen::default(),
             watch: WatchSettings::default(),
             tether: TetherSettings::default(),
             backup: BackupSettings::default(),

@@ -366,10 +366,11 @@ impl LumenarkApp {
 
     /// Render the previews in the background if they are outdated.
     fn render_looks(&mut self, ctx: &egui::Context) {
+        let is_pressed = self.is_any_pointer_down(ctx);
         let Some(session) = &self.session else { return };
         let panel = &mut self.look_panel;
         // Not for every step of a slider.
-        if panel.rendering.is_some() || ctx.input(|i| i.pointer.any_down()) {
+        if panel.rendering.is_some() || is_pressed {
             return;
         }
         let mut graph = session.graph().clone();

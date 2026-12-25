@@ -91,6 +91,26 @@ impl LumenarkApp {
         })
     }
 
+    /// Create a mask if the user starts to paint and none is selected, for example after undoing.
+    pub(crate) fn prepare_brush(&mut self, ui: &egui::Ui, area: Rect) {
+        let shape = MaskShape::Brush { strokes: vec![] };
+        if self.existing_component(&shape) == Some(self.mask_tools.component) {
+            return;
+        }
+        // Otherwise, the photo below would be dragged.
+        let id = ui.scope_id().with("first stroke");
+        let response = ui.interact(area, id, egui::Sense::click_and_drag());
+        let is_started = response.contains_pointer() && ui.input(|i| i.pointer.primary_pressed());
+        if !is_started {
+            return;
+        }
+        let erase = self.mask_tools.erase;
+        self.choose_component(shape);
+        self.mask_tools.tool = CanvasTool::Brush;
+        self.mask_tools.erase = erase;
+        self.mask_tools.start_painting(ui.ctx().viewport_id());
+    }
+
     /// Edit the part of the selected layer's mask that has the same kind as `shape`. Add
     /// `shape` if there is none.
     fn choose_component(&mut self, shape: MaskShape) {

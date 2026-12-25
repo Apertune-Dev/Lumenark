@@ -1,7 +1,7 @@
 //! Editing masks directly on the photo: gradient handles, brush, and picker.
 
 use eframe::egui::{
-    self, Color32, CursorIcon, Event, PointerButton, Pos2, Rect, Sense, Stroke, Vec2,
+    self, Color32, CursorIcon, Event, PointerButton, Pos2, Rect, Sense, Stroke, Vec2, ViewportId,
 };
 use lumenark_core::{BrushStroke, LayerId, MaskShape};
 use lumenark_services::{
@@ -57,6 +57,11 @@ pub enum CanvasTool {
 }
 
 impl CanvasTool {
+    /// Whether it paints on the photo. These tools also work in the second window.
+    pub fn paints(self) -> bool {
+        matches!(self, Self::Brush | Self::Repair)
+    }
+
     /// Whether this belongs to the settings for color.
     pub fn is_for_color(self) -> bool {
         matches!(self, Self::PickGrey | Self::PickMixerColor)
@@ -125,6 +130,7 @@ impl Default for BrushSettings {
 
 /// What a pen does at the moment of an event.
 struct PenState<'a> {
+    window: ViewportId,
     settings: &'a PenSettings,
     /// `None` for mice and pens without pressure.
     pressure: Option<f32>,
@@ -149,8 +155,8 @@ pub struct MaskTools {
     pub show_mask: bool,
     /// Index of the component in the mask of the selected layer.
     pub component: usize,
-    /// Whether the current drag continues a stroke.
-    is_painting: bool,
+    /// The window in which the current drag continues a stroke.
+    painted_in: Option<ViewportId>,
     /// The smoothed end of a stroke that is painted with the pressure of a pen, on the photo.
     pen_position: Option<[f32; 2]>,
     /// Where the user started to draw a line.
@@ -173,9 +179,19 @@ impl MaskTools {
     pub fn select(&mut self, component: usize) {
         self.component = component;
         self.tool = CanvasTool::None;
-        self.is_painting = false;
+        self.painted_in = None;
         self.is_drawing = false;
         self.line_start = None;
+    }
+
+    /// End a stroke without a release, for example because its window is gone.
+    pub fn stop_painting(&mut self) {
+        self.painted_in = None;
+    }
+
+    /// Let the press of this frame start a stroke, although there was nothing to paint on before.
+    pub fn start_painting(&mut self, window: ViewportId) {
+        self.painted_in = Some(window);
     }
 
     /// Continue a drag after its first part created the edited component.
@@ -298,14 +314,17 @@ impl MaskTools {
         let mut outcome = Outcome::default();
 
         // A slow frame can contain a long part of a stroke, or all of it.
-        let is_own_press = self.is_painting
-            || response.is_pointer_button_down_on()
-            || response.clicked()
-            || response.drag_stopped();
+        let window = ui.ctx().viewport_id();
+        let is_own_press = self.painted_in == Some(window)
+            || (self.painted_in.is_none()
+                && (response.is_pointer_button_down_on()
+                    || response.clicked()
+                    || response.drag_stopped()));
         if is_own_press {
             let is_eraser = pen::is_eraser(ui.ctx());
             for (event, pressure) in pen::events_with_pressure(ui.ctx()) {
                 let pen = PenState {
+                    window,
                     settings,
                     pressure,
                     is_eraser,
@@ -314,25 +333,31 @@ impl MaskTools {
             }
         }
         // The release is missing if the window lost the focus.
-        self.is_painting &= ui.input(|i| i.pointer.primary_down());
+        if self.painted_in == Some(window) && !ui.input(|i| i.pointer.primary_down()) {
+            self.painted_in = None;
+        }
 
         if let Some(pointer) = response.hover_pos().or(response.interact_pointer_pos()) {
-            let center = map.to_photo(pointer);
-            let edge = map.moved(
-                center,
-                Vec2::X * map.step_between([0.0; 2], [self.brush.size, 0.0]).x,
-            );
-            let radius = map.radius_between(center, edge);
-            let circle = |part: f32, stroke: Stroke| {
-                let outline = map.ellipse(center, radius.map(|side| side * part), 0.0);
-                ui.painter().add(egui::Shape::closed_line(outline, stroke));
-            };
-            let inner = Stroke::new(1.0_f32, Color32::from_white_alpha(120));
-            circle(self.brush.hardness, inner);
-            circle(1.0, Stroke::new(3.0_f32, Color32::from_black_alpha(160)));
-            circle(1.0, Stroke::new(1.5_f32, Color32::WHITE));
+            self.draw_brush(ui, map, map.to_photo(pointer));
         }
         Ok(outcome)
+    }
+
+    /// Show the size of the brush at a position of the photo.
+    pub fn draw_brush(&self, ui: &egui::Ui, map: &ScreenMap, center: [f32; 2]) {
+        let edge = map.moved(
+            center,
+            Vec2::X * map.step_between([0.0; 2], [self.brush.size, 0.0]).x,
+        );
+        let radius = map.radius_between(center, edge);
+        let circle = |part: f32, stroke: Stroke| {
+            let outline = map.ellipse(center, radius.map(|side| side * part), 0.0);
+            ui.painter().add(egui::Shape::closed_line(outline, stroke));
+        };
+        let inner = Stroke::new(1.0_f32, Color32::from_white_alpha(120));
+        circle(self.brush.hardness, inner);
+        circle(1.0, Stroke::new(3.0_f32, Color32::from_black_alpha(160)));
+        circle(1.0, Stroke::new(1.5_f32, Color32::WHITE));
     }
 
     /// Start, continue, or end a stroke. Returns whether the mask changed.
@@ -367,10 +392,10 @@ impl MaskTools {
                     strengths: factors.strength.into_iter().collect(),
                 };
                 add_brush_stroke(session, layer, self.component, stroke)?;
-                self.is_painting = true;
+                self.painted_in = Some(pen.window);
                 Ok(true)
             }
-            Event::PointerMoved(pos) if self.is_painting => {
+            Event::PointerMoved(pos) if self.painted_in.is_some() => {
                 let mut position = map.to_photo(*pos);
                 if let Some(last) = &mut self.pen_position {
                     position = pen.settings.smooth(*last, position);
@@ -383,8 +408,8 @@ impl MaskTools {
                 button: PointerButton::Primary,
                 pressed: false,
                 ..
-            } if self.is_painting => {
-                self.is_painting = false;
+            } if self.painted_in.is_some() => {
+                self.painted_in = None;
                 let position = map.to_photo(*pos);
                 extend_brush_stroke(session, layer, self.component, position, pen.factors())
             }

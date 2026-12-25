@@ -105,6 +105,14 @@ impl LumenarkApp {
 
         next_title(ui, "Try the pen");
         self.pen_trial.ui(ui, &self.settings.pen);
+
+        next_title(ui, "Second window");
+        self.ui_second_window_settings(ui);
+
+        next_title(ui, "Touch");
+        let fingers_move = &mut self.settings.second_window.fingers_move;
+        ui.checkbox(fingers_move, "Fingers move and zoom the photo")
+            .on_hover_text("Otherwise, they paint. The palm is ignored while a pen is used.");
     }
 }
 
