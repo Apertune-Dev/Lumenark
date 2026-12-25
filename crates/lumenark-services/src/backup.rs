@@ -1,7 +1,8 @@
 //! Backups of the catalog: when to offer them, which ones to keep, and restoring.
 //!
-//! A backup is a complete catalog that also contains the settings and presets of the app. Its name says when and why it was created, so nothing else
-//! has to be stored, and backups can be moved or deleted at any time.
+//! A backup is a complete catalog that also contains the settings and presets of the app, and the
+//! looks, camera profiles, and plugins of the user. Its name says when and why it was created, so
+//! nothing else has to be stored, and backups can be moved or deleted at any time.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use lumenark_catalog::{
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
+use crate::add_ons::{AddOns, RestoredAddOns};
 use crate::error::ServiceError;
 
 const EXTENSION: &str = "lumcat";
@@ -146,6 +148,7 @@ pub struct RestoreReport {
     /// Where the damaged catalog is, if it was one.
     pub damaged: Option<PathBuf>,
     pub settings: RestoredSettings,
+    pub add_ons: RestoredAddOns,
 }
 
 /// What happened to the settings and presets when a backup was restored.
@@ -170,6 +173,7 @@ pub struct AppFiles {
     pub layer_templates: PathBuf,
     pub settings_profiles: PathBuf,
     pub themes: PathBuf,
+    pub add_ons: AddOns,
 }
 
 impl AppFiles {
@@ -198,6 +202,7 @@ impl AppFiles {
                 Err(e) => return Err(e.into()),
             }
         }
+        files.extend(self.add_ons.read()?);
         Ok(files)
     }
 
@@ -354,6 +359,9 @@ impl Backups {
                 changed = changed.max(presets.modified()?);
             }
         }
+        if let Some(modified) = self.files.add_ons.modified() {
+            changed = changed.max(modified);
+        }
         // File names have whole seconds, and edits are often saved right before a backup.
         let is_changed = changed >= SystemTime::from(last.created + TimeDelta::seconds(1));
         Ok(is_changed && now - last.created >= interval)
@@ -373,7 +381,8 @@ impl Backups {
     }
 
     /// Replace the catalog with a backup. The current one is backed up first, or moved aside
-    /// if it is damaged. `with_settings` also restores the settings and presets.
+    /// if it is damaged. `with_settings` also restores the settings and presets. Looks, camera
+    /// profiles, and plugins that are missing are always added, because photos need them.
     pub fn restore(
         &self,
         backup: &Path,
@@ -394,10 +403,17 @@ impl Backups {
         } else {
             RestoredSettings::Kept
         };
+        let mut add_ons = self.files.add_ons.restore(&files, with_settings);
+        match self.files.add_ons.missing(&self.catalog) {
+            Ok(missing) => add_ons.missing = missing,
+            // The catalog is restored anyway.
+            Err(e) => warn!(error = %e, "Failed to look for missing looks and plugins"),
+        }
         Ok(RestoreReport {
             image_count,
             damaged,
             settings,
+            add_ons,
         })
     }
 }
@@ -431,6 +447,10 @@ mod tests {
                 layer_templates: dir.path().join("config/layer-templates.json"),
                 settings_profiles: dir.path().join("config/settings-profiles.json"),
                 themes: dir.path().join("config/themes.json"),
+                add_ons: AddOns {
+                    looks: dir.path().join("looks"),
+                    plugins: dir.path().join("plugins"),
+                },
             };
             let backups = Backups::new(dir.path().join("default.lumcat"), files, &settings);
             Self {
@@ -554,6 +574,7 @@ mod tests {
             layer_templates,
             settings_profiles,
             themes,
+            add_ons: _,
         } = &setup.backups.files;
         let read = |path: &Path| std::fs::read_to_string(path).unwrap();
         let write = |text: &str| {
@@ -628,6 +649,13 @@ mod tests {
             assert!(is_due().unwrap());
             std::fs::remove_file(path).unwrap();
         }
+        assert!(!is_due().unwrap());
+        let list = files.add_ons.looks.join("index.json");
+        std::fs::create_dir_all(&files.add_ons.looks).unwrap();
+        let file = std::fs::File::create(list).unwrap();
+        file.set_modified((later + TimeDelta::days(1)).into())
+            .unwrap();
+        assert!(is_due().unwrap());
     }
 
     #[test]

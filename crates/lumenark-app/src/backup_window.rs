@@ -6,7 +6,7 @@ use chrono::{DateTime, Local, Utc};
 use eframe::egui;
 use lumenark_catalog::Catalog;
 use lumenark_services::{
-    BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
+    BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport, RestoredAddOns,
     RestoredSettings,
 };
 
@@ -14,6 +14,7 @@ use crate::app::LumenarkApp;
 use crate::description_editor::DescriptionReader;
 use crate::export_run::progress_bar;
 use crate::library_sidebar::ui_confirm_with;
+use crate::library_view::photo_count;
 use crate::settings_window::centered;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -29,6 +30,8 @@ pub(crate) struct BackupWindow {
     closing: Closing,
     /// Why there is no catalog.
     problem: Option<String>,
+    /// Shown until the user closes it, because photos can look different.
+    add_ons: Option<RestoredAddOns>,
 }
 
 struct Question {
@@ -36,6 +39,57 @@ struct Question {
     /// Names the backup in the question.
     name: String,
     with_settings: bool,
+}
+
+/// Tell why photos can look different after restoring. Returns whether the user closes it.
+fn ui_add_on_report(ctx: &egui::Context, add_ons: &RestoredAddOns) -> bool {
+    let mut is_done = false;
+    let modal = egui::Modal::new(egui::Id::unique("restored add-ons")).show(ctx, |ui| {
+        ui.set_width(420.0);
+        ui.heading("Some photos can look different");
+        egui::ScrollArea::vertical()
+            .max_height(360.0)
+            .show(ui, |ui| {
+                if !add_ons.missing.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label("Photos use these, but they are not on this computer:");
+                    egui::Grid::new("missing add-ons")
+                        .num_columns(3)
+                        .show(ui, |ui| {
+                            for missing in &add_ons.missing {
+                                ui.weak(missing.kind.name());
+                                ui.label(&missing.name);
+                                ui.weak(photo_count(missing.photo_count));
+                                ui.end_row();
+                            }
+                        });
+                    ui.label(
+                        "Import looks and camera profiles under “Looks” in Develop, and install \
+                         plugins in the settings. The photos keep their edits, and look as before \
+                         afterwards.",
+                    );
+                }
+                for (text, names) in [
+                    (
+                        "These are damaged in the backup, or could not be saved:",
+                        &add_ons.failed,
+                    ),
+                    (
+                        "These plugins are installed in another version, which was kept:",
+                        &add_ons.other_versions,
+                    ),
+                ] {
+                    if !names.is_empty() {
+                        ui.add_space(4.0);
+                        ui.label(text);
+                        ui.strong(names.join(", "));
+                    }
+                }
+            });
+        ui.add_space(8.0);
+        is_done = ui.button("Close").clicked();
+    });
+    is_done || modal.should_close()
 }
 
 impl BackupWindow {
@@ -46,7 +100,11 @@ impl BackupWindow {
     /// Whether the user may be about to replace the catalog, or closes the app.
     pub fn uses_catalog(&self) -> bool {
         let is_closing = !matches!(self.closing, Closing::No);
-        self.is_open || self.question.is_some() || self.is_restoring || is_closing
+        self.is_open
+            || self.question.is_some()
+            || self.is_restoring
+            || self.add_ons.is_some()
+            || is_closing
     }
 }
 
@@ -78,8 +136,9 @@ enum Action {
     Ask(Question),
 }
 
-const CONTENT: &str = "A backup contains your library, all edits, presets, and settings, but not \
-                       the photos themselves.";
+const CONTENT: &str = "A backup contains your library, all edits, presets, and settings. Also \
+                       imported looks, camera profiles, and plugins, but not the photos \
+                       themselves.";
 
 impl LumenarkApp {
     fn backups(&self) -> Backups {
@@ -319,6 +378,9 @@ impl LumenarkApp {
         self.open_catalog();
         self.library.thumbnails.invalidate_all();
         self.missing_files.check();
+        if result.is_ok() {
+            self.reload_add_ons();
+        }
         let settings = result.as_ref().map(|report| &report.settings);
         // A failure can leave some of them restored.
         let is_new = matches!(
@@ -348,7 +410,16 @@ impl LumenarkApp {
                 if let Some(problem) = problem {
                     text += &format!(". {problem}");
                 }
+                let add_ons = report.add_ons;
+                if add_ons.added > 0 {
+                    let plural = if add_ons.added == 1 { "" } else { "s" };
+                    text += &format!(". Added {} look{plural} or plugin{plural}", add_ons.added);
+                }
                 self.show_status(text);
+                let is_complete = add_ons.failed.is_empty()
+                    && add_ons.other_versions.is_empty()
+                    && add_ons.missing.is_empty();
+                self.backup_window.add_ons = (!is_complete).then_some(add_ons);
             }
             Err(e) => self.show_error("The catalog was not restored", e.as_ref()),
         }
@@ -363,6 +434,12 @@ impl LumenarkApp {
         if self.ui_closing(ctx) {
             return;
         }
+        if let Some(add_ons) = &self.backup_window.add_ons {
+            if ui_add_on_report(ctx, add_ons) {
+                self.backup_window.add_ons = None;
+            }
+            return;
+        }
         if let Some(question) = &mut self.backup_window.question {
             let text = "The library and all edits go back to how they were then. Changes since \
                         then are lost, unless you restore the backup that is created now. Photo \
@@ -375,6 +452,7 @@ impl LumenarkApp {
                     "Also restore settings and presets",
                 )
                 .on_hover_text("Except for the settings of backups");
+                ui.weak("Missing looks, camera profiles, and plugins are always added.");
             });
             if let Some(answer) = answer {
                 let question = self.backup_window.question.take();

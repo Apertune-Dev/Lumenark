@@ -10,11 +10,12 @@ use lumenark_image::{Effect, EffectPart, set_effects};
 use lumenark_plugin::{Manifest, Part, Plugin, PluginError};
 use tracing::{info, warn};
 
+use crate::add_ons::{Files, RestoredAddOns, write_whole};
 use crate::error::ServiceError;
 
 const EXTENSION: &str = "wasm";
 /// Contains the IDs of plugins that are switched off.
-const DISABLED: &str = "disabled.json";
+pub(crate) const DISABLED: &str = "disabled.json";
 /// Plugins are usually much smaller. Prevents reading something huge by accident.
 const MAX_SIZE: u64 = 64 << 20;
 
@@ -105,7 +106,10 @@ impl Plugins {
             installed: Vec::new(),
             unusable: Vec::new(),
         };
-        for path in plugins.files() {
+        for path in files(&plugins.folder).unwrap_or_else(|e| {
+            warn!(error = %e, "Failed to read the folder of plugins");
+            Vec::new()
+        }) {
             let problem = match read_plugin(&path) {
                 Ok(plugin) if plugins.find(&plugin.manifest().id).is_none() => {
                     let is_enabled = !disabled.contains(&plugin.manifest().id);
@@ -122,25 +126,6 @@ impl Plugins {
         plugins.sort();
         plugins.publish();
         plugins
-    }
-
-    /// Files that can be plugins, in a fixed order.
-    fn files(&self) -> Vec<PathBuf> {
-        let entries = match std::fs::read_dir(&self.folder) {
-            Ok(entries) => entries,
-            Err(e) => {
-                if e.kind() != ErrorKind::NotFound {
-                    warn!(error = %e, "Failed to read the folder of plugins");
-                }
-                return Vec::new();
-            }
-        };
-        let paths = entries.filter_map(|entry| Some(entry.ok()?.path()));
-        let mut paths: Vec<_> = paths
-            .filter(|path| path.extension().is_some_and(|e| e == EXTENSION))
-            .collect();
-        paths.sort();
-        paths
     }
 
     pub fn installed(&self) -> &[InstalledPlugin] {
@@ -176,16 +161,7 @@ impl Plugins {
             Some(installed) => installed.path.clone(),
             None => self.folder.join(format!("{id}.{EXTENSION}")),
         };
-        std::fs::create_dir_all(&self.folder)?;
-        // A plugin must not be damaged if the disk is full.
-        let temporary = path.with_extension("part");
-        let written = std::fs::write(&temporary, plugin.wasm())
-            .and_then(|()| std::fs::rename(&temporary, &path));
-        if let Err(e) = written {
-            // Fails if it could not be created.
-            let _ = std::fs::remove_file(&temporary);
-            return Err(e.into());
-        }
+        write_whole(&path, plugin.wasm())?;
         info!(id, "Installed a plugin");
         self.unusable.retain(|file| file.path != path);
         self.installed.retain(|other| other.manifest().id != id);
@@ -194,6 +170,56 @@ impl Plugins {
         self.sort();
         self.publish();
         self.save_disabled()
+    }
+
+    /// Add plugins of a backup that are not there.
+    pub(crate) fn restore(&mut self, mut files: Files, report: &mut RestoredAddOns) {
+        let disabled = files.remove(DISABLED);
+        let disabled: BTreeSet<String> = disabled
+            .and_then(|list| serde_json::from_slice(&list).ok())
+            .unwrap_or_default();
+        for (file, content) in files {
+            let hash = blake3::hash(&content);
+            let plugin = match Plugin::new(content) {
+                Ok(plugin) => plugin,
+                Err(e) => {
+                    warn!(file, error = %e, "The backup contains a plugin that cannot be used");
+                    report.failed.push(file);
+                    continue;
+                }
+            };
+            let Manifest { id, name, .. } = plugin.manifest();
+            let path = self.folder.join(format!("{id}.{EXTENSION}"));
+            let installed = self.find(id);
+            if installed.is_some_and(|installed| *hash.to_hex() == *installed.hash) {
+                continue;
+            }
+            // Or a file that this version of the app cannot use.
+            if installed.is_some() || path.exists() {
+                report.other_versions.push(name.clone());
+                continue;
+            }
+            if let Err(e) = write_whole(&path, plugin.wasm()) {
+                warn!(id, error = %e, "Cannot restore a plugin");
+                report.failed.push(name.clone());
+                continue;
+            }
+            let is_enabled = !disabled.contains(id);
+            self.installed
+                .push(InstalledPlugin::new(plugin, path, is_enabled));
+            report.added += 1;
+        }
+        self.sort();
+        self.publish();
+        let saved = std::fs::create_dir_all(&self.folder)
+            .map_err(ServiceError::from)
+            .and_then(|()| self.save_disabled());
+        if let Err(e) = saved {
+            warn!(error = %e, "Cannot save which plugins are switched off");
+            report
+                .failed
+                .push("the list of plugins that are switched off".into());
+        }
     }
 
     /// Delete a plugin. Photos keep its settings, in case it is installed again.
@@ -244,6 +270,36 @@ impl Plugins {
         let content = serde_json::to_string_pretty(&ids).map_err(std::io::Error::from)?;
         Ok(std::fs::write(self.folder.join(DISABLED), content)?)
     }
+}
+
+/// Files that can be plugins, in a fixed order. None if there is no folder.
+fn files(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(folder) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    let paths = entries.filter_map(|entry| Some(entry.ok()?.path()));
+    let mut paths: Vec<_> = paths
+        .filter(|path| path.extension().is_some_and(|e| e == EXTENSION))
+        .collect();
+    paths.sort();
+    Ok(paths)
+}
+
+/// Everything for a backup.
+pub(crate) fn stored_files(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut paths = files(folder)?;
+    // Too large ones cannot be used anyway.
+    paths.retain(|path| path.metadata().is_ok_and(|file| file.len() <= MAX_SIZE));
+    paths.push(folder.join(DISABLED));
+    Ok(paths)
+}
+
+/// The IDs of all plugins in a folder, also of those that are switched off.
+pub(crate) fn ids(folder: &Path) -> BTreeSet<String> {
+    let paths = files(folder).unwrap_or_default();
+    let plugins = paths.iter().filter_map(|path| read_plugin(path).ok());
+    plugins.map(|plugin| plugin.manifest().id.clone()).collect()
 }
 
 /// The settings of a new layer with this effect.

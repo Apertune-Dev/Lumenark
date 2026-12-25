@@ -4,6 +4,7 @@
 //! behavior and safety checks are the same everywhere. It has no UI
 //! dependencies. See ADR-011.
 
+mod add_ons;
 mod backup;
 mod builtin_denoise;
 mod capture_time;
@@ -76,6 +77,7 @@ mod validation;
 mod watched_folder;
 mod xmp;
 
+pub use add_ons::{AddOnKind, AddOns, MissingAddOn, RestoredAddOns};
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
     RestoredSettings,

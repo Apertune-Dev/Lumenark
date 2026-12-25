@@ -11,8 +11,8 @@ use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
-    AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown, Thumbnails,
-    load_photo, open_loaded, photo_path, use_starting_detail,
+    AddOns, AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown,
+    Thumbnails, load_photo, open_loaded, photo_path, use_starting_detail,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -918,6 +918,13 @@ impl LumenarkApp {
         });
     }
 
+    /// Use the looks, camera profiles, and plugins that were restored from a backup.
+    pub(crate) fn reload_add_ons(&mut self) {
+        self.look_panel.reload(looks_path());
+        self.plugin_window = PluginWindow::load(plugins_path());
+        self.show_other_effects();
+    }
+
     /// Use the settings and presets that were restored from a backup. Returns what does not work
     /// with them, for example if this computer does not have the color profile of the screen.
     pub(crate) fn reload_settings(&mut self, ctx: &egui::Context) -> Option<String> {
@@ -1636,6 +1643,10 @@ pub(crate) fn backup_files() -> AppFiles {
         layer_templates: layer_templates_path(),
         settings_profiles: settings_profiles_path(),
         themes: themes_path(),
+        add_ons: AddOns {
+            looks: looks_path(),
+            plugins: plugins_path(),
+        },
     }
 }
 
