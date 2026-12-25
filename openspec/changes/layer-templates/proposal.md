@@ -12,7 +12,7 @@ faces and darkening the sky, had to be repeated for every photo.
 
 ## Out of scope
 
-- Sharing templates as files
+- Sharing templates as files (covered separately by `../layer-template-sharing/`)
 - Templates that come with the app
 - Adjustments of the background, crop, lens corrections, and repairs. Presets and copying cover some
 - Choosing a template when importing

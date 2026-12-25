@@ -5,6 +5,8 @@
 Templates are in `layer-templates.json` next to the presets, and part of backups. Each one contains an
 edit graph with only layers. Templates of older versions are therefore upgraded like edits. The graph
 is read when the template is used, so one that this version cannot read does not affect the others.
+The internal format is unchanged by sharing: `../layer-template-sharing/` adds a separate versioned
+`.lumtemplate` envelope for importing and exporting one or all templates.
 
 ## Masks in another photo
 

@@ -118,6 +118,9 @@ pub enum ServiceError {
     #[error("The template cannot be used: {0}")]
     Template(lumenark_core::CoreError),
 
+    #[error("The template file cannot be used: {0}")]
+    TemplateFile(String),
+
     #[error("The settings profile cannot be used: {0}")]
     Profile(String),
 
