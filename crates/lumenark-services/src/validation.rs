@@ -10,6 +10,9 @@ use lumenark_core::{
 use crate::develop_preset::DevelopPreset;
 use crate::error::ServiceError;
 
+/// How far stored masks can reach, as a multiple of the photo.
+const STORED_REACH: f32 = 100.0;
+
 pub(crate) fn validate_edit_graph(graph: &EditGraph) -> Result<(), ServiceError> {
     validate_adjustments(&graph.base)?;
     validate_look(graph.look.as_ref())?;
@@ -246,12 +249,13 @@ fn validate_effects(adjustments: &Adjustments) -> Result<(), ServiceError> {
     check(grain.roughness, STRENGTH_RANGE, "grain.roughness")
 }
 
-pub(crate) fn validate_mask(mask: &Mask, allow_subject: bool) -> Result<(), ServiceError> {
+/// Masks that are stored already can contain subjects, and can reach beyond the photo.
+pub(crate) fn validate_mask(mask: &Mask, is_stored: bool) -> Result<(), ServiceError> {
     validate_unit("mask feather", mask.feather)?;
     validate_unit("mask edge smoothness", mask.edge_smoothness)?;
     validate_unit("mask density", mask.density)?;
     for (index, component) in mask.components.iter().enumerate() {
-        validate_component(component, index, allow_subject)?;
+        validate_component(component, index, is_stored)?;
     }
     Ok(())
 }
@@ -259,20 +263,33 @@ pub(crate) fn validate_mask(mask: &Mask, allow_subject: bool) -> Result<(), Serv
 fn validate_component(
     component: &MaskComponent,
     index: usize,
-    allow_subject: bool,
+    is_stored: bool,
 ) -> Result<(), ServiceError> {
+    // The user can drag gradients out of the photo, and masks follow the lens correction.
+    let (places, sizes) = if is_stored {
+        (-STORED_REACH..=STORED_REACH, 0.0..=STORED_REACH)
+    } else {
+        (0.0..=1.0, 0.0..=1.0)
+    };
+    let validate_place = |name: &str, point: [f32; 2]| {
+        check(point[0], places.clone(), &format!("{name} x"))?;
+        check(point[1], places.clone(), &format!("{name} y"))
+    };
     match &component.shape {
         MaskShape::LinearGradient { start, end } => {
-            validate_point(&format!("component {index} gradient start"), *start)?;
-            validate_point(&format!("component {index} gradient end"), *end)?;
+            validate_place(&format!("component {index} gradient start"), *start)?;
+            validate_place(&format!("component {index} gradient end"), *end)?;
         }
         MaskShape::RadialGradient {
             center,
             radius,
             rotation_degrees,
         } => {
-            validate_point(&format!("component {index} radial center"), *center)?;
-            validate_point(&format!("component {index} radial radius"), *radius)?;
+            validate_place(&format!("component {index} radial center"), *center)?;
+            for (radius, axis) in radius.iter().zip(["x", "y"]) {
+                let name = format!("component {index} radial radius {axis}");
+                check(*radius, sizes.clone(), &name)?;
+            }
             if !rotation_degrees.is_finite() {
                 return Err(invalid(format!(
                     "component {index} rotation must be finite"
@@ -312,9 +329,13 @@ fn validate_component(
         MaskShape::Brush { strokes } => {
             for stroke in strokes {
                 for point in &stroke.points {
-                    validate_point(&format!("component {index} brush point"), *point)?;
+                    validate_place(&format!("component {index} brush point"), *point)?;
                 }
-                validate_unit(&format!("component {index} brush radius"), stroke.radius)?;
+                check(
+                    stroke.radius,
+                    sizes.clone(),
+                    &format!("component {index} brush radius"),
+                )?;
                 validate_unit(
                     &format!("component {index} brush hardness"),
                     stroke.hardness,
@@ -325,7 +346,7 @@ fn validate_component(
                 )?;
             }
         }
-        MaskShape::Subject { area, .. } if allow_subject => {
+        MaskShape::Subject { area, .. } if is_stored => {
             validate_point(&format!("component {index} subject top left"), area[0])?;
             validate_point(&format!("component {index} subject bottom right"), area[1])?;
             if area[0][0] > area[1][0] || area[0][1] > area[1][1] {
@@ -337,14 +358,14 @@ fn validate_component(
         MaskShape::AiSubject {
             model,
             confidence_threshold,
-        } if allow_subject => {
+        } if is_stored => {
             validate_model(model, index)?;
             validate_unit(
                 &format!("component {index} AI confidence threshold"),
                 *confidence_threshold,
             )?;
         }
-        MaskShape::AiSky { model } if allow_subject => validate_model(model, index)?,
+        MaskShape::AiSky { model } if is_stored => validate_model(model, index)?,
         MaskShape::Subject { .. } | MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => {
             return Err(invalid(
                 "subject and AI masks require the rendering/AI follow-up",
@@ -429,6 +450,7 @@ mod tests {
             },
         }]);
         assert!(validate_mask(&mask, false).is_err());
+        assert!(validate_mask(&mask, true).is_ok());
         let mask = Mask::new(vec![MaskComponent {
             combine: MaskCombine::Add,
             shape: MaskShape::RadialGradient {

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{
-    EditGraph, Geometry, ImageId, Layer, LayerId, LayerType, Mask, MaskImage, MaskShape,
+    EditGraph, Geometry, ImageId, Layer, LayerId, LayerType, MaskImage, MaskShape,
 };
 use lumenark_image::{Photo, Renderer, decode_image};
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,7 @@ use tracing::warn;
 
 use crate::error::ServiceError;
 use crate::history::History;
+use crate::mask_moves::for_each_mask;
 use crate::preset_store::Preset;
 use crate::session::{ImageSession, SubjectSearch};
 
@@ -60,11 +61,12 @@ impl LayerTemplate {
         for_each_mask(&mut layers, &mut |mask| {
             for component in &mut mask.components {
                 map.apply(&mut component.shape);
-                if let MaskShape::Subject { image, .. } = &mut component.shape {
-                    *image = no_subject()?;
+                if let MaskShape::Subject { image, .. } = &mut component.shape
+                    && let Some(nothing) = no_subject()
+                {
+                    *image = nothing;
                 }
             }
-            Some(())
         });
         let mut graph = EditGraph::new(ImageId::new());
         graph.layers = layers;
@@ -98,7 +100,6 @@ impl LayerTemplate {
             for component in &mut mask.components {
                 map.apply(&mut component.shape);
             }
-            Some(())
         });
         Ok(layers)
     }
@@ -122,17 +123,6 @@ fn no_subject() -> Option<Arc<MaskImage>> {
 fn count_layers(layers: &[Layer]) -> usize {
     let count = |layer: &Layer| 1 + count_layers(layer.children());
     layers.iter().map(count).sum()
-}
-
-fn for_each_mask(layers: &mut [Layer], change: &mut impl FnMut(&mut Mask) -> Option<()>) {
-    for layer in layers {
-        if let Some(mask) = &mut layer.mask {
-            change(mask);
-        }
-        if let LayerType::Group { layers } = &mut layer.layer_type {
-            for_each_mask(layers, change);
-        }
-    }
 }
 
 fn has_subject(layers: &[Layer]) -> bool {
