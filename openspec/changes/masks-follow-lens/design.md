@@ -31,5 +31,6 @@ again from the current state.
 
 ## Checks of Stored Edits
 
-Commands of the MCP server check all edits of a photo. Existing masks can now reach beyond the
-photo, which was possible before by dragging a gradient out of it. New masks must still be inside.
+Commands of the MCP server check all edits of a photo. Points of existing masks can now be outside
+of the photo, which was possible before by dragging a gradient out of it. New masks must still be
+inside. The limits for sizes stay the same.

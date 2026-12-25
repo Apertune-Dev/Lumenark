@@ -10,14 +10,24 @@ use lumenark_core::{
 use crate::develop_preset::DevelopPreset;
 use crate::error::ServiceError;
 
-/// How far stored masks can reach, as a multiple of the photo.
+/// How far outside of the photo points of stored masks can be, as a multiple of its size.
 const STORED_REACH: f32 = 100.0;
 
 pub(crate) fn validate_edit_graph(graph: &EditGraph) -> Result<(), ServiceError> {
+    validate_graph(graph, false)
+}
+
+/// Template masks can grow during crop and aspect-ratio reprojection. Only their
+/// radii are relaxed; all other graph and mask rules stay the same.
+pub(crate) fn validate_template_edit_graph(graph: &EditGraph) -> Result<(), ServiceError> {
+    validate_graph(graph, true)
+}
+
+fn validate_graph(graph: &EditGraph, allow_large_mask_radius: bool) -> Result<(), ServiceError> {
     validate_adjustments(&graph.base)?;
     validate_look(graph.look.as_ref())?;
     for layer in &graph.layers {
-        validate_layer(layer)?;
+        validate_layer(layer, allow_large_mask_radius)?;
     }
     Ok(())
 }
@@ -47,19 +57,19 @@ pub fn validate_develop_preset(preset: &DevelopPreset) -> Result<(), ServiceErro
     validate_look(preset.look.as_ref())
 }
 
-fn validate_layer(layer: &Layer) -> Result<(), ServiceError> {
+fn validate_layer(layer: &Layer, allow_large_mask_radius: bool) -> Result<(), ServiceError> {
     if layer.name.trim().is_empty() {
         return Err(invalid(format!("layer {} has an empty name", layer.id.0)));
     }
     validate_unit("layer opacity", layer.opacity)?;
     if let Some(mask) = &layer.mask {
-        validate_mask(mask, true)?;
+        validate_mask_with_radius(mask, true, allow_large_mask_radius)?;
     }
     match &layer.layer_type {
         LayerType::Adjustments(adjustments) => validate_adjustments(adjustments)?,
         LayerType::Group { layers } => {
             for child in layers {
-                validate_layer(child)?;
+                validate_layer(child, allow_large_mask_radius)?;
             }
         }
         LayerType::Effect(_) => {}
@@ -249,13 +259,21 @@ fn validate_effects(adjustments: &Adjustments) -> Result<(), ServiceError> {
     check(grain.roughness, STRENGTH_RANGE, "grain.roughness")
 }
 
-/// Masks that are stored already can contain subjects, and can reach beyond the photo.
+/// Masks that are stored already can contain subjects and points outside of the photo.
 pub(crate) fn validate_mask(mask: &Mask, is_stored: bool) -> Result<(), ServiceError> {
+    validate_mask_with_radius(mask, is_stored, false)
+}
+
+fn validate_mask_with_radius(
+    mask: &Mask,
+    is_stored: bool,
+    allow_large_mask_radius: bool,
+) -> Result<(), ServiceError> {
     validate_unit("mask feather", mask.feather)?;
     validate_unit("mask edge smoothness", mask.edge_smoothness)?;
     validate_unit("mask density", mask.density)?;
     for (index, component) in mask.components.iter().enumerate() {
-        validate_component(component, index, is_stored)?;
+        validate_component(component, index, is_stored, allow_large_mask_radius)?;
     }
     Ok(())
 }
@@ -264,12 +282,18 @@ fn validate_component(
     component: &MaskComponent,
     index: usize,
     is_stored: bool,
+    allow_large_mask_radius: bool,
 ) -> Result<(), ServiceError> {
     // The user can drag gradients out of the photo, and masks follow the lens correction.
-    let (places, sizes) = if is_stored {
-        (-STORED_REACH..=STORED_REACH, 0.0..=STORED_REACH)
+    let places = if is_stored {
+        -STORED_REACH..=STORED_REACH
     } else {
-        (0.0..=1.0, 0.0..=1.0)
+        0.0..=1.0
+    };
+    let sizes = if allow_large_mask_radius {
+        0.0..=f32::MAX
+    } else {
+        0.0..=1.0
     };
     let validate_place = |name: &str, point: [f32; 2]| {
         check(point[0], places.clone(), &format!("{name} x"))?;
@@ -413,7 +437,9 @@ fn invalid(message: impl Into<String>) -> ServiceError {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{ImageFormat, Layer, MaskCombine, MaskComponent, MaskShape, MixerColor};
+    use lumenark_core::{
+        BrushStroke, ImageFormat, Layer, MaskCombine, MaskComponent, MaskShape, MixerColor,
+    };
 
     use super::*;
 
@@ -460,6 +486,38 @@ mod tests {
             },
         }]);
         assert!(validate_mask(&mask, false).is_ok());
+    }
+
+    #[test]
+    fn template_masks_allow_reprojected_radii() {
+        let mut graph = EditGraph::new(lumenark_core::ImageId::new());
+        let mut layer = Layer::exposure(1.0);
+        layer.mask = Some(Mask::new(vec![
+            MaskComponent {
+                combine: MaskCombine::Add,
+                shape: MaskShape::RadialGradient {
+                    center: [0.5, 0.5],
+                    radius: [2.0, 1.5],
+                    rotation_degrees: 45.0,
+                },
+            },
+            MaskComponent {
+                combine: MaskCombine::Add,
+                shape: MaskShape::Brush {
+                    strokes: vec![BrushStroke {
+                        points: vec![[0.25, 0.25]],
+                        radius: 2.0,
+                        hardness: 0.5,
+                        strength: 1.0,
+                        erase: false,
+                    }],
+                },
+            },
+        ]));
+        graph.add_layer(layer);
+
+        assert!(validate_edit_graph(&graph).is_err());
+        assert!(validate_template_edit_graph(&graph).is_ok());
     }
 
     #[test]

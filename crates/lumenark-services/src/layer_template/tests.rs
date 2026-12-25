@@ -1,4 +1,6 @@
 use image::{Rgba, RgbaImage};
+mod file_tests;
+
 use lumenark_core::{BrushStroke, ImageFormat, ImageRef, MaskCombine, MaskComponent};
 use lumenark_image::Metadata;
 

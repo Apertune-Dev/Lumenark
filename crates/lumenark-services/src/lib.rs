@@ -113,8 +113,9 @@ pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, r
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
 pub use import_scan::{ImportCandidate, ImportScan, LibraryMatch, ScanOptions, ScanUpdate};
 pub use layer_template::{
-    LayerTemplate, MaskDoubt, PlacedLayers, TemplateJob, TemplateReport, TemplateSearch,
-    add_placed_layers, finish_template,
+    LAYER_TEMPLATE_EXTENSION, LayerTemplate, MaskDoubt, PlacedLayers, TemplateImportReport,
+    TemplateJob, TemplateReport, TemplateSearch, add_placed_layers, export_templates,
+    finish_template, import_templates,
 };
 pub use layers::{
     add_brush_stroke, add_layer, add_mask_component, clear_brush_strokes, duplicate_layer,

@@ -4,5 +4,5 @@
 - [x] Move gradients, brush strokes, and subjects, also in groups
 - [x] Start from the first state while a slider moves
 - [x] Name of the step in the history
-- [x] Accept existing masks that reach beyond the photo in commands
+- [x] Accept existing masks with points outside of the photo in commands
 - [ ] Check by hand with own photos and lens profiles
