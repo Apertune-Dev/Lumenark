@@ -1,6 +1,7 @@
 //! The window with all settings, divided into pages.
 
 use eframe::egui;
+use lumenark_services::use_starting_detail;
 
 use crate::app::{LumenarkApp, Module};
 use crate::settings::default_dock;
@@ -213,6 +214,10 @@ impl LumenarkApp {
         next_title(ui, "Develop");
         let text = "Show the filmstrip below the photo";
         ui.checkbox(&mut self.settings.show_filmstrip, text);
+        ui.horizontal(|ui| {
+            ui.label("Histogram");
+            self.settings.histogram_style.ui(ui);
+        });
         let hint = "Put the panels beside the photo back to where they were at first";
         if ui
             .button("Restore panel layout")
@@ -229,6 +234,14 @@ impl LumenarkApp {
         ui.add_space(8.0);
         title(ui, "Import photos");
         self.settings.import.ui(ui);
+        next_title(ui, "New RAW photos");
+        let text = "Start with sharpening and noise reduction";
+        let hint = "Cameras do the same to their JPEG photos. The noise reduction depends on the \
+                    ISO value. Photos that are in the library already do not change.";
+        let choice = ui.checkbox(&mut self.settings.sharpens_new_raw, text);
+        if choice.on_hover_text(hint).changed() {
+            use_starting_detail(self.settings.sharpens_new_raw);
+        }
         next_title(ui, "Watched folder");
         self.settings.watch.ui_source(ui);
         ui.add_space(4.0);

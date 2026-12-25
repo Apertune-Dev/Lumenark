@@ -351,6 +351,7 @@ pub struct ExifInfo {
     pub copyright: Option<String>,
     pub description: Option<String>,
     pub rating: Option<u8>,
+    pub iso: Option<f32>,
 }
 
 impl ExifInfo {
@@ -406,6 +407,9 @@ impl ExifInfo {
             description: text(exif::Tag::ImageDescription),
             rating: find(RATING).and_then(|value| u8::try_from(value.get_uint(0)?).ok()),
             captured_at: capture_time(&exif),
+            iso: find(exif::Tag::PhotographicSensitivity)
+                .and_then(|value| Some(value.get_uint(0)? as f32))
+                .filter(|iso| *iso > 0.0),
         }
     }
 

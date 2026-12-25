@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, NaiveDateTime};
 use lumenark_catalog::{Catalog, NewPhoto};
-use lumenark_core::{CameraProfile, EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash};
+use lumenark_core::{
+    CameraProfile, EditGraph, ImageFormat, ImageId, ImageRef, StartingDetail, compute_file_hash,
+};
 use lumenark_image::{
     DecodedImage, ImageError, LensDatabase, Metadata, Photo, Renderer, decode_image, photo_info,
 };
@@ -15,6 +17,7 @@ use crate::history::History;
 use crate::look_library::starting_profile;
 use crate::photo_metadata::{FoundMetadata, find_metadata};
 use crate::session::ImageSession;
+use crate::starting_detail::starting_detail;
 
 /// A decoded photo that is not registered in the catalog yet.
 pub struct LoadedPhoto {
@@ -119,16 +122,20 @@ pub fn open_loaded(
         }
         (catalog, _) => {
             let shot = loaded.metadata.shot();
-            let profile = if format.is_raw() {
-                starting_profile(shot.camera_maker.as_deref(), shot.camera.as_deref())
+            let (profile, start) = if format.is_raw() {
+                let camera = (shot.camera_maker.as_deref(), shot.camera.as_deref());
+                (
+                    starting_profile(camera.0, camera.1),
+                    starting_detail(shot.iso),
+                )
             } else {
-                CameraProfile::Standard
+                (CameraProfile::Standard, StartingDetail::default())
             };
             let mut image_ref = ImageRef::new(path, width, height, format, loaded.file_hash);
             image_ref.captured_at = loaded.captured_at;
             if let Some(catalog) = catalog {
                 let id = image_ref.id;
-                let mut graph = EditGraph::new(id);
+                let mut graph = EditGraph::starting_with(id, start);
                 graph.profile = profile;
                 let is_changed = graph.profile != CameraProfile::Standard;
                 let has_edits = loaded.found.metadata.edits.is_some();
@@ -140,13 +147,14 @@ pub fn open_loaded(
                     has_own_description: false,
                     added_keywords: Vec::new(),
                     added_edits: (is_changed && !has_edits).then_some(graph),
+                    start,
                 };
                 catalog.add_photos(&[photo], None)?;
                 catalog.get_image(id)?
             } else {
                 image_ref.description = loaded.found.metadata.description;
                 image_ref.has_capture_time = loaded.found.metadata.captured_at.is_some();
-                let mut graph = EditGraph::new(image_ref.id);
+                let mut graph = EditGraph::starting_with(image_ref.id, start);
                 graph.profile = profile;
                 (image_ref, graph)
             }

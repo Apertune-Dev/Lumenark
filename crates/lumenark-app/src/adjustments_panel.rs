@@ -69,14 +69,14 @@ impl Channel {
 }
 
 impl AdjustmentTools {
-    /// Show some adjustments of a layer, or of the background. Returns whether they
-    /// changed.
+    /// Show some adjustments of a layer, or of the background. They are reset to `start`. Returns
+    /// whether they changed.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         layer: Option<LayerId>,
         kinds: &[AdjustmentKind],
-        adjustments: &mut Adjustments,
+        (adjustments, start): (&mut Adjustments, &Adjustments),
         tool: &mut CanvasTool,
     ) -> bool {
         self.show_curve_of(layer);
@@ -84,10 +84,14 @@ impl AdjustmentTools {
         for kind in kinds.iter().copied() {
             let is_reset = section(ui, kind, |ui| {
                 changed |= match kind {
-                    AdjustmentKind::NoiseReduction => {
-                        noise_reduction(ui, &mut adjustments.noise_reduction)
+                    AdjustmentKind::NoiseReduction => noise_reduction(
+                        ui,
+                        &mut adjustments.noise_reduction,
+                        &start.noise_reduction,
+                    ),
+                    AdjustmentKind::Sharpening => {
+                        sharpening(ui, &mut adjustments.sharpening, &start.sharpening)
                     }
-                    AdjustmentKind::Sharpening => sharpening(ui, &mut adjustments.sharpening),
                     AdjustmentKind::WhiteBalance => {
                         let changed = white_balance(ui, &mut adjustments.white_balance);
                         let is_picking = *tool == CanvasTool::PickGrey;
@@ -119,21 +123,7 @@ impl AdjustmentTools {
                 };
             });
             if is_reset {
-                match kind {
-                    AdjustmentKind::NoiseReduction => {
-                        adjustments.noise_reduction = Default::default();
-                    }
-                    AdjustmentKind::Sharpening => adjustments.sharpening = Default::default(),
-                    AdjustmentKind::WhiteBalance => adjustments.white_balance = Default::default(),
-                    AdjustmentKind::Light => adjustments.light = Default::default(),
-                    AdjustmentKind::Curves => adjustments.curves = Default::default(),
-                    AdjustmentKind::Mixer => adjustments.mixer = Default::default(),
-                    AdjustmentKind::BlackWhite => adjustments.black_white = Default::default(),
-                    AdjustmentKind::Vignette => adjustments.vignette = Default::default(),
-                    AdjustmentKind::Grain => adjustments.grain = Default::default(),
-                    AdjustmentKind::Grading => adjustments.grading = Default::default(),
-                    AdjustmentKind::Color => adjustments.color = Default::default(),
-                }
+                adjustments.apply_selective(start, &[kind]);
                 changed = true;
             }
         }
@@ -270,8 +260,7 @@ fn color(ui: &mut egui::Ui, values: &mut ColorStrength) -> bool {
         | percentage(ui, "Saturation", &mut values.saturation)
 }
 
-fn sharpening(ui: &mut egui::Ui, values: &mut Sharpening) -> bool {
-    let default = Sharpening::default();
+fn sharpening(ui: &mut egui::Ui, values: &mut Sharpening, default: &Sharpening) -> bool {
     let mut changed = strength(ui, "Amount", &mut values.amount, default.amount);
     // The others have no effect without it.
     ui.add_enabled_ui(!values.is_neutral(), |ui| {
@@ -286,8 +275,11 @@ fn sharpening(ui: &mut egui::Ui, values: &mut Sharpening) -> bool {
     changed
 }
 
-fn noise_reduction(ui: &mut egui::Ui, values: &mut NoiseReduction) -> bool {
-    let default = NoiseReduction::default();
+fn noise_reduction(
+    ui: &mut egui::Ui,
+    values: &mut NoiseReduction,
+    default: &NoiseReduction,
+) -> bool {
     let mut changed = strength(ui, "Luminance", &mut values.luminance, default.luminance);
     ui.add_enabled_ui(!values.is_neutral(), |ui| {
         changed |= strength(ui, "Keep detail", &mut values.detail, default.detail);

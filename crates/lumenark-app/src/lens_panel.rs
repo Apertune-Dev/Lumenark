@@ -1,10 +1,10 @@
 //! Settings for correcting the lens.
 
 use eframe::egui;
-use lumenark_core::{ImageFormat, LensCorrection, LensProfile, ManualLens};
+use lumenark_core::{Defringe, ImageFormat, LensCorrection, LensProfile, ManualLens};
 use lumenark_services::ImageSession;
 
-use crate::adjustments_panel::{percentage, slider};
+use crate::adjustments_panel::{percentage, slider, strength};
 use crate::app::LumenarkApp;
 
 /// Longest list of lenses to show.
@@ -30,6 +30,17 @@ enum Change {
     Profile(Option<String>, Option<f32>, Option<f32>),
 }
 
+/// Render the title of a group. Returns whether the user wants to reset it.
+fn title_with_reset(ui: &mut egui::Ui, text: &str) -> bool {
+    ui.horizontal(|ui| {
+        ui.strong(text);
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        ui.with_layout(layout, |ui| ui.small_button("Reset").clicked())
+            .inner
+    })
+    .inner
+}
+
 impl LensPanel {
     fn ui(&mut self, ui: &mut egui::Ui, session: &ImageSession) -> Option<Change> {
         let lens = &session.graph().lens;
@@ -46,19 +57,22 @@ impl LensPanel {
                 profile_amounts(ui, profile, &mut settings);
             }
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.strong("Manual");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Reset").clicked() {
-                        settings.manual = ManualLens::default();
-                    }
-                });
-            });
+            if title_with_reset(ui, "Manual") {
+                settings.manual = ManualLens::default();
+            }
             let manual = &mut settings.manual;
             percentage(ui, "Distortion", &mut manual.distortion);
             percentage(ui, "Corners", &mut manual.corners);
             percentage(ui, "Red / Cyan", &mut manual.red_cyan);
             percentage(ui, "Blue / Yellow", &mut manual.blue_yellow);
+            ui.add_space(8.0);
+            if title_with_reset(ui, "Fringes at bright edges") {
+                settings.defringe = Defringe::default();
+            }
+            let defringe = &mut settings.defringe;
+            strength(ui, "Purple", &mut defringe.purple, 0.0);
+            strength(ui, "Green", &mut defringe.green, 0.0);
+            ui.weak("Zoom to 100% to judge it.");
         });
         ui.add_space(4.0);
         ui.weak("Applies to the whole photo, before all layers.");

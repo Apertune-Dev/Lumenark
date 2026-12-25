@@ -1,31 +1,44 @@
 //! Cached thumbnails for layers in the layer stack panel.
 //!
 //! Each layer gets a small preview showing the cumulative edit effect up to
-//! and including that layer. Thumbnails are cached by a hash of the graph
-//! state; any edit invalidates all of them. Rendering is done on the CPU at
-//! a small size, which is fast enough to do synchronously.
+//! and including that layer. Any edit invalidates all of them. They are rendered
+//! one after the other in the background, and the old ones stay until then.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use eframe::egui;
 use lumenark_core::{EditGraph, LayerId};
-use lumenark_image::Renderer;
-use lumenark_services::ImageSession;
+use lumenark_services::{ImageSession, Renderer};
+
+use crate::background::Background;
+use crate::tasks::TaskError;
 
 /// Display size of a layer thumbnail in points.
 pub const LAYER_THUMB_SIZE: f32 = 36.0;
 
 /// A cached layer thumbnail.
 struct Entry {
-    texture: egui::TextureHandle,
-    /// Hash of the graph state when this thumbnail was rendered.
-    graph_hash: u64,
+    /// `None` if rendering failed.
+    texture: Option<egui::TextureHandle>,
+    /// The revision of the edits it shows.
+    revision: u64,
+}
+
+struct Running {
+    work: Background<egui::ColorImage>,
+    layer_id: LayerId,
+    revision: u64,
 }
 
 /// Cache of layer thumbnails, keyed by layer ID.
 #[derive(Default)]
 pub struct LayerThumbnailCache {
     entries: HashMap<LayerId, Entry>,
+    running: Option<Running>,
+    /// The latest edits and their number.
+    graph: Option<EditGraph>,
+    revision: u64,
 }
 
 impl LayerThumbnailCache {
@@ -33,50 +46,64 @@ impl LayerThumbnailCache {
         Self::default()
     }
 
-    /// Get the thumbnail for a layer, rendering it if the cache is stale.
+    /// Get the latest thumbnail for a layer, and start rendering a new one if it is stale.
     ///
-    /// `layer_index` is the position in the graph's layer stack
-    /// (`graph.layers.len()` for the background). Returns `None` if rendering
-    /// failed.
+    /// `layer_count` is how many layers from the bottom it shows. Returns `None` if there is
+    /// none yet, or if rendering failed.
     pub fn get(
         &mut self,
         ctx: &egui::Context,
-        renderer: &Renderer,
+        renderer: &Arc<Renderer>,
         session: &ImageSession,
         layer_id: LayerId,
-        layer_index: usize,
+        layer_count: usize,
     ) -> Option<egui::TextureHandle> {
-        let graph = session.graph();
-        let graph_hash = hash_graph(graph);
-
-        // Return the cached thumbnail if it matches the current graph.
-        if let Some(entry) = self.entries.get(&layer_id)
-            && entry.graph_hash == graph_hash
-        {
-            return Some(entry.texture.clone());
+        self.receive(ctx);
+        if self.graph.as_ref() != Some(session.graph()) {
+            self.graph = Some(session.graph().clone());
+            self.revision += 1;
         }
+        let entry = self.entries.get(&layer_id);
+        let is_stale = entry.is_none_or(|entry| entry.revision != self.revision);
+        if is_stale && self.running.is_none() {
+            let job = session.render_job();
+            let renderer = Arc::clone(renderer);
+            let work = Background::start(ctx, move || {
+                let image = job.layer_thumbnail(&renderer, layer_count)?;
+                let size = [image.width() as usize, image.height() as usize];
+                let image = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+                Ok::<_, TaskError>(image)
+            });
+            self.running = Some(Running {
+                work,
+                layer_id,
+                revision: self.revision,
+            });
+        }
+        entry?.texture.clone()
+    }
 
-        // Render a new thumbnail.
-        let image =
-            lumenark_services::render_layer_thumbnail(renderer, session, layer_index).ok()?;
-
-        let size = [image.width() as usize, image.height() as usize];
-        let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-        let texture = ctx.load_texture("layer_thumbnail", pixels, egui::TextureOptions::LINEAR);
-
-        self.entries.insert(
-            layer_id,
-            Entry {
-                texture: texture.clone(),
-                graph_hash,
-            },
-        );
-        Some(texture)
+    fn receive(&mut self, ctx: &egui::Context) {
+        let Some(result) = self.running.as_ref().and_then(|r| r.work.result()) else {
+            return;
+        };
+        let Some(running) = self.running.take() else {
+            return;
+        };
+        let texture = result
+            .ok()
+            .map(|image| ctx.load_texture("layer_thumbnail", image, egui::TextureOptions::LINEAR));
+        let entry = Entry {
+            texture,
+            revision: running.revision,
+        };
+        self.entries.insert(running.layer_id, entry);
     }
 
     /// Remove thumbnails for layers that no longer exist.
     pub fn retain(&mut self, graph: &EditGraph) {
-        let mut ids: std::collections::HashSet<LayerId> = std::collections::HashSet::new();
+        // The background has no layer.
+        let mut ids = std::collections::HashSet::from([LayerId::nil()]);
         collect_layer_ids(&graph.layers, &mut ids);
         self.entries.retain(|id, _| ids.contains(id));
     }
@@ -84,6 +111,8 @@ impl LayerThumbnailCache {
     /// Clear all cached thumbnails, for example when a different photo opens.
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.running = None;
+        self.graph = None;
     }
 }
 
@@ -98,18 +127,42 @@ fn collect_layer_ids(
     }
 }
 
-/// Hash the graph state for cache invalidation.
-///
-/// Uses a simple FNV-style hash over the serialized graph. Any change to
-/// the graph invalidates all thumbnails, which is conservative but correct.
-fn hash_graph(graph: &EditGraph) -> u64 {
-    let Ok(json) = graph.to_json() else {
-        return 0;
-    };
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in json.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use lumenark_core::ImageId;
+
+    use super::*;
+
+    #[test]
+    fn test_earlier_thumbnail_stays_until_the_next_is_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.png");
+        image::RgbImage::new(40, 20).save(&path).unwrap();
+        let renderer = Arc::new(Renderer::cpu());
+        let mut session = lumenark_services::open_image(None, &renderer, &path).unwrap();
+        let ctx = egui::Context::default();
+        let mut cache = LayerThumbnailCache::new();
+        let id = LayerId::nil();
+        assert!(cache.get(&ctx, &renderer, &session, id, 0).is_none());
+        let mut first = None;
+        for _ in 0..500 {
+            first = cache.get(&ctx, &renderer, &session, id, 0);
+            if first.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(first.is_some());
+        assert!(cache.running.is_none(), "nothing is stale");
+
+        session.graph_mut().base.light.exposure = 1.0;
+        cache.retain(session.graph());
+        assert!(cache.get(&ctx, &renderer, &session, id, 0) == first);
+        assert!(cache.running.is_some());
+
+        cache.retain(&EditGraph::new(ImageId::new()));
+        assert!(cache.entries.contains_key(&id), "the background stays");
     }
-    hash
 }

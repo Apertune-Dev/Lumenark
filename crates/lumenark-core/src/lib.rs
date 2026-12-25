@@ -46,7 +46,7 @@ pub use description::{
     Description, DescriptionTemplate, DescriptionText, format_location, is_same_location,
     parse_location,
 };
-pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType};
+pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType, StartingDetail};
 pub use effects::{Grain, Vignette};
 pub use error::CoreError;
 pub use export_metadata::{ExportMetadata, MetadataChoice, MetadataParts};
@@ -56,7 +56,7 @@ pub use image_ref::{
     ImageFormat, ImageId, ImageRef, OutputSharpening, ResizeTarget, SharpenPreset,
     compute_file_hash,
 };
-pub use lens::{Fringes, LensCorrection, LensProfile, ManualLens};
+pub use lens::{Defringe, Fringes, LensCorrection, LensProfile, ManualLens};
 pub use library::{
     ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place,
     ProjectSettings, SmartRule,

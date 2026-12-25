@@ -529,9 +529,9 @@ impl LumenarkApp {
 
     /// Render the thumbnail of a layer's cumulative effect.
     ///
-    /// `layer_index` is how many layers from the bottom to include
+    /// `layer_count` is how many layers from the bottom to include
     /// (0 for the background, `index + 1` for the layer at `index`).
-    fn ui_layer_thumbnail(&mut self, ui: &mut egui::Ui, layer_id: LayerId, layer_index: usize) {
+    fn ui_layer_thumbnail(&mut self, ui: &mut egui::Ui, layer_id: LayerId, layer_count: usize) {
         use crate::layer_thumbnails::LAYER_THUMB_SIZE;
 
         let size = egui::vec2(LAYER_THUMB_SIZE, LAYER_THUMB_SIZE);
@@ -541,7 +541,7 @@ impl LumenarkApp {
         };
         let texture =
             self.layer_thumbnails
-                .get(ui.ctx(), &self.renderer, session, layer_id, layer_index);
+                .get(ui.ctx(), &self.renderer, session, layer_id, layer_count);
         if let Some(texture) = texture {
             let sized = egui::load::SizedTexture::new(texture.id(), size);
             ui.add(egui::Image::from_texture(sized).corner_radius(3.0));
@@ -717,10 +717,11 @@ impl LumenarkApp {
         match &layer.layer_type {
             LayerType::Adjustments(adjustments) => {
                 let mut adjustments = adjustments.clone();
+                let values = (&mut adjustments, &Adjustments::default());
                 let tool = &mut self.mask_tools.tool;
                 if self
                     .adjustment_tools
-                    .ui(ui, Some(id), tab.adjustments(), &mut adjustments, tool)
+                    .ui(ui, Some(id), tab.adjustments(), values, tool)
                 {
                     self.edit("Failed to change adjustments", |session| {
                         set_layer_adjustments(session, id, adjustments)

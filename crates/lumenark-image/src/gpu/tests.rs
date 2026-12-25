@@ -1071,6 +1071,36 @@ fn test_filters() {
 }
 
 #[test]
+fn test_removing_fringes() {
+    // Hard edges, and the hues between them.
+    let image = RgbaImage::from_fn(300, 200, |x, y| {
+        let is_bright = (x / 23 + y / 31) % 2 == 0;
+        let color = crate::hue_color((x * 7 + y * 3) as f32 % 360.0, 1.0);
+        let base = if is_bright { 150.0 } else { 30.0 };
+        let [r, g, b] = color.map(|value| (base + 0.3 * f32::from(value)) as u8);
+        Rgba([r, g, b, 255])
+    });
+    let mut graph = graph(vec![]);
+    graph.lens.defringe = lumenark_core::Defringe {
+        purple: 90.0,
+        green: 60.0,
+    };
+    for (size, output) in [
+        ([300, 200], [300, 200]),
+        ([300, 200], [90, 60]),
+        ([50, 30], [150, 90]),
+    ] {
+        let view = View {
+            origin: [0.0; 2],
+            size: size.map(|side| side as f32),
+            output,
+            full_detail: false,
+        };
+        compare_within(2, "defringe", &image, &graph, view);
+    }
+}
+
+#[test]
 fn test_smoothed_ranges() {
     let ranges = [
         MaskShape::LuminanceRange {

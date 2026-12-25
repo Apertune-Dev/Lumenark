@@ -8,8 +8,7 @@ use lumenark_core::{
     ImageRef, LayerId, LayerType, LensCorrection, MaskShape, MixerColor, Repair, WhiteBalance,
 };
 use lumenark_image::{
-    Histogram, HistogramTask, LensDatabase, LinearImage, Look, Metadata, Photo, Preview, Renderer,
-    Shot, View,
+    Histogram, HistogramTask, LensDatabase, LinearImage, Look, Metadata, Photo, Renderer, Shot,
 };
 
 use crate::error::ServiceError;
@@ -38,7 +37,8 @@ pub struct Shown {
     pub geometry: Geometry,
     /// The layer whose mask is colored red.
     pub mask: Option<LayerId>,
-    /// Leave out all edits except the geometry and the camera profile.
+    /// Leave out all edits except the geometry, the camera profile, and what the photo
+    /// started with.
     pub is_unedited: bool,
 }
 
@@ -215,34 +215,6 @@ impl ImageSession {
         lenses.into_iter().map(|lens| lens.name.as_str()).collect()
     }
 
-    /// Render the visible part of the image.
-    ///
-    /// `geometry` can differ from the saved one, to show more than the crop. The mask of the layer `shown_mask`, if it has one, is colored red. Fails if
-    /// the edits contain something the renderer does not support yet.
-    pub fn preview(
-        &self,
-        renderer: &Renderer,
-        view: View,
-        shown: &Shown,
-    ) -> Result<Preview, ServiceError> {
-        let mask = shown
-            .mask
-            .and_then(|id| self.graph.layer(id))
-            .and_then(|layer| layer.mask.as_ref());
-        if shown.is_unedited {
-            let mut unedited = EditGraph::new(self.graph.image_id);
-            unedited.geometry = shown.geometry;
-            unedited.profile = self.graph.profile.clone();
-            return Ok(renderer.preview(&self.photo, &unedited, view, mask)?);
-        }
-        if shown.geometry != self.graph.geometry {
-            let mut graph = self.graph.clone();
-            graph.geometry = shown.geometry;
-            return Ok(renderer.preview(&self.photo, &graph, view, mask)?);
-        }
-        Ok(renderer.preview(&self.photo, &self.graph, view, mask)?)
-    }
-
     /// Prepare to find a subject in an area, given as its top left and bottom right corner
     /// in fractions of the photo.
     pub fn subject_search(&self, area: [[f32; 2]; 2]) -> SubjectSearch {
@@ -263,11 +235,6 @@ impl ImageSession {
     /// Render the whole image at full resolution with all edits applied.
     pub fn render_full(&self, renderer: &Renderer) -> Result<LinearImage, ServiceError> {
         Ok(renderer.render_full(&self.photo, &self.graph)?)
-    }
-
-    /// Start calculating the histogram of the whole image with all edits applied.
-    pub fn start_histogram(&self, renderer: &Renderer) -> Result<HistogramTask, ServiceError> {
-        Ok(renderer.start_histogram(&self.photo, &self.graph)?)
     }
 
     /// The finished histogram, or the task again if it is not ready.

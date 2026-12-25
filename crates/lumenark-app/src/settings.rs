@@ -17,6 +17,7 @@ use tracing::warn;
 use crate::ai_settings::AiSettings;
 use crate::app::Module;
 use crate::develop_tabs::DevelopTab;
+use crate::histogram::HistogramStyle;
 use crate::import::ImportSettings;
 use crate::tether::TetherSettings;
 use crate::theme::ThemePreset;
@@ -70,6 +71,9 @@ pub struct Settings {
     pub description_template: lumenark_core::DescriptionTemplate,
     /// Whether the Develop module shows the photos of the library.
     pub show_filmstrip: bool,
+    pub histogram_style: HistogramStyle,
+    /// Whether new RAW photos start with sharpening and noise reduction.
+    pub sharpens_new_raw: bool,
     /// Which tools the Develop module shows.
     #[serde(deserialize_with = "tab_or_default")]
     pub develop_tab: DevelopTab,
@@ -183,6 +187,8 @@ impl Default for Settings {
             sidecars: SidecarSettings::default(),
             description_template: Default::default(),
             show_filmstrip: true,
+            histogram_style: HistogramStyle::default(),
+            sharpens_new_raw: true,
             active_profile: None,
             start_module: Module::Library,
             develop_tab: DevelopTab::default(),

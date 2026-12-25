@@ -4,7 +4,20 @@ use bytemuck::{Pod, Zeroable};
 
 use super::Frame;
 use super::params::{LensParams, SampleParams};
-use crate::detail::{Denoise, Filter, MAX_BLUR, Sharpen};
+use super::pipelines::Pipelines;
+use crate::detail::{Defringe, Denoise, Filter, MAX_BLUR, Sharpen};
+
+/// `Params` in `defringe.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct DefringeParams {
+    purple: f32,
+    green: f32,
+    falloff: f32,
+    reach: i32,
+    pass_kind: u32,
+    padding: [u32; 3],
+}
 
 /// `Params` in `denoise.wgsl`.
 #[repr(C)]
@@ -35,9 +48,35 @@ impl Frame<'_> {
         let [x, y] = self.view.pixel_step();
         let step = x.min(y);
         match filter {
+            Filter::Defringe(filter) => self.defringe(input, filter, step),
             Filter::Denoise(filter) => self.denoise(input, filter, step),
             Filter::Sharpen(filter) => self.sharpen(input, filter, step),
         }
+    }
+
+    fn defringe(
+        &mut self,
+        input: &wgpu::Texture,
+        filter: &Defringe,
+        step: f32,
+    ) -> Option<wgpu::Texture> {
+        let reach = filter.reach(step);
+        if reach == 0 {
+            return None;
+        }
+        let mut params = DefringeParams {
+            purple: filter.purple,
+            green: filter.green,
+            falloff: Defringe::falloff(step),
+            reach: reach as i32,
+            pass_kind: 0,
+            padding: [0; 3],
+        };
+        let values = self.two_input_pass(|p| &p.defringe, params, [input, input]);
+        params.pass_kind = 1;
+        let result = self.two_input_pass(|p| &p.defringe, params, [input, &values]);
+        self.pool.textures.push(values);
+        Some(result)
     }
 
     fn denoise(
@@ -124,23 +163,25 @@ impl Frame<'_> {
             reach: used.len() as i32 - 1,
             pass_kind: 0,
         };
-        let values = self.sharpen_pass(params, [input, input]);
+        let values = self.two_input_pass(|p| &p.sharpen, params, [input, input]);
         params.pass_kind = 1;
-        let result = self.sharpen_pass(params, [input, &values]);
+        let result = self.two_input_pass(|p| &p.sharpen, params, [input, &values]);
         self.pool.textures.push(values);
         Some(result)
     }
 
-    fn sharpen_pass(
+    /// Run a shader that reads the photo and the result of the pass before.
+    fn two_input_pass(
         &mut self,
-        params: SharpenParams,
+        pipeline: impl Fn(&Pipelines) -> &wgpu::ComputePipeline,
+        params: impl Pod,
         inputs: [&wgpu::Texture; 2],
     ) -> wgpu::Texture {
         let params = self.buffer(&[params], wgpu::BufferUsages::UNIFORM);
         let output = self.working_texture();
         let [photo, values] = inputs.map(|t| t.create_view(&Default::default()));
         self.dispatch(
-            |pipelines| &pipelines.sharpen,
+            pipeline,
             &[
                 params.as_entire_binding(),
                 wgpu::BindingResource::TextureView(&photo),

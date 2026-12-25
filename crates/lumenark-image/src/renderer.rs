@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use image::RgbaImage;
 use lumenark_core::{
-    Adjustments, EditGraph, Geometry, LensCorrection, Mask, MaskImage, MixerColor, Repair,
-    RepairKind, Upright,
+    Adjustments, EditGraph, Geometry, Layer, LayerType, LensCorrection, Mask, MaskImage,
+    MixerColor, Repair, RepairKind, Upright,
 };
 use tracing::{info, warn};
 
@@ -219,6 +219,15 @@ impl Renderer {
             look: look.map(Arc::new),
             gpu,
         }
+    }
+
+    /// Whether the CPU probably has to do the work, which can take long.
+    pub fn needs_cpu(&self, photo: &Photo, graph: &EditGraph) -> bool {
+        self.gpu.is_none()
+            || photo.gpu.is_none()
+            || self.has_proof()
+            || self.fallback().reason.is_some()
+            || contains_effect(&graph.layers)
     }
 
     /// Render the visible part of a photo for display.
@@ -454,6 +463,12 @@ impl Renderer {
     }
 }
 
+fn contains_effect(layers: &[Layer]) -> bool {
+    layers.iter().any(|layer| {
+        matches!(layer.layer_type, LayerType::Effect(_)) || contains_effect(layer.children())
+    })
+}
+
 fn cpu_histogram(
     photo: &Photo,
     graph: &EditGraph,
@@ -630,7 +645,7 @@ impl Photo {
         repairs: &[Repair],
     ) -> Option<MaskImage> {
         let image = self.source.image();
-        if lens.is_neutral() && repairs.is_empty() {
+        if !lens.is_warping() && repairs.is_empty() {
             return subject::find(image, area);
         }
         let side = image.width().max(image.height());
@@ -657,7 +672,7 @@ impl Photo {
         /// Lenses change positions little, so each step removes most of the error.
         const STEPS: usize = 12;
 
-        if lens.is_neutral() {
+        if !lens.is_warping() {
             return position;
         }
         let mut corrected = position;

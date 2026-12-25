@@ -14,7 +14,7 @@ const MAX_PARTS: usize = 2;
 /// So this looks for the most similar one.
 pub fn step_names(log: &[HistoryEntry]) -> Vec<String> {
     let name = |(index, entry): (usize, &HistoryEntry)| {
-        if entry.graph == EditGraph::new(entry.graph.image_id) {
+        if entry.graph.is_unedited() {
             return "Unedited".into();
         }
         let mut closest: Option<Vec<String>> = None;
