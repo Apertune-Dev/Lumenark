@@ -308,6 +308,7 @@ fn test_invalid_lens_is_not_reported_as_a_missing_subject() {
     let mut target = session([120, 80], Geometry::default(), true);
     target.graph_mut().lens.profile = Some(LensProfile {
         lens: "Damaged saved profile".into(),
+        is_embedded: false,
         focal_length: 25.0,
         aperture: Some(2.8),
         distortion: None,

@@ -627,6 +627,7 @@ mod tests {
         let mut session = crate::open_image(None, &renderer, &path).unwrap();
         session.graph_mut().lens.profile = Some(LensProfile {
             lens: "Damaged saved profile".into(),
+            is_embedded: false,
             focal_length: 25.0,
             aperture: Some(2.8),
             distortion: None,

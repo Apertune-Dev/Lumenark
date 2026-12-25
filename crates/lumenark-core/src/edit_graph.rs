@@ -11,7 +11,7 @@ use crate::adjustments::{AdjustmentKind, Adjustments, NoiseReduction, Sharpening
 use crate::error::CoreError;
 use crate::geometry::Geometry;
 use crate::image_ref::ImageId;
-use crate::lens::{Defringe, LensCorrection};
+use crate::lens::{Defringe, LensCorrection, LensProfile};
 use crate::look::{CameraProfile, CreativeLook};
 use crate::mask::Mask;
 use crate::plugin_effect::PluginEffect;
@@ -189,6 +189,8 @@ pub struct EditGraph {
     pub look: Option<CreativeLook>,
     /// What `base` started with. It never changes, so that everything can be reset to it.
     pub start: StartingDetail,
+    /// The lens profile that the photo started with. It never changes either.
+    pub start_lens: Option<LensProfile>,
 }
 
 /// Noise reduction and sharpening that a new RAW photo starts with. Cameras do the same to
@@ -216,7 +218,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 14;
+    pub const CURRENT_VERSION: u32 = 15;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -231,6 +233,7 @@ impl EditGraph {
             profile: CameraProfile::default(),
             look: None,
             start: StartingDetail::default(),
+            start_lens: None,
         }
     }
 
@@ -243,22 +246,34 @@ impl EditGraph {
         }
     }
 
+    /// Let a new photo start with a corrected lens.
+    pub fn with_start_lens(mut self, profile: Option<LensProfile>) -> Self {
+        self.lens.profile.clone_from(&profile);
+        self.start_lens = profile;
+        self
+    }
+
+    /// A new photo that starts like this one.
+    fn at_start(&self) -> Self {
+        Self::starting_with(self.image_id, self.start).with_start_lens(self.start_lens.clone())
+    }
+
     /// The same photo without edits. The camera profile stays, because it is how the photo is
     /// read.
     pub fn reset(&self) -> Self {
         Self {
             profile: self.profile.clone(),
-            ..Self::starting_with(self.image_id, self.start)
+            ..self.at_start()
         }
     }
 
     /// Whether the user changed nothing yet.
     pub fn is_unedited(&self) -> bool {
-        *self == Self::starting_with(self.image_id, self.start)
+        *self == self.at_start()
     }
 
     /// The same edits for another version of the photo. Its camera profile stays, and also its
-    /// sharpening and noise reduction if they are not edited here.
+    /// sharpening, noise reduction, and lens profile if they are not edited here.
     pub fn moved_to(&self, other: &Self) -> Self {
         let mut moved = self.clone();
         let edited = self.edited_categories();
@@ -268,8 +283,12 @@ impl EditGraph {
                 moved.base.apply_selective(&start, &[kind]);
             }
         }
+        if self.lens == self.at_start().lens {
+            moved.lens = other.at_start().lens;
+        }
         moved.image_id = other.image_id;
         moved.start = other.start;
+        moved.start_lens.clone_from(&other.start_lens);
         moved.profile = other.profile.clone();
         moved
     }
@@ -398,8 +417,15 @@ impl EditGraph {
                 }
                 // Version 13 had no purple and green fringes, and all photos started without
                 // sharpening.
-                graph["lens"]["defringe"] = serde_json::to_value(Defringe::default())?;
-                graph["start"] = serde_json::to_value(StartingDetail::default())?;
+                if version <= 13 {
+                    graph["lens"]["defringe"] = serde_json::to_value(Defringe::default())?;
+                    graph["start"] = serde_json::to_value(StartingDetail::default())?;
+                }
+                // Version 14 knew only the lens database.
+                if let Some(profile) = graph["lens"]["profile"].as_object_mut() {
+                    profile.insert("is_embedded".to_string(), false.into());
+                }
+                graph["start_lens"] = serde_json::Value::Null;
                 graph["version"] = Self::CURRENT_VERSION.into();
                 Ok(serde_json::from_value(graph)?)
             }
@@ -446,7 +472,9 @@ mod tests {
             file: "1234".into(),
         };
         let mut saved = serde_json::to_value(&expected).unwrap();
-        saved.as_object_mut().unwrap().remove("start").unwrap();
+        for field in ["start", "start_lens"] {
+            saved.as_object_mut().unwrap().remove(field).unwrap();
+        }
         let lens = saved["lens"].as_object_mut().unwrap();
         lens.remove("defringe").unwrap();
         saved["version"] = 13.into();
@@ -486,6 +514,45 @@ mod tests {
         assert_eq!(moved.edited_categories(), [AdjustmentKind::Light]);
         assert_eq!((moved.image_id, moved.start), (new.image_id, start));
         assert_eq!(moved.moved_to(&jpeg), jpeg);
+    }
+
+    #[test]
+    fn test_starting_with_a_lens_profile() {
+        let profile = LensProfile {
+            lens: "Test 24mm".into(),
+            is_embedded: true,
+            focal_length: 24.0,
+            aperture: None,
+            distortion: Some([0.0, 0.1, 0.0, 0.0]),
+            fringes: None,
+            vignetting: None,
+        };
+        let raw = EditGraph::new(ImageId::new()).with_start_lens(Some(profile.clone()));
+        assert!(raw.is_unedited() && !raw.lens.is_neutral());
+        let mut graph = raw.clone();
+        graph.lens.profile = None;
+        assert!(!graph.is_unedited());
+        assert_eq!(graph.reset(), raw);
+
+        // The JPEG of the camera is corrected already.
+        let jpeg = EditGraph::new(ImageId::new());
+        assert_eq!(raw.moved_to(&jpeg), jpeg);
+        assert_eq!(jpeg.moved_to(&raw), raw);
+        // What the user chose stays.
+        assert!(graph.moved_to(&raw).lens.profile.is_none());
+
+        // Earlier versions only had profiles of the database.
+        let mut expected = jpeg;
+        expected.lens.profile = Some(LensProfile {
+            is_embedded: false,
+            ..profile
+        });
+        let mut saved = serde_json::to_value(&expected).unwrap();
+        saved["version"] = 14.into();
+        saved.as_object_mut().unwrap().remove("start_lens").unwrap();
+        let profile = saved["lens"]["profile"].as_object_mut().unwrap();
+        profile.remove("is_embedded").unwrap();
+        assert_eq!(EditGraph::from_json(&saved.to_string()).unwrap(), expected);
     }
 
     #[test]

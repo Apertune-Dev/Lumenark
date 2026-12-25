@@ -19,7 +19,7 @@ use crate::decode::{DecodedImage, PhotoInfo, size_and_focus, to_text};
 use crate::error::ImageError;
 use crate::highlights::CameraColors;
 use crate::hot_pixels::HotPixels;
-use crate::lens::Shot;
+use crate::lens::{Shot, embedded_profile};
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::metadata::{ExifInfo, Metadata};
@@ -44,21 +44,26 @@ fn decode_raw_impl(
     allow_preview: bool,
 ) -> Result<DecodedImage, ImageError> {
     with_file(path, |raw| {
+        // The camera may have corrected its preview already.
+        let mut is_preview = false;
         let (image, look) = match develop(raw, is_reduced) {
             // Cameras add new ways of compression. Interactive decoding can use the preview.
             Err(flashraw::Error::UnsupportedCompression { .. }) if allow_preview => {
+                is_preview = true;
                 (decode_preview(raw)?, None)
             }
             result => result.map_err(|e| e.to_string())?,
         };
+        let metadata = Metadata::new(
+            raw.exif_bytes().map(<[u8]>::to_vec),
+            crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
+        )
+        .with_focus(raw_size_and_focus(raw).1);
+        let profile = embedded_profile(raw, &metadata.shot()).filter(|_| !is_preview);
         Ok(DecodedImage {
             image,
             look,
-            metadata: Metadata::new(
-                raw.exif_bytes().map(<[u8]>::to_vec),
-                crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
-            )
-            .with_focus(raw_size_and_focus(raw).1),
+            metadata: metadata.with_lens_profile(profile),
             gain_map: None,
         })
     })
@@ -338,7 +343,10 @@ pub(crate) fn raw_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     with_file(path, |raw| {
         let (size, focus) = raw_size_and_focus(raw);
         let exif = raw.exif_bytes().map(<[u8]>::to_vec);
+        let shot = Metadata::new(exif.clone(), crate::metadata::Orientation::default()).shot();
         Ok(PhotoInfo {
+            lens_profile: embedded_profile(raw, &shot),
+            shot,
             size,
             focus,
             exif: exif.map(ExifInfo::read).unwrap_or_default(),

@@ -375,6 +375,7 @@ fn invalid_saved_lens_correction_is_reported_when_opened() {
     let mut graph = EditGraph::new(id);
     graph.lens.profile = Some(LensProfile {
         lens: "Damaged saved profile".into(),
+        is_embedded: false,
         focal_length: 25.0,
         aperture: Some(2.8),
         distortion: None,
@@ -402,6 +403,7 @@ fn invalid_lens_change_preserves_graph_with_empty_layers() {
     let mut correction = before.lens.clone();
     correction.profile = Some(LensProfile {
         lens: "Strong vignetting".into(),
+        is_embedded: false,
         focal_length: 25.0,
         aperture: Some(2.8),
         distortion: None,
@@ -424,6 +426,7 @@ fn invalid_current_lens_is_reported_by_repair_search() {
     let mut session = open_image(None, &Renderer::cpu(), &source).unwrap();
     session.graph_mut().lens.profile = Some(LensProfile {
         lens: "Damaged current profile".into(),
+        is_embedded: false,
         focal_length: 25.0,
         aperture: Some(2.8),
         distortion: None,

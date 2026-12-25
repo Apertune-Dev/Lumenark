@@ -1094,6 +1094,7 @@ mod tests {
         ] {
             graph.lens.profile = Some(LensProfile {
                 lens: "Damaged saved profile".into(),
+                is_embedded: false,
                 focal_length: 25.0,
                 aperture: Some(2.8),
                 distortion: None,
@@ -1142,6 +1143,7 @@ mod tests {
         let mut graph = EditGraph::new(ImageId::new());
         graph.lens.profile = Some(LensProfile {
             lens: "Outside-domain gain".into(),
+            is_embedded: false,
             focal_length: 25.0,
             aperture: Some(2.8),
             distortion: None,

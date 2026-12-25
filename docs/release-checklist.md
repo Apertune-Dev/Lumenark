@@ -58,6 +58,7 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] Without the extensions of the Microsoft Store (Windows), or without a decoder for HEVC (Fedora without RPM Fusion), importing a HEIC photo says what to install
 - [ ] Apple ProRAW photos of an iPhone 12 to 15, and of a newer one with JPEG XL, open with similar brightness as on the phone
 - [ ] Importing from a camera or phone and from a memory card (with videos of a Sony or Panasonic camera, if possible) also imports the videos. A double-click opens them in the default player on Windows, macOS, and Linux
+- [ ] Lens profile stored in a RAW photo (Sony, Fujifilm, Nikon Z, Panasonic, or Olympus): straight lines are straight, and color fringes at the corners disappear
 - [ ] HDR photos (JPEG and HEIC) of an Android phone and an iPhone are about as bright as on the phone while **HDR** is on, and the histogram continues above white
 - [ ] Without an HDR screen, the **HDR** button is gray and explains why
 
