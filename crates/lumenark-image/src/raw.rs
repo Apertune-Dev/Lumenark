@@ -16,6 +16,7 @@ use crate::decode::{DecodedImage, PhotoInfo, size_and_focus, to_text};
 use crate::error::ImageError;
 use crate::highlights::CameraColors;
 use crate::hot_pixels::HotPixels;
+use crate::lens::Shot;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::metadata::{ExifInfo, Metadata};
@@ -40,6 +41,31 @@ pub(crate) fn decode_raw(path: &Path, is_reduced: bool) -> Result<DecodedImage, 
                 crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
             )
             .with_focus(raw_size_and_focus(raw).1),
+        })
+    })
+}
+
+/// Which camera profiles a RAW photo can use, apart from those that always work.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProfileSupport {
+    pub shot: Shot,
+    /// Whether imported profiles for its camera work.
+    pub can_use_files: bool,
+    /// Whether the photo contains a profile.
+    pub has_embedded: bool,
+}
+
+/// Find out which profiles a RAW photo can use, without developing it.
+pub fn raw_profile_support(path: &Path) -> Result<ProfileSupport, ImageError> {
+    with_file(path, |raw| {
+        let camera = CameraResponse::new(raw.frame_info(), raw.embedded_camera_profile());
+        let exif = raw.exif_bytes().map(<[u8]>::to_vec);
+        let orientation =
+            crate::metadata::Orientation::new(exif_number(raw.metadata().orientation));
+        Ok(ProfileSupport {
+            shot: Metadata::new(exif, orientation).shot(),
+            can_use_files: camera.is_some(),
+            has_embedded: camera.is_some_and(|camera| camera.has_embedded()),
         })
     })
 }

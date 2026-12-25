@@ -1,21 +1,33 @@
 //! Copying edits to other photos, and develop presets.
 
+use std::collections::HashSet;
+
 use eframe::egui;
-use lumenark_core::ImageId;
+use lumenark_core::{CameraProfile, ImageId};
 use lumenark_services::{
-    CopiedAdjustments, DevelopPreset, EditChange, ImageSession, ImportPreset, StartingEdits,
-    change_edits, copy_edits, rename_develop_preset,
+    CopiedAdjustments, CopiedEdits, DevelopPreset, EditChange, ImageSession, ImportPreset,
+    ProfileCheck, StartingEdits, change_edits, copy_edits, rename_develop_preset,
 };
 
 use crate::app::LumenarkApp;
 use crate::library_sidebar::ui_confirm;
 use crate::library_view::{LibraryView, PhotoAction, photo_count};
+use crate::look_panel::profile_hint;
 use crate::preset_dialog::{PresetChange, ui_manage_presets};
 use crate::shortcuts::ShortcutAction;
+use crate::tasks::{TaskError, TaskResult};
 use crate::tool_bar::{Icon, tool_button};
 
-const COPY_HINT: &str = "Copy the adjustments and the look of this photo. Not its layers, crop, \
-                         lens correction, and repairs";
+const COPY_HINT: &str = "Copy the adjustments, the look, and the camera profile of this photo. \
+                         Not its layers, crop, lens correction, and repairs";
+
+/// Edits that wait until it is known which photos can use their camera profile.
+pub struct PendingEdits {
+    ids: Vec<ImageId>,
+    change: EditChange,
+    /// The start of the message afterwards.
+    what: String,
+}
 
 pub(crate) enum PresetWindow {
     Save {
@@ -51,7 +63,7 @@ impl LumenarkApp {
                 .on_hover_text(paste_hint)
                 .on_disabled_hover_text("Copy the edits of another photo first");
             if paste.clicked() {
-                self.paste_adjustments();
+                self.paste_adjustments(ui.ctx());
             }
         });
     }
@@ -62,7 +74,7 @@ impl LumenarkApp {
         let open = self.session.as_ref();
         let open = open.filter(|session| current.is_none_or(|id| id == session.image_ref().id));
         let copied = match (open, &self.catalog, current) {
-            (Some(session), ..) => Ok(CopiedAdjustments::from_graph(session.graph())),
+            (Some(session), ..) => Ok(CopiedEdits::from_graph(session.graph())),
             (None, Some(catalog), Some(id)) => copy_edits(catalog, id),
             _ => return,
         };
@@ -88,33 +100,110 @@ impl LumenarkApp {
     }
 
     /// Use the copied adjustments for the open photo.
-    pub(crate) fn paste_adjustments(&mut self) {
+    pub(crate) fn paste_adjustments(&mut self, ctx: &egui::Context) {
         let Some(id) = self.session.as_ref().map(|s| s.image_ref().id) else {
             return;
         };
-        self.paste_adjustments_to(&[id]);
+        self.paste_adjustments_to(ctx, &[id]);
     }
 
-    pub(crate) fn paste_adjustments_to(&mut self, ids: &[ImageId]) {
+    pub(crate) fn paste_adjustments_to(&mut self, ctx: &egui::Context, ids: &[ImageId]) {
         let Some(copied) = self.copied_adjustments.clone() else {
             return self.show_status("Nothing to paste. Copy the edits of a photo first");
         };
         let what = format!("Pasted {} into", setting_count(copied.count()));
-        self.change_edits_of(ids, &EditChange::Paste(Box::new(copied)), &what);
+        self.start_change(ctx, ids, EditChange::Paste(Box::new(copied)), what);
     }
 
-    pub(crate) fn apply_preset_to(&mut self, name: &str, ids: &[ImageId]) {
+    /// Use a camera profile for all photos that can use it.
+    pub(crate) fn use_profile_for(
+        &mut self,
+        ctx: &egui::Context,
+        profile: CameraProfile,
+        ids: &[ImageId],
+    ) {
+        let what = format!("Used the camera profile “{}” for", profile.name());
+        let change = EditChange::Paste(Box::new(CopiedEdits::only_profile(profile)));
+        self.start_change(ctx, ids, change, what);
+    }
+
+    /// Change edits, after checking which photos can use the camera profile if there is one.
+    fn start_change(
+        &mut self,
+        ctx: &egui::Context,
+        ids: &[ImageId],
+        change: EditChange,
+        what: String,
+    ) {
+        let check = match (change.profile(), &self.catalog) {
+            (Some(profile), Some(catalog)) => ProfileCheck::new(catalog, profile.clone(), ids),
+            (None, _) => return self.change_edits_of(ids, &change, &what),
+            // Without a library, nobody knows whether it fits.
+            (_, None) => return self.change_fitting(ids, &change, &what, Some(&HashSet::new())),
+        };
+        let check = match check {
+            Ok(check) => check,
+            Err(e) => return self.show_error("Failed to change the edits", &e),
+        };
+        let pending = PendingEdits {
+            ids: ids.to_vec(),
+            change,
+            what,
+        };
+        if check.is_slow() {
+            let pending = Box::new(pending);
+            self.show_status(format!(
+                "Checking the camera profile for {}…",
+                photo_count(ids.len())
+            ));
+            let done = |fitting| TaskResult::ProfileChecked { pending, fitting };
+            self.tasks.run(ctx, move || Ok(check.run()), done);
+        } else {
+            self.finish_profile_check(&pending, Ok(check.run()));
+        }
+    }
+
+    pub(crate) fn finish_profile_check(
+        &mut self,
+        pending: &PendingEdits,
+        fitting: Result<HashSet<ImageId>, TaskError>,
+    ) {
+        let PendingEdits { ids, change, what } = pending;
+        let fitting = match fitting {
+            Ok(fitting) => fitting,
+            Err(e) => return self.show_error("Failed to check the camera profile", &*e),
+        };
+        self.change_fitting(ids, change, what, Some(&fitting));
+    }
+
+    pub(crate) fn apply_preset_to(&mut self, ctx: &egui::Context, name: &str, ids: &[ImageId]) {
         if let Some(preset) = self.preset_store.find(name) {
-            let change = EditChange::Paste(Box::new(preset.to_copied()));
-            self.change_edits_of(ids, &change, &format!("Used “{name}” for"));
+            let change = EditChange::Paste(Box::new(preset.to_copied().into()));
+            self.start_change(ctx, ids, change, format!("Used “{name}” for"));
         }
     }
 
     /// Change the edits of photos as one step of their history. The message starts with `what`.
     fn change_edits_of(&mut self, ids: &[ImageId], change: &EditChange, what: &str) {
+        self.change_fitting(ids, change, what, None);
+    }
+
+    /// Photos that are not in `fitting` do not get the camera profile.
+    fn change_fitting(
+        &mut self,
+        ids: &[ImageId],
+        change: &EditChange,
+        what: &str,
+        fitting: Option<&HashSet<ImageId>>,
+    ) {
+        let without_profile = change.without_profile();
         let mut changed = 0;
         let mut failed = 0;
+        let mut unfit = 0;
         for id in ids {
+            let fits = fitting.is_none_or(|fitting| fitting.contains(id));
+            unfit += usize::from(!fits);
+            let change = if fits { change } else { &without_profile };
             let open = self.session.as_mut();
             if let Some(session) = open.filter(|session| session.image_ref().id == *id) {
                 changed += usize::from(change_session(session, change));
@@ -141,9 +230,13 @@ impl LumenarkApp {
             self.compare_session = None;
         }
         let mut message = match changed {
+            0 if unfit > 0 => "Nothing changed".to_string(),
             0 => "Nothing changed. The photos already look like that".to_string(),
             _ => format!("{what} {}", photo_count(changed)),
         };
+        if unfit > 0 {
+            message += &format!(". {} cannot use the camera profile", photo_count(unfit));
+        }
         if failed > 0 {
             message += &format!(". {} failed", photo_count(failed));
         }
@@ -204,7 +297,7 @@ impl LumenarkApp {
                     ui.weak("No saved presets");
                 }
                 if let Some(name) = chosen {
-                    self.apply_preset_to(&name, &[id]);
+                    self.apply_preset_to(ui.ctx(), &name, &[id]);
                 }
             });
         ui.add_space(4.0);
@@ -324,6 +417,7 @@ impl LumenarkApp {
         if !self.library.develop_presets.iter().eq(names.clone()) {
             self.library.develop_presets = names.cloned().collect();
         }
+        self.library.camera_profiles = self.look_panel.imported_profiles();
     }
 }
 
@@ -338,6 +432,39 @@ fn change_session(session: &mut ImageSession, change: &EditChange) -> bool {
 }
 
 impl LibraryView {
+    /// Menu to choose the camera profile of the selected photos.
+    fn ui_profile_choice(&self, ui: &mut egui::Ui, action: &mut Option<PhotoAction>) {
+        let mut images = self
+            .selection
+            .ids
+            .iter()
+            .filter_map(|id| self.library.image(*id));
+        let has_raw = images.any(|image| image.format.is_raw());
+        let menu = ui.add_enabled_ui(has_raw, |ui| {
+            ui.menu_button("Camera profile", |ui| {
+                let mut choose = |ui: &mut egui::Ui, profile: &CameraProfile, hint: &str| {
+                    if ui.button(profile.name()).on_hover_text(hint).clicked() {
+                        *action = Some(PhotoAction::UseProfile(profile.clone()));
+                    }
+                };
+                for profile in &CameraProfile::BUILT_IN {
+                    choose(ui, profile, profile_hint(profile));
+                }
+                let embedded = CameraProfile::Embedded;
+                choose(ui, &embedded, profile_hint(&embedded));
+                if !self.camera_profiles.is_empty() {
+                    ui.separator();
+                }
+                for (profile, camera) in &self.camera_profiles {
+                    let camera = camera.as_deref().unwrap_or("any camera");
+                    choose(ui, profile, &format!("An imported profile for {camera}"));
+                }
+            });
+        });
+        menu.response
+            .on_disabled_hover_text("Only RAW photos have a camera profile");
+    }
+
     /// Render what can be done with the edits of the selected photos.
     pub(crate) fn ui_edit_actions(&self, ui: &mut egui::Ui, action: &mut Option<PhotoAction>) {
         if ui.button("Copy edits").on_hover_text(COPY_HINT).clicked() {
@@ -345,7 +472,7 @@ impl LibraryView {
         }
         let paste = ui
             .add_enabled(self.can_paste_edits, egui::Button::new("Paste edits"))
-            .on_hover_text("Use the copied adjustments for all selected photos")
+            .on_hover_text("Use the copied edits for all selected photos")
             .on_disabled_hover_text("Copy the edits of a photo first");
         if paste.clicked() {
             *action = Some(PhotoAction::PasteEdits);
@@ -362,6 +489,7 @@ impl LibraryView {
                 }
             });
         }
+        self.ui_profile_choice(ui, action);
         self.ui_template_choice(ui, action);
         if ui.button("Reset edits…").clicked() {
             *action = Some(PhotoAction::AskToReset);

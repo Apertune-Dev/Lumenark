@@ -196,7 +196,7 @@ pub struct LumenarkApp {
     /// State of the Export module: the queue and the destination.
     pub(crate) export_state: crate::export_run::ExportState,
     /// Adjustments copied from a photo, ready to paste.
-    pub(crate) copied_adjustments: Option<lumenark_services::CopiedAdjustments>,
+    pub(crate) copied_adjustments: Option<lumenark_services::CopiedEdits>,
     /// Saved develop presets.
     pub(crate) preset_store: lumenark_services::PresetStore<lumenark_services::DevelopPreset>,
     pub(crate) export_presets: lumenark_services::PresetStore<lumenark_services::ExportPreset>,
@@ -525,6 +525,9 @@ impl LumenarkApp {
                 TaskResult::PluginChecked(result) => self.finish_plugin_check(result),
                 TaskResult::LooksRendered(result) => self.finish_look_previews(ctx, result),
                 TaskResult::LookChecked(result) => self.finish_look_check(result),
+                TaskResult::ProfileChecked { pending, fitting } => {
+                    self.finish_profile_check(&pending, fitting);
+                }
                 TaskResult::AiChecked { config, result } => {
                     self.finish_ai_check(&config, result);
                 }
@@ -1272,7 +1275,7 @@ impl LumenarkApp {
         } else if shortcuts.consume(ShortcutAction::CopyAdjustments, ctx) {
             self.copy_adjustments(ctx);
         } else if shortcuts.consume(ShortcutAction::PasteAdjustments, ctx) {
-            self.paste_adjustments();
+            self.paste_adjustments(ctx);
         } else if shortcuts.consume(ShortcutAction::BrushSizeDown, ctx) {
             self.change_brush_size(false);
         } else if shortcuts.consume(ShortcutAction::BrushSizeUp, ctx) {

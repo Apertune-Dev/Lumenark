@@ -13,10 +13,10 @@ use lumenark_core::{
 };
 use lumenark_services::{
     BitDepth, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome, ImportJob, ImportOptions,
-    ImportProgress, ImportSource, Library, LookLibrary, OverwritePolicy, Renderer, RepairCopyJob,
-    RepairSettings, ServiceError, SidecarNaming, add_found_repairs, add_layer, add_repair,
-    clear_repairs, export_image, export_image_with_policy, finish_repair_copy, move_repair_source,
-    open_image, reimport_sidecars, remove_repair, write_sidecars,
+    ImportProgress, ImportSource, Library, LookLibrary, OverwritePolicy, ProfileCheck, Renderer,
+    RepairCopyJob, RepairSettings, ServiceError, SidecarNaming, add_found_repairs, add_layer,
+    add_repair, clear_repairs, export_image, export_image_with_policy, finish_repair_copy,
+    move_repair_source, open_image, reimport_sidecars, remove_repair, write_sidecars,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
@@ -85,7 +85,10 @@ fn new_photos_start_with_the_profile_of_their_camera() {
     };
     let import = ImportJob::new(&catalog, options).unwrap();
     assert_eq!(import.run(&ImportProgress::default()).unwrap().added, 2);
-    for (path, expected) in [(raw, CameraProfile::Flat), (png, CameraProfile::Standard)] {
+    for (path, expected) in [
+        (raw, CameraProfile::Flat),
+        (png.clone(), CameraProfile::Standard),
+    ] {
         let image = catalog.find_by_path(&path).unwrap().unwrap();
         let (_, graph) = catalog.get_image(image.id).unwrap();
         assert_eq!(graph.profile, expected);
@@ -93,6 +96,30 @@ fn new_photos_start_with_the_profile_of_their_camera() {
         assert_eq!(!graph.base.sharpening.is_neutral(), is_raw);
         assert_eq!(graph.edited_categories(), []);
     }
+    // Only RAW photos can use profiles, and others only if they fit.
+    let ids: Vec<_> = catalog
+        .list_images()
+        .unwrap()
+        .iter()
+        .map(|i| i.id)
+        .collect();
+    let png = catalog.find_by_path(&png).unwrap().unwrap().id;
+    let missing = CameraProfile::File {
+        name: "Missing".into(),
+        file: "0".into(),
+    };
+    for (profile, is_slow, expected) in [
+        (CameraProfile::Neutral, false, 3),
+        (CameraProfile::Embedded, true, 0),
+        (missing, true, 0),
+    ] {
+        let check = ProfileCheck::new(&catalog, profile, &ids).unwrap();
+        assert_eq!(check.is_slow(), is_slow);
+        let fitting = check.run();
+        assert_eq!(fitting.len(), expected);
+        assert!(!fitting.contains(&png));
+    }
+
     // Photos that are in the library do not change.
     let first = open_image(Some(&catalog), &renderer, &dir.path().join("a.dng")).unwrap();
     assert_eq!(first.graph().profile, CameraProfile::Standard);

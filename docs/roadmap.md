@@ -49,7 +49,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
   write them back for selected photos, or after every change if turned on in the settings
 - **Export:** one export module for single photos and batches, with built-in and own presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print, and project watermarks. Shows the progress of every photo, with cancel and retry
 - **Presets:** save develop adjustments as named presets, apply with one click
-- **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
+- **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments, the look, and the camera profile between photos
 - **Compare:** before/after slider (Y key) with draggable divider on the canvas
 
 Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
@@ -108,6 +108,7 @@ fallback. There is no release yet.
 | Quality of RAW photos | Sharpening and noise reduction by ISO value for new RAW photos, automatic removal of hot pixels, and sliders for purple and green fringes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/raw-quality/)) |
 | Smooth previews | Previews, layer thumbnails, and the histogram no longer block the window without a graphics card, and the histogram can show only the brightness | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/smooth-previews/)) |
 | Themes | Accent color, spacing, the gray around the photo, and text size can be chosen, saved as themes, and exchanged as files | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/themes/)) |
+| Camera profiles of many photos | Copied edits contain the camera profile, and the Library can change it for all selected photos that can use it | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/copy-camera-profile/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -176,7 +177,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |
 | Camera profiles were tested with made-up files only. Lumenark comes with none for certain cameras, and profiles for three kinds of light use only the first two | Before the first release (needs photos and profiles of real cameras) |
-| Copying edits to other photos leaves out the camera profile. Changing it for many photos at once is not possible | Unassigned |
+| Develop presets do not contain the camera profile | Unassigned |
 | Only one look can be used at a time, and only for the whole photo. Imported color tables must have three dimensions (3D LUT) and be made for sRGB | Unassigned |
 | Imported looks and camera profiles are not a part of backups | Unassigned |
 | The color mixer picker and masks for color ranges see the photo without its camera profile | Unassigned |

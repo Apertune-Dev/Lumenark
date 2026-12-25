@@ -66,6 +66,11 @@ impl LookPanel {
         }
     }
 
+    /// For the menus of the Library.
+    pub(crate) fn imported_profiles(&self) -> Vec<(CameraProfile, Option<String>)> {
+        self.library.all_profiles()
+    }
+
     fn looks(&self) -> Vec<CreativeLook> {
         self.group
             .map_or_else(|| self.library.looks(), LookGroup::looks)
@@ -305,7 +310,7 @@ fn no_look() -> CreativeLook {
     }
 }
 
-fn profile_hint(profile: &CameraProfile) -> &'static str {
+pub(crate) fn profile_hint(profile: &CameraProfile) -> &'static str {
     match profile {
         CameraProfile::Standard => "The colors and contrast that fit to the camera",
         CameraProfile::Neutral => "Less contrast, with more details in dark and bright areas",

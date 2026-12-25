@@ -1,24 +1,94 @@
 //! Using the same edits for several photos of the library.
 
 use lumenark_catalog::{Catalog, HistorySave};
-use lumenark_core::{EditGraph, ImageId};
+use lumenark_core::{CameraProfile, EditGraph, ImageId};
 
 use crate::develop_preset::{CopiedAdjustments, DevelopPreset};
 use crate::error::ServiceError;
 use crate::history::History;
 use crate::validation::{validate_develop_preset, validate_edit_graph};
 
+/// What can be copied from one photo to others.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CopiedEdits {
+    pub adjustments: Option<CopiedAdjustments>,
+    /// Only for photos that can use it, see [`ProfileCheck`](crate::ProfileCheck).
+    pub profile: Option<CameraProfile>,
+}
+
+impl CopiedEdits {
+    /// Copy what was edited. `None` if there is nothing. Like other values that were not
+    /// changed, the standard profile is not copied.
+    pub fn from_graph(graph: &EditGraph) -> Option<Self> {
+        let profile = Some(graph.profile.clone());
+        let copied = Self {
+            adjustments: CopiedAdjustments::from_graph(graph),
+            profile: profile.filter(|profile| *profile != CameraProfile::Standard),
+        };
+        (copied.count() > 0).then_some(copied)
+    }
+
+    /// Nothing but a camera profile.
+    pub fn only_profile(profile: CameraProfile) -> Self {
+        Self {
+            adjustments: None,
+            profile: Some(profile),
+        }
+    }
+
+    /// How many different things this contains.
+    pub fn count(&self) -> usize {
+        let adjustments = self.adjustments.as_ref();
+        adjustments.map_or(0, CopiedAdjustments::count) + usize::from(self.profile.is_some())
+    }
+
+    fn paste_to_graph(&self, graph: &mut EditGraph) {
+        if let Some(adjustments) = &self.adjustments {
+            adjustments.paste_to_graph(graph);
+        }
+        if let Some(profile) = &self.profile {
+            graph.profile.clone_from(profile);
+        }
+    }
+}
+
+impl From<CopiedAdjustments> for CopiedEdits {
+    fn from(adjustments: CopiedAdjustments) -> Self {
+        Self {
+            adjustments: Some(adjustments),
+            profile: None,
+        }
+    }
+}
+
 /// What to do with the edits of photos.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
-    /// Use copied adjustments or those of a preset. Everything else stays.
-    Paste(Box<CopiedAdjustments>),
+    /// Use copied edits or those of a preset. Everything else stays.
+    Paste(Box<CopiedEdits>),
     /// Remove all edits. The camera profile stays, and a RAW photo gets the sharpening back
     /// that it started with.
     Reset,
 }
 
 impl EditChange {
+    /// The camera profile that photos would get.
+    pub fn profile(&self) -> Option<&CameraProfile> {
+        match self {
+            Self::Paste(copied) => copied.profile.as_ref(),
+            Self::Reset => None,
+        }
+    }
+
+    /// The same for photos that cannot use the camera profile.
+    pub fn without_profile(&self) -> Self {
+        let mut change = self.clone();
+        if let Self::Paste(copied) = &mut change {
+            copied.profile = None;
+        }
+        change
+    }
+
     /// Change the edits of one photo.
     pub fn apply(&self, graph: &mut EditGraph) {
         match self {
@@ -28,13 +98,10 @@ impl EditChange {
     }
 }
 
-/// Copy the adjustments of a photo that is not open. `None` if it has none.
-pub fn copy_edits(
-    catalog: &Catalog,
-    id: ImageId,
-) -> Result<Option<CopiedAdjustments>, ServiceError> {
+/// Copy the edits of a photo that is not open. `None` if there are none.
+pub fn copy_edits(catalog: &Catalog, id: ImageId) -> Result<Option<CopiedEdits>, ServiceError> {
     let (_, graph) = catalog.get_image(id)?;
-    Ok(CopiedAdjustments::from_graph(&graph))
+    Ok(CopiedEdits::from_graph(&graph))
 }
 
 /// Change the edits of a photo that is not open, as a step of its history. Returns whether they
@@ -76,7 +143,7 @@ pub fn apply_develop_preset_detailed(
     preset: &DevelopPreset,
 ) -> Result<DevelopPresetOutcome, ServiceError> {
     validate_develop_preset(preset)?;
-    let change = EditChange::Paste(Box::new(preset.to_copied()));
+    let change = EditChange::Paste(Box::new(preset.to_copied().into()));
     let (commit, ()) = change_edit_graph_with_outcome(catalog, id, |graph| {
         change.apply(graph);
         validate_edit_graph(graph)
@@ -150,7 +217,7 @@ pub(crate) fn change_edit_graph_with_outcome<R>(
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{CameraProfile, CreativeLook, ImageFormat, ImageRef, Layer, LookStyle};
+    use lumenark_core::{CreativeLook, ImageFormat, ImageRef, Layer, LookStyle};
 
     use super::*;
 
@@ -169,7 +236,7 @@ mod tests {
 
         let mut graph = EditGraph::new(source);
         graph.base.light.exposure = 1.0;
-        let copied = CopiedAdjustments::from_graph(&graph).unwrap();
+        let copied = CopiedEdits::from_graph(&graph).unwrap();
         let paste = EditChange::Paste(Box::new(copied.clone()));
         assert!(change_edits(&catalog, target, &paste).unwrap());
         // Pasting the same again is not a step.
@@ -177,7 +244,11 @@ mod tests {
         let (_, graph) = catalog.get_image(target).unwrap();
         assert_eq!(graph.base.light.exposure, 1.0);
         assert_eq!(graph.layers, edited.layers);
-        assert_eq!(copy_edits(&catalog, target).unwrap(), Some(copied));
+        let flat = CopiedEdits {
+            profile: Some(CameraProfile::Flat),
+            ..copied
+        };
+        assert_eq!(copy_edits(&catalog, target).unwrap(), Some(flat));
 
         assert!(change_edits(&catalog, target, &EditChange::Reset).unwrap());
         let (_, reset) = catalog.get_image(target).unwrap();
@@ -189,6 +260,33 @@ mod tests {
         let mut history = History::load_from(&catalog, target, &reset).unwrap();
         assert_eq!(history.undo(), Some(graph));
         assert_eq!(history.undo(), Some(edited));
+    }
+
+    #[test]
+    fn test_copy_profile() {
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.profile = CameraProfile::Neutral;
+        let copied = CopiedEdits::from_graph(&graph).unwrap();
+        assert_eq!(copied, CopiedEdits::only_profile(CameraProfile::Neutral));
+        assert_eq!(copied.count(), 1);
+
+        graph.base.light.exposure = 1.0;
+        let copied = CopiedEdits::from_graph(&graph).unwrap();
+        assert_eq!(copied.count(), 2);
+        let change = EditChange::Paste(Box::new(copied));
+        assert_eq!(change.profile(), Some(&CameraProfile::Neutral));
+        let mut target = EditGraph::new(graph.image_id);
+        change.without_profile().apply(&mut target);
+        assert_eq!(target.profile, CameraProfile::Standard);
+        assert_eq!(target.base, graph.base);
+        change.apply(&mut target);
+        assert_eq!(target, graph);
+
+        // Photos keep their profile if the copied photo had the standard one.
+        graph.profile = CameraProfile::Standard;
+        let copied = CopiedEdits::from_graph(&graph).unwrap();
+        EditChange::Paste(Box::new(copied)).apply(&mut target);
+        assert_eq!(target.profile, CameraProfile::Neutral);
     }
 
     #[test]
