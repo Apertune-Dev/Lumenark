@@ -51,6 +51,7 @@ mod preview;
 mod ready_photos;
 mod repair_search;
 mod repair_tool;
+mod screen_colors;
 mod screen_map;
 mod second_window;
 mod settings;

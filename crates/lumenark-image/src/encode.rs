@@ -45,9 +45,8 @@ pub struct EncodeOptions {
 /// Encode an image to a file.
 ///
 /// The format is determined from the file extension. JPEG, PNG, TIFF, WebP
-/// (lossless), and AVIF are supported. AVIF is 8-bit only and cannot embed an
-/// ICC profile (accepted limitation, see docs/roadmap.md). DNG export is
-/// handled separately in
+/// (lossless), and AVIF are supported. AVIF is 8-bit only (accepted
+/// limitation, see docs/roadmap.md). DNG export is handled separately in
 /// `lumenark-services` as a file copy, not an encode. The image is written
 /// to a temporary file in the same folder, which replaces `path` only once
 /// it is complete. If anything fails, a file that was already at `path`
@@ -129,10 +128,9 @@ fn write_image(
                 .map_err(|e| encoding_error(image::ImageFormat::WebP, e))
         }
         ImageFormat::Avif => {
-            // Accepted limitation: the image crate's AVIF encoder is 8-bit only
-            // and cannot embed an ICC profile. Viewers assume sRGB. EXIF is kept.
+            // Accepted limitation: the image crate's AVIF encoder is 8-bit only.
             // Tracking: docs/roadmap.md known gaps. A future change could use
-            // libavif bindings for 16-bit and ICC support.
+            // libavif bindings for more.
             // Speed 4 matches the `cavif` default: a reasonable size/time tradeoff.
             let rgba = image.encode_8(&encoder);
             let mut file = Vec::new();
@@ -142,6 +140,14 @@ fn write_image(
                     .map_err(image::ImageError::Unsupported)?;
             }
             rgba.write_with_encoder(avif)?;
+            if let Some(profile) = profile {
+                file = embed_xmp::profile_into_avif(&file, &profile).ok_or_else(|| {
+                    encoding_error(
+                        image::ImageFormat::Avif,
+                        "the color profile cannot be added",
+                    )
+                })?;
+            }
             write_with_xmp(file, &metadata, format, writer)
         }
         ImageFormat::Tiff => tiff_file::write(
@@ -382,6 +388,30 @@ mod tests {
         // ISOBMFF box: bytes 4..8 are "ftyp", bytes 8..12 are the brand.
         assert_eq!(&bytes[4..8], b"ftyp", "missing ftyp box");
         assert_eq!(&bytes[8..12], b"avif", "missing avif brand");
+    }
+
+    #[test]
+    fn test_avif_contains_the_profile_of_its_color_space() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("output.avif");
+        // With and without transparency, which is a second image in the file.
+        for alpha in [255, 100] {
+            let image = RgbaImage::from_pixel(20, 10, Rgba([0, 0, 255, alpha])).into();
+            for color_space in ColorSpace::ALL {
+                let options = EncodeOptions {
+                    color_space,
+                    ..with_quality(80)
+                };
+                encode_image(&image, &Metadata::default(), &path, options).unwrap();
+                let bytes = std::fs::read(&path).unwrap();
+                let profile = icc_data(color_space).unwrap();
+                let count = bytes
+                    .windows(profile.len())
+                    .filter(|part| *part == profile)
+                    .count();
+                assert_eq!(count, 1, "{color_space:?}");
+            }
+        }
     }
 
     #[test]

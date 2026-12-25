@@ -204,24 +204,7 @@ impl Renderer {
             .proof_gamut_warning
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-
-        let (width, height) = image.dimensions();
-        let mut pixels = image.encode_srgb_f32();
-        let out_of_gamut = proof.apply(&mut pixels, gamut_warning);
-
-        if gamut_warning && let Some(indices) = out_of_gamut {
-            // Highlight out-of-gamut pixels by blending toward magenta.
-            for index in indices {
-                let offset = index * 4;
-                if offset + 3 < pixels.len() {
-                    pixels[offset] = (pixels[offset] + 1.0) * 0.5;
-                    pixels[offset + 1] *= 0.3;
-                    pixels[offset + 2] = (pixels[offset + 2] + 1.0) * 0.5;
-                }
-            }
-        }
-
-        LinearImage::from_srgb_f32(width, height, &pixels).unwrap_or(image)
+        proof.apply(&image, gamut_warning).unwrap_or(image)
     }
 
     /// Prepare a photo for rendering. Needed once per photo.

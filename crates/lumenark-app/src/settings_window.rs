@@ -167,7 +167,10 @@ impl LumenarkApp {
             }
             SettingsPage::Color => {
                 title(ui, "Colors of the screen");
-                if self.settings.ui_screen(ui) {
+                if self
+                    .settings
+                    .ui_screen(ui, self.screen_colors.are_converted())
+                {
                     self.apply_screen();
                 }
                 next_title(ui, "Soft proof");
