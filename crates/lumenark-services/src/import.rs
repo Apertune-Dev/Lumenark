@@ -154,6 +154,11 @@ pub fn open_loaded(
         Some(catalog) => catalog.find_by_path(&path)?,
         None => None,
     };
+    // A queued load must not recreate a catalog entry after its selected
+    // variant was removed (for example, by the confirmed trash workflow).
+    if catalog.is_some() && variant.is_some() && existing.is_none() {
+        return Err(ServiceError::FileMissing(path));
+    }
     let (image_ref, graph) = match (catalog, existing) {
         (Some(catalog), Some(existing)) => {
             // Differs when the file was replaced, or was added by a version that
@@ -288,5 +293,25 @@ mod tests {
         assert_eq!(session.graph().base.light.exposure, 0.0);
         assert!(session.can_redo());
         assert!(!session.can_undo());
+    }
+
+    #[test]
+    fn stale_variant_is_not_reimported() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        RgbImage::from_pixel(6, 4, Rgb([100; 3]))
+            .save(&path)
+            .unwrap();
+        let catalog = Catalog::create(&dir.path().join("test.lumcat")).unwrap();
+        let renderer = Renderer::cpu();
+        let loaded = load_photo(&renderer, &path).unwrap();
+        let session = open_loaded(Some(&catalog), loaded, None).unwrap();
+        let id = session.image_ref().id;
+        catalog.delete_images(&[id]).unwrap();
+
+        let loaded = load_photo(&renderer, &path).unwrap();
+        let result = open_loaded(Some(&catalog), loaded, Some(id));
+        assert!(matches!(result, Err(ServiceError::FileMissing(_))));
+        assert_eq!(catalog.count().unwrap(), 0);
     }
 }

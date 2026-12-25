@@ -1,5 +1,6 @@
 //! Catalog store — CRUD operations for the SQLite catalog database.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -282,6 +283,85 @@ impl Catalog {
         Ok(())
     }
 
+    /// Whether every cataloged original and companion still matches a planning snapshot.
+    pub fn file_references_unchanged(
+        &self,
+        expected_references: &[ImageRef],
+    ) -> Result<bool, CatalogError> {
+        let current_references = self.list_images()?;
+        Ok(file_reference_set(&current_references) == file_reference_set(expected_references))
+    }
+
+    /// Delete a shared-original unit only if its catalog file references are unchanged.
+    ///
+    /// The check and deletion share one immediate write transaction. `ids` must
+    /// be the complete set of variants for `path`, and `companion` must be the
+    /// expected companion. `expected_references` is the complete snapshot from
+    /// planning; comparing all IDs, originals, and companions prevents a new
+    /// outside owner of any planned file from being missed. `Ok(false)` means a
+    /// concurrent change was found and the transaction was rolled back without
+    /// deleting anything.
+    pub fn delete_images_if_unchanged(
+        &self,
+        ids: &[ImageId],
+        path: &Path,
+        companion: Option<&Path>,
+        expected_references: &[ImageRef],
+    ) -> Result<bool, CatalogError> {
+        if ids.is_empty() {
+            return Ok(false);
+        }
+        let tx = self.write_transaction()?;
+        let unchanged = (|| -> Result<bool, CatalogError> {
+            if !self.file_references_unchanged(expected_references)? {
+                return Ok(false);
+            }
+            for id in ids {
+                let image = match self.image(*id) {
+                    Ok(image) => image,
+                    Err(CatalogError::ImageNotFound(_)) => return Ok(false),
+                    Err(e) => return Err(e),
+                };
+                if image.path.as_path() != path || image.companion.as_deref() != companion {
+                    return Ok(false);
+                }
+            }
+            let count: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM images WHERE path = ?1",
+                [path.to_string_lossy()],
+                |row| row.get(0),
+            )?;
+            if count != ids.len() as i64 {
+                return Ok(false);
+            }
+            if let Some(companion) = companion {
+                let mut statement =
+                    tx.prepare("SELECT photo_path FROM companions WHERE path = ?1")?;
+                let owners = statement
+                    .query_map([companion.to_string_lossy()], |row| row.get::<_, String>(0))?;
+                for owner in owners {
+                    if owner? != path.to_string_lossy() {
+                        return Ok(false);
+                    }
+                }
+            }
+            Ok(true)
+        })()?;
+        if !unchanged {
+            return Ok(false);
+        }
+        let mut statement = tx.prepare("DELETE FROM images WHERE id = ?1")?;
+        for id in ids {
+            if statement.execute([id.to_string()])? == 0 {
+                return Ok(false);
+            }
+        }
+        drop(statement);
+        tx.commit()?;
+        debug!(count = ids.len(), "Deleted unchanged images from catalog");
+        Ok(true)
+    }
+
     /// Count the number of images in the catalog.
     pub fn count(&self) -> Result<usize, CatalogError> {
         let count: i64 = self
@@ -473,6 +553,14 @@ pub(crate) fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRef> {
     })
 }
 
+/// The file ownership fields that a destructive workflow must keep unchanged.
+fn file_reference_set(images: &[ImageRef]) -> HashSet<(ImageId, PathBuf, Option<PathBuf>)> {
+    images
+        .iter()
+        .map(|image| (image.id, image.path.clone(), image.companion.clone()))
+        .collect()
+}
+
 /// Parse the ID of an image as stored in the catalog.
 pub(crate) fn image_id(text: &str) -> rusqlite::Result<ImageId> {
     Ok(ImageId(uuid::Uuid::parse_str(text).map_err(invalid_text)?))
@@ -645,6 +733,59 @@ mod tests {
 
         catalog.delete_images(&[image_id]).unwrap();
         assert_eq!(catalog.count().unwrap(), 0);
+    }
+
+    #[test]
+    fn test_delete_images_if_unchanged_checks_complete_variant_set() {
+        let catalog = Catalog::in_memory().unwrap();
+        let image = make_test_image("test.jpg");
+        catalog.insert_image(&image).unwrap();
+        let copy = catalog.create_variant(image.id).unwrap();
+
+        let expected = catalog.list_images().unwrap();
+        assert!(
+            !catalog
+                .delete_images_if_unchanged(&[image.id], &image.path, None, &expected)
+                .unwrap()
+        );
+        assert_eq!(catalog.count().unwrap(), 2);
+        assert!(
+            catalog
+                .delete_images_if_unchanged(&[image.id, copy.id], &image.path, None, &expected,)
+                .unwrap()
+        );
+        assert_eq!(catalog.count().unwrap(), 0);
+    }
+
+    #[test]
+    fn test_delete_images_if_unchanged_checks_outside_companion_owners() {
+        let catalog = Catalog::in_memory().unwrap();
+        let image = make_test_image("test.jpg");
+        let other = make_test_image("other.jpg");
+        catalog.insert_image(&image).unwrap();
+        catalog.insert_image(&other).unwrap();
+        let expected = catalog.list_images().unwrap();
+
+        catalog
+            .set_companion(
+                &other.path,
+                &crate::Companion {
+                    path: image.path.clone(),
+                    file_hash: "new owner".into(),
+                },
+            )
+            .unwrap();
+
+        assert!(
+            !catalog
+                .delete_images_if_unchanged(&[image.id], &image.path, None, &expected)
+                .unwrap()
+        );
+        assert!(catalog.image(image.id).is_ok());
+        assert_eq!(
+            catalog.image(other.id).unwrap().companion,
+            Some(image.path.clone())
+        );
     }
 
     #[test]

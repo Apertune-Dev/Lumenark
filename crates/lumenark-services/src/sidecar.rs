@@ -112,24 +112,101 @@ fn name_for(photo: &Path, naming: SidecarNaming) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Existing sidecars of a photo, the latest one first.
+/// Existing sidecars of a photo, the latest one first. This keeps the original
+/// lower/upper-case choice used by readers and writers.
 fn find(photo: &Path) -> Vec<PathBuf> {
+    find_impl(photo, false, |name| {
+        Ok(vec![name.to_path_buf(), name.with_extension("XMP")])
+    })
+    .unwrap_or_else(|error| {
+        // This candidate provider is infallible. Keep the reader's old behavior
+        // if that ever changes; destructive workflows use `find_all` instead.
+        warn!(path = %photo.display(), %error, "Failed to inspect sidecars");
+        Vec::new()
+    })
+}
+
+/// All existing sidecar case variants, for workflows that move the files.
+/// Distinct links are retained so the caller can reject ambiguous plans.
+/// Enumeration and metadata errors are returned so a destructive plan fails closed.
+pub(crate) fn find_all(photo: &Path) -> std::io::Result<Vec<PathBuf>> {
+    find_impl(photo, true, case_variants)
+}
+
+fn find_impl(
+    photo: &Path,
+    all_case_variants: bool,
+    candidates: impl Fn(&Path) -> std::io::Result<Vec<PathBuf>>,
+) -> std::io::Result<Vec<PathBuf>> {
     let mut names = vec![name_for(photo, SidecarNaming::WithExtension)];
     // The short name can belong to a RAW photo with the same name.
     if uses_short_name(photo) || !has_raw_sibling(photo) {
         names.push(photo.with_extension("xmp"));
     }
-    let existing = names.into_iter().filter_map(|path| {
-        // Windows and macOS find both.
-        let path = [path.clone(), path.with_extension("XMP")]
-            .into_iter()
-            .find(|path| path.is_file())?;
-        let modified = path.metadata().and_then(|metadata| metadata.modified());
-        Some((modified.ok(), path))
-    });
-    let mut existing: Vec<_> = existing.collect();
-    existing.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
-    existing.into_iter().map(|(_, path)| path).collect()
+    let mut existing: Vec<(Option<std::time::SystemTime>, PathBuf)> = Vec::new();
+    for name in names {
+        for path in candidates(&name)? {
+            if existing.iter().any(|(_, old)| old == &path) {
+                continue;
+            }
+            if all_case_variants {
+                match std::fs::metadata(&path) {
+                    Ok(metadata) if metadata.is_file() => {}
+                    Ok(_) => continue,
+                    Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error),
+                }
+            } else if !path.is_file() {
+                continue;
+            }
+            let modified = path.metadata().and_then(|metadata| metadata.modified());
+            existing.push((modified.ok(), path));
+            if !all_case_variants {
+                // Windows and macOS find both, but readers keep the first.
+                break;
+            }
+        }
+    }
+    if all_case_variants {
+        // Deletion replans must be deterministic, including equal timestamps.
+        existing.sort_by(|(left_time, left_path), (right_time, right_path)| {
+            right_time
+                .cmp(left_time)
+                .then_with(|| left_path.cmp(right_path))
+        });
+    } else {
+        // Keep the reader/writer behavior: the stable sort preserves discovery
+        // order when timestamps are equal.
+        existing.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+    }
+    Ok(existing.into_iter().map(|(_, path)| path).collect())
+}
+
+/// Find every directory entry whose name differs only by ASCII case.
+/// OS strings are compared directly so distinct non-UTF-8 names never collapse
+/// through lossy Unicode conversion. All enumeration errors are significant to
+/// a destructive workflow and are therefore returned.
+fn case_variants(path: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("Invalid sidecar path: {}", path.display()),
+        ));
+    };
+    let read_parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    let mut variants = Vec::new();
+    for entry in std::fs::read_dir(read_parent)? {
+        let entry = entry?;
+        let candidate_name = entry.file_name();
+        if candidate_name.as_os_str().eq_ignore_ascii_case(name) {
+            variants.push(parent.join(candidate_name));
+        }
+    }
+    Ok(variants)
 }
 
 fn has_raw_sibling(photo: &Path) -> bool {
@@ -542,6 +619,37 @@ mod tests {
         // Like one of another application.
         let text = update(None, &info, ImageId::new()).unwrap();
         text.replace("lumenark:Version=\"1\"", "xmp:CreatorTool=\"Other\"")
+    }
+
+    #[test]
+    fn legacy_discovery_preserves_order_when_modification_times_are_equal() {
+        let setup = Setup::new();
+        let photo = setup.path("a.cr3");
+        let long = setup.path("a.cr3.xmp");
+        let short = setup.path("a.xmp");
+        for path in [&photo, &long, &short] {
+            std::fs::write(path, "file").unwrap();
+        }
+        let modified = std::time::SystemTime::now();
+        for path in [&long, &short] {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(modified)
+                .unwrap();
+        }
+
+        assert_eq!(find(&photo).first(), Some(&long));
+    }
+
+    #[test]
+    fn destructive_discovery_fails_when_the_directory_cannot_be_read() {
+        let setup = Setup::new();
+        let parent = setup.path("not-a-directory");
+        std::fs::write(&parent, "file").unwrap();
+        let error = find_all(&parent.join("a.jpg")).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotADirectory);
     }
 
     #[test]

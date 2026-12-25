@@ -5,8 +5,10 @@
 ### Requirement: Remove Photos from the Library
 
 The system SHALL allow removing the selected photos from the library, with a
-visible control. This deletes their edits, ratings, and keywords from the catalog.
-Files SHALL NEVER be deleted or changed.
+visible control. This catalog-only action deletes their edits, ratings, and
+keywords from the catalog. Files SHALL stay on disk and SHALL NOT be changed by
+this action. Filesystem deletion SHALL require the separate **Move Photo Files
+to OS Trash** action.
 
 #### Scenario: Remove photos
 - **WHEN** a user removes selected photos from the library

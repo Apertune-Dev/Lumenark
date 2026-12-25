@@ -17,7 +17,7 @@ safe Rust wrappers but are flagged below.
 | UI framework | `egui` / `eframe` | MIT OR Apache-2.0 | **CONFIRMED** — see `ui-framework-decision.md` |
 | Dockable panels | `egui_dock` (`serde`) | MIT | Panel layout system. The feature stores the layout |
 | Extra widgets | `egui_extras` | MIT OR Apache-2.0 | Tables, spinners, date picker |
-| Windows with a high dynamic range | `egui-wgpu` with changes, in `vendor/egui-wgpu/` | MIT OR Apache-2.0 | A copy, because `egui` only has windows with 8 bits (ADR-036). Update it together with `egui` |
+| Windows with a high dynamic range | `egui-wgpu` with changes, in `vendor/egui-wgpu/` | MIT OR Apache-2.0 | A copy, because `egui` only has windows with 8 bits (ADR-037). Update it together with `egui` |
 | Dynamic range of screens on Wayland | `wayland-client`, `wayland-protocols` | MIT | Already used by `winit`. Pure Rust |
 | Native file dialogs | `rfd` | MIT | Async, cross-platform |
 | Global hotkeys | `global-hotkey` | Apache-2.0 | System-wide shortcuts (optional) |
@@ -30,7 +30,7 @@ safe Rust wrappers but are flagged below.
 | Shader parameters | `bytemuck` | Zlib OR Apache-2.0 OR MIT | Typed data to GPU buffers |
 | Waiting for GPU setup | `pollster` | Apache-2.0 OR MIT | Runs `wgpu` async calls without a runtime |
 | Image types & basic ops | `image` | MIT OR Apache-2.0 | Decode/encode JPEG, PNG, WebP, TIFF, AVIF, etc. |
-| AVIF encoding (via `image`) | `ravif` + `rav1e` | BSD-3-Clause / BSD-2-Clause | Pure-Rust AVIF encoder. Pulled in by the `avif` feature of `image`. 8-bit encode only. Lumenark adds the ICC profile, and uses `rav1e` with `avif-serialize` (BSD-3-Clause) directly for 10 bits and HDR (ADR-036) |
+| AVIF encoding (via `image`) | `ravif` + `rav1e` | BSD-3-Clause / BSD-2-Clause | Pure-Rust AVIF encoder. Pulled in by the `avif` feature of `image`. 8-bit encode only. Lumenark adds the ICC profile, and uses `rav1e` with `avif-serialize` (BSD-3-Clause) directly for 10 bits and HDR (ADR-037) |
 | 16-bit floating point | `half` | MIT OR Apache-2.0 | Pixels of photos (ADR-018). Also used by `wgpu` |
 | RAW decoding | `flashraw` (`rayon`, `simd`) | MIT OR Apache-2.0 | Decodes and develops RAW files. Pure Rust (ADR-016) |
 | Color science | `palette` | MIT OR Apache-2.0 | Color spaces, conversions, LAB/LCH |
@@ -58,6 +58,7 @@ safe Rust wrappers but are flagged below.
 | Content hashing | `blake3` | MIT OR Apache-2.0 | Fast file fingerprinting for duplicate detection and exact model-download verification |
 | Temporary model path types | `tempfile` | MIT OR Apache-2.0 | Cleanup-disabled `NamedTempFile`/`TempPath` for health-check paths and diagnostics; staging chmod, creation, and persistence use descriptor-relative operations |
 | Descriptor-relative staging (Unix) | `rustix` 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Safe `openat`/`fchmod`/`fstat`/`statat`, `renameat_with(NOREPLACE)`, and `unlinkat` wrappers for staging creation, persistence, temporary removal, and identity-checked directory cleanup; remaining pathname races are documented in the active change; no new unsafe code |
+| OS trash/recycle bin | `trash` 5.4.2 | MIT | Moves files to the Linux/macOS/Windows trash behind the replaceable service `TrashMover` trait; never a permanent-delete fallback. Source: https://github.com/Byron/trash-rs and https://crates.io/crates/trash/5.4.2. Upstream is marked **unmaintained**; isolate and review/replace before release. MIT permits commercial use of user works and software redistribution, with no copyleft or output restriction |
 
 ## Plugins
 

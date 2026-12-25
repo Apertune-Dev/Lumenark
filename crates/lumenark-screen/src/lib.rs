@@ -40,7 +40,7 @@ pub enum Colors {
     Unusable,
 }
 
-/// What the desktop says about the dynamic range of a screen on Wayland (ADR-036).
+/// What the desktop says about the dynamic range of a screen on Wayland (ADR-037).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HdrScreen {
     /// In pixels.

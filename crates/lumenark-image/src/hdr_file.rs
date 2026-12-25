@@ -1,4 +1,4 @@
-//! Writes AVIF and JPEG files with a high dynamic range (ADR-036).
+//! Writes AVIF and JPEG files with a high dynamic range (ADR-037).
 //!
 //! AVIF files contain the light itself, as HDR10. JPEG files contain the usual photo, and a second,
 //! small one that tells how much brighter each part is on a screen that can show it (Ultra HDR,

@@ -1,4 +1,4 @@
-//! Light that is brighter than white, for screens and files with a high dynamic range (ADR-036).
+//! Light that is brighter than white, for screens and files with a high dynamic range (ADR-037).
 
 use half::f16;
 

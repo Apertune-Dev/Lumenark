@@ -218,6 +218,8 @@ pub struct LumenarkApp {
     pub(crate) compare_photo_id: Option<ImageId>,
     /// The session for the right side of the compare view.
     pub(crate) compare_session: Option<ImageSession>,
+    /// Whether the right-side compare photo is still loading.
+    pub(crate) compare_loading: bool,
     /// The canvas for the right side of the compare view.
     pub(crate) compare_canvas: ImageCanvas,
     /// The preview texture for the right side of the compare view.
@@ -321,6 +323,7 @@ impl LumenarkApp {
             compare_active: false,
             compare_photo_id: None,
             compare_session: None,
+            compare_loading: false,
             compare_canvas: ImageCanvas::default(),
             compare_preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
             compare_last_left_zoom: 1.0,
@@ -460,8 +463,16 @@ impl LumenarkApp {
     pub(crate) fn cancel_opening(&mut self) {
         self.waiting = None;
         self.opening = None;
+        self.requested_variant = None;
         self.is_outdated_load = self.is_loading;
         self.second_window.stop_following();
+    }
+
+    /// Invalidate queued load results after their catalog entries were removed.
+    pub(crate) fn invalidate_pending_loads(&mut self) {
+        self.cancel_opening();
+        self.is_outdated_load = true;
+        self.next_photos.cancel();
     }
 
     /// Load a photo into the compare view's right side (the candidate).
@@ -475,6 +486,7 @@ impl LumenarkApp {
         let path = image.path.clone();
         self.compare_photo_id = Some(id);
         self.compare_session = None;
+        self.compare_loading = true;
         self.compare_preview.invalidate();
 
         let work = self.loading_work(path);
@@ -652,6 +664,7 @@ impl LumenarkApp {
         if self.compare_photo_id != Some(id) {
             return;
         }
+        self.compare_loading = false;
         let photo = match result {
             Ok(photo) => photo,
             Err(e) => return self.show_error("Failed to open compare photo", e.as_ref()),
@@ -696,6 +709,7 @@ impl LumenarkApp {
         self.next_photos.clear();
         self.compare_session = None;
         self.compare_photo_id = None;
+        self.compare_loading = false;
         self.compare_active = false;
         self.loupe_active = false;
         self.variants.clear();

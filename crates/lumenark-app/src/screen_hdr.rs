@@ -1,4 +1,4 @@
-//! Photos that are brighter than white on screens with a high dynamic range (ADR-036).
+//! Photos that are brighter than white on screens with a high dynamic range (ADR-037).
 
 use std::time::{Duration, Instant};
 

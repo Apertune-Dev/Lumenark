@@ -1,4 +1,4 @@
-//! Knows which screens show the windows, and their colors (ADR-035) and dynamic range (ADR-036).
+//! Knows which screens show the windows, and their colors (ADR-035) and dynamic range (ADR-037).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

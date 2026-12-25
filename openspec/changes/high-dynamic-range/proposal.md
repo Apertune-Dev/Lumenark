@@ -26,5 +26,5 @@
 
 ## Impact
 
-- `vendor/egui-wgpu` is a changed copy of `egui-wgpu` (ADR-036)
+- `vendor/egui-wgpu` is a changed copy of `egui-wgpu` (ADR-037)
 - HDR is off until the user turns it on, so nothing changes for others

@@ -28,7 +28,10 @@ The catalog may have changed before the photos are restored:
 - **A keyword was merged into another one:** the photo is restored without it, and gets it back when
   the merge is undone
 
-Sidecars are never deleted. After a photo was restored, its sidecar is written again.
+Catalog-only removal and undo never delete sidecars. After a photo was restored,
+its sidecar is written again. The separate confirmed OS trash action can move
+sidecars with their photos; it creates no undo step and clears older library
+undo/redo history so missing photos cannot be restored.
 
 ## Deleted folders and keywords
 
