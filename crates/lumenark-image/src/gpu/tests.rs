@@ -11,7 +11,6 @@ use lumenark_core::{
 };
 
 use super::*;
-use crate::color::encode;
 use crate::color_table::{ColorTable, tests::cube};
 use crate::display::Display;
 use crate::hue_table::HueTable;
@@ -194,11 +193,8 @@ fn test_display_multiplies_encoded_color_by_alpha() {
             .unwrap();
         let (buffer, bytes_per_row) = renderer.copy_to_buffer(&shown);
         let result = renderer.read_back(&buffer, bytes_per_row, [1, 1]).unwrap();
-        assert_eq!(
-            result.to_rgba8().get_pixel(0, 0),
-            &Rgba([100, 100, 100, 128]),
-            "{name}"
-        );
+        let shown = result.get(0, 0).map(|value| (value * 255.0).round());
+        assert_eq!(shown, [100.0, 100.0, 100.0, 128.0], "{name}");
     }
 }
 
@@ -215,10 +211,10 @@ fn test_display_with_a_color_profile() {
             let shown = renderer.render_for_display(&source, &plan, view, &display);
             let (buffer, bytes_per_row) = renderer.copy_to_buffer(&shown.unwrap());
             let result = renderer.read_back(&buffer, bytes_per_row, view.output);
-            // egui encodes the values like sRGB.
+            // egui shows the values as they are.
             for (value, expected) in result.unwrap().pixels().iter().zip(expected.pixels()) {
                 for i in 0..3 {
-                    let shown = encode(value[i].to_f32()) * 255.0;
+                    let shown = value[i].to_f32() * 255.0;
                     let difference = (shown - f32::from(expected[i])).abs();
                     assert!(difference < 1.0, "{name}, {space:?}: {shown}, {expected:?}");
                 }

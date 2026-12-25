@@ -1,5 +1,5 @@
 // Prepares the linear result for the screen. egui expects colors that were multiplied by
-// alpha while encoded, and encodes them like sRGB. Must match display.rs.
+// alpha while encoded, and shows them without a change. Must match display.rs.
 
 struct Params {
     red: vec4f,
@@ -30,5 +30,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let red = look_up(dot(color.rgb, params.red.xyz)).r;
     let green = look_up(dot(color.rgb, params.green.xyz)).g;
     let blue = look_up(dot(color.rgb, params.blue.xyz)).b;
-    textureStore(output, id.xy, vec4f(decode(vec3f(red, green, blue) * color.a), color.a));
+    textureStore(output, id.xy, vec4f(vec3f(red, green, blue) * color.a, color.a));
 }

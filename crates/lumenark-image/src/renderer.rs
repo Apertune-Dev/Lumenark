@@ -111,7 +111,7 @@ impl Photo {
 
 /// A rendered preview, wherever it was made.
 pub enum Preview {
-    /// Colors for the screen, decoded like sRGB after multiplying them by alpha.
+    /// Colors for the screen, encoded and then multiplied by alpha.
     Texture(wgpu::Texture),
     /// Colors for the screen, with separate alpha.
     Image(RgbaImage),
