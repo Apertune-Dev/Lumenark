@@ -6,7 +6,9 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
 
-use lumenark_core::{ImageFormat, ImageRef};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use image::{Rgba, RgbaImage};
+use lumenark_core::{EditGraph, ImageFormat, ImageRef, compute_file_hash};
 use serde_json::{Value, json};
 
 /// Create a file-based catalog with two photos and one folder. Returns one image ID.
@@ -52,7 +54,19 @@ struct McpChild {
 
 impl McpChild {
     fn spawn(catalog: &std::path::Path, config: &std::path::Path) -> Self {
-        let mut child = server_command(catalog, config)
+        Self::spawn_with_read_only(catalog, config, false)
+    }
+
+    fn spawn_with_read_only(
+        catalog: &std::path::Path,
+        config: &std::path::Path,
+        read_only: bool,
+    ) -> Self {
+        let mut command = server_command(catalog, config);
+        if read_only {
+            command.arg("--read-only");
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -79,11 +93,15 @@ impl McpChild {
         line
     }
 
-    fn request(&mut self, id: i64, method: &str, params: Value) -> String {
+    fn request_value(&mut self, id: Value, method: &str, params: Value) -> String {
         self.send(
             &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string(),
         );
-        let response = self.read_response();
+        self.read_response()
+    }
+
+    fn request(&mut self, id: i64, method: &str, params: Value) -> String {
+        let response = self.request_value(json!(id), method, params);
         assert!(
             response.contains(&format!("\"id\":{id}")),
             "{method} response: {response}"
@@ -164,6 +182,7 @@ fn test_stdio_phase2_tools_resources_prompts_and_audit() {
         "develop_apply_preset",
         "develop_create_layer",
         "develop_set_layer_param",
+        "develop_export_render",
         "mcp_audit_list",
         "settings_list",
         "settings_get",
@@ -174,12 +193,7 @@ fn test_stdio_phase2_tools_resources_prompts_and_audit() {
             "tools/list must include {name}: {tools}"
         );
     }
-    for unavailable in [
-        "develop_export_render",
-        "export_images",
-        "import_folder",
-        "ai_cull",
-    ] {
+    for unavailable in ["export_images", "import_folder", "ai_cull"] {
         assert!(
             !tools.contains(unavailable),
             "follow-up tool must not be a placeholder: {unavailable}"
@@ -191,6 +205,8 @@ fn test_stdio_phase2_tools_resources_prompts_and_audit() {
     assert!(resources.contains("lumenark://presets"));
     let templates = mcp.request(4, "resources/templates/list", json!({}));
     assert!(templates.contains("lumenark://image/{id}/edit-graph"));
+    assert!(templates.contains("lumenark://image/{id}/thumbnail"));
+    assert!(templates.contains("image/jpeg"));
     let prompts = mcp.request(5, "prompts/list", json!({}));
     for name in ["cull-shoot", "export-web-gallery", "batch-retouch"] {
         assert!(prompts.contains(name), "missing prompt {name}: {prompts}");
@@ -314,6 +330,392 @@ fn check_negative_contracts(mcp: &mut McpChild, image_id: &str) {
     assert_eq!(entries.len(), 2, "{audit}");
     assert_eq!(entries[0]["tool"], "settings_set");
     assert_eq!(entries[0]["outcome"], "rejected");
+}
+
+fn assert_native_payload(
+    response: &str,
+    pointer: &str,
+    data_field: &str,
+    mime: &str,
+    expected_format: image::ImageFormat,
+    expected_dimensions: (u32, u32),
+) {
+    let value: Value = serde_json::from_str(response).unwrap();
+    let content = value
+        .pointer(pointer)
+        .unwrap_or_else(|| panic!("missing native content at {pointer}: {response}"));
+    assert_eq!(content["mimeType"], serde_json::json!(mime));
+    assert!(content.get("text").is_none(), "{response}");
+    let encoded = content[data_field]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing {data_field}: {response}"));
+    assert!(!encoded.starts_with("data:"), "{response}");
+    let bytes = STANDARD.decode(encoded).unwrap();
+    assert_eq!(STANDARD.encode(&bytes), encoded);
+    assert_eq!(image::guess_format(&bytes).unwrap(), expected_format);
+    let decoded = image::load_from_memory(&bytes).unwrap();
+    assert_eq!(
+        (decoded.width(), decoded.height()),
+        expected_dimensions,
+        "{response}"
+    );
+}
+
+fn assert_error_kind(response: &str, expected_code: i64, expected_kind: &str) {
+    assert_eq!(error_code(response), expected_code, "{response}");
+    let value: Value = serde_json::from_str(response).unwrap();
+    assert_eq!(
+        value.pointer("/error/data/kind"),
+        Some(&serde_json::json!(expected_kind)),
+        "{response}"
+    );
+    let message = value
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .unwrap();
+    assert!(message.chars().count() <= 1024, "{response}");
+}
+
+fn assert_oversized_frame(response: &str, budget: usize, expected_id: Value) {
+    assert!(
+        response.len() <= budget,
+        "frame has {} bytes, budget is {budget}",
+        response.len()
+    );
+    let value: Value = serde_json::from_str(response).unwrap();
+    assert_eq!(value.get("id"), Some(&expected_id), "{response}");
+    assert_eq!(value.pointer("/error/code"), Some(&json!(-32603)));
+    assert_eq!(
+        value.pointer("/error/data/kind"),
+        Some(&json!("response_too_large"))
+    );
+    assert_eq!(value.pointer("/error/data/limit"), Some(&json!(budget)));
+    assert!(
+        value
+            .pointer("/error/data/actual")
+            .and_then(Value::as_u64)
+            .is_some_and(|actual| actual > budget as u64),
+        "{response}"
+    );
+    let message = value
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .unwrap();
+    assert!(message.chars().count() <= 1024);
+}
+
+fn exercise_render_number_forms(mcp: &mut McpChild, image_id: &str) {
+    for (request_id, max_edge, quality) in [
+        (24, "64.0", "80.0"),
+        (25, "6.4e1", "8e1"),
+        (26, "64.0000000000000000", "80.0000000000000000"),
+        (27, "64000e-3", "80e0"),
+    ] {
+        let arguments =
+            format!(r#"{{"id":"{image_id}","max_edge":{max_edge},"quality":{quality}}}"#);
+        let request = format!(
+            r#"{{"jsonrpc":"2.0","id":{request_id},"method":"tools/call","params":{{"name":"develop_export_render","arguments":{arguments}}}}}"#
+        );
+        mcp.send(&request);
+        let response = mcp.read_response();
+        assert_native_payload(
+            &response,
+            "/result/content/0",
+            "data",
+            "image/jpeg",
+            image::ImageFormat::Jpeg,
+            (64, 32),
+        );
+    }
+    for (request_id, arguments) in [
+        (
+            28,
+            format!(r#"{{"id":"{image_id}","max_edge":1.0000000000000001}}"#),
+        ),
+        (
+            29,
+            format!(r#"{{"id":"{image_id}","quality":100.0000000000000001}}"#),
+        ),
+        (
+            30,
+            format!(r#"{{"id":"{image_id}","max_edge":1e999999999999999999999}}"#),
+        ),
+    ] {
+        let request = format!(
+            r#"{{"jsonrpc":"2.0","id":{request_id},"method":"tools/call","params":{{"name":"develop_export_render","arguments":{arguments}}}}}"#
+        );
+        mcp.send(&request);
+        let response = mcp.read_response();
+        assert_error_kind(&response, -32602, "invalid_render_options");
+    }
+    for (request_id, max_edge, valid) in [(31, "64.0", true), (32, "1.0000000000000001", false)] {
+        let arguments = format!(r#"{{"id":"{image_id}","max_edge":{max_edge},"quality":80.0}}"#);
+        let request = format!(
+            r#"{{"jsonrpc":"2.0","id":{request_id},"method":"tools/call","params":{{"name":"develop_export_render","_meta":{{"$serde_json::private::RawValue":null}},"arguments":{arguments}}}}}"#
+        );
+        mcp.send(&request);
+        let response = mcp.read_response();
+        if valid {
+            assert_native_payload(
+                &response,
+                "/result/content/0",
+                "data",
+                "image/jpeg",
+                image::ImageFormat::Jpeg,
+                (64, 32),
+            );
+        } else {
+            assert_error_kind(&response, -32602, "invalid_render_options");
+        }
+    }
+}
+
+#[test]
+fn test_stdio_phase3_native_rendering_is_side_effect_free() {
+    let dir = tempfile::tempdir().unwrap();
+    let catalog_path = dir.path().join("render.lumcat");
+    let source_path = dir.path().join("source.png");
+    RgbaImage::from_pixel(800, 400, Rgba([100, 120, 140, 255]))
+        .save(&source_path)
+        .unwrap();
+    let original = std::fs::read(&source_path).unwrap();
+    let hash = compute_file_hash(&source_path).unwrap();
+    let image = ImageRef::new(
+        source_path.clone(),
+        800,
+        400,
+        ImageFormat::Png,
+        hash.clone(),
+    );
+    let image_id = image.id.to_string();
+    let mut graph = EditGraph::new(image.id);
+    graph.base.light.exposure = 0.5;
+    let catalog = lumenark_catalog::Catalog::create(&catalog_path).unwrap();
+    catalog.insert_image_with_graph(&image, &graph).unwrap();
+    drop(catalog);
+
+    let mut mcp = McpChild::spawn_with_read_only(&catalog_path, dir.path(), true);
+    mcp.send(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"render-smoke","version":"0.1"}}}"#,
+    );
+    assert!(mcp.read_response().contains("\"id\":1"));
+    mcp.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+
+    let tools = mcp.request(2, "tools/list", json!({}));
+    assert!(tools.contains("develop_export_render"), "{tools}");
+    let templates = mcp.request(3, "resources/templates/list", json!({}));
+    assert!(
+        templates.contains("lumenark://image/{id}/thumbnail"),
+        "{templates}"
+    );
+
+    let jpeg = mcp.call(
+        4,
+        "develop_export_render",
+        json!({"id": image_id, "max_edge": 64, "format": "jpeg", "quality": 80}),
+    );
+    assert_native_payload(
+        &jpeg,
+        "/result/content/0",
+        "data",
+        "image/jpeg",
+        image::ImageFormat::Jpeg,
+        (64, 32),
+    );
+    let png = mcp.call(
+        5,
+        "develop_export_render",
+        json!({"id": image_id, "max_edge": 64, "format": "png"}),
+    );
+    assert_native_payload(
+        &png,
+        "/result/content/0",
+        "data",
+        "image/png",
+        image::ImageFormat::Png,
+        (64, 32),
+    );
+
+    let uri = format!("lumenark://image/{image_id}/thumbnail");
+    let thumbnail = mcp.request(6, "resources/read", json!({"uri": uri}));
+    assert_native_payload(
+        &thumbnail,
+        "/result/contents/0",
+        "blob",
+        "image/jpeg",
+        image::ImageFormat::Jpeg,
+        (384, 192),
+    );
+    let audit = mcp.call(7, "mcp_audit_list", json!({"limit": 20}));
+    assert!(audit_entries(&audit).is_empty(), "{audit}");
+    assert_eq!(std::fs::read(&source_path).unwrap(), original);
+
+    let invalid = mcp.call(
+        8,
+        "develop_export_render",
+        json!({"id": image_id, "max_edge": 0}),
+    );
+    assert_error_kind(&invalid, -32602, "invalid_render_options");
+    let malformed = mcp.call(9, "develop_export_render", json!({"id": "not-a-uuid"}));
+    assert_error_kind(&malformed, -32602, "invalid_image_id");
+    let unknown_id = "00000000-0000-0000-0000-000000000000";
+    let missing = mcp.call(10, "develop_export_render", json!({"id": unknown_id}));
+    assert_error_kind(&missing, -32602, "image_not_found");
+    let missing_thumbnail = mcp.request(
+        11,
+        "resources/read",
+        json!({"uri": format!("lumenark://image/{unknown_id}/thumbnail")}),
+    );
+    assert_error_kind(&missing_thumbnail, -32002, "image_not_found");
+    let oversized_uri = mcp.request(
+        12,
+        "resources/read",
+        json!({"uri": format!("lumenark://image/{}/thumbnail", "x".repeat(600))}),
+    );
+    assert_error_kind(&oversized_uri, -32602, "invalid_resource_uri");
+
+    for (request_id, arguments, kind) in [
+        (
+            13,
+            json!({"id": image_id, "quality": 256}),
+            "invalid_render_options",
+        ),
+        (
+            14,
+            json!({"id": image_id, "max_edge": -1}),
+            "invalid_render_options",
+        ),
+        (
+            15,
+            json!({"id": image_id, "format": "png", "quality": null}),
+            "invalid_render_options",
+        ),
+        (
+            16,
+            json!({"id": image_id, "quality": "high"}),
+            "invalid_render_options",
+        ),
+        (17, json!({"max_edge": 32}), "invalid_image_id"),
+    ] {
+        let response = mcp.call(request_id, "develop_export_render", arguments);
+        assert_error_kind(&response, -32602, kind);
+    }
+    let mut arguments = serde_json::Map::new();
+    arguments.insert("id".to_string(), json!(image_id));
+    arguments.insert("x".repeat(2048), json!(true));
+    let huge_field = mcp.call(20, "develop_export_render", Value::Object(arguments));
+    assert_error_kind(&huge_field, -32602, "invalid_render_options");
+
+    exercise_render_number_forms(&mut mcp, &image_id);
+
+    RgbaImage::from_pixel(800, 400, Rgba([1, 2, 3, 255]))
+        .save(&source_path)
+        .unwrap();
+    let changed = mcp.call(21, "develop_export_render", json!({"id": image_id}));
+    assert_error_kind(&changed, -32603, "source_changed");
+    std::fs::remove_file(&source_path).unwrap();
+    let missing_source = mcp.call(22, "develop_export_render", json!({"id": image_id}));
+    assert_error_kind(&missing_source, -32603, "render_failed");
+    let audit = mcp.call(23, "mcp_audit_list", json!({"limit": 20}));
+    assert!(audit_entries(&audit).is_empty(), "{audit}");
+
+    drop(mcp.stdin);
+    assert!(mcp.child.wait().unwrap().success());
+    let catalog = lumenark_catalog::Catalog::open(&catalog_path).unwrap();
+    assert!(catalog.list_audit(20).unwrap().is_empty());
+    let (stored, stored_graph) = catalog.get_image(image.id).unwrap();
+    assert_eq!(stored.path, source_path);
+    assert_eq!(stored.file_hash, hash);
+    assert_eq!((stored.width, stored.height), (800, 400));
+    assert_eq!(stored_graph, graph);
+}
+
+fn spawn_frame_server(dir: &std::path::Path) -> (McpChild, String) {
+    let catalog_path = dir.join("frames.lumcat");
+    let source_path = dir.join("source.png");
+    let mut random = 0x1234_5678u32;
+    RgbaImage::from_fn(512, 512, |_, _| {
+        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        Rgba([
+            (random >> 24) as u8,
+            (random >> 16) as u8,
+            (random >> 8) as u8,
+            255,
+        ])
+    })
+    .save(&source_path)
+    .unwrap();
+    let hash = compute_file_hash(&source_path).unwrap();
+    let image = ImageRef::new(source_path, 512, 512, ImageFormat::Png, hash);
+    let image_id = image.id.to_string();
+    let catalog = lumenark_catalog::Catalog::create(&catalog_path).unwrap();
+    catalog.insert_image(&image).unwrap();
+    drop(catalog);
+
+    let mut mcp = McpChild::spawn_with_read_only(&catalog_path, dir, true);
+    mcp.send(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"frame-smoke","version":"0.1"}}}"#,
+    );
+    assert!(mcp.read_response().contains("\"id\":1"));
+    mcp.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+    (mcp, image_id)
+}
+
+#[test]
+fn test_stdio_render_frame_budget_includes_the_json_rpc_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mcp, image_id) = spawn_frame_server(dir.path());
+    let echoed_id = "z".repeat(2 * 1024 * 1024 - 32 * 1024);
+    let echoed = mcp.request_value(
+        json!(echoed_id.clone()),
+        "resources/read",
+        json!({"uri": format!("lumenark://image/{image_id}/thumbnail")}),
+    );
+    assert_oversized_frame(&echoed, 2 * 1024 * 1024, json!(echoed_id));
+
+    let audit = mcp.call(90, "mcp_audit_list", json!({"limit": 20}));
+    assert!(audit_entries(&audit).is_empty(), "{audit}");
+    drop(mcp.stdin);
+    assert!(mcp.child.wait().unwrap().success());
+}
+
+#[test]
+fn test_stdio_unechoable_frame_ids_close_the_connection() {
+    let thumbnail_dir = tempfile::tempdir().unwrap();
+    let (mut thumbnail_mcp, image_id) = spawn_frame_server(thumbnail_dir.path());
+    let thumbnail = thumbnail_mcp.request_value(
+        json!("x".repeat(3 * 1024 * 1024)),
+        "resources/read",
+        json!({"uri": format!("lumenark://image/{image_id}/thumbnail")}),
+    );
+    assert!(thumbnail.is_empty(), "expected EOF, got {thumbnail}");
+    drop(thumbnail_mcp.stdin);
+    let _ = thumbnail_mcp.child.wait().unwrap();
+
+    let tool_dir = tempfile::tempdir().unwrap();
+    let (mut tool_mcp, image_id) = spawn_frame_server(tool_dir.path());
+    let tool = tool_mcp.request_value(
+        json!("y".repeat(9 * 1024 * 1024)),
+        "tools/call",
+        json!({"name": "develop_export_render", "arguments": {"id": image_id}}),
+    );
+    assert!(tool.is_empty(), "expected EOF, got {tool}");
+    drop(tool_mcp.stdin);
+    let _ = tool_mcp.child.wait().unwrap();
+
+    let malformed_dir = tempfile::tempdir().unwrap();
+    let (mut malformed_mcp, _) = spawn_frame_server(malformed_dir.path());
+    let malformed = malformed_mcp.request_value(
+        json!("m".repeat(9 * 1024 * 1024)),
+        "tools/call",
+        json!({"name": "develop_export_render", "arguments": []}),
+    );
+    assert!(
+        malformed.is_empty(),
+        "expected EOF for malformed render params, got {malformed}"
+    );
+    drop(malformed_mcp.stdin);
+    let _ = malformed_mcp.child.wait().unwrap();
 }
 
 #[test]

@@ -7,8 +7,9 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::Ordering;
 
-use lumenark_mcp::{LumenarkMcp, McpOptions};
+use lumenark_mcp::{LumenarkMcp, McpOptions, RenderFrameTransport, normalize_render_input};
 use rmcp::ServiceExt;
 
 #[derive(Debug, Default)]
@@ -63,18 +64,31 @@ async fn main() -> ExitCode {
     };
 
     tracing::info!("lumenark-mcp serving {}", catalog_path.display());
-    let running = match server.serve(rmcp::transport::stdio()).await {
+    let (read, write) = rmcp::transport::stdio();
+    let read = normalize_render_input(read);
+    let transport = rmcp::transport::async_rw::AsyncRwTransport::new_server(read, write);
+    let transport = RenderFrameTransport::new(transport);
+    let close_signal = transport.close_signal();
+    let running = match server.serve(transport).await {
         Ok(running) => running,
         Err(error) => {
             eprintln!("error: MCP initialize failed: {error}");
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = running.waiting().await {
+    let result = running.waiting().await;
+    if let Err(error) = &result {
         eprintln!("error: server task failed: {error}");
-        return ExitCode::FAILURE;
     }
-    ExitCode::SUCCESS
+    if close_signal.load(Ordering::Acquire) {
+        // A protocol-fatal server close can leave Tokio waiting for a blocking
+        // stdin read. Exit rather than keeping stdout open while the client waits.
+        std::process::exit(1);
+    }
+    match result {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
 }
 
 /// Parse command-line options. Returns `Ok(None)` when help was printed.

@@ -145,6 +145,9 @@ pub enum ServiceError {
     #[error("DNG export requires a RAW source file: {0}")]
     CannotExportDngFromNonRaw(PathBuf),
 
+    #[error("Encoded preview is {actual} bytes; the limit is {limit} bytes")]
+    PreviewTooLarge { actual: usize, limit: usize },
+
     #[error("Invalid parameter: {0}")]
     InvalidParameter(String),
 }

@@ -2,13 +2,14 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use lumenark_catalog::{
     AuditEntry, AuditOutcome, AuditRecord, Catalog, CatalogError, bounded_audit_detail,
     bounded_audit_text,
 };
 use lumenark_core::{Flag, Folder, ImageId, Keyword, LayerId, Place};
+use lumenark_image::Renderer;
 use lumenark_services::{
     DevelopPreset, ExportPreset, Library, PresetStore, ServiceError, builtin_presets,
     validate_develop_preset,
@@ -26,10 +27,12 @@ use rmcp::{
     tool_handler,
 };
 use serde_json::{Value, json};
+use tokio::sync::Semaphore;
 
 use crate::dto::{AuditEntryInfo, FolderInfo, KeywordInfo, SettingInfo};
 use crate::error::McpError;
 use crate::file_lock::{FileLock, acquire_locks, normalize_options, normalize_path};
+use crate::render::{MAX_URI_CHARS, invalid_resource_uri};
 use crate::settings::{FieldOrigin, HeadlessSettings, McpOptions, SettingsOrigins};
 
 pub const MAX_BATCH_IDS: usize = 200;
@@ -439,6 +442,12 @@ pub struct LumenarkMcp {
     pub(crate) settings_origins: SettingsOrigins,
     /// MCP tightening is session-local; the file-backed value is operator-only.
     pub(crate) session_read_only: AtomicBool,
+    /// Initialized on the first render so Phase 2-only use needs no GPU.
+    pub(crate) renderer: Arc<OnceLock<Arc<Renderer>>>,
+    /// Bounds full-source memory and keeps renderer notices request-local.
+    pub(crate) render_permit: Arc<Semaphore>,
+    #[cfg(test)]
+    pub(crate) render_waiting: Option<Arc<tokio::sync::mpsc::UnboundedSender<()>>>,
     #[cfg(test)]
     pub(crate) write_started: Option<std::sync::Arc<std::sync::Barrier>>,
     #[cfg(test)]
@@ -536,6 +545,10 @@ impl LumenarkMcp {
             options,
             settings_origins,
             session_read_only: AtomicBool::new(false),
+            renderer: Arc::new(OnceLock::new()),
+            render_permit: Arc::new(Semaphore::new(1)),
+            #[cfg(test)]
+            render_waiting: None,
             #[cfg(test)]
             write_started: None,
             #[cfg(test)]
@@ -1138,12 +1151,12 @@ fn prompt_text(name: &str, request: &GetPromptRequestParams) -> Result<String, E
         "cull-shoot" => format!(
             "Review the shoot with library_search and library_get_image. Image IDs: {ids}. \n\
              Use ratings, labels, flags, and keywords to record culling decisions. \n\
-             ai_cull is not registered in this Phase 2 server; do not claim to have run it. \n\
+             ai_cull is not registered in this Phase 3 server; do not claim to have run it. \n\
              A later phase will provide provider-routed focus, eye, and exposure analysis."
         ),
         "export-web-gallery" => format!(
             "Select the gallery photos with library_search. Requested preset: {preset}. \n\
-             export_images and export_status are not registered in this Phase 2 server. \n\
+             export_images and export_status are not registered in this Phase 3 server. \n\
              Do not claim an export was queued; a later phase will add safe background export jobs."
         ),
         "batch-retouch" => format!(
@@ -1171,7 +1184,7 @@ impl ServerHandler for LumenarkMcp {
             env!("CARGO_PKG_VERSION"),
         ))
         .with_instructions(
-            "Headless Lumenark catalog access over stdio. Phase 2 includes library writes, non-rendering develop edits, resources, prompts, audit, and allowlisted headless settings. No destructive file tools, export/import/AI tools, thumbnails, HTTP, or desktop embedding are available in this phase.",
+            "Headless Lumenark catalog access over stdio. Phase 3 includes library writes, develop edits, strict rendered previews, thumbnail resources, prompts, audit, and allowlisted headless settings. No destructive file tools, export/import/AI jobs, search thumbnails, camera/lens filters, HTTP, or desktop embedding are available in this phase.",
         )
     }
 
@@ -1199,6 +1212,11 @@ impl ServerHandler for LumenarkMcp {
             ResourceTemplate::new("lumenark://image/{id}/edit-graph", "image-edit-graph")
                 .with_description("Current non-destructive edit graph for an image")
                 .with_mime_type("application/json"),
+            ResourceTemplate::new("lumenark://image/{id}/thumbnail", "image-thumbnail")
+                .with_description(
+                    "Strictly rendered JPEG thumbnail; no cache or export file is written",
+                )
+                .with_mime_type("image/jpeg"),
         ]))
     }
 
@@ -1208,34 +1226,51 @@ impl ServerHandler for LumenarkMcp {
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
         let uri = request.uri;
-        let state = self.lock_state()?;
+        if uri.is_empty() || uri.chars().count() > MAX_URI_CHARS {
+            return Err(invalid_resource_uri());
+        }
         match uri.as_str() {
-            "lumenark://catalog/schema" => Ok(json_resource(uri, schema_resource(&state)?)),
-            "lumenark://presets" => Ok(json_resource(uri, presets_resource(&state)?)),
+            "lumenark://catalog/schema" => {
+                let state = self.lock_state()?;
+                Ok(json_resource(uri, schema_resource(&state)?))
+            }
+            "lumenark://presets" => {
+                let state = self.lock_state()?;
+                Ok(json_resource(uri, presets_resource(&state)?))
+            }
             _ => {
-                let Some(id) = uri
+                if let Some(id) = uri
                     .strip_prefix("lumenark://image/")
                     .and_then(|rest| rest.strip_suffix("/edit-graph"))
-                else {
-                    return Err(ErrorData::resource_not_found(
-                        format!("resource not found: {uri}"),
-                        None,
-                    ));
-                };
-                let id = Self::parse_id(id)?;
-                let (_, graph) = match state.catalog.get_image(id) {
-                    Ok(image) => image,
-                    Err(CatalogError::ImageNotFound(_)) => {
-                        return Err(ErrorData::resource_not_found(
-                            format!("image resource not found: {id}"),
-                            None,
-                        ));
-                    }
-                    Err(error) => return Err(catalog_error(error)),
-                };
-                let value = serde_json::to_value(&graph)
-                    .map_err(|error| internal(format!("cannot serialize edit graph: {error}")))?;
-                Ok(json_resource(uri, value))
+                {
+                    let id = Self::parse_id(id)?;
+                    let state = self.lock_state()?;
+                    let (_, graph) = match state.catalog.get_image(id) {
+                        Ok(image) => image,
+                        Err(CatalogError::ImageNotFound(_)) => {
+                            return Err(ErrorData::resource_not_found(
+                                format!("image resource not found: {id}"),
+                                None,
+                            ));
+                        }
+                        Err(error) => return Err(catalog_error(error)),
+                    };
+                    let value = serde_json::to_value(&graph).map_err(|error| {
+                        internal(format!("cannot serialize edit graph: {error}"))
+                    })?;
+                    return Ok(json_resource(uri, value));
+                }
+                if let Some(id) = uri
+                    .strip_prefix("lumenark://image/")
+                    .and_then(|rest| rest.strip_suffix("/thumbnail"))
+                {
+                    let id = id.to_string();
+                    return self.thumbnail_resource(uri, &id).await;
+                }
+                Err(ErrorData::resource_not_found(
+                    format!("resource not found: {uri}"),
+                    None,
+                ))
             }
         }
     }

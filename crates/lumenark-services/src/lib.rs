@@ -58,6 +58,7 @@ mod photo_import;
 mod photo_metadata;
 mod plugins;
 mod preset_store;
+mod preview;
 mod profile_check;
 mod ready_photos;
 mod render_job;
@@ -144,6 +145,10 @@ pub use photo_import::{
 pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
 pub use preset_store::{Preset, PresetStore, PresetStoreError};
+pub use preview::{
+    DEFAULT_JPEG_QUALITY, DEFAULT_PREVIEW_EDGE, EncodedPreview, MAX_PREVIEW_BYTES,
+    MAX_PREVIEW_EDGE, MAX_THUMBNAIL_BYTES, PreviewFormat, PreviewJob, PreviewOptions,
+};
 pub use profile_check::ProfileCheck;
 pub use ready_photos::{Candidate, ReadyPhotos};
 pub use render_job::{PhotoKey, RenderJob};

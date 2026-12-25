@@ -85,7 +85,7 @@ safe Rust wrappers but are flagged below.
 | ONNX test fixtures (dev only) | `prost` 0.14 | Apache-2.0 | Generates tiny identity and ×2 ONNX models in tests; no model weights. Source: https://github.com/tokio-rs/prost. License does not restrict commercial use of user output |
 | LLM client (Ollama) | `ollama-rs` | MIT | Local LLM server client |
 | HTTP client (hosted APIs and explicit model downloads) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible, Ollama (localhost), and curated user-initiated model downloads. rustls-tls, no OpenSSL; chunked `Response::chunk` without the optional `stream` feature |
-| Base64 encoding | `base64` | MIT OR Apache-2.0 | Image encoding for vision model requests |
+| Base64 encoding | `base64` | MIT OR Apache-2.0 | Image encoding for vision model requests; MCP image/resource usage is listed below |
 | Async trait macros | `async-trait` | MIT OR Apache-2.0 | Provider trait objects |
 | Tokenizers | `tokenizers` | Apache-2.0 | For local LLM providers |
 | OS keychain | `keyring` | MIT OR Apache-2.0 | Secure API key storage |
@@ -96,8 +96,10 @@ safe Rust wrappers but are flagged below.
 | Need | Crate | License | Notes |
 |---|---|---|---|
 | MCP SDK | `rmcp` | MIT OR Apache-2.0 | Official Rust MCP SDK (modelcontextprotocol/rust-sdk) |
-| Transport | built into `rmcp` | — | SDK supports stdio + Streamable HTTP; Phase 2 uses stdio only |
+| Transport | built into `rmcp` | — | SDK supports stdio + Streamable HTTP; Phases 2–3 use stdio only, with Lumenark input normalization and exact render-response frame budgets |
+| Exact render-number input | `tokio-util` `codec`/`io` + project-owned JSON span lexer | MIT (tokio-util); Apache-2.0 (lexer) | Preserves original numeric lexemes with nested metadata support; neither `raw_value` nor `arbitrary_precision` is enabled |
 | Schema generation | `schemars` | MIT | JSON Schema for tool definitions |
+| Native image and blob resources | `base64` | MIT OR Apache-2.0 | Standard base64 for rendered MCP image blocks and thumbnail blobs; encoded length is checked before allocation |
 | Interprocess writer ownership | `fs2` | MIT OR Apache-2.0 | Cross-platform advisory identity/path locks held for the headless server lifetime; coordinates catalog, settings, and preset files between MCP processes |
 | Atomic settings replacement | `tempfile` | MIT OR Apache-2.0 | Temporary sibling, file sync, and atomic persistence of headless settings |
 
