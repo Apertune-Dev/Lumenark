@@ -57,6 +57,7 @@ mod photo_import;
 mod photo_metadata;
 mod plugins;
 mod preset_store;
+mod profile_check;
 mod render_job;
 mod repair_search;
 mod repairs;
@@ -87,8 +88,8 @@ pub use develop_commands::{
 };
 pub use develop_preset::{CopiedAdjustments, DevelopPreset, rename_develop_preset};
 pub use edit_copy::{
-    DevelopPresetOutcome, EditChange, apply_develop_preset, apply_develop_preset_detailed,
-    change_edit_graph, change_edits, copy_edits,
+    CopiedEdits, DevelopPresetOutcome, EditChange, apply_develop_preset,
+    apply_develop_preset_detailed, change_edit_graph, change_edits, copy_edits,
 };
 pub use error::ServiceError;
 pub use export::{
@@ -140,6 +141,7 @@ pub use photo_import::{
 pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
 pub use preset_store::{Preset, PresetStore, PresetStoreError};
+pub use profile_check::ProfileCheck;
 pub use render_job::{PhotoKey, RenderJob};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,

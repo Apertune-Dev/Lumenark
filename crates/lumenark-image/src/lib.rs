@@ -69,6 +69,7 @@ pub use look_files::{LookFile, look_file_problem, set_look_files};
 pub use metadata::{ExifInfo, Metadata, Orientation};
 pub use plugin::{Effect, EffectPart, effect_problem, effect_version, set_effects};
 pub use profile::{Profile, ProofIntent, ProofTransform};
+pub use raw::{ProfileSupport, raw_profile_support};
 pub use renderer::{HistogramTask, Photo, Preview, Renderer};
 pub use resize::resize_image;
 pub use view::View;

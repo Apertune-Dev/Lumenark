@@ -18,6 +18,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
 use crate::area_tools::SubjectTarget;
+use crate::edit_presets::PendingEdits;
 use crate::thumbnail_textures::LoadedThumbnail;
 
 /// Why a task has no result: it failed, or it ended because of a bug.
@@ -84,6 +85,11 @@ pub enum TaskResult {
     LooksRendered(Result<Vec<(CreativeLook, RgbaImage)>, TaskError>),
     /// A look or camera profile that the user wants to import, and that works.
     LookChecked(Result<Box<CheckedLook>, TaskError>),
+    /// Photos that can use a camera profile that they are about to get.
+    ProfileChecked {
+        pending: Box<PendingEdits>,
+        fitting: Result<HashSet<ImageId>, TaskError>,
+    },
     /// Whether an AI provider with this configuration can be used, and a message about it.
     AiChecked {
         config: ProviderConfig,

@@ -31,6 +31,17 @@ pub struct ImportedLook {
     is_hidden: bool,
 }
 
+impl ImportedLook {
+    /// Whether a profile is for the camera of a photo.
+    fn fits(&self, shot: &Shot) -> bool {
+        // If nobody knows, the user has to.
+        self.camera.as_ref().is_none_or(|made_for| {
+            let camera = camera_key(shot.camera_maker.as_deref(), shot.camera.as_deref());
+            Some(normalized(made_for)) == camera
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LookFileKind {
@@ -88,14 +99,17 @@ struct DefaultProfile {
     profile: CameraProfile,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Index {
     files: Vec<ImportedLook>,
     defaults: Vec<DefaultProfile>,
 }
 
 /// The same for the whole process, because photos are added in many places.
-static DEFAULTS: RwLock<Vec<DefaultProfile>> = RwLock::new(Vec::new());
+static KNOWN: RwLock<Index> = RwLock::new(Index {
+    files: Vec::new(),
+    defaults: Vec::new(),
+});
 
 /// All imported files, and the profiles that new photos start with.
 pub struct LookLibrary {
@@ -138,17 +152,22 @@ impl LookLibrary {
 
     /// Camera profiles that fit to a photo, sorted by name.
     pub fn profiles(&self, shot: &Shot) -> Vec<CameraProfile> {
-        let camera = camera_key(shot.camera_maker.as_deref(), shot.camera.as_deref());
         let mut profiles: Vec<_> = self
             .shown(LookFileKind::CameraProfile)
-            .filter(|look| match &look.camera {
-                // Nobody knows, so the user has to.
-                None => true,
-                Some(made_for) => Some(normalized(made_for)) == camera,
-            })
+            .filter(|look| look.fits(shot))
             .map(profile)
             .collect();
         profiles.sort_by_key(|profile| profile.name().to_lowercase());
+        profiles
+    }
+
+    /// Camera profiles for all cameras, sorted by name. With the camera that they are for.
+    pub fn all_profiles(&self) -> Vec<(CameraProfile, Option<String>)> {
+        let mut profiles: Vec<_> = self
+            .shown(LookFileKind::CameraProfile)
+            .map(|look| (profile(look), look.camera.clone()))
+            .collect();
+        profiles.sort_by_key(|(profile, _)| profile.name().to_lowercase());
         profiles
     }
 
@@ -256,8 +275,8 @@ impl LookLibrary {
     fn publish(&self) {
         let files = self.index.files.iter();
         set_look_files(files.map(|look| (look.file.clone(), self.path(look))));
-        let mut defaults = DEFAULTS.write().unwrap_or_else(PoisonError::into_inner);
-        defaults.clone_from(&self.index.defaults);
+        let mut known = KNOWN.write().unwrap_or_else(PoisonError::into_inner);
+        known.clone_from(&self.index);
     }
 
     fn path(&self, look: &ImportedLook) -> PathBuf {
@@ -275,8 +294,18 @@ fn profile(look: &ImportedLook) -> CameraProfile {
 
 /// The profile that a new photo from a camera starts with.
 pub(crate) fn starting_profile(maker: Option<&str>, camera: Option<&str>) -> CameraProfile {
-    let defaults = DEFAULTS.read().unwrap_or_else(PoisonError::into_inner);
-    find_default(&defaults, maker, camera).unwrap_or_default()
+    let known = KNOWN.read().unwrap_or_else(PoisonError::into_inner);
+    find_default(&known.defaults, maker, camera).unwrap_or_default()
+}
+
+/// Whether an imported profile is for the camera of a photo, also if the user removed it from the
+/// list.
+pub(crate) fn is_profile_for(file: &str, shot: &Shot) -> bool {
+    let known = KNOWN.read().unwrap_or_else(PoisonError::into_inner);
+    let mut profiles = known.files.iter();
+    profiles.any(|look| {
+        look.file == file && look.kind == LookFileKind::CameraProfile && look.fits(shot)
+    })
 }
 
 fn find_default(
@@ -420,7 +449,13 @@ mod tests {
         let profiles = library.profiles(&sony);
         assert_eq!(profiles.len(), 1);
         assert_eq!(profiles[0].name(), "Studio");
-        assert!(library.profiles(&shot("Canon", "Canon EOS R5")).is_empty());
+        let canon = shot("Canon", "Canon EOS R5");
+        assert!(library.profiles(&canon).is_empty());
+        let file = profiles[0].file().unwrap();
+        assert!(is_profile_for(file, &sony) && !is_profile_for(file, &canon));
+        assert!(!is_profile_for(looks[0].file().unwrap(), &sony));
+        let made_for = Some("Sony ILCE-7M3".to_string());
+        assert_eq!(library.all_profiles(), [(profiles[0].clone(), made_for)]);
 
         // The first profile is used for new photos.
         assert_eq!(library.default_profile(&sony), profiles[0]);
@@ -469,6 +504,7 @@ mod tests {
         library.remove(file).unwrap();
         library.remove(profiles[0].file().unwrap()).unwrap();
         assert!(library.looks().is_empty() && library.profiles(&sony).is_empty());
+        assert!(is_profile_for(profiles[0].file().unwrap(), &sony));
         assert_eq!(library.default_profile(&sony), standard);
         let mut graph = EditGraph::new(ImageId::new());
         graph.look = Some(looks[0].clone());

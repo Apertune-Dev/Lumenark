@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_catalog::Catalog;
-use lumenark_core::{ColorLabel, Flag, FolderId, ImageId, PhotoFilter, Place};
+use lumenark_core::{CameraProfile, ColorLabel, Flag, FolderId, ImageId, PhotoFilter, Place};
 use lumenark_services::{Library, ServiceError};
 
 use crate::app::LumenarkApp;
@@ -46,6 +46,8 @@ pub(crate) struct LibraryView {
     pub(crate) can_paste_edits: bool,
     /// Names of the presets for edits.
     pub(crate) develop_presets: Vec<String>,
+    /// Imported camera profiles, and the cameras that they are for.
+    pub(crate) camera_profiles: Vec<(CameraProfile, Option<String>)>,
     /// Photos whose edits the user is asked about.
     pub(crate) photos_to_reset: Vec<ImageId>,
     /// Names of the layer templates.
@@ -264,6 +266,7 @@ pub(crate) enum PhotoAction {
     /// Use the repairs that were copied in Develop.
     PasteRepairs,
     ApplyPreset(String),
+    UseProfile(CameraProfile),
     AskToReset,
     /// Add the layers of a template.
     ApplyTemplate(String),
@@ -287,6 +290,7 @@ impl LibraryView {
             can_paste_repairs: false,
             can_paste_edits: false,
             develop_presets: Vec::new(),
+            camera_profiles: Vec::new(),
             photos_to_reset: Vec::new(),
             layer_templates: Vec::new(),
             cell_width: 180.0,
@@ -888,7 +892,7 @@ impl LumenarkApp {
         } else if shortcuts.consume(ShortcutAction::PasteAdjustments, ctx) {
             let ids = self.library.selected();
             if !ids.is_empty() {
-                self.paste_adjustments_to(&ids);
+                self.paste_adjustments_to(ctx, &ids);
             }
         }
 
@@ -1163,8 +1167,9 @@ impl LumenarkApp {
                 }
             }
             PhotoAction::CopyEdits => self.copy_adjustments(ctx),
-            PhotoAction::PasteEdits => self.paste_adjustments_to(&ids),
-            PhotoAction::ApplyPreset(name) => self.apply_preset_to(&name, &ids),
+            PhotoAction::PasteEdits => self.paste_adjustments_to(ctx, &ids),
+            PhotoAction::ApplyPreset(name) => self.apply_preset_to(ctx, &name, &ids),
+            PhotoAction::UseProfile(profile) => self.use_profile_for(ctx, profile, &ids),
             PhotoAction::AskToReset => self.library.photos_to_reset = ids,
             PhotoAction::PasteRepairs => self.paste_repairs_to(ctx, &ids),
             PhotoAction::ApplyTemplate(name) => self.apply_template_to(ctx, &name, &ids),
