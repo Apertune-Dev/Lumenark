@@ -507,9 +507,32 @@ impl Shortcuts {
 
     /// Whether the action's binding was just pressed. The event is then marked as handled.
     pub fn consume(&self, action: ShortcutAction, ctx: &egui::Context) -> bool {
-        self.get(action)
-            .is_some_and(|binding| ctx.input_mut(|input| binding.consume(input)))
+        take_pressed(action, ctx)
+            || self
+                .get(action)
+                .is_some_and(|binding| ctx.input_mut(|input| binding.consume(input)))
     }
+}
+
+fn pressed_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique(("pressed_actions", ctx.viewport_id()))
+}
+
+/// Do the same as if the shortcuts of these actions were pressed in the current window.
+/// Actions that were not handled since the last call are forgotten.
+pub fn press(actions: Vec<ShortcutAction>, ctx: &egui::Context) {
+    let id = pressed_id(ctx);
+    ctx.data_mut(|data| data.insert_temp(id, actions));
+}
+
+/// Whether [`press`] was called for the action, which is then marked as handled.
+pub fn take_pressed(action: ShortcutAction, ctx: &egui::Context) -> bool {
+    let id = pressed_id(ctx);
+    ctx.data_mut(|data| {
+        let actions = data.get_temp_mut_or_default::<Vec<ShortcutAction>>(id);
+        let index = actions.iter().position(|pressed| *pressed == action);
+        index.map(|index| actions.remove(index)).is_some()
+    })
 }
 
 /// The default binding for each action.

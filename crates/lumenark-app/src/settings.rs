@@ -27,6 +27,7 @@ use crate::screen_hdr::HdrSettings;
 use crate::screen_settings::ScreenColors;
 use crate::second_screen::SecondScreen;
 use crate::tablet_bar::SecondWindowSettings;
+use crate::tablet_keys::TabletKeys;
 use crate::tether::TetherSettings;
 use crate::watch::WatchSettings;
 
@@ -82,6 +83,8 @@ pub struct Settings {
     pub second_window: SecondWindowSettings,
     /// Belongs to the computer, so it is not a part of settings profiles.
     pub second_screen: SecondScreen,
+    /// The same.
+    pub tablet_keys: TabletKeys,
     pub watch: WatchSettings,
     pub tether: TetherSettings,
     pub backup: BackupSettings,
@@ -192,6 +195,7 @@ impl Default for Settings {
             pen: Default::default(),
             second_window: SecondWindowSettings::default(),
             second_screen: SecondScreen::default(),
+            tablet_keys: TabletKeys::default(),
             watch: WatchSettings::default(),
             tether: TetherSettings::default(),
             backup: BackupSettings::default(),

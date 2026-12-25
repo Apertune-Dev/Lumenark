@@ -1,4 +1,4 @@
-//! Pens on Wayland, with the protocol for tablets.
+//! Pens and keys of tablets on Wayland, with the protocol for tablets.
 //!
 //! The desktop reports positions inside the windows of a connection only to this connection. So it
 //! is shared with the window library, but with an own queue that a thread waits for.
@@ -29,20 +29,18 @@ use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::
 };
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
 use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_manager_v2::ZwpTabletManagerV2;
-use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_pad_group_v2::{
-    self, ZwpTabletPadGroupV2,
-};
-use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_pad_ring_v2::ZwpTabletPadRingV2;
-use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_pad_strip_v2::ZwpTabletPadStripV2;
-use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_pad_v2::{self, ZwpTabletPadV2};
+use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_pad_v2::ZwpTabletPadV2;
 use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_seat_v2::{self, ZwpTabletSeatV2};
 use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_tool_v2::{
     self, ButtonState, Capability, Type, ZwpTabletToolV2,
 };
 use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_v2::{self, ZwpTabletV2};
 
+mod pads;
+
+use self::pads::PadState;
 use crate::tool::Tool;
-use crate::{PenButton, PenCursor, PenError, PenEvent, PenWindow};
+use crate::{Pad, PadEvent, PenButton, PenCursor, PenError, PenEvent, PenWindow};
 
 /// Numbers of buttons in Linux.
 const BTN_STYLUS: u32 = 0x14b;
@@ -54,6 +52,8 @@ const FULL_PRESSURE: f32 = 65535.0;
 #[derive(Default)]
 struct Shared {
     events: Vec<PenEvent>,
+    pad_events: Vec<PadEvent>,
+    pads: Vec<Pad>,
     cursor: PenCursor,
     /// Changes the cursor of the pen that is near. Needs the number of its arrival.
     device: Option<(WpCursorShapeDeviceV1, u32)>,
@@ -125,6 +125,8 @@ impl Reader {
             manager: None,
             cursors: None,
             tools: HashMap::new(),
+            tablets: HashMap::new(),
+            pads: HashMap::new(),
             wake,
         };
         let connection_of_thread = connection.clone();
@@ -150,6 +152,17 @@ impl Reader {
         events
             .extract_if(.., |event| event.window == window)
             .collect()
+    }
+
+    pub fn take_pad_events(&self, window: PenWindow) -> Vec<PadEvent> {
+        let events = &mut lock(&self.shared).pad_events;
+        events
+            .extract_if(.., |event| event.window == window)
+            .collect()
+    }
+
+    pub fn pads(&self) -> Vec<Pad> {
+        lock(&self.shared).pads.clone()
     }
 
     pub fn set_cursor(&self, cursor: PenCursor) {
@@ -191,7 +204,7 @@ fn connect(
 ) -> Result<Option<EventQueue<State>>, PenError> {
     let (globals, queue): (GlobalList, _) = registry_queue_init(connection)?;
     let handle = queue.handle();
-    let Ok(manager) = globals.bind::<ZwpTabletManagerV2, _, _>(&handle, 1..=1, ()) else {
+    let Ok(manager) = globals.bind::<ZwpTabletManagerV2, _, _>(&handle, 1..=2, ()) else {
         tracing::info!("The desktop does not support pens of tablets");
         return Ok(None);
     };
@@ -210,6 +223,9 @@ struct State {
     manager: Option<ZwpTabletManagerV2>,
     cursors: Option<WpCursorShapeManagerV1>,
     tools: HashMap<ObjectId, (Tool, Option<WpCursorShapeDeviceV1>)>,
+    /// The names of tablets.
+    tablets: HashMap<ObjectId, String>,
+    pads: HashMap<ObjectId, PadState>,
     wake: Wake,
 }
 
@@ -263,8 +279,12 @@ impl State {
         }
     }
 
-    /// `None` for title bars, which the window library draws on some desktops.
+    /// `None` for closed windows, and for title bars, which the window library draws on some desktops.
     fn window(&self, surface: &WlSurface) -> Option<PenWindow> {
+        if surface.id().is_null() {
+            // It was closed just now.
+            return None;
+        }
         if surface.id().as_ptr().addr() == self.main_surface {
             return Some(PenWindow::Main);
         }
@@ -410,7 +430,7 @@ impl Dispatch<ZwpTabletSeatV2, ()> for State {
 
 impl Dispatch<ZwpTabletV2, ()> for State {
     fn event(
-        _: &mut Self,
+        state: &mut Self,
         tablet: &ZwpTabletV2,
         event: zwp_tablet_v2::Event,
         (): &(),
@@ -418,53 +438,19 @@ impl Dispatch<ZwpTabletV2, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            zwp_tablet_v2::Event::Name { name } => tracing::info!(name, "Found a tablet"),
-            zwp_tablet_v2::Event::Removed => tablet.destroy(),
+            zwp_tablet_v2::Event::Name { name } => {
+                tracing::info!(name, "Found a tablet");
+                state.tablets.insert(tablet.id(), name);
+            }
+            zwp_tablet_v2::Event::Removed => {
+                state.tablets.remove(&tablet.id());
+                tablet.destroy();
+            }
             _ => {}
         }
     }
 }
 
-// The keys of tablets are not used yet, but the desktop reports them together with pens.
-
-impl Dispatch<ZwpTabletPadV2, ()> for State {
-    fn event(
-        _: &mut Self,
-        pad: &ZwpTabletPadV2,
-        event: zwp_tablet_pad_v2::Event,
-        (): &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let zwp_tablet_pad_v2::Event::Removed = event {
-            pad.destroy();
-        }
-    }
-
-    event_created_child!(State, ZwpTabletPadV2, [
-        zwp_tablet_pad_v2::EVT_GROUP_OPCODE => (ZwpTabletPadGroupV2, ()),
-    ]);
-}
-
-impl Dispatch<ZwpTabletPadGroupV2, ()> for State {
-    fn event(
-        _: &mut Self,
-        _: &ZwpTabletPadGroupV2,
-        _: zwp_tablet_pad_group_v2::Event,
-        (): &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-
-    event_created_child!(State, ZwpTabletPadGroupV2, [
-        zwp_tablet_pad_group_v2::EVT_RING_OPCODE => (ZwpTabletPadRingV2, ()),
-        zwp_tablet_pad_group_v2::EVT_STRIP_OPCODE => (ZwpTabletPadStripV2, ()),
-    ]);
-}
-
-delegate_noop!(State: ignore ZwpTabletPadRingV2);
-delegate_noop!(State: ignore ZwpTabletPadStripV2);
 delegate_noop!(State: ignore WlSeat);
 delegate_noop!(State: ZwpTabletManagerV2);
 delegate_noop!(State: WpCursorShapeManagerV1);

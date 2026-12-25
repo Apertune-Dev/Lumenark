@@ -8,8 +8,12 @@ use wayland_client::protocol::wl_compositor::WlCompositor as ClientCompositor;
 use wayland_protocols::wp::tablet::zv2::server::zwp_tablet_manager_v2::{
     self as manager, ZwpTabletManagerV2,
 };
+use wayland_protocols::wp::tablet::zv2::server::zwp_tablet_pad_dial_v2::ZwpTabletPadDialV2;
 use wayland_protocols::wp::tablet::zv2::server::zwp_tablet_pad_group_v2::ZwpTabletPadGroupV2;
-use wayland_protocols::wp::tablet::zv2::server::zwp_tablet_pad_v2::ZwpTabletPadV2;
+use wayland_protocols::wp::tablet::zv2::server::zwp_tablet_pad_ring_v2::ZwpTabletPadRingV2;
+use wayland_protocols::wp::tablet::zv2::server::zwp_tablet_pad_v2::{
+    ButtonState as KeyState, ZwpTabletPadV2,
+};
 use wayland_protocols::wp::tablet::zv2::server::zwp_tablet_seat_v2::ZwpTabletSeatV2;
 use wayland_protocols::wp::tablet::zv2::server::zwp_tablet_tool_v2::{
     ButtonState, Capability, Type, ZwpTabletToolV2,
@@ -23,7 +27,7 @@ use wayland_server::{
 };
 
 use super::*;
-use crate::PenAction;
+use crate::{DialKind, PadAction, PenAction};
 
 const FULL: u32 = 65535;
 
@@ -108,6 +112,7 @@ ignore!(
     ZwpTabletToolV2
 );
 ignore!(ZwpTabletPadV2, ZwpTabletPadGroupV2);
+ignore!(ZwpTabletPadRingV2, ZwpTabletPadDialV2);
 
 /// The window library.
 struct Windows;
@@ -148,7 +153,7 @@ fn start_desktop(socket: UnixStream) -> Sender<Step> {
         let mut handle = display.handle();
         handle.create_global::<Desktop, WlCompositor, _>(4, ());
         handle.create_global::<Desktop, WlSeat, _>(1, ());
-        handle.create_global::<Desktop, ZwpTabletManagerV2, _>(1, ());
+        handle.create_global::<Desktop, ZwpTabletManagerV2, _>(2, ());
         let client = handle.insert_client(socket, Arc::new(())).unwrap();
         let mut desktop = Desktop::default();
         loop {
@@ -164,7 +169,7 @@ fn start_desktop(socket: UnixStream) -> Sender<Step> {
     steps
 }
 
-/// Create a tablet with its keys, and one end of a pen.
+/// Create a tablet and one end of a pen.
 fn add_pen(
     desktop: &Desktop,
     client: &Client,
@@ -178,14 +183,6 @@ fn add_pen(
     seat.tablet_added(&tablet);
     tablet.name("Artist".to_string());
     tablet.done();
-    let pad = client
-        .create_resource::<ZwpTabletPadV2, _, Desktop>(handle, 1, ())
-        .unwrap();
-    seat.pad_added(&pad);
-    let group = client
-        .create_resource::<ZwpTabletPadGroupV2, _, Desktop>(handle, 1, ())
-        .unwrap();
-    pad.group(&group);
     let tool = client
         .create_resource::<ZwpTabletToolV2, _, Desktop>(handle, 1, ())
         .unwrap();
@@ -200,6 +197,57 @@ fn add_pen(
     tool
 }
 
+/// Create a tablet with three keys, a ring, and a dial. The desktop uses the first key itself.
+fn use_pad(desktop: &Desktop, client: &Client, handle: &DisplayHandle) {
+    let seat = desktop.seat.as_ref().unwrap();
+    let tablet = client
+        .create_resource::<ZwpTabletV2, _, Desktop>(handle, 2, ())
+        .unwrap();
+    seat.tablet_added(&tablet);
+    tablet.name("Artist".to_string());
+    tablet.done();
+    let pad = client
+        .create_resource::<ZwpTabletPadV2, _, Desktop>(handle, 2, ())
+        .unwrap();
+    seat.pad_added(&pad);
+    let group = client
+        .create_resource::<ZwpTabletPadGroupV2, _, Desktop>(handle, 2, ())
+        .unwrap();
+    pad.group(&group);
+    group.buttons(
+        [1_u32, 2]
+            .iter()
+            .flat_map(|key| key.to_ne_bytes())
+            .collect(),
+    );
+    let ring = client
+        .create_resource::<ZwpTabletPadRingV2, _, Desktop>(handle, 2, ())
+        .unwrap();
+    group.ring(&ring);
+    let dial = client
+        .create_resource::<ZwpTabletPadDialV2, _, Desktop>(handle, 2, ())
+        .unwrap();
+    group.dial(&dial);
+    group.done();
+    pad.done();
+    // Nothing has the keyboard yet.
+    pad.button(0, 1, KeyState::Pressed);
+    pad.button(0, 1, KeyState::Released);
+    pad.enter(1, &tablet, &desktop.surfaces[0]);
+    pad.button(1, 2, KeyState::Pressed);
+    for angle in [350.0, 20.0] {
+        ring.angle(angle);
+        ring.frame(2);
+    }
+    ring.stop();
+    ring.frame(3);
+    pad.leave(2, &desktop.surfaces[0]);
+    pad.enter(3, &tablet, &desktop.surfaces[2]);
+    dial.delta(-120);
+    dial.delta(-60);
+    dial.frame(4);
+}
+
 /// The next `count` events, in order.
 fn next_events(reader: &Reader, woken: &Receiver<PenWindow>, count: usize) -> Vec<PenEvent> {
     let mut events = Vec::new();
@@ -211,8 +259,18 @@ fn next_events(reader: &Reader, woken: &Receiver<PenWindow>, count: usize) -> Ve
     events
 }
 
-#[test]
-fn test_pen_in_a_window() {
+/// A reader that is connected to a desktop.
+struct Session {
+    reader: Reader,
+    woken: Receiver<PenWindow>,
+    steps: Sender<Step>,
+    /// The one of the window library.
+    queue: EventQueue<Windows>,
+    _surfaces: [super::WlSurface; 3],
+}
+
+/// Open two windows, one of them with a title bar.
+fn start() -> Session {
     let (socket, other) = UnixStream::pair().unwrap();
     let steps = start_desktop(other);
     let connection = Connection::from_socket(socket).unwrap();
@@ -221,8 +279,8 @@ fn test_pen_in_a_window() {
     let compositor: ClientCompositor = globals.bind(&handle, 1..=4, ()).unwrap();
     let main = compositor.create_surface(&handle, SurfaceData::new(None, 1));
     let title_bar = SurfaceData::new(Some(main.clone()), 1);
-    let _title_bar = compositor.create_surface(&handle, title_bar);
-    let _second = compositor.create_surface(&handle, SurfaceData::new(None, 1));
+    let title_bar = compositor.create_surface(&handle, title_bar);
+    let second = compositor.create_surface(&handle, SurfaceData::new(None, 1));
     queue.roundtrip(&mut Windows).unwrap();
 
     let (wake, woken) = channel();
@@ -238,7 +296,24 @@ fn test_pen_in_a_window() {
         is_ready.recv().unwrap()
     };
     while !is_ready() {}
+    Session {
+        reader,
+        woken,
+        steps,
+        queue,
+        _surfaces: [main, title_bar, second],
+    }
+}
 
+#[test]
+fn test_pen_in_a_window() {
+    let Session {
+        reader,
+        woken,
+        steps,
+        mut queue,
+        _surfaces,
+    } = start();
     steps
         .send(Box::new(|desktop, client, handle| {
             let tool = add_pen(desktop, client, handle, Type::Eraser);
@@ -291,4 +366,47 @@ fn test_pen_in_a_window() {
     queue.roundtrip(&mut Windows).unwrap();
     drop(reader);
     queue.roundtrip(&mut Windows).unwrap();
+}
+
+#[test]
+fn test_keys_and_dials() {
+    let session = start();
+    session
+        .steps
+        .send(Box::new(|desktop, client, handle| {
+            use_pad(desktop, client, handle);
+        }))
+        .unwrap();
+    let mut events = Vec::new();
+    while events.len() < 4 {
+        let window = session.woken.recv_timeout(Duration::from_secs(10)).unwrap();
+        events.extend(session.reader.take_pad_events(window));
+    }
+    let expected = [
+        (PenWindow::Main, PadAction::Pressed(2)),
+        (
+            PenWindow::Main,
+            PadAction::Turned {
+                dial: 0,
+                steps: 2.0,
+            },
+        ),
+        (PenWindow::Main, PadAction::Released(2)),
+        (
+            PenWindow::Second,
+            PadAction::Turned {
+                dial: 1,
+                steps: -1.5,
+            },
+        ),
+    ];
+    let actions: Vec<_> = events.iter().map(|e| (e.window, e.action)).collect();
+    assert_eq!(actions, expected);
+    assert!(events.iter().all(|event| event.tablet == "Artist"));
+    let pad = Pad {
+        tablet: "Artist".into(),
+        keys: vec![1, 2],
+        dials: vec![DialKind::Ring, DialKind::Dial],
+    };
+    assert_eq!(session.reader.pads(), [pad]);
 }

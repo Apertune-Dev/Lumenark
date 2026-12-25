@@ -1,4 +1,4 @@
-//! Reads the pens of drawing tablets (ADR-043).
+//! Reads the pens and keys of drawing tablets (ADR-043).
 //!
 //! Desktops on Wayland send pens only to programs that ask for tablets, which the window library
 //! does not do. So without this crate, a pen moves the cursor there, but cannot click. On other
@@ -6,12 +6,15 @@
 //!
 //! All `unsafe` code is in the module for Wayland.
 
+mod pad;
 #[cfg(target_os = "linux")]
 mod tool;
 #[cfg(target_os = "linux")]
 mod wayland;
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+pub use pad::{DialKind, Pad, PadAction, PadEvent};
 
 /// The window that a pen points to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +114,25 @@ impl PenReader {
             let _ = window;
             Vec::new()
         }
+    }
+
+    /// What keys and dials did for a window since the last call, in this order.
+    pub fn take_pad_events(&self, window: PenWindow) -> Vec<PadEvent> {
+        #[cfg(target_os = "linux")]
+        return self.reader.take_pad_events(window);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = window;
+            Vec::new()
+        }
+    }
+
+    /// The tablets with keys or dials. Known as soon as a window of this app has the keyboard.
+    pub fn pads(&self) -> Vec<Pad> {
+        #[cfg(target_os = "linux")]
+        return self.reader.pads();
+        #[cfg(not(target_os = "linux"))]
+        Vec::new()
     }
 
     /// Change the cursor of the pen. Not all desktops can do this.

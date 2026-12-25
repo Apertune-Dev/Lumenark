@@ -284,15 +284,18 @@ impl LumenarkApp {
     }
 
     pub(crate) fn change_repair_size(&mut self, is_larger: bool) {
-        let mut settings = self.current_repair_settings();
-        let range = Repair::RADIUS_RANGE;
         let factor = if is_larger {
             SIZE_FACTOR
         } else {
             1.0 / SIZE_FACTOR
         };
-        settings.radius = (settings.radius * factor).clamp(*range.start(), *range.end());
-        self.set_repair_settings(settings);
+        self.multiply_repair_size(factor);
+    }
+
+    pub(crate) fn multiply_repair_size(&mut self, factor: f32) {
+        let range = Repair::RADIUS_RANGE;
+        let radius = self.repair_radius() * factor;
+        self.set_repair_radius(radius.clamp(*range.start(), *range.end()));
     }
 
     /// Use settings for the selected repair, and for new ones.

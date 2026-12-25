@@ -50,8 +50,9 @@ use crate::second_window::SecondWindow;
 use crate::settings::{Settings, SettingsFile, Tab, default_dock};
 use crate::settings_profiles::SettingsProfiles;
 use crate::settings_window::{SettingsPage, centered};
-use crate::shortcuts::ShortcutAction;
+use crate::shortcuts::{ShortcutAction, take_pressed};
 use crate::sidecar_writer::SidecarWriter;
+use crate::tablet_keys::TabletInput;
 use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::tether::Tether;
 use crate::theme;
@@ -238,6 +239,7 @@ pub struct LumenarkApp {
     pub(crate) focus_mode: Option<FocusMode>,
     pub(crate) second_window: SecondWindow,
     pub(crate) second_screens: SecondScreens,
+    pub(crate) tablet_input: TabletInput,
     pub(crate) main_screen: WindowScreen,
     pub(crate) main_hdr: WindowHdr,
     /// Whether the layers are also shown as nodes.
@@ -343,6 +345,7 @@ impl LumenarkApp {
             look_panel: LookPanel::load(looks_path()),
             node_view_open: false,
             second_screens: SecondScreens::default(),
+            tablet_input: TabletInput::default(),
             second_window: SecondWindow::new(
                 cc.wgpu_render_state.clone(),
                 main_screen.another(),
@@ -1218,18 +1221,18 @@ impl LumenarkApp {
         self.histogram.invalidate();
     }
 
+    pub(crate) fn are_shortcuts_blocked(&self, ctx: &egui::Context) -> bool {
+        // Letters belong to a text field while the user types in it.
+        ctx.text_edit_focused()
+            // Keys must not change photos behind a dialog.
+            || ctx.memory(|memory| memory.top_modal_layer().is_some())
+            // Don't trigger shortcuts while rebinding in settings.
+            || self.settings_window.shortcuts.is_listening()
+    }
+
     /// Handle global keyboard shortcuts.
     pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
-        // Letters belong to a text field while the user types in it.
-        if ctx.text_edit_focused() {
-            return;
-        }
-        // Keys must not change photos behind a dialog.
-        if ctx.memory(|memory| memory.top_modal_layer().is_some()) {
-            return;
-        }
-        // Don't trigger shortcuts while rebinding in settings.
-        if self.settings_window.shortcuts.is_listening() {
+        if self.are_shortcuts_blocked(ctx) {
             return;
         }
         let shortcuts = &self.settings.shortcuts;
@@ -1290,14 +1293,14 @@ impl LumenarkApp {
     }
 
     fn handle_neighbor_shortcuts(&mut self, ctx: &egui::Context) {
-        // They change a slider that has the focus.
-        if ctx.memory(|memory| memory.focused().is_some()) {
-            return;
-        }
+        // On the keyboard, they change a slider that has the focus.
+        let has_focus = ctx.memory(|memory| memory.focused().is_some());
         let shortcuts = &self.settings.shortcuts;
-        if shortcuts.consume(ShortcutAction::PreviousPhoto, ctx) {
+        let is_pressed =
+            |action| take_pressed(action, ctx) || (!has_focus && shortcuts.consume(action, ctx));
+        if is_pressed(ShortcutAction::PreviousPhoto) {
             self.open_neighbor(ctx, -1);
-        } else if shortcuts.consume(ShortcutAction::NextPhoto, ctx) {
+        } else if is_pressed(ShortcutAction::NextPhoto) {
             self.open_neighbor(ctx, 1);
         }
     }
@@ -1841,6 +1844,7 @@ impl eframe::App for LumenarkApp {
         self.handle_watched_photos(ctx);
 
         // Keyboard shortcuts.
+        self.handle_tablet_keys(ctx, false);
         self.handle_keyboard_shortcuts(ctx);
 
         #[cfg(debug_assertions)]

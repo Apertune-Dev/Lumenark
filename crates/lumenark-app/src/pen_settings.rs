@@ -113,6 +113,9 @@ impl LumenarkApp {
         let fingers_move = &mut self.settings.second_window.fingers_move;
         ui.checkbox(fingers_move, "Fingers move and zoom the photo")
             .on_hover_text("Otherwise, they paint. The palm is ignored while a pen is used.");
+
+        next_title(ui, "Keys and dial of the tablet");
+        self.ui_tablet_keys(ui);
     }
 }
 

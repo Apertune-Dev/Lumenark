@@ -69,6 +69,11 @@ impl SettingsWindow {
         self.is_open
     }
 
+    /// Whether the user looks at this page.
+    pub fn shows(&self, page: SettingsPage) -> bool {
+        self.is_open && self.page == page
+    }
+
     pub fn close(&mut self) {
         self.is_open = false;
     }
