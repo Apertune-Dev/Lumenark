@@ -3154,6 +3154,7 @@ dependencies = [
  "async-trait",
  "blake3",
  "chrono",
+ "flate2",
  "image",
  "lumenark-ai",
  "lumenark-catalog",

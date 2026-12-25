@@ -66,6 +66,12 @@ impl LookPanel {
         }
     }
 
+    /// Read the files again after they were changed by something else.
+    pub(crate) fn reload(&mut self, folder: PathBuf) {
+        self.library = LookLibrary::load(folder);
+        self.shown = None;
+    }
+
     /// For the menus of the Library.
     pub(crate) fn imported_profiles(&self) -> Vec<(CameraProfile, Option<String>)> {
         self.library.all_profiles()

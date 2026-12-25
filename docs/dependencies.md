@@ -36,7 +36,7 @@ safe Rust wrappers but are flagged below.
 | TIFF export | `tiff` (no features) | MIT | `image` cannot write EXIF data to TIFF files |
 | WebP export | `image-webp` | MIT OR Apache-2.0 | `image` cannot write XMP to WebP files. Already used by `image` |
 | Lens database | Data of Lensfun in `assets/lensfun/` | CC BY-SA 3.0 | Distortion, color fringes, vignetting. The library (LGPL) is not used (ADR-021) |
-| Reading the lens database | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
+| Reading the lens database, and compressing files in backups (`flate2`) | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
 | Fast resize | `fast_image_resize` | MIT OR Apache-2.0 | SIMD-optimized resizing |
 | Blur / convolution | `imgproc` / custom wgpu | MIT OR Apache-2.0 | GPU-accelerated preferred |
 | Font rasterization (watermarks) | `ab_glyph` | Apache-2.0 | Pure-Rust glyph rasterization for text watermarks on export |

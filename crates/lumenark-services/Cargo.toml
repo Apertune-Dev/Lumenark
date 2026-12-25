@@ -18,6 +18,7 @@ lumenark-plugin = { path = "../lumenark-plugin" }
 async-trait = { workspace = true }
 blake3 = { workspace = true }
 chrono = { workspace = true }
+flate2 = { workspace = true }
 image = { workspace = true }
 mtp-rs = { workspace = true }
 pollster = { workspace = true }

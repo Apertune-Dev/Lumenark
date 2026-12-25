@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tracing::warn;
 
+use crate::add_ons::{Files, RestoredAddOns, write_whole};
 use crate::error::ServiceError;
 use crate::session::ImageSession;
 
-const INDEX: &str = "index.json";
+pub(crate) const INDEX: &str = "index.json";
 
 /// Longest side of the pictures that show looks, in pixels.
 const PREVIEW_SIZE: f32 = 176.0;
@@ -32,6 +33,11 @@ pub struct ImportedLook {
 }
 
 impl ImportedLook {
+    /// Where it is in the folder.
+    fn file_name(&self) -> PathBuf {
+        Path::new(&self.file).with_extension(self.kind.extension())
+    }
+
     /// Whether a profile is for the camera of a photo.
     fn fits(&self, shot: &Shot) -> bool {
         // If nobody knows, the user has to.
@@ -105,6 +111,32 @@ struct Index {
     defaults: Vec<DefaultProfile>,
 }
 
+impl Index {
+    /// Empty if there is none.
+    fn read(folder: &Path) -> std::io::Result<Self> {
+        match std::fs::read(folder.join(INDEX)) {
+            Ok(content) => Ok(serde_json::from_slice(&content)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// The list and all files in it, for a backup. None if the list is damaged, because the catalog
+/// is more important than looks.
+pub(crate) fn stored_files(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+    use std::io::ErrorKind::{InvalidData, UnexpectedEof};
+    let index = match Index::read(folder) {
+        Err(e) if matches!(e.kind(), InvalidData | UnexpectedEof) => {
+            warn!(error = %e, "The list of looks is damaged and not a part of the backup");
+            return Ok(Vec::new());
+        }
+        index => index?,
+    };
+    let files = index.files.iter().map(|look| folder.join(look.file_name()));
+    Ok(files.chain([folder.join(INDEX)]).collect())
+}
+
 /// The same for the whole process, because photos are added in many places.
 static KNOWN: RwLock<Index> = RwLock::new(Index {
     files: Vec::new(),
@@ -120,18 +152,10 @@ pub struct LookLibrary {
 impl LookLibrary {
     /// Find the files in a folder, which does not have to exist, and make them available.
     pub fn load(folder: PathBuf) -> Self {
-        let index = match std::fs::read(folder.join(INDEX)) {
-            Ok(content) => serde_json::from_slice(&content).unwrap_or_else(|e| {
-                warn!(error = %e, "The list of looks is damaged");
-                Index::default()
-            }),
-            Err(e) => {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    warn!(error = %e, "Failed to read the list of looks");
-                }
-                Index::default()
-            }
-        };
+        let index = Index::read(&folder).unwrap_or_else(|e| {
+            warn!(error = %e, "Failed to read the list of looks");
+            Index::default()
+        });
         let library = Self { folder, index };
         library.publish();
         library
@@ -199,13 +223,7 @@ impl LookLibrary {
         }
 
         self.index.files.retain(|known| known.file != look.file);
-        let is_taken = |name: &str| self.shown(look.kind).any(|other| other.name == name);
-        if is_taken(&look.name) {
-            let mut names = (2..).map(|number| format!("{} ({number})", look.name));
-            if let Some(name) = names.find(|name| !is_taken(name)) {
-                look.name = name;
-            }
-        }
+        look.name = self.free_name(&look);
         if let Some(camera) = &look.camera {
             let camera = normalized(camera);
             let is_first = self
@@ -221,6 +239,67 @@ impl LookLibrary {
         self.index.files.push(look.clone());
         self.save()?;
         Ok(look)
+    }
+
+    /// The name of a file, or with a number if another one has it.
+    fn free_name(&self, look: &ImportedLook) -> String {
+        let is_taken = |name: &str| self.shown(look.kind).any(|other| other.name == name);
+        let numbered = (2..).map(|number| format!("{} ({number})", look.name));
+        std::iter::once(look.name.clone())
+            .chain(numbered)
+            .find(|name| !is_taken(name))
+            .unwrap_or_default()
+    }
+
+    /// Add files of a backup that are not there. `with_defaults` also uses its profiles for new
+    /// photos.
+    pub(crate) fn restore(
+        &mut self,
+        files: &Files,
+        with_defaults: bool,
+        report: &mut RestoredAddOns,
+    ) {
+        const LIST: &str = "the list of looks";
+        let index = files.get(INDEX).map(|list| serde_json::from_slice(list));
+        let Some(Ok(index)) = index else {
+            return report.failed.push(LIST.into());
+        };
+        let index: Index = index;
+        for mut look in index.files {
+            let mut known = self.index.files.iter();
+            if known.any(|known| known.file == look.file) && self.path(&look).exists() {
+                continue;
+            }
+            let name = look.file_name();
+            let content = name.to_str().and_then(|name| files.get(name));
+            // This also makes sure that it cannot be written anywhere else.
+            let is_intact = |content: &&Vec<u8>| *blake3::hash(content).to_hex() == *look.file;
+            let written = content
+                .filter(is_intact)
+                .ok_or_else(|| std::io::ErrorKind::InvalidData.into())
+                .and_then(|content| write_whole(&self.path(&look), content));
+            if let Err(e) = written {
+                warn!(name = look.name, error = %e, "Cannot restore a look");
+                report.failed.push(look.name);
+                continue;
+            }
+            self.index.files.retain(|known| known.file != look.file);
+            look.name = self.free_name(&look);
+            self.index.files.push(look);
+            report.added += 1;
+        }
+        if with_defaults {
+            let is_usable = |default: &DefaultProfile| {
+                let file = default.profile.file();
+                file.is_none_or(|file| self.index.files.iter().any(|look| look.file == file))
+            };
+            let defaults = index.defaults.into_iter().filter(is_usable).collect();
+            self.index.defaults = defaults;
+        }
+        if let Err(e) = self.save() {
+            warn!(error = %e, "Cannot save the list of looks");
+            report.failed.push(LIST.into());
+        }
     }
 
     /// Remove a file from the list. Photos that use it stay as they are, but it is not used for
@@ -280,8 +359,7 @@ impl LookLibrary {
     }
 
     fn path(&self, look: &ImportedLook) -> PathBuf {
-        let name = Path::new(&look.file).with_extension(look.kind.extension());
-        self.folder.join(name)
+        self.folder.join(look.file_name())
     }
 }
 

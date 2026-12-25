@@ -41,7 +41,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails
 - **Masks:** gradients, brush, brightness range, color range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
-- **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings and presets, and restoring them
+- **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings, presets, looks, camera profiles, and plugins, and restoring them
 - **Metadata editing:** title, caption, creator, copyright, location, and capture time of one or many photos.
   Creator and copyright can be filled in when importing, and new photos can get a preset and keywords
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
@@ -109,6 +109,7 @@ fallback. There is no release yet.
 | Smooth previews | Previews, layer thumbnails, and the histogram no longer block the window without a graphics card, and the histogram can show only the brightness | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/smooth-previews/)) |
 | Themes | Accent color, spacing, the gray around the photo, and text size can be chosen, saved as themes, and exchanged as files | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/themes/)) |
 | Camera profiles of many photos | Copied edits contain the camera profile, and the Library can change it for all selected photos that can use it | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/copy-camera-profile/)) |
+| Looks and plugins in backups | Backups contain imported looks, camera profiles, and plugins. After restoring, a window lists what photos use but is missing | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/backup-looks-plugins/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -179,10 +180,9 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Camera profiles were tested with made-up files only. Lumenark comes with none for certain cameras, and profiles for three kinds of light use only the first two | Before the first release (needs photos and profiles of real cameras) |
 | Develop presets do not contain the camera profile | Unassigned |
 | Only one look can be used at a time, and only for the whole photo. Imported color tables must have three dimensions (3D LUT) and be made for sRGB | Unassigned |
-| Imported looks and camera profiles are not a part of backups | Unassigned |
 | The color mixer picker and masks for color ranges see the photo without its camera profile | Unassigned |
 | Plugins only add effects. Export formats, AI providers, and tools on the photo are missing | Unassigned |
 | Photos with effects of plugins are rendered on the CPU, so previews are slower | Unassigned |
-| Plugins are not a part of backups, and the example plugins are not a part of releases | Unassigned |
+| The example plugins are not a part of releases | Unassigned |
 | Themes change colors and sizes, but not fonts. Text in graphs and on photos keeps its size when the spacing is compact | Unassigned |
 | The next layer cannot be selected with the keyboard | Unassigned |
