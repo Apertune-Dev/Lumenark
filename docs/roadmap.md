@@ -175,7 +175,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Masks follow the lens correction with small differences: ellipses stay ellipses, and a brush stroke has one width. Masks that shifted in an older version have to be corrected by hand. An assistant (MCP) cannot change the edits of a photo with an ellipse or brush larger than the photo | Unassigned |
 | AVIF exports without HDR are 8-bit only | Accepted limitation of the `image` crate's encoder |
 | Painted masks and subjects must be checked after using a layer template, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
-| The second window has to be opened and placed again after a restart | Unassigned |
+| The second window has to be opened and placed again after a restart | Planned with drawing tablets ([change](../openspec/changes/drawing-tablets/)) |
+| The pressure of pens is not used, and nothing can be edited in the second window. On Linux with Wayland, the pen of a drawing tablet probably cannot click at all | Specified, not started ([change](../openspec/changes/drawing-tablets/)) |
 | Focus points were tested with photos from Canon, Sony, Fujifilm, Olympus, Panasonic, Leica, and Apple, but not from Nikon. Nikon cameras with a mirror store only the number of a point, whose position is not known. Pentax and Ricoh are not supported, and points cannot be shown for photos that another application cropped or turned | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
 | While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |
