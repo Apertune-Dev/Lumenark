@@ -62,6 +62,7 @@ mod tasks;
 #[cfg_attr(windows, path = "no_tether.rs")]
 mod tether;
 mod theme;
+mod theme_settings;
 mod thumbnail_textures;
 mod tool_bar;
 mod watch;

@@ -7,9 +7,9 @@ use eframe::egui::{
 
 use crate::app::LumenarkApp;
 use crate::mask_tools::CanvasTool;
+use crate::theme;
 use lumenark_services::ImageSession;
 
-const HEIGHT: f32 = 28.0;
 const ICON: f32 = 18.0;
 /// The bar shows names next to the icons if it is at least this wide.
 const WIDTH_WITH_NAMES: f32 = 1580.0;
@@ -280,7 +280,8 @@ pub(crate) fn tool_button(
     };
     let text = ui.painter().layout_no_wrap(name.into(), font, color);
     let text_width = if has_name { text.size().x + 5.0 } else { 0.0 };
-    let size = vec2(ICON + 12.0 + text_width, HEIGHT);
+    let height = theme::sized(ui.ctx(), 28.0, 24.0);
+    let size = vec2(ICON + 12.0 + text_width, height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_active, name)

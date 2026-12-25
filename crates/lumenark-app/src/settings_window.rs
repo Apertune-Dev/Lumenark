@@ -6,7 +6,6 @@ use lumenark_services::use_starting_detail;
 use crate::app::{LumenarkApp, Module};
 use crate::settings::default_dock;
 use crate::shortcut_settings::ShortcutEditor;
-use crate::theme::{self, ThemePreset};
 
 const PAGE_LIST_WIDTH: f32 = 130.0;
 
@@ -14,6 +13,7 @@ const PAGE_LIST_WIDTH: f32 = 130.0;
 pub(crate) enum SettingsPage {
     #[default]
     General,
+    Appearance,
     Import,
     Metadata,
     Color,
@@ -25,8 +25,9 @@ pub(crate) enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::General,
+        Self::Appearance,
         Self::Import,
         Self::Metadata,
         Self::Color,
@@ -40,6 +41,7 @@ impl SettingsPage {
     fn name(self) -> &'static str {
         match self {
             Self::General => "General",
+            Self::Appearance => "Appearance",
             Self::Import => "Import",
             Self::Metadata => "Metadata",
             Self::Color => "Screen and print",
@@ -155,6 +157,7 @@ impl LumenarkApp {
     fn ui_settings_page(&mut self, ui: &mut egui::Ui, page: SettingsPage) {
         match page {
             SettingsPage::General => self.ui_general_page(ui),
+            SettingsPage::Appearance => self.ui_appearance_page(ui),
             SettingsPage::Import => self.ui_import_page(ui),
             SettingsPage::Metadata => {
                 title(ui, "Creator and copyright");
@@ -192,17 +195,6 @@ impl LumenarkApp {
         title(ui, "Settings profile");
         ui.weak("Different sets of settings, for example for home and for a studio.");
         self.ui_settings_profiles(ui);
-
-        next_title(ui, "Theme");
-        ui.horizontal(|ui| {
-            for preset in ThemePreset::all() {
-                let is_used = self.settings.theme == *preset;
-                if ui.selectable_label(is_used, preset.name()).clicked() {
-                    self.settings.theme = *preset;
-                    theme::apply_preset(ui.ctx(), *preset);
-                }
-            }
-        });
 
         next_title(ui, "Start with");
         ui.horizontal(|ui| {

@@ -4,6 +4,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Vec2, pos2, vec2};
 use lumenark_image::View;
 
 use crate::preview::Frame;
+use crate::theme;
 
 /// Part of the canvas an image fills when fitted.
 const FIT_MARGIN: f32 = 0.95;
@@ -64,10 +65,12 @@ impl ImageCanvas {
     pub fn ui_empty(ui: &mut egui::Ui) -> bool {
         let area = ui.available_rect_before_wrap();
         ui.painter()
-            .rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+            .rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
         ui.vertical_centered(|ui| {
             ui.add_space(area.height() * 0.4);
-            ui.label(egui::RichText::new("No photo is open").weak().size(16.0));
+            let color = theme::canvas_text_color(ui.ctx());
+            let text = egui::RichText::new("No photo is open");
+            ui.label(text.color(color).size(16.0));
             ui.add_space(8.0);
             ui.button("Choose one in the library").clicked()
         })
@@ -89,7 +92,7 @@ impl ImageCanvas {
         let clicked = self.handle_input(ui, area, image_size);
 
         let painter = ui.painter_at(area);
-        painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+        painter.rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
 
         let pixels_per_point = ui.ctx().pixels_per_point();
         let image_rect = self.image_rect(area, image_size);
@@ -121,7 +124,7 @@ impl ImageCanvas {
         let clicked = self.handle_input(ui, area, image_size);
 
         let painter = ui.painter_at(area);
-        painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+        painter.rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
 
         let pixels_per_point = ui.ctx().pixels_per_point();
         let image_rect = self.image_rect(area, image_size);

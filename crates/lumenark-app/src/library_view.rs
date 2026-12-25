@@ -17,6 +17,7 @@ use crate::library_details::KeywordEditor;
 use crate::library_pairs::PairQuestion;
 use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
 use crate::screen_map::ScreenMap;
+use crate::theme;
 use crate::thumbnail_textures::ThumbnailTextures;
 
 /// Space between photos in the grid.
@@ -543,18 +544,18 @@ impl LumenarkApp {
             egui::Align2::LEFT_TOP,
             label,
             egui::FontId::proportional(12.0),
-            ui.visuals().weak_text_color(),
+            theme::canvas_text_color(ui.ctx()),
         );
     }
 
     /// Render a placeholder for an empty compare side.
     fn ui_compare_placeholder(&self, ui: &mut egui::Ui, area: egui::Rect, text: &str) {
         ui.painter()
-            .rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+            .rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
         ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(area.height() * 0.4);
-                ui.label(text);
+                ui.colored_label(theme::canvas_text_color(ui.ctx()), text);
             });
         });
     }

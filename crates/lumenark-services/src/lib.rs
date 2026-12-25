@@ -65,6 +65,7 @@ mod starting_detail;
 mod step_name;
 #[cfg(unix)]
 mod tethering;
+pub mod theme;
 mod thumbnails;
 mod upright;
 mod usb_camera;

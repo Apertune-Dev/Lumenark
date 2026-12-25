@@ -10,6 +10,7 @@ use lumenark_core::{
     WatermarkConfig, WatermarkPosition, WatermarkSettings,
 };
 use lumenark_image::{Display, ImageError, Profile};
+use lumenark_services::theme::Theme;
 use lumenark_services::{BackupSettings, BitDepth, EncodeOptions, ExportPreset, SidecarSettings};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
@@ -20,7 +21,6 @@ use crate::develop_tabs::DevelopTab;
 use crate::histogram::HistogramStyle;
 use crate::import::ImportSettings;
 use crate::tether::TetherSettings;
-use crate::theme::ThemePreset;
 use crate::watch::WatchSettings;
 
 /// Dockable panel tabs. Canvas is NOT a dock tab — it is a fixed central panel.
@@ -38,7 +38,7 @@ pub struct Settings {
     pub active_profile: Option<String>,
     /// What the app shows first.
     pub start_module: Module,
-    pub theme: ThemePreset,
+    pub theme: Theme,
     /// File format of exports.
     pub export_format: ImageFormat,
     /// JPEG quality of exports, from 1 to 100.
@@ -165,7 +165,7 @@ impl Screen {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: ThemePreset::default(),
+            theme: Theme::default(),
             export_format: ImageFormat::Jpeg,
             export_quality: 90,
             export_16_bits: true,
@@ -502,6 +502,8 @@ impl SettingsFile {
 
 #[cfg(test)]
 mod tests {
+    use lumenark_services::theme::Palette;
+
     use super::*;
 
     #[test]
@@ -541,7 +543,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("new folder/settings.json");
         let (mut file, mut settings) = SettingsFile::load(path.clone());
-        settings.theme = ThemePreset::Light;
+        settings.theme = Theme::built_in(Palette::Light);
         settings.export_quality = 75;
         settings.show_filmstrip = false;
         settings.develop_tab = DevelopTab::Lens;
@@ -563,7 +565,7 @@ mod tests {
         file.save(&settings).unwrap();
 
         let (_, restored) = SettingsFile::load(path);
-        assert_eq!(restored.theme, ThemePreset::Light);
+        assert_eq!(restored.theme, Theme::built_in(Palette::Light));
         assert_eq!(restored.export_quality, 75);
         assert!(!restored.show_filmstrip);
         assert_eq!(restored.develop_tab, DevelopTab::Lens);

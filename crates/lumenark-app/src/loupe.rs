@@ -11,6 +11,7 @@ use crate::app::{LumenarkApp, Module};
 use crate::develop_tabs::DevelopTab;
 use crate::mask_tools::CanvasTool;
 use crate::preview::PreviewTexture;
+use crate::theme;
 
 /// Height in points.
 const HEIGHT: f32 = 150.0;
@@ -97,7 +98,7 @@ impl LumenarkApp {
         let texture = &mut self.loupe.texture;
         let (frame, result) = texture.update(ui.ctx(), &self.renderer, session, view, shown);
         let painter = ui.painter_at(area);
-        painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+        painter.rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
         if let Some(frame) = frame {
             // Aligned to pixels of the screen, which would blur it otherwise.
             let first = (area.center() * scale - size / 2.0).round() / scale;

@@ -13,6 +13,7 @@ use crate::icon;
 use crate::preview::PreviewTexture;
 use crate::screen_map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
+use crate::theme;
 use crate::tool_bar::{Icon, tool_button};
 
 pub(crate) struct SecondWindow {
@@ -157,8 +158,9 @@ impl LumenarkApp {
         let area = ui.available_rect_before_wrap();
         let Some(session) = &self.session else {
             ui.painter()
-                .rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
-            ui.centered_and_justified(|ui| ui.weak("No photo is open"));
+                .rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
+            let color = theme::canvas_text_color(ui.ctx());
+            ui.centered_and_justified(|ui| ui.colored_label(color, "No photo is open"));
             return;
         };
         let geometry = session.graph().geometry;
