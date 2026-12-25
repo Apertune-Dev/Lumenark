@@ -162,13 +162,15 @@ OpenAI-compatible). Users configure routing per capability in settings.
 
 ### 5. MCP server
 
-The `lumenark-mcp` crate is a reusable `rmcp` frontend. Headless Phase 2 serves
-one catalog over stdio with one synchronized owner for the catalog, library,
-and preset stores. It exposes:
+The `lumenark-mcp` crate is a reusable `rmcp` frontend. Headless Phases 2 and 3
+serve one catalog over stdio with one synchronized owner for the catalog,
+library, and preset stores. They expose:
 
-- **Tools:** library search/list/write operations, non-rendering develop graph,
-  preset and layer operations, audit listing, and allowlisted headless settings.
-- **Resources:** actual catalog schema, edit graphs, and develop/export presets.
+- **Tools:** library search/list/write operations, develop graph, preset and
+  layer operations, strict rendered JPEG/PNG previews, audit listing, and
+  allowlisted headless settings.
+- **Resources:** actual catalog schema, edit graphs, rendered JPEG thumbnails,
+  and develop/export presets.
 - **Prompts:** pre-built templates for culling, web-gallery, and batch-retouch
   workflows, with unavailable follow-up tools identified explicitly.
 
@@ -180,11 +182,24 @@ writes or fail closed, and recover interrupted audit rows as `unknown` on
 restart. Smart rules and headless presets load strictly. Library writes go
 through `Library`; closed-graph develop writes validate the complete graph,
 including looks, before history initialization and use the service history path.
-Desktop embedding must share the
-desktop's state owner rather than opening an independent catalog/library, and
-non-cooperating writers must stay closed until ownership or optimistic
-concurrency is shared. Rendering, export/import/AI tools, HTTP authentication,
-remote confirmation, and the app-visible audit viewer are follow-up phases. See `docs/mcp-server.md`, `docs/roadmap.md`, and
+Phase 3 rendering belongs to `lumenark-services`: it owns an image/graph
+snapshot, verifies source identity, strictly decodes RAW without preview
+substitution, strictly renders a bounded view through a complete-ordered-stack
+repair cache in `lumenark-image`, and encodes in memory. The MCP frontend releases the
+catalog state lock before blocking work, serializes active renders, validates
+raw tool arguments against an explicit schema, and returns native image/blob
+payloads without catalog, history, original, export, cache, or audit writes. A
+JSON-span line codec validates exact render numbers before rmcp creates `Value`.
+Its transport wrapper tracks outstanding IDs through response flushes, classifies
+typed and raw custom render requests, measures exact JSON-RPC response frames,
+and closes ambiguous or unechoable sessions instead of emitting an oversized or
+invalid frame.
+
+Desktop embedding must share the desktop's state owner rather than opening an
+independent catalog/library, and non-cooperating writers must stay closed until
+ownership or optimistic concurrency is shared. Export/import/AI tools, HTTP
+authentication, remote confirmation, and the app-visible audit viewer are
+follow-up phases. See `docs/mcp-server.md`, `docs/roadmap.md`, and
 `openspec/specs/mcp-server/spec.md`.
 
 ### 6. Concurrency model

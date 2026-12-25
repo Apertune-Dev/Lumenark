@@ -1,7 +1,7 @@
 //! Image encoding to file.
 
 use std::fs::{File, OpenOptions};
-use std::io::{BufWriter, Seek, Write};
+use std::io::{BufWriter, Cursor, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -67,16 +67,7 @@ pub fn encode_image(
     debug!(path = %path.display(), ?options, "Encoding image");
 
     let format = detect_format(path)?;
-    if !format.is_exportable() {
-        return Err(ImageError::UnsupportedFormat(format.to_string()));
-    }
-    // DNG is a RAW container; exporting to DNG means copying the original
-    // file, not encoding pixels. This is handled in lumenark-services.
-    if format == ImageFormat::Dng {
-        return Err(ImageError::UnsupportedFormat(
-            "DNG export copies the original file; use export_image_with_policy".to_string(),
-        ));
-    }
+    validate_export_format(format)?;
 
     let mut temporary = TemporaryFile::next_to(path)?;
     let mut writer = BufWriter::new(&mut temporary.file);
@@ -92,6 +83,37 @@ pub fn encode_image(
 
     debug!(path = %path.display(), "Image encoded successfully");
     Ok(())
+}
+
+fn validate_export_format(format: ImageFormat) -> Result<(), ImageError> {
+    if !format.is_exportable() {
+        return Err(ImageError::UnsupportedFormat(format.to_string()));
+    }
+    // DNG is a RAW container; exporting to DNG means copying the original
+    // file, not encoding pixels. This is handled in lumenark-services.
+    if format == ImageFormat::Dng {
+        return Err(ImageError::UnsupportedFormat(
+            "DNG export copies the original file; use export_image_with_policy".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Encode an image into memory without creating a temporary or destination file.
+///
+/// The explicit format uses the same color conversion, metadata, and codec
+/// dispatcher as [`encode_image`]. DNG and non-exportable formats are rejected.
+pub fn encode_image_to_memory(
+    image: &LinearImage,
+    metadata: &Metadata,
+    format: ImageFormat,
+    options: EncodeOptions,
+) -> Result<Vec<u8>, ImageError> {
+    validate_export_format(format)?;
+    let mut writer = Cursor::new(Vec::new());
+    write_image(image, metadata, format, options, &mut writer)
+        .map_err(|source| ImageError::EncodeMemory { source })?;
+    Ok(writer.into_inner())
 }
 
 fn write_image(
@@ -335,6 +357,37 @@ mod tests {
         assert!(path.exists());
         let decoded = image::open(&path).unwrap();
         assert_eq!(decoded.width(), 50);
+    }
+
+    #[test]
+    fn test_encode_to_memory_round_trip_and_format_validation() {
+        let image = LinearImage::from(RgbaImage::from_pixel(50, 40, Rgba([0, 255, 0, 128])));
+        for (format, expected) in [
+            (ImageFormat::Jpeg, image::ImageFormat::Jpeg),
+            (ImageFormat::Png, image::ImageFormat::Png),
+        ] {
+            let bytes =
+                encode_image_to_memory(&image, &Metadata::default(), format, with_quality(90))
+                    .unwrap();
+            assert_eq!(image::guess_format(&bytes).unwrap(), expected);
+            let decoded = image::load_from_memory(&bytes).unwrap();
+            assert_eq!((decoded.width(), decoded.height()), (50, 40));
+            let alpha = decoded.to_rgba8().get_pixel(0, 0).0[3];
+            if format == ImageFormat::Png {
+                assert_eq!(alpha, 128);
+            } else {
+                assert_eq!(alpha, 255);
+            }
+        }
+        assert!(matches!(
+            encode_image_to_memory(
+                &image,
+                &Metadata::default(),
+                ImageFormat::Dng,
+                with_quality(90),
+            ),
+            Err(ImageError::UnsupportedFormat(_))
+        ));
     }
 
     #[test]

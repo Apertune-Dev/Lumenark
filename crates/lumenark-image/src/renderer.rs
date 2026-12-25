@@ -63,11 +63,19 @@ struct SmallCopy {
     source: Arc<Source>,
 }
 
+/// Patches are contextual, so strict reuse requires the complete ordered stack.
+struct StrictPatchCache {
+    repairs: Vec<Repair>,
+    patches: Vec<Arc<Patch>>,
+}
+
 /// A decoded photo, ready to render.
 pub struct Photo {
     source: Arc<Source>,
     /// The parts that the latest repairs replaced.
     patches: Mutex<PatchCache>,
+    /// The latest strict stack, including repair order and duplicate multiplicity.
+    strict_patches: Mutex<Option<StrictPatchCache>>,
     /// A copy with patches, only made if the CPU renders repairs.
     repaired: Mutex<Option<RepairedCopy>>,
     /// The latest small copy with patches.
@@ -214,6 +222,7 @@ impl Renderer {
         Photo {
             source: Arc::new(Source::new(image)),
             patches: Mutex::default(),
+            strict_patches: Mutex::default(),
             repaired: Mutex::default(),
             small: Mutex::default(),
             look: look.map(Arc::new),
@@ -292,6 +301,40 @@ impl Renderer {
         let image = self.apply_proof(image);
         let display = self.display();
         Ok(display.convert(&image))
+    }
+
+    /// Render a bounded view in linear light for encoding, before display conversion.
+    ///
+    /// The complete stored graph is planned strictly: unsupported edits and repairs
+    /// without renderable patches are errors, not silently omitted. GPU readback is
+    /// used when available, with CPU fallback for CPU-only plans and GPU failures.
+    /// Alpha remains separate and unmultiplied.
+    pub fn render_view(
+        &self,
+        photo: &Photo,
+        graph: &EditGraph,
+        view: View,
+    ) -> Result<LinearImage, ImageError> {
+        if view.output.contains(&0) {
+            return Err(ImageError::InvalidDimensions {
+                width: view.output[0],
+                height: view.output[1],
+            });
+        }
+        let plan = photo.plan(graph)?;
+        let patches = photo.strict_patches(&graph.repairs)?;
+        if self.has_proof() {
+            let source = photo.repaired_for_patches(&patches, &plan, view);
+            let image = cpu::render_plan(&source, &plan, view)?;
+            return Ok(self.apply_proof(image));
+        }
+        self.on_repaired(photo, &plan, &patches, |gpu, source| {
+            gpu.render_to_image(source, &plan, view)
+        })
+        .unwrap_or_else(|| {
+            let source = photo.repaired_for_patches(&patches, &plan, view);
+            cpu::render_plan(&source, &plan, view)
+        })
     }
 
     /// Render everything the crop contains at full resolution.
@@ -492,6 +535,26 @@ impl Photo {
         cache.patches(self.source.image(), repairs)
     }
 
+    fn strict_patches(&self, repairs: &[Repair]) -> Result<Vec<Arc<Patch>>, ImageError> {
+        let mut cached = self
+            .strict_patches
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(cache) = cached.as_ref()
+            && cache.repairs.as_slice() == repairs
+        {
+            return Ok(cache.patches.clone());
+        }
+        // A fresh computation is required when any position or multiplicity changes:
+        // every patch depends on the complete preceding stack, not just equal values.
+        let patches = PatchCache::strict_patches(self.source.image(), repairs)?;
+        *cached = Some(StrictPatchCache {
+            repairs: repairs.to_vec(),
+            patches: patches.clone(),
+        });
+        Ok(patches)
+    }
+
     /// The photo with patches, for the CPU.
     fn repaired(&self, patches: &[Arc<Patch>]) -> Arc<Source> {
         if patches.is_empty() {
@@ -525,25 +588,30 @@ impl Photo {
     /// The photo with repairs, for a single view. Needs little memory if the view is small.
     fn repaired_for(&self, repairs: &[Repair], plan: &Plan, view: View) -> Arc<Source> {
         let patches = self.patches(repairs);
+        self.repaired_for_patches(&patches, plan, view)
+    }
+
+    /// Apply an already validated patch stack without looking repairs up again.
+    fn repaired_for_patches(&self, patches: &[Arc<Patch>], plan: &Plan, view: View) -> Arc<Source> {
         if patches.is_empty() {
             return Arc::clone(&self.source);
         }
         let rendered = view.before_filters(plan).map_or(view, |(inner, ..)| inner);
         let level = self.source.level_number(rendered);
         if level == 0 {
-            return self.repaired(&patches);
+            return self.repaired(patches);
         }
         let mut small = self.small.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(small) = &*small
             && small.level == level
             && small.patches.len() == patches.len()
-            && changed_areas(&small.patches, &patches).is_empty()
+            && changed_areas(&small.patches, patches).is_empty()
         {
             return Arc::clone(&small.source);
         }
-        let source = Arc::new(self.source.with_repaired_level(level, &patches));
+        let source = Arc::new(self.source.with_repaired_level(level, patches));
         *small = Some(SmallCopy {
-            patches,
+            patches: patches.to_vec(),
             level,
             source: Arc::clone(&source),
         });
@@ -779,5 +847,198 @@ impl Photo {
         let [red, green, blue, _] = pixel.get(0, 0);
         let light = [red, green, blue].map(|value| (value * gain).clamp(0.0, 1.0));
         encode(luminance(light))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use image::{Rgba, RgbaImage};
+    use lumenark_core::ImageId;
+
+    use super::*;
+
+    fn clone_repair(offset: [f32; 2]) -> Repair {
+        Repair {
+            kind: RepairKind::Clone,
+            points: vec![[0.25, 0.5]],
+            radius: 0.08,
+            softness: 0.0,
+            offset,
+        }
+    }
+
+    fn render_repairs(renderer: &Renderer, photo: &Photo, repairs: &[Repair]) -> RgbaImage {
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.repairs = repairs.to_vec();
+        renderer
+            .render_view(photo, &graph, View::full([8, 1]))
+            .unwrap()
+            .to_rgba8()
+    }
+
+    #[test]
+    fn render_view_bounds_output_and_preserves_straight_alpha() {
+        let renderer = Renderer::cpu();
+        let image = RgbaImage::from_pixel(4, 2, Rgba([200, 100, 50, 128]));
+        let photo = renderer.prepare(image, None);
+        let graph = EditGraph::new(ImageId::new());
+        let view = View {
+            output: [2, 1],
+            ..View::full([4, 2])
+        };
+
+        let rendered = renderer.render_view(&photo, &graph, view).unwrap();
+        assert_eq!(rendered.dimensions(), (2, 1));
+        let pixel = rendered.to_rgba8().get_pixel(0, 0).0;
+        assert_eq!(pixel[3], 128);
+        for (actual, expected) in pixel.into_iter().zip([200, 100, 50, 128]) {
+            assert!(actual.abs_diff(expected) <= 1, "{pixel:?}");
+        }
+    }
+
+    #[test]
+    fn render_view_rejects_only_unrenderable_repairs() {
+        let renderer = Renderer::cpu();
+        let image = RgbaImage::from_pixel(200, 100, Rgba([200, 100, 50, 255]));
+        let photo = renderer.prepare(image, None);
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.repairs.push(Repair {
+            kind: RepairKind::Heal,
+            points: vec![[0.3, 0.5]],
+            radius: 0.05,
+            softness: 0.2,
+            offset: [0.1, 0.0],
+        });
+        let view = View {
+            output: [20, 10],
+            ..View::full([200, 100])
+        };
+        assert!(renderer.render_view(&photo, &graph, view).is_ok());
+
+        graph.repairs.push(Repair {
+            kind: RepairKind::Heal,
+            points: vec![[-0.5, 3.0]],
+            radius: 0.02,
+            softness: 0.2,
+            offset: [0.0, 0.0],
+        });
+        assert!(matches!(
+            renderer.render_view(&photo, &graph, view),
+            Err(ImageError::UnrenderableRepair { index: 1 })
+        ));
+        assert!(renderer.preview(&photo, &graph, view, None).is_ok());
+    }
+
+    #[test]
+    fn strict_patch_cache_recomputes_reordered_context() {
+        let renderer = Renderer::cpu();
+        let image = RgbaImage::from_fn(8, 1, |x, _| Rgba([(x as u8 + 1) * 10, 0, 0, 255]));
+        let photo = renderer.prepare(image.clone(), None);
+        let fresh = renderer.prepare(image, None);
+        let a = clone_repair([0.125, 0.0]);
+        let b = clone_repair([-0.125, 0.0]);
+        let warm = render_repairs(&renderer, &photo, &[a.clone(), b.clone()]);
+        assert!(photo.strict_patches(&[]).unwrap().is_empty());
+
+        let expected = render_repairs(&renderer, &fresh, &[b.clone(), a.clone()]);
+        let actual = render_repairs(&renderer, &photo, &[b, a]);
+        assert_eq!(actual, expected);
+        assert_ne!(actual, warm, "the reorder must exercise different pixels");
+    }
+
+    #[test]
+    fn strict_patch_cache_recomputes_after_duplicate_removal() {
+        let renderer = Renderer::cpu();
+        let image = RgbaImage::from_fn(8, 1, |x, _| Rgba([(x as u8 + 1) * 10, 0, 0, 255]));
+        let photo = renderer.prepare(image.clone(), None);
+        let fresh = renderer.prepare(image, None);
+        let a = clone_repair([0.125, 0.0]);
+        let b = clone_repair([-0.125, 0.0]);
+        let warm = render_repairs(&renderer, &photo, &[a.clone(), a.clone(), b.clone()]);
+        assert!(photo.strict_patches(&[]).unwrap().is_empty());
+
+        let expected = render_repairs(&renderer, &fresh, &[a.clone(), b.clone()]);
+        let actual = render_repairs(&renderer, &photo, &[a, b]);
+        assert_eq!(actual, expected);
+        assert_ne!(actual, warm, "the removal must exercise different pixels");
+    }
+
+    #[test]
+    fn strict_patch_cache_reuses_duplicate_occurrences() {
+        let renderer = Renderer::cpu();
+        let image = RgbaImage::from_fn(8, 1, |x, _| Rgba([(x as u8 + 1) * 10, 0, 0, 255]));
+        let photo = renderer.prepare(image, None);
+        let repair = Repair {
+            kind: RepairKind::Clone,
+            points: vec![[0.25, 0.5]],
+            radius: 0.08,
+            softness: 0.0,
+            offset: [0.125, 0.0],
+        };
+        let repairs = vec![repair.clone(), repair];
+
+        let first = photo.strict_patches(&repairs).unwrap();
+        let second = photo.strict_patches(&repairs).unwrap();
+        assert!(!first.is_empty());
+        assert_eq!(first.len(), second.len());
+        for (first, second) in first.iter().zip(&second) {
+            assert!(Arc::ptr_eq(first, second));
+        }
+    }
+
+    #[test]
+    fn render_view_applies_duplicate_repairs_in_order() {
+        let renderer = Renderer::cpu();
+        let image = RgbaImage::from_fn(8, 1, |x, _| Rgba([(x as u8 + 1) * 10, 0, 0, 255]));
+        let photo = renderer.prepare(image, None);
+        let repair = Repair {
+            kind: RepairKind::Clone,
+            points: vec![[0.25, 0.5]],
+            radius: 0.08,
+            softness: 0.0,
+            offset: [0.125, 0.0],
+        };
+        let mut graph = EditGraph::new(ImageId::new());
+        graph.repairs = vec![repair.clone(), repair];
+        let view = View::full([8, 1]);
+
+        // Warm the interactive cache before strict rendering. Strict work must
+        // preserve occurrence order even when equal cache keys are present.
+        assert!(renderer.preview(&photo, &graph, view, None).is_ok());
+        let first = renderer
+            .render_view(&photo, &graph, view)
+            .unwrap()
+            .to_rgba8();
+        let second = renderer
+            .render_view(&photo, &graph, view)
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(first, second);
+        for (actual, expected) in first
+            .pixels()
+            .map(|pixel| pixel[0])
+            .zip([10, 40, 40, 40, 50, 60, 70, 80])
+        {
+            assert!(actual.abs_diff(expected) <= 2, "{first:?}");
+        }
+    }
+
+    #[test]
+    fn render_view_rejects_zero_sized_output() {
+        let renderer = Renderer::cpu();
+        let image = RgbaImage::from_pixel(4, 2, Rgba([200, 100, 50, 128]));
+        let photo = renderer.prepare(image, None);
+        let graph = EditGraph::new(ImageId::new());
+        let view = View {
+            output: [0, 1],
+            ..View::full([4, 2])
+        };
+        assert!(matches!(
+            renderer.render_view(&photo, &graph, view),
+            Err(ImageError::InvalidDimensions {
+                width: 0,
+                height: 1
+            })
+        ));
     }
 }

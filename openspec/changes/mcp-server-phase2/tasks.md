@@ -40,6 +40,7 @@
 ## Explicit follow-up phases
 
 - [ ] Add side-effect-free rendering, thumbnail blobs, and `develop_export_render`
+  (active in [Phase 3](../mcp-server-phase3/))
 - [ ] Persist camera/lens metadata and add those search filters/thumbnails
 - [ ] Add export/import job registry and safe job tools
 - [ ] Add shared AI routing, consent, providers, and AI tools

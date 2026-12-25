@@ -22,6 +22,12 @@ pub enum ImageError {
         source: image::ImageError,
     },
 
+    #[error("Failed to encode image in memory: {source}")]
+    EncodeMemory {
+        #[source]
+        source: image::ImageError,
+    },
+
     #[error("Unsupported image format: {0}")]
     UnsupportedFormat(String),
 
@@ -42,6 +48,9 @@ pub enum ImageError {
 
     #[error("The profile or look “{name}” cannot be used: {message}")]
     LookFile { name: String, message: String },
+
+    #[error("Repair at index {index} has no renderable area in the photo")]
+    UnrenderableRepair { index: usize },
 
     #[error("GPU error: {0}")]
     Gpu(String),

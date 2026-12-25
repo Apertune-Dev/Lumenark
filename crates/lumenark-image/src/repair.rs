@@ -9,6 +9,7 @@ use half::f16;
 use lumenark_core::{Repair, RepairKind};
 
 use crate::color::{Rgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode, encode, multiply, wide_luminance};
+use crate::error::ImageError;
 use crate::linear_image::LinearImage;
 use crate::parallel::for_each_part;
 
@@ -175,9 +176,32 @@ impl PatchCache {
 
     /// The patches of all repairs, the uppermost last.
     pub fn patches(&mut self, photo: &LinearImage, repairs: &[Repair]) -> Vec<Arc<Patch>> {
+        self.patches_detailed(photo, repairs).0
+    }
+
+    /// Compute a fresh strict stack and reject a repair that produced no patches.
+    /// Patch pixels depend on the preceding stack, so callers may reuse the result
+    /// only for a complete identical ordered repair slice, as `Photo` does.
+    pub fn strict_patches(
+        photo: &LinearImage,
+        repairs: &[Repair],
+    ) -> Result<Vec<Arc<Patch>>, ImageError> {
+        let (patches, unrenderable) = Self::default().patches_detailed(photo, repairs);
+        match unrenderable {
+            Some(index) => Err(ImageError::UnrenderableRepair { index }),
+            None => Ok(patches),
+        }
+    }
+
+    /// Return all patches and the first repair index that produced none.
+    fn patches_detailed(
+        &mut self,
+        photo: &LinearImage,
+        repairs: &[Repair],
+    ) -> (Vec<Arc<Patch>>, Option<usize>) {
         if repairs.is_empty() {
             // Often only for a moment, to compare.
-            return Vec::new();
+            return (Vec::new(), None);
         }
         let before = std::mem::take(&mut self.0);
         // What later repairs could have used before, or can use now.
@@ -187,7 +211,8 @@ impl PatchCache {
             .flat_map(|(_, patches)| patches.iter().map(|patch| patch.area))
             .collect();
         let mut all: Vec<Arc<Patch>> = Vec::new();
-        for repair in repairs {
+        let mut unrenderable = None;
+        for (index, repair) in repairs.iter().enumerate() {
             let path = Path::new(repair, photo.dimensions());
             let reads = path.reads();
             let is_current = !changed
@@ -202,10 +227,13 @@ impl PatchCache {
                     patches
                 }
             };
+            if patches.is_empty() && unrenderable.is_none() {
+                unrenderable = Some(index);
+            }
             all.extend(patches.iter().cloned());
             self.0.push((repair.clone(), patches));
         }
-        all
+        (all, unrenderable)
     }
 }
 

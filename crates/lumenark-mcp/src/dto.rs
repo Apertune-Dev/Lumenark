@@ -1,8 +1,10 @@
 //! Serde and JSON-schema types at the MCP boundary.
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use std::borrow::Cow;
+
+use schemars::{JsonSchema, Schema, SchemaGenerator};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Number, Value};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -58,6 +60,186 @@ pub struct SearchResponse {
 pub struct GetImageRequest {
     #[serde(alias = "image_id")]
     pub id: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RenderRequestError {
+    ImageId(String),
+    Options(String),
+}
+
+#[derive(Debug)]
+pub struct DevelopRenderRequest {
+    pub id: String,
+    /// Longest output side. Defaults to 1,024 and accepts 1–2,048.
+    pub max_edge: Option<u32>,
+    /// `jpeg`, `jpg`, or `png`. Defaults to `jpeg`.
+    pub format: Option<String>,
+    /// JPEG quality, 1–100. Defaults to 85 and is rejected for PNG.
+    pub quality: Option<u8>,
+    /// Deserialization keeps raw JSON errors inside the handler's structured boundary.
+    pub(crate) validation_error: Option<RenderRequestError>,
+}
+
+impl JsonSchema for DevelopRenderRequest {
+    fn schema_name() -> Cow<'static, str> {
+        "DevelopRenderRequest".into()
+    }
+
+    fn json_schema(_generator: &mut SchemaGenerator) -> Schema {
+        schemars::json_schema!({
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "minLength": 1,
+                    "maxLength": 128
+                },
+                "image_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "minLength": 1,
+                    "maxLength": 128
+                },
+                "max_edge": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2048,
+                    "default": 1024
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["jpeg", "jpg", "png"],
+                    "default": "jpeg"
+                },
+                "quality": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 85
+                }
+            },
+            "additionalProperties": false,
+            "oneOf": [
+                {"required": ["id"], "not": {"required": ["image_id"]}},
+                {"required": ["image_id"], "not": {"required": ["id"]}}
+            ],
+            "allOf": [{
+                "if": {
+                    "properties": {"format": {"const": "png"}},
+                    "required": ["format"]
+                },
+                "then": {"not": {"required": ["quality"]}}
+            }]
+        })
+    }
+}
+
+/// `normalize_render_input` has already checked the exact lexeme and replaced
+/// every invalid number. Valid zero-fraction forms within these small ranges
+/// therefore convert exactly even when serde_json represents them as `f64`.
+fn json_integer(number: &Number, maximum: u32) -> Option<u32> {
+    if let Some(value) = number.as_u64() {
+        return u32::try_from(value).ok().filter(|value| *value <= maximum);
+    }
+    let value = number.as_f64()?;
+    if !value.is_finite() || value.fract() != 0.0 || value < 0.0 || value > f64::from(maximum) {
+        return None;
+    }
+    // The finite, integral, nonnegative range check above makes this lossless.
+    Some(value as u32)
+}
+
+impl DevelopRenderRequest {
+    fn from_value(value: Value) -> Self {
+        let mut request = Self {
+            id: String::new(),
+            max_edge: None,
+            format: None,
+            quality: None,
+            validation_error: None,
+        };
+        let Value::Object(mut object) = value else {
+            request.reject(RenderRequestError::Options(
+                "render arguments must be an object".to_string(),
+            ));
+            return request;
+        };
+
+        match (object.remove("id"), object.remove("image_id")) {
+            (Some(_), Some(_)) => request.reject(RenderRequestError::ImageId(
+                "use only one of id or image_id".to_string(),
+            )),
+            (Some(value), None) | (None, Some(value)) => match value {
+                Value::String(id) => request.id = id,
+                _ => request.reject(RenderRequestError::ImageId(
+                    "id must be a string".to_string(),
+                )),
+            },
+            (None, None) => {
+                request.reject(RenderRequestError::ImageId("id is required".to_string()))
+            }
+        }
+        match object.remove("max_edge") {
+            None => {}
+            Some(Value::Number(number)) => match json_integer(&number, u32::MAX) {
+                Some(value) => request.max_edge = Some(value),
+                None => request.reject(RenderRequestError::Options(
+                    "max_edge must be an integer between 1 and 2048".to_string(),
+                )),
+            },
+            Some(_) => request.reject(RenderRequestError::Options(
+                "max_edge must be an integer between 1 and 2048, not null or another type"
+                    .to_string(),
+            )),
+        }
+        match object.remove("format") {
+            None => {}
+            Some(Value::String(format)) => request.format = Some(format),
+            Some(_) => request.reject(RenderRequestError::Options(
+                "format must be a string, not null or another type".to_string(),
+            )),
+        }
+        match object.remove("quality") {
+            None => {}
+            Some(Value::Number(number)) => {
+                match json_integer(&number, u32::from(u8::MAX))
+                    .and_then(|value| u8::try_from(value).ok())
+                {
+                    Some(value) => request.quality = Some(value),
+                    None => request.reject(RenderRequestError::Options(
+                        "quality must be an integer between 1 and 100".to_string(),
+                    )),
+                }
+            }
+            Some(_) => request.reject(RenderRequestError::Options(
+                "quality must be an integer between 1 and 100, not null or another type"
+                    .to_string(),
+            )),
+        }
+        if let Some(field) = object.keys().next() {
+            request.reject(RenderRequestError::Options(format!(
+                "unknown field '{field}'"
+            )));
+        }
+        request
+    }
+
+    fn reject(&mut self, error: RenderRequestError) {
+        if self.validation_error.is_none() {
+            self.validation_error = Some(error);
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for DevelopRenderRequest {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Value::deserialize(deserializer).map(Self::from_value)
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -305,4 +487,206 @@ pub struct SettingsGetRequest {
 pub struct SettingsSetRequest {
     pub key: String,
     pub value: Value,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::normalize::decode_normalized_arguments;
+
+    fn decode(value: Value) -> DevelopRenderRequest {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn render_deserialization_preserves_structured_errors() {
+        let options = |message: &str| Some(RenderRequestError::Options(message.to_string()));
+        for (value, expected) in [
+            (
+                json!({"id": "photo", "quality": 256}),
+                options("quality must be an integer between 1 and 100"),
+            ),
+            (
+                json!({"id": "photo", "max_edge": -1}),
+                options("max_edge must be an integer between 1 and 2048"),
+            ),
+            (
+                json!({"id": "photo", "max_edge": 4_294_967_296u64}),
+                options("max_edge must be an integer between 1 and 2048"),
+            ),
+            (
+                json!({"id": "photo", "max_edge": 1024.5}),
+                options("max_edge must be an integer between 1 and 2048"),
+            ),
+            (
+                json!({"id": "photo", "quality": 85.5}),
+                options("quality must be an integer between 1 and 100"),
+            ),
+            (
+                json!({"id": "photo", "max_edge": null}),
+                options("max_edge must be an integer between 1 and 2048, not null or another type"),
+            ),
+            (
+                json!({"id": "photo", "format": null}),
+                options("format must be a string, not null or another type"),
+            ),
+            (
+                json!({"id": "photo", "format": "png", "quality": null}),
+                options("quality must be an integer between 1 and 100, not null or another type"),
+            ),
+            (
+                json!({"id": "photo", "quality": "high"}),
+                options("quality must be an integer between 1 and 100, not null or another type"),
+            ),
+            (
+                json!({"quality": 80}),
+                Some(RenderRequestError::ImageId("id is required".to_string())),
+            ),
+            (
+                json!({"id": 42}),
+                Some(RenderRequestError::ImageId(
+                    "id must be a string".to_string(),
+                )),
+            ),
+            (
+                json!({"id": "a", "image_id": "b"}),
+                Some(RenderRequestError::ImageId(
+                    "use only one of id or image_id".to_string(),
+                )),
+            ),
+            (json!(null), options("render arguments must be an object")),
+        ] {
+            assert_eq!(decode(value).validation_error, expected);
+        }
+    }
+
+    #[test]
+    fn render_schema_and_handler_accept_integral_json_number_forms() {
+        let schema = serde_json::to_value(schemars::schema_for!(DevelopRenderRequest)).unwrap();
+        for (literal, expected_edge, expected_quality) in [
+            (
+                r#"{"id":"00000000-0000-0000-0000-000000000000","max_edge":1024.0,"quality":85.0}"#,
+                1024,
+                85,
+            ),
+            (
+                r#"{"id":"00000000-0000-0000-0000-000000000000","max_edge":1e3,"quality":8.5e1}"#,
+                1000,
+                85,
+            ),
+            (
+                r#"{"id":"00000000-0000-0000-0000-000000000000","max_edge":1.0000000000000000,"quality":100.0000000000000000}"#,
+                1,
+                100,
+            ),
+            (
+                r#"{"id":"00000000-0000-0000-0000-000000000000","max_edge":1000e-3,"quality":85e0}"#,
+                1,
+                85,
+            ),
+        ] {
+            let value: Value = serde_json::from_str(literal).unwrap();
+            for field in ["max_edge", "quality"] {
+                let rules = &schema["properties"][field];
+                let number = value[field].as_f64().unwrap();
+                assert_eq!(rules["type"], json!("integer"));
+                assert!(number.is_finite());
+                assert_eq!(number.fract(), 0.0);
+                assert!(number >= rules["minimum"].as_f64().unwrap());
+                assert!(number <= rules["maximum"].as_f64().unwrap());
+            }
+
+            let request = decode(decode_normalized_arguments(literal));
+            assert_eq!(request.validation_error, None);
+            assert_eq!(request.max_edge, Some(expected_edge));
+            assert_eq!(request.quality, Some(expected_quality));
+        }
+    }
+
+    #[test]
+    fn render_deserialization_rejects_fractions_hidden_by_f64_rounding() {
+        for (literal, field, message) in [
+            (
+                r#"{"id":"photo","max_edge":1.0000000000000001}"#,
+                "max_edge",
+                "max_edge must be an integer between 1 and 2048",
+            ),
+            (
+                r#"{"id":"photo","max_edge":2048.0000000000000001}"#,
+                "max_edge",
+                "max_edge must be an integer between 1 and 2048",
+            ),
+            (
+                r#"{"id":"photo","quality":100.0000000000000001}"#,
+                "quality",
+                "quality must be an integer between 1 and 100",
+            ),
+        ] {
+            let value: Value = serde_json::from_str(literal).unwrap();
+            assert_eq!(value[field].as_f64().unwrap().fract(), 0.0);
+            assert_eq!(
+                decode(decode_normalized_arguments(literal)).validation_error,
+                Some(RenderRequestError::Options(message.to_string()))
+            );
+        }
+    }
+
+    #[test]
+    fn render_schema_contains_only_public_arguments() {
+        let schema = serde_json::to_value(schemars::schema_for!(DevelopRenderRequest)).unwrap();
+        for field in ["id", "image_id", "max_edge", "format", "quality"] {
+            assert!(
+                schema.pointer(&format!("/properties/{field}")).is_some(),
+                "missing {field}: {schema}"
+            );
+        }
+        assert!(schema.pointer("/properties/validation_error").is_none());
+        assert_eq!(schema["additionalProperties"], json!(false));
+        assert_eq!(
+            schema.pointer("/properties/max_edge/minimum"),
+            Some(&json!(1))
+        );
+        assert_eq!(
+            schema.pointer("/properties/max_edge/maximum"),
+            Some(&json!(2048))
+        );
+        assert_eq!(
+            schema.pointer("/properties/quality/maximum"),
+            Some(&json!(100))
+        );
+        assert_eq!(
+            schema.pointer("/properties/format/enum"),
+            Some(&json!(["jpeg", "jpg", "png"]))
+        );
+        assert_eq!(schema.pointer("/oneOf/0/required"), Some(&json!(["id"])));
+        assert_eq!(
+            schema.pointer("/oneOf/1/required"),
+            Some(&json!(["image_id"]))
+        );
+        assert_eq!(
+            schema.pointer("/allOf/0/if/properties/format/const"),
+            Some(&json!("png"))
+        );
+        assert_eq!(
+            schema.pointer("/allOf/0/then/not/required"),
+            Some(&json!(["quality"]))
+        );
+    }
+
+    #[test]
+    fn render_deserialization_accepts_valid_fields_and_alias() {
+        let request = decode(json!({
+            "image_id": "photo",
+            "max_edge": 32,
+            "format": "jpeg",
+            "quality": 80
+        }));
+        assert_eq!(request.validation_error, None);
+        assert_eq!(request.id, "photo");
+        assert_eq!(request.max_edge, Some(32));
+        assert_eq!(request.format.as_deref(), Some("jpeg"));
+        assert_eq!(request.quality, Some(80));
+    }
 }
