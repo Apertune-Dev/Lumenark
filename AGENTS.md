@@ -115,7 +115,7 @@ Guidelines:
 - **Logging:** `tracing` + `tracing-subscriber`
 - **No `unwrap()`** in non-test code (enforced by clippy); propagate errors
 - **Lints:** set in `Cargo.toml` under `[workspace.lints]`. New crates need `[lints] workspace = true`
-- **Unsafe code:** only inside well-documented FFI wrappers (e.g. LibRaw, libgphoto2)
+- **Unsafe code:** only inside well-documented FFI wrappers (e.g. libgphoto2, libheif)
 
 ## Binding Architecture Decisions
 

@@ -164,6 +164,13 @@ jobs:
           sudo apt-get install -y libgphoto2-6t64
           echo "LUMENARK_REQUIRE_GPHOTO2=1" >> "$GITHUB_ENV"
 
+      # The same for libheif, which decodes HEIC photos.
+      - name: Require libheif
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get install -y libheif1 libheif-plugin-libde265
+          echo "LUMENARK_REQUIRE_HEIC=1" >> "$GITHUB_ENV"
+
       - name: Run tests
         run: cargo test --workspace --all-targets --no-fail-fast
 

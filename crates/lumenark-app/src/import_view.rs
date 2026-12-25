@@ -712,8 +712,8 @@ impl ImportSettings {
     }
 
     fn ui_pairs(&mut self, ui: &mut egui::Ui) {
-        let hint = "A RAW and a JPEG file with the same name in the same folder become one photo. \
-                    Lumenark edits the RAW file and keeps the JPEG with it";
+        let hint = "A RAW and a JPEG or HEIC file with the same name in the same folder become one photo. \
+                    Lumenark edits the RAW file and keeps the other one with it";
         ui.checkbox(&mut self.combines_pairs, "Combine RAW and JPEG")
             .on_hover_text(hint);
     }

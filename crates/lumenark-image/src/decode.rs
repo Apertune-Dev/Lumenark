@@ -12,6 +12,7 @@ use tracing::debug;
 use crate::error::ImageError;
 use crate::focus::read_focus;
 use crate::gain_map::GainMap;
+use crate::heif;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::metadata::{ExifInfo, Metadata, read_exif, tiff_profile, tiff_xmp};
@@ -25,14 +26,15 @@ pub struct DecodedImage {
     /// Brightness and contrast for display. Only RAW photos have it.
     pub look: Option<Look>,
     pub metadata: Metadata,
-    /// Brighter highlights for a high dynamic range. Only some JPEG files have them.
+    /// Brighter highlights for a high dynamic range. Only some JPEG, HEIC, and AVIF files have
+    /// them.
     pub gain_map: Option<GainMap>,
 }
 
 /// Decode an image file to linear light.
 ///
-/// JPEG, PNG, TIFF, and RAW files are supported. The image is turned upright if the camera stored
-/// it sideways (EXIF orientation).
+/// JPEG, PNG, TIFF, HEIC, AVIF, and RAW files are supported. The image is turned upright if the camera stored
+/// it sideways.
 pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     if is_raw(path) {
         return decode_raw(path, false);
@@ -43,6 +45,9 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
 /// `with_gain_map` can be left out for what never gets brighter than white.
 fn decode_file(path: &Path, with_gain_map: bool) -> Result<DecodedImage, ImageError> {
     debug!(path = %path.display(), "Decoding image");
+    if heif::is_heif(path)? {
+        return heif::decode(path, with_gain_map);
+    }
     let decode_error = |source| ImageError::Decode {
         path: path.to_path_buf(),
         source,
@@ -149,12 +154,18 @@ pub struct PhotoInfo {
     pub focus: FocusInfo,
     /// XMP inside of the file.
     pub xmp: Option<String>,
+    /// Whether this is a RAW photo whose noise the camera or another app already reduced, like
+    /// Apple ProRAW. It contains finished colors for each pixel.
+    pub is_processed: bool,
 }
 
 /// Read size and metadata. This is much faster than decoding the image.
 pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     if is_raw(path) {
         return raw_info(path);
+    }
+    if heif::is_heif(path)? {
+        return heif::info(path);
     }
     let mut decoder = open_decoder(path)?;
     let exif = read_exif(&mut decoder, path);
@@ -170,6 +181,7 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
             .flatten()
             .or_else(|| tiff_xmp(path))
             .and_then(to_text),
+        is_processed: false,
     })
 }
 

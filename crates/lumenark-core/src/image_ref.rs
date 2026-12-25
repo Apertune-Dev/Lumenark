@@ -50,6 +50,8 @@ pub enum ImageFormat {
     Tiff,
     Webp,
     Avif,
+    /// Photos of iPhones, and of newer cameras. They can also have the extensions `heif` and `hif`.
+    Heic,
     Cr2,
     Cr3,
     Nef,
@@ -66,12 +68,13 @@ pub enum ImageFormat {
 impl ImageFormat {
     /// Every format, for exhaustive tests.
     #[cfg(test)]
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::Jpeg,
         Self::Png,
         Self::Tiff,
         Self::Webp,
         Self::Avif,
+        Self::Heic,
         Self::Cr2,
         Self::Cr3,
         Self::Nef,
@@ -86,9 +89,9 @@ impl ImageFormat {
     ];
 
     /// Extensions of all files that can be opened, in lower case.
-    pub const SUPPORTED_EXTENSIONS: [&str; 16] = [
-        "jpg", "jpeg", "png", "tiff", "tif", "cr2", "cr3", "nef", "nrw", "arw", "srw", "dng",
-        "raf", "orf", "rw2", "pef",
+    pub const SUPPORTED_EXTENSIONS: [&str; 20] = [
+        "jpg", "jpeg", "png", "tiff", "tif", "heic", "heif", "hif", "avif", "cr2", "cr3", "nef",
+        "nrw", "arw", "srw", "dng", "raf", "orf", "rw2", "pef",
     ];
 
     /// Detect format from a file extension or a name produced by [`Self::as_str`].
@@ -102,6 +105,7 @@ impl ImageFormat {
             "tiff" | "tif" => Some(Self::Tiff),
             "webp" => Some(Self::Webp),
             "avif" => Some(Self::Avif),
+            "heic" | "heif" | "hif" => Some(Self::Heic),
             "cr2" => Some(Self::Cr2),
             "cr3" => Some(Self::Cr3),
             "nef" => Some(Self::Nef),
@@ -125,6 +129,7 @@ impl ImageFormat {
             Self::Tiff => "tiff",
             Self::Webp => "webp",
             Self::Avif => "avif",
+            Self::Heic => "heic",
             Self::Cr2 => "cr2",
             Self::Cr3 => "cr3",
             Self::Nef => "nef",
@@ -141,7 +146,10 @@ impl ImageFormat {
 
     /// Whether photos in this format can be opened.
     pub fn is_supported(&self) -> bool {
-        matches!(self, Self::Jpeg | Self::Png | Self::Tiff) || self.is_raw()
+        matches!(
+            self,
+            Self::Jpeg | Self::Png | Self::Tiff | Self::Avif | Self::Heic
+        ) || self.is_raw()
     }
 
     /// Whether photos can be exported to this format.
@@ -156,7 +164,7 @@ impl ImageFormat {
     pub fn is_raw(&self) -> bool {
         !matches!(
             self,
-            Self::Jpeg | Self::Png | Self::Tiff | Self::Webp | Self::Avif
+            Self::Jpeg | Self::Png | Self::Tiff | Self::Webp | Self::Avif | Self::Heic
         )
     }
 }

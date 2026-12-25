@@ -8,6 +8,7 @@ members = [
     "crates/lumenark-plugin",
     "crates/lumenark-tether",
     "crates/lumenark-screen",
+    "crates/lumenark-heif",
     "crates/lumenark-services",
     "crates/lumenark-app",
     "crates/lumenark-mcp",
@@ -42,7 +43,7 @@ rusqlite = { version = "0.44", features = ["backup", "bundled"] }
 
 # Image processing
 # Reads files into memory itself, so `mmap` is not needed.
-flashraw = { version = "0.7", default-features = false, features = ["rayon", "simd"] }
+flashraw = { version = "0.7", default-features = false, features = ["jpegxl", "rayon", "simd"] }
 flate2 = "1"
 half = { version = "2.7", features = ["bytemuck"] }
 moxcms = "0.8"
@@ -53,6 +54,8 @@ jpeg-encoder = "0.7.1"
 avif-serialize = "0.8.6"
 rav1e = { version = "0.8.1", default-features = false, features = ["threading"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp", "avif"] }
+# Decodes AVIF photos (ADR-040). Its assembler code would need `nasm` for building.
+rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8", "bitdepth_16"] }
 # Font rasterization for text watermarks (Apache-2.0, pure Rust).
 ab_glyph = "0.2"
 
@@ -81,12 +84,16 @@ rustix = { version = "1.1.7", features = ["fs"] }
 kamadak-exif = "0.6"
 roxmltree = "0.21"
 mtp-rs = "0.43"
-# Loads libgphoto2 for tethering (ADR-030).
+# Load libgphoto2 for tethering (ADR-030), and libheif for HEIC photos (ADR-040).
 libc = "0.2"
 libloading = "0.8"
 # Asks Windows whether it converts the colors of a screen.
 windows-sys = { version = "0.61", features = [
     "Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_ColorSystem",
+] }
+# Decodes HEIC photos on Windows, same version as in wgpu (ADR-040)
+windows = { version = "0.62", default-features = false, features = [
+    "std", "Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com",
 ] }
 # Asks for the dynamic range of screens on Wayland, same versions as in winit (ADR-037)
 wayland-client = "0.31.11"
@@ -98,11 +105,18 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std", "NSApplication", "NSResponder", "NSView", "NSWindow", "objc2-quartz-core",
 ] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "std", "CFData",
+] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
     "std", "CGColorSpace",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std", "NSArray", "NSEnumerator",
+] }
+# Decodes HEIC photos on macOS (ADR-040)
+objc2-image-io = { version = "0.3.2", default-features = false, features = [
+    "std", "CGImageSource", "objc2-core-graphics",
 ] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
     "std", "CALayer", "CAMetalLayer", "objc2-core-graphics",
@@ -148,6 +162,16 @@ flashraw = { opt-level = 3 }
 flashraw-core = { opt-level = 3 }
 flashraw-codecs = { opt-level = 3 }
 flashraw-formats = { opt-level = 3 }
+rav1d = { opt-level = 3, debug-assertions = false, overflow-checks = false }
+lumenark-heif = { opt-level = 3 }
+jxl-bitstream = { opt-level = 3 }
+jxl-coding = { opt-level = 3 }
+jxl-color = { opt-level = 3 }
+jxl-frame = { opt-level = 3 }
+jxl-grid = { opt-level = 3 }
+jxl-modular = { opt-level = 3 }
+jxl-render = { opt-level = 3 }
+jxl-vardct = { opt-level = 3 }
 
 [profile.release]
 lto = "thin"

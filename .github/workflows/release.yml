@@ -311,6 +311,8 @@ jobs:
           Requires:       vulkan-loader, hicolor-icon-theme
           # Only for tethering
           Recommends:     libgphoto2
+          # Only for HEIC photos. The decoder is in RPM Fusion, and is skipped without it
+          Recommends:     libheif, libheif-freeworld
 
           %description
           Lumenark is an open-source, cross-platform RAW photo editor
