@@ -244,7 +244,9 @@ Items marked **⚠️** require license review before inclusion:
 - **lcms2**: MIT licensed — fully compatible with Apache-2.0.
 - **lensfun**: The library is under the LGPLv3 and not used. The database is under
   CC BY-SA 3.0. It is a separate work in `assets/lensfun/` with its license and a notice,
-  so the license does not extend to the code (ADR-021).
+  so the license does not extend to the code (ADR-021). User-imported XML profiles are
+  separate user data, not bundled or automatically downloaded components; their terms
+  remain with their providers, and users must ensure that their intended use is allowed.
 - **Slint**: GPLv3/commercial dual license — **incompatible** with Apache-2.0.
   Was evaluated and rejected during UI framework selection.
 

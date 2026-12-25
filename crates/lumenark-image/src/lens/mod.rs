@@ -4,8 +4,9 @@ mod database;
 mod name;
 mod warp;
 
-pub use database::{Lens, LensDatabase};
+pub use database::{Lens, LensDatabase, LensImportReport, MAX_IMPORT_NODES};
 pub(crate) use warp::Warp;
+pub use warp::validate_lens_correction;
 
 /// What a camera stored about itself and its lens.
 #[derive(Debug, Clone, Default, PartialEq)]

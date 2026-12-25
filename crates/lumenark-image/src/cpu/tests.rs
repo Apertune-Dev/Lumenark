@@ -240,13 +240,13 @@ fn test_correcting_a_lens() {
         },
         ..LensCorrection::default()
     };
-    let warp = Warp::new(&lens, [SIZE; 2]).unwrap();
+    let warp = Warp::new(&lens, [SIZE; 2]).unwrap().unwrap();
     // A vertical edge at `EDGE` in the corrected photo.
     const EDGE: f32 = 170.0;
     let mut bent = RgbaImage::from_pixel(SIZE, SIZE, Rgba([0, 0, 0, 255]));
     for y in 0..=SIZE * 4 {
         for x in (EDGE as u32 * 4)..=SIZE * 5 {
-            let ([_, [x, y], _], _) = warp.source([x as f32 / 4.0, y as f32 / 4.0]);
+            let ([_, [x, y], _], _) = warp.source([x as f32 / 4.0, y as f32 / 4.0]).unwrap();
             if x >= 0.0 && y >= 0.0 && (x as u32) < SIZE && (y as u32) < SIZE {
                 bent.put_pixel(x as u32, y as u32, Rgba([255; 4]));
             }

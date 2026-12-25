@@ -385,7 +385,7 @@ impl LumenarkApp {
                 self.show_status(format!("Adding “{name}”…"));
                 self.tasks.run(
                     ctx,
-                    move || Ok(search.run()),
+                    move || search.run(),
                     move |result| TaskResult::TemplatePlaced { id, result },
                 );
             }

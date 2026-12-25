@@ -15,3 +15,7 @@ assets/lensfun/update.sh path/to/lensfun
 ```
 
 Then run the tests. The code of the Lensfun library (LGPL) is not used. See ADR-021.
+
+Profiles that users import are stored separately in the user's data folder. They are not
+part of this bundled database, and importing them does not change their license. Users are
+responsible for having the rights needed to use and share their own profile files.

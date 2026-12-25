@@ -42,6 +42,13 @@ pub struct Shown {
     pub is_unedited: bool,
 }
 
+/// One lens in the searchable list, owned so no database lock escapes the service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LensChoice {
+    pub name: String,
+    pub imported: bool,
+}
+
 /// Finds a subject, which can run on another thread.
 pub struct SubjectSearch {
     photo: Arc<Photo>,
@@ -67,7 +74,7 @@ impl SubjectSearch {
             .find_subject(self.area, &self.lens, &self.repairs);
         Ok(MaskShape::Subject {
             area: self.area,
-            image: image.ok_or(ServiceError::NoSubject)?.into(),
+            image: image?.ok_or(ServiceError::NoSubject)?.into(),
         })
     }
 }
@@ -141,6 +148,15 @@ impl ImageSession {
         self.detected_lens.as_deref()
     }
 
+    /// Match metadata again after importing profiles. This never changes the edits.
+    pub fn refresh_lens_detection(&mut self) {
+        let detected = {
+            let database = LensDatabase::shared();
+            database.find(&self.shot).map(|lens| lens.name.clone())
+        };
+        self.detected_lens = detected;
+    }
+
     /// Correct what the lens did to the photo.
     ///
     /// Call [`finish_step`](Self::finish_step) and [`save`](Self::save) once the
@@ -152,7 +168,7 @@ impl ImageSession {
     /// Use the measured properties of a lens in the database, or none.
     ///
     /// `focal_length` and `aperture` replace missing or wrong values of the camera.
-    /// Returns `false` if there is no usable lens with this name.
+    /// Returns `false` if there is no usable lens with this name or its values are not finite.
     pub fn set_lens_profile(
         &mut self,
         lens: Option<&str>,
@@ -172,7 +188,10 @@ impl ImageSession {
         let Some(lens) = database.named(name, &shot) else {
             return false;
         };
-        self.graph.lens.profile = Some(database.profile(lens, &shot));
+        let Some(profile) = database.profile_checked(lens, &shot, self.photo_size()) else {
+            return false;
+        };
+        self.graph.lens.profile = Some(profile);
         true
     }
 
@@ -210,9 +229,16 @@ impl ImageSession {
     }
 
     /// Names of lenses that contain all words of `query`, the most likely ones first.
-    pub fn search_lenses(&self, query: &str) -> Vec<&'static str> {
-        let lenses = LensDatabase::shared().search(query, &self.shot);
-        lenses.into_iter().map(|lens| lens.name.as_str()).collect()
+    pub fn search_lenses(&self, query: &str) -> Vec<LensChoice> {
+        let database = LensDatabase::shared();
+        database
+            .search(query, &self.shot)
+            .into_iter()
+            .map(|lens| LensChoice {
+                name: lens.name.clone(),
+                imported: lens.is_imported(),
+            })
+            .collect()
     }
 
     /// Prepare to find a subject in an area, given as its top left and bottom right corner
@@ -223,13 +249,13 @@ impl ImageSession {
 
     /// Brightness of the photo without adjustments at a position given as fractions of its
     /// size, for setting up luminance range masks.
-    pub fn luminance_at(&self, position: [f32; 2]) -> f32 {
-        self.photo.luminance_at(position, &self.graph)
+    pub fn luminance_at(&self, position: [f32; 2]) -> Result<f32, ServiceError> {
+        Ok(self.photo.luminance_at(position, &self.graph)?)
     }
 
     /// The color to select with a color range mask at a position given as fractions of the size.
-    pub fn range_color_at(&self, position: [f32; 2]) -> [f32; 3] {
-        self.photo.range_color_at(position, &self.graph)
+    pub fn range_color_at(&self, position: [f32; 2]) -> Result<[f32; 3], ServiceError> {
+        Ok(self.photo.range_color_at(position, &self.graph)?)
     }
 
     /// Render the whole image at full resolution with all edits applied.
@@ -260,16 +286,20 @@ impl ImageSession {
     /// Returns `false` if the photo is too dark there.
     ///
     /// `layer` gets what is missing after the white balance of the background.
-    pub fn pick_white_balance(&mut self, position: [f32; 2], layer: Option<LayerId>) -> bool {
-        let white_balance = self.photo.neutral_white_balance(position, &self.graph);
+    pub fn pick_white_balance(
+        &mut self,
+        position: [f32; 2],
+        layer: Option<LayerId>,
+    ) -> Result<bool, ServiceError> {
+        let white_balance = self.photo.neutral_white_balance(position, &self.graph)?;
         let Some([temperature, tint]) = white_balance else {
-            return false;
+            return Ok(false);
         };
         let base = self.graph.base.white_balance;
         let layer = layer.and_then(|id| self.graph.layer_mut(id));
         if let Some(layer) = layer {
             let LayerType::Adjustments(adjustments) = &mut layer.layer_type else {
-                return false;
+                return Ok(false);
             };
             let rest = |wanted: f32, base: f32| {
                 (wanted - base).clamp(*ADJUSTMENT_RANGE.start(), *ADJUSTMENT_RANGE.end())
@@ -279,22 +309,28 @@ impl ImageSession {
         } else {
             self.graph.base.white_balance = WhiteBalance { temperature, tint };
         }
-        true
+        Ok(true)
     }
 
     /// The color to choose in the mixer of a layer, or of the background, to change what is
     /// at a position. `None` if the photo is grey there.
     ///
     /// The position is given as fractions of the size. Other layers are not considered.
-    pub fn mixer_color_at(&self, position: [f32; 2], layer: Option<LayerId>) -> Option<MixerColor> {
+    pub fn mixer_color_at(
+        &self,
+        position: [f32; 2],
+        layer: Option<LayerId>,
+    ) -> Result<Option<MixerColor>, ServiceError> {
         let (photo, graph) = (&self.photo, &self.graph);
-        match layer.and_then(|id| graph.layer(id)).map(|l| &l.layer_type) {
-            Some(LayerType::Adjustments(adjustments)) => {
-                photo.mixer_color_at(position, graph, Some(&graph.base), adjustments)
-            }
-            Some(LayerType::Group { .. } | LayerType::Effect(_)) => None,
-            None => photo.mixer_color_at(position, graph, None, &graph.base),
-        }
+        Ok(
+            match layer.and_then(|id| graph.layer(id)).map(|l| &l.layer_type) {
+                Some(LayerType::Adjustments(adjustments)) => {
+                    photo.mixer_color_at(position, graph, Some(&graph.base), adjustments)?
+                }
+                Some(LayerType::Group { .. } | LayerType::Effect(_)) => None,
+                None => photo.mixer_color_at(position, graph, None, &graph.base)?,
+            },
+        )
     }
 
     /// Combine all changes since the last call into one step that can be undone.

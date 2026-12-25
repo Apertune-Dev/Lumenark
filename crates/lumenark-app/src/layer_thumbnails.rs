@@ -57,8 +57,8 @@ impl LayerThumbnailCache {
         session: &ImageSession,
         layer_id: LayerId,
         layer_count: usize,
-    ) -> Option<egui::TextureHandle> {
-        self.receive(ctx);
+    ) -> Result<Option<egui::TextureHandle>, TaskError> {
+        self.receive(ctx)?;
         if self.graph.as_ref() != Some(session.graph()) {
             self.graph = Some(session.graph().clone());
             self.revision += 1;
@@ -80,24 +80,38 @@ impl LayerThumbnailCache {
                 revision: self.revision,
             });
         }
-        entry?.texture.clone()
+        Ok(entry.and_then(|entry| entry.texture.clone()))
     }
 
-    fn receive(&mut self, ctx: &egui::Context) {
+    fn receive(&mut self, ctx: &egui::Context) -> Result<(), TaskError> {
         let Some(result) = self.running.as_ref().and_then(|r| r.work.result()) else {
-            return;
+            return Ok(());
         };
         let Some(running) = self.running.take() else {
-            return;
+            return Ok(());
         };
-        let texture = result
-            .ok()
-            .map(|image| ctx.load_texture("layer_thumbnail", image, egui::TextureOptions::LINEAR));
+        let texture = match result {
+            Ok(image) => {
+                Some(ctx.load_texture("layer_thumbnail", image, egui::TextureOptions::LINEAR))
+            }
+            Err(e) => {
+                // Record this revision so the same failure is not retried every frame.
+                self.entries.insert(
+                    running.layer_id,
+                    Entry {
+                        texture: None,
+                        revision: running.revision,
+                    },
+                );
+                return Err(e);
+            }
+        };
         let entry = Entry {
             texture,
             revision: running.revision,
         };
         self.entries.insert(running.layer_id, entry);
+        Ok(())
     }
 
     /// Remove thumbnails for layers that no longer exist.
@@ -136,7 +150,7 @@ fn collect_layer_ids(
 mod tests {
     use std::time::Duration;
 
-    use lumenark_core::ImageId;
+    use lumenark_core::{ImageId, LensProfile};
 
     use super::*;
 
@@ -150,10 +164,15 @@ mod tests {
         let ctx = egui::Context::default();
         let mut cache = LayerThumbnailCache::new();
         let id = LayerId::nil();
-        assert!(cache.get(&ctx, &renderer, &session, id, 0).is_none());
+        assert!(
+            cache
+                .get(&ctx, &renderer, &session, id, 0)
+                .unwrap()
+                .is_none()
+        );
         let mut first = None;
         for _ in 0..500 {
-            first = cache.get(&ctx, &renderer, &session, id, 0);
+            first = cache.get(&ctx, &renderer, &session, id, 0).unwrap();
             if first.is_some() {
                 break;
             }
@@ -164,10 +183,50 @@ mod tests {
 
         session.graph_mut().base.light.exposure = 1.0;
         cache.retain(session.graph());
-        assert!(cache.get(&ctx, &renderer, &session, id, 0) == first);
+        assert!(cache.get(&ctx, &renderer, &session, id, 0).unwrap() == first);
         assert!(cache.running.is_some());
 
         cache.retain(&EditGraph::new(ImageId::new()));
         assert!(cache.entries.contains_key(&id), "the background stays");
+    }
+
+    #[test]
+    fn lens_error_is_returned_once_and_not_retried() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.png");
+        image::RgbImage::new(40, 20).save(&path).unwrap();
+        let renderer = Arc::new(Renderer::cpu());
+        let mut session = lumenark_services::open_image(None, &renderer, &path).unwrap();
+        session.graph_mut().lens.profile = Some(LensProfile {
+            lens: "Damaged saved profile".into(),
+            focal_length: 25.0,
+            aperture: Some(2.8),
+            distortion: None,
+            fringes: None,
+            vignetting: Some([3.4e38, 1e38, -3.4e38]),
+        });
+        session.graph_mut().lens.vignetting_amount = 200.0;
+        let ctx = egui::Context::default();
+        let mut cache = LayerThumbnailCache::new();
+        let id = LayerId::nil();
+
+        let mut failed = false;
+        for _ in 0..500 {
+            match cache.get(&ctx, &renderer, &session, id, 0) {
+                Ok(_) => std::thread::sleep(Duration::from_millis(10)),
+                Err(e) => {
+                    assert!(e.to_string().contains("Lens correction"), "{e}");
+                    failed = true;
+                    break;
+                }
+            }
+        }
+        assert!(failed, "the render error was suppressed");
+        assert!(
+            cache
+                .get(&ctx, &renderer, &session, id, 0)
+                .unwrap()
+                .is_none()
+        );
     }
 }

@@ -46,6 +46,9 @@ pub enum ImageError {
     #[error("Failed to read the lens database: {0}")]
     LensDatabase(String),
 
+    #[error("Lens correction is outside the supported numeric range")]
+    LensCorrection,
+
     #[error("Failed to render the watermark: {0}")]
     Watermark(String),
 

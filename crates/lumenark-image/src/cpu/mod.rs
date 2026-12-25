@@ -6,6 +6,8 @@ mod blend;
 pub(crate) mod filter;
 mod mask;
 
+use std::sync::{Mutex, PoisonError};
+
 use half::f16;
 
 use crate::color::Rgb;
@@ -48,7 +50,7 @@ pub fn render_full(source: &Source, plan: &Plan) -> Result<LinearImage, ImageErr
     }
 
     let image_size = [image.width() as f32, image.height() as f32];
-    let place = View::full(size).sampling(plan, size).place;
+    let place = View::full(size).sampling(plan, size)?.place;
     let mut result = LinearImage::new(image.width(), image.height());
     result.for_each_row(|y, row, backdrops| {
         for (x, pixel) in (0..).zip(row) {
@@ -95,7 +97,7 @@ fn render_tiles(
 pub fn render_plan(source: &Source, plan: &Plan, view: View) -> Result<LinearImage, ImageError> {
     let Some((inner, start, step)) = view.before_filters(plan) else {
         // Filters are left out if they cannot be calculated.
-        return Ok(render_pixels(source, plan, view));
+        return render_pixels(source, plan, view);
     };
     let rendered = render_filtered(source, plan, inner)?;
     let mut output = LinearImage::new(view.output[0], view.output[1]);
@@ -115,7 +117,7 @@ pub fn render_plan(source: &Source, plan: &Plan, view: View) -> Result<LinearIma
 fn render_filtered(source: &Source, plan: &Plan, view: View) -> Result<LinearImage, ImageError> {
     let photo: [u32; 2] = source.image().dimensions().into();
     let image_size = photo.map(|side| side as f32);
-    let sampling = view.sampling(plan, photo);
+    let sampling = view.sampling(plan, photo)?;
     let [x, y] = view.pixel_step();
     let pixel_step = x.min(y);
     // Filters are left out if they cannot be calculated.
@@ -125,7 +127,7 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> Result<LinearIma
         steps: Vec::new(),
         ..plan.clone()
     };
-    let original = render_pixels(source, &unedited, view);
+    let original = render_pixels(source, &unedited, view)?;
     let mut smoothed: Vec<(Filter, LinearImage)> = Vec::new();
     let input = |guide: &LinearImage, x, y| {
         let [r, g, b, _] = guide.get(x, y);
@@ -206,11 +208,11 @@ fn render_filtered(source: &Source, plan: &Plan, view: View) -> Result<LinearIma
 }
 
 /// Run a plan for every pixel, without filters and effects.
-pub fn render_pixels(source: &Source, plan: &Plan, view: View) -> LinearImage {
+pub fn render_pixels(source: &Source, plan: &Plan, view: View) -> Result<LinearImage, ImageError> {
     let image = source.image();
     let image_size = [image.width() as f32, image.height() as f32];
 
-    let sampling = view.sampling(plan, image.dimensions().into());
+    let sampling = view.sampling(plan, image.dimensions().into())?;
     let level = source.level_for(view);
     let level_scale = [
         level.width() as f32 / image_size[0],
@@ -218,10 +220,24 @@ pub fn render_pixels(source: &Source, plan: &Plan, view: View) -> LinearImage {
     ];
 
     let mut output = LinearImage::new(view.output[0], view.output[1]);
+    let failure = Mutex::new(None);
     output.for_each_row(|y, row, backdrops| {
+        if failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+        {
+            return;
+        }
         for (x, pixel) in (0..).zip(row) {
             let position = sampling.position(x, y);
-            let [r, g, b, alpha] = corrected(level, level_scale, &sampling, position);
+            let [r, g, b, alpha] = match corrected(level, level_scale, &sampling, position) {
+                Ok(color) => color,
+                Err(e) => {
+                    *failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(e);
+                    return;
+                }
+            };
             let input = Input {
                 mask: MaskInput {
                     position,
@@ -234,14 +250,25 @@ pub fn render_pixels(source: &Source, plan: &Plan, view: View) -> LinearImage {
             *pixel = to_pixel(run(&plan.steps, input, [r, g, b], backdrops), alpha);
         }
     });
-    output
+    if let Some(e) = failure.into_inner().unwrap_or_else(PoisonError::into_inner) {
+        Err(e)
+    } else {
+        Ok(output)
+    }
 }
 
 fn to_pixel(color: Rgb, alpha: f32) -> Pixel {
     /// Avoids infinity, and NaN after it.
     const HIGHEST: f32 = 65504.0;
 
-    let [r, g, b] = color.map(|light| f16::from_f32(light.min(HIGHEST)));
+    let [r, g, b] = color.map(|light| {
+        let light = if light.is_nan() {
+            0.0
+        } else {
+            light.clamp(-HIGHEST, HIGHEST)
+        };
+        f16::from_f32(light)
+    });
     [r, g, b, f16::from_f32(alpha)]
 }
 
@@ -295,7 +322,12 @@ fn combine(how: &Combine, input: Input, below: Rgb, adjusted: Rgb) -> Rgb {
 }
 
 /// Read the color of a position after correcting the lens.
-fn corrected(level: &LinearImage, scale: [f32; 2], sampling: &Sampling, at: [f32; 2]) -> [f32; 4] {
+fn corrected(
+    level: &LinearImage,
+    scale: [f32; 2],
+    sampling: &Sampling,
+    at: [f32; 2],
+) -> Result<[f32; 4], ImageError> {
     let scaled = |[x, y]: [f32; 2]| [x * scale[0], y * scale[1]];
     let read = |position| {
         let [x, y] = scaled(position);
@@ -317,7 +349,7 @@ fn corrected(level: &LinearImage, scale: [f32; 2], sampling: &Sampling, at: [f32
     let (mut color, gain) = match &sampling.warp {
         None => (read(at), 1.0),
         Some(warp) => {
-            let ([red, green, blue], gain) = warp.source(at);
+            let ([red, green, blue], gain) = warp.source(at)?;
             let mut color = read(green);
             if warp.has_fringes() {
                 color[0] = read_channel(red, 0);
@@ -329,7 +361,7 @@ fn corrected(level: &LinearImage, scale: [f32; 2], sampling: &Sampling, at: [f32
     // Sharp sampling can exceed the range.
     color[3] = color[3].min(1.0);
     let [r, g, b, alpha] = color;
-    [r * gain, g * gain, b * gain, alpha]
+    Ok([r * gain, g * gain, b * gain, alpha])
 }
 
 /// Like `sample`, but keeps details (Catmull-Rom). `values` selects channels.

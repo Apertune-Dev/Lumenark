@@ -16,10 +16,10 @@ fn shot(maker: &str, camera: &str, lens: &str, focal_length: f32, aperture: f32)
     }
 }
 
-fn found(shot: &Shot) -> Option<&'static str> {
+fn found(shot: &Shot) -> Option<String> {
     LensDatabase::shared()
         .find(shot)
-        .map(|lens| lens.name.as_str())
+        .map(|lens| lens.name.clone())
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn test_find_lens_from_metadata() {
         ("", "", "", None),
     ] {
         let shot = shot(maker, camera, lens, 24.0, 4.0);
-        assert_eq!(found(&shot), expected, "{camera} with {lens}");
+        assert_eq!(found(&shot).as_deref(), expected, "{camera} with {lens}");
     }
     assert_eq!(found(&Shot::default()), None);
 }
@@ -119,7 +119,7 @@ fn test_same_results_as_lensfun() {
             profile: Some(database.profile(lens, &shot)),
             ..LensCorrection::default()
         };
-        let mut warp = Warp::new(&correction, [6000, 4000]).unwrap();
+        let mut warp = Warp::new(&correction, [6000, 4000]).unwrap().unwrap();
         // Lensfun changes the size of the center.
         warp.scale = center;
         let mut only_light = warp;
@@ -128,7 +128,7 @@ fn test_same_results_as_lensfun() {
 
         for (index, position) in [[4500.0, 3000.0], [5999.0, 3999.0]].into_iter().enumerate() {
             let is_close = |a: f32, b: f32| (a - b).abs() < 0.6;
-            let ([red, middle, blue], _) = warp.source(position);
+            let ([red, middle, blue], _) = warp.source(position).unwrap();
             let name = &lens.name;
             assert!(is_close(middle[0], green[index][0]), "{name}: {middle:?}");
             assert!(is_close(middle[1], green[index][1]), "{name}: {middle:?}");
@@ -137,7 +137,7 @@ fn test_same_results_as_lensfun() {
                 is_close(blue[0], red_and_blue[index][1]),
                 "{name}: {blue:?}"
             );
-            let (_, gain) = only_light.source(position);
+            let (_, gain) = only_light.source(position).unwrap();
             // Lensfun measures from the center of the first pixel.
             assert!((gain / light[index] - 1.0).abs() < 0.005, "{name}: {gain}");
         }
@@ -213,4 +213,228 @@ fn test_damaged_database() {
     assert!(LensDatabase::parse("<lensdatabase>").is_err());
     let empty = LensDatabase::parse("<lensdatabase><lens/><camera/><mount/></lensdatabase>");
     assert!(empty.unwrap().lenses.is_empty());
+}
+
+fn import_xml() -> String {
+    let lens = |crop_factor, calibration| {
+        format!(
+            "<lens><maker>Example</maker><model>Example 25mm f/2.8</model>\
+             <mount>Example mount</mount><cropfactor>{crop_factor}</cropfactor>\
+             <aspect-ratio>3:2</aspect-ratio><calibration>{calibration}</calibration></lens>"
+        )
+    };
+    format!(
+        "<lensdatabase version=\"2\">{}{}</lensdatabase>",
+        lens(
+            1.0,
+            "<distortion model=\"ptlens\" focal=\"25\" a=\"0.01\" b=\"-0.02\" c=\"0.003\"/>\
+             <distortion model=\"poly3\" focal=\"35\" k1=\"0.01\"/>\
+             <distortion model=\"poly5\" focal=\"50\" k1=\"0.01\" k2=\"0.002\"/>\
+             <tca model=\"linear\" focal=\"25\" kr=\"1.001\" kb=\"0.999\"/>\
+             <tca model=\"poly3\" focal=\"35\" vr=\"1\" cr=\"0.001\" br=\"0.0001\" \
+             vb=\"1\" cb=\"-0.001\" bb=\"0.0001\"/>\
+             <vignetting model=\"pa\" focal=\"25\" aperture=\"2.8\" distance=\"10\" \
+             k1=\"-0.2\" k2=\"0\" k3=\"0\"/>",
+        ),
+        lens(
+            1.5,
+            "<distortion model=\"ptlens\" focal=\"25\" a=\"0.02\" b=\"0\" c=\"0\"/>",
+        ),
+    )
+}
+
+#[test]
+fn test_import_accepts_the_complete_bundled_xml() {
+    let mut xml = String::new();
+    flate2::read::GzDecoder::new(COMPRESSED)
+        .read_to_string(&mut xml)
+        .unwrap();
+    let imported = LensDatabase::parse_import(&xml).unwrap();
+    let bundled = LensDatabase::shared();
+    assert_eq!(imported.lenses.len(), bundled.lenses.len());
+    assert_eq!(imported.cameras.len(), bundled.cameras.len());
+    assert!(imported.lenses.iter().all(Lens::is_imported));
+}
+
+#[test]
+fn test_import_node_limit() {
+    let xml = format!(
+        "<lensdatabase>{}</lensdatabase>",
+        "<ignored/>".repeat(MAX_IMPORT_NODES as usize)
+    );
+    assert!(LensDatabase::parse_import(&xml).is_err());
+}
+
+#[test]
+fn test_import_rejects_invalid_documents() {
+    let valid = import_xml();
+    let unsupported = valid.replace("model=\"poly3\"", "model=\"poly7\"");
+    let non_finite = valid.replace("focal=\"25\"", "focal=\"NaN\"");
+    let missing_aperture = valid.replace(" aperture=\"2.8\"", "");
+    let overflowing_aspect = valid.replace("3:2", "3e38:1e-38");
+    for xml in [
+        "<lensdatabase/>".to_string(),
+        "<profiles/>".to_string(),
+        unsupported,
+        non_finite,
+        missing_aperture,
+        overflowing_aspect,
+        valid.replace("</lens>", ""),
+    ] {
+        assert!(LensDatabase::parse_import(&xml).is_err(), "{xml}");
+    }
+}
+
+#[test]
+fn test_import_rejects_conflicting_same_sensor_measurements() {
+    let xml = import_xml().replace("<cropfactor>1.5</cropfactor>", "<cropfactor>1</cropfactor>");
+    assert!(LensDatabase::parse_import(&xml).is_err());
+}
+
+#[test]
+fn test_imported_camera_matching_is_conservative() {
+    const NAME: &str = "Example 25mm f/2.8";
+    let camera = |mount: &str| {
+        format!(
+            "<camera><maker>Example</maker><model>Example camera</model>\
+             <mount>{mount}</mount><cropfactor>1</cropfactor></camera>"
+        )
+    };
+    let with_cameras = |cameras: String| {
+        import_xml().replace("</lensdatabase>", &format!("{cameras}</lensdatabase>"))
+    };
+    let known = Shot {
+        camera_maker: Some("Example".into()),
+        camera: Some("Example camera".into()),
+        lens: Some(NAME.into()),
+        focal_length: Some(25.0),
+        aperture: Some(2.8),
+        ..Shot::default()
+    };
+
+    // A known camera without adapter data does not fit an unrelated mount.
+    let database = LensDatabase::parse_import(&with_cameras(camera("Unrelated mount"))).unwrap();
+    assert!(database.find(&known).is_none());
+    let unknown = Shot {
+        camera: None,
+        ..known.clone()
+    };
+    assert!(database.find(&unknown).is_some());
+
+    // Disagreeing duplicate camera records are ambiguous.
+    let cameras = format!("{}{}", camera("Mount A"), camera("Mount B"));
+    let database = LensDatabase::parse_import(&with_cameras(cameras)).unwrap();
+    assert!(database.find(&known).is_none());
+
+    // A user-supplied lowercase fixed mount does not bypass lens-name scoring.
+    let xml = with_cameras(camera("fixed"))
+        .replace("<mount>Example mount</mount>", "<mount>fixed</mount>");
+    let database = LensDatabase::parse_import(&xml).unwrap();
+    let unrelated = Shot {
+        lens: Some("A completely different lens".into()),
+        ..known
+    };
+    assert!(database.find(&unrelated).is_none());
+}
+
+#[test]
+fn test_import_names_origins_and_ambiguous_matching() {
+    const NAME: &str = "Example 25mm f/2.8";
+    let shot = Shot {
+        camera_maker: Some("Example".into()),
+        lens: Some(NAME.into()),
+        focal_length: Some(25.0),
+        aperture: Some(2.8),
+        ..Shot::default()
+    };
+    let mut database = LensDatabase::default();
+    let first = database.add_import(LensDatabase::parse_import(&import_xml()).unwrap());
+    assert_eq!(first.added, 2);
+    assert!(first.renamed.is_empty());
+    assert_eq!(
+        database.find(&shot).map(|lens| lens.name.as_str()),
+        Some(NAME)
+    );
+
+    let second = database.add_import(LensDatabase::parse_import(&import_xml()).unwrap());
+    assert_eq!(second.added, 2);
+    assert_eq!(second.renamed, [(NAME.to_string(), format!("{NAME} 2"))]);
+    // Equal metadata matches with different resolved names are not applied automatically.
+    assert!(database.find(&shot).is_none());
+    assert!(database.named(NAME, &shot).is_some());
+    assert!(database.named(&format!("{NAME} 2"), &shot).is_some());
+
+    let choices = database.search("", &shot);
+    assert_eq!(choices.len(), 2);
+    assert!(choices.iter().all(|lens| lens.is_imported()));
+    let profile = database.profile(database.named(NAME, &shot).unwrap(), &shot);
+    assert_eq!(profile.lens, NAME);
+    assert_eq!(profile.focal_length, 25.0);
+    assert!(profile.distortion.is_some());
+    assert!(profile.fringes.is_some());
+    assert!(profile.vignetting.is_some());
+}
+
+#[test]
+fn test_checked_profile_rejects_numeric_overflow() {
+    const NAME: &str = "Example 25mm f/2.8";
+    const SIZE: [u32; 2] = [6000, 4000];
+    let database = LensDatabase::parse_import(&import_xml()).unwrap();
+    let shot = Shot {
+        camera_maker: Some("Example".into()),
+        lens: Some(NAME.into()),
+        focal_length: Some(25.0),
+        aperture: Some(2.8),
+        crop_factor: Some(1.0),
+        ..Shot::default()
+    };
+    let lens = database.named(NAME, &shot).unwrap();
+    assert!(database.profile_checked(lens, &shot, SIZE).is_some());
+
+    let extreme_sensor = Shot {
+        crop_factor: Some(1e-38),
+        ..shot.clone()
+    };
+    assert!(
+        database
+            .profile_checked(lens, &extreme_sensor, SIZE)
+            .is_none()
+    );
+    let non_finite_focal = Shot {
+        focal_length: Some(f32::NAN),
+        ..shot.clone()
+    };
+    assert!(
+        database
+            .profile_checked(lens, &non_finite_focal, SIZE)
+            .is_none()
+    );
+
+    // This is finite in the saved profile but overflows in Warp::source at 50 mm.
+    let xml = import_xml().replace("k1=\"0.01\" k2=\"0.002\"", "k1=\"1e37\" k2=\"0.002\"");
+    let extreme = LensDatabase::parse_import(&xml).unwrap();
+    let poly5_shot = Shot {
+        focal_length: Some(50.0),
+        ..shot.clone()
+    };
+    let lens = extreme.named(NAME, &poly5_shot).unwrap();
+    assert!(extreme.profile_checked(lens, &poly5_shot, SIZE).is_none());
+
+    // Finite coefficients can overflow `light` even when the final gain remains finite.
+    let xml = import_xml().replace(
+        "k1=\"-0.2\" k2=\"0\" k3=\"0\"",
+        "k1=\"0\" k2=\"2e38\" k3=\"2e38\"",
+    );
+    let extreme = LensDatabase::parse_import(&xml).unwrap();
+    let lens = extreme.named(NAME, &shot).unwrap();
+    assert!(extreme.profile_checked(lens, &shot, SIZE).is_none());
+
+    // This overflow occurs only at an interior radius, not at the old boundary samples.
+    let xml = import_xml().replace(
+        "k1=\"-0.2\" k2=\"0\" k3=\"0\"",
+        "k1=\"3.4e38\" k2=\"1e38\" k3=\"-3.4e38\"",
+    );
+    let extreme = LensDatabase::parse_import(&xml).unwrap();
+    let lens = extreme.named(NAME, &shot).unwrap();
+    assert!(extreme.profile_checked(lens, &shot, SIZE).is_none());
 }

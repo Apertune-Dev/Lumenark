@@ -187,7 +187,13 @@ impl LumenarkApp {
         let Some(session) = &self.session else { return };
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
         ui.set_clip_rect(area);
-        let places = session.repair_places();
+        let places = match session.repair_places() {
+            Ok(places) => places,
+            Err(e) => {
+                self.show_error("Failed to place repairs", &e);
+                return;
+            }
+        };
         let repairs = &session.graph().repairs;
         let radii: Vec<_> = repairs.iter().map(|repair| repair.radius).collect();
         let action = self.repair_tool.ui(&ui, area, map, &places, &radii);

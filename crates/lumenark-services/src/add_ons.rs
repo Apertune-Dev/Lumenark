@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use flate2::Compression;
-use flate2::read::GzDecoder;
+use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
 use lumenark_catalog::{Catalog, ExtraFile};
 use lumenark_core::{EditGraph, Layer, LayerType};
@@ -15,11 +15,13 @@ use lumenark_image::look_file_problem;
 use tracing::warn;
 
 use crate::error::ServiceError;
+use crate::lens_profiles::{LensProfileLibrary, MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES};
 use crate::look_library::{self, LookLibrary};
 use crate::plugins::{self, Plugins};
 
 /// Start of the names in a backup.
 const LOOKS: &str = "looks/";
+const LENS_PROFILES: &str = "lens-profiles/";
 const PLUGINS: &str = "plugins/";
 const PACKED: &str = ".gz";
 /// Much more than any file has. A damaged backup must not fill the memory.
@@ -29,10 +31,11 @@ const MAX_SIZE: u64 = 256 << 20;
 #[derive(Debug, Clone)]
 pub struct AddOns {
     pub looks: PathBuf,
+    pub lens_profiles: PathBuf,
     pub plugins: PathBuf,
 }
 
-/// What happened to looks, camera profiles, and plugins when a backup was restored.
+/// What happened to looks, camera profiles, lens profiles, and plugins when a backup was restored.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RestoredAddOns {
     /// How many were added. Those that were there before stay as they are.
@@ -77,21 +80,39 @@ impl AddOns {
     /// Everything for a backup. Compressed, because color tables are long texts.
     pub(crate) fn read(&self) -> Result<Vec<ExtraFile>, ServiceError> {
         let looks = look_library::stored_files(&self.looks)?;
+        // Lens profiles return the exact bytes that were validated, not paths to read again.
+        let profiles = LensProfileLibrary::stored_files(&self.lens_profiles)?;
         let plugins = plugins::stored_files(&self.plugins)?;
-        let looks = looks.into_iter().map(|path| (LOOKS, path));
+        let read_path =
+            |folder: &'static str, path: PathBuf| -> Result<Option<ExtraFile>, ServiceError> {
+                let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                    return Ok(None);
+                };
+                let content = match std::fs::read(&path) {
+                    Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+                    content => content?,
+                };
+                Ok(Some(ExtraFile {
+                    name: format!("{folder}{name}{PACKED}"),
+                    content: pack(&content)?,
+                }))
+            };
         let mut files = Vec::new();
-        for (folder, path) in looks.chain(plugins.into_iter().map(|path| (PLUGINS, path))) {
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            let content = match std::fs::read(&path) {
-                Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                content => content?,
-            };
+        for path in looks {
+            if let Some(file) = read_path(LOOKS, path)? {
+                files.push(file);
+            }
+        }
+        for (name, content) in profiles {
             files.push(ExtraFile {
-                name: format!("{folder}{name}{PACKED}"),
+                name: format!("{LENS_PROFILES}{name}{PACKED}"),
                 content: pack(&content)?,
             });
+        }
+        for path in plugins {
+            if let Some(file) = read_path(PLUGINS, path)? {
+                files.push(file);
+            }
         }
         Ok(files)
     }
@@ -102,7 +123,9 @@ impl AddOns {
             self.looks.join(look_library::INDEX),
             self.plugins.join(plugins::DISABLED),
         ];
-        let paths = [&self.looks, &self.plugins].into_iter().chain(&lists);
+        let paths = [&self.looks, &self.lens_profiles, &self.plugins]
+            .into_iter()
+            .chain(&lists);
         paths
             .filter_map(|path| path.metadata().ok()?.modified().ok())
             .max()
@@ -116,6 +139,17 @@ impl AddOns {
         let looks = unpack_all(files, LOOKS, &mut report);
         if !looks.is_empty() {
             LookLibrary::load(self.looks.clone()).restore(&looks, with_settings, &mut report);
+        }
+        let profiles = unpack_all_limited(
+            files,
+            LENS_PROFILES,
+            &mut report,
+            MAX_LIBRARY_XML_BYTES,
+            MAX_LIBRARY_FILES,
+        );
+        if !profiles.is_empty() {
+            let mut library = LensProfileLibrary::load(self.lens_profiles.clone());
+            library.restore(profiles, &mut report);
         }
         let plugins = unpack_all(files, PLUGINS, &mut report);
         if !plugins.is_empty() {
@@ -202,10 +236,15 @@ pub(crate) fn pack(content: &[u8]) -> std::io::Result<Vec<u8>> {
 }
 
 pub(crate) fn unpack(content: &[u8]) -> std::io::Result<Vec<u8>> {
+    unpack_limited(content, MAX_SIZE)
+}
+
+/// Decode every gzip member and reject trailing data, with a bound on the output.
+pub(crate) fn unpack_limited(content: &[u8], limit: u64) -> std::io::Result<Vec<u8>> {
     let mut unpacked = Vec::new();
-    let mut decoder = GzDecoder::new(content).take(MAX_SIZE + 1);
+    let mut decoder = MultiGzDecoder::new(content).take(limit.saturating_add(1));
     decoder.read_to_end(&mut unpacked)?;
-    if unpacked.len() as u64 > MAX_SIZE {
+    if unpacked.len() as u64 > limit {
         return Err(ErrorKind::FileTooLarge.into());
     }
     Ok(unpacked)
@@ -233,4 +272,73 @@ fn unpack_all(files: &[ExtraFile], folder: &str, report: &mut RestoredAddOns) ->
         }
     }
     unpacked
+}
+
+/// All files of one size-bounded folder. The total includes every decoded member.
+fn unpack_all_limited(
+    files: &[ExtraFile],
+    folder: &str,
+    report: &mut RestoredAddOns,
+    total_limit: u64,
+    file_limit: usize,
+) -> Files {
+    let mut unpacked = Files::new();
+    let mut total = 0u64;
+    let mut count = 0usize;
+    for file in files {
+        let name = file.name.strip_prefix(folder);
+        let Some(name) = name.and_then(|name| name.strip_suffix(PACKED)) else {
+            continue;
+        };
+        if count >= file_limit {
+            report.failed.push(name.to_string());
+            break;
+        }
+        count += 1;
+        let remaining = total_limit.saturating_sub(total);
+        match unpack_limited(&file.content, remaining) {
+            Ok(content) => {
+                total = total.saturating_add(content.len() as u64);
+                unpacked.insert(name.to_string(), content);
+            }
+            Err(e) => {
+                warn!(name, error = %e, "The backup contains a damaged file");
+                report.failed.push(name.to_string());
+                if e.kind() == ErrorKind::FileTooLarge {
+                    break;
+                }
+            }
+        }
+    }
+    unpacked
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // clippy.toml only exempts #[test] functions
+
+    use super::*;
+
+    fn files() -> Vec<ExtraFile> {
+        ["a", "b"]
+            .into_iter()
+            .map(|name| ExtraFile {
+                name: format!("lens-profiles/{name}.gz"),
+                content: pack(b"1234").unwrap(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn limited_unpack_enforces_total_bytes_and_file_count() {
+        let mut report = RestoredAddOns::default();
+        let unpacked = unpack_all_limited(&files(), "lens-profiles/", &mut report, 5, 10);
+        assert_eq!(unpacked.len(), 1);
+        assert_eq!(report.failed.len(), 1);
+
+        let mut report = RestoredAddOns::default();
+        let unpacked = unpack_all_limited(&files(), "lens-profiles/", &mut report, 100, 1);
+        assert_eq!(unpacked.len(), 1);
+        assert_eq!(report.failed.len(), 1);
+    }
 }
