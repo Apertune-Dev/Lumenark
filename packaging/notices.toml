@@ -1,0 +1,240 @@
+# Tool versions are pinned so the committed NOTICE is reproducible. Update the
+# generator, CI installation, and this file together after reviewing the diff.
+cargo-about-version = "0.9.3"
+python-minimum = "3.11"
+
+[[assets]]
+name = "Roboto Regular"
+path = "assets/fonts/Roboto-Regular.ttf"
+license = "Apache-2.0"
+source = "https://github.com/googlefonts/roboto"
+attribution = "Roboto is (c) Google Inc."
+files = [
+    "assets/fonts/LICENSE-Roboto.txt",
+    "assets/fonts/README.md",
+]
+
+[[assets]]
+name = "Lensfun lens database"
+path = "assets/lensfun/lensfun.xml.gz"
+license = "CC BY-SA 3.0"
+source = "https://lensfun.github.io/"
+attribution = "Lens data by the contributors of Lensfun."
+notes = "All source files are combined into one, without indentation. The database date and source commit are recorded in assets/lensfun/README.md and the data itself."
+files = [
+    "assets/lensfun/COPYING.CC_BY-SA_3.0",
+    "assets/lensfun/README.md",
+]
+
+# These notices need explicit paths or a reviewed legacy encoding. Keep exact crate
+# versions and paths explicit. Other harvested source paths are validated and
+# emitted automatically with crate-relative provenance.
+[[crate_files]]
+crate = "rav1e"
+version = "0.8.1"
+path = "PATENTS"
+encoding = "cp1252"
+reason = "The Alliance for Open Media Patent License 1.0 is required for binary redistribution; the upstream PATENTS file is CP1252 and is transcoded to UTF-8 without newline conversion."
+
+[[crate_files]]
+crate = "epaint_default_fonts"
+version = "0.38.1"
+path = "fonts/Hack-Regular.txt"
+reason = "Hack, DejaVu, and Bitstream Vera font notices accompany the bundled epaint default fonts; this nonstandard file is not harvested by cargo-about."
+
+[[crate_files]]
+crate = "epaint_default_fonts"
+version = "0.38.1"
+path = "fonts/emoji-icon-font-mit-license.txt"
+reason = "MIT attribution for the bundled emoji icon font; this nonstandard file is not harvested by cargo-about."
+
+[[crate_files]]
+crate = "epaint_default_fonts"
+version = "0.38.1"
+path = "fonts/egui-icons.txt"
+reason = "Attribution and subset/regeneration notes for the bundled egui icons font; this nonstandard file is not harvested by cargo-about."
+
+# A missing source_path must never silently fall back to an unreviewed SPDX text.
+# Entries pin the exact text and complete sourceless crate set, or the exact
+# unsourced subset of a mixed variant. External fetched paths are rejected.
+[[canonical_fallbacks]]
+id = "Apache-2.0"
+text_sha256 = "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
+reason = "Canonical Apache-2.0 text emitted by cargo-about 0.9.3 for packages without a packaged license file; reviewed against the locked runtime graph. Workspace crates are also covered by the root LICENSE."
+crates = [
+    "ab_glyph 0.2.33",
+    "ab_glyph_rasterizer 0.1.10",
+    "accesskit 0.25.2",
+    "accesskit_atspi_common 0.21.2",
+    "accesskit_consumer 0.39.3",
+    "accesskit_macos 0.27.3",
+    "accesskit_unix 0.24.2",
+    "accesskit_windows 0.35.3",
+    "accesskit_winit 0.34.3",
+    "allocator-api2 0.2.22",
+    "anyhow 1.0.105",
+    "anymap3 1.1.0",
+    "arboard 3.7.0",
+    "async-trait 0.1.92",
+    "blake3 1.8.9",
+    "color 0.3.3",
+    "constant_time_eq 0.6.2",
+    "cranelift-assembler-x64 0.138.2",
+    "cranelift-bitset 0.138.2",
+    "directories 6.0.0",
+    "dirs-sys 0.5.0",
+    "dispatch2 0.3.1",
+    "document-features 0.2.12",
+    "dyn-clone 1.0.20",
+    "dyn-hash 1.0.0",
+    "ecolor 0.38.1",
+    "eframe 0.38.1",
+    "egui 0.38.1",
+    "egui-wgpu 0.38.1",
+    "egui-winit 0.38.1",
+    "egui_system_font_provider 0.38.1",
+    "emath 0.38.1",
+    "enumn 0.1.14",
+    "epaint 0.38.1",
+    "epaint_default_fonts 0.38.1",
+    "erased-serde 0.4.12",
+    "fdeflate 0.3.7",
+    "fearless_simd 1.4.0",
+    "fearless_simd_macros 0.1.0",
+    "glifo 0.5.0",
+    "guillotiere 0.7.0",
+    "half 2.7.1",
+    "ident_case 1.0.1",
+    "image 0.25.10",
+    "image-webp 0.2.5",
+    "inventory 0.3.28",
+    "itoa 1.0.19",
+    "libc 0.2.192",
+    "linebender_resource_handle 0.1.1",
+    "litrs 1.1.0",
+    "lumenark-ai 0.1.0",
+    "lumenark-app 0.1.0",
+    "lumenark-catalog 0.1.0",
+    "lumenark-core 0.1.0",
+    "lumenark-image 0.1.0",
+    "lumenark-mcp 0.1.0",
+    "lumenark-plugin 0.1.0",
+    "lumenark-services 0.1.0",
+    "lumenark-tether 0.1.0",
+    "mach2 0.5.0",
+    "mach2 0.6.0",
+    "miniz_oxide 0.8.9",
+    "miniz_oxide 0.9.1",
+    "naga 30.0.2",
+    "naga 31.0.1",
+    "naga-types 30.0.2",
+    "naga-types 31.0.1",
+    "num_enum 0.7.6",
+    "num_enum_derive 0.7.6",
+    "objc2-app-kit 0.3.2",
+    "objc2-core-foundation 0.3.2",
+    "objc2-core-graphics 0.3.2",
+    "objc2-core-text 0.3.2",
+    "objc2-metal 0.3.2",
+    "objc2-quartz-core 0.3.2",
+    "objc2-uniform-type-identifiers 0.3.2",
+    "owned_ttf_parser 0.25.3",
+    "paste 1.0.15",
+    "pastey 0.1.1",
+    "pastey 0.2.3",
+    "pin-project-lite 0.2.19",
+    "proc-macro2 1.0.107",
+    "proc-macro2-diagnostics 0.10.1",
+    "profiling 1.0.18",
+    "profiling-procmacros 1.0.18",
+    "pulley-interpreter 51.0.2",
+    "pulley-macros 51.0.2",
+    "quote 1.0.47",
+    "rand 0.10.5",
+    "range-alloc 0.1.5",
+    "raw-window-handle 0.6.2",
+    "ref-cast 1.0.27",
+    "ref-cast-impl 1.0.27",
+    "rmcp 3.17.0",
+    "rmcp-macros 3.17.0",
+    "rustc-hash 2.1.5",
+    "rustversion 1.0.23",
+    "ryu 1.0.23",
+    "semver 1.0.28",
+    "serde 1.0.230",
+    "serde_core 1.0.230",
+    "serde_derive 1.0.230",
+    "serde_derive_internals 0.30.0",
+    "serde_json 1.0.157",
+    "serde_repr 0.1.21",
+    "serde_urlencoded 0.7.1",
+    "spirv 0.4.0+sdk-1.4.341.0",
+    "string-interner 0.20.0",
+    "syn 2.0.119",
+    "syn 3.0.10",
+    "sync_wrapper 1.0.3",
+    "thiserror 1.0.69",
+    "thiserror 2.0.21",
+    "thiserror-impl 1.0.69",
+    "thiserror-impl 2.0.21",
+    "tract-extra 0.23.12",
+    "tract-gpu 0.23.12",
+    "tract-transformers 0.23.12",
+    "tract-wgpu 0.23.12",
+    "type-map 0.5.1",
+    "typeid 1.0.3",
+    "unicode-ident 1.0.27",
+    "vello_common 0.4.0",
+    "vello_cpu 0.4.0",
+    "wasmtime-internal-component-util 51.0.2",
+    "wasmtime-internal-core 51.0.2",
+    "wasmtime-internal-jit-icache-coherence 51.0.2",
+    "wasmtime-internal-versioned-export-macros 51.0.2",
+    "wgpu 30.0.2",
+    "wgpu 31.0.1",
+    "wgpu-core 30.0.2",
+    "wgpu-core 31.0.1",
+    "wgpu-core-deps-apple 30.0.2",
+    "wgpu-core-deps-apple 31.0.1",
+    "wgpu-core-deps-linux-android-bsd 31.0.1",
+    "wgpu-core-deps-windows 31.0.1",
+    "wgpu-core-deps-windows-linux-android 30.0.2",
+    "wgpu-hal 30.0.2",
+    "wgpu-hal 31.0.1",
+    "wgpu-naga-bridge 30.0.2",
+    "wgpu-naga-bridge 31.0.1",
+    "wgpu-sync 31.0.1",
+    "wgpu-types 30.0.2",
+    "wgpu-types 31.0.1",
+    "zune-core 0.4.12",
+    "zune-jpeg 0.4.21",
+]
+
+[[canonical_fallbacks]]
+id = "BSL-1.0"
+text_sha256 = "84c6ef3ea9e3254a54d0acf5d3e0c61ae011b8fef7dd6940591cf060e6380a8f"
+reason = "Canonical BSL-1.0 text emitted by cargo-about 0.9.3 for clipboard-win 5.5.0 because its published package omits a license file; reviewed against the locked runtime graph."
+crates = [
+    "clipboard-win 5.5.0",
+]
+
+[[canonical_fallbacks]]
+id = "MIT"
+text_sha256 = "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+reason = "Canonical MIT text emitted by cargo-about 0.9.3 for packages without a packaged license file; reviewed against the locked runtime graph."
+crates = [
+    "block2 0.5.1",
+    "block2 0.6.2",
+    "dispatch 0.2.0",
+    "dpi 0.1.2",
+    "libm 0.2.16",
+    "nom-language 0.1.0",
+    "objc-sys 0.3.5",
+    "objc2 0.5.3",
+    "objc2 0.6.5",
+    "objc2-app-kit 0.2.2",
+    "objc2-encode 4.1.0",
+    "objc2-foundation 0.2.2",
+    "objc2-foundation 0.3.2",
+    "simd_helpers 0.1.1",
+]

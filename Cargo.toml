@@ -142,6 +142,8 @@ targets = [
 installers = ["shell", "powershell", "npm", "homebrew"]
 install-path = "CARGO_HOME"
 install-updater = false
+# LICENSE and README.md are included automatically; add the generated notices.
+include = ["NOTICE"]
 
 [workspace.metadata.dist.github-custom-runners]
 # Dist would use a container with an outdated Rust
