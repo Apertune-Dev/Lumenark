@@ -40,10 +40,10 @@ pub(crate) fn info(path: &Path) -> Result<PhotoInfo, ImageError> {
             location: facts.location,
             ..ExifInfo::default()
         },
+        shot: Shot::default(),
         focus: FocusInfo::default(),
         xmp: None,
         is_processed: false,
-        shot: Shot::default(),
         lens_profile: None,
     })
 }

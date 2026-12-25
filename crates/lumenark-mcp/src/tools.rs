@@ -1,4 +1,4 @@
-//! `rmcp` tool handlers for the Phase 2 headless surface.
+//! `rmcp` tool handlers for the headless MCP surface.
 
 use chrono::NaiveDate;
 use lumenark_catalog::{AuditOutcome, bounded_audit_text};
@@ -19,6 +19,7 @@ use rmcp::{
 use serde_json::Value;
 
 use crate::dto::*;
+use crate::render::{search_item_error, search_preview_job};
 use crate::server::{
     AUDIT_COLLECTION_FIELD_CHARS, AUDIT_RAW_FIELD_CHARS, LumenarkMcp, WriteSuccess, audit_info,
     catalog_error, flag_name, folder_info, internal, invalid, keyword_info, record_session_success,
@@ -28,70 +29,117 @@ use crate::settings::MAX_AUDIT_LIMIT;
 
 #[tool_router(vis = "pub(crate)")]
 impl LumenarkMcp {
-    /// Search the library with text, rating, label, flag, date, and place filters.
+    /// Search the library with text, rating, label, flag, date, camera/lens, and place filters.
     #[tool(
         name = "library_search",
-        description = "Search photos with text and supported structured filters. Camera/lens filters and search thumbnails are not available in Phase 3."
+        description = "Search photos with text and supported structured filters, including camera/lens. Returns bounded inline JPEG thumbnails for the first results on the page; rendering does not write files, history, or audit entries."
     )]
-    fn library_search(
+    async fn library_search(
         &self,
         Parameters(request): Parameters<SearchRequest>,
     ) -> Result<Json<SearchResponse>, ErrorData> {
-        let state = self.lock_state()?;
-        let mut filter = match &request.query {
-            Some(query) => parse_library_query(query).map_err(service_error)?,
-            None => Default::default(),
-        };
-        if let Some(rating) = request.min_rating {
-            if rating > 5 {
-                return Err(invalid("min_rating must be between 0 and 5"));
-            }
-            filter.min_rating = rating;
+        if request.thumbnails.outside_range {
+            return Err(invalid(format!(
+                "thumbnails must be between 0 and {MAX_SEARCH_THUMBNAILS}"
+            )));
         }
-        if let Some(labels) = &request.labels {
-            for label in labels {
-                let label = parse_label(label)?.ok_or_else(|| {
-                    invalid("use the labels filter with a color name, not 'none'")
-                })?;
-                if !filter.labels.contains(&label) {
-                    filter.labels.push(label);
+        let thumbnail_limit = match request.thumbnails.value {
+            Some(value) if value > MAX_SEARCH_THUMBNAILS => {
+                return Err(invalid(format!(
+                    "thumbnails must be between 0 and {MAX_SEARCH_THUMBNAILS}"
+                )));
+            }
+            Some(value) => value as usize,
+            None => DEFAULT_SEARCH_THUMBNAILS as usize,
+        };
+        let (mut images, jobs, total) = {
+            let state = self.lock_state()?;
+            let mut filter = match &request.query {
+                Some(query) => parse_library_query(query).map_err(service_error)?,
+                None => Default::default(),
+            };
+            if let Some(rating) = request.min_rating {
+                if rating > 5 {
+                    return Err(invalid("min_rating must be between 0 and 5"));
+                }
+                filter.min_rating = rating;
+            }
+            if let Some(labels) = &request.labels {
+                for label in labels {
+                    let label = parse_label(label)?.ok_or_else(|| {
+                        invalid("use the labels filter with a color name, not 'none'")
+                    })?;
+                    if !filter.labels.contains(&label) {
+                        filter.labels.push(label);
+                    }
+                }
+            }
+            if let Some(flag) = &request.flag {
+                filter.flag = Some(parse_flag(flag)?);
+            }
+            if let Some(camera) = &request.camera {
+                filter.camera = parse_filter_text(camera, "camera")?;
+            }
+            if let Some(lens) = &request.lens {
+                filter.lens = parse_filter_text(lens, "lens")?;
+            }
+            if let Some(from) = &request.from {
+                filter.from = Some(parse_date(from)?);
+            }
+            if let Some(to) = &request.to {
+                filter.to = Some(parse_date(to)?);
+            }
+            filter.last_days = request.last_days;
+            if let Some(match_any) = request.match_any {
+                filter.match_any = match_any;
+            }
+            let place = match (request.folder_id, request.keyword_id) {
+                (Some(_), Some(_)) => {
+                    return Err(invalid("folder_id and keyword_id are mutually exclusive"));
+                }
+                (Some(id), None) => Place::Folder(FolderId(id)),
+                (None, Some(id)) => Place::Keyword(KeywordId(id)),
+                (None, None) => Place::AllPhotos,
+            };
+            if !state.library.has_place(place) {
+                return Err(invalid("the requested folder or keyword does not exist"));
+            }
+            let ids = state.library.photos(place, &filter);
+            let total = ids.len();
+            let limit = request.limit.unwrap_or(50).clamp(1, 200) as usize;
+            let page: Vec<ImageRef> = ids
+                .iter()
+                .take(limit)
+                .filter_map(|id| state.library.image(*id).cloned())
+                .collect();
+            let images: Vec<ImageSummary> = page.iter().map(image_summary).collect();
+            let jobs = page
+                .iter()
+                .take(thumbnail_limit)
+                .enumerate()
+                .map(|(index, image)| search_preview_job(&state, image.id).map(|job| (index, job)))
+                .collect::<Result<Vec<_>, _>>()?;
+            (images, jobs, total)
+        };
+
+        let mut thumbnails_returned = 0;
+        for (index, job) in jobs {
+            match self.render_search_thumbnail(job).await {
+                Ok(thumbnail) => {
+                    images[index].thumbnail = Some(thumbnail);
+                    thumbnails_returned += 1;
+                }
+                Err(error) => {
+                    images[index].thumbnail_error = Some(search_item_error(error));
                 }
             }
         }
-        if let Some(flag) = &request.flag {
-            filter.flag = Some(parse_flag(flag)?);
-        }
-        if let Some(from) = &request.from {
-            filter.from = Some(parse_date(from)?);
-        }
-        if let Some(to) = &request.to {
-            filter.to = Some(parse_date(to)?);
-        }
-        filter.last_days = request.last_days;
-        if let Some(match_any) = request.match_any {
-            filter.match_any = match_any;
-        }
-        let place = match (request.folder_id, request.keyword_id) {
-            (Some(_), Some(_)) => {
-                return Err(invalid("folder_id and keyword_id are mutually exclusive"));
-            }
-            (Some(id), None) => Place::Folder(FolderId(id)),
-            (None, Some(id)) => Place::Keyword(KeywordId(id)),
-            (None, None) => Place::AllPhotos,
-        };
-        if !state.library.has_place(place) {
-            return Err(invalid("the requested folder or keyword does not exist"));
-        }
-        let ids = state.library.photos(place, &filter);
-        let total = ids.len();
-        let limit = request.limit.unwrap_or(50).clamp(1, 200) as usize;
-        let images = ids
-            .iter()
-            .take(limit)
-            .filter_map(|id| state.library.image(*id))
-            .map(image_summary)
-            .collect();
-        Ok(Json(SearchResponse { images, total }))
+        Ok(Json(SearchResponse {
+            images,
+            total,
+            thumbnail_limit,
+            thumbnails_returned,
+        }))
     }
 
     /// Get metadata, keywords, and an edit-graph summary for one image.
@@ -113,6 +161,7 @@ impl LumenarkMcp {
             .filter(|keyword| state.library.count_with_keyword(keyword.id, &[id]) > 0)
             .map(|keyword| keyword.name.clone())
             .collect();
+        let camera = camera_summary(&image);
         Ok(Json(ImageDetail {
             id: image.id.to_string(),
             filename: image.filename.clone(),
@@ -124,6 +173,7 @@ impl LumenarkMcp {
             label: image.label.map(|label| label.as_str().to_string()),
             flag: flag_name(image.flag).to_string(),
             captured_at: image.captured_at.map(|time| time.to_string()),
+            camera,
             keywords,
             variant: image.variant,
             layer_count: graph.layers.len(),
@@ -737,7 +787,18 @@ fn image_summary(image: &ImageRef) -> ImageSummary {
         captured_at: image.captured_at.map(|time| time.to_string()),
         width: image.width,
         height: image.height,
+        camera: camera_summary(image),
+        thumbnail: None,
+        thumbnail_error: None,
     }
+}
+
+fn camera_summary(image: &ImageRef) -> Option<CameraSummary> {
+    image.camera.as_ref().map(|camera| CameraSummary {
+        maker: camera.maker.clone(),
+        model: camera.model.clone(),
+        lens: camera.lens.clone(),
+    })
 }
 
 fn count_layers(layers: &[Layer]) -> usize {
@@ -745,6 +806,14 @@ fn count_layers(layers: &[Layer]) -> usize {
         .iter()
         .map(|layer| 1 + count_layers(layer.children()))
         .sum()
+}
+
+fn parse_filter_text(value: &str, name: &str) -> Result<String, ErrorData> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(invalid(format!("{name} cannot be empty")));
+    }
+    Ok(value.to_string())
 }
 
 fn parse_label(value: &str) -> Result<Option<ColorLabel>, ErrorData> {
@@ -863,10 +932,16 @@ fn collection_audit_field(value: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{EditGraph, ImageFormat, ImageId};
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use image::{Rgba, RgbaImage};
+    use lumenark_core::{CameraInfo, EditGraph, ImageFormat, ImageId, compute_file_hash};
     use lumenark_services::{DevelopPreset, PresetStore};
 
     use super::*;
+    use crate::render::SEARCH_THUMBNAIL_BYTES;
     use crate::server::PostCommitFailure;
     use crate::settings::McpOptions;
 
@@ -904,6 +979,55 @@ mod tests {
         (catalog, ids)
     }
 
+    fn real_server(
+        read_only: bool,
+        change_second: bool,
+    ) -> (tempfile::TempDir, LumenarkMcp, Vec<ImageId>, Vec<PathBuf>) {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = lumenark_catalog::Catalog::in_memory().unwrap();
+        let mut ids = Vec::new();
+        let mut paths = Vec::new();
+        for (index, name) in ["a.png", "b.png"].into_iter().enumerate() {
+            let path = dir.path().join(name);
+            let shade = 80 + index as u8 * 40;
+            RgbaImage::from_pixel(1000, 500, Rgba([shade, 120, 140, 255]))
+                .save(&path)
+                .unwrap();
+            let hash = compute_file_hash(&path).unwrap();
+            let mut image = ImageRef::new(path.clone(), 1000, 500, ImageFormat::Png, hash);
+            if index == 0 {
+                image.camera = Some(CameraInfo {
+                    maker: Some("Canon".into()),
+                    model: Some("EOS R5".into()),
+                    lens: Some("RF 50mm f/1.2L".into()),
+                });
+            }
+            let id = image.id;
+            let mut graph = EditGraph::new(id);
+            if index == 0 {
+                graph.base.light.exposure = 0.5;
+            }
+            catalog.insert_image_with_graph(&image, &graph).unwrap();
+            ids.push(id);
+            paths.push(path);
+        }
+        if change_second {
+            RgbaImage::from_pixel(1000, 500, Rgba([1, 2, 3, 255]))
+                .save(&paths[1])
+                .unwrap();
+        }
+        let server = LumenarkMcp::with_options(
+            catalog,
+            McpOptions {
+                read_only,
+                ..McpOptions::default()
+            },
+        )
+        .unwrap();
+        server.use_cpu_renderer();
+        (dir, server, ids, paths)
+    }
+
     fn string_ids(ids: &[ImageId]) -> Vec<String> {
         ids.iter().map(ToString::to_string).collect()
     }
@@ -934,6 +1058,229 @@ mod tests {
             };
             offset += relative + field.len();
         }
+    }
+
+    #[tokio::test]
+    async fn search_filters_camera_metadata_and_validates_options() {
+        let (catalog, ids) = test_catalog(&["a.jpg", "b.jpg", "c.jpg"]);
+        for (id, camera) in [
+            (
+                ids[0],
+                CameraInfo {
+                    maker: Some("Canon".into()),
+                    model: Some("EOS R5".into()),
+                    lens: Some("RF 50mm f/1.2L".into()),
+                },
+            ),
+            (
+                ids[1],
+                CameraInfo {
+                    maker: Some("Nikon".into()),
+                    model: Some("Z6".into()),
+                    lens: None,
+                },
+            ),
+        ] {
+            let (image, _) = catalog.get_image(id).unwrap();
+            catalog
+                .update_file_info(
+                    &image.path,
+                    [image.width, image.height],
+                    (image.captured_at, image.has_capture_time),
+                    Some(&camera),
+                )
+                .unwrap();
+        }
+        let server = LumenarkMcp::new(catalog).unwrap();
+        server.use_cpu_renderer();
+
+        let Json(response) = server
+            .library_search(Parameters(SearchRequest {
+                camera: Some("eos r5".into()),
+                lens: Some("50MM".into()),
+                thumbnails: 0.into(),
+                ..SearchRequest::default()
+            }))
+            .await
+            .unwrap();
+        assert_eq!((response.total, response.thumbnail_limit), (1, 0));
+        assert_eq!(response.thumbnails_returned, 0);
+        assert_eq!(response.images.len(), 1);
+        assert_eq!(response.images[0].id, ids[0].to_string());
+        let camera = response.images[0].camera.as_ref().unwrap();
+        assert_eq!(camera.maker.as_deref(), Some("Canon"));
+        assert_eq!(camera.lens.as_deref(), Some("RF 50mm f/1.2L"));
+        assert!(response.images[0].thumbnail.is_none());
+        assert!(response.images[0].thumbnail_error.is_none());
+
+        // A structured value overrides the query term and supports a multiword model.
+        let Json(response) = server
+            .library_search(Parameters(SearchRequest {
+                query: Some("camera:Canon".into()),
+                camera: Some("Nikon".into()),
+                thumbnails: 0.into(),
+                ..SearchRequest::default()
+            }))
+            .await
+            .unwrap();
+        assert_eq!(response.total, 1);
+        assert_eq!(response.images[0].id, ids[1].to_string());
+
+        let Json(detail) = server
+            .library_get_image(Parameters(GetImageRequest {
+                id: ids[1].to_string(),
+            }))
+            .unwrap();
+        let camera = detail.camera.unwrap();
+        assert_eq!(camera.maker.as_deref(), Some("Nikon"));
+        assert_eq!(camera.lens, None);
+        let Json(legacy) = server
+            .library_get_image(Parameters(GetImageRequest {
+                id: ids[2].to_string(),
+            }))
+            .unwrap();
+        assert!(legacy.camera.is_none());
+
+        let error = expect_error(
+            server
+                .library_search(Parameters(SearchRequest {
+                    camera: Some("  ".into()),
+                    thumbnails: 0.into(),
+                    ..SearchRequest::default()
+                }))
+                .await,
+        );
+        assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        let error = expect_error(
+            server
+                .library_search(Parameters(SearchRequest {
+                    thumbnails: (MAX_SEARCH_THUMBNAILS + 1).into(),
+                    ..SearchRequest::default()
+                }))
+                .await,
+        );
+        assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+    }
+
+    #[tokio::test]
+    async fn search_thumbnails_succeed_and_isolate_source_changes() {
+        let (_dir, server, ids, paths) = real_server(true, true);
+        let originals: Vec<Vec<u8>> = paths
+            .iter()
+            .map(|path| std::fs::read(path).unwrap())
+            .collect();
+        let Json(response) = server
+            .library_search(Parameters(SearchRequest::default()))
+            .await
+            .unwrap();
+        assert_eq!(response.total, 2);
+        assert_eq!(response.thumbnail_limit, DEFAULT_SEARCH_THUMBNAILS as usize);
+        assert_eq!(response.thumbnails_returned, 1);
+        let good = response
+            .images
+            .iter()
+            .find(|image| image.id == ids[0].to_string())
+            .unwrap();
+        let changed = response
+            .images
+            .iter()
+            .find(|image| image.id == ids[1].to_string())
+            .unwrap();
+        let thumbnail = good.thumbnail.as_ref().unwrap();
+        assert_eq!(thumbnail.mime_type, "image/jpeg");
+        assert_eq!((thumbnail.width, thumbnail.height), (384, 192));
+        assert!(good.thumbnail_error.is_none());
+        assert!(good.camera.is_some());
+        let bytes = STANDARD.decode(&thumbnail.data).unwrap();
+        assert!(bytes.len() <= SEARCH_THUMBNAIL_BYTES);
+        assert_eq!(STANDARD.encode(&bytes), thumbnail.data);
+        assert_eq!(
+            image::guess_format(&bytes).unwrap(),
+            image::ImageFormat::Jpeg
+        );
+        assert!(changed.thumbnail.is_none());
+        assert!(changed.camera.is_none());
+        let error = changed.thumbnail_error.as_ref().unwrap();
+        assert_eq!(error.kind, "source_changed");
+        assert!(error.message.chars().count() <= 1024);
+
+        {
+            let state = server.lock_state().unwrap();
+            assert!(state.catalog.list_audit(10).unwrap().is_empty());
+            let (_, graph) = state.catalog.get_image(ids[0]).unwrap();
+            assert_eq!(graph.base.light.exposure, 0.5);
+        }
+        for (path, original) in paths.iter().zip(originals) {
+            assert_eq!(std::fs::read(path).unwrap(), original);
+        }
+
+        let Json(zero) = server
+            .library_search(Parameters(SearchRequest {
+                thumbnails: 0.into(),
+                ..SearchRequest::default()
+            }))
+            .await
+            .unwrap();
+        assert_eq!((zero.thumbnail_limit, zero.thumbnails_returned), (0, 0));
+        assert!(
+            zero.images
+                .iter()
+                .all(|image| image.thumbnail.is_none() && image.thumbnail_error.is_none())
+        );
+
+        let Json(one) = server
+            .library_search(Parameters(SearchRequest {
+                thumbnails: 1.into(),
+                ..SearchRequest::default()
+            }))
+            .await
+            .unwrap();
+        assert_eq!(one.thumbnail_limit, 1);
+        assert!(
+            one.images[0].thumbnail.is_some() || one.images[0].thumbnail_error.is_some(),
+            "the first page item must be selected"
+        );
+        assert!(
+            one.images[1].thumbnail.is_none() && one.images[1].thumbnail_error.is_none(),
+            "the second page item must not be rendered"
+        );
+        assert_eq!(
+            one.thumbnails_returned,
+            usize::from(one.images[0].thumbnail.is_some())
+        );
+    }
+
+    #[tokio::test]
+    async fn search_render_releases_state_and_shares_one_permit() {
+        let (_dir, mut server, _ids, _paths) = real_server(false, false);
+        let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+        server.render_waiting = Some(Arc::new(events));
+        let server = Arc::new(server);
+        let permit = server.render_permit.clone().acquire_owned().await.unwrap();
+        let search_server = Arc::clone(&server);
+        let task = tokio::spawn(async move {
+            search_server
+                .library_search(Parameters(SearchRequest {
+                    limit: Some(1),
+                    ..SearchRequest::default()
+                }))
+                .await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(5), received.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(server.lock_state().is_ok());
+        assert!(!task.is_finished());
+
+        drop(permit);
+        let Json(response) = tokio::time::timeout(std::time::Duration::from_secs(10), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(response.images.len(), 1);
+        assert_eq!(response.thumbnails_returned, 1);
     }
 
     #[test]

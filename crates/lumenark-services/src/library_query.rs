@@ -8,9 +8,9 @@ use crate::ServiceError;
 
 /// Parse text and the supported `key:value` / `rating>=N` terms into a filter.
 ///
-/// Unknown operators are errors rather than silently becoming text. In
-/// particular, camera/lens terms are rejected until those EXIF fields are
-/// persisted in the catalog.
+/// Unknown operators are errors rather than silently becoming text. Camera and
+/// lens terms accept one whitespace-delimited value; structured filters support
+/// multiword names.
 pub fn parse_library_query(query: &str) -> Result<PhotoFilter, ServiceError> {
     let mut filter = PhotoFilter::default();
     let mut text = Vec::new();
@@ -41,6 +41,16 @@ pub fn parse_library_query(query: &str) -> Result<PhotoFilter, ServiceError> {
                 _ => return Err(invalid(format!("unknown flag '{value}'"))),
             });
         } else if let Some(value) = term
+            .strip_prefix("camera:")
+            .or_else(|| term.strip_prefix("camera="))
+        {
+            filter.camera = parse_text(value, "camera")?;
+        } else if let Some(value) = term
+            .strip_prefix("lens:")
+            .or_else(|| term.strip_prefix("lens="))
+        {
+            filter.lens = parse_text(value, "lens")?;
+        } else if let Some(value) = term
             .strip_prefix("from:")
             .or_else(|| term.strip_prefix("from="))
         {
@@ -50,11 +60,7 @@ pub fn parse_library_query(query: &str) -> Result<PhotoFilter, ServiceError> {
             .or_else(|| term.strip_prefix("to="))
         {
             filter.to = Some(parse_date(value)?);
-        } else if term.starts_with("camera:")
-            || term.starts_with("camera=")
-            || term.starts_with("lens:")
-            || term.starts_with("lens=")
-            || term.starts_with("keyword:")
+        } else if term.starts_with("keyword:")
             || term.starts_with("keyword=")
             || term.contains("<=")
             || term.starts_with("rating>")
@@ -70,6 +76,14 @@ pub fn parse_library_query(query: &str) -> Result<PhotoFilter, ServiceError> {
     }
     filter.text = text.join(" ");
     Ok(filter)
+}
+
+fn parse_text(value: &str, name: &str) -> Result<String, ServiceError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(invalid(format!("{name} cannot be empty")));
+    }
+    Ok(value.to_string())
 }
 
 fn parse_number(value: &str, name: &str) -> Result<u8, ServiceError> {
@@ -111,8 +125,24 @@ mod tests {
     }
 
     #[test]
+    fn parses_camera_and_lens_terms() {
+        let filter = parse_library_query("camera:Canon lens=50mm portrait").unwrap();
+        assert_eq!(filter.camera, "Canon");
+        assert_eq!(filter.lens, "50mm");
+        assert_eq!(filter.text, "portrait");
+
+        let repeated =
+            parse_library_query("camera:Canon camera=Nikon lens=24mm lens=70mm").unwrap();
+        assert_eq!(repeated.camera, "Nikon");
+        assert_eq!(repeated.lens, "70mm");
+        for query in ["camera:", "camera=", "lens:", "lens="] {
+            assert!(parse_library_query(query).is_err(), "{query}");
+        }
+    }
+
+    #[test]
     fn rejects_unknown_or_unavailable_terms() {
-        for query in ["rating<=4", "camera:Canon", "lens=50mm", "keyword:sunset"] {
+        for query in ["rating<=4", "keyword:sunset"] {
             assert!(parse_library_query(query).is_err(), "{query}");
         }
         assert!(parse_library_query("rating>=6").is_err());

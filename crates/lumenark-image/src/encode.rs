@@ -1037,6 +1037,8 @@ mod tests {
         };
         let fields = [
             (Tag::Make, text("Cam")),
+            (Tag::Model, text("Camera Model")),
+            (Tag::LensModel, text("Test Lens 50mm")),
             (Tag::Copyright, text("Someone")),
             (
                 Tag(exif::Context::Tiff, 0x9c9b),
@@ -1087,6 +1089,9 @@ mod tests {
                 assert_eq!(info.xmp.as_ref(), Some(&xmp), "{name}");
                 assert_eq!(info.exif.location, Some([-48.5, 2.26]), "{name}");
                 assert_eq!(info.exif.copyright.as_deref(), Some("Someone"));
+                assert_eq!(info.shot.camera_maker.as_deref(), Some("Cam"), "{name}");
+                assert_eq!(info.shot.camera.as_deref(), Some("Camera Model"), "{name}");
+                assert_eq!(info.shot.lens.as_deref(), Some("Test Lens 50mm"), "{name}");
                 let image = crate::decode_image(&path).unwrap().image;
                 assert_eq!(image.dimensions(), (9, 7), "{name}");
 

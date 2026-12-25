@@ -150,6 +150,10 @@ pub struct PhotoFilter {
     /// Shows photos with any of these labels, or all photos if empty.
     pub labels: Vec<ColorLabel>,
     pub flag: Option<Flag>,
+    /// Case-insensitive substring of the camera maker or model.
+    pub camera: String,
+    /// Case-insensitive substring of the lens name.
+    pub lens: String,
     /// First day on which a photo was taken.
     pub from: Option<NaiveDate>,
     /// Last day on which a photo was taken.
@@ -168,6 +172,8 @@ impl PhotoFilter {
         // and no other conditions matches everything in both modes.
         let mut without_match_any = self.clone();
         without_match_any.match_any = false;
+        without_match_any.camera = without_match_any.camera.trim().to_string();
+        without_match_any.lens = without_match_any.lens.trim().to_string();
         without_match_any != Self::default()
     }
 }
@@ -178,4 +184,16 @@ pub struct SmartRule {
     /// Where to look. Never a smart folder, which could lead in circles.
     pub place: Place,
     pub filter: PhotoFilter,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_filters_default_camera_and_lens_to_inactive() {
+        let filter: PhotoFilter = serde_json::from_str("{}").unwrap();
+        assert_eq!(filter, PhotoFilter::default());
+        assert!(!filter.is_active());
+    }
 }

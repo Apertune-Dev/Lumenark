@@ -53,7 +53,7 @@ pub use export_metadata::{ExportMetadata, MetadataChoice, MetadataParts};
 pub use focus::{FocusArea, FocusInfo};
 pub use geometry::{Frame, Geometry};
 pub use image_ref::{
-    ImageFormat, ImageId, ImageRef, OutputSharpening, ResizeTarget, SharpenPreset,
+    CameraInfo, ImageFormat, ImageId, ImageRef, OutputSharpening, ResizeTarget, SharpenPreset,
     compute_file_hash,
 };
 pub use lens::{Defringe, Fringes, LensCorrection, LensProfile, ManualLens};

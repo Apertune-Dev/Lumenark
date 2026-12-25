@@ -442,7 +442,7 @@ pub struct LumenarkMcp {
     pub(crate) settings_origins: SettingsOrigins,
     /// MCP tightening is session-local; the file-backed value is operator-only.
     pub(crate) session_read_only: AtomicBool,
-    /// Initialized on the first render so Phase 2-only use needs no GPU.
+    /// Initialized on the first render so non-rendering use needs no GPU.
     pub(crate) renderer: Arc<OnceLock<Arc<Renderer>>>,
     /// Bounds full-source memory and keeps renderer notices request-local.
     pub(crate) render_permit: Arc<Semaphore>,
@@ -1151,12 +1151,12 @@ fn prompt_text(name: &str, request: &GetPromptRequestParams) -> Result<String, E
         "cull-shoot" => format!(
             "Review the shoot with library_search and library_get_image. Image IDs: {ids}. \n\
              Use ratings, labels, flags, and keywords to record culling decisions. \n\
-             ai_cull is not registered in this Phase 3 server; do not claim to have run it. \n\
+             ai_cull is not registered in this headless server; do not claim to have run it. \n\
              A later phase will provide provider-routed focus, eye, and exposure analysis."
         ),
         "export-web-gallery" => format!(
             "Select the gallery photos with library_search. Requested preset: {preset}. \n\
-             export_images and export_status are not registered in this Phase 3 server. \n\
+             export_images and export_status are not registered in this headless server. \n\
              Do not claim an export was queued; a later phase will add safe background export jobs."
         ),
         "batch-retouch" => format!(
@@ -1184,7 +1184,7 @@ impl ServerHandler for LumenarkMcp {
             env!("CARGO_PKG_VERSION"),
         ))
         .with_instructions(
-            "Headless Lumenark catalog access over stdio. Phase 3 includes library writes, develop edits, strict rendered previews, thumbnail resources, prompts, audit, and allowlisted headless settings. No destructive file tools, export/import/AI jobs, search thumbnails, camera/lens filters, HTTP, or desktop embedding are available in this phase.",
+            "Headless Lumenark catalog access over stdio. Phase 4 includes library reads/writes with persisted camera/lens filters and bounded inline search thumbnails, develop edits, strict rendered previews, thumbnail resources, prompts, audit, and allowlisted headless settings. Legacy camera metadata stays unread until a photo is opened with a matching hash or explicitly replaced; search does not backfill it. No destructive file tools, export/import/AI jobs, HTTP, or desktop embedding are available in this phase.",
         )
     }
 

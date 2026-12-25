@@ -53,7 +53,8 @@ edit, history entry, or audit row.
 ## Follow-up phases (not implemented here)
 
 - Camera/lens search filters and thumbnails embedded in `library_search`
-  results; these need persisted metadata and a separate response design.
+  results: active in [Phase 4](../mcp-server-phase4/), with persisted metadata,
+  bounded inline JPEGs, and explicit legacy/unread semantics.
 - Export/import background job tools and shared job status.
 - AI provider-routed tools, consent, and shared provider infrastructure.
 - Desktop embedding/shared state and ownership, Streamable HTTP,

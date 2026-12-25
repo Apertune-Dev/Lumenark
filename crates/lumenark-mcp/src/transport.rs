@@ -44,7 +44,7 @@ where
     }
 }
 
-/// Wrap a server transport with exact outgoing budgets for Phase 3 render calls.
+/// Wrap a server transport with exact outgoing budgets for render and search calls.
 /// Other requests and responses pass through unchanged.
 type Pending = Arc<Mutex<HashMap<RequestId, Option<usize>>>>;
 
@@ -71,6 +71,10 @@ fn response_id(item: &TxJsonRpcMessage<RoleServer>) -> Option<RequestId> {
 
 fn is_thumbnail_uri(uri: &str) -> bool {
     uri.starts_with("lumenark://image/") && uri.ends_with("/thumbnail")
+}
+
+fn has_tool_frame_budget(name: &str) -> bool {
+    matches!(name, "develop_export_render" | "library_search")
 }
 
 impl<T> RenderFrameTransport<T> {
@@ -115,7 +119,7 @@ where
 {
     fn budget(request: &ClientRequest) -> Option<usize> {
         match request {
-            ClientRequest::CallToolRequest(call) if call.params.name == "develop_export_render" => {
+            ClientRequest::CallToolRequest(call) if has_tool_frame_budget(&call.params.name) => {
                 Some(TOOL_FRAME_BUDGET)
             }
             ClientRequest::ReadResourceRequest(read) if is_thumbnail_uri(&read.params.uri) => {
@@ -125,8 +129,10 @@ where
                 let params = custom.params.as_ref()?;
                 match custom.method.as_str() {
                     "tools/call"
-                        if params.get("name").and_then(serde_json::Value::as_str)
-                            == Some("develop_export_render") =>
+                        if params
+                            .get("name")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(has_tool_frame_budget) =>
                     {
                         Some(TOOL_FRAME_BUDGET)
                     }
@@ -389,7 +395,7 @@ mod tests {
             (
                 "tools/call",
                 json!({"name": "library_search", "arguments": []}),
-                None,
+                Some(TOOL_FRAME_BUDGET),
             ),
         ] {
             let request =

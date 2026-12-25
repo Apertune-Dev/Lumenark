@@ -17,7 +17,7 @@ use tracing::{info, warn};
 use crate::error::ServiceError;
 use crate::history::History;
 use crate::look_library::starting_profile;
-use crate::photo_metadata::{FoundMetadata, find_metadata};
+use crate::photo_metadata::{FoundMetadata, camera_info, find_metadata};
 use crate::session::ImageSession;
 use crate::starting_detail::starting_detail;
 use crate::starting_lens::starting_lens;
@@ -152,6 +152,8 @@ pub fn open_loaded(
     loaded: LoadedPhoto,
     variant: Option<ImageId>,
 ) -> Result<ImageSession, ServiceError> {
+    let shot = loaded.metadata.shot();
+    let camera = camera_info(&shot);
     let LoadedPhoto { path, format, .. } = loaded;
     let [width, height] = loaded.photo.size();
 
@@ -167,19 +169,27 @@ pub fn open_loaded(
     let (image_ref, graph) = match (catalog, existing) {
         (Some(catalog), Some(existing)) => {
             // Differs when the file was replaced, or was added by a version that
-            // did not turn photos upright.
-            // The capture time was not stored by earlier versions.
+            // did not turn photos upright. The capture time was not stored by earlier versions.
+            // Camera metadata is refreshed only for the same file identity. A changed file keeps
+            // its previous/unread value until explicit replacement, rather than pairing new
+            // metadata with the old hash.
+            let hash_matches = existing.file_hash == loaded.file_hash;
             if (existing.width, existing.height) != (width, height)
                 || existing.captured_at.is_none()
+                || (existing.camera.is_none() && hash_matches)
             {
                 let is_known = loaded.found.metadata.captured_at.is_some();
                 let time = (loaded.captured_at, is_known);
-                catalog.update_file_info(&path, [width, height], time)?;
+                catalog.update_file_info(
+                    &path,
+                    [width, height],
+                    time,
+                    hash_matches.then_some(&camera),
+                )?;
             }
             catalog.get_image(variant.unwrap_or(existing.id))?
         }
         (catalog, _) => {
-            let shot = loaded.metadata.shot();
             let (profile, start) = if format.is_raw() {
                 let camera = (shot.camera_maker.as_deref(), shot.camera.as_deref());
                 (
@@ -204,6 +214,7 @@ pub fn open_loaded(
             };
             let mut image_ref = ImageRef::new(path, width, height, format, loaded.file_hash);
             image_ref.captured_at = loaded.captured_at;
+            image_ref.camera = Some(camera);
             if let Some(catalog) = catalog {
                 let id = image_ref.id;
                 let mut graph =
@@ -248,7 +259,7 @@ pub fn open_loaded(
     };
     // Use the current registry, which may have changed since this photo was read or read ahead.
     let detected_lens = LensDatabase::shared()
-        .find(&loaded.metadata.shot())
+        .find(&shot)
         .map(|lens| lens.name.clone());
     Ok(ImageSession::new(
         image_ref,
@@ -330,6 +341,63 @@ mod tests {
         assert_eq!(session.graph().base.light.exposure, 0.0);
         assert!(session.can_redo());
         assert!(!session.can_undo());
+    }
+
+    #[test]
+    fn legacy_open_refreshes_camera_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.png");
+        RgbImage::from_pixel(6, 4, Rgb([100; 3]))
+            .save(&path)
+            .unwrap();
+        let catalog = Catalog::create(&dir.path().join("test.lumcat")).unwrap();
+        let mut legacy = ImageRef::new(
+            path.clone(),
+            6,
+            4,
+            ImageFormat::Png,
+            compute_file_hash(&path).unwrap(),
+        );
+        legacy.captured_at = Some(chrono::DateTime::UNIX_EPOCH.naive_utc());
+        catalog.insert_image(&legacy).unwrap();
+        assert_eq!(legacy.camera, None);
+
+        let loaded = load_photo(&Renderer::cpu(), &path).unwrap();
+        let session = open_loaded(Some(&catalog), loaded, None).unwrap();
+
+        assert_eq!(
+            session.image_ref().camera,
+            Some(lumenark_core::CameraInfo::default())
+        );
+        let (stored, _) = catalog.get_image(legacy.id).unwrap();
+        assert_eq!(stored.camera, Some(lumenark_core::CameraInfo::default()));
+    }
+
+    #[test]
+    fn changed_legacy_open_does_not_mix_camera_with_old_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("changed-legacy.png");
+        RgbImage::from_pixel(6, 4, Rgb([100; 3]))
+            .save(&path)
+            .unwrap();
+        let original_hash = compute_file_hash(&path).unwrap();
+        let catalog = Catalog::create(&dir.path().join("test.lumcat")).unwrap();
+        let mut legacy = ImageRef::new(path.clone(), 6, 4, ImageFormat::Png, original_hash.clone());
+        legacy.captured_at = Some(chrono::DateTime::UNIX_EPOCH.naive_utc());
+        catalog.insert_image(&legacy).unwrap();
+
+        // Same dimensions, different bytes and therefore a different identity.
+        RgbImage::from_pixel(6, 4, Rgb([200; 3]))
+            .save(&path)
+            .unwrap();
+        let loaded = load_photo(&Renderer::cpu(), &path).unwrap();
+        let session = open_loaded(Some(&catalog), loaded, None).unwrap();
+
+        assert_eq!(session.image_ref().camera, None);
+        let (stored, _) = catalog.get_image(legacy.id).unwrap();
+        assert_eq!(stored.camera, None);
+        assert_eq!(stored.file_hash, original_hash);
+        assert_ne!(stored.file_hash, compute_file_hash(&path).unwrap());
     }
 
     #[test]

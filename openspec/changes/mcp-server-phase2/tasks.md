@@ -42,6 +42,7 @@
 - [ ] Add side-effect-free rendering, thumbnail blobs, and `develop_export_render`
   (active in [Phase 3](../mcp-server-phase3/))
 - [ ] Persist camera/lens metadata and add those search filters/thumbnails
+  (active in [Phase 4](../mcp-server-phase4/))
 - [ ] Add export/import job registry and safe job tools
 - [ ] Add shared AI routing, consent, providers, and AI tools
 - [ ] Add desktop embedding/settings, shared state, HTTP authentication,

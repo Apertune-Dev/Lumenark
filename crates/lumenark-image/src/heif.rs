@@ -11,7 +11,6 @@ use crate::decode::{DecodedImage, PhotoInfo, size_and_focus, to_text};
 use crate::error::ImageError;
 use crate::gain_map::GainMap;
 use crate::hdr::HighRange;
-use crate::lens::Shot;
 use crate::linear_image::LinearImage;
 use crate::metadata::{ExifInfo, Metadata, Orientation};
 use crate::profile::{FileProfile, Profile};
@@ -94,13 +93,14 @@ pub(crate) fn info(path: &Path) -> Result<PhotoInfo, ImageError> {
         let orientation = Orientation::new(file.orientation());
         let size = file.size().ok_or(HeifError::Damaged)?;
         let (size, focus) = size_and_focus(size, orientation, exif.as_deref());
+        let shot = Metadata::new(exif.clone(), orientation).shot();
         Ok(PhotoInfo {
             size,
             exif: exif.map(ExifInfo::read).unwrap_or_default(),
+            shot,
             focus,
             xmp: file.xmp().and_then(to_text),
             is_processed: false,
-            shot: Shot::default(),
             lens_profile: None,
         })
     })
