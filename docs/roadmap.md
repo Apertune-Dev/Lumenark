@@ -126,6 +126,7 @@ fallback. There is no release yet.
 | HDR photos | JPEG photos of phones keep their highlights brighter than white, on HDR screens and in HDR exports. The histogram continues above white | 🔍 Implemented, and compared with other software for two iPhone photos. Needs checking by hand on an HDR screen ([change](../openspec/changes/open-hdr-photos/)) |
 | HEIC, AVIF, and ProRAW | Opens photos of iPhones and newer cameras in HEIC, AVIF photos, and Apple ProRAW with JPEG XL, with their metadata and HDR highlights. RAW photos that a phone has processed start without sharpening and noise reduction | 🔍 Implemented and tried on Linux with files of iPhones, Canon, Sony, and others. Needs checking by hand on macOS and Windows ([change](../openspec/changes/open-heic-avif-proraw/)) |
 | Videos | Videos of cameras, phones, memory cards, and folders are imported with photos, and can be sorted like them. Opening one starts the default player | 🔍 Implemented and tried on Linux. Needs checking by hand on macOS and Windows, and with a real camera ([change](../openspec/changes/import-videos/)) |
+| Lens data in RAW photos | Lenses that are missing in the database are corrected with what the camera stored in the photo. A setting lets new RAW photos start with a corrected lens | 🔍 Implemented and checked with two photos of a Sony A7 V. Other cameras and photos with straight lines need checking by hand ([change](../openspec/changes/embedded-lens-correction/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -164,6 +165,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Perspective is corrected as for a common wide-angle lens, not the one of the photo, so proportions can be off by about a percent, and more for strong corrections. Finding lines was tested with few photos | Unassigned |
 | Older Nikon cameras store only the numbers of a lens. If several lenses have them, the user must choose. Other manufacturers are read only if they use the standard field | Unassigned |
 | Own lens profiles cannot be imported | Unassigned |
+| Dark corners are not corrected with the data in photos of Sony cameras, because its meaning is not confirmed. The data of Canon cameras is used only as far as `flashraw` knows it | Unassigned |
 | The starting sharpness and noise reduction depend on the ISO value only, not on the camera. They were chosen with four photos | Unassigned |
 | Hot pixels next to each other or in fine structures stay, and so do damaged rows and pixels that are too dark. Removal was never tried with a real photo from an X-Trans sensor | Unassigned |
 | Purple or green things at strong edges lose color as well if fringes are removed. The correction cannot be limited to a part of the photo | Unassigned |

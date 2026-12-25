@@ -12,7 +12,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
     AddOns, AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown,
-    Thumbnails, open_loaded, photo_path, use_starting_detail,
+    Thumbnails, open_loaded, photo_path, use_starting_detail, use_starting_lens,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -350,6 +350,7 @@ impl LumenarkApp {
         app.apply_screen();
         app.apply_soft_proof();
         use_starting_detail(app.settings.sharpens_new_raw);
+        use_starting_lens(app.settings.corrects_lens_of_new_raw);
         Ok(app)
     }
 
@@ -977,6 +978,7 @@ impl LumenarkApp {
         self.apply_screen();
         self.apply_soft_proof();
         use_starting_detail(self.settings.sharpens_new_raw);
+        use_starting_lens(self.settings.corrects_lens_of_new_raw);
         self.save_settings();
         let message = std::mem::replace(&mut self.status_message, before);
         let has_failed = std::mem::replace(&mut self.status_is_error, was_error);

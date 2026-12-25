@@ -23,6 +23,7 @@ use crate::pairs::{fill_missing, pair_files};
 use crate::photo_metadata::{FoundMetadata, find_metadata};
 use crate::sidecar::{self, metadata_of};
 use crate::starting_detail::starting_detail;
+use crate::starting_lens::starting_lens;
 use crate::usb_camera::{CameraConnection, CameraFile, StagingFolder, UsbCamera, find_usb_cameras};
 
 /// Name of the folder with photos on every camera and memory card.
@@ -608,7 +609,11 @@ impl ImportJob {
                 if format.is_raw() && !info.is_processed {
                     found.start = starting_detail(info.exif.iso);
                 }
-                let mut graph = EditGraph::starting_with(image.id, found.start);
+                if format.is_raw() {
+                    found.start_lens = starting_lens(&info.shot, info.lens_profile.clone());
+                }
+                let mut graph = EditGraph::starting_with(image.id, found.start)
+                    .with_start_lens(found.start_lens.clone());
                 if format.is_raw() {
                     let camera = (&info.exif.camera_maker, &info.exif.camera);
                     graph.profile = starting_profile(camera.0.as_deref(), camera.1.as_deref());
@@ -747,6 +752,7 @@ impl ImportJob {
             added_keywords: found.added_keywords,
             added_edits: found.added_edits,
             start: found.start,
+            start_lens: found.start_lens,
         };
         self.catalog.add_photos(&[photo], self.options.folder)?;
         Ok(())

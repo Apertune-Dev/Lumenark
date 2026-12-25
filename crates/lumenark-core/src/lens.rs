@@ -95,6 +95,9 @@ pub struct ManualLens {
 pub struct LensProfile {
     /// Manufacturer and name.
     pub lens: String,
+    /// Whether the camera stored these values in the photo. Otherwise, they are from the lens
+    /// database.
+    pub is_embedded: bool,
     /// In millimeters.
     pub focal_length: f32,
     /// The f-number.

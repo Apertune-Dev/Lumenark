@@ -53,7 +53,7 @@ from RawTherapee, and **[AP]** are proposed as Lumenark differentiators.
 | HSL / Color mixer | ✅ | ✅ | ✅ | ✅ | |
 | Color grading (shadows/midtones/highlights) | ✅ | ✅ | ✅ | ✅ | |
 | Detail: sharpening / noise reduction | ✅ | ✅ | ✅ | ✅ | |
-| Lens corrections (distortion/CA/vignetting) | ✅ | ✅ | ✅ | ✅ | Lensfun database |
+| Lens corrections (distortion/CA/vignetting) | ✅ | ✅ | ✅ | ✅ | Lensfun database, and data stored in RAW photos |
 | Perspective / upright / geometry | ✅ | ✅ | ✅ | ✅ | |
 | Crop & straighten | ✅ | ✅ | ✅ | ✅ | |
 | Vignetting | ✅ | ✅ | ✅ | ✅ | |

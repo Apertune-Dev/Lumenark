@@ -19,6 +19,7 @@ use crate::look_library::starting_profile;
 use crate::photo_metadata::{FoundMetadata, find_metadata};
 use crate::session::ImageSession;
 use crate::starting_detail::starting_detail;
+use crate::starting_lens::starting_lens;
 
 /// A decoded photo that is not registered in the catalog yet.
 pub struct LoadedPhoto {
@@ -193,11 +194,17 @@ pub fn open_loaded(
             } else {
                 (CameraProfile::Standard, StartingDetail::default())
             };
+            let start_lens = if format.is_raw() {
+                starting_lens(&shot, loaded.metadata.lens_profile().cloned())
+            } else {
+                None
+            };
             let mut image_ref = ImageRef::new(path, width, height, format, loaded.file_hash);
             image_ref.captured_at = loaded.captured_at;
             if let Some(catalog) = catalog {
                 let id = image_ref.id;
-                let mut graph = EditGraph::starting_with(id, start);
+                let mut graph =
+                    EditGraph::starting_with(id, start).with_start_lens(start_lens.clone());
                 graph.profile = profile;
                 let is_changed = graph.profile != CameraProfile::Standard;
                 let has_edits = loaded.found.metadata.edits.is_some();
@@ -210,13 +217,15 @@ pub fn open_loaded(
                     added_keywords: Vec::new(),
                     added_edits: (is_changed && !has_edits).then_some(graph),
                     start,
+                    start_lens,
                 };
                 catalog.add_photos(&[photo], None)?;
                 catalog.get_image(id)?
             } else {
                 image_ref.description = loaded.found.metadata.description;
                 image_ref.has_capture_time = loaded.found.metadata.captured_at.is_some();
-                let mut graph = EditGraph::starting_with(image_ref.id, start);
+                let mut graph =
+                    EditGraph::starting_with(image_ref.id, start).with_start_lens(start_lens);
                 graph.profile = profile;
                 (image_ref, graph)
             }

@@ -89,6 +89,8 @@ pub struct Settings {
     pub histogram_style: HistogramStyle,
     /// Whether new RAW photos start with sharpening and noise reduction.
     pub sharpens_new_raw: bool,
+    /// Whether new RAW photos start with a corrected lens, if its profile is known.
+    pub corrects_lens_of_new_raw: bool,
     /// Which tools the Develop module shows.
     #[serde(deserialize_with = "tab_or_default")]
     pub develop_tab: DevelopTab,
@@ -190,6 +192,7 @@ impl Default for Settings {
             reads_ahead: true,
             histogram_style: HistogramStyle::default(),
             sharpens_new_raw: true,
+            corrects_lens_of_new_raw: false,
             active_profile: None,
             start_module: Module::Library,
             develop_tab: DevelopTab::default(),

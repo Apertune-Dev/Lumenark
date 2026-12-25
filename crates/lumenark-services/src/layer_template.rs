@@ -154,7 +154,8 @@ impl LayerTemplate {
             && graph.base == empty.base
             && graph.profile == empty.profile
             && graph.look == empty.look
-            && graph.start == empty.start;
+            && graph.start == empty.start
+            && graph.start_lens == empty.start_lens;
         if !is_layers_only {
             return Err(problem(
                 "the edit graph contains settings outside the layer stack".into(),

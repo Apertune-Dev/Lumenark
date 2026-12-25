@@ -194,6 +194,7 @@ mod tests {
         LensCorrection {
             profile: Some(LensProfile {
                 lens: "Test".into(),
+                is_embedded: false,
                 focal_length: 24.0,
                 aperture: None,
                 distortion: Some([0.02, -0.09, 0.03, 0.0]),

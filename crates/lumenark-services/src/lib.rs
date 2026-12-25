@@ -70,6 +70,7 @@ mod session;
 mod settings_profile;
 mod sidecar;
 mod starting_detail;
+mod starting_lens;
 mod step_name;
 #[cfg(unix)]
 mod tethering;
@@ -176,6 +177,7 @@ pub use sidecar::{
     reimport_sidecars, save_sidecars, write_sidecars,
 };
 pub use starting_detail::use_starting_detail;
+pub use starting_lens::use_starting_lens;
 pub use step_name::step_names;
 #[cfg(unix)]
 pub use tethering::{

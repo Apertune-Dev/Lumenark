@@ -247,6 +247,7 @@ impl LensDatabase {
             });
         LensProfile {
             lens: lens.name.clone(),
+            is_embedded: false,
             focal_length,
             aperture: shot.aperture,
             distortion,

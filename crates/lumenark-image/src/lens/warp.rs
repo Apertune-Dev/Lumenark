@@ -239,6 +239,7 @@ mod tests {
         let mut lens = LensCorrection {
             profile: Some(LensProfile {
                 lens: "Test".into(),
+                is_embedded: false,
                 focal_length: 24.0,
                 aperture: Some(2.8),
                 distortion: None,

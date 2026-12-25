@@ -7,7 +7,7 @@ use std::path::Path;
 use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
 use image::metadata::Orientation as FileOrientation;
-use lumenark_core::{FocusInfo, MetadataParts, is_same_location};
+use lumenark_core::{FocusInfo, LensProfile, MetadataParts, is_same_location};
 
 use crate::lens::Shot;
 
@@ -25,6 +25,8 @@ pub struct Metadata {
     xmp: Option<String>,
     /// Not written to exports, which can be cropped.
     focus: FocusInfo,
+    /// Not written to exports, where the lens may be corrected already.
+    lens_profile: Option<LensProfile>,
 }
 
 /// How the camera was held, as the number that EXIF data uses.
@@ -87,6 +89,7 @@ impl Metadata {
             orientation,
             xmp: None,
             focus: FocusInfo::default(),
+            lens_profile: None,
         }
     }
 
@@ -104,6 +107,17 @@ impl Metadata {
     /// Where the camera focused.
     pub fn focus(&self) -> &FocusInfo {
         &self.focus
+    }
+
+    /// Add how to correct the lens.
+    pub(crate) fn with_lens_profile(mut self, profile: Option<LensProfile>) -> Self {
+        self.lens_profile = profile;
+        self
+    }
+
+    /// How to correct the lens, as the camera stored it.
+    pub fn lens_profile(&self) -> Option<&LensProfile> {
+        self.lens_profile.as_ref()
     }
 
     /// EXIF data for a JPEG file. If it does not fit into one, the internal data of the

@@ -88,7 +88,58 @@ pub(crate) fn sample_dng_with_balance(
     height: u32,
     orientation: u32,
     mosaic: [u16; 4],
+    balance: [u32; 3],
+) -> Vec<u8> {
+    dng([width, height], orientation, mosaic, balance, Vec::new())
+}
+
+/// A grey DNG file that describes its lens. Positions are multiplied by the sum of the factors in
+/// `warp` for 1, r², r⁴, and r⁶, for each color. After that, brightness is multiplied by 1 and the
+/// factors in `light` for r² and r⁴.
+pub(crate) fn sample_dng_with_lens(
+    size: [u32; 2],
+    is_optional: bool,
+    center: [f64; 2],
+    warp: [[f64; 4]; 3],
+    light: Option<[f64; 2]>,
+) -> Vec<u8> {
+    let bytes = |values: &[f64]| -> Vec<u8> {
+        values
+            .iter()
+            .flat_map(|value| value.to_be_bytes())
+            .collect()
+    };
+    let mut operations = Vec::new();
+    let mut warp_data = 3u32.to_be_bytes().to_vec();
+    for [a, b, c, d] in warp {
+        // The last two are for lenses that are not parallel to the sensor.
+        warp_data.extend(bytes(&[a, b, c, d, 0.0, 0.0]));
+    }
+    warp_data.extend(bytes(&center));
+    operations.push((1u32, warp_data));
+    if let Some([a, b]) = light {
+        operations.push((3, bytes(&[a, b, 0.0, 0.0, 0.0, center[0], center[1]])));
+    }
+    let mut list = (operations.len() as u32).to_be_bytes().to_vec();
+    for (kind, data) in operations {
+        let header = [kind, 0x0103_0000, u32::from(is_optional), data.len() as u32];
+        list.extend(header.into_iter().flat_map(u32::to_be_bytes));
+        list.extend(data);
+    }
+    let entry = (51022, 7, list.len() as u32, list);
+    dng(size, 1, [20000; 4], [1; 3], vec![entry])
+}
+
+/// Tag, type, number of values, and the values.
+type Entry = (u16, u16, u32, Vec<u8>);
+
+/// `more` has entries with higher tags than all others.
+fn dng(
+    [width, height]: [u32; 2],
+    orientation: u32,
+    mosaic: [u16; 4],
     [red, green, blue]: [u32; 3],
+    more: Vec<Entry>,
 ) -> Vec<u8> {
     const SHORT: u16 = 3;
     const LONG: u16 = 4;
@@ -108,7 +159,7 @@ pub(crate) fn sample_dng_with_balance(
         .iter()
         .flat_map(|value: &i32| [value.to_le_bytes(), 10000i32.to_le_bytes()].concat())
         .collect();
-    let mut entries: Vec<(u16, u16, u32, Vec<u8>)> = vec![
+    let mut entries: Vec<Entry> = vec![
         (254, LONG, 1, numbers(&[0])),
         (256, LONG, 1, numbers(&[width])),
         (257, LONG, 1, numbers(&[height])),
@@ -133,6 +184,7 @@ pub(crate) fn sample_dng_with_balance(
         (50728, 5, 3, numbers(&[1, red, 1, green, 1, blue])),
         (50778, SHORT, 1, numbers(&[21])),
     ];
+    entries.extend(more);
     let data_start = 8 + 2 + entries.len() * 12 + 4;
     let data_size: usize = entries
         .iter()

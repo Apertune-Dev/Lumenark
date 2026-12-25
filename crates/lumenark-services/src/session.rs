@@ -5,7 +5,8 @@ use std::sync::Arc;
 use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{
     ADJUSTMENT_RANGE, Adjustments, CameraProfile, CreativeLook, EditGraph, FocusInfo, Geometry,
-    ImageRef, LayerId, LayerType, LensCorrection, MaskShape, MixerColor, Repair, WhiteBalance,
+    ImageRef, LayerId, LayerType, LensCorrection, LensProfile, MaskShape, MixerColor, Repair,
+    WhiteBalance,
 };
 use lumenark_image::{
     Histogram, HistogramTask, LensDatabase, LinearImage, Look, Metadata, Photo, Renderer, Shot,
@@ -149,6 +150,23 @@ impl ImageSession {
     /// The name of the lens in the lens database. `None` if it is not known for sure.
     pub fn detected_lens(&self) -> Option<&str> {
         self.detected_lens.as_deref()
+    }
+
+    /// How to correct the lens, if the photo itself contains it.
+    pub fn embedded_lens(&self) -> Option<&LensProfile> {
+        self.metadata.lens_profile()
+    }
+
+    /// Correct the lens as the photo itself describes it. Returns `false` if it does not.
+    pub fn use_embedded_lens(&mut self) -> bool {
+        let Some(profile) = self.embedded_lens().cloned() else {
+            return false;
+        };
+        self.set_lens(LensCorrection {
+            profile: Some(profile),
+            ..self.graph.lens.clone()
+        });
+        true
     }
 
     /// Correct what the lens did to the photo. Masks stay at the same part of the photo.

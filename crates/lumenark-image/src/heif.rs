@@ -11,6 +11,7 @@ use crate::decode::{DecodedImage, PhotoInfo, size_and_focus, to_text};
 use crate::error::ImageError;
 use crate::gain_map::GainMap;
 use crate::hdr::HighRange;
+use crate::lens::Shot;
 use crate::linear_image::LinearImage;
 use crate::metadata::{ExifInfo, Metadata, Orientation};
 use crate::profile::{FileProfile, Profile};
@@ -99,6 +100,8 @@ pub(crate) fn info(path: &Path) -> Result<PhotoInfo, ImageError> {
             focus,
             xmp: file.xmp().and_then(to_text),
             is_processed: false,
+            shot: Shot::default(),
+            lens_profile: None,
         })
     })
 }

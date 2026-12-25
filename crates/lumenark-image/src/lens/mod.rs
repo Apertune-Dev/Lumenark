@@ -1,11 +1,13 @@
 //! Lens correction: finding the lens of a photo, and what has to move where.
 
 mod database;
+mod embedded;
 mod moved;
 mod name;
 mod warp;
 
 pub use database::{Lens, LensDatabase};
+pub(crate) use embedded::embedded_profile;
 pub use moved::LensMove;
 pub(crate) use warp::Warp;
 

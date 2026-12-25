@@ -28,6 +28,8 @@ enum Change {
     Settings(LensCorrection),
     /// Lens, focal length, and aperture.
     Profile(Option<String>, Option<f32>, Option<f32>),
+    /// What the photo itself contains.
+    Embedded,
 }
 
 /// Render the title of a group. Returns whether the user wants to reset it.
@@ -83,17 +85,19 @@ impl LensPanel {
     fn ui_profile(&mut self, ui: &mut egui::Ui, session: &ImageSession) -> Option<Change> {
         let profile = session.graph().lens.profile.as_ref();
         let detected = session.detected_lens();
+        let embedded = session.embedded_lens();
         let mut change = None;
 
         let mut is_used = profile.is_some();
         ui.horizontal_wrapped(|ui| {
             let checkbox = ui
                 .checkbox(&mut is_used, "Use lens profile")
-                .on_hover_text("Measured by volunteers of the Lensfun project");
+                .on_hover_text("From the Lensfun project, or stored in the photo by the camera");
             if checkbox.changed() {
                 match detected {
                     _ if !is_used => change = Some(Change::Profile(None, None, None)),
                     Some(lens) => change = Some(Change::Profile(Some(lens.into()), None, None)),
+                    None if embedded.is_some() => change = Some(Change::Embedded),
                     None => self.is_choosing = true,
                 }
             }
@@ -105,7 +109,28 @@ impl LensPanel {
             }
         });
 
+        // Both are only alternatives if the lens is in the database.
+        if let (Some(profile), Some(lens), Some(_)) = (profile, detected, embedded) {
+            ui.horizontal_wrapped(|ui| {
+                let hint = "Measured by volunteers";
+                let database = ui.selectable_label(!profile.is_embedded, "Lensfun");
+                if database.on_hover_text(hint).clicked() && profile.is_embedded {
+                    change = Some(Change::Profile(Some(lens.into()), None, None));
+                }
+                let hint = "Stored in the photo by the camera";
+                let photo = ui.selectable_label(profile.is_embedded, "From the photo");
+                if photo.on_hover_text(hint).clicked() && !profile.is_embedded {
+                    change = Some(Change::Embedded);
+                }
+            });
+        }
         match (profile, detected) {
+            (Some(profile), _) if profile.is_embedded => {
+                if !profile.lens.is_empty() {
+                    ui.label(&profile.lens);
+                }
+                ui.weak("Stored in the photo by the camera");
+            }
             (Some(profile), _) => {
                 ui.label(&profile.lens);
                 if let Some(values) = shot_values(ui, profile) {
@@ -119,6 +144,9 @@ impl LensPanel {
             }
             (None, Some(lens)) => {
                 ui.weak(format!("Found: {lens}"));
+            }
+            (None, None) if embedded.is_some() => {
+                ui.weak("The photo contains a profile.");
             }
             (None, None) => {
                 let stored = session.shot().lens.as_deref();
@@ -136,6 +164,7 @@ impl LensPanel {
         {
             self.is_choosing = false;
             // Keep values that the user entered.
+            let profile = profile.filter(|profile| !profile.is_embedded);
             let focal_length = profile.map(|p| p.focal_length);
             let aperture = profile.and_then(|p| p.aperture);
             change = Some(Change::Profile(Some(lens.into()), focal_length, aperture));
@@ -216,7 +245,11 @@ fn shot_values(ui: &mut egui::Ui, profile: &LensProfile) -> Option<[Option<f32>;
 
 /// How much of the profile to use. Kinds that were not measured are greyed out.
 fn profile_amounts(ui: &mut egui::Ui, profile: &LensProfile, settings: &mut LensCorrection) {
-    const MISSING: &str = "Not measured for this lens";
+    let missing = if profile.is_embedded {
+        "The photo does not contain this, or not in a known form"
+    } else {
+        "Not measured for this lens"
+    };
     let mut amount = |name, value: &mut f32, is_known: bool| {
         let range = LensCorrection::AMOUNT_RANGE;
         ui.add_enabled_ui(is_known, |ui| {
@@ -225,7 +258,7 @@ fn profile_amounts(ui: &mut egui::Ui, profile: &LensProfile, settings: &mut Lens
             });
         })
         .response
-        .on_disabled_hover_text(MISSING);
+        .on_disabled_hover_text(missing);
     };
     amount(
         "Distortion",
@@ -239,7 +272,7 @@ fn profile_amounts(ui: &mut egui::Ui, profile: &LensProfile, settings: &mut Lens
     );
     let checkbox = egui::Checkbox::new(&mut settings.corrects_fringes, "Remove color fringes");
     ui.add_enabled(profile.fringes.is_some(), checkbox)
-        .on_disabled_hover_text(MISSING);
+        .on_disabled_hover_text(missing);
 }
 
 impl LumenarkApp {
@@ -254,6 +287,7 @@ impl LumenarkApp {
                 session.set_lens(lens);
                 true
             }
+            Some(Change::Embedded) => session.use_embedded_lens(),
             Some(Change::Profile(lens, focal_length, aperture)) => {
                 session.set_lens_profile(lens.as_deref(), focal_length, aperture)
             }
