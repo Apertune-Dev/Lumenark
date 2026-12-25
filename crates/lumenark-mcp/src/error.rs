@@ -7,4 +7,14 @@ pub enum McpError {
     Catalog(#[from] lumenark_catalog::CatalogError),
     #[error("cannot load library: {0}")]
     Library(#[from] lumenark_services::ServiceError),
+    #[error("cannot access headless settings: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("cannot parse headless settings: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("invalid headless settings: {0}")]
+    Settings(String),
+    #[error("cannot acquire headless server file ownership: {0}")]
+    Lock(String),
+    #[error("cannot load headless presets: {0}")]
+    Presets(#[from] lumenark_services::PresetStoreError),
 }

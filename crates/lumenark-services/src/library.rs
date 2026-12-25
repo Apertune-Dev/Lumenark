@@ -18,6 +18,14 @@ use crate::library_steps::{Steps, UndoneStep, description_changes};
 /// Everything in the catalog except for edits, kept in memory to show it quickly.
 ///
 /// Changes are written to the catalog first. If that fails, nothing changes.
+/// The final keyword and any hierarchy levels created by one path operation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeywordPathOutcome {
+    pub id: KeywordId,
+    pub created_ids: Vec<KeywordId>,
+    pub catalog_changed: bool,
+}
+
 #[derive(Default)]
 pub struct Library {
     /// The latest photos first.
@@ -333,13 +341,26 @@ impl Library {
         ids: &[ImageId],
         rating: u8,
     ) -> Result<(), ServiceError> {
+        self.set_rating_detailed(catalog, ids, rating).map(|_| ())
+    }
+
+    /// Set ratings and return whether the catalog actually changed.
+    pub fn set_rating_detailed(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+        rating: u8,
+    ) -> Result<bool, ServiceError> {
         let rating = rating.min(MAX_RATING);
         let value = |image: &ImageRef| PhotoValue::Rating(image.rating);
         let changes = self.value_changes(ids, value, &PhotoValue::Rating(rating));
+        if changes.is_empty() {
+            return Ok(false);
+        }
         catalog.set_rating(ids, rating)?;
         self.update(ids, |image| image.rating = rating);
         self.steps.record(catalog, "Rating", changes, false);
-        Ok(())
+        Ok(true)
     }
 
     pub fn set_label(
@@ -348,12 +369,25 @@ impl Library {
         ids: &[ImageId],
         label: Option<ColorLabel>,
     ) -> Result<(), ServiceError> {
+        self.set_label_detailed(catalog, ids, label).map(|_| ())
+    }
+
+    /// Set labels and return whether the catalog actually changed.
+    pub fn set_label_detailed(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+        label: Option<ColorLabel>,
+    ) -> Result<bool, ServiceError> {
         let value = |image: &ImageRef| PhotoValue::Label(image.label);
         let changes = self.value_changes(ids, value, &PhotoValue::Label(label));
+        if changes.is_empty() {
+            return Ok(false);
+        }
         catalog.set_label(ids, label)?;
         self.update(ids, |image| image.label = label);
         self.steps.record(catalog, "Label", changes, false);
-        Ok(())
+        Ok(true)
     }
 
     pub fn set_flag(
@@ -362,12 +396,25 @@ impl Library {
         ids: &[ImageId],
         flag: Flag,
     ) -> Result<(), ServiceError> {
+        self.set_flag_detailed(catalog, ids, flag).map(|_| ())
+    }
+
+    /// Set flags and return whether the catalog actually changed.
+    pub fn set_flag_detailed(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+        flag: Flag,
+    ) -> Result<bool, ServiceError> {
         let value = |image: &ImageRef| PhotoValue::Flag(image.flag);
         let changes = self.value_changes(ids, value, &PhotoValue::Flag(flag));
+        if changes.is_empty() {
+            return Ok(false);
+        }
         catalog.set_flag(ids, flag)?;
         self.update(ids, |image| image.flag = flag);
         self.steps.record(catalog, "Flag", changes, false);
-        Ok(())
+        Ok(true)
     }
 
     /// Change a text of photos, or remove it if `value` is empty.
@@ -659,6 +706,47 @@ impl Library {
         ids: &[ImageId],
     ) -> Result<KeywordId, ServiceError> {
         self.link_keyword_path(catalog, path, ids, &mut false)
+    }
+
+    /// Add a keyword path and report any hierarchy levels created by it.
+    /// The existing [`Self::add_keyword_path`] API keeps its original signature.
+    pub fn add_keyword_path_detailed(
+        &mut self,
+        catalog: &Catalog,
+        path: &str,
+        ids: &[ImageId],
+    ) -> Result<KeywordPathOutcome, ServiceError> {
+        let before = self
+            .keywords
+            .iter()
+            .map(|keyword| keyword.id)
+            .collect::<HashSet<_>>();
+        let before_links = self.keyword_link_counts(ids);
+        let id = self.add_keyword_path(catalog, path, ids)?;
+        let created_ids = self
+            .keywords
+            .iter()
+            .filter(|keyword| !before.contains(&keyword.id))
+            .map(|keyword| keyword.id)
+            .collect::<Vec<_>>();
+        let catalog_changed =
+            !created_ids.is_empty() || before_links != self.keyword_link_counts(ids);
+        Ok(KeywordPathOutcome {
+            id,
+            created_ids,
+            catalog_changed,
+        })
+    }
+
+    fn keyword_link_counts(&self, ids: &[ImageId]) -> Vec<usize> {
+        ids.iter()
+            .map(|id| {
+                self.keyword_contents
+                    .values()
+                    .filter(|images| images.contains(id))
+                    .count()
+            })
+            .collect()
     }
 
     /// Add several keywords to photos, which are undone together. See

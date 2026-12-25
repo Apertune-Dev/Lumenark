@@ -1,5 +1,8 @@
 # Tasks: MCP Server Phase 1
 
+> **Historical Phase 1 tasks.** All items below describe the merged read-only
+> slice. Current and follow-up work is tracked in `../mcp-server-phase2/tasks.md`.
+
 - [x] Proposal + design + tasks
 - [x] Add `rmcp` to workspace deps + `docs/dependencies.md`
 - [x] Create `crates/lumenark-mcp` binary crate (Cargo.toml, main.rs)

@@ -1,8 +1,13 @@
 # Design: MCP Server Phase 1
 
+> **Historical Phase 1 design.** Phase 2 replaced the binary-only layout with a
+> reusable library plus binary and added writes, resources, prompts, audit, and
+> settings. Treat the rest of this document as Phase 1 history, not current
+> architecture; see `openspec/changes/mcp-server-phase2/design.md`.
+
 ## Crate
 
-`crates/lumenark-mcp` — a binary crate (not a library). It is a *frontend*
+`crates/lumenark-mcp` — initially a binary crate (not yet a library). It is a *frontend*
 that calls into `lumenark-services` / `lumenark-catalog` (ADR-011); it holds
 no domain logic of its own.
 

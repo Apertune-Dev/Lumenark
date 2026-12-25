@@ -1,0 +1,203 @@
+# MCP server guide
+
+Lumenark's Model Context Protocol (MCP) frontend uses [`rmcp`](architecture-decisions.md#adr-009-rmcp-for-mcp-server)
+(the official Rust MCP SDK). The Headless Phase 2 change provides a stdio server
+for local automation. Its exact scope and follow-up phases are recorded in
+[`openspec/changes/mcp-server-phase2/`](../openspec/changes/mcp-server-phase2/)
+and the current project status is in [`docs/roadmap.md`](roadmap.md).
+
+## Run the headless server
+
+```bash
+cargo run -p lumenark-mcp -- --catalog /path/to/catalog.lumcat
+```
+
+Stdout carries MCP messages; logs go to stderr. Set `RUST_LOG=debug` for more
+logs. Before opening or migrating the catalog, the process canonicalizes
+existing paths (or canonical parents plus filenames for new files) and acquires
+advisory locks for the catalog and configured settings/preset files. Existing
+files use platform-identity lock files in Lumenark's user cache, so both symlink
+and hard-link aliases converge on one lock. New files use normalized `.lock`
+path sidecars. The same normalized paths are used for I/O. Locks are held until
+shutdown, and a second headless server using those files is refused.
+**Use one writer for a catalog at a time.** The locks coordinate headless MCP
+processes only; they do not control the desktop or arbitrary other programs.
+Close the desktop and every non-cooperating writer before starting this server.
+The headless server intentionally owns its in-memory library and does not watch
+for external changes. Desktop participation or optimistic concurrency/reload is
+a follow-up.
+
+| Option | Meaning |
+|---|---|
+| `--catalog <path>` | Catalog to open; required |
+| `--settings <path>` | Headless MCP settings JSON; defaults to `mcp-settings.json` in Lumenark's user configuration directory |
+| `--develop-presets <path>` | Develop preset JSON; defaults to the desktop's `presets.json` |
+| `--export-presets <path>` | Export preset JSON; defaults to the desktop's `export-presets.json` |
+| `--read-only` | Reject catalog and develop writes, including changes requested by a client |
+| `-h`, `--help` | Print usage |
+
+The settings file is strict JSON. A damaged file or an out-of-range value stops
+startup instead of silently enabling writes. If no settings file exists, local
+stdio writes are allowed and the default audit page size is 1,000. Use
+`--read-only` or `{"read_only": true}` when writes are not wanted. The file is
+operator-controlled: edit it while the server is stopped, not through MCP.
+Configuration writers use a synced temporary sibling and atomic replacement so
+a failed save preserves the old file. CLI `--read-only` is an effective startup
+override and is never folded into the file-backed value. Preset files are also
+loaded strictly for MCP: I/O/JSON damage, unknown nested fields, and empty or
+duplicate names stop startup instead of silently dropping presets. The
+desktop's separate lenient preset loader is unchanged.
+
+## Tools
+
+### Library
+
+| Tool | Operation |
+|---|---|
+| `library_search` | Search with text, the supported query terms (`rating>=4`, `label:green`, `flag:pick`, `from:YYYY-MM-DD`, `to:YYYY-MM-DD`), structured rating/label/flag/date filters, folder/keyword placement, OR matching, and a bounded result limit |
+| `library_get_image` | Read file metadata, keywords, capture time, variant, and layer/repair counts |
+| `library_list_folders` | List virtual folders, smart folders, projects, rules, and photo counts |
+| `library_list_keywords` | List the hierarchical keyword tree and photo counts |
+| `library_create_folder` | Create a regular virtual folder or a top-level smart folder |
+| `library_add_tags` | Add hierarchical keyword paths to a bounded batch of images; returns per-tag results |
+| `library_set_rating` | Set ratings from 0 through 5 |
+| `library_set_label` | Set a color label, or pass `none` to clear it |
+| `library_flag` | Set `pick`, `reject`, or `none` |
+
+Batch calls accept at most 200 unique image IDs; duplicates are rejected rather
+than counted twice. Batch results are not transactional across images or tags;
+inspect each returned result. Unknown IDs and invalid values are rejected before
+the requested mutation. A batch item error after a possible mutation is deferred
+until the batch response is complete: the call then returns an error with its
+commit status and all per-item results as structured data, never an ordinary
+success that hides the uncertainty. An empty label is invalid; use the explicit string
+`none` to clear it. Smart-rule JSON is checked recursively for unknown fields,
+and invalid smart-folder nesting returns `invalid_params` with audit outcome
+`rejected`. Tag results and audit details include newly created keyword IDs.
+
+Camera/lens filters and thumbnails in search results are not part of this
+phase. The catalog does not yet persist those EXIF fields, and the server does
+not decode every photo merely to imitate those filters.
+
+### Develop
+
+| Tool | Operation |
+|---|---|
+| `develop_get_edit_graph` | Return the complete current, versioned edit graph as JSON |
+| `develop_apply_preset` | Apply a named preset from the configured develop preset store; returns per-image results |
+| `develop_create_layer` | Add an adjustment layer with optional validated non-AI mask, opacity, visibility, and blend mode |
+| `develop_set_layer_param` | Change `name`, `enabled`, `opacity`, `blend_mode`, or `adjustments`; adjustments accepts a recursive JSON merge patch |
+
+Every changed graph is saved through the service layer's edit-history path, not
+through a raw graph overwrite. Before history, the MCP-editable graph subset is
+validated: all adjustment ranges, curve point ordering and spacing, layer
+opacity, nested groups, normalized mask geometry, and creative-look amounts and
+nested adjustments. Table-based looks are rejected for headless writes in this
+phase. Repairs, lens, geometry, profiles, and plugin effects are preserved but
+not claimed to be validated here. Presets use the same validator. Unknown JSON
+fields are rejected recursively instead of being silently ignored. History is initialized only
+after validation, using the original graph as entry 0, so a rejected first edit
+creates no history. Layer creation returns its ID directly from the service. A successful call adds at most one history step; applying an
+identical value adds none. Service outcomes distinguish graph changes from any
+catalog write: an identical graph with existing history is a clean no-op, while
+initializing a missing history baseline still counts as a catalog change. Plugin parameter writes and AI/subject-mask creation
+need additional runtime context and are rejected rather than accepted with
+unverifiable values.
+
+`develop_export_render` is not registered in this phase. Rendering needs an
+injected renderer, encoded-image API, side-effect-free job behavior, and response
+limits.
+
+### Audit and settings
+
+| Tool | Operation |
+|---|---|
+| `mcp_audit_list` | Return recent write attempts, newest first, with tool, targets, and outcome |
+| `settings_list` | List effective settings, mutability, persistence, and source (`default`, `file`, `session`, `startup-override`, `startup`, or `fixed`) |
+| `settings_get` | Read one allowlisted setting |
+| `settings_set` | Enable `read_only` for the current session only; all file-backed settings are operator-only |
+
+The settings API is deliberately **not** a generic interface to the desktop's
+`settings.json` or the headless policy file. Transport, catalog/preset paths,
+the settings path, and file-backed policy are operator-controlled. A client may
+enable read-only mode for its current session but cannot disable it or persist
+it. `audit_limit` is only the operator-configured default page size; each
+`mcp_audit_list` request independently chooses 1–10,000 records, so a client
+cannot persistently hide older audits. Provenance is tracked per field: a
+missing file or missing key reports `default`, a value actually read from disk
+reports `file` and `persisted: true`, and CLI/session overrides report their own
+source without being marked persisted.
+
+Every write call whose DTO successfully reaches a handler enters the audit
+boundary before handler validation or mutation. `rmcp` DTO deserialization and
+unknown-field rejections happen before the handler and are **not** audited in
+this phase. For audited calls, raw targets are bounded to 200 IDs and 128
+characters per ID, and details to 4,096 characters. The catalog's `audit_log`
+table stores transport (`stdio`), actor (`local`), tool, target IDs, timestamps,
+bounded operation details, and one of these outcomes:
+
+- `success` — the operation completed;
+- `partial` — some batch items failed and others succeeded;
+- `error` — the operation failed;
+- `rejected` — validation or read-only policy rejected the attempt;
+- `unknown` — a previous process stopped before the outcome could be recorded.
+
+The initial `started` record is written before mutation. If it cannot be
+written, the operation is blocked. Each record can be finished only once; a
+second finish cannot replace its outcome, timestamp, or detail.
+
+Operations track `clean`, `committed`, or `unknown` commit status. Deterministic
+validation failures and true no-ops stay clean, even if their audit finalization
+fails. A read-only rejection whose audit finalization fails likewise returns
+structured `clean` status and explicitly says that no mutation occurred. Other
+service errors conservatively become `unknown`: the server reloads the library,
+and blocks further state access until restart if that reload fails. Post-commit
+and audit-finalization errors include the status and any available partial result
+as structured error data. A committed or unknown outcome always carries
+do-not-retry/verify-first guidance, never advice to repeat the mutation blindly.
+Pending audit finalization is retried before the next write or audit listing. If
+an update may have committed before an I/O error, retry reads the row directly
+and clears the pending entry only when its finished outcome and bounded detail
+exactly match; a mismatch remains blocked. Status, deferred errors,
+reconciliation warnings, target notes, and operation details have independent
+budgets of 128, 768, 768, 256, and 2,048 characters. Raw tags, names, and values
+are limited to 512 characters and ID collections to 1,024, with an explicit
+ellipsis. Required counts and created-ID fields are formatted before raw
+variable text. These budgets fit within the 4,096-character total without
+starving safety guidance or required fields.
+
+On startup, rows left `started` by a previous process are finished once as
+`unknown`, with detail explaining that the operation may have committed. The
+same 4,096-character bound is applied when beginning, finishing, and recovering
+records; recovery puts its warning first so truncation cannot remove it. The
+server never infers success or failure automatically. Edit history is a photo
+undo log, not a security audit trail. An application-visible audit viewer is a
+follow-up.
+
+## Resources and prompts
+
+| Resource | Contents |
+|---|---|
+| `lumenark://catalog/schema` | Actual migrated schema version and user-defined SQLite objects |
+| `lumenark://image/{id}/edit-graph` | The same current edit graph JSON as `develop_get_edit_graph` |
+| `lumenark://presets` | Develop presets and built-in/user export presets, with kind and origin |
+
+Thumbnail resources are not registered in this phase. A well-formed edit-graph
+URI for an unknown image returns `resource_not_found`; a malformed UUID returns
+`invalid_params`.
+
+The `cull-shoot`, `export-web-gallery`, and `batch-retouch` prompts are available.
+Required arguments must be present as non-empty strings, and supplied values
+must be strings. Their text identifies unavailable follow-up tools explicitly;
+in particular, a prompt must not be used as evidence that an AI analysis or
+export actually ran.
+
+## Safety and follow-up phases
+
+No tool deletes an original, overwrites an original, removes an import source,
+or exposes arbitrary filesystem deletion. Export/import and AI tools are not
+registered as placeholders. Desktop embedding, shared desktop/MCP state,
+Streamable HTTP, authentication, remote-write confirmation, secret storage,
+desktop participation in file ownership (or optimistic concurrency/reload), and
+the app-visible audit viewer remain follow-up work. See the Phase 2 proposal and
+[`docs/roadmap.md`](roadmap.md) for the current boundaries.
