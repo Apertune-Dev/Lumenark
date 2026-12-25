@@ -13,7 +13,7 @@ use crate::settings::Settings;
 use crate::settings_window::SettingsPage;
 
 /// Not a part of profiles.
-const WITHOUT: [&str; 2] = ["active_profile", "second_screen"];
+const WITHOUT: [&str; 3] = ["active_profile", "second_screen", "tablet_keys"];
 /// Changes all the time while working, which is no reason to update a profile.
 const IGNORED: [&str; 3] = ["dock", "develop_tab", "show_filmstrip"];
 

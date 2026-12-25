@@ -91,6 +91,17 @@ buttons, phase }`. Like `lumenark-screen`, it keeps `unsafe` and the systems apa
 Drivers usually send keys as shortcuts, which work already. If the desktop reports them as a tablet pad
 (Wayland), they can be assigned to actions of Lumenark in the settings. The dial changes the brush size.
 
+- Keys can have every action that has a keyboard shortcut, and work at the same places. At first they do
+  nothing, because their places on the tablet are not known.
+- Dials, rings, and strips change the size or strength of the brush, the zoom, the photo, or go through the
+  history. Clockwise and up is more. A ring has 24 steps, and a strip 16. Dials need version 2 of the protocol.
+- Holding a key for the brush size repeats it. Other actions happen once.
+- While the settings page is open, using a key only shows it in the list, because keys have no names.
+- Choices are stored by the name of the tablet. The desktop tells it only when a window has the keyboard.
+- Keys that the desktop uses itself are not in the list.
+- Actions are the same in all modes of a tablet, and the desktop is not told what they do, so it cannot
+  show it on the screen.
+
 ## Pressure in strokes
 
 - `BrushStroke` gets two optional lists with one value for each point: a factor for the radius and one for
@@ -129,7 +140,7 @@ Drivers usually send keys as shortcuts, which work already. If the desktop repor
 | Bar | Left, right | Left |
 | **Touch** | | |
 | Fingers move and zoom the photo | On, off | On |
-| **Buttons of the tablet** | Action for each key and the dial. Only if the system reports them | Dial: brush size |
+| **Buttons of the tablet** | Action for each key and the dial. Only if the system reports them | Keys: nothing. Dial: brush size |
 
 - The pressure choice is also next to the brush in the Mask tab, because it changes with the task.
 - Screen and tablet buttons belong to the computer. They are not a part of settings profiles, and other

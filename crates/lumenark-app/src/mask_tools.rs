@@ -113,6 +113,10 @@ pub struct BrushSettings {
 impl BrushSettings {
     pub const SIZE_RANGE: std::ops::RangeInclusive<f32> = 0.01..=0.5;
 
+    pub fn multiply_size(&mut self, factor: f32) {
+        self.change_size(self.size * (factor - 1.0));
+    }
+
     pub fn change_size(&mut self, by: f32) {
         self.size = (self.size + by).clamp(*Self::SIZE_RANGE.start(), *Self::SIZE_RANGE.end());
     }

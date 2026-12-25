@@ -76,7 +76,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-plugin` | Reads plugins and runs them in a WebAssembly sandbox (ADR-031) | Exists |
 | `lumenark-tether` | Controls cameras with libgphoto2, which it loads when needed (ADR-030). Empty on Windows | Exists |
 | `lumenark-screen` | Asks the system for the color profiles of screens, and whether it converts colors itself (ADR-034, ADR-035) | Exists |
-| `lumenark-pen` | Reads the pens of drawing tablets on Wayland, where they do not work like a mouse by themselves (ADR-043) | Exists |
+| `lumenark-pen` | Reads the pens and keys of drawing tablets on Wayland, where pens do not work like a mouse by themselves (ADR-043) | Exists |
 | `lumenark-heif` | Reads HEIC and AVIF files. Decodes AVIF itself, and HEIC with the system (ADR-040) | Exists |
 | `lumenark-ai` | AI provider trait, registry, backends | Planned |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |

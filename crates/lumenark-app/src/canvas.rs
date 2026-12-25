@@ -276,7 +276,7 @@ impl ImageCanvas {
     }
 
     /// Change the zoom level. What is in the middle of the canvas stays there.
-    fn zoom_by(&mut self, factor: f32) {
+    pub(crate) fn zoom_by(&mut self, factor: f32) {
         self.zoom = (self.zoom * factor).clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
     }
 

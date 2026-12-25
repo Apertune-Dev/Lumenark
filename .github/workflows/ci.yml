@@ -193,6 +193,7 @@ jobs:
             gcc \
             libxcb-devel \
             libxkbcommon-devel \
+            libwayland-client \
             openssl-devel \
             pkgconf-pkg-config \
             curl \

@@ -6,7 +6,9 @@ use std::time::Instant;
 use eframe::egui::{
     self, Context, CursorIcon, Event, FullOutput, PointerButton, Pos2, RawInput, ViewportId, pos2,
 };
-use lumenark_pen::{PenAction, PenButton, PenCursor, PenEvent, PenReader, PenWindow};
+use lumenark_pen::{
+    Pad, PadEvent, PenAction, PenButton, PenCursor, PenEvent, PenReader, PenWindow,
+};
 
 use crate::fingers::Fingers;
 
@@ -59,6 +61,24 @@ fn finger_id(window: ViewportId) -> egui::Id {
 
 fn used_id(window: ViewportId) -> egui::Id {
     egui::Id::unique(("pen_was_used", window))
+}
+
+/// What keys and dials of tablets did in the current window. Returns each event only once.
+pub(crate) fn take_pad_events(ctx: &Context) -> Vec<PadEvent> {
+    let id = pad_events_id(ctx.viewport_id());
+    let events = ctx.data_mut(|data| data.remove_temp::<Arc<Vec<PadEvent>>>(id));
+    events.map(Arc::unwrap_or_clone).unwrap_or_default()
+}
+
+/// The tablets whose keys and dials the desktop reports.
+pub(crate) fn pads(ctx: &Context) -> Vec<Pad> {
+    let plugin = ctx.plugin_opt::<PenPlugin>();
+    let pads = plugin.map(|plugin| plugin.lock().reader.as_ref().map(PenReader::pads));
+    pads.flatten().unwrap_or_default()
+}
+
+fn pad_events_id(window: ViewportId) -> egui::Id {
+    egui::Id::unique(("pad_events", window))
 }
 
 /// Whether the user turned the pen around, to use its eraser.
@@ -151,6 +171,11 @@ impl egui::Plugin for PenPlugin {
         };
         let reader = self.reader.as_ref();
         let events = reader.map(|reader| reader.take(window)).unwrap_or_default();
+        let pad_events = reader.map(|reader| reader.take_pad_events(window));
+        if let Some(pad_events) = pad_events.filter(|events| !events.is_empty()) {
+            let id = pad_events_id(input.viewport_id);
+            ctx.data_mut(|data| data.insert_temp(id, Arc::new(pad_events)));
+        }
         if let Some(last) = events.last() {
             self.is_near = last.action != PenAction::Left;
         }

@@ -205,6 +205,7 @@ impl LumenarkApp {
     }
 
     fn handle_second_window_keys(&mut self, ctx: &egui::Context, is_blocked: bool) {
+        self.handle_tablet_keys(ctx, is_blocked);
         let shortcuts = &self.settings.shortcuts;
         let is_full_screen = is_full_screen(ctx);
         // The focus mode belongs to the main window. This is the same for this one.
