@@ -37,6 +37,9 @@ Lumenark was called Apertune until December 2026.
   OpenAI-compatible) are opt-in, configured per-feature
 - **MCP server** — expose your entire library and editing engine to AI agents
   and automation tools via the Model Context Protocol
+- **Photos of phones** — opens HEIC, AVIF, and Apple ProRAW, with their HDR
+  highlights (HEIC needs libheif with an HEVC decoder on Linux, and extensions
+  from the Microsoft Store on Windows)
 - **Cross-platform** — Linux, macOS, and Windows from a single Rust codebase
 - **Non-destructive** — your original files are never modified. Period.
 - **Open source** — Apache-2.0, community-driven

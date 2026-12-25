@@ -13,6 +13,7 @@ use lumenark_image::{
 
 use crate::error::ServiceError;
 use crate::history::History;
+use crate::mask_moves::MasksBefore;
 
 /// One open image: its catalog reference, edits, and unedited photo.
 ///
@@ -29,6 +30,8 @@ pub struct ImageSession {
     /// The lens in the database, if it is known for sure.
     detected_lens: Option<String>,
     history: History,
+    /// Lets masks follow the lens correction.
+    masks_before: MasksBefore,
 }
 
 /// What a preview shows.
@@ -96,6 +99,7 @@ impl ImageSession {
             graph,
             photo: Arc::new(photo),
             metadata: Arc::new(metadata),
+            masks_before: MasksBefore::default(),
         }
     }
 
@@ -125,6 +129,12 @@ impl ImageSession {
     /// Width and height of the whole photo in pixels.
     pub fn photo_size(&self) -> [u32; 2] {
         self.photo.size()
+    }
+
+    /// How many stops brighter than white the file can get on a screen with a high dynamic range.
+    /// RAW photos have no fixed limit.
+    pub fn brighter_stops(&self) -> Option<f32> {
+        self.photo.brighter_stops()
     }
 
     /// Crop, straighten, turn, or flip the photo. A crop that reaches beyond the photo is
@@ -157,12 +167,18 @@ impl ImageSession {
         self.detected_lens = detected;
     }
 
-    /// Correct what the lens did to the photo.
+    /// Correct what the lens did to the photo. Masks stay at the same part of the photo.
+    /// Returns an error without changing the edits if either correction cannot be calculated.
     ///
     /// Call [`finish_step`](Self::finish_step) and [`save`](Self::save) once the
     /// user is done, not for every slider step.
-    pub fn set_lens(&mut self, lens: LensCorrection) {
-        self.graph.lens = lens;
+    pub fn set_lens(&mut self, lens: LensCorrection) -> Result<(), ServiceError> {
+        let photo = self.photo_size();
+        let graph = &mut self.graph;
+        self.masks_before
+            .follow(&mut graph.layers, &graph.lens, &lens, photo)?;
+        graph.lens = lens;
+        Ok(())
     }
 
     /// Use the measured properties of a lens in the database, or none.
@@ -175,9 +191,10 @@ impl ImageSession {
         focal_length: Option<f32>,
         aperture: Option<f32>,
     ) -> bool {
+        let mut correction = self.graph.lens.clone();
         let Some(name) = lens else {
-            self.graph.lens.profile = None;
-            return true;
+            correction.profile = None;
+            return self.set_lens(correction).is_ok();
         };
         let shot = Shot {
             focal_length: focal_length.or(self.shot.focal_length),
@@ -191,8 +208,8 @@ impl ImageSession {
         let Some(profile) = database.profile_checked(lens, &shot, self.photo_size()) else {
             return false;
         };
-        self.graph.lens.profile = Some(profile);
-        true
+        correction.profile = Some(profile);
+        self.set_lens(correction).is_ok()
     }
 
     /// The profiles that this photo can use without an imported file. Empty if it is no RAW

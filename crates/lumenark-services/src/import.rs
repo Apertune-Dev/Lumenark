@@ -29,6 +29,8 @@ pub struct LoadedPhoto {
     captured_at: Option<NaiveDateTime>,
     photo: Photo,
     metadata: Metadata,
+    /// Whether it needs no sharpening and noise reduction to start with, although it is RAW.
+    is_processed: bool,
     found: FoundMetadata,
     state: Option<FileState>,
 }
@@ -60,6 +62,7 @@ impl LoadedPhoto {
             captured_at: self.captured_at,
             photo: self.photo.in_memory(),
             metadata: self.metadata.clone(),
+            is_processed: self.is_processed,
             found: self.found.clone(),
             state: self.state,
         }
@@ -118,6 +121,7 @@ pub fn read_photo(path: &Path) -> Result<LoadedPhoto, ServiceError> {
         image,
         look,
         metadata,
+        gain_map,
     } = decode_image(path)?;
     // Read the database on the worker thread. Detection itself happens in `open_loaded`,
     // so a cached read cannot retain a stale result after profiles are imported.
@@ -126,12 +130,13 @@ pub fn read_photo(path: &Path) -> Result<LoadedPhoto, ServiceError> {
     // A damaged sidecar is not a reason not to open the photo.
     let found = find_metadata(path, &info);
     Ok(LoadedPhoto {
+        is_processed: info.is_processed,
         path: path.to_path_buf(),
         format,
         file_hash: compute_file_hash(path)?,
         captured_at: capture_time(path, found.metadata.captured_at),
         found,
-        photo: Photo::new(image, look),
+        photo: Photo::new(image, look).with_gain_map(gain_map),
         metadata,
         state,
     })
@@ -178,7 +183,11 @@ pub fn open_loaded(
                 let camera = (shot.camera_maker.as_deref(), shot.camera.as_deref());
                 (
                     starting_profile(camera.0, camera.1),
-                    starting_detail(shot.iso),
+                    if loaded.is_processed {
+                        StartingDetail::default()
+                    } else {
+                        starting_detail(shot.iso)
+                    },
                 )
             } else {
                 (CameraProfile::Standard, StartingDetail::default())
@@ -318,5 +327,56 @@ mod tests {
         let result = open_loaded(Some(&catalog), loaded, Some(id));
         assert!(matches!(result, Err(ServiceError::FileMissing(_))));
         assert_eq!(catalog.count().unwrap(), 0);
+    }
+
+    #[test]
+    fn test_brighter_highlights_stay_in_opened_and_exported_photos() {
+        use lumenark_image::{BitDepth, EncodeOptions, LinearImage, Metadata, OutputColor};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("phone.jpg");
+        let image = |light: f32| {
+            let mut pixels =
+                image::Rgba32FImage::from_pixel(16, 8, image::Rgba([0.2, 0.2, 0.2, 1.0]));
+            for x in 0..8 {
+                (0..8)
+                    .for_each(|y| pixels.put_pixel(x, y, image::Rgba([light, light, light, 1.0])));
+            }
+            LinearImage::from_rgba32f(pixels)
+        };
+        let options = EncodeOptions {
+            color: OutputColor::Standard(lumenark_core::ColorSpace::Srgb),
+            jpeg_quality: 95,
+            bit_depth: BitDepth::Eight,
+            is_hdr: true,
+        };
+        let metadata = Metadata::default();
+        let write = |standard: &LinearImage, bright: &LinearImage, path: &Path| {
+            lumenark_image::encode_hdr_image(
+                Some(standard),
+                bright,
+                &metadata,
+                path,
+                options.clone(),
+            )
+            .unwrap();
+        };
+        write(&image(1.0), &image(2.0), &path);
+
+        let renderer = Renderer::cpu();
+        let photo = load_photo(&renderer, &path).unwrap().photo;
+        assert!((photo.brighter_stops().unwrap() - 1.0).abs() < 0.05);
+        let graph = lumenark_core::EditGraph::new(ImageId::new());
+        let standard = renderer.render_full(&photo, &graph).unwrap();
+        let bright = renderer.render_full_bright(&photo, &graph).unwrap();
+        assert!(standard.get(2, 4)[1] <= 1.01);
+        assert!((bright.get(2, 4)[1] - 2.0).abs() < 0.05);
+        assert!((bright.get(13, 4)[1] - 0.2).abs() < 0.02);
+
+        // Exported and opened again.
+        let copy = dir.path().join("copy.jpg");
+        write(&standard, &bright, &copy);
+        let copy = open_image(None, &renderer, &copy).unwrap();
+        assert!((copy.brighter_stops().unwrap() - 1.0).abs() < 0.05);
     }
 }

@@ -40,6 +40,7 @@ The system SHALL reject input above 16 MiB, decoded XML above 64 MiB, or an XML 
 - **WHEN** photo metadata, sensor scaling, or actual slider settings make any calculation or intermediate value in the continuous sampling domain non-finite or outside the supported numeric range, including at an interior pixel or outside-photo filter margin, or make the gain negative or non-finite
 - **THEN** the profile SHALL NOT be applied or rendered, non-finite f16 output SHALL NOT be returned, and the user SHALL be told
 - **THEN** the GPU SHALL report an invalid actual f32 sample through its error readback rather than clamping it into a seemingly valid result
+- **THEN** lens-driven mask updates and HDR gain-map rendering SHALL propagate the error without partially changing masks or returning an image
 
 #### Scenario: Finite positive highlight clipping
 - **WHEN** a valid correction produces finite positive color values above the f16 output range

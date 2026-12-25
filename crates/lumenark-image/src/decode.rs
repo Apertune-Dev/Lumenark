@@ -1,7 +1,7 @@
 //! Image decoding from file.
 
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Read};
 use std::path::Path;
 
 use image::metadata::Orientation;
@@ -11,6 +11,8 @@ use tracing::debug;
 
 use crate::error::ImageError;
 use crate::focus::read_focus;
+use crate::gain_map::GainMap;
+use crate::heif;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
 use crate::metadata::{ExifInfo, Metadata, read_exif, tiff_profile, tiff_xmp};
@@ -24,16 +26,27 @@ pub struct DecodedImage {
     /// Brightness and contrast for display. Only RAW photos have it.
     pub look: Option<Look>,
     pub metadata: Metadata,
+    /// Brighter highlights for a high dynamic range. Only some JPEG, HEIC, and AVIF files have
+    /// them.
+    pub gain_map: Option<GainMap>,
 }
 
 /// Decode an image file to linear light.
 ///
-/// JPEG, PNG, TIFF, and RAW files are supported. The image is turned upright if the camera stored
-/// it sideways (EXIF orientation).
+/// JPEG, PNG, TIFF, HEIC, AVIF, and RAW files are supported. The image is turned upright if the camera stored
+/// it sideways.
 pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
-    debug!(path = %path.display(), "Decoding image");
     if is_raw(path) {
         return decode_raw(path, false);
+    }
+    decode_file(path, true)
+}
+
+/// `with_gain_map` can be left out for what never gets brighter than white.
+fn decode_file(path: &Path, with_gain_map: bool) -> Result<DecodedImage, ImageError> {
+    debug!(path = %path.display(), "Decoding image");
+    if heif::is_heif(path)? {
+        return heif::decode(path, with_gain_map);
     }
     let decode_error = |source| ImageError::Decode {
         path: path.to_path_buf(),
@@ -45,13 +58,19 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
     let exif = read_exif(&mut decoder, path);
     let camera_orientation = crate::metadata::Orientation::new(orientation.to_exif());
     let (_, focus) = size_and_focus(decoder.dimensions(), camera_orientation, exif.as_deref());
+    let file = if with_gain_map && is_jpeg(path)? {
+        std::fs::read(path)?
+    } else {
+        Vec::new()
+    };
+    let map_exif = exif.clone().filter(|_| !file.is_empty());
     let metadata = Metadata::new(exif, camera_orientation).with_focus(focus);
     let profile = read_profile(&mut decoder, path);
     let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     img.apply_orientation(orientation);
 
-    let image = match profile {
-        Some(profile) => LinearImage::from_file(img, &profile),
+    let image = match &profile {
+        Some(profile) => LinearImage::from_file(img, profile),
         None => LinearImage::from_file(img, &FileProfile::Simple(Profile::srgb())),
     }
     .ok_or_else(|| ImageError::UnsupportedFormat("color profile".to_string()))?;
@@ -60,11 +79,14 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageError> {
         height = image.height(),
         "Image decoded"
     );
+    let turn = |map: &mut DynamicImage| map.apply_orientation(orientation);
+    let gain_map = GainMap::read(&file, map_exif.as_deref(), &image, profile.as_ref(), turn);
 
     Ok(DecodedImage {
         image,
         look: None,
         metadata,
+        gain_map,
     })
 }
 
@@ -97,13 +119,20 @@ fn require_raw_development(profile: &CameraProfile, look: Option<&Look>) -> Resu
 }
 
 /// Decode an image file for a small view of it. This is faster than [`decode_image`],
-/// but the result can have half the size.
+/// but the result can have half the size, and has no gain map.
 pub fn decode_reduced(path: &Path) -> Result<DecodedImage, ImageError> {
     if is_raw(path) {
         decode_raw(path, true)
     } else {
-        decode_image(path)
+        decode_file(path, false)
     }
+}
+
+/// The content counts, like for the decoder.
+fn is_jpeg(path: &Path) -> std::io::Result<bool> {
+    let mut start = Vec::new();
+    File::open(path)?.take(3).read_to_end(&mut start)?;
+    Ok(start == [0xff, 0xd8, 0xff])
 }
 
 /// Many RAW files look like TIFF files, so their content does not tell the format.
@@ -125,12 +154,18 @@ pub struct PhotoInfo {
     pub focus: FocusInfo,
     /// XMP inside of the file.
     pub xmp: Option<String>,
+    /// Whether this is a RAW photo whose noise the camera or another app already reduced, like
+    /// Apple ProRAW. It contains finished colors for each pixel.
+    pub is_processed: bool,
 }
 
 /// Read size and metadata. This is much faster than decoding the image.
 pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
     if is_raw(path) {
         return raw_info(path);
+    }
+    if heif::is_heif(path)? {
+        return heif::info(path);
     }
     let mut decoder = open_decoder(path)?;
     let exif = read_exif(&mut decoder, path);
@@ -146,6 +181,7 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, ImageError> {
             .flatten()
             .or_else(|| tiff_xmp(path))
             .and_then(to_text),
+        is_processed: false,
     })
 }
 

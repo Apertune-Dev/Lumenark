@@ -222,6 +222,11 @@ impl LumenarkApp {
                 (size != session.photo_size()).then(|| format!("{} × {}", size[0], size[1])),
             ),
             (
+                "HDR",
+                (session.brighter_stops())
+                    .map(|stops| format!("Highlights up to {stops:.1} stops above white")),
+            ),
+            (
                 "Taken",
                 taken.map(|time| time.format("%Y-%m-%d %H:%M").to_string()),
             ),

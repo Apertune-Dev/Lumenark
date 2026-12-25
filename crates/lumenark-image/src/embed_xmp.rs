@@ -2,7 +2,7 @@
 //! encoders do not support it.
 
 /// The namespace that marks XMP in JPEG files.
-const JPEG_HEADER: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+pub(crate) const JPEG_HEADER: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const PNG_KEYWORD: &[u8] = b"XML:com.adobe.xmp";
 const AVIF_TYPE: &[u8] = b"application/rdf+xml\0";
 

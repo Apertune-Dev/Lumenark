@@ -45,7 +45,7 @@ pub fn render_full(source: &Source, plan: &Plan) -> Result<LinearImage, ImageErr
     if plan.has_filters() {
         return render_tiles(source, plan, size);
     }
-    if plan.is_resampled() {
+    if plan.is_resampled() || plan.glow.is_some() {
         return render_plan(source, plan, View::full(size));
     }
 
@@ -95,6 +95,14 @@ fn render_tiles(
 ///
 /// Areas outside the photo repeat its edge pixels.
 pub fn render_plan(source: &Source, plan: &Plan, view: View) -> Result<LinearImage, ImageError> {
+    let mut image = render_edits(source, plan, view)?;
+    if let Some(glow) = &plan.glow {
+        glow.apply(&mut image, plan, view, source.image().dimensions().into())?;
+    }
+    Ok(image)
+}
+
+fn render_edits(source: &Source, plan: &Plan, view: View) -> Result<LinearImage, ImageError> {
     let Some((inner, start, step)) = view.before_filters(plan) else {
         // Filters are left out if they cannot be calculated.
         return render_pixels(source, plan, view);
@@ -257,7 +265,7 @@ pub fn render_pixels(source: &Source, plan: &Plan, view: View) -> Result<LinearI
     }
 }
 
-fn to_pixel(color: Rgb, alpha: f32) -> Pixel {
+pub(crate) fn to_pixel(color: Rgb, alpha: f32) -> Pixel {
     /// Avoids infinity, and NaN after it.
     const HIGHEST: f32 = 65504.0;
 
@@ -322,7 +330,7 @@ fn combine(how: &Combine, input: Input, below: Rgb, adjusted: Rgb) -> Rgb {
 }
 
 /// Read the color of a position after correcting the lens.
-fn corrected(
+pub(crate) fn corrected(
     level: &LinearImage,
     scale: [f32; 2],
     sampling: &Sampling,

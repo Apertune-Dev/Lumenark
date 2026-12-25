@@ -1,10 +1,12 @@
 //! Lens correction: finding the lens of a photo, and what has to move where.
 
 mod database;
+mod moved;
 mod name;
 mod warp;
 
 pub use database::{Lens, LensDatabase, LensImportReport, MAX_IMPORT_NODES};
+pub use moved::LensMove;
 pub(crate) use warp::Warp;
 pub use warp::validate_lens_correction;
 

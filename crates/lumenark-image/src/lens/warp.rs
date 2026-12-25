@@ -129,6 +129,17 @@ impl CalculatedSource {
 impl Warp {
     const SAME_SIZE: [f32; 3] = [1.0, 0.0, 0.0];
 
+    /// The same movement of all colors, without a change of brightness.
+    pub fn only_moves(self) -> Self {
+        Self {
+            red: Self::SAME_SIZE,
+            blue: Self::SAME_SIZE,
+            vignetting_amount: 0.0,
+            corners: 0.0,
+            ..self
+        }
+    }
+
     /// Build a warp for every position in the full photo. `Ok(None)` means no correction.
     pub fn new(lens: &LensCorrection, size: [u32; 2]) -> Result<Option<Self>, ImageError> {
         Self::build(

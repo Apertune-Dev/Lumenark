@@ -755,7 +755,7 @@ database of Lensfun. Its data is licensed under CC BY-SA 3.0, its library under 
 
 ### Consequences
 - The edit graph has version 5. Older versions of the app cannot read it
-- Masks shift slightly against the motif if the lens is corrected after drawing them
+- Masks have to move when the correction changes, see ADR-038
 - The database has to be updated with `assets/lensfun/update.sh`
 
 ---
@@ -1393,6 +1393,123 @@ ordinary window with 8 bits, and has no option for others. Files also cut these 
 
 ---
 
+## ADR-038: Move Masks When the Lens Correction Changes
+
+**Status:** Accepted
+**Date:** 2026-12
+
+### Context
+Masks belong to the photo with a corrected lens (ADR-021). If the correction changed after a mask
+was drawn, the photo moved below it, and the mask no longer covered what the user had selected.
+
+### Decision
+1. **Changing the correction moves the masks** of all layers, so that they stay on the same part
+   of the photo. The positions are saved with the edits as before.
+2. **Every change begins with the masks from before the first one**, as long as the user does
+   nothing else in between.
+3. **Shapes keep their kind.** Only their points, sizes, and rotation change.
+
+### Rationale
+- **Straight gradients:** Masks still belong to the photo that the user sees
+- **No new format:** Older versions of the app can read the edits, and rendering is as fast as before
+- **From the start:** A slider makes many small changes. Pictures of subjects would become blurry,
+  and small errors would add up
+
+### Alternatives Considered
+- **Masks in positions of the file:** Rejected in ADR-021, because gradients would be bent
+- **Save the correction that each mask was drawn with, and convert it for rendering:** Exact for
+  any order of changes, but needs a new version of the edit graph and conversions in every tool
+
+### Consequences
+- An ellipse stays an ellipse, and a brush stroke has one width, so edges can differ slightly after
+  strong corrections
+- Long straight parts of brush strokes get more points
+- Points of masks can be outside of the photo. Commands of the MCP server accept that for masks
+  that exist, but not for new ones
+- Masks that shifted in older versions of the app stay where they are
+
+---
+
+## ADR-039: Apply the Gain Map of a Photo after All Edits
+
+**Status:** Accepted
+**Date:** 2026-12
+
+### Context
+HDR photos of phones are ordinary JPEG photos with a gain map: a second, smaller image that tells how
+much brighter each part is on an HDR screen. The app shows and exports highlights brighter than white
+since ADR-037, but only RAW photos had them.
+
+### Decision
+1. **The ordinary photo stays what is edited.** The gain map is kept next to it, and multiplies the
+   result after all edits, only for HDR screens and HDR files.
+2. **It is read at the same positions as the photo,** so it follows the crop and the lens. Repairs are
+   applied to it as well.
+3. **Edits that give a photo other colors** (black and white, creative looks) get one factor for all
+   channels.
+4. **The reader is our own code** (`gain_map.rs`). It knows Ultra HDR, ISO 21496-1, and the format of
+   iPhones.
+5. **The histogram continues above white** while HDR is on. Its highlight warning is about what the
+   screen cannot show.
+
+### Rationale
+- Edits made before this change, and everything without HDR, give exactly the same result
+- The format is made for this: editors that only know the ordinary photo keep a map that fits
+
+### Alternatives Considered
+- **Multiply before the edits,** as if it were a RAW photo: Curves, looks, and noise reduction are made
+  for the ordinary photo, and would change what it looks like without HDR
+- **libultrahdr:** A C++ library, and it does not know the format of iPhones
+
+### Consequences
+- Making a photo darker also makes its brighter highlights darker, but does not bring back details
+  that the ordinary photo lost
+- HEIC and AVIF photos cannot be opened at all, so iPhone photos need the setting "Most Compatible"
+
+---
+
+## ADR-040: HEIC with the Decoder of the System, AVIF with Our Own
+
+**Status:** Accepted
+**Date:** 2026-12
+
+### Context
+iPhones save HEIC photos by default, and Canon, Sony, and others offer them. HEIC and AVIF files have the
+same structure (HEIF), but different compression: HEVC, which is covered by patents that need a paid
+license in many countries, and AV1, which is free. Fedora leaves out HEVC for this reason.
+
+### Decision
+1. **The app contains no decoder for HEVC.** It uses the one of the system: ImageIO on macOS, the
+   extensions of the Microsoft Store on Windows, and libheif on Linux, which is loaded when it is needed
+   like libgphoto2 (ADR-030). Without a decoder, a message says what to install
+2. **AVIF pictures are decoded with `rav1d`,** so they open everywhere
+3. **Our own code reads the structure of the files:** size, rotation, metadata, colors, and gain maps.
+   Decoders get a small file with only one picture, without rotation and colors
+4. All of this is in the crate `lumenark-heif`
+5. **Photos in HDR10 or HLG open like RAW photos:** light above white is kept, and can be recovered by
+   making the photo darker. Gain maps work as in JPEG files (ADR-039)
+
+### Rationale
+- Systems differ in whether they turn photos, convert colors, or find gain maps. This way, a photo looks
+  the same everywhere, and most code can be tested on any system
+- Importing already fails without a decoder. Otherwise, users would find gray photos in the library later
+
+### Alternatives Considered
+- **A decoder for HEVC in Rust:** Several exist, but shipping one needs a patent license, no matter which
+  license its code has
+- **`libheif-rs`:** Links the library, so the app could not start without it
+- **libheif for AVIF as well:** Users would have to install it for a format without patents
+- **`avif-decode`:** Needs a newer Rust than the build machines have, and does not read gain maps
+- **The assembler code of `rav1d`:** Twice as fast, but needs `nasm` for building. A photo with 24
+  megapixels takes less than a second without it
+
+### Consequences
+- HEIC photos do not open on Fedora without RPM Fusion
+- `lumenark-heif` contains `unsafe` code for four interfaces. Every block says why it is correct
+- Only the part for Linux can be tested automatically everywhere. The runner for macOS tests ImageIO
+
+---
+
 ## ADR Index
 
 | ADR | Title | Status |
@@ -1417,7 +1534,7 @@ ordinary window with 8 bits, and has no option for others. Files also cut these 
 | 018 | 16-bit Floating Point and the Look of RAW Photos | Accepted |
 | 019 | Color Management and Light above White | Accepted, amended by 034 |
 | 020 | Crop, Layers with All Adjustments, and Subjects without AI | Accepted |
-| 021 | Lens Correction with the Data of Lensfun, but Not Its Library | Accepted |
+| 021 | Lens Correction with the Data of Lensfun, but Not Its Library | Accepted, amended by 038 |
 | 022 | Sharpening and Noise Reduction in Every Layer | Accepted |
 | 023 | Color Mixer and Color Grading | Accepted |
 | 024 | Repairs of the Photo below All Layers | Accepted |
@@ -1434,6 +1551,9 @@ ordinary window with 8 bits, and has no option for others. Files also cut these 
 | 035 | Colors of Each Screen from the System | Accepted, amended by 037 |
 | 036 | Explicit OS Trash Is the Only Post-Import File Move | Accepted; supersedes 015 only for that exception |
 | 037 | High Dynamic Range with a Changed Copy of egui-wgpu | Accepted |
+| 038 | Move Masks When the Lens Correction Changes | Accepted |
+| 039 | Apply the Gain Map of a Photo after All Edits | Accepted |
+| 040 | HEIC with the Decoder of the System, AVIF with Our Own | Accepted |
 
 ## Amending ADRs
 

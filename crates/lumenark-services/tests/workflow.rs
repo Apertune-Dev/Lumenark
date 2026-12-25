@@ -392,6 +392,32 @@ fn invalid_saved_lens_correction_is_reported_when_opened() {
 }
 
 #[test]
+fn invalid_lens_change_preserves_graph_with_empty_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("empty.png");
+    RgbaImage::new(3, 4).save(&source).unwrap();
+    let mut session = open_image(None, &Renderer::cpu(), &source).unwrap();
+    session.graph_mut().layers.clear();
+    let before = session.graph().clone();
+    let mut correction = before.lens.clone();
+    correction.profile = Some(LensProfile {
+        lens: "Strong vignetting".into(),
+        focal_length: 25.0,
+        aperture: Some(2.8),
+        distortion: None,
+        fringes: None,
+        vignetting: Some([3.0, 0.0, 0.0]),
+    });
+    correction.vignetting_amount = 200.0;
+
+    assert!(matches!(
+        session.set_lens(correction),
+        Err(ServiceError::Image(ImageError::LensCorrection))
+    ));
+    assert_eq!(session.graph(), &before);
+}
+
+#[test]
 fn invalid_current_lens_is_reported_by_repair_search() {
     let dir = tempfile::tempdir().unwrap();
     let source = write_png(dir.path(), "a.png");
@@ -765,7 +791,7 @@ fn repaired_dust_is_saved_undone_and_exported() {
     let mut session = open_image(Some(&catalog), &Renderer::cpu(), &path).unwrap();
     let mut lens = session.graph().lens.clone();
     lens.manual.distortion = 40.0;
-    session.set_lens(lens);
+    session.set_lens(lens).unwrap();
     session.finish_step();
 
     // Where the dust is while the lens is corrected.
@@ -787,7 +813,7 @@ fn repaired_dust_is_saved_undone_and_exported() {
     session.finish_step();
 
     // It stays on the dust without the correction.
-    session.set_lens(Default::default());
+    session.set_lens(Default::default()).unwrap();
     session.finish_step();
     session.save(&catalog).unwrap();
     let export = |session: &lumenark_services::ImageSession, name: &str| {
@@ -811,7 +837,7 @@ fn repaired_dust_is_saved_undone_and_exported() {
     let repair = &reopened.graph().repairs[0];
     assert!(repair.points[0][0] + repair.offset[0] <= 1.0);
     clear_repairs(&mut reopened);
-    reopened.set_lens(Default::default());
+    reopened.set_lens(Default::default()).unwrap();
     assert_eq!(export(&reopened, "original.png"), photo);
     assert!(matches!(
         remove_repair(&mut reopened, 0),

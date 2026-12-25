@@ -8,18 +8,20 @@ use std::sync::LazyLock;
 
 use half::f16;
 use lumenark_core::{ColorSpace, PrinterProfile, RenderingIntent};
+use lumenark_heif::Cicp;
 use moxcms::{
-    ColorProfile, DataColorSpace, Layout, Matrix3d, ProfileClass, ToneReprCurve, TransformOptions,
-    Xyzd,
+    CicpProfile, ColorProfile, DataColorSpace, Layout, Matrix3d, MatrixCoefficients, ProfileClass,
+    ToneReprCurve, TransformOptions, Xyzd,
 };
 
 use crate::color::{Matrix, Rgb, decode, encode, multiply};
 use crate::error::ImageError;
+use crate::hdr::HighRange;
 use crate::linear_image::{LinearImage, Pixel};
 use crate::output_color::FileEncoder;
 use crate::printer_table::{ColorTable, Light, Numbers, channels, table_from_printer, to_lab};
 
-const IDENTITY: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+pub(crate) const IDENTITY: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// Steps between black and white when curves are sampled.
 const STEPS: usize = 4096;
@@ -27,7 +29,7 @@ const STEPS: usize = 4096;
 /// How the numbers of a file or a screen relate to light.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
-    to_linear: Matrix,
+    pub(crate) to_linear: Matrix,
     pub(crate) from_linear: Matrix,
     /// Light for evenly spaced values of each channel.
     curves: [Vec<f32>; 3],
@@ -44,7 +46,7 @@ impl Profile {
     }
 
     /// The linear color for the numbers of a file, from 0 to 1. Ignores the alpha channel.
-    fn light(&self, [red, green, blue, _]: [f32; 4]) -> Rgb {
+    pub(crate) fn light(&self, [red, green, blue, _]: [f32; 4]) -> Rgb {
         let numbers = [red, green, blue];
         let light = std::array::from_fn(|i| at(&self.curves[i], numbers[i].clamp(0.0, 1.0)));
         multiply(&self.to_linear, light)
@@ -203,6 +205,44 @@ impl FileProfile {
             return Some(Self::Simple(profile));
         }
         (profile.color_space == DataColorSpace::Rgb).then(|| Self::Tables(Box::new(profile)))
+    }
+
+    /// The codes in ITU-T H.273, which newer profiles contain.
+    pub fn cicp(content: &[u8]) -> Option<Cicp> {
+        let codes = ColorProfile::new_from_slice(content).ok()?.cicp?;
+        Some(Cicp {
+            primaries: codes.color_primaries as u16,
+            transfer: codes.transfer_characteristics as u16,
+        })
+    }
+
+    /// From the codes in ITU-T H.273. `None` if they are unknown.
+    ///
+    /// The curves of video count as sRGB, like in other software, because photos are only labeled
+    /// with them.
+    pub fn from_cicp(cicp: Cicp) -> Option<Self> {
+        const UNKNOWN: u16 = 2;
+        const SRGB: [u16; 2] = [1, 13];
+
+        let mut codes = [cicp.primaries, cicp.transfer];
+        if codes[0] == UNKNOWN {
+            codes[0] = SRGB[0];
+        }
+        // Those of a high dynamic range have no limit, so only their primaries count here.
+        if matches!(codes[1], 1 | UNKNOWN | 6 | 14 | 15) || HighRange::of(cicp).is_some() {
+            codes[1] = SRGB[1];
+        }
+        let mut profile = ColorProfile::new_srgb();
+        // The result of the function is always `false`, so check what it changed.
+        profile.red_trc = None;
+        profile.update_rgb_colorimetry_from_cicp(CicpProfile {
+            color_primaries: u8::try_from(codes[0]).ok()?.try_into().ok()?,
+            transfer_characteristics: u8::try_from(codes[1]).ok()?.try_into().ok()?,
+            matrix_coefficients: MatrixCoefficients::Identity,
+            full_range: true,
+        });
+        let profile = Profile::from_icc_profile(&profile)?;
+        Some(Self::Simple(profile))
     }
 }
 

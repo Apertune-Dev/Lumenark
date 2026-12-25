@@ -13,6 +13,7 @@ use lumenark_core::{
 use super::*;
 use crate::color_table::{ColorTable, tests::cube};
 use crate::display::Display;
+use crate::gain_map::GainMap;
 use crate::hue_table::HueTable;
 use crate::look::Look;
 use crate::profile::Profile;
@@ -957,6 +958,143 @@ fn test_histogram_matches_cpu() {
             );
         }
     }
+}
+
+/// Three times as bright as the photo in a round spot, and more for red.
+fn spot() -> GainMap {
+    let mut factors = LinearImage::new(48, 30);
+    factors.for_each_row(|y, row, _: &mut ()| {
+        for (x, pixel) in (0..).zip(row) {
+            let distance = (x as f32 - 30.0).hypot(y as f32 - 12.0);
+            let light = 2.0 * (1.0 - distance / 12.0).max(0.0);
+            *pixel = [1.0 + 1.2 * light, 1.0 + light, 1.0 + light, 1.0].map(half::f16::from_f32);
+        }
+    });
+    GainMap::new(factors, [0.0, 2.0])
+}
+
+#[test]
+fn test_gain_map_matches_cpu() {
+    let image = photo(192, 120);
+    let mut moved = graph(vec![Layer::exposure(0.3)]);
+    moved.geometry = Geometry {
+        quarter_turns: 1,
+        angle: 7.0,
+        center: [0.55, 0.45],
+        size: [0.6, 0.7],
+        ..Geometry::default()
+    };
+    moved.lens.manual = ManualLens {
+        distortion: 60.0,
+        corners: 80.0,
+        red_cyan: 100.0,
+        ..ManualLens::default()
+    };
+    let mut repaired = graph(vec![]);
+    repaired.base.sharpening = Sharpening {
+        amount: 50.0,
+        ..Sharpening::default()
+    };
+    repaired.repairs = vec![Repair {
+        kind: RepairKind::Clone,
+        points: vec![[0.62, 0.4]],
+        radius: 0.1,
+        softness: 0.2,
+        offset: [-0.4, 0.2],
+    }];
+    let mut gray = graph(vec![]);
+    gray.base.black_white.enabled = true;
+    for (case, graph) in [
+        ("unedited", graph(vec![])),
+        ("moved", moved),
+        ("repaired", repaired),
+        ("gray", gray),
+    ] {
+        let cpu = Renderer::cpu();
+        let make = |renderer: &Renderer| {
+            renderer.upload(Photo::new(image.clone(), None).with_gain_map(Some(spot())))
+        };
+        let shown = make(&cpu);
+        let bright = cpu.render_full_bright(&shown, &graph).unwrap();
+        // Nothing changes without a high dynamic range.
+        let standard = cpu.render_full(&shown, &graph).unwrap();
+        let plain = cpu.render_full(&cpu.prepare(image.clone(), None), &graph);
+        assert_eq!(standard.pixels(), plain.unwrap().pixels(), "{case}");
+        assert_ne!(standard.pixels(), bright.pixels(), "{case}");
+        cpu.set_display(Display::bright(4.0));
+        let expected = histogram(&cpu, &shown, &graph);
+        assert!(expected.is_bright());
+
+        for gpu in fresh_renderers() {
+            let name = format!("{:?}", gpu.device);
+            let renderer = Renderer::gpu(gpu);
+            renderer.set_display(Display::bright(4.0));
+            let photo = make(&renderer);
+            let actual = renderer.render_full_bright(&photo, &graph).unwrap();
+            assert_eq!(actual.dimensions(), bright.dimensions());
+            for (actual, expected) in actual.pixels().iter().zip(bright.pixels()) {
+                for i in 0..4 {
+                    let [actual, expected] = [actual[i], expected[i]].map(half::f16::to_f32);
+                    let is_close = (actual - expected).abs() < 0.03 * expected.abs().max(0.3);
+                    assert!(is_close, "{name}, {case}: {actual}, {expected}");
+                }
+            }
+            let actual = histogram(&renderer, &photo, &graph);
+            assert_eq!(renderer.take_notice(), None);
+            if case == "unedited" {
+                let above = |histogram: &Histogram| {
+                    histogram.red[Histogram::WHITE..].iter().sum::<u32>() as i64
+                };
+                assert!(above(&expected) > 100);
+                assert!((above(&actual) - above(&expected)).abs() < 20, "{name}");
+            }
+            let part = actual.clipped_highlights() - expected.clipped_highlights();
+            assert!(part.abs() < 0.01, "{name}, {case}: {part}");
+        }
+    }
+}
+
+#[test]
+fn test_removed_lights_do_not_glow() {
+    let image = LinearImage::from(RgbaImage::from_pixel(192, 120, Rgba([188, 188, 188, 255])));
+    let cpu = Renderer::cpu();
+    let photo = Photo::new(image, None).with_gain_map(Some(spot()));
+    assert_eq!(photo.brighter_stops(), Some(2.0));
+    let mut graph = graph(vec![]);
+    let light = |graph: &EditGraph| {
+        let result = cpu.render_full_bright(&photo, graph).unwrap();
+        result.get(122, 50)[1]
+    };
+    assert!(light(&graph) > 1.2, "{}", light(&graph));
+    graph.repairs = vec![Repair {
+        kind: RepairKind::Heal,
+        points: vec![[0.635, 0.41]],
+        radius: 0.3,
+        softness: 0.1,
+        offset: [-0.5, 0.1],
+    }];
+    assert!((light(&graph) - 0.503).abs() < 0.1, "{}", light(&graph));
+    graph.repairs.clear();
+    assert!(light(&graph) > 1.2);
+    // Black and white stays without colors.
+    graph.base.black_white.enabled = true;
+    let result = cpu.render_full_bright(&photo, &graph).unwrap();
+    let [r, g, b, _] = result.get(122, 50);
+    assert!(g > 1.2 && (r - g).abs() < 0.01 && (b - g).abs() < 0.01);
+    // A small view of it, for which the map is reduced.
+    let view = View {
+        output: [12, 8],
+        ..View::full([192, 120])
+    };
+    cpu.set_display(Display::bright(4.0));
+    let Preview::Bright { pixels, .. } = cpu.preview(&photo, &graph, view, None).unwrap() else {
+        panic!("not bright");
+    };
+    let highest = pixels
+        .iter()
+        .map(|pixel| pixel[1].to_f32())
+        .fold(0.0, f32::max);
+    assert!((1.0..1.8).contains(&highest), "{highest}");
 }
 
 #[test]

@@ -15,6 +15,13 @@ pub enum ImageError {
     #[error("Failed to read RAW file {path}: {message}")]
     Raw { path: PathBuf, message: String },
 
+    #[error("Failed to open {path}: {source}")]
+    Heif {
+        path: PathBuf,
+        #[source]
+        source: lumenark_heif::HeifError,
+    },
+
     #[error("Failed to encode image to {path}: {source}")]
     Encode {
         path: PathBuf,

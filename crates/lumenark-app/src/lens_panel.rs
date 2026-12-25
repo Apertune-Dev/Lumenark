@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use eframe::egui;
-use lumenark_core::{Defringe, ImageFormat, LensCorrection, LensProfile, ManualLens};
+use lumenark_core::{Defringe, LensCorrection, LensProfile, ManualLens};
 use lumenark_services::{
     CheckedLensProfiles, ImageSession, LensChoice, LensProfileImportReport, LensProfileLibrary,
 };
@@ -162,8 +162,8 @@ impl LensPanel {
                 });
             }
         }
-        if profile.is_none() && session.image_ref().format == ImageFormat::Jpeg {
-            ui.weak("Many cameras correct JPEG photos already. Check straight lines first.");
+        if profile.is_none() && !session.image_ref().format.is_raw() {
+            ui.weak("Many cameras correct finished photos already. Check straight lines first.");
         }
         if self.is_choosing
             && let Some(lens) = self.ui_list(ui, session)
@@ -292,10 +292,13 @@ impl LumenarkApp {
         };
         let is_known = match self.lens_panel.ui(ui, session) {
             None => return,
-            Some(Change::Settings(lens)) => {
-                session.set_lens(lens);
-                true
-            }
+            Some(Change::Settings(lens)) => match session.set_lens(lens) {
+                Ok(()) => true,
+                Err(e) => {
+                    self.show_error("This lens correction cannot be used", &e);
+                    return;
+                }
+            },
             Some(Change::Profile(lens, focal_length, aperture)) => {
                 session.set_lens_profile(lens.as_deref(), focal_length, aperture)
             }

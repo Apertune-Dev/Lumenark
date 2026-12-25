@@ -596,7 +596,7 @@ impl ImportJob {
             found.has_own_description = self.options.template.apply(description, year);
             found.added_keywords.clone_from(&self.options.keywords);
             if found.metadata.edits.is_none() {
-                if format.is_raw() {
+                if format.is_raw() && !info.is_processed {
                     found.start = starting_detail(info.exif.iso);
                 }
                 let mut graph = EditGraph::starting_with(image.id, found.start);
@@ -1243,6 +1243,24 @@ mod tests {
         assert_eq!((report.replaced, report.failed.len()), (0, 1));
         assert!(another.exists());
         assert!(!setup.path("library/c.png").exists());
+    }
+
+    #[test]
+    fn test_processed_raw_photos_start_without_sharpening() {
+        let setup = Setup::new();
+        let raw = setup.raw("card/a.dng", 1);
+        // Like Apple ProRAW.
+        let processed = setup.path("card/b.dng");
+        let content = include_bytes!("../../lumenark-image/src/test_files/linear_jpeg_xl.dng");
+        std::fs::write(&processed, content).unwrap();
+        assert_eq!(setup.import(setup.options("card")).added, 2);
+        let sharpening = |path: &Path| {
+            let photo = setup.catalog.find_by_path(path).unwrap().unwrap();
+            let (_, graph) = setup.catalog.get_image(photo.id).unwrap();
+            graph.base.sharpening.amount
+        };
+        assert!(sharpening(&raw) > 0.0);
+        assert_eq!(sharpening(&processed), 0.0);
     }
 
     #[test]

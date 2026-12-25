@@ -5,7 +5,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::Arc;
 
-use flashraw::{DecodeOptions, Demosaic, FlashRaw, Orientation, OutputFormat, RawFrame};
+use flashraw::{
+    DecodeOptions, Demosaic, FlashRaw, Orientation, OutputFormat, RawFrame, SensorLayout,
+};
 use half::f16;
 use half::slice::{HalfBitsSliceExt, HalfFloatSliceExt};
 use image::{ImageDecoder, ImageReader, RgbaImage};
@@ -57,6 +59,7 @@ fn decode_raw_impl(
                 crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
             )
             .with_focus(raw_size_and_focus(raw).1),
+            gain_map: None,
         })
     })
 }
@@ -340,6 +343,9 @@ pub(crate) fn raw_info(path: &Path) -> Result<PhotoInfo, ImageError> {
             focus,
             exif: exif.map(ExifInfo::read).unwrap_or_default(),
             xmp: raw.xmp_bytes().map(<[u8]>::to_vec).and_then(to_text),
+            // Some cameras also store finished colors in small RAW files, but not less noise.
+            is_processed: raw.metadata().dng.is_some()
+                && raw.frame_info().layout == SensorLayout::Linear,
         })
     })
 }
@@ -680,5 +686,31 @@ mod tests {
             assert!(info.exif.captured_at.is_some(), "{}", path.display());
             assert!(decoded.metadata.jpeg_exif().is_some(), "{}", path.display());
         }
+    }
+
+    /// Apple ProRAW: finished colors for each pixel, compressed with JPEG XL. Red on the left, and
+    /// blue at the bottom, before turning it to the right.
+    #[test]
+    fn test_linear_photos_with_jpeg_xl() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.dng");
+        std::fs::write(&path, include_bytes!("test_files/linear_jpeg_xl.dng")).unwrap();
+        let info = photo_info(&path).unwrap();
+        assert_eq!(info.size, (48, 64));
+        assert!(info.is_processed);
+        let decoded = decode_image_strict(&path, &CameraProfile::Standard).unwrap();
+        assert_eq!(decoded.image.dimensions(), (48, 64));
+        for (x, y, expected) in [(40, 5, [40000, 12000, 4000]), (5, 50, [6000, 12000, 30000])] {
+            let actual = decoded.image.get(x, y);
+            for i in 0..3 {
+                let expected = expected[i] as f32 / 65535.0;
+                assert!((actual[i] - expected).abs() < 0.01, "{actual:?}");
+            }
+        }
+        assert_eq!(decode_reduced(&path).unwrap().image.dimensions(), (24, 32));
+
+        // Ordinary RAW photos are not processed.
+        std::fs::write(&path, sample_dng(64, 48, 1, RED)).unwrap();
+        assert!(!photo_info(&path).unwrap().is_processed);
     }
 }

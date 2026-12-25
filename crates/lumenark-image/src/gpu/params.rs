@@ -71,6 +71,15 @@ impl LensParams {
     }
 }
 
+/// `Params` in `brighten.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub struct BrightenParams {
+    pub weight: f32,
+    pub is_gray: u32,
+    pub padding: [u32; 2],
+}
+
 /// `Params` in `combine.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]

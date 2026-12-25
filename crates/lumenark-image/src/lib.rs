@@ -21,10 +21,13 @@ mod embed_xmp;
 mod encode;
 mod error;
 mod focus;
+mod gain_map;
+mod glow;
 mod gpu;
 mod grade;
 mod hdr;
 mod hdr_file;
+mod heif;
 mod highlights;
 mod histogram;
 mod hot_pixels;
@@ -69,11 +72,13 @@ pub use encode::{
     supports_hdr,
 };
 pub use error::ImageError;
+pub use gain_map::GainMap;
 pub use gpu::GpuRenderer;
 pub use grade::hue_color;
 pub use histogram::Histogram;
 pub use lens::{
-    Lens, LensDatabase, LensImportReport, MAX_IMPORT_NODES, Shot, validate_lens_correction,
+    Lens, LensDatabase, LensImportReport, LensMove, MAX_IMPORT_NODES, Shot,
+    validate_lens_correction,
 };
 pub use linear_image::{LinearImage, Rgba16Image};
 pub use look::Look;
