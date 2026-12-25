@@ -63,6 +63,10 @@ impl WindowScreen {
         }
     }
 
+    pub fn is_wayland(&self) -> bool {
+        self.is_wayland
+    }
+
     pub fn screen(&self) -> &Screen {
         &self.screen
     }

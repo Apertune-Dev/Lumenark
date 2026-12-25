@@ -10,6 +10,7 @@ use lumenark_services::Shown;
 use crate::app::{LumenarkApp, Module};
 use crate::canvas::ImageCanvas;
 use crate::icon;
+use crate::pen::is_finger;
 use crate::preview::PreviewTexture;
 use crate::screen_colors::WindowScreen;
 use crate::screen_hdr::WindowHdr;
@@ -27,6 +28,13 @@ pub(crate) struct SecondWindow {
     pub screen: WindowScreen,
     pub hdr: WindowHdr,
     icon: Option<Arc<egui::IconData>>,
+    /// The screen that the window fills when it opens, as an index.
+    pub monitor: Option<usize>,
+    /// Where the pen or the mouse is, on the photo.
+    pub pointer: Option<[f32; 2]>,
+    /// Whether a button is held there, or was released in this frame.
+    is_pressed: bool,
+    pub is_released: bool,
     /// The photo that is only opened to show it here, because it is selected in the Library.
     follows: Option<ImageId>,
     /// The selected photo that was opened last. Not again, in case that failed.
@@ -42,6 +50,10 @@ impl SecondWindow {
             screen,
             hdr,
             icon: None,
+            monitor: None,
+            pointer: None,
+            is_pressed: false,
+            is_released: false,
             follows: None,
             tried: None,
         }
@@ -65,10 +77,38 @@ pub(crate) fn viewport_id() -> ViewportId {
 
 impl LumenarkApp {
     pub(crate) fn toggle_second_window(&mut self) {
+        self.second_screens.stop_waiting();
+        if self.second_window.is_open {
+            self.close_second_window();
+        } else {
+            self.open_second_window();
+        }
+    }
+
+    /// Open the window, on the chosen screen if it is connected.
+    pub(crate) fn open_second_window(&mut self) {
+        let chosen = &self.settings.second_screen;
         let window = &mut self.second_window;
-        window.is_open = !window.is_open;
+        window.monitor = self.second_screens.index_of(chosen);
+        window.is_open = true;
         window.stop_following();
         window.canvas.reset_view();
+    }
+
+    /// Unfinished strokes stay as they are.
+    pub(crate) fn close_second_window(&mut self) {
+        let window = &mut self.second_window;
+        window.is_open = false;
+        window.stop_following();
+        window.pointer = None;
+        window.is_pressed = false;
+        self.mask_tools.stop_painting();
+        self.repair_tool.stop_painting();
+    }
+
+    /// Whether the user holds a button or the pen in one of the windows.
+    pub(crate) fn is_any_pointer_down(&self, ctx: &egui::Context) -> bool {
+        self.second_window.is_pressed || ctx.input(|i| i.pointer.any_down())
     }
 
     pub(crate) fn has_second_window(&self) -> bool {
@@ -111,6 +151,7 @@ impl LumenarkApp {
 
     /// Show the window if it is open. It has to be called for every frame of the main window.
     pub(crate) fn ui_second_window(&mut self, ctx: &egui::Context) {
+        self.second_window.is_released = false;
         if !self.second_window.is_open {
             return;
         }
@@ -123,12 +164,15 @@ impl LumenarkApp {
         };
         let load = || Arc::new(icon::load());
         let icon = self.second_window.icon.get_or_insert_with(load);
-        let builder = ViewportBuilder::default()
+        let mut builder = ViewportBuilder::default()
             .with_title(title)
             .with_app_id(icon::APP_ID)
             .with_icon(Arc::clone(icon))
             .with_min_inner_size([320.0, 240.0])
             .with_inner_size([960.0, 640.0]);
+        if let Some(monitor) = self.second_window.monitor {
+            builder = builder.with_monitor(monitor);
+        }
         ctx.show_viewport_immediate(viewport_id(), builder, |ui, _| {
             let ctx = ui.ctx().clone();
             let is_hdr = self.is_any_window_hdr();
@@ -138,13 +182,20 @@ impl LumenarkApp {
                 self.apply_second_screen();
             }
             self.handle_second_window_keys(&ctx, is_blocked);
+            let has_tools = self.has_tablet_tools(&ctx);
+            if has_tools {
+                self.ui_tablet_bar(ui);
+            }
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show(ui, |ui| self.ui_second_canvas(ui));
+                .show(ui, |ui| self.ui_second_canvas(ui, has_tools && !is_blocked));
             let (is_closing, has_events) =
                 ctx.input(|i| (i.viewport().close_requested(), !i.events.is_empty()));
+            let window = &mut self.second_window;
+            window.is_pressed = ctx.input(|i| i.pointer.any_down());
+            window.is_released = ctx.input(|i| i.pointer.any_released());
             if is_closing {
-                self.second_window.is_open = false;
+                self.close_second_window();
             }
             if has_events || is_closing {
                 // The main window was drawn before.
@@ -170,7 +221,9 @@ impl LumenarkApp {
         }
     }
 
-    fn ui_second_canvas(&mut self, ui: &mut egui::Ui) {
+    /// Render the photo, and the tool that is used if `has_tools`.
+    fn ui_second_canvas(&mut self, ui: &mut egui::Ui, has_tools: bool) {
+        self.second_window.pointer = None;
         let area = ui.available_rect_before_wrap();
         let Some(session) = &self.session else {
             ui.painter()
@@ -180,9 +233,16 @@ impl LumenarkApp {
             return;
         };
         let geometry = session.graph().geometry;
+        // Cropping shows another part of the photo in the main window.
+        let is_editing = has_tools
+            && self.module == Module::Develop
+            && !self.show_before
+            && !self.mask_tools.tool.is_crop()
+            && self.shown_opening().is_none();
+        let layer = self.selection.primary().filter(|_| is_editing);
         let shown = Shown {
             geometry,
-            mask: None,
+            mask: layer.and_then(|layer| self.shown_mask_of(layer)),
             is_unedited: false,
         };
         let photo_size = session.photo_size();
@@ -190,6 +250,8 @@ impl LumenarkApp {
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
         let window = &mut self.second_window;
+        window.canvas.fingers_move = self.settings.second_window.fingers_move;
+        let view = window.canvas.view();
         window.canvas.ui(ui, size, |view| {
             let preview = &mut window.preview;
             let frame;
@@ -197,11 +259,28 @@ impl LumenarkApp {
             frame
         });
         let drawn = window.canvas.image_rect(area, size);
+        let new_view = window.canvas.view();
+        let is_followed = self.settings.second_window.main_follows;
+        if is_followed && view != new_view && !self.mask_tools.tool.is_crop() {
+            self.canvas.set_view(new_view);
+        }
         if let Err(e) = result {
             self.show_error("Failed to update the second window", &*e);
         }
-        self.paint_focus_points(ui, area, &ScreenMap::new(drawn, &geometry, photo_size));
-        if ui.rect_contains_pointer(area) {
+        let map = ScreenMap::new(drawn, &geometry, photo_size);
+        self.paint_focus_points(ui, area, &map);
+        if is_editing && self.mask_tools.tool.paints() {
+            self.ui_canvas_tools(ui, area, &map);
+        }
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let pointer = pointer.filter(|at| has_tools && area.contains(*at));
+        self.second_window.pointer = pointer
+            .filter(|_| !is_finger(ui.ctx()))
+            .map(|at| map.to_photo(at));
+        if has_tools {
+            // The bar has a button for the full screen.
+            self.second_window.canvas.ui_zoom(ui, area, size);
+        } else if ui.rect_contains_pointer(area) {
             self.ui_second_window_tools(ui, area, size);
         }
     }
@@ -228,6 +307,6 @@ impl LumenarkApp {
     }
 }
 
-fn is_full_screen(ctx: &egui::Context) -> bool {
+pub(crate) fn is_full_screen(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
 }

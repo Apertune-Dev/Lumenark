@@ -48,12 +48,14 @@ a pen display while the main window shows it as well.
 
 #### Scenario: Tablet connected at the start
 - **WHEN** the user chose to open the window with the app, and the tablet is connected
-- **THEN** the window SHALL open on the screen where it was last
+- **THEN** the window SHALL open on the screen that the user chose
 
 #### Scenario: Tablet unplugged
 - **WHEN** the screen of the tablet disappears
 - **THEN** the window SHALL close, and all strokes SHALL be kept
 - **THEN** the main window SHALL stay as it is
+- **WHEN** the screen is connected again
+- **THEN** the window SHALL open there again
 
 ### Requirement: Pen and Tablet Settings
 

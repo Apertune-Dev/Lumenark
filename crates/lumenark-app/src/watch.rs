@@ -414,7 +414,7 @@ impl LumenarkApp {
             || self.compare_active
             || self.import.is_choosing()
             || ctx.text_edit_focused()
-            || ctx.input(|i| i.pointer.any_down())
+            || self.is_any_pointer_down(ctx)
             || ctx.memory(|memory| memory.top_modal_layer().is_some());
         if is_busy || !self.settings.watch.shows_photos {
             return;

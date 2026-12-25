@@ -60,6 +60,8 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] Importing from a camera or phone and from a memory card (with videos of a Sony or Panasonic camera, if possible) also imports the videos. A double-click opens them in the default player on Windows, macOS, and Linux
 - [ ] Lens profile stored in a RAW photo (Sony, Fujifilm, Nikon Z, Panasonic, or Olympus): straight lines are straight, and color fringes at the corners disappear
 - [ ] Drawing tablet on Wayland (GNOME and KDE): the pen clicks, drags, and paints, its other end erases, the lower button moves the photo, and the upper one opens menus in the Library. The same in the second window
+- [ ] Tablet with a screen: the second window opens on the chosen screen, also after a restart, closes when the tablet is unplugged, and comes back with it. Strokes and the pen appear in the main window
+- [ ] Touch: one finger moves the photo, two zoom it, and the palm does nothing while the pen is used
 - [ ] Drawing tablet on Wayland and Windows: pressing harder changes the brush as chosen in **Settings > Pen and tablet**, without visible steps, and the field there shows the pressure. A finger on a touch screen paints with full strength
 - [ ] The middle mouse button moves a zoomed photo in Develop
 - [ ] HDR photos (JPEG and HEIC) of an Android phone and an iPhone are about as bright as on the phone while **HDR** is on, and the histogram continues above white

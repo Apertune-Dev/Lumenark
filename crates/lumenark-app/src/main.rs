@@ -22,6 +22,7 @@ mod export_presets;
 mod export_run;
 mod export_view;
 mod filmstrip;
+mod fingers;
 mod focus_mode;
 mod focus_points;
 mod histogram;
@@ -57,6 +58,7 @@ mod screen_colors;
 mod screen_hdr;
 mod screen_map;
 mod screen_settings;
+mod second_screen;
 mod second_window;
 mod settings;
 mod settings_profiles;
@@ -64,6 +66,7 @@ mod settings_window;
 mod shortcut_settings;
 mod shortcuts;
 mod sidecar_writer;
+mod tablet_bar;
 mod tasks;
 // Tethering is not available on Windows (ADR-030).
 #[cfg_attr(windows, path = "no_tether.rs")]

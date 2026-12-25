@@ -37,6 +37,7 @@ use crate::look_panel::LookPanel;
 use crate::loupe::Loupe;
 use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::missing_files::MissingFiles;
+use crate::pen::is_finger;
 use crate::plugin_window::PluginWindow;
 use crate::preview::PreviewTexture;
 use crate::repair_search::RepairSharing;
@@ -44,6 +45,7 @@ use crate::repair_tool::RepairTool;
 use crate::screen_colors::WindowScreen;
 use crate::screen_hdr::WindowHdr;
 use crate::screen_map::ScreenMap;
+use crate::second_screen::SecondScreens;
 use crate::second_window::SecondWindow;
 use crate::settings::{Settings, SettingsFile, Tab, default_dock};
 use crate::settings_profiles::SettingsProfiles;
@@ -235,6 +237,7 @@ pub struct LumenarkApp {
     /// Exists while only the photo is shown.
     pub(crate) focus_mode: Option<FocusMode>,
     pub(crate) second_window: SecondWindow,
+    pub(crate) second_screens: SecondScreens,
     pub(crate) main_screen: WindowScreen,
     pub(crate) main_hdr: WindowHdr,
     /// Whether the layers are also shown as nodes.
@@ -339,6 +342,7 @@ impl LumenarkApp {
             plugin_window: PluginWindow::load(plugins_path()),
             look_panel: LookPanel::load(looks_path()),
             node_view_open: false,
+            second_screens: SecondScreens::default(),
             second_window: SecondWindow::new(
                 cc.wgpu_render_state.clone(),
                 main_screen.another(),
@@ -1195,7 +1199,11 @@ impl LumenarkApp {
         {
             self.selection.retain_existing(session);
             self.repair_tool.select(None);
-            if !self.mask_tools.tool.is_crop() && self.mask_tools.tool != CanvasTool::Repair {
+            if self.mask_tools.tool == CanvasTool::Brush {
+                // Painting goes on. Without a mask, the next stroke creates one.
+                self.mask_tools.stop_painting();
+            } else if !self.mask_tools.tool.is_crop() && self.mask_tools.tool != CanvasTool::Repair
+            {
                 // The mask it edits may be gone.
                 self.mask_tools.select(0);
             }
@@ -1380,7 +1388,12 @@ impl LumenarkApp {
     /// The layer whose mask is colored red. This includes layers without any changes,
     /// because nobody could see where they are.
     fn shown_mask(&self) -> Option<LayerId> {
-        let layer = self.session.as_ref()?.graph().layer(self.edited_layer()?)?;
+        self.shown_mask_of(self.edited_layer()?)
+    }
+
+    /// The same for a layer in one of the windows.
+    pub(crate) fn shown_mask_of(&self, layer: LayerId) -> Option<LayerId> {
+        let layer = self.session.as_ref()?.graph().layer(layer)?;
         let is_neutral =
             layer.layer_type == LayerType::Adjustments(Adjustments::default()) && layer.enabled;
         let is_shown = self.mask_tools.show_mask || is_neutral;
@@ -1414,6 +1427,8 @@ impl LumenarkApp {
         };
 
         let area = ui.available_rect_before_wrap();
+        let fingers_move = self.settings.second_window.fingers_move;
+        self.canvas.fingers_move = fingers_move && self.mask_tools.tool.paints();
         let photo_size = session.photo_size();
         let image_size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
@@ -1467,6 +1482,7 @@ impl LumenarkApp {
         }
         let map = ScreenMap::new(drawn, &geometry, photo_size);
         self.paint_focus_points(ui, area, &map);
+        self.show_pen_of_second_window(ui, area, &map);
         if self.is_focused() {
             return;
         }
@@ -1481,7 +1497,15 @@ impl LumenarkApp {
     }
 
     /// Render and use the tools for the selected layer's mask, or for picking a color.
-    fn ui_canvas_tools(&mut self, ui: &mut egui::Ui, area: egui::Rect, map: &ScreenMap) {
+    pub(crate) fn ui_canvas_tools(&mut self, ui: &mut egui::Ui, area: egui::Rect, map: &ScreenMap) {
+        let tool = self.mask_tools.tool;
+        if tool.paints() && self.settings.second_window.fingers_move && is_finger(ui.ctx()) {
+            // They move the photo.
+            return;
+        }
+        if tool == CanvasTool::Brush {
+            self.prepare_brush(ui, area);
+        }
         if self.mask_tools.tool == CanvasTool::Repair {
             self.ui_repair(ui, area, map);
         } else if self.mask_tools.tool.draws_area() {
@@ -1804,8 +1828,10 @@ pub(crate) fn layer_templates_path() -> PathBuf {
 }
 
 impl eframe::App for LumenarkApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
+
+        self.follow_second_screen(ctx, frame);
 
         self.follow_screen(ctx);
 
@@ -1879,7 +1905,7 @@ impl eframe::App for LumenarkApp {
 
         // Save when the user lets go, not on every step of a drag. That is also
         // what one undo step contains.
-        if !ctx.input(|i| i.pointer.any_down()) {
+        if !self.is_any_pointer_down(ctx) {
             if let Some(session) = &mut self.session {
                 session.finish_step();
             }
@@ -1891,7 +1917,7 @@ impl eframe::App for LumenarkApp {
         self.save_export_queue(ctx);
         self.read_ahead(ctx);
         // Every setting is changed with the mouse.
-        if ctx.input(|i| i.pointer.any_released()) {
+        if ctx.input(|i| i.pointer.any_released()) || self.second_window.is_released {
             self.save_settings();
         }
     }

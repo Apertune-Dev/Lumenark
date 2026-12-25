@@ -17,15 +17,16 @@
 - [x] Pressure curve and smoothing in `lumenark-services`
 
 ## 4. Tablet window
-- [ ] Tools and bar in the second window
-- [ ] Pen, mask, and strokes shown in both windows
-- [ ] Remember the screen, open again, and close when it is unplugged
-- [ ] Touch for moving and zooming, without the palm
+- [x] Tools and bar in the second window
+- [x] Pen, mask, and strokes shown in both windows
+- [x] Choose the screen, open there with the app, close when it is unplugged, and open again when it is back
+- [x] Touch for moving and zooming, without the palm
 - [ ] Measure the delay with two windows at 4K
 
 ## 5. Settings
 - [x] Page "Pen and tablet" with the settings of the brush and a field to try the pen
-- [ ] Found tablets, eraser and buttons of the pen, tablet window, and touch on this page
+- [x] Second window and touch on this page
+- [ ] Found tablets, eraser and buttons of the pen on this page
 - [x] Pressure choice in the Mask tab, after a pen with pressure was used
 - [ ] Keys and dial of tablets on Wayland
 

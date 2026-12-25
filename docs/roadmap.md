@@ -106,6 +106,7 @@ fallback. There is no release yet.
 | Focus points | Shows where the camera focused, with a button or Ctrl+Alt+F, and its focus area and distance in the Info tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/focus-points/)) |
 | Focus mode | Shows only the photo in the whole window, with F or a button, and the most important tools at the bottom | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/focus-mode/)) |
 | Second window | Shows the open photo, or the selected one of the Library, in a window for another screen, with its own zoom | 🔍 Implemented, needs checking with a second screen ([change](../openspec/changes/second-window/)) |
+| Tablet window | The second window has brush, eraser, and repair for a pen. The main window shows the strokes and where the pen is. Fingers move and zoom the photo. The window opens on a chosen screen | 🔍 Implemented, needs checking with a real tablet and touch ([change](../openspec/changes/drawing-tablets/)) |
 | Settings profiles | Saves all settings under a name, switches between them, and exchanges them as files | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/settings-profiles/)) |
 | Node view | Shows layers and masks as connected nodes, and moves masks between layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/node-view/)) |
 | Plugins | Effects from other people as layers, in a sandbox, with a window to manage them and a kit for authors ([guide](plugins.md)) | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/plugins/)) |
@@ -176,8 +177,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Masks follow the lens correction with small differences: ellipses stay ellipses, and a brush stroke gets wider or narrower as a whole. Masks that shifted in an older version have to be corrected by hand. An assistant (MCP) cannot change the edits of a photo with an ellipse or brush larger than the photo | Unassigned |
 | AVIF exports without HDR are 8-bit only | Accepted limitation of the `image` crate's encoder |
 | Painted masks and subjects must be checked after using a layer template, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
-| The second window has to be opened and placed again after a restart | Planned with drawing tablets ([change](../openspec/changes/drawing-tablets/)) |
-| The pressure of pens is not read on macOS and X11, and nothing can be edited in the second window. On GNOME, a pen cannot use the title bars of windows | Next steps of drawing tablets ([change](../openspec/changes/drawing-tablets/)) |
+| The pressure of pens is not read on macOS and X11, and the second window has only brush, eraser, and repair. On GNOME, a pen cannot use the title bars of windows | Next steps of drawing tablets ([change](../openspec/changes/drawing-tablets/)) |
 | Focus points were tested with photos from Canon, Sony, Fujifilm, Olympus, Panasonic, Leica, and Apple, but not from Nikon. Nikon cameras with a mirror store only the number of a point, whose position is not known. Pentax and Ricoh are not supported, and points cannot be shown for photos that another application cropped or turned | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
 | While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |

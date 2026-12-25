@@ -45,6 +45,7 @@ pub enum Icon {
     Crop,
     Repair,
     Brush,
+    Eraser,
     Linear,
     Radial,
     Brightness,
@@ -356,6 +357,7 @@ impl Icon {
                 let tip = tip.map(|(x, y)| at(x, y)).to_vec();
                 painter.add(Shape::convex_polygon(tip, color, Stroke::NONE));
             }
+            Self::Eraser => paint_eraser(painter, rect, stroke),
             Self::Linear => {
                 for (y, alpha) in [(3.0, 1.0), (7.0, 0.7), (11.0, 0.4), (15.0, 0.2)] {
                     let stroke = Stroke::new(2.5_f32, color.gamma_multiply(alpha));
@@ -569,6 +571,26 @@ fn paint_hdr(painter: &egui::Painter, rect: Rect, color: Color32) {
         font,
         color,
     );
+}
+
+/// A block that is held at an angle above a line.
+fn paint_eraser(painter: &Painter, rect: Rect, stroke: Stroke) {
+    let lines: [&[(f32, f32)]; 3] = [
+        &[
+            (6.0, 15.5),
+            (2.0, 11.5),
+            (11.0, 2.5),
+            (16.0, 7.5),
+            (8.0, 15.5),
+        ],
+        &[(6.5, 7.0), (11.5, 12.0)],
+        &[(5.0, 15.5), (16.0, 15.5)],
+    ];
+    for line in lines {
+        let at = |(x, y): &(f32, f32)| rect.min + vec2(*x, *y) * (rect.width() / 18.0);
+        let points = line.iter().map(at).collect();
+        painter.add(Shape::line(points, stroke));
+    }
 }
 
 /// Arrows into the corners.
