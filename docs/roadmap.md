@@ -41,7 +41,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails
 - **Masks:** gradients, brush, brightness range, color range, and subject by color, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
-- **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings and presets, and restoring them
+- **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings, presets, looks, camera profiles, and plugins, and restoring them
 - **Metadata editing:** title, caption, creator, copyright, location, and capture time of one or many photos.
   Creator and copyright can be filled in when importing, and new photos can get a preset and keywords
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
@@ -49,7 +49,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
   write them back for selected photos, or after every change if turned on in the settings
 - **Export:** one export module for single photos and batches, with built-in and own presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print, and project watermarks. Shows the progress of every photo, with cancel and retry
 - **Presets:** save develop adjustments as named presets, apply with one click
-- **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments between photos
+- **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments, the look, and the camera profile between photos
 - **Compare:** before/after slider (Y key) with draggable divider on the canvas
 
 Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
@@ -107,6 +107,12 @@ fallback. There is no release yet.
 | UI consistency | One settings window with pages, shortcuts that can be searched and exchanged, copying, presets, and reset for selected photos, and named history steps | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/ui-consistency/)) |
 | Quality of RAW photos | Sharpening and noise reduction by ISO value for new RAW photos, automatic removal of hot pixels, and sliders for purple and green fringes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/raw-quality/)) |
 | Smooth previews | Previews, layer thumbnails, and the histogram no longer block the window without a graphics card, and the histogram can show only the brightness | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/smooth-previews/)) |
+| Themes | Accent color, spacing, the gray around the photo, and text size can be chosen, saved as themes, and exchanged as files | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/themes/)) |
+| Camera profiles of many photos | Copied edits contain the camera profile, and the Library can change it for all selected photos that can use it | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/copy-camera-profile/)) |
+| Looks and plugins in backups | Backups contain imported looks, camera profiles, and plugins. After restoring, a window lists what photos use but is missing | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/backup-looks-plugins/)) |
+| Opening photos faster | The next and the previous photo are read in advance, other photos show their thumbnail until they are ready, and RAW files are decoded faster | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/faster-opening/)) |
+| Choices for duplicates | The import view compares photos that the library may have, side by side. The user skips them, replaces the photo in the library, or keeps both | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-duplicates/)) |
+| Color fixes | AVIF files contain their color profile. Soft proofs keep colors outside of sRGB. The app shows sRGB while macOS or Windows converts the colors for the screen | 🔍 Implemented, needs checking by hand on macOS and on Windows with HDR ([change](../openspec/changes/color-fixes/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -125,10 +131,11 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Downloads for Windows and macOS are not signed, so both systems warn before the first start | Before the first release |
 | 10 layers at 3840×2560 took about 76 ms on an integrated GPU, above the 50 ms target. Since M3, plain exposure layers are combined into one step. Layers with a mask, a blend mode, or in groups are as slow as before | Unassigned |
 | Without a graphics card, the photo is coarse while the user moves a slider, and gets sharp a moment later. A calculation that is running cannot be stopped, so a very slow one delays the next | Unassigned |
-| Large RAW files take one to two seconds to open, because highlights need a second decoding | Unassigned |
+| A large RAW photo that was not read in advance takes up to a second to open, more on slow computers. Only the next and the previous photo are read in advance, which slows down editing for a moment without a graphics card | Unassigned |
 | RAW files were tested with four photos from Canon and Nikon only. Other cameras, and phones, need checking with real files | Before the first release |
-| The user has to choose the color space of the screen. It is not detected, and there is only one setting for all screens. Table-based profiles are sampled as an approximation | Unassigned |
+| The user has to choose the color space of the screen. It is not detected, and there is only one setting for all screens. Table-based profiles are sampled as an approximation. On Linux, the app does not notice that HDR is on or that the desktop converts colors | Unassigned |
 | Color management has not been checked on a wide-gamut screen, on Windows, or on macOS | Before the first release (needs hardware) |
+| Photos are limited to the colors of sRGB on the screens of Macs, and on Windows with HDR or automatic color management. Highlights are never brighter than white on HDR screens | Unassigned |
 | The histogram and its clipping warnings show sRGB, even if exports use a larger color space | Unassigned |
 | AI masks can be stored but not created or rendered. The subject tool goes by color, so it misses parts of subjects that look like their surroundings | Unassigned |
 | Ollama keyword suggestions remain the only user-facing AI feature. The ONNX foundation has linear tiles, executable health checks, bounded prepared-model caching, halo-aware scale-aware tiling, direct PixelShuffle, both DepthToSpace modes, and opset-11/13 Pad constant, reflection, and edge support. Sixteen generated fixtures pass on CPU and wgpu. An authorized ONNX Model Zoo ×3 graph also executed on CPU/wgpu with independent output checks, but its fixed 224×224 one-channel input needs YCbCr and fixed-tiling design, and its decomposed PixelShuffle leaves direct-export real-model validation open. A generic explicit model-download domain/service implementation has 39 focused offline Unix service tests and 9 domain tests for verified streaming, hashing, cancellation, identity-checked atomic no-overwrite storage, and executable health checks. It remains crate-private with no compiled registry, settings UI, public app boundary, or real catalog entry. Unix staging uses descriptor-relative creation and no-replace rename, identity-checked directory cleanup, verified mode 0700, and staging/final-validation panic cleanup; Windows fails closed before staging pending a native owner-only ACL and Windows validation. Residual pathname TOCTOU, platform atomicity validation, and forcible blocked-filesystem/native-call termination hardening remain before enablement. Performance work, app settings and buttons, Develop-layer/export integration, and AI denoise, sharpening, super-resolution, object removal, culling, and text edits remain missing | Unassigned |
@@ -143,7 +150,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Very large repairs take a moment to calculate, so moving them is not smooth | Unassigned |
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks shift slightly if the lens is corrected after drawing them | Unassigned |
-| AVIF exports are 8-bit only and cannot embed an ICC profile; viewers assume sRGB | Accepted limitation of the `image` crate's encoder |
+| AVIF exports are 8-bit only | Accepted limitation of the `image` crate's encoder |
 | Layer templates cannot be shared as files. Painted masks and subjects must be checked after using one, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
 | The second window uses the color profile of the main screen, so colors are wrong on a screen that shows others. It has to be opened and placed again after a restart | Unassigned |
 | Focus points were tested with photos from Canon, Sony, Fujifilm, Olympus, Panasonic, Leica, and Apple, but not from Nikon. Nikon cameras with a mirror store only the number of a point, whose position is not known. Pentax and Ricoh are not supported, and points cannot be shown for photos that another application cropped or turned | Unassigned |
@@ -160,7 +167,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Tethering cannot move the focus, take videos, or use wireless cameras. A camera must be connected again by hand after it was unplugged | Unassigned |
 | New photos in a watched folder take on the adjustments of the photo before them, but not its layers, repairs, crop, and lens corrections. If the user keeps editing an older photo, the changes do not reach the next one | Unassigned |
 | One folder can be watched at a time, not during a tethered session, and only until the app closes. A transfer that pauses for more than two seconds can be imported incomplete. Copied photos are then added once more when they are complete | Unassigned |
-| Duplicates are always skipped when importing. The choices "variant" and "replace" are missing | Unassigned |
+| Duplicates are recognized by their content, or by name and capture time. Photos that only look similar are not found. A replaced photo cannot be taken back with undo | Unassigned |
 | Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
 | Undo in the Library does not include imports, and ends when the app closes | Unassigned |
@@ -175,12 +182,11 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |
 | Camera profiles were tested with made-up files only. Lumenark comes with none for certain cameras, and profiles for three kinds of light use only the first two | Before the first release (needs photos and profiles of real cameras) |
-| Copying edits to other photos leaves out the camera profile. Changing it for many photos at once is not possible | Unassigned |
+| Develop presets do not contain the camera profile | Unassigned |
 | Only one look can be used at a time, and only for the whole photo. Imported color tables must have three dimensions (3D LUT) and be made for sRGB | Unassigned |
-| Imported looks and camera profiles are not a part of backups | Unassigned |
 | The color mixer picker and masks for color ranges see the photo without its camera profile | Unassigned |
 | Plugins only add effects. Export formats, AI providers, and tools on the photo are missing | Unassigned |
 | Photos with effects of plugins are rendered on the CPU, so previews are slower | Unassigned |
-| Plugins are not a part of backups, and the example plugins are not a part of releases | Unassigned |
-| Themes cannot be changed: accent color, density, background of the photo, and font size are fixed | Unassigned |
+| The example plugins are not a part of releases | Unassigned |
+| Themes change colors and sizes, but not fonts. Text in graphs and on photos keeps its size when the spacing is compact | Unassigned |
 | The next layer cannot be selected with the keyboard | Unassigned |

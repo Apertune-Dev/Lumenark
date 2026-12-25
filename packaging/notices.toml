@@ -119,6 +119,7 @@ crates = [
     "lumenark-image 0.1.0",
     "lumenark-mcp 0.1.0",
     "lumenark-plugin 0.1.0",
+    "lumenark-screen 0.1.0",
     "lumenark-services 0.1.0",
     "lumenark-tether 0.1.0",
     "mach2 0.5.0",

@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::app::LumenarkApp;
 use crate::mask_tools::CanvasTool;
 use crate::shortcuts::ShortcutAction;
+use crate::theme;
 use crate::tool_bar::Icon;
 
-const HEIGHT: f32 = 42.0;
 const ICON: f32 = 18.0;
 
 /// A group of tools.
@@ -143,7 +143,7 @@ impl LumenarkApp {
                 let width = (ui.available_width() - 2.0 * (count - 1.0)) / count;
                 for tab in DevelopTab::ALL {
                     let is_edited = self.is_tab_edited(tab);
-                    let size = vec2(width, HEIGHT);
+                    let size = vec2(width, theme::sized(ui.ctx(), 42.0, 36.0));
                     let mut help = tab.help().to_string();
                     if tab == DevelopTab::Crop {
                         help = self

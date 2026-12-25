@@ -4,6 +4,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Vec2, pos2, vec2};
 use lumenark_image::View;
 
 use crate::preview::Frame;
+use crate::theme;
 
 /// Part of the canvas an image fills when fitted.
 const FIT_MARGIN: f32 = 0.95;
@@ -60,14 +61,27 @@ impl ImageCanvas {
         self.zoom = zoom.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
     }
 
+    /// The zoom factor, and how far the image was moved, for another canvas.
+    pub fn view(&self) -> (f32, Vec2) {
+        (self.zoom, self.pan)
+    }
+
+    /// Show the same part as another canvas.
+    pub fn set_view(&mut self, (zoom, pan): (f32, Vec2)) {
+        self.set_zoom(zoom);
+        self.pan = pan;
+    }
+
     /// Show the canvas without an image. Returns whether the user wants to choose one.
     pub fn ui_empty(ui: &mut egui::Ui) -> bool {
         let area = ui.available_rect_before_wrap();
         ui.painter()
-            .rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+            .rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
         ui.vertical_centered(|ui| {
             ui.add_space(area.height() * 0.4);
-            ui.label(egui::RichText::new("No photo is open").weak().size(16.0));
+            let color = theme::canvas_text_color(ui.ctx());
+            let text = egui::RichText::new("No photo is open");
+            ui.label(text.color(color).size(16.0));
             ui.add_space(8.0);
             ui.button("Choose one in the library").clicked()
         })
@@ -89,7 +103,7 @@ impl ImageCanvas {
         let clicked = self.handle_input(ui, area, image_size);
 
         let painter = ui.painter_at(area);
-        painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+        painter.rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
 
         let pixels_per_point = ui.ctx().pixels_per_point();
         let image_rect = self.image_rect(area, image_size);
@@ -121,7 +135,7 @@ impl ImageCanvas {
         let clicked = self.handle_input(ui, area, image_size);
 
         let painter = ui.painter_at(area);
-        painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+        painter.rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
 
         let pixels_per_point = ui.ctx().pixels_per_point();
         let image_rect = self.image_rect(area, image_size);
@@ -291,6 +305,15 @@ impl ImageCanvas {
         response
             .interact_pointer_pos()
             .filter(|_| response.clicked())
+    }
+
+    /// Where an image lies that is neither enlarged nor moved.
+    pub fn fitting_rect(&self, area: Rect, image_size: [u32; 2]) -> Rect {
+        let canvas = Self {
+            is_full: self.is_full,
+            ..Self::default()
+        };
+        canvas.image_rect(area, image_size)
     }
 
     /// Where the whole image lies, including parts outside the canvas.

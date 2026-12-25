@@ -85,6 +85,30 @@ pub struct Photo {
     gpu: Option<GpuSource>,
 }
 
+impl Photo {
+    /// A photo that is not on the graphics card. See [`Renderer::upload`].
+    pub fn new(image: impl Into<LinearImage>, look: Option<Look>) -> Self {
+        Self::with_source(Arc::new(Source::new(image)), look.map(Arc::new))
+    }
+
+    /// The same photo, but not on the graphics card. Both share their pixels.
+    pub fn in_memory(&self) -> Self {
+        Self::with_source(Arc::clone(&self.source), self.look.clone())
+    }
+
+    fn with_source(source: Arc<Source>, look: Option<Arc<Look>>) -> Self {
+        Self {
+            source,
+            patches: Mutex::default(),
+            strict_patches: Mutex::default(),
+            repaired: Mutex::default(),
+            small: Mutex::default(),
+            look,
+            gpu: None,
+        }
+    }
+}
+
 /// A rendered preview, wherever it was made.
 pub enum Preview {
     /// Colors for the screen, decoded like sRGB after multiplying them by alpha.
@@ -189,45 +213,27 @@ impl Renderer {
             .proof_gamut_warning
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-
-        let (width, height) = image.dimensions();
-        let mut pixels = image.encode_srgb_f32();
-        let out_of_gamut = proof.apply(&mut pixels, gamut_warning);
-
-        if gamut_warning && let Some(indices) = out_of_gamut {
-            // Highlight out-of-gamut pixels by blending toward magenta.
-            for index in indices {
-                let offset = index * 4;
-                if offset + 3 < pixels.len() {
-                    pixels[offset] = (pixels[offset] + 1.0) * 0.5;
-                    pixels[offset + 1] *= 0.3;
-                    pixels[offset + 2] = (pixels[offset + 2] + 1.0) * 0.5;
-                }
-            }
-        }
-
-        LinearImage::from_srgb_f32(width, height, &pixels).unwrap_or(image)
+        proof.apply(&image, gamut_warning).unwrap_or(image)
     }
 
     /// Prepare a photo for rendering. Needed once per photo.
     ///
     /// `look` is applied after all edits.
     pub fn prepare(&self, image: impl Into<LinearImage>, look: Option<Look>) -> Photo {
-        let image = image.into();
-        let gpu = self.gpu.as_ref().and_then(|gpu| {
-            gpu.upload(&image)
+        self.upload(Photo::new(image, look))
+    }
+
+    /// Put a photo on the graphics card, if there is one and the photo is not there yet.
+    pub fn upload(&self, mut photo: Photo) -> Photo {
+        if photo.gpu.is_none()
+            && let Some(gpu) = &self.gpu
+        {
+            photo.gpu = gpu
+                .upload(photo.source.image())
                 .inspect_err(|e| self.report_fallback(e))
-                .ok()
-        });
-        Photo {
-            source: Arc::new(Source::new(image)),
-            patches: Mutex::default(),
-            strict_patches: Mutex::default(),
-            repaired: Mutex::default(),
-            small: Mutex::default(),
-            look: look.map(Arc::new),
-            gpu,
+                .ok();
         }
+        photo
     }
 
     /// Whether the CPU probably has to do the work, which can take long.

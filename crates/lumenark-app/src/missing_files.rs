@@ -228,7 +228,7 @@ impl LumenarkApp {
     }
 
     /// Open the photo again if it was open before its file was moved.
-    fn reopen_found(&mut self, ctx: &egui::Context, found: &[ImageId]) {
+    pub(crate) fn reopen_found(&mut self, ctx: &egui::Context, found: &[ImageId]) {
         let open = self.session.as_ref().map(|session| session.image_ref().id);
         let Some(id) = open.filter(|id| found.contains(id)) else {
             return;

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use eframe::egui;
+use lumenark_core::ImageRef;
 use lumenark_services::{FailedFile, ImportJob, ImportProgress, ImportReport, ImportScan};
 use serde::{Deserialize, Serialize};
 
@@ -131,8 +132,13 @@ impl LumenarkApp {
             .request_repaint_after(std::time::Duration::from_millis(200));
     }
 
-    pub(crate) fn finish_import(&mut self, result: Result<ImportReport, TaskError>) {
+    pub(crate) fn finish_import(
+        &mut self,
+        ctx: &egui::Context,
+        result: Result<ImportReport, TaskError>,
+    ) {
         self.import.running = None;
+        self.reopen_replaced(ctx);
         self.refresh_catalog_info();
         self.library.thumbnails.invalidate_all();
         self.missing_files.check();
@@ -146,6 +152,19 @@ impl LumenarkApp {
                 self.import.report = (!is_complete).then_some(report);
             }
             Err(e) => self.show_error("Import failed", e.as_ref()),
+        }
+    }
+
+    /// Open the photo again if it was open before its file was replaced.
+    fn reopen_replaced(&mut self, ctx: &egui::Context) {
+        let (Some(session), Some(catalog)) = (&self.session, &self.catalog) else {
+            return;
+        };
+        let open = session.image_ref();
+        let (id, path) = (open.id, open.path.clone());
+        let is_replaced = |(image, _): &(ImageRef, _)| image.path != path;
+        if catalog.get_image(id).is_ok_and(|image| is_replaced(&image)) {
+            self.reopen_found(ctx, &[id]);
         }
     }
 
@@ -214,6 +233,7 @@ fn summary(report: &ImportReport) -> String {
         (report.combined, "JPEG combined with RAW"),
         (report.duplicates, "already in the library"),
         (report.found_again, "found again"),
+        (report.replaced, "replaced"),
         (report.with_sidecar, "with an XMP sidecar"),
         (report.unsupported, "in other formats skipped"),
         (report.failed.len(), "failed"),

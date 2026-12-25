@@ -91,6 +91,12 @@ pub enum ServiceError {
     #[error("This is not the same photo, because its content is different: {0}")]
     DifferentFile(PathBuf),
 
+    #[error("The photo to replace is not in the library any more: {0}")]
+    NothingToReplace(PathBuf),
+
+    #[error("A RAW file and another format cannot replace each other: {0}")]
+    DifferentKind(PathBuf),
+
     #[error("There is no other part of the photo that is large enough. Use a smaller size")]
     NoRepairSource,
 
@@ -114,6 +120,9 @@ pub enum ServiceError {
 
     #[error("The settings profile cannot be used: {0}")]
     Profile(String),
+
+    #[error("The theme cannot be used: {0}")]
+    Theme(String),
 
     #[error("The plugin cannot be used: {0}")]
     Plugin(#[from] lumenark_plugin::PluginError),

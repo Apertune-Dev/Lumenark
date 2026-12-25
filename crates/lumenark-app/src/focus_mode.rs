@@ -8,6 +8,7 @@ use crate::app::{LumenarkApp, Module};
 use crate::library_filter::ui_stars;
 use crate::mask_tools::CanvasTool;
 use crate::shortcuts::ShortcutAction;
+use crate::theme;
 use crate::tool_bar::{Icon, tool_button};
 
 /// Seconds until the information fades out.
@@ -198,7 +199,7 @@ impl LumenarkApp {
             self.ui_canvas(ui);
         } else {
             ui.painter()
-                .rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+                .rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
         }
 
         let ctx = ui.ctx().clone();

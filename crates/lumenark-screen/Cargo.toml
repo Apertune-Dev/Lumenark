@@ -1,0 +1,21 @@
+[package]
+name = "lumenark-screen"
+description = "Asks the system how it shows colors on a screen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Like the workspace, but `unsafe` is allowed in `windows.rs`.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+undocumented_unsafe_blocks = "warn"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }

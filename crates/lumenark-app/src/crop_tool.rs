@@ -10,6 +10,7 @@ use crate::app::LumenarkApp;
 use crate::mask_tools::{CanvasTool, draw_line_with_shadow};
 use crate::screen_map::{ScreenMap, rect_within};
 use crate::tasks::{TaskError, TaskResult};
+use crate::theme;
 
 /// Size of the area at a corner or side that reacts to the pointer.
 const REACH: f32 = 22.0;
@@ -444,7 +445,7 @@ fn draw_crop(ui: &egui::Ui, shown: Rect, crop: Rect) {
 pub fn hide_empty_corners(ui: &egui::Ui, shown: Rect, map: &ScreenMap) {
     let corners = map.corners();
     let center = map.to_screen([0.5; 2]);
-    let color = ui.visuals().extreme_bg_color;
+    let color = theme::canvas_color(ui.ctx());
     // The edges of the photo would shine through otherwise.
     let shown = shown.expand(1.0);
     for (index, from) in corners.iter().enumerate() {

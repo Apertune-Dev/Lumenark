@@ -15,6 +15,7 @@ use moxcms::{
 
 use crate::color::{Matrix, Rgb, decode, encode, multiply};
 use crate::error::ImageError;
+use crate::linear_image::LinearImage;
 
 const IDENTITY: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
@@ -38,6 +39,13 @@ impl Profile {
             from_linear: IDENTITY,
             curves: [curve.clone(), curve.clone(), curve],
         }
+    }
+
+    /// The linear color for the numbers of a file, from 0 to 1. Ignores the alpha channel.
+    fn light(&self, [red, green, blue, _]: [f32; 4]) -> Rgb {
+        let numbers = [red, green, blue];
+        let light = std::array::from_fn(|i| at(&self.curves[i], numbers[i].clamp(0.0, 1.0)));
+        multiply(&self.to_linear, light)
     }
 
     pub fn of(color_space: ColorSpace) -> Self {
@@ -243,13 +251,16 @@ impl ProofIntent {
 
 /// A soft proof transform: simulates printing through an ICC profile.
 ///
-/// The image is converted from linear sRGB to the printer's numbers and back,
-/// which shows how the print would look. Colors the printer cannot reproduce
-/// are compressed (perceptual) or clipped (relative colorimetric).
+/// The image is converted to the printer's numbers and back, which shows how the
+/// print would look. Colors the printer cannot reproduce are compressed
+/// (perceptual) or clipped (relative colorimetric). In between, colors are
+/// ProPhoto RGB, because printers can print some that sRGB does not contain.
 pub struct ProofTransform {
-    /// Linear sRGB numbers → printer numbers.
+    wide: Profile,
+    encoder: Encoder,
+    /// ProPhoto RGB numbers → printer numbers.
     to_printer: Arc<TransformF32Executor>,
-    /// Printer numbers → linear sRGB numbers.
+    /// Printer numbers → ProPhoto RGB numbers.
     from_printer: Arc<TransformF32Executor>,
 }
 
@@ -266,55 +277,67 @@ impl ProofTransform {
             return Err(error("only RGB printer profiles are supported"));
         }
 
-        let srgb = ColorProfile::new_srgb();
+        let wide = icc_profile(ColorSpace::ProPhotoRgb);
         let options = TransformOptions {
             rendering_intent: intent.to_moxcms(),
             ..TransformOptions::default()
         };
 
-        let to_printer = srgb
+        let to_printer = wide
             .create_transform_f32(Layout::Rgba, &printer, Layout::Rgba, options)
             .map_err(|e| error(&e.to_string()))?;
         let from_printer = printer
-            .create_transform_f32(Layout::Rgba, &srgb, Layout::Rgba, options)
+            .create_transform_f32(Layout::Rgba, &wide, Layout::Rgba, options)
             .map_err(|e| error(&e.to_string()))?;
 
+        let wide = Profile::of(ColorSpace::ProPhotoRgb);
         Ok(Self {
+            encoder: Encoder::new(&wide),
+            wide,
             to_printer,
             from_printer,
         })
     }
 
-    /// Apply the proof to sRGB-encoded pixels (0.0–1.0, RGBA layout).
-    ///
-    /// Returns the proofed pixels and, when `mark_gamut` is set, a list of
-    /// pixel indices whose colors the printer cannot reproduce.
-    pub fn apply(&self, pixels: &mut [f32], mark_gamut: bool) -> Option<Vec<usize>> {
-        let mut out_of_gamut = Vec::new();
-        let mut proofed = vec![0.0f32; pixels.len()];
+    /// What `image` looks like when printed. With `mark_gamut`, colors that the printer
+    /// cannot reproduce are tinted magenta.
+    pub(crate) fn apply(&self, image: &LinearImage, mark_gamut: bool) -> Option<LinearImage> {
+        let numbers = image.encode_f32(&self.encoder);
+        let mut printed = vec![0.0; numbers.len()];
+        self.to_printer.transform(&numbers, &mut printed).ok()?;
+        let mut proofed = vec![0.0; numbers.len()];
+        self.from_printer.transform(&printed, &mut proofed).ok()?;
 
-        // Round-trip through the printer profile.
-        self.to_printer.transform(pixels, &mut proofed).ok()?;
-
-        if mark_gamut {
-            // Detect clipping: compare against a second pass where we check
-            // if the printer numbers were pushed to the rails. A color is
-            // out of gamut if the round-trip changes it significantly.
-            let mut roundtrip = vec![0.0f32; pixels.len()];
-            self.from_printer.transform(&proofed, &mut roundtrip).ok()?;
-            let (chunks, _) = pixels.as_chunks::<4>();
-            let (rt_chunks, _) = roundtrip.as_chunks::<4>();
-            for (i, (chunk, rt)) in chunks.iter().zip(rt_chunks.iter()).enumerate() {
-                let changed = (0..3).any(|c| (chunk[c] - rt[c]).abs() > 0.02);
-                if changed {
-                    out_of_gamut.push(i);
+        let (width, height) = image.dimensions();
+        let mut result = LinearImage::new(width, height);
+        let (numbers, _) = numbers.as_chunks::<4>();
+        let (proofed, _) = proofed.as_chunks::<4>();
+        result.for_each_row(|y, row, _: &mut ()| {
+            let start = y as usize * width as usize;
+            let colors = numbers[start..].iter().zip(&proofed[start..]);
+            for (pixel, (before, after)) in row.iter_mut().zip(colors) {
+                let mut light = self.wide.light(*after);
+                if mark_gamut && is_changed(self.wide.light(*before), light) {
+                    let [r, g, b] = light.map(even);
+                    light = [(r + 1.0) * 0.5, g * 0.3, (b + 1.0) * 0.5]
+                        .map(|value| decode(value.clamp(0.0, 1.0)));
                 }
+                let [r, g, b] = light;
+                *pixel = [r, g, b, before[3]].map(f16::from_f32);
             }
-        }
-
-        self.from_printer.transform(&proofed, pixels).ok()?;
-        Some(out_of_gamut)
+        });
+        Some(result)
     }
+}
+
+/// Whether the difference between two linear colors is easy to see.
+fn is_changed(before: Rgb, after: Rgb) -> bool {
+    (0..3).any(|i| (even(before[i]) - even(after[i])).abs() > 0.02)
+}
+
+/// Encode light like sRGB, but with negative values, which colors outside of sRGB have.
+fn even(light: f32) -> f32 {
+    encode(light.abs()).copysign(light)
 }
 
 fn icc_profile(color_space: ColorSpace) -> ColorProfile {
@@ -330,13 +353,46 @@ fn icc_profile(color_space: ColorSpace) -> ColorProfile {
 pub(crate) fn icc_data(color_space: ColorSpace) -> Option<Vec<u8>> {
     /// Year, month, day, hours, minutes, and seconds in the header.
     const CREATION_DATE: std::ops::Range<usize> = 24..36;
+    const WHITE_POINT: std::ops::Range<usize> = 68..80;
+    /// The only allowed one, D50.
+    const D50: [u32; 3] = [0xf6d6, 0x1_0000, 0xd32d];
 
-    let mut data = icc_profile(color_space).encode().ok()?;
+    let mut data = align_tags(&icc_profile(color_space).encode().ok()?)?;
     // The library always writes the current time, which would make equal exports differ.
     let date = [2024u16, 1, 1, 0, 0, 0].map(u16::to_be_bytes);
     data.get_mut(CREATION_DATE)?
         .copy_from_slice(date.as_flattened());
+    // The library rounds it, which strict readers complain about.
+    data.get_mut(WHITE_POINT)?
+        .copy_from_slice(D50.map(u32::to_be_bytes).as_flattened());
     Some(data)
+}
+
+/// Let the content of every tag start at a multiple of 4 bytes, as the ICC specification
+/// demands. The library puts them next to each other.
+fn align_tags(profile: &[u8]) -> Option<Vec<u8>> {
+    /// Header and number of tags.
+    const START: usize = 132;
+    /// Name, position, and length of a tag.
+    const ENTRY: usize = 12;
+
+    let number = |position: usize| {
+        let bytes = profile.get(position..position + 4)?;
+        Some(u32::from_be_bytes(bytes.try_into().ok()?) as usize)
+    };
+    let count = number(START - 4)?;
+    let mut aligned = profile.get(..START + count * ENTRY)?.to_vec();
+    for index in 0..count {
+        let entry = START + index * ENTRY;
+        let (position, length) = (number(entry + 4)?, number(entry + 8)?);
+        let start = u32::try_from(aligned.len()).ok()?;
+        aligned[entry + 4..entry + 8].copy_from_slice(&start.to_be_bytes());
+        aligned.extend(profile.get(position..position + length)?);
+        aligned.resize(aligned.len().next_multiple_of(4), 0);
+    }
+    let length = u32::try_from(aligned.len()).ok()?;
+    aligned[..4].copy_from_slice(&length.to_be_bytes());
+    Some(aligned)
 }
 
 /// Converts the numbers of a file to linear light.
@@ -554,6 +610,30 @@ mod tests {
     }
 
     #[test]
+    fn test_profiles_follow_the_specification() {
+        for color_space in ColorSpace::ALL {
+            let data = icc_data(color_space).unwrap();
+            let number = |position: usize| {
+                u32::from_be_bytes(data[position..position + 4].try_into().unwrap()) as usize
+            };
+            assert_eq!((number(0), data.len() % 4), (data.len(), 0));
+            assert_eq!([68, 72, 76].map(number), [0xf6d6, 0x1_0000, 0xd32d]);
+            for index in 0..number(128) {
+                let position = number(132 + index * 12 + 4);
+                assert_eq!(position % 4, 0, "{color_space:?}");
+                assert!(position + number(132 + index * 12 + 8) <= data.len());
+            }
+            let original = Profile::from_icc_profile(&icc_profile(color_space)).unwrap();
+            let read = ColorProfile::new_from_slice(&data).unwrap();
+            let read = Profile::from_icc_profile(&read).unwrap();
+            for number in [0.0, 0.02, 0.3, 0.7, 1.0] {
+                let numbers = [number, 0.5, 1.0 - number, 1.0];
+                assert_close(read.light(numbers), original.light(numbers), 1e-3);
+            }
+        }
+    }
+
+    #[test]
     fn test_profiles_do_not_contain_the_current_time() {
         let data = icc_data(ColorSpace::ProPhotoRgb).unwrap();
         assert_eq!(&data[24..36], &[7, 232, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
@@ -650,31 +730,70 @@ mod tests {
         assert_eq!(converted[3], 65535);
     }
 
-    #[test]
-    fn test_proof_transform_identity_with_srgb() {
-        // A "printer" profile that is sRGB itself should be a no-op proof.
+    /// A proof for a printer that can print the colors of a color space.
+    fn proof(color_space: ColorSpace, intent: ProofIntent) -> ProofTransform {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("printer.icc");
-        std::fs::write(&path, icc_data(ColorSpace::Srgb).unwrap()).unwrap();
+        std::fs::write(&path, icc_data(color_space).unwrap()).unwrap();
+        ProofTransform::new(&path, intent).unwrap()
+    }
 
-        let proof = ProofTransform::new(&path, ProofIntent::Perceptual).unwrap();
-        let mut pixels = vec![
-            0.5, 0.2, 0.1, 1.0, // pixel 1
-            0.0, 0.0, 0.0, 1.0, // pixel 2 (black)
-            1.0, 1.0, 1.0, 1.0, // pixel 3 (white)
+    fn image(colors: &[Rgb]) -> LinearImage {
+        let pixels = colors
+            .iter()
+            .map(|[r, g, b]| [*r, *g, *b, 1.0].map(f16::from_f32));
+        LinearImage::from_pixels(colors.len() as u32, 1, pixels.collect()).unwrap()
+    }
+
+    fn assert_same_look(actual: &LinearImage, x: u32, expected: Rgb) {
+        let [r, g, b, _] = actual.get(x, 0);
+        assert_close([r, g, b].map(even), expected.map(even), 0.01);
+    }
+
+    #[test]
+    fn test_proof_changes_nothing_if_the_printer_has_all_colors() {
+        let colors = [
+            [0.2, 0.03, 0.01],
+            [0.0; 3],
+            [0.001; 3],
+            [1.0; 3],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
         ];
-        let original = pixels.clone();
-        let out_of_gamut = proof.apply(&mut pixels, true).unwrap();
-
-        // sRGB → sRGB → sRGB should be close to identity.
-        for (a, b) in pixels.iter().zip(original.iter()) {
-            assert!((a - b).abs() < 0.02, "{a} vs {b}");
+        for color_space in ColorSpace::ALL {
+            for intent in ProofIntent::ALL {
+                let proof = proof(color_space, intent);
+                for mark_gamut in [false, true] {
+                    let result = proof.apply(&image(&colors), mark_gamut).unwrap();
+                    for (x, color) in (0..).zip(colors) {
+                        assert_same_look(&result, x, color);
+                    }
+                }
+            }
         }
-        // No out-of-gamut colors when proofing through sRGB itself.
-        assert!(
-            out_of_gamut.is_empty(),
-            "unexpected gamut issues: {out_of_gamut:?}"
+    }
+
+    #[test]
+    fn test_proof_shows_and_marks_colors_outside_of_srgb() {
+        // Pure green of Display P3.
+        let green = multiply(
+            &Profile::of(ColorSpace::DisplayP3).to_linear,
+            [0.0, 1.0, 0.0],
         );
+        assert!(green[0] < -0.2, "{green:?}");
+        let photo = image(&[green, [0.2; 3]]);
+
+        let large = proof(ColorSpace::DisplayP3, ProofIntent::RelativeColorimetric);
+        let result = large.apply(&photo, true).unwrap();
+        assert_same_look(&result, 0, green);
+
+        let small = proof(ColorSpace::Srgb, ProofIntent::RelativeColorimetric);
+        let result = small.apply(&photo, false).unwrap();
+        assert!(result.get(0, 0)[0] > -0.01, "{:?}", result.get(0, 0));
+        let marked = small.apply(&photo, true).unwrap();
+        let [red, green, blue, _] = marked.get(0, 0);
+        assert!(red > 0.2 && blue > 0.2 && green < 0.1);
+        assert_same_look(&marked, 1, [0.2; 3]);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //! behavior and safety checks are the same everywhere. It has no UI
 //! dependencies. See ADR-011.
 
+mod add_ons;
 mod backup;
 mod builtin_denoise;
 mod capture_time;
@@ -58,6 +59,8 @@ mod photo_metadata;
 mod plugins;
 mod preset_store;
 mod preview;
+mod profile_check;
+mod ready_photos;
 mod render_job;
 mod repair_search;
 mod repairs;
@@ -68,6 +71,7 @@ mod starting_detail;
 mod step_name;
 #[cfg(unix)]
 mod tethering;
+pub mod theme;
 mod thumbnails;
 mod upright;
 mod usb_camera;
@@ -75,6 +79,7 @@ mod validation;
 mod watched_folder;
 mod xmp;
 
+pub use add_ons::{AddOnKind, AddOns, MissingAddOn, RestoredAddOns};
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
     RestoredSettings,
@@ -87,8 +92,8 @@ pub use develop_commands::{
 };
 pub use develop_preset::{CopiedAdjustments, DevelopPreset, rename_develop_preset};
 pub use edit_copy::{
-    DevelopPresetOutcome, EditChange, apply_develop_preset, apply_develop_preset_detailed,
-    change_edit_graph, change_edits, copy_edits,
+    CopiedEdits, DevelopPresetOutcome, EditChange, apply_develop_preset,
+    apply_develop_preset_detailed, change_edit_graph, change_edits, copy_edits,
 };
 pub use error::ServiceError;
 pub use export::{
@@ -101,9 +106,9 @@ pub use export_batch::{
 pub use export_preset::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
 pub use export_queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 pub use history::History;
-pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path};
+pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, read_photo};
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
-pub use import_scan::{ImportCandidate, ImportScan, ScanOptions, ScanUpdate};
+pub use import_scan::{ImportCandidate, ImportScan, LibraryMatch, ScanOptions, ScanUpdate};
 pub use layer_template::{
     LayerTemplate, MaskDoubt, PlacedLayers, TemplateJob, TemplateReport, TemplateSearch,
     add_placed_layers, finish_template,
@@ -134,8 +139,8 @@ pub use pairs::{
     Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
 };
 pub use photo_import::{
-    Destination, FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource,
-    ImportedPhoto, find_devices, is_on_camera,
+    Destination, DuplicateAction, FailedFile, ImportJob, ImportOptions, ImportProgress,
+    ImportReport, ImportSource, ImportedPhoto, find_devices, is_on_camera,
 };
 pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
@@ -144,6 +149,8 @@ pub use preview::{
     DEFAULT_JPEG_QUALITY, DEFAULT_PREVIEW_EDGE, EncodedPreview, MAX_PREVIEW_BYTES,
     MAX_PREVIEW_EDGE, MAX_THUMBNAIL_BYTES, PreviewFormat, PreviewJob, PreviewOptions,
 };
+pub use profile_check::ProfileCheck;
+pub use ready_photos::{Candidate, ReadyPhotos};
 pub use render_job::{PhotoKey, RenderJob};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,

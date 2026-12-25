@@ -3048,6 +3048,7 @@ dependencies = [
  "lumenark-catalog",
  "lumenark-core",
  "lumenark-image",
+ "lumenark-screen",
  "lumenark-services",
  "rfd",
  "serde",
@@ -3152,12 +3153,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lumenark-screen"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "lumenark-services"
 version = "0.1.0"
 dependencies = [
  "async-trait",
  "blake3",
  "chrono",
+ "flate2",
  "image",
  "lumenark-ai",
  "lumenark-catalog",

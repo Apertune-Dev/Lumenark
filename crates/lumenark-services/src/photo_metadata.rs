@@ -13,7 +13,7 @@ use crate::photo_import::FailedFile;
 use crate::sidecar;
 use crate::xmp::{Sidecar, read};
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct FoundMetadata {
     pub metadata: PhotoMetadata,
     pub has_sidecar: bool,

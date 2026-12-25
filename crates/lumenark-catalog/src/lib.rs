@@ -31,6 +31,6 @@ pub use history::{HistoryEntry, HistorySave};
 pub use library::NewPhoto;
 pub use schema::{CatalogSchema, SchemaObject};
 pub use sidecars::{PendingSidecar, PhotoMetadata};
-pub use store::Catalog;
+pub use store::{Catalog, NewFile};
 pub use tree_undo::{NodesChange, TreeKind, TreeNode};
 pub use undo::{Changed, LibraryChange, PhotoValue};

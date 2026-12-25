@@ -11,6 +11,7 @@ use lumenark_services::Library;
 
 use crate::app::LumenarkApp;
 use crate::library_view::{DraggedPhotos, LibraryView, ProjectSettingsDialog, photo_count};
+use crate::theme;
 
 /// A folder or a keyword.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -681,14 +682,14 @@ struct Row {
 }
 
 impl Row {
-    const HEIGHT: f32 = 22.0;
     const INDENT: f32 = 14.0;
 
     fn new(ui: &mut egui::Ui, depth: usize, is_selected: bool, sense: Sense) -> Self {
-        let size = vec2(ui.available_width(), Self::HEIGHT);
+        let height = theme::sized(ui.ctx(), 22.0, 18.0);
+        let size = vec2(ui.available_width(), height);
         let (rect, response) = ui.allocate_exact_size(size, sense);
         let start = rect.min + vec2(depth as f32 * Self::INDENT, 0.0);
-        let arrow = Rect::from_min_size(start, vec2(18.0, Self::HEIGHT));
+        let arrow = Rect::from_min_size(start, vec2(18.0, height));
         Self {
             response,
             arrow,

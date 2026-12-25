@@ -9,12 +9,13 @@ use std::sync::Arc;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
 use lumenark_core::{FolderId, ImageFormat};
 use lumenark_services::{
-    Destination, FailedFile, ImportCandidate, ImportJob, ImportOptions, ImportScan, ImportSource,
-    ScanOptions, ScanUpdate, UsbCamera, find_devices, is_on_camera,
+    Destination, DuplicateAction, FailedFile, ImportCandidate, ImportJob, ImportOptions,
+    ImportScan, ImportSource, ScanOptions, ScanUpdate, UsbCamera, find_devices, is_on_camera,
 };
 
 use crate::app::LumenarkApp;
 use crate::import::{ImportSettings, ui_files};
+use crate::import_duplicates::{Choice, Review};
 use crate::import_presets::NewPhotoChoice;
 use crate::library_sidebar::{Node, NodeTree};
 use crate::library_view::{
@@ -28,10 +29,12 @@ const MAX_KEPT: usize = 600;
 const UNSELECTED: Color32 = Color32::from_gray(90);
 
 /// A photo at the source.
-struct Item {
-    candidate: ImportCandidate,
-    is_selected: bool,
-    texture: Option<egui::TextureHandle>,
+pub(crate) struct Item {
+    pub candidate: ImportCandidate,
+    pub is_selected: bool,
+    /// What the user chose if the library may have the photo already.
+    pub resolution: Option<DuplicateAction>,
+    pub texture: Option<egui::TextureHandle>,
     has_failed: bool,
     /// When it was last shown.
     last_use: u64,
@@ -40,7 +43,7 @@ struct Item {
 /// The photos at the source, and which of them the user wants.
 #[derive(Default)]
 pub(crate) struct PhotoList {
-    items: Vec<Item>,
+    pub items: Vec<Item>,
     /// Positions of photos that match the filter.
     visible: Vec<usize>,
     only_new: bool,
@@ -53,7 +56,7 @@ pub(crate) struct PhotoList {
 }
 
 impl PhotoList {
-    fn new(candidates: Vec<ImportCandidate>, only_new: bool) -> Self {
+    pub fn new(candidates: Vec<ImportCandidate>, only_new: bool) -> Self {
         let mut formats: Vec<_> = candidates.iter().map(|photo| photo.format).collect();
         formats.sort_by_key(|format| format.as_str());
         formats.dedup();
@@ -63,6 +66,7 @@ impl PhotoList {
         let items = candidates.into_iter().map(|candidate| Item {
             candidate,
             is_selected: true,
+            resolution: None,
             texture: None,
             has_failed: false,
             last_use: 0,
@@ -77,11 +81,15 @@ impl PhotoList {
         list
     }
 
-    fn apply_filter(&mut self) {
+    pub fn has_format(&self, item: &Item) -> bool {
+        self.format.is_none_or(|f| f == item.candidate.format)
+    }
+
+    pub fn apply_filter(&mut self) {
         let is_visible = |item: &Item| {
-            let is_new = item.candidate.is_imported != Some(true);
-            let has_format = self.format.is_none_or(|f| f == item.candidate.format);
-            (is_new || !self.only_new) && has_format
+            // The user wants to import a duplicate after choosing what to do with it.
+            let is_new = item.candidate.is_imported != Some(true) || item.resolution.is_some();
+            (is_new || !self.only_new) && self.has_format(item)
         };
         let items = self.items.iter().enumerate();
         let visible = items.filter(|(_, item)| is_visible(item));
@@ -114,11 +122,30 @@ impl PhotoList {
     }
 
     /// Photos to import. Hidden ones are not, so that the user knows what happens.
-    fn selected(&self) -> impl Iterator<Item = &ImportCandidate> {
+    pub fn selected(&self) -> impl Iterator<Item = &ImportCandidate> {
         let visible = self.visible.iter().map(|index| &self.items[*index]);
         visible
             .filter(|item| item.is_selected)
             .map(|item| &item.candidate)
+    }
+
+    /// What the button to start the import says.
+    fn import_text(&self) -> String {
+        let visible = self.visible.iter().map(|index| &self.items[*index]);
+        let (mut imported, mut skipped) = (0, 0);
+        for item in visible.filter(|item| item.is_selected) {
+            if item.is_skipped() {
+                skipped += 1;
+            } else {
+                imported += 1;
+            }
+        }
+        let text = format!("Import {}", photo_count(imported));
+        if skipped > 0 {
+            format!("{text}, skip {skipped}")
+        } else {
+            text
+        }
     }
 
     fn unchecked(&self) -> usize {
@@ -219,7 +246,7 @@ impl FolderChoice {
 pub(crate) struct ImportView {
     /// The folder to import, unless `camera` is set.
     source: String,
-    camera: Option<UsbCamera>,
+    pub camera: Option<UsbCamera>,
     /// The source that `is_camera` is about.
     checked_source: String,
     is_camera: bool,
@@ -237,6 +264,8 @@ pub(crate) struct ImportView {
     /// Whether the list is not complete.
     is_searching: bool,
     pub photos: PhotoList,
+    /// Open while the user compares photos with those of the library.
+    pub review: Option<Review>,
     unsupported: usize,
     failed: Vec<FailedFile>,
 }
@@ -265,8 +294,14 @@ impl ImportView {
                     self.failed = failed;
                     self.is_searching = false;
                 }
-                ScanUpdate::Checked { index, is_imported } => {
-                    self.photos.items[index].candidate.is_imported = Some(is_imported);
+                ScanUpdate::Checked {
+                    index,
+                    is_imported,
+                    matches,
+                } => {
+                    let candidate = &mut self.photos.items[index].candidate;
+                    candidate.is_imported = Some(is_imported);
+                    candidate.matches = matches;
                     is_checked = true;
                 }
                 ScanUpdate::Thumbnail { index, image } => {
@@ -384,8 +419,22 @@ impl ImportView {
         );
     }
 
-    /// Render what the grid shows. Returns the new width of the photos.
-    fn ui_filter(&mut self, ui: &mut egui::Ui, settings: &mut ImportSettings, width: &mut f32) {
+    /// Create the thumbnails of these photos next, if they have none.
+    pub fn request_thumbnails(&mut self, shown: &[usize]) {
+        let missing = self.photos.use_thumbnails(shown);
+        if let Some(scan) = &self.scan {
+            scan.request_thumbnails(missing);
+        }
+    }
+
+    /// Render what the grid shows. Returns the photo to compare if the user wants that.
+    fn ui_filter(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &mut ImportSettings,
+        width: &mut f32,
+    ) -> Option<usize> {
+        let mut compared = None;
         let photos = &mut self.photos;
         ui.horizontal_wrapped(|ui| {
             let mut has_changed = ui
@@ -424,6 +473,18 @@ impl ImportView {
             ui.add(slider).on_hover_text("Size of the photos");
         });
         ui.horizontal_wrapped(|ui| {
+            let duplicates = photos.duplicates();
+            if let Some(first) = duplicates.first() {
+                let count = photo_count(duplicates.len());
+                let text = egui::RichText::new(format!("Compare {count} with the library…"));
+                let button = ui.button(text.strong()).on_hover_text(
+                    "The library may have these photos already. Choose whether to skip them, to \
+                     replace the photo in the library, or to keep both",
+                );
+                if button.clicked() {
+                    compared = Some(*first);
+                }
+            }
             let (shown, all) = (photos.visible.len(), photos.items.len());
             let selected = photos.selected().count();
             if all > 0 {
@@ -444,9 +505,11 @@ impl ImportView {
                     .on_hover_ui(|ui| ui_files(ui, "Not read", &self.failed));
             }
         });
+        compared
     }
 
-    fn ui_grid(&mut self, ui: &mut egui::Ui, cell_width: f32) {
+    /// Render the photos. Returns the one to compare if the user wants that.
+    fn ui_grid(&mut self, ui: &mut egui::Ui, cell_width: f32) -> Option<usize> {
         if self.photos.visible.is_empty() {
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() * 0.35);
@@ -463,11 +526,12 @@ impl ImportView {
                     ui.label("No photo matches the filter.");
                 }
             });
-            return;
+            return None;
         }
         let photos = &mut self.photos;
         let layout = GridLayout::new(ui.available_width(), cell_width, photos.visible.len());
         let (mut shown, mut clicked) = (Vec::new(), None);
+        let (mut compared, mut chosen) = (None, None);
         egui::ScrollArea::vertical()
             .id_salt("import_photos")
             .auto_shrink(false)
@@ -479,23 +543,66 @@ impl ImportView {
                     let index = photos.visible[position];
                     shown.push(index);
                     let rect = layout.rect(origin, position);
-                    if ui_photo(ui, &photos.items[index], index, rect).clicked() {
+                    let item = &photos.items[index];
+                    let (response, badge) = ui_photo(ui, item, index, rect);
+                    if response.clicked() {
                         clicked = Some(index);
                     }
+                    if !item.is_duplicate() {
+                        continue;
+                    }
+                    if badge.is_some_and(|badge| ui_badge_button(ui, badge, index)) {
+                        compared = Some(index);
+                    }
+                    response.context_menu(|ui| {
+                        if ui.button("Compare with the library…").clicked() {
+                            compared = Some(index);
+                        }
+                        ui.separator();
+                        for choice in Choice::ALL {
+                            let is_chosen = item.choice() == choice;
+                            let can_replace =
+                                item.candidate.matches.iter().any(|found| found.can_replace);
+                            let is_enabled = choice != Choice::Replace || can_replace;
+                            let button = egui::Button::selectable(is_chosen, choice.name());
+                            if ui.add_enabled(is_enabled, button).clicked() {
+                                chosen = Some((index, choice));
+                            }
+                        }
+                    });
                 }
             });
         if let Some(index) = clicked {
             photos.click(index, ui.input(|i| i.modifiers.shift));
         }
-        let missing = photos.use_thumbnails(&shown);
-        if let Some(scan) = &self.scan {
-            scan.request_thumbnails(missing);
+        if let Some((index, choice)) = chosen {
+            photos.choose(index, choice, None);
         }
+        self.request_thumbnails(&shown);
+        compared
     }
 }
 
-/// Render one photo of the grid.
-fn ui_photo(ui: &egui::Ui, item: &Item, index: usize, rect: Rect) -> egui::Response {
+/// Let the user click the badge of a duplicate, which is on top of the photo.
+fn ui_badge_button(ui: &egui::Ui, badge: Rect, index: usize) -> bool {
+    let id = ui.scope_id().with((index, "badge"));
+    let response = ui.interact(badge, id, Sense::click());
+    if response.hovered() {
+        let stroke = egui::Stroke::new(1.0, Color32::WHITE);
+        let painter = ui.painter_at(badge.expand(1.0));
+        painter.rect_stroke(badge, 3.0, stroke, egui::StrokeKind::Outside);
+    }
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.on_hover_text("Compare with the library").clicked()
+}
+
+/// Render one photo of the grid. Also returns where it says that the library may have it.
+fn ui_photo(
+    ui: &egui::Ui,
+    item: &Item,
+    index: usize,
+    rect: Rect,
+) -> (egui::Response, Option<Rect>) {
     let name = item.candidate.name();
     let response = ui.interact(rect, ui.scope_id().with(index), Sense::click());
     let is_selected = item.is_selected;
@@ -539,10 +646,16 @@ fn ui_photo(ui: &egui::Ui, item: &Item, index: usize, rect: Rect) -> egui::Respo
         let stroke = egui::Stroke::new(2.0, highlight);
         painter.rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
     }
-    if item.candidate.is_imported == Some(true) {
+    let badge = if item.is_duplicate() {
+        Some(item.duplicate_badge())
+    } else {
+        let is_imported = item.candidate.is_imported == Some(true);
+        is_imported.then_some(("In library", Color32::WHITE))
+    };
+    let badge = badge.map(|(text, color)| {
         let (corner, align) = (area.right_top(), Align2::RIGHT_TOP);
-        paint_badge(&painter, corner, align, "In library", Color32::WHITE);
-    }
+        paint_badge(&painter, corner, align, text, color)
+    });
     if item.candidate.companion.is_some() {
         paint_pair_badge(&painter, area);
     }
@@ -556,11 +669,12 @@ fn ui_photo(ui: &egui::Ui, item: &Item, index: usize, rect: Rect) -> egui::Respo
         font,
         weak,
     );
-    response.on_hover_ui_at_pointer(|ui| {
+    let response = response.on_hover_ui_at_pointer(|ui| {
         for path in item.candidate.files() {
             ui.label(path.display().to_string());
         }
-    })
+    });
+    (response, badge)
 }
 
 /// Render a field for the path of a folder, with a button to choose it. Returns whether the user
@@ -692,9 +806,8 @@ impl LumenarkApp {
             .show(ui, |ui| {
                 egui::Panel::bottom("import_buttons").show(ui, |ui| {
                     ui.add_space(6.0);
-                    let count = view.photos.selected().count();
                     let missing = view.missing_choice(settings);
-                    let button = egui::Button::new(format!("Import {}", photo_count(count)));
+                    let button = egui::Button::new(view.photos.import_text());
                     let size = [ui.available_width(), 28.0];
                     let button = ui
                         .add_enabled_ui(missing.is_none(), |ui| ui.add_sized(size, button))
@@ -732,13 +845,27 @@ impl LumenarkApp {
                         }
                     });
             });
-        let cell_width = &mut self.library.cell_width;
-        egui::Panel::top("import_filter").show(ui, |ui| {
-            ui.add_space(4.0);
-            view.ui_filter(ui, settings, cell_width);
-            ui.add_space(4.0);
-        });
-        egui::CentralPanel::default().show(ui, |ui| view.ui_grid(ui, *cell_width));
+        if view.review.is_some() {
+            self.ui_import_review(ui);
+        } else {
+            let cell_width = &mut self.library.cell_width;
+            let mut compared = None;
+            egui::Panel::top("import_filter").show(ui, |ui| {
+                ui.add_space(4.0);
+                compared = view.ui_filter(ui, settings, cell_width);
+                ui.add_space(4.0);
+            });
+            let central = egui::CentralPanel::default();
+            let clicked = central.show(ui, |ui| view.ui_grid(ui, *cell_width));
+            if let Some(index) = compared.or(clicked.inner)
+                && let Some(catalog) = &self.catalog
+            {
+                view.review = Some(Review::new(catalog, &view.photos, index));
+            }
+        }
+        let Some(view) = &mut self.import.view else {
+            return;
+        };
 
         if std::mem::take(&mut view.searches) {
             view.devices = None;
@@ -767,6 +894,7 @@ impl LumenarkApp {
         }
         view.scanned.clone_from(&source);
         view.photos = PhotoList::default();
+        view.review = None;
         (view.error, view.is_searching) = (None, false);
         (view.unsupported, view.failed) = (0, Vec::new());
         let previous = view.scan.take();
@@ -812,6 +940,13 @@ impl LumenarkApp {
                 return;
             }
         };
+        let visible = view.photos.visible.iter();
+        let duplicates = visible.filter_map(|index| {
+            let item = &view.photos.items[*index];
+            let action = item.resolution.clone().filter(|_| item.is_selected)?;
+            Some((item.candidate.path.clone(), action))
+        });
+        let duplicates = duplicates.collect();
         let copies_files = settings.copies_files || view.is_on_camera();
         let destination = Destination {
             path: settings.destination.trim().into(),
@@ -830,6 +965,7 @@ impl LumenarkApp {
             combines_pairs: scanned.combines_pairs,
             adjustments,
             keywords: view.new_photos.keywords(),
+            duplicates,
         };
         match ImportJob::new(catalog, options) {
             Ok(job) => {
@@ -854,6 +990,7 @@ mod tests {
                 companion: None,
                 format,
                 is_imported,
+                matches: Vec::new(),
             });
         PhotoList::new(candidates.collect(), false)
     }
@@ -873,6 +1010,7 @@ mod tests {
         ]);
         assert_eq!(selected(&list).len(), 4);
         assert_eq!((list.formats.len(), list.unchecked()), (2, 1));
+        assert_eq!(list.import_text(), "Import 3 photos, skip 1");
 
         // Photos count as new until they were compared.
         list.only_new = true;

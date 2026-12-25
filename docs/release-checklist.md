@@ -49,6 +49,7 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] Looks change the photo as their previews show, and stay after a restart
 - [ ] A camera profile (`.dcp`) from another app gives the same colors as there
 - [ ] Colors look like in another color-managed app. On a wide-gamut screen, choose its profile first
+- [ ] On Windows, colors stay the same when HDR is turned on, and Settings > Screen and print explains why there is no choice
 
 ## Export
 

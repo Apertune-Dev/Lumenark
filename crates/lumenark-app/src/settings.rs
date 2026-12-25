@@ -10,6 +10,7 @@ use lumenark_core::{
     WatermarkConfig, WatermarkPosition, WatermarkSettings,
 };
 use lumenark_image::{Display, ImageError, Profile};
+use lumenark_services::theme::Theme;
 use lumenark_services::{BackupSettings, BitDepth, EncodeOptions, ExportPreset, SidecarSettings};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
@@ -20,7 +21,6 @@ use crate::develop_tabs::DevelopTab;
 use crate::histogram::HistogramStyle;
 use crate::import::ImportSettings;
 use crate::tether::TetherSettings;
-use crate::theme::ThemePreset;
 use crate::watch::WatchSettings;
 
 /// Dockable panel tabs. Canvas is NOT a dock tab — it is a fixed central panel.
@@ -38,7 +38,7 @@ pub struct Settings {
     pub active_profile: Option<String>,
     /// What the app shows first.
     pub start_module: Module,
-    pub theme: ThemePreset,
+    pub theme: Theme,
     /// File format of exports.
     pub export_format: ImageFormat,
     /// JPEG quality of exports, from 1 to 100.
@@ -71,6 +71,8 @@ pub struct Settings {
     pub description_template: lumenark_core::DescriptionTemplate,
     /// Whether the Develop module shows the photos of the library.
     pub show_filmstrip: bool,
+    /// Whether the photos next to the open one are read before the user opens them.
+    pub reads_ahead: bool,
     pub histogram_style: HistogramStyle,
     /// Whether new RAW photos start with sharpening and noise reduction.
     pub sharpens_new_raw: bool,
@@ -162,10 +164,26 @@ impl Screen {
     }
 }
 
+/// What the user should know about the colors of the screen.
+fn screen_note(is_converted: bool) -> Option<&'static str> {
+    if cfg!(target_os = "macos") {
+        Some("macOS converts the colors for your screen, so there is nothing to choose.")
+    } else if is_converted {
+        Some(
+            "HDR or automatic color management is on for this screen, so Windows converts the \
+             colors. Your own choice is used again when both are off.",
+        )
+    } else if cfg!(target_os = "linux") {
+        Some("Choose sRGB if HDR is on, or if your desktop converts colors for the screen.")
+    } else {
+        None
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: ThemePreset::default(),
+            theme: Theme::default(),
             export_format: ImageFormat::Jpeg,
             export_quality: 90,
             export_16_bits: true,
@@ -187,6 +205,7 @@ impl Default for Settings {
             sidecars: SidecarSettings::default(),
             description_template: Default::default(),
             show_filmstrip: true,
+            reads_ahead: true,
             histogram_style: HistogramStyle::default(),
             sharpens_new_raw: true,
             active_profile: None,
@@ -307,9 +326,22 @@ impl Settings {
     }
 
     /// Controls for how the screen shows colors. Returns whether the user changed them.
-    pub fn ui_screen(&mut self, ui: &mut egui::Ui) -> bool {
+    ///
+    /// The choice has no effect while the system converts the colors.
+    pub fn ui_screen(&mut self, ui: &mut egui::Ui, is_converted: bool) -> bool {
         let before = self.screen.clone();
+        ui.add_enabled_ui(!is_converted, |ui| {
+            ui.horizontal(|ui| self.ui_screen_choice(ui, is_converted));
+        });
+        if let Some(note) = screen_note(is_converted) {
+            ui.weak(note);
+        }
+        self.screen != before
+    }
+
+    fn ui_screen_choice(&mut self, ui: &mut egui::Ui, is_converted: bool) {
         let name = match &self.screen {
+            _ if is_converted => ColorSpace::Srgb.name().to_string(),
             Screen::Standard(color_space) => color_space.name().to_string(),
             Screen::Profile(path) => path
                 .file_name()
@@ -317,38 +349,32 @@ impl Settings {
                 .to_string_lossy()
                 .into_owned(),
         };
-        ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("screen")
-                .selected_text(name)
-                .show_ui(ui, |ui| {
-                    // No screen can show ProPhoto RGB.
-                    let color_spaces = ColorSpace::ALL
-                        .into_iter()
-                        .filter(|color_space| *color_space != ColorSpace::ProPhotoRgb);
-                    for color_space in color_spaces {
-                        let screen = Screen::Standard(color_space);
-                        ui.selectable_value(&mut self.screen, screen, color_space.name());
-                    }
-                })
-                .response
-                .on_hover_text(
-                    "The colors your screen can show. The screens of most new Macs have \
-                     Display P3.",
-                );
-            if ui
-                .button("Profile…")
-                .on_hover_text("Use the profile of a calibrated screen (ICC file).")
-                .clicked()
-            {
-                let file = rfd::FileDialog::new()
-                    .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
-                    .pick_file();
-                if let Some(path) = file {
-                    self.screen = Screen::Profile(path);
+        egui::ComboBox::from_id_salt("screen")
+            .selected_text(name)
+            .show_ui(ui, |ui| {
+                // No screen can show ProPhoto RGB.
+                let color_spaces = ColorSpace::ALL
+                    .into_iter()
+                    .filter(|color_space| *color_space != ColorSpace::ProPhotoRgb);
+                for color_space in color_spaces {
+                    let screen = Screen::Standard(color_space);
+                    ui.selectable_value(&mut self.screen, screen, color_space.name());
                 }
+            })
+            .response
+            .on_hover_text("The colors your screen can show.");
+        if ui
+            .button("Profile…")
+            .on_hover_text("Use the profile of a calibrated screen (ICC file).")
+            .clicked()
+        {
+            let file = rfd::FileDialog::new()
+                .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
+                .pick_file();
+            if let Some(path) = file {
+                self.screen = Screen::Profile(path);
             }
-        });
-        self.screen != before
+        }
     }
 
     pub fn encode_options(&self) -> EncodeOptions {
@@ -502,6 +528,8 @@ impl SettingsFile {
 
 #[cfg(test)]
 mod tests {
+    use lumenark_services::theme::Palette;
+
     use super::*;
 
     #[test]
@@ -541,9 +569,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("new folder/settings.json");
         let (mut file, mut settings) = SettingsFile::load(path.clone());
-        settings.theme = ThemePreset::Light;
+        settings.theme = Theme::built_in(Palette::Light);
         settings.export_quality = 75;
         settings.show_filmstrip = false;
+        settings.reads_ahead = false;
         settings.develop_tab = DevelopTab::Lens;
         settings.export_color_space = ColorSpace::AdobeRgb;
         settings.export_sharpen_preset = Some(SharpenPreset::PrintMatte);
@@ -563,9 +592,10 @@ mod tests {
         file.save(&settings).unwrap();
 
         let (_, restored) = SettingsFile::load(path);
-        assert_eq!(restored.theme, ThemePreset::Light);
+        assert_eq!(restored.theme, Theme::built_in(Palette::Light));
         assert_eq!(restored.export_quality, 75);
         assert!(!restored.show_filmstrip);
+        assert!(!restored.reads_ahead);
         assert_eq!(restored.develop_tab, DevelopTab::Lens);
         assert_eq!(restored.export_color_space, ColorSpace::AdobeRgb);
         assert_eq!(

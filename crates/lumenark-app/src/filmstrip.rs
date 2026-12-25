@@ -9,10 +9,18 @@ use crate::app::LumenarkApp;
 use crate::library_filter::{ui_label_button, ui_stars};
 use crate::library_view::LibraryView;
 use crate::shortcuts::ShortcutAction;
+use crate::theme;
 
 /// Height of the whole panel: a line of controls, the photos, and a scroll bar.
-pub const HEIGHT: f32 = 126.0;
-const CELL: Vec2 = vec2(104.0, 72.0);
+pub fn height(ctx: &egui::Context) -> f32 {
+    theme::sized(ctx, 126.0, 104.0)
+}
+
+fn cell_size(ctx: &egui::Context) -> Vec2 {
+    let height = theme::sized(ctx, 72.0, 56.0);
+    vec2((height * 1.45).round(), height)
+}
+
 const GAP: f32 = 6.0;
 
 impl LumenarkApp {
@@ -52,9 +60,10 @@ impl LumenarkApp {
         let position = self.filmstrip_position();
         self.ui_photo_line(ui, position);
 
+        let cell = cell_size(ui.ctx());
         let count = self.library.visible.len();
         if count == 0 {
-            ui.allocate_ui(vec2(ui.available_width(), CELL.y), |ui| {
+            ui.allocate_ui(vec2(ui.available_width(), cell.y), |ui| {
                 ui.centered_and_justified(|ui| ui.weak("The library shows no photos"));
             });
             return;
@@ -63,7 +72,7 @@ impl LumenarkApp {
         let has_changed = self.shown_in_filmstrip != self.current_photo();
         let mut clicked = None;
         let mut shown = Vec::new();
-        let step = CELL.x + GAP;
+        let step = cell.x + GAP;
         ui.scope(|ui| {
             // The mouse wheel scrolls sideways.
             ui.style_mut().always_scroll_the_only_direction = true;
@@ -71,10 +80,10 @@ impl LumenarkApp {
                 .auto_shrink(false)
                 .show_viewport(ui, |ui, viewport| {
                     ui.set_width(count as f32 * step - GAP);
-                    ui.set_height(CELL.y);
+                    ui.set_height(cell.y);
                     let origin = ui.max_rect().min;
                     let rect_of = |index: usize| {
-                        Rect::from_min_size(origin + vec2(index as f32 * step, 0.0), CELL)
+                        Rect::from_min_size(origin + vec2(index as f32 * step, 0.0), cell)
                     };
                     if has_changed && let Some(position) = position {
                         let center = Some(egui::Align::Center);

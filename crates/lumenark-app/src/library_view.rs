@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_catalog::Catalog;
-use lumenark_core::{ColorLabel, Flag, FolderId, ImageId, PhotoFilter, Place};
+use lumenark_core::{CameraProfile, ColorLabel, Flag, FolderId, ImageId, PhotoFilter, Place};
 use lumenark_services::{Library, ServiceError};
 
 use crate::app::LumenarkApp;
@@ -17,6 +17,7 @@ use crate::library_details::KeywordEditor;
 use crate::library_pairs::PairQuestion;
 use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_drag_label};
 use crate::screen_map::ScreenMap;
+use crate::theme;
 use crate::thumbnail_textures::ThumbnailTextures;
 
 /// Space between photos in the grid.
@@ -45,6 +46,8 @@ pub(crate) struct LibraryView {
     pub(crate) can_paste_edits: bool,
     /// Names of the presets for edits.
     pub(crate) develop_presets: Vec<String>,
+    /// Imported camera profiles, and the cameras that they are for.
+    pub(crate) camera_profiles: Vec<(CameraProfile, Option<String>)>,
     /// Photos whose edits the user is asked about.
     pub(crate) photos_to_reset: Vec<ImageId>,
     /// Names of the layer templates.
@@ -156,11 +159,12 @@ pub(crate) fn paint_badge(
     align: Align2,
     text: &str,
     color: Color32,
-) {
+) -> Rect {
     let galley = painter.layout_no_wrap(text.into(), FontId::proportional(12.0), color);
     let badge = align.anchor_size(position, galley.size() + vec2(8.0, 4.0));
     painter.rect_filled(badge, 3.0, Color32::from_black_alpha(190));
     painter.galley(badge.min + vec2(4.0, 2.0), galley, color);
+    badge
 }
 
 /// Show on top of a photo that it is a RAW and a JPEG file.
@@ -263,6 +267,7 @@ pub(crate) enum PhotoAction {
     /// Use the repairs that were copied in Develop.
     PasteRepairs,
     ApplyPreset(String),
+    UseProfile(CameraProfile),
     AskToReset,
     /// Add the layers of a template.
     ApplyTemplate(String),
@@ -286,6 +291,7 @@ impl LibraryView {
             can_paste_repairs: false,
             can_paste_edits: false,
             develop_presets: Vec::new(),
+            camera_profiles: Vec::new(),
             photos_to_reset: Vec::new(),
             layer_templates: Vec::new(),
             cell_width: 180.0,
@@ -543,18 +549,18 @@ impl LumenarkApp {
             egui::Align2::LEFT_TOP,
             label,
             egui::FontId::proportional(12.0),
-            ui.visuals().weak_text_color(),
+            theme::canvas_text_color(ui.ctx()),
         );
     }
 
     /// Render a placeholder for an empty compare side.
     fn ui_compare_placeholder(&self, ui: &mut egui::Ui, area: egui::Rect, text: &str) {
         ui.painter()
-            .rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
+            .rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
         ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(area.height() * 0.4);
-                ui.label(text);
+                ui.colored_label(theme::canvas_text_color(ui.ctx()), text);
             });
         });
     }
@@ -677,11 +683,16 @@ impl LumenarkApp {
         let whole = ui.available_rect_before_wrap();
         // The zoom buttons would cover the bar below otherwise.
         let area = whole.with_max_y(whole.bottom() - BAR_HEIGHT);
+        if self.ui_opening_photo(ui, area) {
+            self.ui_loupe_bar(ui, whole, None);
+            return;
+        }
         let photo_size = session.photo_size();
         let image_size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
         let mut result = Ok(());
 
+        let mut has_preview = true;
         let clicked = ui
             .scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                 self.canvas.ui(ui, image_size, |view| {
@@ -689,6 +700,7 @@ impl LumenarkApp {
                     (frame, result) =
                         self.preview
                             .update(&ctx, &self.renderer, session, view, shown);
+                    has_preview = frame.is_some() || result.is_err();
                     frame
                 })
             })
@@ -698,6 +710,9 @@ impl LumenarkApp {
         }
 
         let drawn = self.canvas.image_rect(area, image_size);
+        if !has_preview {
+            self.paint_until_preview(ui, area, drawn);
+        }
         let map = ScreenMap::new(drawn, &geometry, photo_size);
         self.paint_focus_points(ui, area, &map);
 
@@ -863,7 +878,10 @@ impl LumenarkApp {
         if let Some(view) = &mut self.import.view {
             // Escape closes the list of a combo box first.
             if !egui::Popup::is_any_open(ctx) && pressed(none, egui::Key::Escape) {
-                self.import.view = None;
+                // The comparison closes first, which goes back to all photos.
+                if view.review.take().is_none() {
+                    self.import.view = None;
+                }
             } else if shortcuts.consume(ShortcutAction::SelectAll, ctx) {
                 view.photos.select_visible(true);
             }
@@ -887,7 +905,7 @@ impl LumenarkApp {
         } else if shortcuts.consume(ShortcutAction::PasteAdjustments, ctx) {
             let ids = self.library.selected();
             if !ids.is_empty() {
-                self.paste_adjustments_to(&ids);
+                self.paste_adjustments_to(ctx, &ids);
             }
         }
 
@@ -1162,8 +1180,9 @@ impl LumenarkApp {
                 }
             }
             PhotoAction::CopyEdits => self.copy_adjustments(ctx),
-            PhotoAction::PasteEdits => self.paste_adjustments_to(&ids),
-            PhotoAction::ApplyPreset(name) => self.apply_preset_to(&name, &ids),
+            PhotoAction::PasteEdits => self.paste_adjustments_to(ctx, &ids),
+            PhotoAction::ApplyPreset(name) => self.apply_preset_to(ctx, &name, &ids),
+            PhotoAction::UseProfile(profile) => self.use_profile_for(ctx, profile, &ids),
             PhotoAction::AskToReset => self.library.photos_to_reset = ids,
             PhotoAction::PasteRepairs => self.paste_repairs_to(ctx, &ids),
             PhotoAction::ApplyTemplate(name) => self.apply_template_to(ctx, &name, &ids),
