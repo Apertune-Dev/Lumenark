@@ -96,7 +96,6 @@ crates = [
     "ecolor 0.38.1",
     "eframe 0.38.1",
     "egui 0.38.1",
-    "egui-wgpu 0.38.1",
     "egui-winit 0.38.1",
     "egui_system_font_provider 0.38.1",
     "emath 0.38.1",

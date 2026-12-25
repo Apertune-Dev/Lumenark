@@ -261,6 +261,7 @@ fn run(steps: &[Step], input: Input, mut color: Rgb, backdrops: &mut Vec<Rgb>) -
                     Operation::Look(look) => look.apply(color),
                     Operation::HueTable(table) => table.apply(color),
                     Operation::ColorTable(table) => table.apply(color),
+                    Operation::BrightColorTable(table) => table.apply_bright(color),
                     Operation::Tint(tint) => {
                         std::array::from_fn(|i| color[i].min(1.0) * 0.5 + tint[i] * 0.5)
                     }

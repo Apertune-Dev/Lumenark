@@ -11,7 +11,6 @@ use lumenark_core::{
 };
 
 use super::*;
-use crate::color::encode;
 use crate::color_table::{ColorTable, tests::cube};
 use crate::display::Display;
 use crate::hue_table::HueTable;
@@ -194,11 +193,8 @@ fn test_display_multiplies_encoded_color_by_alpha() {
             .unwrap();
         let (buffer, bytes_per_row) = renderer.copy_to_buffer(&shown);
         let result = renderer.read_back(&buffer, bytes_per_row, [1, 1]).unwrap();
-        assert_eq!(
-            result.to_rgba8().get_pixel(0, 0),
-            &Rgba([100, 100, 100, 128]),
-            "{name}"
-        );
+        let shown = result.get(0, 0).map(|value| (value * 255.0).round());
+        assert_eq!(shown, [100.0, 100.0, 100.0, 128.0], "{name}");
     }
 }
 
@@ -215,13 +211,55 @@ fn test_display_with_a_color_profile() {
             let shown = renderer.render_for_display(&source, &plan, view, &display);
             let (buffer, bytes_per_row) = renderer.copy_to_buffer(&shown.unwrap());
             let result = renderer.read_back(&buffer, bytes_per_row, view.output);
-            // egui encodes the values like sRGB.
+            // egui shows the values as they are.
             for (value, expected) in result.unwrap().pixels().iter().zip(expected.pixels()) {
                 for i in 0..3 {
-                    let shown = encode(value[i].to_f32()) * 255.0;
+                    let shown = value[i].to_f32() * 255.0;
                     let difference = (shown - f32::from(expected[i])).abs();
                     assert!(difference < 1.0, "{name}, {space:?}: {shown}, {expected:?}");
                 }
+            }
+        }
+    }
+}
+
+/// Previews for a window with a high dynamic range are the same on the CPU, also where they are
+/// brighter than white and outside of sRGB.
+#[test]
+fn test_bright_previews() {
+    let image = scene(64, 40);
+    let view = View::full([64, 40]);
+    let look = Look::new(&[[0.0, 0.0], [0.18, 0.39], [0.6, 0.9], [1.0, 1.0]]);
+    let mut graph = graph(vec![]);
+    graph.base.light.exposure = 1.5;
+    let display = Display::bright(4.0);
+    let preview = |renderer: &Renderer| {
+        let photo = renderer.prepare(image.clone(), look.clone());
+        let preview = renderer.preview_on(&display, &photo, &graph, view, None);
+        preview.unwrap()
+    };
+    let Preview::Bright { pixels, size } = preview(&Renderer::cpu()) else {
+        panic!("not bright");
+    };
+    assert_eq!(size, [64, 40]);
+    let colors = || pixels.iter().flat_map(|pixel| &pixel[..3]);
+    let highest = colors().copied().fold(half::f16::ZERO, half::f16::max);
+    // Encoded, 4 is 1.82.
+    assert!((1.3..1.83).contains(&highest.to_f32()), "{highest}");
+    assert!(colors().any(|value| value.to_f32() < -0.01));
+    for ((name, renderer), (_, gpu)) in VIEW_RENDERERS.iter().zip(RENDERERS.iter()) {
+        // Both belong to the same adapter, but have a device each.
+        assert!(matches!(preview(renderer), Preview::Texture(_)));
+        let mut plan = Plan::new(&graph, look.clone().map(Arc::new).as_ref()).unwrap();
+        plan.brighten();
+        let source = gpu.upload(&image).unwrap();
+        let shown = gpu.render_for_display(&source, &plan, view, &display);
+        let (buffer, bytes_per_row) = gpu.copy_to_buffer(&shown.unwrap());
+        let result = gpu.read_back(&buffer, bytes_per_row, view.output);
+        for (actual, expected) in result.unwrap().pixels().iter().zip(&pixels) {
+            for i in 0..4 {
+                let difference = actual[i].to_f32() - expected[i].to_f32();
+                assert!(difference.abs() < 0.006, "{name}: {actual:?}, {expected:?}");
             }
         }
     }
@@ -530,12 +568,16 @@ fn test_profiles_and_color_tables() {
     encoded.steps = [120, 1, 1];
     let content = cube(9, |[r, g, b]| [b * b, 1.0 - r, (g + r * b) / 2.0]);
     let content = format!("DOMAIN_MIN -0.1 0 0.05\n{content}");
-    let (table, _) = ColorTable::parse(&content).unwrap();
+    let table = Arc::new(ColorTable::parse(&content).unwrap().0);
     for (case, operation) in [
         ("matrix", Operation::HueTable(Arc::new(only_matrix))),
         ("hues", Operation::HueTable(Arc::new(hues))),
         ("encoded", Operation::HueTable(Arc::new(encoded))),
-        ("colors", Operation::ColorTable(Arc::new(table))),
+        (
+            "bright colors",
+            Operation::BrightColorTable(Arc::clone(&table)),
+        ),
+        ("colors", Operation::ColorTable(table)),
     ] {
         let combine = Combine::new(BlendMode::Normal, 0.8, None);
         let mut plan = plan(&graph(vec![]));

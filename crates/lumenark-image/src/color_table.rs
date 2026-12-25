@@ -5,7 +5,8 @@ use crate::color::{Rgb, decode, encode};
 /// More would need a lot of memory for hardly any difference.
 const HIGHEST_SIZE: u32 = 65;
 
-/// From encoded sRGB to encoded sRGB. Light above white counts as white.
+/// From encoded sRGB to encoded sRGB. Light above white counts as white, except in
+/// [`apply_bright`](Self::apply_bright).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColorTable {
     pub(crate) size: u32,
@@ -104,6 +105,14 @@ impl ColorTable {
             before = color;
         }
         result.map(decode)
+    }
+
+    /// Like [`apply`](Self::apply), but light above white is replaced like the same color that is
+    /// as bright as white, and stays brighter than it by the same factor.
+    pub(crate) fn apply_bright(&self, light: Rgb) -> Rgb {
+        let highest = light[0].max(light[1]).max(light[2]).max(1.0);
+        self.apply(light.map(|value| value / highest))
+            .map(|value| value * highest)
     }
 
     fn entry(&self, [red, green, blue]: [u32; 3]) -> Rgb {

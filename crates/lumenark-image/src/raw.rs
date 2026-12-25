@@ -521,6 +521,7 @@ mod tests {
             jpeg_quality: 90,
             color: OutputColor::Standard(ColorSpace::Srgb),
             bit_depth: BitDepth::Eight,
+            is_hdr: false,
         };
         encode_image(&decoded.image, &decoded.metadata, &export, options).unwrap();
         let info = photo_info(&export).unwrap();

@@ -16,6 +16,8 @@ pub struct Display {
     /// Values of each channel for light with evenly spaced square roots, for the shader.
     table: Vec<[f32; 4]>,
     is_srgb: bool,
+    /// For a window with a high dynamic range.
+    headroom: Option<f32>,
 }
 
 impl Default for Display {
@@ -43,7 +45,22 @@ impl Display {
             table: table.collect(),
             encoder,
             is_srgb: false,
+            headroom: None,
         }
+    }
+
+    /// A window with a high dynamic range, whose colors are encoded like sRGB, but go on above
+    /// white and outside of sRGB. Light gets up to `headroom` times as bright as white.
+    pub fn bright(headroom: f32) -> Self {
+        Self {
+            headroom: Some(headroom.max(1.0)),
+            ..Self::default()
+        }
+    }
+
+    /// How many times brighter than white light can be, for a window with a high dynamic range.
+    pub(crate) fn headroom(&self) -> Option<f32> {
+        self.headroom
     }
 
     pub(crate) fn matrix(&self) -> &Matrix {
@@ -54,6 +71,7 @@ impl Display {
         &self.table
     }
 
+    /// With 8 bits, which are never brighter than white.
     pub(crate) fn convert(&self, image: &LinearImage) -> RgbaImage {
         image.encode_8(&self.encoder)
     }

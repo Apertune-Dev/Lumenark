@@ -9,7 +9,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::{
     Adjustments, CameraProfile, ColorSpace, DescriptionTemplate, EditGraph, ExportMetadata, Layer,
     Mask, MaskCombine, MaskComponent, MaskShape, MetadataChoice, MetadataParts, MixerColor,
-    OutputSharpening, SharpenPreset,
+    OutputSharpening, ResizeTarget, SharpenPreset,
 };
 use lumenark_services::{
     BitDepth, CopiedRepairs, EncodeOptions, ExportJob, ExportOutcome, ImportJob, ImportOptions,
@@ -24,6 +24,7 @@ const OPTIONS: EncodeOptions = EncodeOptions {
     jpeg_quality: 90,
     color: OutputColor::Standard(ColorSpace::Srgb),
     bit_depth: BitDepth::Sixteen,
+    is_hdr: false,
 };
 
 fn write_png(dir: &Path, name: &str) -> PathBuf {
@@ -32,6 +33,45 @@ fn write_png(dir: &Path, name: &str) -> PathBuf {
         .save(&path)
         .unwrap();
     path
+}
+
+/// Highlights that an ordinary file cuts off are in files with a high dynamic range, also after
+/// the steps that follow the edits.
+#[test]
+fn exported_highlights_are_brighter_than_white() {
+    let dir = tempfile::tempdir().unwrap();
+    let renderer = Renderer::cpu();
+    let mut session = open_image(None, &renderer, &write_png(dir.path(), "a.png")).unwrap();
+    session.graph_mut().base.light.exposure = 1.0;
+    let export = |name: &str| {
+        let path = dir.path().join(name);
+        let options = EncodeOptions {
+            is_hdr: true,
+            ..OPTIONS
+        };
+        let resize = Some(ResizeTarget::LongEdge(2));
+        let policy = OverwritePolicy::Error;
+        let sharpening = OutputSharpening {
+            preset: SharpenPreset::Screen,
+            amount: 50.0,
+        };
+        ExportJob::with_resize(None, &session, &path, options, resize, policy)
+            .unwrap()
+            .with_output_sharpening(Some(sharpening))
+            .run(&renderer)
+            .map(|_| std::fs::read(path).unwrap())
+    };
+    let avif = export("a.avif").unwrap();
+    let position = avif.windows(4).position(|name| name == b"clli").unwrap() + 4;
+    let brightest = u16::from_be_bytes([avif[position], avif[position + 1]]);
+    // Twice as bright as white, which is 203.
+    assert!((400..=412).contains(&brightest), "{brightest}");
+    // The usual photo is only white.
+    export("a.jpg").unwrap();
+    let shown = image::open(dir.path().join("a.jpg")).unwrap().to_rgb8();
+    assert_eq!(shown.dimensions(), (2, 2));
+    assert!(shown.pixels().all(|pixel| pixel.0 == [255; 3]));
+    assert!(export("b.png").is_err());
 }
 
 /// The only test here that uses camera profiles, because they are the same for the whole process.

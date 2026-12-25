@@ -129,7 +129,8 @@ impl CombineParams {
             Operation::Look(_)
             | Operation::Effects(_)
             | Operation::HueTable(_)
-            | Operation::ColorTable(_) => ([1.0; 3], [0.0; 3], f32::MAX),
+            | Operation::ColorTable(_)
+            | Operation::BrightColorTable(_) => ([1.0; 3], [0.0; 3], f32::MAX),
             Operation::Adjust(adjust) => (adjust.gain, [0.0; 3], f32::MAX),
             Operation::Tint(tint) => ([0.5; 3], tint.map(|c| c * 0.5), 1.0),
         };
@@ -144,7 +145,7 @@ impl CombineParams {
             Operation::Effects(_) => 4,
             Operation::Adjust(adjust) if adjust.is_gain() => 1,
             Operation::Adjust(_) => 3,
-            Operation::ColorTable(_) => 5,
+            Operation::ColorTable(_) | Operation::BrightColorTable(_) => 5,
             Operation::HueTable(_) => 6,
             Operation::Gain(_) | Operation::Tint(_) => 0,
         };
@@ -154,9 +155,10 @@ impl CombineParams {
         };
         let mut colors = mixer.map_or([[0.0; 4]; 8], |mixer| mixer.colors);
         let mut tones = grading.map_or([[0.0; 4]; 3], |grading| grading.tones);
-        let (mut table_size, mut is_encoded) = (0, false);
+        let (mut table_size, mut is_encoded, mut keeps_light) = (0, false, false);
         match operation {
-            Operation::ColorTable(table) => {
+            Operation::ColorTable(table) | Operation::BrightColorTable(table) => {
+                keeps_light = matches!(operation, Operation::BrightColorTable(_));
                 table_size = table.size;
                 colors[0] = with_fourth(table.range[0], 0.0);
                 colors[1] = with_fourth(table.range[1], 0.0);
@@ -190,7 +192,7 @@ impl CombineParams {
             vibrance,
             saturation,
             table_size,
-            is_encoded: is_encoded.into(),
+            is_encoded: (is_encoded || keeps_light).into(),
             gain,
             limit,
             tint,
@@ -222,7 +224,9 @@ fn with_fourth([a, b, c]: [f32; 3], d: f32) -> [f32; 4] {
 /// `table` in `combine.wgsl`. Never empty, like the shapes.
 pub fn table_params(operation: &Operation) -> Cow<'_, [[f32; 4]]> {
     let table = match operation {
-        Operation::ColorTable(table) => return Cow::Borrowed(&table.entries),
+        Operation::ColorTable(table) | Operation::BrightColorTable(table) => {
+            return Cow::Borrowed(&table.entries);
+        }
         Operation::HueTable(table) if !table.entries.is_empty() => {
             return Cow::Borrowed(&table.entries);
         }

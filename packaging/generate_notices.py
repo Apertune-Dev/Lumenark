@@ -256,10 +256,12 @@ def package_roots(
     packages: dict[tuple[str, str], Path] = {}
     for entry in data["crates"]:
         package = entry["package"]
-        if external_only and package.get("source") is None:
+        package_root = Path(package["manifest_path"]).parent
+        # Copies of the crates of others have no source either.
+        is_own = package.get("source") is None and package_root.parent.name != "vendor"
+        if external_only and is_own:
             continue
         key = package["name"], package["version"]
-        package_root = Path(package["manifest_path"]).parent
         if not package_root.is_dir():
             raise NoticeError(
                 f"package source is unavailable for {package['name']} {package['version']}: "

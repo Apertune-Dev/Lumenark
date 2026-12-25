@@ -10,7 +10,7 @@ use lumenark_core::{
     ExportColor, ImageFormat, OutputSharpening, PrinterProfile, RenderingIntent, ResizeTarget,
     SharpenPreset, WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings,
 };
-use lumenark_image::ImageError;
+use lumenark_image::{ImageError, supports_hdr};
 use lumenark_services::theme::Theme;
 use lumenark_services::{
     BackupSettings, BitDepth, EncodeOptions, ExportPreset, OutputColor, SidecarSettings,
@@ -23,6 +23,7 @@ use crate::app::Module;
 use crate::develop_tabs::DevelopTab;
 use crate::histogram::HistogramStyle;
 use crate::import::ImportSettings;
+use crate::screen_hdr::HdrSettings;
 use crate::screen_settings::ScreenColors;
 use crate::tether::TetherSettings;
 use crate::watch::WatchSettings;
@@ -50,6 +51,8 @@ pub struct Settings {
     pub export_quality: u8,
     /// Whether PNG and TIFF exports have 16 bits per channel instead of 8.
     pub export_16_bits: bool,
+    /// Whether JPEG and AVIF exports have highlights that are brighter than white.
+    pub export_hdr: bool,
     pub export_color_space: ExportColor,
     /// Optional resize applied on export, before encoding.
     pub export_resize: Option<ResizeTarget>,
@@ -67,6 +70,8 @@ pub struct Settings {
     pub screen: ScreenColors,
     /// What the user chose for single screens, by their ID. Others are automatic.
     pub screens: BTreeMap<String, ScreenColors>,
+    /// Whether photos are brighter than white on screens with a high dynamic range.
+    pub hdr: HdrSettings,
     pub soft_proof: SoftProofSettings,
     pub watermark: WatermarkSettings,
     pub ai: AiSettings,
@@ -161,6 +166,7 @@ impl Default for Settings {
             export_format: ImageFormat::Jpeg,
             export_quality: 90,
             export_16_bits: true,
+            export_hdr: false,
             export_color_space: ExportColor::default(),
             export_resize: None,
             export_sharpen_preset: None,
@@ -170,6 +176,7 @@ impl Default for Settings {
             export_folder: None,
             screen: ScreenColors::default(),
             screens: BTreeMap::new(),
+            hdr: HdrSettings::default(),
             soft_proof: SoftProofSettings::default(),
             watermark: WatermarkSettings::default(),
             ai: AiSettings::default(),
@@ -193,6 +200,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether the chosen format and colors can have highlights that are brighter than white.
+    pub fn can_export_hdr(&self) -> bool {
+        supports_hdr(self.export_format, &self.export_color_space)
+    }
+
     /// The current export settings as a preset.
     pub fn export_preset(&self, name: String) -> ExportPreset {
         ExportPreset {
@@ -201,6 +213,7 @@ impl Settings {
             format: self.export_format,
             jpeg_quality: self.export_quality,
             is_16_bits: self.export_16_bits,
+            is_hdr: self.export_hdr,
             color_space: self.export_color_space.clone(),
             resize: self.export_resize,
             output_sharpening: self.output_sharpening(),
@@ -216,6 +229,7 @@ impl Settings {
         self.export_format = preset.format;
         self.export_quality = preset.jpeg_quality;
         self.export_16_bits = preset.is_16_bits;
+        self.export_hdr = preset.is_hdr;
         self.export_color_space = preset.color_space.clone();
         self.export_resize = preset.resize;
         self.export_sharpen_preset = preset.output_sharpening.map(|s| s.preset);
@@ -319,6 +333,7 @@ impl Settings {
             } else {
                 BitDepth::Eight
             },
+            is_hdr: self.export_hdr && self.can_export_hdr(),
         })
     }
 

@@ -339,7 +339,37 @@ impl LumenarkApp {
                 ui.radio_value(&mut self.settings.export_16_bits, false, "8 bits");
             });
         }
-        self.ui_export_color(ui);
+        self.ui_export_hdr(ui);
+        // The files with light instead of colors always have the same.
+        let has_choice =
+            self.settings.export_format != ImageFormat::Avif || !self.settings.export_hdr;
+        if has_choice {
+            self.ui_export_color(ui);
+        } else {
+            ui.weak("Color space: Rec. 2020, 10 bits");
+        }
+    }
+
+    /// Whether highlights are brighter than white in the files.
+    fn ui_export_hdr(&mut self, ui: &mut egui::Ui) {
+        let hint = match self.settings.export_format {
+            ImageFormat::Jpeg => {
+                "The file also contains the usual photo, so it looks right everywhere. Apps and \
+                 screens with HDR show the brighter highlights (Ultra HDR, ISO 21496-1)."
+            }
+            ImageFormat::Avif => {
+                "The file only contains the brighter photo (HDR10). Apps without HDR can show it \
+                 too dark or too bright. JPEG files look right everywhere."
+            }
+            _ => return,
+        };
+        let is_possible = self.settings.can_export_hdr();
+        ui.add_enabled_ui(is_possible, |ui| {
+            let text = "HDR: highlights brighter than white";
+            ui.checkbox(&mut self.settings.export_hdr, text)
+                .on_hover_text(hint)
+                .on_disabled_hover_text("Choose a color space instead of your own profile first");
+        });
     }
 
     /// The color space of the files, or the user's own profile.
