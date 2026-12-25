@@ -510,8 +510,9 @@ impl LumenarkApp {
             let canvas = &mut self.canvas;
             ui.scope_builder(builder, |ui| {
                 let _clicked = canvas.ui(ui, image_size, |view| {
-                    result = preview.update(&ctx, &renderer, session, view, shown);
-                    preview.texture()
+                    let frame;
+                    (frame, result) = preview.update(&ctx, &renderer, session, view, shown);
+                    frame
                 });
             });
         } else {
@@ -525,13 +526,14 @@ impl LumenarkApp {
             let canvas = &mut self.compare_canvas;
             ui.scope_builder(builder, |ui| {
                 let _clicked = canvas.ui(ui, image_size, |view| {
-                    result = preview.update(&ctx, &renderer, session, view, shown);
-                    preview.texture()
+                    let frame;
+                    (frame, result) = preview.update(&ctx, &renderer, session, view, shown);
+                    frame
                 });
             });
         }
         if let Err(e) = result {
-            self.show_error("Failed to update compare preview", &e);
+            self.show_error("Failed to update compare preview", &*e);
         }
 
         // Label at the top.
@@ -683,15 +685,16 @@ impl LumenarkApp {
         let clicked = ui
             .scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                 self.canvas.ui(ui, image_size, |view| {
-                    result = self
-                        .preview
-                        .update(&ctx, &self.renderer, session, view, shown);
-                    self.preview.texture()
+                    let frame;
+                    (frame, result) =
+                        self.preview
+                            .update(&ctx, &self.renderer, session, view, shown);
+                    frame
                 })
             })
             .inner;
         if let Err(e) = result {
-            self.show_error("Failed to update preview", &e);
+            self.show_error("Failed to update preview", &*e);
         }
 
         let drawn = self.canvas.image_rect(area, image_size);

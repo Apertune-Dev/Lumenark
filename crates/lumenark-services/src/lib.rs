@@ -55,6 +55,7 @@ mod photo_import;
 mod photo_metadata;
 mod plugins;
 mod preset_store;
+mod render_job;
 mod repair_search;
 mod repairs;
 mod session;
@@ -127,6 +128,7 @@ pub use photo_import::{
 pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
 pub use preset_store::{Preset, PresetStore};
+pub use render_job::{PhotoKey, RenderJob};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,
     add_found_repairs, finish_repair_copy,
@@ -149,7 +151,7 @@ pub use step_name::step_names;
 pub use tethering::{
     ConnectedCamera, LiveFrame, SessionFolder, SessionSubfolders, Tethering, setting_text,
 };
-pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, render_layer_thumbnail};
+pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails};
 pub use upright::UprightSearch;
 pub use usb_camera::UsbCamera;
 pub use watched_folder::{NewPhotoOptions, WatchOptions, WatchUpdate, WatchedFolder};

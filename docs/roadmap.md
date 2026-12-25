@@ -106,6 +106,7 @@ fallback. There is no release yet.
 | Camera profiles and looks | Built-in and imported camera profiles for RAW photos, and styles like film and black and white on top of all edits | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/profiles-and-looks/)) |
 | UI consistency | One settings window with pages, shortcuts that can be searched and exchanged, copying, presets, and reset for selected photos, and named history steps | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/ui-consistency/)) |
 | Quality of RAW photos | Sharpening and noise reduction by ISO value for new RAW photos, automatic removal of hot pixels, and sliders for purple and green fringes | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/raw-quality/)) |
+| Smooth previews | Previews, layer thumbnails, and the histogram no longer block the window without a graphics card, and the histogram can show only the brightness | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/smooth-previews/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -123,7 +124,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | GitHub builds the package for Macs with Apple Silicon, but cannot start it there | Try it by hand before every release |
 | Downloads for Windows and macOS are not signed, so both systems warn before the first start | Before the first release |
 | 10 layers at 3840×2560 took about 76 ms on an integrated GPU, above the 50 ms target. Since M3, plain exposure layers are combined into one step. Layers with a mask, a blend mode, or in groups are as slow as before | Unassigned |
-| Without a graphics card, previews and the histogram are calculated on the UI thread. The histogram uses fewer samples since M3, but both can block the window for a moment | Unassigned |
+| Without a graphics card, the photo is coarse while the user moves a slider, and gets sharp a moment later. A calculation that is running cannot be stopped, so a very slow one delays the next | Unassigned |
 | Large RAW files take one to two seconds to open, because highlights need a second decoding | Unassigned |
 | RAW files were tested with four photos from Canon and Nikon only. Other cameras, and phones, need checking with real files | Before the first release |
 | The user has to choose the color space of the screen. It is not detected, and there is only one setting for all screens. Table-based profiles are sampled as an approximation | Unassigned |

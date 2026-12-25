@@ -214,6 +214,10 @@ impl LumenarkApp {
         next_title(ui, "Develop");
         let text = "Show the filmstrip below the photo";
         ui.checkbox(&mut self.settings.show_filmstrip, text);
+        ui.horizontal(|ui| {
+            ui.label("Histogram");
+            self.settings.histogram_style.ui(ui);
+        });
         let hint = "Put the panels beside the photo back to where they were at first";
         if ui
             .button("Restore panel layout")

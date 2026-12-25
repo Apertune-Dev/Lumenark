@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use image::RgbaImage;
 use lumenark_core::{
-    Adjustments, EditGraph, Geometry, LensCorrection, Mask, MaskImage, MixerColor, Repair,
-    RepairKind, Upright,
+    Adjustments, EditGraph, Geometry, Layer, LayerType, LensCorrection, Mask, MaskImage,
+    MixerColor, Repair, RepairKind, Upright,
 };
 use tracing::{info, warn};
 
@@ -219,6 +219,15 @@ impl Renderer {
             look: look.map(Arc::new),
             gpu,
         }
+    }
+
+    /// Whether the CPU probably has to do the work, which can take long.
+    pub fn needs_cpu(&self, photo: &Photo, graph: &EditGraph) -> bool {
+        self.gpu.is_none()
+            || photo.gpu.is_none()
+            || self.has_proof()
+            || self.fallback().reason.is_some()
+            || contains_effect(&graph.layers)
     }
 
     /// Render the visible part of a photo for display.
@@ -452,6 +461,12 @@ impl Renderer {
     fn fallback(&self) -> std::sync::MutexGuard<'_, Fallback> {
         self.fallback.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn contains_effect(layers: &[Layer]) -> bool {
+    layers.iter().any(|layer| {
+        matches!(layer.layer_type, LayerType::Effect(_)) || contains_effect(layer.children())
+    })
 }
 
 fn cpu_histogram(

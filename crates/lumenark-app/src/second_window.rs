@@ -174,12 +174,13 @@ impl LumenarkApp {
         let window = &mut self.second_window;
         window.canvas.ui(ui, size, |view| {
             let preview = &mut window.preview;
-            result = preview.update(&ctx, &self.renderer, session, view, shown);
-            preview.texture()
+            let frame;
+            (frame, result) = preview.update(&ctx, &self.renderer, session, view, shown);
+            frame
         });
         let drawn = window.canvas.image_rect(area, size);
         if let Err(e) = result {
-            self.show_error("Failed to update the second window", &e);
+            self.show_error("Failed to update the second window", &*e);
         }
         self.paint_focus_points(ui, area, &ScreenMap::new(drawn, &geometry, photo_size));
         if ui.rect_contains_pointer(area) {

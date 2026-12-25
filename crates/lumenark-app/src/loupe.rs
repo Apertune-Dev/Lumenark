@@ -95,18 +95,20 @@ impl LumenarkApp {
             is_unedited: self.show_before,
         };
         let texture = &mut self.loupe.texture;
-        let result = texture.update(ui.ctx(), &self.renderer, session, view, shown);
+        let (frame, result) = texture.update(ui.ctx(), &self.renderer, session, view, shown);
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, ui.visuals().extreme_bg_color);
-        if let Some(texture) = self.loupe.texture.texture() {
+        if let Some(frame) = frame {
             // Aligned to pixels of the screen, which would blur it otherwise.
             let first = (area.center() * scale - size / 2.0).round() / scale;
             let place = Rect::from_min_size(first, size / scale);
             let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-            painter.image(texture, place, whole, Color32::WHITE);
+            let painter = painter.with_clip_rect(place.intersect(area));
+            let shown = frame.place(place, view, photo);
+            painter.image(frame.texture, shown, whole, Color32::WHITE);
         }
         if let Err(e) = result {
-            self.show_error("Failed to update the 100% view", &e);
+            self.show_error("Failed to update the 100% view", &*e);
         }
         let corner = area.right_bottom() - vec2(6.0, 4.0);
         let font = FontId::monospace(11.0);
