@@ -9,13 +9,23 @@ const AVIF_TYPE: &[u8] = b"application/rdf+xml\0";
 /// Returns `None` if the XMP does not fit into one segment, or if the file is damaged.
 pub(crate) fn into_jpeg(file: &[u8], xmp: &[u8]) -> Option<Vec<u8>> {
     let length = u16::try_from(2 + JPEG_HEADER.len() + xmp.len()).ok()?;
-    // After the segments for JFIF and EXIF, which some readers expect first.
+    let segment = [&[0xff, 0xe1], &length.to_be_bytes()[..], JPEG_HEADER, xmp].concat();
+    insert_segment(file, &segment)
+}
+
+/// Add a segment to a JPEG file. Returns `None` if it is damaged.
+pub(crate) fn insert_segment(file: &[u8], segment: &[u8]) -> Option<Vec<u8>> {
+    insert(file, end_of_metadata(file)?, segment)
+}
+
+/// The position after the segments for JFIF, EXIF, and XMP, which some readers expect first.
+/// Returns `None` if the file is damaged.
+pub(crate) fn end_of_metadata(file: &[u8]) -> Option<usize> {
     let mut position = 2;
     while let [0xff, 0xe0 | 0xe1, high, low] = *file.get(position..position + 4)? {
         position += 2 + usize::from(u16::from_be_bytes([high, low]));
     }
-    let segment = [&[0xff, 0xe1], &length.to_be_bytes()[..], JPEG_HEADER, xmp].concat();
-    insert(file, position, &segment)
+    Some(position)
 }
 
 /// Returns `None` if the file is damaged.

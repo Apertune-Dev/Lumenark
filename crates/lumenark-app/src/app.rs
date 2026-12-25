@@ -42,6 +42,7 @@ use crate::preview::PreviewTexture;
 use crate::repair_search::RepairSharing;
 use crate::repair_tool::RepairTool;
 use crate::screen_colors::WindowScreen;
+use crate::screen_hdr::WindowHdr;
 use crate::screen_map::ScreenMap;
 use crate::second_window::SecondWindow;
 use crate::settings::{Settings, SettingsFile, Tab, default_dock};
@@ -232,6 +233,7 @@ pub struct LumenarkApp {
     pub(crate) focus_mode: Option<FocusMode>,
     pub(crate) second_window: SecondWindow,
     pub(crate) main_screen: WindowScreen,
+    pub(crate) main_hdr: WindowHdr,
     /// Whether the layers are also shown as nodes.
     pub(crate) node_view_open: bool,
     pub(crate) settings_profiles: SettingsProfiles,
@@ -253,6 +255,7 @@ impl LumenarkApp {
         theme::apply(&cc.egui_ctx, &settings.theme);
 
         let main_screen = WindowScreen::new(cc);
+        let main_hdr = WindowHdr::new(cc);
         let mut app = Self {
             catalog: None,
             library: LibraryView::new(ThumbnailTextures::new(Thumbnails::new(thumbnail_path()))),
@@ -330,8 +333,13 @@ impl LumenarkApp {
             plugin_window: PluginWindow::load(plugins_path()),
             look_panel: LookPanel::load(looks_path()),
             node_view_open: false,
-            second_window: SecondWindow::new(cc.wgpu_render_state.clone(), main_screen.another()),
+            second_window: SecondWindow::new(
+                cc.wgpu_render_state.clone(),
+                main_screen.another(),
+                main_hdr.another(),
+            ),
             main_screen,
+            main_hdr,
         };
 
         app.library.layer_templates = app.layer_templates.names();

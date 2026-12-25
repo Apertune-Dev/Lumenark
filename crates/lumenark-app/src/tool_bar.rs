@@ -60,6 +60,7 @@ pub enum Icon {
     Focus,
     WholeWindow,
     SecondWindow,
+    Hdr,
     Filmstrip,
     Undo,
     Redo,
@@ -217,6 +218,7 @@ impl LumenarkApp {
             self.settings.show_filmstrip = !is_shown;
         }
         self.ui_second_window_button(ui, has_names);
+        self.ui_hdr_button(ui, has_names);
         self.ui_focus_mode_button(ui, has_names);
         self.ui_focus_points_button(ui, has_names);
         ui.add_enabled_ui(self.session.is_some(), |ui| {
@@ -408,6 +410,7 @@ impl Icon {
             }
             Self::Focus => paint_focus(painter, rect, stroke),
             Self::WholeWindow => paint_arrows(painter, rect, stroke),
+            Self::Hdr => paint_hdr(painter, rect, color),
             Self::Color => {
                 for (x, y, alpha) in [(9.0, 6.0, 0.9), (5.8, 11.5, 0.55), (12.2, 11.5, 0.3)] {
                     painter.circle_filled(at(x, y), 4.5, color.gamma_multiply(alpha));
@@ -554,6 +557,18 @@ fn paint_focus(painter: &Painter, rect: Rect, stroke: Stroke) {
     }
     let area = Rect::from_center_size(center, Vec2::splat(4.5 * scale));
     painter.rect_stroke(area, 0.0, stroke, StrokeKind::Middle);
+}
+
+/// Letters, because there is no known sign for it.
+fn paint_hdr(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let font = FontId::proportional(9.5);
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "HDR",
+        font,
+        color,
+    );
 }
 
 /// Arrows into the corners.

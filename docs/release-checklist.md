@@ -52,10 +52,14 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] With two screens, colors are right on both, in the main and in the second window
 - [ ] On Macs, colors do not flicker while the size of the window changes
 - [ ] On Windows, colors stay the same when HDR is turned on, and Settings > Screen and print explains why there is no choice
+- [ ] On an HDR screen (Fedora with GNOME and with KDE, Ubuntu, Windows, macOS), **HDR** in Develop makes highlights brighter than white. Buttons, panels, and ordinary parts of photos stay as they are
+- [ ] HDR stays right after moving the window to another screen, changing its size, opening the second window, and turning HDR off in the system
+- [ ] Without an HDR screen, the **HDR** button is gray and explains why
 
 ## Export
 
 - [ ] The folder window opens, and exported files open in other apps with the same colors
+- [ ] An HDR JPEG is bright in Chrome on an HDR screen, and looks like the ordinary photo elsewhere
 - [ ] A folder with letters like "ä" or "日本" in its name works
 - [ ] Closing during an export asks what to do, and the rest can be continued after the next start
 

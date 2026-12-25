@@ -1,4 +1,4 @@
-//! Knows which screens show the windows, and their colors (ADR-035).
+//! Knows which screens show the windows, and their colors (ADR-035) and dynamic range (ADR-036).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -40,7 +40,7 @@ impl WindowScreen {
         } else {
             Place::Desktop(None)
         };
-        let answer = look_at(place);
+        let answer = look_at(place, false);
         Self {
             is_wayland,
             screen: checked(answer.clone()),
@@ -68,11 +68,12 @@ impl WindowScreen {
     }
 
     /// Check again from time to time while the window is drawn. `ctx` has to be that of the
-    /// window. Returns whether the answer changed.
-    pub fn update(&mut self, ctx: &Context) -> bool {
+    /// window. `is_hdr` tells whether a window of the app has a high dynamic range. Returns whether
+    /// the answer changed.
+    pub fn update(&mut self, ctx: &Context, is_hdr: bool) -> bool {
         // Both have the same answer for all screens.
         if self.is_wayland || cfg!(target_os = "macos") {
-            return cfg!(target_os = "macos") && self.finish(Ok(look_at(self.place)));
+            return cfg!(target_os = "macos") && self.finish(Ok(look_at(self.place, is_hdr)));
         }
         if let Some(result) = self.check.as_ref().and_then(Background::result) {
             self.check = None;
@@ -91,7 +92,7 @@ impl WindowScreen {
         if elapsed >= wait {
             self.checked_at = Instant::now();
             self.place = place;
-            let check = move || Ok::<_, TaskError>(look_at(place));
+            let check = move || Ok::<_, TaskError>(look_at(place, is_hdr));
             self.check = Some(Background::start(ctx, check));
         } else if place != self.place {
             ctx.request_repaint_after_for(wait - elapsed, ViewportId::ROOT);
@@ -123,8 +124,9 @@ fn place_of(ctx: &Context) -> Option<Place> {
     })
 }
 
-fn look_at(place: Place) -> Screen {
-    if lumenark_screen::mark_windows_as_display_p3() {
+fn look_at(place: Place, is_hdr: bool) -> Screen {
+    // Windows with a high dynamic range already contain all colors, and must not be marked.
+    if !is_hdr && lumenark_screen::mark_windows_as_display_p3() {
         Screen::unknown("macos", lumenark_screen::Colors::FromDisplayP3)
     } else {
         Screen::at(place)
@@ -134,14 +136,17 @@ fn look_at(place: Place) -> Screen {
 impl LumenarkApp {
     /// Notice when the main window moved to another screen, or the settings of the system changed.
     pub(crate) fn follow_screen(&mut self, ctx: &Context) {
-        if self.main_screen.update(ctx) {
+        let is_hdr = self.is_any_window_hdr();
+        let has_new_colors = self.main_screen.update(ctx, is_hdr);
+        if self.main_hdr.update(ctx, &self.settings.hdr) || has_new_colors {
             self.apply_screen();
         }
     }
 
     /// Show photos with the colors of the screens. The user can choose others than the system says.
     pub(crate) fn apply_screen(&mut self) {
-        let display = self.display_of(self.main_screen.screen().clone());
+        let screen = self.main_screen.screen().clone();
+        let display = self.display_of(screen, self.main_hdr.headroom());
         self.renderer.set_display(display);
         self.apply_second_screen();
         self.invalidate_previews();
@@ -154,12 +159,23 @@ impl LumenarkApp {
     /// The same for the second window.
     pub(crate) fn apply_second_screen(&mut self) {
         let screen = self.second_window.screen.screen().clone();
-        let is_same = screen == *self.main_screen.screen();
-        let display = (!is_same).then(|| Arc::new(self.display_of(screen)));
+        let headroom = self.second_window.hdr.headroom();
+        let is_same = screen == *self.main_screen.screen() && headroom == self.main_hdr.headroom();
+        let display = (!is_same).then(|| Arc::new(self.display_of(screen, headroom)));
         self.second_window.preview.set_display(display);
     }
 
-    fn display_of(&mut self, screen: Screen) -> Display {
+    pub(crate) fn is_any_window_hdr(&self) -> bool {
+        [&self.main_hdr, &self.second_window.hdr]
+            .iter()
+            .any(|hdr| hdr.headroom().is_some())
+    }
+
+    /// `headroom` is that of a window with a high dynamic range.
+    fn display_of(&mut self, screen: Screen, headroom: Option<f32>) -> Display {
+        if let Some(headroom) = headroom {
+            return Display::bright(headroom);
+        }
         self.settings.display_of(&screen).unwrap_or_else(|e| {
             self.show_error("The color profile of the screen cannot be used", &e);
             self.settings.choose_screen_colors(&screen, None);

@@ -13,6 +13,8 @@
 //! The default is to prefer WebGPU and fall back on WebGL.
 //!
 //! ## Feature flags
+// Lumenark: the original only has these warnings hidden because it comes from crates.io.
+#![allow(unreachable_code)]
 #![doc = document_features::document_features!()]
 //!
 
@@ -36,6 +38,10 @@ pub mod capture;
 /// Module for painting [`egui`](https://github.com/emilk/egui) with [`wgpu`] on [`winit`].
 #[cfg(feature = "winit")]
 pub mod winit;
+
+/// Windows with a high dynamic range (Lumenark).
+#[cfg(feature = "winit")]
+pub mod hdr;
 
 use std::sync::Arc;
 
@@ -127,6 +133,10 @@ pub struct RenderState {
 
     /// Egui renderer responsible for drawing the UI.
     pub renderer: Arc<RwLock<Renderer>>,
+
+    /// Which windows have a high dynamic range (Lumenark).
+    #[cfg(feature = "winit")]
+    pub hdr: hdr::HdrWindows,
 }
 
 async fn request_adapter(
@@ -284,6 +294,8 @@ impl RenderState {
             queue,
             target_format,
             renderer: Arc::new(RwLock::new(renderer)),
+            #[cfg(feature = "winit")]
+            hdr: Default::default(),
         })
     }
 }

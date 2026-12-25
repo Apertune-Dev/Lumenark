@@ -312,6 +312,7 @@ mod tests {
                     color: OutputColor::Standard(ColorSpace::Srgb),
                     jpeg_quality: 90,
                     bit_depth: BitDepth::Eight,
+                    is_hdr: false,
                 },
                 format: ImageFormat::Png,
                 resize: None,

@@ -12,6 +12,7 @@ use crate::canvas::ImageCanvas;
 use crate::icon;
 use crate::preview::PreviewTexture;
 use crate::screen_colors::WindowScreen;
+use crate::screen_hdr::WindowHdr;
 use crate::screen_map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
@@ -24,6 +25,7 @@ pub(crate) struct SecondWindow {
     pub preview: PreviewTexture,
     /// Can be another one than that of the main window.
     pub screen: WindowScreen,
+    pub hdr: WindowHdr,
     icon: Option<Arc<egui::IconData>>,
     /// The photo that is only opened to show it here, because it is selected in the Library.
     follows: Option<ImageId>,
@@ -32,12 +34,13 @@ pub(crate) struct SecondWindow {
 }
 
 impl SecondWindow {
-    pub fn new(render_state: Option<RenderState>, screen: WindowScreen) -> Self {
+    pub fn new(render_state: Option<RenderState>, screen: WindowScreen, hdr: WindowHdr) -> Self {
         Self {
             is_open: false,
             canvas: ImageCanvas::full(),
             preview: PreviewTexture::new(render_state),
             screen,
+            hdr,
             icon: None,
             follows: None,
             tried: None,
@@ -125,7 +128,10 @@ impl LumenarkApp {
         let id = ViewportId::from_hash_of("second_window");
         ctx.show_viewport_immediate(id, builder, |ui, _| {
             let ctx = ui.ctx().clone();
-            if self.second_window.screen.update(&ctx) {
+            let is_hdr = self.is_any_window_hdr();
+            let window = &mut self.second_window;
+            let has_new_colors = window.screen.update(&ctx, is_hdr);
+            if window.hdr.update(&ctx, &self.settings.hdr) || has_new_colors {
                 self.apply_second_screen();
             }
             self.handle_second_window_keys(&ctx, is_blocked);

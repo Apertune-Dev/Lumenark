@@ -39,6 +39,9 @@ struct SurfaceState {
 
     needs_reconfigure: bool,
     needs_recreate: bool,
+
+    /// Lumenark: for a high dynamic range.
+    hdr: crate::hdr::HdrState,
 }
 
 impl SurfaceState {
@@ -350,12 +353,15 @@ impl Painter {
         let width = surface_state.width;
         let height = surface_state.height;
 
+        let usual = (render_state.target_format, wgpu::SurfaceColorSpace::Auto);
+        let (format, color_space) = surface_state.hdr.format().unwrap_or(usual);
         let mut surf_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: render_state.target_format,
+            format,
+            color_space,
             present_mode,
             alpha_mode: surface_state.alpha_mode,
-            view_formats: vec![render_state.target_format],
+            view_formats: vec![format],
             ..surface_state
                 .surface
                 .get_default_config(&render_state.adapter, width, height)
@@ -635,6 +641,7 @@ impl Painter {
                 present_with_transaction: false,
                 needs_reconfigure: false,
                 needs_recreate: false,
+                hdr: Default::default(),
             },
         );
         let Some(width) = NonZeroU32::new(width) else {
@@ -891,6 +898,16 @@ impl Painter {
             )
         };
 
+        // Lumenark: other render targets are not supported together with a high dynamic range.
+        let can_be_hdr = self.options.msaa_samples <= 1 && !surface_state.transparent;
+        if can_be_hdr
+            && surface_state
+                .hdr
+                .update(viewport_id, &surface_state.surface, render_state)
+        {
+            surface_state.needs_reconfigure = true;
+        }
+
         if surface_state.needs_reconfigure {
             Self::configure_surface(surface_state, render_state, &self.config.surface);
             surface_state.needs_reconfigure = false;
@@ -938,6 +955,13 @@ impl Painter {
             }
         };
 
+        // Lumenark: a screenshot has the usual range and its own texture, so it cannot be shown.
+        let is_hdr = surface_state.hdr.format().is_some();
+        let output_frame = output_frame.filter(|_| !(is_hdr && capture));
+        if is_hdr && capture {
+            self.context.request_repaint_of(viewport_id);
+        }
+
         let mut capture_buffer = None;
         {
             let renderer = render_state.renderer.read();
@@ -978,6 +1002,13 @@ impl Painter {
                 return vsync_sec;
             };
             let target_view = target_texture.create_view(&wgpu::TextureViewDescriptor::default());
+            // Lumenark: draw into another texture first.
+            let size = [target_texture.width(), target_texture.height()];
+            let hdr_view = (!capture)
+                .then(|| surface_state.hdr.target(&render_state.device, size))
+                .flatten();
+            let surface_view = target_view.clone();
+            let target_view = hdr_view.clone().unwrap_or(target_view);
 
             let (view, resolve_target) = (self.options.msaa_samples > 1)
                 .then_some(self.msaa_texture_view.get(&viewport_id))
@@ -1037,11 +1068,15 @@ impl Painter {
             // Forgetting the pass' lifetime means that we are no longer compile-time protected from
             // runtime errors caused by accessing the parent encoder before the render pass is dropped.
             // Since we don't pass it on to the renderer, we should be perfectly safe against this mistake here!
-            renderer.render(
-                &mut render_pass.forget_lifetime(),
-                clipped_primitives,
-                &screen_descriptor,
-            );
+            let mut render_pass = render_pass.forget_lifetime();
+            if hdr_view.is_some() {
+                renderer.render_hdr(&mut render_pass, clipped_primitives, &screen_descriptor);
+                drop(render_pass);
+                surface_state.hdr.finish(&mut encoder, &surface_view);
+            } else {
+                renderer.render(&mut render_pass, clipped_primitives, &screen_descriptor);
+                drop(render_pass);
+            }
 
             if capture && let Some(capture_state) = &mut self.screen_capture_state {
                 capture_buffer = Some(capture_state.copy_textures(
@@ -1132,6 +1167,9 @@ impl Painter {
 
     pub fn gc_viewports(&mut self, active_viewports: &ViewportIdSet) {
         self.surfaces.retain(|id, _| active_viewports.contains(id));
+        if let Some(render_state) = &self.render_state {
+            render_state.hdr.retain(active_viewports);
+        }
         self.depth_texture_view
             .retain(|id, _| active_viewports.contains(id));
         self.msaa_texture_view

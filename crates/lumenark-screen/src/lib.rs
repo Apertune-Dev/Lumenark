@@ -7,6 +7,8 @@
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "linux")]
+mod wayland;
 #[cfg(windows)]
 mod windows;
 #[cfg(target_os = "linux")]
@@ -36,6 +38,32 @@ pub enum Colors {
     Unchanged(Option<Vec<u8>>),
     /// Like `Unchanged`, but the app cannot use the profile. Only the app itself finds this out.
     Unusable,
+}
+
+/// What the desktop says about the dynamic range of a screen on Wayland (ADR-036).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HdrScreen {
+    /// In pixels.
+    pub size: [u32; 2],
+    /// Whether the user turned on HDR in the settings of the system.
+    pub is_on: bool,
+    /// Brightness of ordinary white, in candela per square metre.
+    pub white: u32,
+    /// The highest brightness, in the same unit. `None` if the desktop does not know it.
+    pub peak: Option<u32>,
+}
+
+type ScreenError = Box<dyn std::error::Error + Send + Sync>;
+
+/// All screens on Wayland. Empty if the desktop does not support color management, and on other
+/// systems, where the graphics library knows the screen of a window.
+///
+/// This waits for the desktop, so it must not be called for every frame.
+pub fn hdr_screens_on_wayland() -> Result<Vec<HdrScreen>, ScreenError> {
+    #[cfg(target_os = "linux")]
+    return wayland::hdr_screens();
+    #[cfg(not(target_os = "linux"))]
+    Ok(Vec::new())
 }
 
 /// Where a window is.

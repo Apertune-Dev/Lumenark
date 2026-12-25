@@ -165,6 +165,7 @@ impl PreviewJob {
                 color: OutputColor::Standard(ColorSpace::Srgb),
                 jpeg_quality: self.options.jpeg_quality,
                 bit_depth: BitDepth::Eight,
+                is_hdr: false,
             },
         )?;
         if bytes.len() > self.options.max_bytes {

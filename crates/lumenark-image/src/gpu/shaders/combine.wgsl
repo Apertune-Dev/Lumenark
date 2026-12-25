@@ -23,7 +23,8 @@ struct Params {
     saturation: f32,
     // 5: steps per channel. 6: number of entries.
     table_size: u32,
-    // 6: whether the brightness is encoded before it is looked up.
+    // 5: whether light above white stays brighter. 6: whether the brightness is encoded before it
+    // is looked up.
     is_encoded: u32,
     // Brighter light is reduced to `limit` before `gain` and `tint`.
     gain: vec3f,
@@ -89,6 +90,8 @@ struct Piece {
 
 // Table entries for a range of 1.
 const TABLE_STEPS = 256.0;
+// The same for a look, whose entries have evenly spaced square roots.
+const LOOK_STEPS = 1024.0;
 const LEAST_WEIGHT = 1e-3;
 
 // Largest value of a half float. Clipping avoids infinity, and NaN after it.
@@ -131,6 +134,10 @@ fn adjust(light: vec3f, pixel: vec2f) -> vec3f {
         return apply_effects(light, pixel);
     }
     if params.kind == 5u {
+        if params.is_encoded != 0u {
+            let factor = max(highest(light), 1.0);
+            return apply_color_table(light / factor) * factor;
+        }
         return apply_color_table(light);
     }
     if params.kind == 6u {
@@ -308,7 +315,7 @@ fn apply_look(light: vec3f) -> vec3f {
 }
 
 fn look_curve(value: f32) -> f32 {
-    return look_up_at(sqrt(min(value, 1.0)) * f32(arrayLength(&table) - 1u)).x;
+    return look_up_at(sqrt(value) * LOOK_STEPS).x;
 }
 
 fn look_up(value: f32) -> vec3f {

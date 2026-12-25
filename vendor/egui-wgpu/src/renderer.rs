@@ -242,6 +242,9 @@ pub struct Renderer {
     /// black, without blending.
     clear_pipeline: wgpu::RenderPipeline,
 
+    /// The same two for windows with a high dynamic range (Lumenark).
+    hdr_pipelines: [wgpu::RenderPipeline; 2],
+
     index_buffer: SlicedBuffer,
     vertex_buffer: SlicedBuffer,
 
@@ -401,7 +404,7 @@ impl Renderer {
                 bias: wgpu::DepthBiasState::default(),
             });
 
-        let pipeline = {
+        let create_pipeline = |output_color_format: wgpu::TextureFormat| {
             profiling::scope!("create_render_pipeline");
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("egui_pipeline"),
@@ -428,7 +431,7 @@ impl Renderer {
                     polygon_mode: wgpu::PolygonMode::default(),
                     strip_index_format: None,
                 },
-                depth_stencil,
+                depth_stencil: depth_stencil.clone(),
                 multisample: wgpu::MultisampleState {
                     alpha_to_coverage_enabled: false,
                     count: options.msaa_samples.max(1),
@@ -467,7 +470,7 @@ impl Renderer {
         )
         };
 
-        let clear_pipeline = {
+        let create_clear_pipeline = |output_color_format: wgpu::TextureFormat| {
             profiling::scope!("create_clear_pipeline");
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("egui_clear"),
@@ -517,14 +520,21 @@ impl Renderer {
             })
         };
 
+        const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+        let hdr_pipelines = [
+            create_pipeline(HDR_FORMAT),
+            create_clear_pipeline(HDR_FORMAT),
+        ];
+
         const VERTEX_BUFFER_START_CAPACITY: wgpu::BufferAddress =
             (core::mem::size_of::<Vertex>() * 1024) as _;
         const INDEX_BUFFER_START_CAPACITY: wgpu::BufferAddress =
             (core::mem::size_of::<u32>() * 1024 * 3) as _;
 
         Self {
-            pipeline,
-            clear_pipeline,
+            pipeline: create_pipeline(output_color_format),
+            clear_pipeline: create_clear_pipeline(output_color_format),
+            hdr_pipelines,
             vertex_buffer: SlicedBuffer {
                 buffer: create_vertex_buffer(device, VERTEX_BUFFER_START_CAPACITY),
                 slices: Vec::with_capacity(64),
@@ -565,6 +575,29 @@ impl Renderer {
         paint_jobs: &[epaint::ClippedPrimitive],
         screen_descriptor: &ScreenDescriptor,
     ) {
+        let pipelines = [&self.pipeline, &self.clear_pipeline];
+        self.render_with(pipelines, render_pass, paint_jobs, screen_descriptor);
+    }
+
+    /// Like [`Self::render`], into a texture for a high dynamic range (Lumenark).
+    #[cfg(feature = "winit")]
+    pub(crate) fn render_hdr(
+        &self,
+        render_pass: &mut wgpu::RenderPass<'static>,
+        paint_jobs: &[epaint::ClippedPrimitive],
+        screen_descriptor: &ScreenDescriptor,
+    ) {
+        let pipelines = self.hdr_pipelines.each_ref();
+        self.render_with(pipelines, render_pass, paint_jobs, screen_descriptor);
+    }
+
+    fn render_with(
+        &self,
+        [pipeline, clear_pipeline]: [&wgpu::RenderPipeline; 2],
+        render_pass: &mut wgpu::RenderPass<'static>,
+        paint_jobs: &[epaint::ClippedPrimitive],
+        screen_descriptor: &ScreenDescriptor,
+    ) {
         profiling::function_scope!();
 
         let pixels_per_point = screen_descriptor.pixels_per_point;
@@ -591,7 +624,7 @@ impl Renderer {
                     0.0,
                     1.0,
                 );
-                render_pass.set_pipeline(&self.pipeline);
+                render_pass.set_pipeline(pipeline);
                 render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
                 needs_reset = false;
             }
@@ -691,7 +724,7 @@ impl Renderer {
                     );
                     if rect.width > 0 && rect.height > 0 {
                         render_pass.set_scissor_rect(rect.x, rect.y, rect.width, rect.height);
-                        render_pass.set_pipeline(&self.clear_pipeline);
+                        render_pass.set_pipeline(clear_pipeline);
                         render_pass.draw(0..3, 0..1);
                         needs_reset = true;
                     }
