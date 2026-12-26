@@ -1,12 +1,14 @@
 //! Metadata of photos as XMP, which other applications understand (ADR-027). No access to files.
 
+mod custom_metadata;
 mod document;
 
 use chrono::NaiveDateTime;
 use lumenark_catalog::PhotoMetadata;
 use lumenark_core::{
-    CaptureTimeDetails, CaptureTimeProvenance, ColorLabel, Description, EditGraph, Flag, ImageId,
-    MAX_RATING, MetadataParts, format_utc_offset, is_same_location, parse_utc_offset,
+    CaptureTimeDetails, CaptureTimeProvenance, ColorLabel, CustomMetadataField, Description,
+    EditGraph, Flag, ImageId, MAX_RATING, MetadataParts, format_utc_offset, is_same_location,
+    parse_utc_offset,
 };
 use roxmltree::Document;
 use serde::{Deserialize, Serialize};
@@ -26,13 +28,21 @@ const DARKTABLE: &str = "http://darktable.sf.net/";
 /// Never change this, or existing files lose their meaning.
 const LUMENARK: &str = "https://github.com/Apertune-Dev/Lumenark/ns/1.0/";
 
-/// Everything that [`update`] always replaces.
-const OWN: [Property; 5] = [
+/// Everything that [`update`] always replaces. Unknown properties, including ones in the
+/// Lumenark namespace from a newer version, are deliberately not removed namespace-wide.
+const OWN: [Property; 12] = [
     (XMP, "Rating"),
     (XMP, "Label"),
     (DC, "subject"),
     (LIGHTROOM, "hierarchicalSubject"),
-    (LUMENARK, ""),
+    (LUMENARK, "Rating"),
+    (LUMENARK, "Pick"),
+    (LUMENARK, "Version"),
+    (LUMENARK, "VariantId"),
+    (LUMENARK, "AlreadyApplied"),
+    (LUMENARK, "EditGraph"),
+    (LUMENARK, "CaptureTimeDetails"),
+    (LUMENARK, "Removed"),
 ];
 
 /// Names edits of a version whose edits cannot be read.
@@ -64,6 +74,9 @@ pub enum XmpError {
 
     #[error("Capture-time details cannot be stored: {0}")]
     CaptureTime(String),
+
+    #[error("Custom metadata cannot be stored: {0}")]
+    CustomMetadata(String),
 }
 
 /// The content of a sidecar.
@@ -74,6 +87,8 @@ pub struct Sidecar {
     pub foreign_edits: Vec<&'static str>,
     /// The catalog entry that Lumenark wrote it for.
     pub variant: Option<String>,
+    /// Versioned custom definitions, values, and per-field compatibility reports.
+    pub(crate) custom: custom_metadata::CustomMetadata,
 }
 
 /// Additional details are accepted only with the standard local value and offset they describe.
@@ -186,6 +201,7 @@ pub fn read(text: &str) -> Result<Sidecar, XmpError> {
         (None, None, false)
     };
 
+    let custom = custom_metadata::read(&properties);
     Ok(Sidecar {
         metadata: PhotoMetadata {
             rating: stars(own_rating.filter(|_| rating < 0.0).unwrap_or(rating)),
@@ -200,6 +216,7 @@ pub fn read(text: &str) -> Result<Sidecar, XmpError> {
         },
         variant: properties.value((LUMENARK, "VariantId")).map(String::from),
         foreign_edits,
+        custom,
     })
 }
 
@@ -372,15 +389,36 @@ fn read_keywords(properties: &Properties, is_own: bool) -> Vec<Vec<String>> {
 /// `existing` one stay as they are.
 ///
 /// Fails if that is not possible.
+#[cfg(test)]
 pub fn update(
     existing: Option<&str>,
     metadata: &PhotoMetadata,
     variant: ImageId,
 ) -> Result<String, XmpError> {
+    update_internal(existing, metadata, variant, None)
+}
+
+/// Update a sidecar and its versioned custom-metadata projection.
+pub fn update_with_custom(
+    existing: Option<&str>,
+    metadata: &PhotoMetadata,
+    variant: ImageId,
+    custom: &[CustomMetadataField],
+) -> Result<String, XmpError> {
+    update_internal(existing, metadata, variant, Some(custom))
+}
+
+fn update_internal(
+    existing: Option<&str>,
+    metadata: &PhotoMetadata,
+    variant: ImageId,
+    custom: Option<&[CustomMetadataField]>,
+) -> Result<String, XmpError> {
     let text = existing.unwrap_or(EMPTY);
     // Other applications can store more than the catalog does, such as translations and time
     // zones. So only replace what is different, in a description of its own.
-    let known = read(text)?.metadata;
+    let known_sidecar = read(text)?;
+    let known = known_sidecar.metadata.clone();
     // A legacy catalog row may not have been enriched yet. Keep compatible details already in its
     // sidecar. A different local value keeps only the original for reset, not the old offset/zone.
     let mut current = metadata.clone();
@@ -431,10 +469,25 @@ pub fn update(
         new.values.push(("lumenark:Removed", removed.join(" ")));
     }
     let result = replace(text, &OWN, &new)?;
+    let result = if let Some(custom) = custom {
+        let json = custom_metadata::merge(&known_sidecar.custom, custom)?;
+        if json.is_some() || known_sidecar.custom.is_present() {
+            let mut added = NewProperties::default();
+            custom_metadata::add_properties(&mut added, json);
+            replace(&result, &[custom_metadata::PROPERTY], &added)?
+        } else {
+            result
+        }
+    } else {
+        result
+    };
     // Nobody should lose anything because of a file that is not expected here.
     let written = read(&result).map_err(|_| XmpError::Unsupported)?;
+    let custom_is_same =
+        custom.is_none_or(|expected| custom_projection_matches(&written.custom.fields, expected));
     let is_same = comparable(&written.metadata) == comparable(metadata)
-        && contains_description(&written.metadata, metadata);
+        && contains_description(&written.metadata, metadata)
+        && custom_is_same;
     if !is_same {
         return Err(XmpError::Unsupported);
     }
@@ -453,10 +506,35 @@ fn replace(text: &str, removed: &[Property], new: &NewProperties) -> Result<Stri
 /// XMP for an exported photo. `None` if it would be empty.
 ///
 /// Flags are only useful in the library, so they are not included.
+#[cfg(test)]
 pub fn for_export(
     metadata: &PhotoMetadata,
     parts: MetadataParts,
     variant: ImageId,
+) -> Result<Option<String>, XmpError> {
+    for_export_internal(metadata, parts, variant, None)
+}
+
+/// XMP for an exported photo with selected custom fields. Only present values are emitted.
+pub fn for_export_with_custom(
+    metadata: &PhotoMetadata,
+    parts: MetadataParts,
+    variant: ImageId,
+    custom: &[CustomMetadataField],
+) -> Result<Option<String>, XmpError> {
+    let present: Vec<_> = custom
+        .iter()
+        .filter(|field| field.value.is_some())
+        .cloned()
+        .collect();
+    for_export_internal(metadata, parts, variant, Some(&present))
+}
+
+fn for_export_internal(
+    metadata: &PhotoMetadata,
+    parts: MetadataParts,
+    variant: ImageId,
+    custom: Option<&[CustomMetadataField]>,
 ) -> Result<Option<String>, XmpError> {
     let PhotoMetadata {
         description,
@@ -494,23 +572,36 @@ pub fn for_export(
             .filter(|_| parts.camera),
         capture_time_is_estimated: metadata.capture_time_is_estimated && parts.camera,
     };
-    if included == PhotoMetadata::default() {
+    let has_custom = custom.is_some_and(|fields| !fields.is_empty());
+    if included == PhotoMetadata::default() && !has_custom {
         return Ok(None);
     }
     let mut new = new_properties(&included)?;
     if included.rating == 0 {
         new.values.retain(|(name, _)| *name != "xmp:Rating");
     }
-    if included.edits.is_some() {
+    if included.edits.is_some() || has_custom {
         new.add_namespace("lumenark", LUMENARK);
         new.values.push(("lumenark:Version", "1".into()));
         new.values.push(("lumenark:VariantId", variant.to_string()));
-        // Importing the exported photo must not repeat them.
+    }
+    if included.edits.is_some() {
+        // Importing the exported photo must not repeat its develop edits.
         new.values.push(("lumenark:AlreadyApplied", "True".into()));
+    }
+    if let Some(custom) = custom {
+        let json = custom_metadata::serialize(custom)?;
+        custom_metadata::add_properties(&mut new, json);
     }
     let nothing = PhotoMetadata::default();
     add_description(&mut new, &included, &nothing, &mut Vec::new());
     let text = replace(EMPTY, &[], &new)?;
+    if let Some(expected) = custom {
+        let written = read(&text)?;
+        if !custom_projection_matches(&written.custom.fields, expected) {
+            return Err(XmpError::Unsupported);
+        }
+    }
     let text = text.split_once("?>\n").map_or(&*text, |(_, text)| text);
     // Some applications search for this.
     let begin = "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>";
@@ -650,6 +741,20 @@ fn add_description(
         new.values.push(("xmp:CreateDate", time));
         replaced.extend(CAPTURE_TIMES);
     }
+}
+
+fn custom_projection_matches(
+    written: &[CustomMetadataField],
+    expected: &[CustomMetadataField],
+) -> bool {
+    expected.iter().all(|field| {
+        let Ok(expected) = field.normalized() else {
+            return false;
+        };
+        written.iter().any(|actual| {
+            actual.definition == expected.definition && actual.value == expected.value
+        })
+    })
 }
 
 /// Without what a file cannot contain exactly, or in another order.

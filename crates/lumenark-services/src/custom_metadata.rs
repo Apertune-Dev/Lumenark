@@ -6,7 +6,7 @@ use chrono::Datelike;
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{
     CustomFieldDefinition, CustomFieldId, CustomFieldValueChange, CustomFieldValueUpdate,
-    CustomFieldValues, CustomMetadataTemplate, CustomTemplateId, ImageId,
+    CustomFieldValues, CustomMetadataField, CustomMetadataTemplate, CustomTemplateId, ImageId,
     normalize_custom_field_value, render_custom_template_value,
 };
 
@@ -19,6 +19,17 @@ pub enum CustomMetadataFailureKind {
     ImageNotFound,
     FieldNotFound,
     DuplicateUpdate,
+}
+
+impl CustomMetadataFailureKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidValue => "invalid_value",
+            Self::ImageNotFound => "image_not_found",
+            Self::FieldNotFound => "field_not_found",
+            Self::DuplicateUpdate => "duplicate_update",
+        }
+    }
 }
 
 /// A rejected item, identified by its stable image/field IDs where applicable.
@@ -75,6 +86,22 @@ pub fn custom_field_values(
     image_id: ImageId,
 ) -> Result<CustomFieldValues, ServiceError> {
     Ok(catalog.custom_field_values(image_id)?)
+}
+
+/// Join stable definitions to one variant's values for XMP, export, and MCP projections.
+pub fn custom_metadata_projection(
+    catalog: &Catalog,
+    image_id: ImageId,
+) -> Result<Vec<CustomMetadataField>, ServiceError> {
+    let definitions = catalog.custom_field_definitions()?;
+    let values = catalog.custom_field_values(image_id)?;
+    Ok(definitions
+        .into_iter()
+        .map(|definition| {
+            let value = values.get(&definition.id).cloned();
+            CustomMetadataField::new(definition, value)
+        })
+        .collect())
 }
 
 pub fn create_custom_template(

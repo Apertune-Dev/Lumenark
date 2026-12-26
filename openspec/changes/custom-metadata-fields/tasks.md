@@ -5,6 +5,7 @@
 - [x] Add stable field/template IDs, text definitions, normalized value/update types, and validation in `lumenark-core`.
 - [x] Append migration 17 with definitions, values, templates, and template-value tables.
 - [x] Append migration 18 with a conservative, database-visible historical reference guard.
+- [x] Append migration 20 with sidecar pending triggers for custom values and definitions.
 - [x] Implement definition CRUD, normalized value reads/writes, validation, and rename/delete protection.
 - [x] Implement template CRUD with stable field-ID references and rename/delete behavior.
 - [x] Copy values to virtual copies and include values in removal/restoration journaling.
@@ -24,13 +25,15 @@
 
 ## Phase 3 — interchange
 
-- [ ] Add XMP sidecar and embedded-export mapping with explicit field IDs/namespaces and owned-property replacement rather than namespace-wide deletion.
-- [ ] Preserve unknown XMP properties in sidecars, retain embedded-export metadata stripping, and implement export all/none/custom behavior including DNG/original-copy rules.
-- [ ] Add metadata controls and MCP DTOs.
-- [ ] Define and test virtual-copy sidecar behavior without collapsing variant-scoped values.
-- [ ] Test unknown-XMP preservation and export all/none/custom behavior.
+- [x] Add versioned XMP sidecar and embedded-export mapping with explicit field IDs/namespaces and owned-property replacement rather than namespace-wide deletion.
+- [x] Preserve unknown XMP properties in sidecars, retain embedded-export metadata stripping, and implement export all/none/custom behavior including DNG/original-copy rules.
+- [x] Add export metadata controls and MCP definition/value DTOs and tools with audited batch writes.
+- [x] Define and test base-variant-only sidecar behavior without collapsing variant-scoped values.
+- [x] Test unknown-XMP preservation, stable-ID conflicts, explicit re-import, source integrity, and export all/none/custom behavior.
 
 ## Final validation
 
+- [x] Run the complete workspace, NOTICE, packaging, diff, and strict OpenSpec verification for phase 3.
+- [x] Obtain independent phase-3 reviews; duplicate-ID preservation and valid-no-op audit findings were fixed, and both reviewers then reported no blockers.
 - [ ] Check by hand with real catalogs, virtual copies, templates, and sidecars on Linux, Windows, and macOS.
 - [x] Obtain a follow-up independent code-review result for the historical-guard and undo fixes; no blockers found.

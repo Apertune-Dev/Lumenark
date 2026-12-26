@@ -22,6 +22,10 @@ impl CustomFieldId {
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Uuid::parse_str(text).ok().map(Self)
+    }
 }
 
 impl Default for CustomFieldId {
@@ -245,6 +249,79 @@ impl CustomMetadataTemplate {
     pub fn name_key(&self) -> String {
         normalized_key(&self.name)
     }
+}
+
+/// One definition and its variant-scoped value in an interchange envelope.
+///
+/// The definition is flattened into the JSON object so the stable ID, mutable display metadata,
+/// and value remain explicit and versionable. `None` is unknown; `Some("")` is intentionally
+/// cleared.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomMetadataField {
+    #[serde(flatten)]
+    pub definition: CustomFieldDefinition,
+    #[serde(default)]
+    pub value: Option<String>,
+}
+
+impl CustomMetadataField {
+    pub fn new(definition: CustomFieldDefinition, value: Option<String>) -> Self {
+        Self { definition, value }
+    }
+
+    pub fn normalized(&self) -> Result<Self, CoreError> {
+        Ok(Self {
+            definition: self.definition.normalized()?,
+            value: self
+                .value
+                .as_deref()
+                .map(normalize_custom_field_value)
+                .transpose()?,
+        })
+    }
+}
+
+/// Why one interchange field was not applied exactly as written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CustomMetadataIssueKind {
+    InvalidEnvelope,
+    UnsupportedVersion,
+    InvalidDefinition,
+    UnsupportedDefinition,
+    DefinitionConflict,
+    DuplicateField,
+    InvalidValue,
+}
+
+/// A per-field compatibility report. Malformed input can lack an ID or display name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomMetadataIssue {
+    pub kind: CustomMetadataIssueKind,
+    pub field_id: Option<CustomFieldId>,
+    pub field_name: Option<String>,
+    pub message: String,
+}
+
+impl CustomMetadataIssue {
+    pub fn new(
+        kind: CustomMetadataIssueKind,
+        field: Option<&CustomMetadataField>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind,
+            field_id: field.map(|field| field.definition.id),
+            field_name: field.map(|field| field.definition.name.clone()),
+            message: message.into(),
+        }
+    }
+}
+
+/// Compatibility reports from an atomic custom-metadata import.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomMetadataImportReport {
+    pub issues: Vec<CustomMetadataIssue>,
 }
 
 /// Normalize a custom text value without changing its internal Unicode text.

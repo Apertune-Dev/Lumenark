@@ -4,8 +4,10 @@ use std::collections::HashSet;
 
 use lumenark_core::{
     CustomFieldDefinition, CustomFieldId, CustomFieldScope, CustomFieldType,
-    CustomFieldValueChange, CustomFieldValueUpdate, CustomFieldValues, CustomMetadataTemplate,
-    CustomTemplateId, CustomTemplateValue, FolderId, ImageId, normalize_custom_field_value,
+    CustomFieldValueChange, CustomFieldValueUpdate, CustomFieldValues, CustomMetadataField,
+    CustomMetadataImportReport, CustomMetadataIssue, CustomMetadataIssueKind,
+    CustomMetadataTemplate, CustomTemplateId, CustomTemplateValue, FolderId, ImageId,
+    normalize_custom_field_value,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
@@ -24,23 +26,7 @@ impl Catalog {
         if definition_name_exists(&tx, &definition, None)? {
             return Err(CatalogError::CustomMetadataNameExists(definition.name));
         }
-        tx.execute(
-            "INSERT INTO custom_field_definitions
-                 (id, name, namespace, field_type, scope, project_id, project_key,
-                  namespace_key, name_key)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                definition.id.to_string(),
-                definition.name,
-                definition.namespace,
-                definition.field_type.as_str(),
-                definition.scope.as_str(),
-                definition.project_id.map(|id| id.0.to_string()),
-                definition.project_key(),
-                definition.namespace_key(),
-                definition.name_key(),
-            ],
-        )?;
+        insert_custom_field(&tx, &definition)?;
         tx.commit()?;
         Ok(definition)
     }
@@ -149,6 +135,132 @@ impl Catalog {
     ) -> Result<Vec<CustomFieldValueChange>, CatalogError> {
         let normalized = normalize_custom_updates(updates, true)?;
         self.write_custom_field_values(normalized, true)
+    }
+
+    /// Apply fields from an explicit sidecar re-import. Only present entries change; a present
+    /// null value clears the catalog value, while absent fields remain untouched.
+    pub fn reimport_custom_metadata(
+        &self,
+        image_id: ImageId,
+        fields: &[CustomMetadataField],
+    ) -> Result<CustomMetadataImportReport, CatalogError> {
+        let tx = self.write_transaction()?;
+        let mut report = CustomMetadataImportReport::default();
+        self.import_custom_metadata(image_id, fields, &mut report)?;
+        tx.commit()?;
+        Ok(report)
+    }
+
+    /// Import inside the caller's transaction, which also creates the photo for initial imports.
+    pub(crate) fn import_custom_metadata(
+        &self,
+        image_id: ImageId,
+        fields: &[CustomMetadataField],
+        report: &mut CustomMetadataImportReport,
+    ) -> Result<(), CatalogError> {
+        ensure_image_in_connection(&self.conn, image_id)?;
+        let mut seen = HashSet::new();
+        for field in fields {
+            if !seen.insert(field.definition.id) {
+                report.issues.push(CustomMetadataIssue::new(
+                    CustomMetadataIssueKind::DuplicateField,
+                    Some(field),
+                    "the envelope contains this stable field ID more than once; the duplicate was not applied",
+                ));
+                continue;
+            }
+            let definition = match field.definition.normalized() {
+                Ok(definition) => definition,
+                Err(error) => {
+                    let kind = if field.definition.scope != CustomFieldScope::Catalog
+                        || field.definition.field_type != CustomFieldType::Text
+                        || field.definition.project_id.is_some()
+                    {
+                        CustomMetadataIssueKind::UnsupportedDefinition
+                    } else {
+                        CustomMetadataIssueKind::InvalidDefinition
+                    };
+                    report.issues.push(CustomMetadataIssue::new(
+                        kind,
+                        Some(field),
+                        error.to_string(),
+                    ));
+                    continue;
+                }
+            };
+            let value = match field
+                .value
+                .as_deref()
+                .map(normalize_custom_field_value)
+                .transpose()
+            {
+                Ok(value) => value,
+                Err(error) => {
+                    report.issues.push(CustomMetadataIssue::new(
+                        CustomMetadataIssueKind::InvalidValue,
+                        Some(field),
+                        error.to_string(),
+                    ));
+                    continue;
+                }
+            };
+            let normalized = CustomMetadataField::new(definition.clone(), value.clone());
+            let existing = custom_field_in_connection(&self.conn, definition.id)?;
+            if let Some(existing) = &existing {
+                if existing.scope != definition.scope
+                    || existing.field_type != definition.field_type
+                    || existing.project_id != definition.project_id
+                {
+                    report.issues.push(CustomMetadataIssue::new(
+                        CustomMetadataIssueKind::UnsupportedDefinition,
+                        Some(&normalized),
+                        "the stable ID belongs to an incompatible catalog definition; its value was not applied",
+                    ));
+                    continue;
+                }
+                if existing.name_key() != definition.name_key()
+                    || existing.namespace_key() != definition.namespace_key()
+                {
+                    report.issues.push(CustomMetadataIssue::new(
+                        CustomMetadataIssueKind::DefinitionConflict,
+                        Some(&normalized),
+                        "the catalog definition and display metadata win for this stable ID; its compatible value was applied",
+                    ));
+                }
+            } else {
+                if definition_name_exists(&self.conn, &definition, None)? {
+                    report.issues.push(CustomMetadataIssue::new(
+                        CustomMetadataIssueKind::DefinitionConflict,
+                        Some(&normalized),
+                        "another stable ID already uses this normalized name, namespace, and scope; the incoming entry was not applied",
+                    ));
+                    continue;
+                }
+                insert_custom_field(&self.conn, &definition)?;
+            }
+
+            let before = custom_value_in_connection(&self.conn, image_id, definition.id)?;
+            if before.is_some() || value.is_some() {
+                mark_custom_field_referenced(&self.conn, definition.id)?;
+            }
+            match value {
+                Some(value) => {
+                    self.conn.execute(
+                        "INSERT INTO custom_field_values (image_id, field_id, value)
+                         VALUES (?1, ?2, ?3)
+                         ON CONFLICT (image_id, field_id) DO UPDATE SET value = excluded.value",
+                        params![image_id.to_string(), definition.id.to_string(), value],
+                    )?;
+                }
+                None => {
+                    self.conn.execute(
+                        "DELETE FROM custom_field_values WHERE image_id = ?1 AND field_id = ?2",
+                        params![image_id.to_string(), definition.id.to_string()],
+                    )?;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn write_custom_field_values(
@@ -400,12 +512,37 @@ fn normalize_custom_updates(
     Ok(normalized)
 }
 
+fn insert_custom_field(
+    connection: &Connection,
+    definition: &CustomFieldDefinition,
+) -> Result<(), CatalogError> {
+    connection.execute(
+        "INSERT INTO custom_field_definitions
+             (id, name, namespace, field_type, scope, project_id, project_key,
+              namespace_key, name_key)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            definition.id.to_string(),
+            definition.name,
+            definition.namespace,
+            definition.field_type.as_str(),
+            definition.scope.as_str(),
+            definition.project_id.map(|id| id.0.to_string()),
+            definition.project_key(),
+            definition.namespace_key(),
+            definition.name_key(),
+        ],
+    )?;
+    Ok(())
+}
+
 fn mark_custom_field_referenced(
     connection: &Connection,
     field_id: CustomFieldId,
 ) -> Result<(), CatalogError> {
     connection.execute(
-        "UPDATE custom_field_definitions SET reference_guard = 1 WHERE id = ?1",
+        "UPDATE custom_field_definitions
+         SET reference_guard = 1 WHERE id = ?1 AND reference_guard = 0",
         [field_id.to_string()],
     )?;
     Ok(())
@@ -993,5 +1130,134 @@ mod tests {
             catalog.undo(&change),
             Err(CatalogError::CustomFieldNotFound(_))
         ));
+    }
+
+    #[test]
+    fn reimport_reports_conflicts_and_only_changes_present_fields() {
+        let (catalog, image_id, existing) = setup();
+        catalog
+            .set_custom_field_values(&[update(image_id, existing.id, Some("old"))])
+            .unwrap();
+        let other = field(&catalog, "Other");
+        catalog
+            .set_custom_field_values(&[update(image_id, other.id, Some("untouched"))])
+            .unwrap();
+
+        let mut same_id = existing.clone();
+        same_id.name = "Foreign name".into();
+        let mut same_name = CustomFieldDefinition::new("client", "COM.EXAMPLE");
+        same_name.id = CustomFieldId::new();
+        let mut unsupported = CustomFieldDefinition::new("Project", "com.example");
+        unsupported.scope = CustomFieldScope::Project;
+        let fields = [
+            CustomMetadataField::new(same_id, Some(" new ".into())),
+            CustomMetadataField::new(same_name, Some("conflict".into())),
+            CustomMetadataField::new(unsupported, Some("skip".into())),
+            CustomMetadataField::new(existing.clone(), None),
+        ];
+        // The duplicate stable ID is reported and cannot clear the value applied by the first entry.
+        let report = catalog.reimport_custom_metadata(image_id, &fields).unwrap();
+        assert_eq!(
+            report
+                .issues
+                .iter()
+                .map(|issue| issue.kind)
+                .collect::<Vec<_>>(),
+            [
+                CustomMetadataIssueKind::DefinitionConflict,
+                CustomMetadataIssueKind::DefinitionConflict,
+                CustomMetadataIssueKind::UnsupportedDefinition,
+                CustomMetadataIssueKind::DuplicateField,
+            ]
+        );
+        assert_eq!(
+            catalog.custom_field(existing.id).unwrap().unwrap().name,
+            "Client"
+        );
+        assert_eq!(
+            catalog.custom_field_values(image_id).unwrap()[&existing.id],
+            "new"
+        );
+        assert_eq!(
+            catalog.custom_field_values(image_id).unwrap()[&other.id],
+            "untouched"
+        );
+
+        let cleared = catalog
+            .reimport_custom_metadata(
+                image_id,
+                &[CustomMetadataField::new(existing.clone(), None)],
+            )
+            .unwrap();
+        assert!(cleared.issues.is_empty());
+        assert!(
+            !catalog
+                .custom_field_values(image_id)
+                .unwrap()
+                .contains_key(&existing.id)
+        );
+        assert_eq!(
+            catalog.custom_field_values(image_id).unwrap()[&other.id],
+            "untouched"
+        );
+    }
+
+    #[test]
+    fn photo_and_custom_import_share_a_transaction_and_mark_sidecars() {
+        let catalog = Catalog::in_memory().unwrap();
+        let image = ImageRef::new("/import.jpg".into(), 6, 4, ImageFormat::Jpeg, "hash".into());
+        let id = image.id;
+        let definition = CustomFieldDefinition::new("Client", "com.example");
+        let photo = crate::NewPhoto {
+            image,
+            subfolders: Vec::new(),
+            metadata: crate::PhotoMetadata::default(),
+            has_sidecar: true,
+            has_own_description: false,
+            added_keywords: Vec::new(),
+            added_edits: None,
+            start: lumenark_core::StartingDetail::default(),
+            start_lens: None,
+            custom_metadata: vec![CustomMetadataField::new(
+                definition.clone(),
+                Some("Acme".into()),
+            )],
+        };
+        let report = catalog
+            .add_photos_with_custom_metadata(&[photo], None)
+            .unwrap();
+        assert!(report.issues.is_empty());
+        assert_eq!(
+            catalog.custom_field_values(id).unwrap()[&definition.id],
+            "Acme"
+        );
+
+        let state = catalog.sidecar_states(&[id]).unwrap().remove(0);
+        catalog.finish_sidecars(&[state], &[]).unwrap();
+        assert!(catalog.pending_sidecars(10).unwrap().is_empty());
+        let other = ImageRef::new(
+            "/other.jpg".into(),
+            6,
+            4,
+            ImageFormat::Jpeg,
+            "other hash".into(),
+        );
+        let other_id = other.id;
+        catalog.insert_image(&other).unwrap();
+        let other_state = catalog.sidecar_states(&[other_id]).unwrap().remove(0);
+        catalog.finish_sidecars(&[other_state], &[]).unwrap();
+        catalog
+            .set_custom_field_values(&[update(id, definition.id, Some("Changed"))])
+            .unwrap();
+        let pending = catalog.pending_sidecars(10).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].image, id);
+
+        let state = catalog.sidecar_states(&[id]).unwrap().remove(0);
+        catalog.finish_sidecars(&[state], &[]).unwrap();
+        catalog
+            .rename_custom_field(definition.id, "Customer", "org.example")
+            .unwrap();
+        assert_eq!(catalog.pending_sidecars(10).unwrap().len(), 2);
     }
 }

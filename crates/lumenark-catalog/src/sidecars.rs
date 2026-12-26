@@ -6,7 +6,8 @@ use std::collections::HashMap;
 
 use chrono::NaiveDateTime;
 use lumenark_core::{
-    CaptureTimeDetails, Description, EditGraph, Flag, ImageId, Keyword, KeywordId,
+    CaptureTimeDetails, CustomMetadataField, CustomMetadataImportReport, Description, EditGraph,
+    Flag, ImageId, Keyword, KeywordId,
 };
 use rusqlite::{OptionalExtension, params};
 
@@ -153,6 +154,17 @@ impl Catalog {
         id: ImageId,
         metadata: &PhotoMetadata,
     ) -> Result<(), CatalogError> {
+        self.replace_metadata_with_custom(id, metadata, &[])
+            .map(|_| ())
+    }
+
+    /// Replace standard and custom metadata in one explicit re-import transaction.
+    pub fn replace_metadata_with_custom(
+        &self,
+        id: ImageId,
+        metadata: &PhotoMetadata,
+        custom: &[CustomMetadataField],
+    ) -> Result<CustomMetadataImportReport, CatalogError> {
         let tx = self.write_transaction()?;
         tx.execute(
             "DELETE FROM keyword_images WHERE image_id = ?1",
@@ -160,8 +172,10 @@ impl Catalog {
         )?;
         self.set_metadata(id, metadata)?;
         self.set_known(&[id])?;
+        let mut report = CustomMetadataImportReport::default();
+        self.import_custom_metadata(id, custom, &mut report)?;
         tx.commit()?;
-        Ok(())
+        Ok(report)
     }
 
     /// Set everything except for edits, as a part of another change.

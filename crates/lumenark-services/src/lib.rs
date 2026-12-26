@@ -101,9 +101,9 @@ pub use capture_time::{NewTime, TimeChange};
 pub use custom_metadata::{
     CustomMetadataBatchReport, CustomMetadataFailure, CustomMetadataFailureKind,
     apply_custom_metadata_template, create_custom_field, create_custom_template,
-    custom_field_definitions, custom_field_values, custom_metadata_templates, delete_custom_field,
-    delete_custom_template, fill_custom_field_values, rename_custom_field, rename_custom_template,
-    set_custom_field_values,
+    custom_field_definitions, custom_field_values, custom_metadata_projection,
+    custom_metadata_templates, delete_custom_field, delete_custom_template,
+    fill_custom_field_values, rename_custom_field, rename_custom_template, set_custom_field_values,
 };
 pub use develop_commands::{
     DevelopCommand, DevelopCommandOutcome, LayerParameter, NewLayer, apply_develop_command,

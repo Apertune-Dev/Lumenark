@@ -494,9 +494,21 @@ impl LumenarkApp {
     fn ui_export_metadata_section(&mut self, ui: &mut egui::Ui) {
         ui.strong("Metadata");
         if self.settings.export_format == ImageFormat::Dng {
-            ui.weak("A copy of the original keeps all of its metadata, including the location.");
+            ui.weak(
+                "A copy of the original keeps all of its metadata, including custom fields and location. Export metadata choices are not applied.",
+            );
             return;
         }
+        let definitions = match &self.catalog {
+            Some(catalog) => match catalog.custom_field_definitions() {
+                Ok(definitions) => definitions,
+                Err(error) => {
+                    self.show_error("Failed to list custom metadata fields", &error);
+                    return;
+                }
+            },
+            None => Vec::new(),
+        };
         let metadata = &mut self.settings.export_metadata;
         ui.horizontal(|ui| {
             ui.label("Include");
@@ -520,6 +532,42 @@ impl LumenarkApp {
         ui.checkbox(&mut parts.rating, "Rating and color label");
         ui.checkbox(&mut parts.edits, "Edits of Lumenark")
             .on_hover_text("Others could see how you edited the photo");
+        ui.checkbox(
+            &mut metadata.custom_fields.include,
+            "Custom metadata fields",
+        );
+        if !metadata.custom_fields.include {
+            return;
+        }
+        if definitions.is_empty() {
+            ui.weak("No custom fields are defined in this catalog.");
+            return;
+        }
+        ui.horizontal(|ui| {
+            if ui.button("Select all").clicked() {
+                metadata.custom_fields.fields =
+                    definitions.iter().map(|definition| definition.id).collect();
+            }
+            if ui.button("Select none").clicked() {
+                metadata.custom_fields.fields.clear();
+            }
+        });
+        egui::ScrollArea::vertical()
+            .max_height(140.0)
+            .show(ui, |ui| {
+                for definition in &definitions {
+                    let id = definition.id;
+                    let mut selected = metadata.custom_fields.fields.contains(&id);
+                    let label = format!("{} ({})", definition.name, definition.namespace);
+                    if ui.checkbox(&mut selected, label).changed() {
+                        if selected {
+                            metadata.custom_fields.fields.insert(id);
+                        } else {
+                            metadata.custom_fields.fields.remove(&id);
+                        }
+                    }
+                }
+            });
     }
 
     fn ui_export_watermark_section(&mut self, ui: &mut egui::Ui) {

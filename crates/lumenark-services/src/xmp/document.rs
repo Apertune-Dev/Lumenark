@@ -37,11 +37,19 @@ impl<'a> Properties<'a> {
             .find(|node| node.has_tag_name(property))
     }
 
+    /// A single value without trimming or treating an empty value as absent.
+    pub fn raw_value(&self, property: Property) -> Option<&'a str> {
+        if let Some(attribute) = self.descriptions.iter().find_map(|n| n.attribute(property)) {
+            return Some(attribute);
+        }
+        Some(self.element(property)?.text().unwrap_or_default())
+    }
+
     /// A single value. XMP allows attributes and elements for them.
     pub fn value(&self, property: Property) -> Option<&'a str> {
-        let attribute = self.descriptions.iter().find_map(|n| n.attribute(property));
-        let text = attribute.or_else(|| self.element(property)?.text());
-        text.map(str::trim).filter(|text| !text.is_empty())
+        self.raw_value(property)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
     }
 
     pub fn number(&self, property: Property) -> Option<f32> {
