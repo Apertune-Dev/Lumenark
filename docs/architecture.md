@@ -106,7 +106,8 @@ directly into `src/` only what several areas use.
 
 ## Structure of `lumenark-app`
 
-The app has areas with a file and a folder as well. `app.rs` has the state of the app and arranges the panels.
+The app has areas with a file and a folder as well. `app.rs` has the state of
+the app and the window around the modules. Each module is shown by the view of its area.
 
 | Area | Contents |
 |---|---|
