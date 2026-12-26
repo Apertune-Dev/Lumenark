@@ -207,7 +207,9 @@ pub use sidecar::{
     ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
     reimport_sidecars, save_sidecars, write_sidecars,
 };
-pub use similar_photos::{FoundSimilar, SimilarGroup, SimilarPhoto, find_similar_photos};
+pub use similar_photos::{
+    FoundSimilar, SimilarGroup, SimilarNewPhoto, SimilarPhoto, find_similar_photos,
+};
 pub use starting_detail::use_starting_detail;
 pub use starting_lens::use_starting_lens;
 pub use step_name::step_names;

@@ -589,7 +589,14 @@ impl LumenarkApp {
             ui.add_space(6.0);
             ui_choices(ui, &mut view.photos, review);
             ui.add_space(6.0);
-            let (clicked, shown) = ui_strip(ui, &view.photos, &duplicates, review);
+            let badge = |index: usize| {
+                let choice = view.photos.items[index].choice();
+                StripCell::new(choice.name(), choice.color(), choice != Choice::Skip)
+            };
+            let scrolls = std::mem::take(&mut review.scrolls);
+            let (id, current) = ("review_photos", review.index);
+            let (clicked, shown) =
+                ui_strip(ui, id, &view.photos, &duplicates, current, scrolls, badge);
             view.request_thumbnails(&shown);
             next = clicked.or(next);
             ui.add_space(4.0);
@@ -865,51 +872,68 @@ fn counts_text(photos: &PhotoList) -> String {
     parts.join(" · ")
 }
 
-/// Render all duplicates in a row. Returns the one that was clicked, and those that are visible.
-fn ui_strip(
+/// What the strip says about a photo.
+pub(crate) struct StripCell {
+    text: &'static str,
+    color: Color32,
+    is_bright: bool,
+}
+
+impl StripCell {
+    pub fn new(text: &'static str, color: Color32, is_bright: bool) -> Self {
+        Self {
+            text,
+            color,
+            is_bright,
+        }
+    }
+}
+
+/// Render photos in a row. Returns the one that was clicked, and those that are visible. `scrolls`
+/// moves the current one into view.
+pub(crate) fn ui_strip(
     ui: &mut egui::Ui,
+    id: &str,
     photos: &PhotoList,
-    duplicates: &[usize],
-    review: &mut Review,
+    indexes: &[usize],
+    current: usize,
+    scrolls: bool,
+    badge: impl Fn(usize) -> StripCell,
 ) -> (Option<usize>, Vec<usize>) {
     let step = STRIP_CELL.x + GAP;
-    let (mut clicked, mut shown) = (None, vec![review.index]);
+    let (mut clicked, mut shown) = (None, vec![current]);
     egui::ScrollArea::horizontal()
-        .id_salt("review_photos")
+        .id_salt(id)
         .auto_shrink([false, true])
         .show_viewport(ui, |ui, viewport| {
-            ui.set_width(duplicates.len() as f32 * step);
+            ui.set_width(indexes.len() as f32 * step);
             ui.set_height(STRIP_CELL.y);
             let origin = ui.max_rect().min;
             let first = (viewport.left() / step).max(0.0) as usize;
-            let last = ((viewport.right() / step).ceil() as usize).min(duplicates.len());
+            let last = ((viewport.right() / step).ceil() as usize).min(indexes.len());
             let cell = |position: usize| {
                 let start = origin + vec2(position as f32 * step, 0.0);
                 Rect::from_min_size(start, STRIP_CELL)
             };
-            let current = duplicates.iter().position(|index| *index == review.index);
-            if std::mem::take(&mut review.scrolls)
-                && let Some(position) = current
-            {
+            if scrolls && let Some(position) = indexes.iter().position(|index| *index == current) {
                 ui.scroll_to_rect(cell(position), Some(egui::Align::Center));
             }
-            for (position, &index) in duplicates.iter().enumerate().take(last).skip(first) {
+            for (position, &index) in indexes.iter().enumerate().take(last).skip(first) {
                 shown.push(index);
                 let item = &photos.items[index];
                 let rect = cell(position);
                 let response = ui.interact(rect, ui.scope_id().with(index), Sense::click());
                 let name = item.candidate.name();
-                let choice = item.choice();
+                let badge = badge(index);
                 response.widget_info(|| {
                     let kind = egui::Role::RadioButton;
-                    egui::WidgetInfo::selected(kind, true, index == review.index, &name)
+                    egui::WidgetInfo::selected(kind, true, index == current, &name)
                 });
                 let texture = item.texture.as_ref();
-                let is_imported = choice != Choice::Skip;
-                paint_cell(ui, rect, texture, index == review.index, is_imported);
+                paint_cell(ui, rect, texture, index == current, badge.is_bright);
                 let corner = rect.left_bottom() + vec2(4.0, -4.0);
-                let (align, color) = (Align2::LEFT_BOTTOM, choice.color());
-                paint_badge(&ui.painter_at(rect), corner, align, choice.name(), color);
+                let (align, color) = (Align2::LEFT_BOTTOM, badge.color);
+                paint_badge(&ui.painter_at(rect), corner, align, badge.text, color);
                 if response.on_hover_text(name).clicked() {
                     clicked = Some(index);
                 }

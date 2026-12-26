@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use chrono::{Datelike, NaiveDateTime};
-use lumenark_catalog::{Catalog, Companion, NewFile, NewPhoto};
+use lumenark_catalog::{Catalog, Companion, KeptGroup, NewFile, NewPhoto};
 use lumenark_core::{
     CustomMetadataIssue, DescriptionTemplate, EditGraph, FolderId, ImageId, ImageRef,
     PerceptualHash, compute_file_hash,
@@ -100,6 +100,9 @@ pub struct ImportComparison {
     /// Files of the library that the user wants to keep next to a new photo, by the path of its
     /// [`crate::ImportCandidate`]. Only used for photos with [`DuplicateAction::KeepBoth`].
     pub kept_with: HashMap<PathBuf, Vec<PathBuf>>,
+    /// New photos that the user wants to keep next to each other, by the paths of their
+    /// [`crate::ImportCandidate`]s.
+    pub kept_together: Vec<Vec<PathBuf>>,
 }
 
 /// What to do with a photo that the library may have already.
@@ -320,6 +323,7 @@ impl ImportJob {
             Err(e) if !progress.is_cancelled() => return Err(e),
             _ => {}
         }
+        self.store_kept_together(&report.photos);
         report.is_cancelled = progress.is_cancelled();
         info!(
             added = report.added,
@@ -403,6 +407,38 @@ impl ImportJob {
             && let Err(e) = self.catalog.keep_with(stored, kept_with)
         {
             warn!(error = %e, "Failed to store which similar photos to keep");
+        }
+    }
+
+    /// Remember which of the imported photos all stay next to each other. This is only possible once
+    /// all of them are in the library. An import that continues later does it again with the others.
+    fn store_kept_together(&self, photos: &[ImportedPhoto]) {
+        let groups = &self.options.comparison.kept_together;
+        if groups.is_empty() {
+            return;
+        }
+        let imported: HashMap<_, _> = photos
+            .iter()
+            .map(|photo| (&photo.source, &photo.path))
+            .collect();
+        let find = |source: &PathBuf| {
+            let photo = self.catalog.find_by_path(imported.get(source)?);
+            photo.transpose()
+        };
+        let store = || {
+            let mut kept = Vec::new();
+            for group in groups {
+                let photos = group.iter().filter_map(find);
+                let photos = photos.map(|photo| photo.map(|photo| photo.id));
+                kept.push(KeptGroup {
+                    photos: photos.collect::<Result<_, _>>()?,
+                    earlier: Vec::new(),
+                });
+            }
+            self.catalog.resolve_similar(&[], &[], &kept)
+        };
+        if let Err(e) = store() {
+            warn!(error = %e, "Failed to store which new photos to keep");
         }
     }
 

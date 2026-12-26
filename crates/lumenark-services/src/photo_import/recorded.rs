@@ -75,6 +75,8 @@ impl ImportJobRun {
             ) => (ImportJobState::Interrupted, Some(e.to_string())),
             Err(e) => (ImportJobState::Failed, Some(e.to_string())),
         };
+        let photos = active.job().report().photos;
+        self.import.store_kept_together(&photos);
         let job = active.stop(state, problem)?;
         if let Err(e @ ServiceError::JobStore(_)) = result {
             return Err(e);

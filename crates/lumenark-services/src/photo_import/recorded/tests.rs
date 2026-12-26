@@ -243,6 +243,54 @@ fn test_chosen_duplicates_are_imported_once() {
     }
 }
 
+/// New photos have no file in the library before they are imported.
+#[test]
+fn test_new_photos_that_are_kept_together() {
+    let setup = Setup::new();
+    let [a, b, c] = setup.card();
+    let mut options = setup.options(false);
+    let missing = setup.path("card/missing.png");
+    options.comparison.kept_together = vec![vec![a, c, missing.clone()], vec![b, missing]];
+    let id = setup.create(&options);
+    setup.crash(id, Reached::Committed, 2);
+    let kept = || {
+        let decision = |name: &str| {
+            let photo = setup.path("library").join(name);
+            let photo = setup.catalog.find_by_path(&photo).unwrap().unwrap();
+            let kept = setup.catalog.kept_photos().unwrap();
+            let decisions = kept.of(&photo.file_hash).iter();
+            decisions.map(|kept| kept.decision).collect::<Vec<_>>()
+        };
+        ["a.png", "b.png"].map(decision)
+    };
+    assert_eq!(kept(), [Vec::<i64>::new(), Vec::new()]);
+    assert_eq!(setup.run(id).report().added, 3);
+    let [a, b] = kept();
+    assert_eq!((a.len(), b.len()), (1, 0));
+    let photo = setup.path("library/c.png");
+    let photo = setup.catalog.find_by_path(&photo).unwrap().unwrap();
+    let known = setup.catalog.kept_photos().unwrap();
+    assert_eq!(known.of(&photo.file_hash)[0].decision, a[0]);
+}
+
+#[test]
+fn test_identical_new_photos_that_are_kept() {
+    let setup = Setup::new();
+    let photos = ["a", "b"].map(|name| setup.photo(&format!("card/{name}.png"), 5));
+    let mut options = setup.options(false);
+    options.duplicates = photos
+        .iter()
+        .map(|photo| (photo.clone(), DuplicateAction::KeepBoth))
+        .collect();
+    options.comparison.kept_together = vec![photos.to_vec()];
+    let report = setup.run(setup.create(&options)).report();
+    assert_eq!((report.added, report.duplicates), (2, 0), "{report:?}");
+    let photo = setup.path("library/a.png");
+    let photo = setup.catalog.find_by_path(&photo).unwrap().unwrap();
+    let kept = setup.catalog.kept_photos().unwrap();
+    assert_eq!(kept.of(&photo.file_hash)[0].files, 2);
+}
+
 #[test]
 fn test_pairs_stay_together() {
     for (place, count) in [

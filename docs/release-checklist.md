@@ -41,6 +41,7 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] Photos can be dragged onto folders and keywords, and selected with Shift and Ctrl (Cmd on macOS)
 - [ ] Undo brings back a deleted folder and a removed photo
 - [ ] **Find similar photos…** in the Library shows a smaller copy next to its original. Replacing it keeps the edits, undo brings both back, and files only reach the trash if that was chosen. A burst that was kept is not found again, but **Show … kept before…** does
+- [ ] With **Look for similar photos** on, the import view finds a burst and a renamed copy on the same memory card with **Compare … with each other…**. Skipped photos are not imported, and the Library does not find those again that were kept together
 
 ## Develop
 

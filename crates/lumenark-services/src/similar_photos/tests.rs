@@ -196,3 +196,61 @@ fn test_kept_photos_are_not_similar() {
     assert!(groups[0].iter().all(|(_, was_kept)| !was_kept));
     assert_eq!(groups[0].len(), 3);
 }
+
+#[test]
+fn test_new_photos() {
+    let library_photo = photo;
+    let photo = |index, file_hash: &str, bits, is_raw| NewPhoto {
+        index,
+        file_hash: file_hash.into(),
+        hash: hash(bits),
+        is_raw,
+    };
+    let photos = [
+        photo(0, "jpeg", 0..3, false),
+        photo(1, "raw", 0..0, true),
+        photo(2, "other", 100..250, false),
+        photo(3, "small", 0..20, false),
+        photo(5, "other", 100..250, false),
+        photo(6, "alone", 60..200, false),
+    ];
+    let progress = ImportProgress::default();
+    let kept = KeptPhotos::default();
+    let is_pair = |a: usize, b: usize| [a.min(b), a.max(b)] == [0, 1];
+    let find = |photos: &[NewPhoto], kept| {
+        let groups = group_new_photos(photos, kept, is_pair, &progress).unwrap();
+        let groups = groups.into_iter().map(|group| {
+            let photos = group.into_iter();
+            photos
+                .map(|photo| (photo.index, photo.has_same_content))
+                .collect::<Vec<_>>()
+        });
+        groups.collect::<Vec<_>>()
+    };
+    let similar = vec![(1, false), (0, false), (3, false)];
+    assert_eq!(find(&photos, &kept), [similar, vec![(2, true), (5, true)]]);
+    // Both files of a shot without anything else are no question.
+    assert!(find(&photos[..3], &kept).is_empty());
+
+    // The user decided about these contents before, and removed them from the library.
+    let catalog = Catalog::in_memory().unwrap();
+    let ids = ["jpeg", "small"].map(|hash| {
+        let name = format!("{hash}.jpg");
+        library_photo(&catalog, &name, [6, 4], hash).id
+    });
+    let group = lumenark_catalog::KeptGroup {
+        photos: ids.to_vec(),
+        earlier: Vec::new(),
+    };
+    catalog.resolve_similar(&[], &[], &[group]).unwrap();
+    let known = catalog.kept_photos().unwrap();
+    let both = [
+        photo(0, "jpeg", 0..3, false),
+        photo(3, "small", 0..20, false),
+    ];
+    assert_eq!(find(&both, &kept).len(), 1);
+    assert!(find(&both, &known).is_empty());
+
+    progress.cancel();
+    assert!(group_new_photos(&both, &kept, is_pair, &progress).is_none());
+}

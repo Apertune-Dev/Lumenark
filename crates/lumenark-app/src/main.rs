@@ -31,6 +31,7 @@ mod import;
 mod import_duplicates;
 mod import_history;
 mod import_presets;
+mod import_similar;
 mod import_view;
 mod layer_templates;
 mod layer_thumbnails;
