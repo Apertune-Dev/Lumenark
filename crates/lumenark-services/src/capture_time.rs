@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use chrono::{Datelike, NaiveDateTime, TimeDelta};
-use lumenark_catalog::{Catalog, LibraryChange, PhotoValue};
-use lumenark_core::ImageId;
+use lumenark_catalog::{CaptureTimeUpdate, Catalog, LibraryChange, PhotoValue};
+use lumenark_core::{CaptureTimeDetails, CaptureTimeProvenance, ImageId, ImageRef};
 
 use crate::error::ServiceError;
 use crate::library::Library;
@@ -65,43 +65,181 @@ impl Library {
             .filter(|t| is_new(t))
             .count();
 
-        let paths = ids.iter().filter_map(|id| Some(&self.image(*id)?.path));
-        let paths: HashSet<_> = paths.collect();
-        let same_shots = self.images().iter();
-        let same_shots = same_shots.filter(|image| paths.contains(&image.path));
-        let same_shots: Vec<_> = same_shots.map(|image| image.id).collect();
-
-        let mut times = Vec::new();
-        let mut changes = Vec::new();
-        for time in self.preview_times(&same_shots, change) {
-            if let (Some(new), Some(image)) = (time.new, self.image(time.photo))
-                && time.new != time.old
-            {
-                times.push((time.photo, new));
-                changes.push(LibraryChange::Value {
-                    image: time.photo,
-                    before: PhotoValue::CaptureTime {
-                        time: time.old,
-                        is_known: image.has_capture_time,
-                    },
-                    after: PhotoValue::CaptureTime {
-                        time: time.new,
-                        is_known: true,
-                    },
-                });
+        let mut edits = Vec::new();
+        for time in self.preview_times(&self.same_shot_ids(ids), change) {
+            let (Some(new), Some(image)) = (time.new, self.image(time.photo)) else {
+                continue;
+            };
+            if time.new == time.old {
+                continue;
+            }
+            let mut details = user_details(image);
+            if let Some(old) = time.old {
+                details.mark_user(old, image.has_capture_time);
+            } else {
+                details.provenance = CaptureTimeProvenance::User;
+            }
+            let update = CaptureTimeUpdate {
+                time: new,
+                is_known: true,
+                details: Some(details),
+            };
+            if let Some(edit) = edited_time(image, update) {
+                edits.push(edit);
             }
         }
-        catalog.set_capture_times(&times)?;
-        for (id, time) in times {
-            self.update(&[id], |image| {
-                image.captured_at = Some(time);
-                image.has_capture_time = true;
+        self.apply_time_edits(catalog, edits, "Capture time")?;
+        Ok(count)
+    }
+
+    /// Change the numeric offset without changing local clock readings, including virtual copies.
+    pub fn change_offset(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+        offset_seconds: Option<i32>,
+    ) -> Result<usize, ServiceError> {
+        let mut edits = Vec::new();
+        for id in self.same_shot_ids(ids) {
+            let Some(image) = self.image(id) else {
+                continue;
+            };
+            let Some(time) = image.captured_at else {
+                continue;
+            };
+            let mut details = user_details(image);
+            details.mark_user(time, image.has_capture_time);
+            details.set_offset(offset_seconds);
+            let update = CaptureTimeUpdate {
+                time,
+                is_known: image.has_capture_time,
+                details: Some(details),
+            };
+            if let Some(edit) = edited_time(image, update) {
+                edits.push(edit);
+            }
+        }
+        let count = edits.iter().filter(|edit| ids.contains(&edit.id)).count();
+        self.apply_time_edits(catalog, edits, "Capture time offset")?;
+        Ok(count)
+    }
+
+    /// Restore the original file values, including their known/estimated flags and virtual copies.
+    pub fn reset_capture_times(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+    ) -> Result<usize, ServiceError> {
+        let mut edits = Vec::new();
+        for id in self.same_shot_ids(ids) {
+            let Some(image) = self.image(id) else {
+                continue;
+            };
+            let Some(details) = &image.capture_time_details else {
+                continue;
+            };
+            let (Some(original), Some(reset)) = (details.original.clone(), details.reset()) else {
+                continue;
+            };
+            let update = CaptureTimeUpdate {
+                time: original.local,
+                is_known: original.has_capture_time,
+                details: Some(reset),
+            };
+            if let Some(edit) = edited_time(image, update) {
+                edits.push(edit);
+            }
+        }
+        let count = edits.iter().filter(|edit| ids.contains(&edit.id)).count();
+        self.apply_time_edits(catalog, edits, "Reset capture time")?;
+        Ok(count)
+    }
+
+    fn same_shot_ids(&self, ids: &[ImageId]) -> Vec<ImageId> {
+        let paths = ids.iter().filter_map(|id| Some(&self.image(*id)?.path));
+        let paths: HashSet<_> = paths.collect();
+        self.images()
+            .iter()
+            .filter(|image| paths.contains(&image.path))
+            .map(|image| image.id)
+            .collect()
+    }
+
+    fn apply_time_edits(
+        &mut self,
+        catalog: &Catalog,
+        edits: Vec<EditedTime>,
+        name: &'static str,
+    ) -> Result<(), ServiceError> {
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let changes = edits
+            .iter()
+            .map(|edit| LibraryChange::Value {
+                image: edit.id,
+                before: edit.before.clone(),
+                after: updated_value(&edit.update),
+            })
+            .collect();
+        let updates: Vec<_> = edits
+            .into_iter()
+            .map(|edit| (edit.id, edit.update))
+            .collect();
+        catalog.set_capture_times(&updates)?;
+        for (id, update) in &updates {
+            self.update(&[*id], |image| {
+                image.captured_at = Some(update.time);
+                image.has_capture_time = update.is_known;
+                image.capture_time_details = update.details.clone();
             });
         }
         self.sort();
-        self.record(catalog, "Capture time", changes);
-        Ok(count)
+        self.record(catalog, name, changes);
+        Ok(())
     }
+}
+
+struct EditedTime {
+    id: ImageId,
+    before: PhotoValue,
+    update: CaptureTimeUpdate,
+}
+
+fn capture_value(image: &ImageRef) -> PhotoValue {
+    PhotoValue::CaptureTime {
+        time: image.captured_at,
+        is_known: image.has_capture_time,
+        details: image.capture_time_details.clone().map(Box::new),
+    }
+}
+
+fn updated_value(update: &CaptureTimeUpdate) -> PhotoValue {
+    PhotoValue::CaptureTime {
+        time: Some(update.time),
+        is_known: update.is_known,
+        details: update.details.clone().map(Box::new),
+    }
+}
+
+fn edited_time(image: &ImageRef, update: CaptureTimeUpdate) -> Option<EditedTime> {
+    let before = capture_value(image);
+    (before != updated_value(&update)).then_some(EditedTime {
+        id: image.id,
+        before,
+        update,
+    })
+}
+
+fn user_details(image: &ImageRef) -> CaptureTimeDetails {
+    image.capture_time_details.clone().unwrap_or_else(|| {
+        let provenance = if image.has_capture_time {
+            CaptureTimeProvenance::Legacy
+        } else {
+            CaptureTimeProvenance::FileModified
+        };
+        CaptureTimeDetails::new(provenance)
+    })
 }
 
 #[cfg(test)]
@@ -178,6 +316,90 @@ mod tests {
         let loaded = Library::load(&catalog).unwrap();
         assert_eq!(times(&loaded, &ids), expected);
         assert_eq!(order(&loaded), order(&library));
+    }
+
+    #[test]
+    fn test_details_offset_undo_and_reset_after_reload() {
+        let (catalog, _, ids) = library(&[Some("2025-05-01 10:00:00")]);
+        let id = ids[0];
+        let original_time = time("2025-05-01 10:00:00");
+        let original = CaptureTimeDetails::from_source(
+            original_time,
+            true,
+            Some(7_200),
+            Some("Europe/Helsinki".into()),
+            CaptureTimeProvenance::Exif,
+            "original raw".into(),
+        );
+        catalog
+            .set_capture_times(&[(
+                id,
+                CaptureTimeUpdate {
+                    time: original_time,
+                    is_known: true,
+                    details: Some(original.clone()),
+                },
+            )])
+            .unwrap();
+        let copy = catalog.create_variant(id).unwrap().id;
+        let mut library = Library::load(&catalog).unwrap();
+
+        let moved = TimeChange::Move(TimeDelta::hours(2));
+        assert_eq!(library.change_times(&catalog, &ids, moved).unwrap(), 1);
+        for photo in [id, copy] {
+            let image = library.image(photo).unwrap();
+            let details = image.capture_time_details.as_ref().unwrap();
+            assert_eq!(details.offset_seconds, Some(7_200));
+            assert_eq!(details.zone_name.as_deref(), Some("Europe/Helsinki"));
+            assert_eq!(details.provenance, CaptureTimeProvenance::User);
+            assert_eq!(details.original.as_ref().unwrap().local, original_time);
+        }
+        library.undo(&catalog).unwrap();
+        assert_eq!(
+            library.image(id).unwrap().capture_time_details,
+            Some(original.clone())
+        );
+        library.redo(&catalog).unwrap();
+
+        assert_eq!(
+            library.change_offset(&catalog, &ids, Some(19_800)).unwrap(),
+            1
+        );
+        for photo in [id, copy] {
+            let image = library.image(photo).unwrap();
+            assert_eq!(image.captured_at, Some(time("2025-05-01 12:00:00")));
+            let details = image.capture_time_details.as_ref().unwrap();
+            assert_eq!(details.offset_seconds, Some(19_800));
+            assert_eq!(details.zone_name, None);
+            assert_eq!(details.original.as_ref().unwrap().local, original_time);
+        }
+        library.undo(&catalog).unwrap();
+        assert_eq!(
+            library
+                .image(copy)
+                .unwrap()
+                .capture_time_details
+                .as_ref()
+                .unwrap()
+                .offset_seconds,
+            Some(7_200)
+        );
+        library.redo(&catalog).unwrap();
+
+        // Undo history is intentionally in-memory; the edited values and original are not.
+        let mut loaded = Library::load(&catalog).unwrap();
+        assert_eq!(loaded.reset_capture_times(&catalog, &ids).unwrap(), 1);
+        for photo in [id, copy] {
+            let image = loaded.image(photo).unwrap();
+            assert_eq!(image.captured_at, Some(original_time));
+            assert!(image.has_capture_time);
+            assert_eq!(image.capture_time_details, Some(original.clone()));
+        }
+        let loaded = Library::load(&catalog).unwrap();
+        assert_eq!(
+            loaded.image(copy).unwrap().capture_time_details,
+            Some(original)
+        );
     }
 
     #[test]

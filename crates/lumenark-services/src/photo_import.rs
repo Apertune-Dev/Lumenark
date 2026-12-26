@@ -23,7 +23,7 @@ use tracing::{info, warn};
 
 use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
-use crate::import::{capture_time, library_format};
+use crate::import::{capture_time_with_details, library_format};
 use crate::import_jobs::{ActiveJob, ImportOutcome, ImportStep, StoringStep};
 use crate::look_library::starting_profile;
 use crate::pairs::{fill_missing, pair_files};
@@ -593,7 +593,14 @@ impl ImportJob {
         let format = library_format(source)?;
         let info = photo_info(source)?;
         let mut found = find_metadata(source, &info);
-        let captured_at = capture_time(source, found.metadata.captured_at);
+        let (captured_at, has_capture_time, details) = capture_time_with_details(
+            source,
+            found.metadata.captured_at,
+            found.metadata.capture_time_is_estimated,
+            found.metadata.capture_time_details.take(),
+        );
+        found.metadata.capture_time_is_estimated = captured_at.is_some() && !has_capture_time;
+        found.metadata.capture_time_details = details;
         let file_hash = hash_file(source, progress)?;
 
         let (same, with_companion) = if keeps_both {
@@ -657,6 +664,8 @@ impl ImportJob {
             let path = stored.path.clone();
             let mut image = ImageRef::new(path, width, height, format, file_hash.clone());
             image.captured_at = captured_at;
+            image.has_capture_time = has_capture_time;
+            image.capture_time_details = found.metadata.capture_time_details.clone();
             image.camera = Some(camera_info(&info.shot));
             report.with_sidecar += usize::from(found.has_sidecar);
             report.failed_sidecars.extend(found.failed.take());
@@ -731,12 +740,17 @@ impl ImportJob {
             return Err(ServiceError::DifferentKind(photo.to_path_buf()));
         }
         let info = photo_info(source)?;
-        let stored_time = info.exif.captured_at;
-        let has_capture_time = stored_time.is_some() || existing.has_capture_time;
-        let captured_at = if has_capture_time {
-            stored_time.or(existing.captured_at)
+        let mut found = find_metadata(source, &info);
+        let (file_time, file_is_known, file_details) = capture_time_with_details(
+            source,
+            found.metadata.captured_at,
+            found.metadata.capture_time_is_estimated,
+            found.metadata.capture_time_details.take(),
+        );
+        let organize_time = if file_is_known || !existing.has_capture_time {
+            file_time
         } else {
-            capture_time(source, None)
+            existing.captured_at
         };
         let file_hash = hash_file(source, progress)?;
         let name = source.file_stem().unwrap_or_default();
@@ -746,15 +760,16 @@ impl ImportJob {
             outcome: ImportOutcome::Replaced,
             is_chosen: true,
         };
-        let stored = self.store_file(source, name, captured_at, plan, progress)?;
+        let stored = self.store_file(source, name, organize_time, plan, progress)?;
         let (width, height) = info.size;
         let file = NewFile {
             path: stored.path.clone(),
             format,
             file_hash: file_hash.clone(),
             size: [width, height],
-            captured_at,
-            has_capture_time,
+            captured_at: file_time,
+            has_capture_time: file_is_known,
+            capture_time_details: file_details,
             camera: camera_info(&info.shot),
         };
         if let Err(e) = self.catalog.replace_file(photo, &file) {
@@ -1387,6 +1402,14 @@ mod tests {
         RgbImage::from_pixel(12, 8, Rgb([2; 3]))
             .save(&larger)
             .unwrap();
+        std::fs::write(
+            setup.path("card/b.png.xmp"),
+            r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"
+             photoshop:DateCreated="2020-01-02T03:04:05+02:00"/>
+            </rdf:RDF>"#,
+        )
+        .unwrap();
         let options = |choices: &[(&PathBuf, DuplicateAction)]| {
             let choices = choices
                 .iter()
@@ -1419,6 +1442,18 @@ mod tests {
             assert_eq!(photo.file_hash, compute_file_hash(&new).unwrap());
             assert_eq!(photo.filename, "b.png");
             assert_eq!(photo.camera, Some(lumenark_core::CameraInfo::default()));
+            let expected = chrono::NaiveDate::from_ymd_opt(2020, 1, 2)
+                .unwrap()
+                .and_hms_opt(3, 4, 5)
+                .unwrap();
+            assert_eq!(photo.captured_at, Some(expected));
+            assert!(photo.has_capture_time);
+            let details = photo.capture_time_details.unwrap();
+            assert_eq!(details.offset_seconds, Some(7_200));
+            assert_eq!(
+                details.provenance,
+                lumenark_core::CaptureTimeProvenance::Xmp
+            );
         }
         let (photo, stored) = setup.catalog.get_image(id).unwrap();
         assert_eq!((photo.rating, stored), (4, graph));
@@ -1432,6 +1467,105 @@ mod tests {
         assert_eq!((report.replaced, report.failed.len()), (0, 1));
         assert!(another.exists());
         assert!(!setup.path("library/c.png").exists());
+    }
+
+    #[test]
+    fn test_replacement_capture_time_is_decided_per_variant() {
+        use lumenark_core::{CaptureTimeDetails, CaptureTimeProvenance};
+
+        let setup = Setup::new();
+        let old = setup.photo("old/a.png", 1);
+        setup.import(setup.options("old"));
+        let first = setup.catalog.find_by_path(&old).unwrap().unwrap();
+        let second = setup.catalog.create_variant(first.id).unwrap();
+        let third = setup.catalog.create_variant(first.id).unwrap();
+        let initial = first.captured_at.unwrap();
+
+        let known = initial + chrono::TimeDelta::days(1);
+        let first_details = CaptureTimeDetails::from_source(
+            known,
+            true,
+            Some(7_200),
+            None,
+            CaptureTimeProvenance::Exif,
+            "known".into(),
+        );
+        setup
+            .catalog
+            .set_capture_times(&[(
+                first.id,
+                lumenark_catalog::CaptureTimeUpdate {
+                    time: known,
+                    is_known: true,
+                    details: Some(first_details.clone()),
+                },
+            )])
+            .unwrap();
+
+        let user_estimated = initial + chrono::TimeDelta::days(2);
+        let mut user_details = CaptureTimeDetails::from_source(
+            user_estimated,
+            false,
+            None,
+            None,
+            CaptureTimeProvenance::FileModified,
+            "user mtime".into(),
+        );
+        user_details.mark_user(user_estimated, false);
+        user_details.set_offset(Some(3_600));
+        setup
+            .catalog
+            .set_capture_times(&[(
+                third.id,
+                lumenark_catalog::CaptureTimeUpdate {
+                    time: user_estimated,
+                    is_known: false,
+                    details: Some(user_details.clone()),
+                },
+            )])
+            .unwrap();
+
+        let replacement = setup.photo("card/b.png", 9);
+        let replacement_time = initial + chrono::TimeDelta::days(3);
+        let replacement_details = CaptureTimeDetails::from_source(
+            replacement_time,
+            false,
+            None,
+            None,
+            CaptureTimeProvenance::FileModified,
+            "replacement mtime".into(),
+        );
+        let metadata = lumenark_catalog::PhotoMetadata {
+            captured_at: Some(replacement_time),
+            capture_time_details: Some(replacement_details.clone()),
+            capture_time_is_estimated: true,
+            ..lumenark_catalog::PhotoMetadata::default()
+        };
+        let sidecar = crate::xmp::update(None, &metadata, lumenark_core::ImageId::new()).unwrap();
+        std::fs::write(setup.path("card/b.png.xmp"), sidecar).unwrap();
+        let options = ImportOptions {
+            duplicates: [(replacement.clone(), DuplicateAction::Replace(old.clone()))]
+                .into_iter()
+                .collect(),
+            ..setup.options_to("card", true)
+        };
+        let report = setup.import(options);
+        assert_eq!((report.replaced, report.failed.len()), (1, 0), "{report:?}");
+
+        let stored = setup.catalog.image(first.id).unwrap();
+        assert_eq!(stored.captured_at, Some(known));
+        assert!(stored.has_capture_time);
+        assert_eq!(stored.capture_time_details, Some(first_details));
+
+        let stored = setup.catalog.image(second.id).unwrap();
+        assert_eq!(stored.captured_at, Some(replacement_time));
+        assert!(!stored.has_capture_time);
+        assert_eq!(stored.capture_time_details, Some(replacement_details));
+
+        let stored = setup.catalog.image(third.id).unwrap();
+        assert_eq!(stored.captured_at, Some(user_estimated));
+        assert!(!stored.has_capture_time);
+        assert_eq!(stored.capture_time_details, Some(user_details));
     }
 
     #[test]
@@ -2034,17 +2168,51 @@ mod tests {
     }
 
     #[test]
+    fn test_description_refresh_skips_a_replacement_file() {
+        let setup = Setup::new();
+        let path = setup.photo("a.png", 1);
+        let original_hash = compute_file_hash(&path).unwrap();
+        let mut image = ImageRef::new(
+            path.clone(),
+            6,
+            4,
+            lumenark_core::ImageFormat::Png,
+            original_hash,
+        );
+        image.captured_at = Some(chrono::DateTime::UNIX_EPOCH.naive_utc());
+        image.has_capture_time = true;
+        setup.catalog.insert_image(&image).unwrap();
+        RgbImage::from_pixel(6, 4, Rgb([2; 3])).save(&path).unwrap();
+
+        let is_cancelled = std::sync::atomic::AtomicBool::new(false);
+        assert_eq!(
+            crate::read_missing_descriptions(&setup.catalog, &is_cancelled).unwrap(),
+            0
+        );
+        let stored = setup.catalog.image(image.id).unwrap();
+        assert_eq!(stored.captured_at, image.captured_at);
+        assert_eq!(stored.capture_time_details, None);
+        assert_eq!(
+            setup
+                .catalog
+                .photos_without_description(None, 9)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn test_descriptions_of_older_versions_are_read_later() {
         let setup = Setup::new();
         let paths = [setup.photo("a.png", 1), setup.path("missing.png")];
         for path in &paths {
-            let image = ImageRef::new(
-                path.clone(),
-                6,
-                4,
-                lumenark_core::ImageFormat::Png,
-                "hash".into(),
-            );
+            let hash = if path.exists() {
+                compute_file_hash(path).unwrap()
+            } else {
+                "hash".into()
+            };
+            let image = ImageRef::new(path.clone(), 6, 4, lumenark_core::ImageFormat::Png, hash);
             setup.catalog.insert_image(&image).unwrap();
         }
         let read = |is_cancelled| {

@@ -5,7 +5,9 @@
 use std::collections::HashMap;
 
 use chrono::NaiveDateTime;
-use lumenark_core::{Description, EditGraph, Flag, ImageId, Keyword, KeywordId};
+use lumenark_core::{
+    CaptureTimeDetails, Description, EditGraph, Flag, ImageId, Keyword, KeywordId,
+};
 use rusqlite::{OptionalExtension, params};
 
 use crate::error::CatalogError;
@@ -24,6 +26,11 @@ pub struct PhotoMetadata {
     pub description: Description,
     /// `None` if neither the camera nor another application stored it.
     pub captured_at: Option<NaiveDateTime>,
+    /// Offset, zone, provenance, and original value for `captured_at`.
+    pub capture_time_details: Option<CaptureTimeDetails>,
+    /// Whether the value is an mtime/estimated value rather than a stored capture time.
+    /// Defaults to false so older metadata constructors keep their known-time meaning.
+    pub capture_time_is_estimated: bool,
 }
 
 impl PhotoMetadata {
@@ -165,14 +172,26 @@ impl Catalog {
     ) -> Result<(), CatalogError> {
         let label = metadata.label.map(lumenark_core::ColorLabel::as_str);
         let (description, captured_at) = (&metadata.description, metadata.captured_at);
+        let details = metadata
+            .capture_time_details
+            .as_ref()
+            .map(CaptureTimeDetails::to_json)
+            .transpose()?;
         let rating = metadata.rating.min(lumenark_core::MAX_RATING);
         let changed = self.conn.execute(
             "UPDATE images SET rating = ?1, label = ?2, flag = ?3, title = ?4, caption = ?5,
                  copyright = ?6, creator = ?7, latitude = ?8, longitude = ?9,
                  captured_at = COALESCE(?10, captured_at),
-                 has_capture_time = has_capture_time OR ?10 IS NOT NULL,
-                 location_is_removed = ?11, is_described = 1
-             WHERE id = ?12",
+                 capture_time_details = CASE
+                     WHEN ?10 IS NOT NULL AND ?11 IS NULL THEN NULL
+                     ELSE COALESCE(?11, capture_time_details)
+                 END,
+                 has_capture_time = CASE
+                     WHEN ?10 IS NULL THEN has_capture_time
+                     ELSE ?14 = 0
+                 END,
+                 location_is_removed = ?12, is_described = 1
+             WHERE id = ?13",
             params![
                 rating,
                 label,
@@ -184,8 +203,10 @@ impl Catalog {
                 description.location.map(|[latitude, _]| latitude),
                 description.location.map(|[_, longitude]| longitude),
                 captured_at.map(|time| time.format(CAPTURE_TIME).to_string()),
+                details,
                 description.location_is_removed,
-                id.to_string()
+                id.to_string(),
+                metadata.capture_time_is_estimated,
             ],
         )?;
         if changed == 0 {
@@ -348,6 +369,8 @@ mod tests {
                 ..Description::default()
             },
             captured_at: chrono::DateTime::UNIX_EPOCH.naive_utc().into(),
+            capture_time_details: None,
+            capture_time_is_estimated: false,
         };
         catalog.replace_metadata(id, &metadata).unwrap();
         let (image, _) = catalog.get_image(id).unwrap();

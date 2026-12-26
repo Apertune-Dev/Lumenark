@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+use crate::capture_time::CaptureTimeDetails;
 use crate::description::Description;
 use crate::library::{ColorLabel, Flag};
 
@@ -240,12 +241,15 @@ pub struct ImageRef {
     pub file_hash: String,
     /// When the image was imported into the catalog.
     pub imported_at: DateTime<Utc>,
-    /// When the photo was taken, in the time zone of the camera. The modification
-    /// time of the file if the camera did not store it.
+    /// Effective local reading of when the photo was taken, without converting it to UTC. The
+    /// modification time of the file if the camera did not store it.
     pub captured_at: Option<NaiveDateTime>,
     /// Whether the camera or another application stored the capture time.
     #[serde(default)]
     pub has_capture_time: bool,
+    /// Offset, zone, provenance, and original value. `None` for legacy rows not enriched yet.
+    #[serde(default)]
+    pub capture_time_details: Option<CaptureTimeDetails>,
     /// Camera/lens metadata read from the file. `None` if it has not been read yet.
     #[serde(default)]
     pub camera: Option<CameraInfo>,
@@ -292,6 +296,7 @@ impl ImageRef {
             imported_at: Utc::now(),
             captured_at: None,
             has_capture_time: false,
+            capture_time_details: None,
             camera: None,
             description: Description::default(),
             rating: 0,

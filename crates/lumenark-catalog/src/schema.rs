@@ -25,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     FOCUS,
     AUDIT_LOG,
     CAMERA_INFO,
+    CAPTURE_TIME_DETAILS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -334,6 +335,22 @@ CREATE INDEX idx_audit_log_id ON audit_log(id DESC);
 /// attempted, even when every field is null.
 const CAMERA_INFO: &str = "ALTER TABLE images ADD COLUMN camera TEXT;";
 
+/// Version 16: numeric offset, zone, provenance, and original capture time, as versioned JSON.
+///
+/// NULL means that a legacy row has not been enriched. User-owned detail changes mark sidecars as
+/// dirty; the explicit capture-time edit path also marks them, including the first such edit.
+const CAPTURE_TIME_DETAILS: &str = "
+ALTER TABLE images ADD COLUMN capture_time_details TEXT;
+
+CREATE TRIGGER sidecar_capture_time_details
+AFTER UPDATE OF capture_time_details ON images
+WHEN OLD.capture_time_details IS NOT NEW.capture_time_details AND NEW.has_own_description
+BEGIN
+    INSERT INTO sidecars (image_id) VALUES (NEW.id)
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -481,6 +498,35 @@ mod tests {
             )
             .unwrap();
         assert!(unread);
+    }
+
+    #[test]
+    fn test_capture_time_migration_preserves_legacy_values() {
+        let conn = Connection::open_in_memory().unwrap();
+        apply(&conn, &MIGRATIONS[..15], 0).unwrap();
+        conn.execute(
+            "INSERT INTO images (id, path, filename, width, height, format, file_hash,
+                 imported_at, edit_graph, captured_at, has_capture_time)
+             VALUES ('id', '/a.jpg', 'a.jpg', 3, 2, 'jpeg', 'h', 't', 'e',
+                 '2025-05-01T10:30:00', 1)",
+            [],
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        assert_eq!(check_version(&conn).unwrap(), 16);
+        let row: (String, bool, Option<String>) = conn
+            .query_row(
+                "SELECT captured_at, has_capture_time, capture_time_details
+                 FROM images WHERE id = 'id'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row.0, "2025-05-01T10:30:00");
+        assert!(row.1);
+        assert_eq!(row.2, None);
     }
 
     #[test]

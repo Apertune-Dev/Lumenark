@@ -7,7 +7,10 @@ use std::path::Path;
 use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
 use image::metadata::Orientation as FileOrientation;
-use lumenark_core::{FocusInfo, LensProfile, MetadataParts, is_same_location};
+use lumenark_core::{
+    CaptureTimeDetails, CaptureTimeProvenance, FocusInfo, LensProfile, MetadataParts,
+    format_utc_offset, is_same_location, parse_utc_offset,
+};
 
 use crate::lens::Shot;
 
@@ -151,10 +154,18 @@ impl Metadata {
         result.xmp = xmp;
         result.exif = self.exif.clone().and_then(without_blocks);
         if let Some(exif) = &mut result.exif
+            && !current.capture_time_is_estimated
             && let Some(time) = current.captured_at
             && ExifInfo::read(exif.clone()).is_outdated(Kind::Time, current)
         {
-            replace_time(exif, time);
+            replace_time(
+                exif,
+                time,
+                current
+                    .capture_time_details
+                    .as_ref()
+                    .and_then(|details| details.offset_seconds),
+            );
         }
         let Some(exif) = &result.exif else {
             return result;
@@ -163,7 +174,8 @@ impl Metadata {
         let is_kept = |tag| {
             let kind = kind_of(tag);
             let is_chosen = match kind {
-                Kind::Camera | Kind::Time => parts.camera,
+                Kind::Camera => parts.camera,
+                Kind::Time => parts.camera && !current.capture_time_is_estimated,
                 Kind::Title | Kind::Description => parts.description,
                 Kind::Copyright | Kind::Creator => parts.copyright,
                 Kind::Keywords => parts.keywords,
@@ -351,6 +363,10 @@ fn without_blocks(mut exif: Vec<u8>) -> Option<Vec<u8>> {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ExifInfo {
     pub captured_at: Option<NaiveDateTime>,
+    /// Offset and original lexical value associated with `captured_at`.
+    pub capture_time_details: Option<CaptureTimeDetails>,
+    /// Whether export should carry the value as estimated XMP rather than EXIF capture time.
+    pub capture_time_is_estimated: bool,
     pub camera_maker: Option<String>,
     pub camera: Option<String>,
     /// Latitude and longitude in degrees.
@@ -407,6 +423,18 @@ impl ExifInfo {
                 && (*latitude != 0.0 || *longitude != 0.0)
         };
         let location = latitude.zip(longitude).map(|(a, b)| [a, b]);
+        let capture = capture_time(&exif);
+        let captured_at = capture.as_ref().map(|capture| capture.local);
+        let capture_time_details = capture.map(|capture| {
+            CaptureTimeDetails::from_source(
+                capture.local,
+                true,
+                capture.offset_seconds,
+                None,
+                CaptureTimeProvenance::Exif,
+                capture.raw,
+            )
+        });
         Self {
             camera_maker: text(exif::Tag::Make),
             camera: text(exif::Tag::Model),
@@ -416,7 +444,9 @@ impl ExifInfo {
             copyright: text(exif::Tag::Copyright),
             description: text(exif::Tag::ImageDescription),
             rating: find(RATING).and_then(|value| u8::try_from(value.get_uint(0)?).ok()),
-            captured_at: capture_time(&exif),
+            captured_at,
+            capture_time_details,
+            capture_time_is_estimated: false,
             iso: find(exif::Tag::PhotographicSensitivity)
                 .and_then(|value| Some(value.get_uint(0)? as f32))
                 .filter(|iso| *iso > 0.0),
@@ -439,7 +469,15 @@ impl ExifInfo {
             Kind::Time => {
                 let seconds = |time: NaiveDateTime| time.and_utc().timestamp();
                 let new = current.captured_at.map(seconds);
-                new.is_some() && self.captured_at.map(seconds) != new
+                let time_changed = new.is_some() && self.captured_at.map(seconds) != new;
+                let offset_changed = new.is_some()
+                    && current.capture_time_details.as_ref().is_some_and(|new| {
+                        self.capture_time_details
+                            .as_ref()
+                            .and_then(|old| old.offset_seconds)
+                            != new.offset_seconds
+                    });
+                time_changed || offset_changed
             }
             Kind::Camera | Kind::Keywords => false,
         }
@@ -568,28 +606,57 @@ fn rewrite(exif: &exif::Exif, is_kept: impl Fn(exif::Tag) -> bool) -> Option<Vec
     Some(content.into_inner())
 }
 
-/// When a photo was taken, according to its EXIF data. `None` if this is missing or
-/// not a real date, as with a camera whose clock was never set.
-fn capture_time(exif: &exif::Exif) -> Option<NaiveDateTime> {
-    let read =
-        |tag| {
-            let field = exif.get_field(tag, exif::In::PRIMARY)?;
-            let exif::Value::Ascii(texts) = &field.value else {
-                return None;
-            };
-            let time = exif::DateTime::from_ascii(texts.first()?).ok()?;
-            NaiveDate::from_ymd_opt(time.year.into(), time.month.into(), time.day.into())?
-                .and_hms_opt(time.hour.into(), time.minute.into(), time.second.into())
-        };
-    read(exif::Tag::DateTimeOriginal).or_else(|| read(exif::Tag::DateTime))
+/// What EXIF stored about the capture time.
+struct ExifCaptureTime {
+    local: NaiveDateTime,
+    offset_seconds: Option<i32>,
+    raw: String,
 }
 
-/// Replace all dates in place, and state that their time zones are unknown.
+/// When a photo was taken, according to its EXIF data. `None` if this is missing or
+/// not a real date, as with a camera whose clock was never set.
+fn capture_time(exif: &exif::Exif) -> Option<ExifCaptureTime> {
+    let ascii = |tag| {
+        let field = exif.get_field(tag, exif::In::PRIMARY)?;
+        let exif::Value::Ascii(texts) = &field.value else {
+            return None;
+        };
+        let text = String::from_utf8_lossy(texts.first()?);
+        Some(text.trim_matches('\0').to_string())
+    };
+    let read = |tag| {
+        let raw = ascii(tag)?;
+        let time = exif::DateTime::from_ascii(raw.as_bytes()).ok()?;
+        let local = NaiveDate::from_ymd_opt(time.year.into(), time.month.into(), time.day.into())?
+            .and_hms_opt(time.hour.into(), time.minute.into(), time.second.into())?;
+        Some((local, raw))
+    };
+    let (local, date_raw, offset_tag) = read(exif::Tag::DateTimeOriginal)
+        .map(|(local, raw)| (local, raw, exif::Tag::OffsetTimeOriginal))
+        .or_else(|| {
+            read(exif::Tag::DateTime).map(|(local, raw)| (local, raw, exif::Tag::OffsetTime))
+        })?;
+    let offset_raw = ascii(offset_tag);
+    let offset_seconds = offset_raw.as_deref().and_then(parse_utc_offset);
+    let raw = match offset_raw {
+        Some(offset) if !offset.trim().is_empty() => format!("{date_raw} {offset}"),
+        _ => date_raw,
+    };
+    Some(ExifCaptureTime {
+        local,
+        offset_seconds,
+        raw,
+    })
+}
+
+/// Replace all dates in place, and write the known numeric offset or state that it is unknown.
 ///
-/// Damaged and missing dates stay as they are.
-fn replace_time(exif: &mut [u8], time: NaiveDateTime) {
+/// Damaged and missing dates stay as they are. Missing offset fields are not added, because moving
+/// data would break manufacturer notes that refer to positions.
+fn replace_time(exif: &mut [u8], time: NaiveDateTime, offset_seconds: Option<i32>) {
     const DETAILS: u16 = 0x8769;
     let time = time.format("%Y:%m:%d %H:%M:%S").to_string();
+    let offset = offset_seconds.and_then(format_utc_offset);
     // The standard describes this for unknown values.
     let unknown_zone = "   :  ";
     let Some(main) = number(exif, 4, 4) else {
@@ -613,7 +680,7 @@ fn replace_time(exif: &mut [u8], time: NaiveDateTime) {
             replace(details, tag, &time);
         }
         for tag in 0x9010..=0x9012 {
-            replace(details, tag, unknown_zone);
+            replace(details, tag, offset.as_deref().unwrap_or(unknown_zone));
         }
     }
 }
@@ -779,6 +846,10 @@ mod tests {
         let mut data = std::io::Cursor::new(Vec::new());
         writer.write(&mut data, true).unwrap();
         let metadata = Metadata::new(Some(data.into_inner()), Orientation(1));
+        let stored = ExifInfo::read(metadata.exif().unwrap());
+        let stored_details = stored.capture_time_details.unwrap();
+        assert_eq!(stored_details.offset_seconds, Some(7_200));
+        assert!(stored_details.original.unwrap().raw.contains("+02:00"));
         let day = NaiveDate::from_ymd_opt(2024, 12, 31).unwrap();
         let current = ExifInfo {
             captured_at: day.and_hms_opt(23, 59, 58),
@@ -801,6 +872,34 @@ mod tests {
                 .fields()
                 .iter()
                 .any(|f| f.tag == exif::Tag::MakerNote)
+        );
+
+        let mut details = CaptureTimeDetails::new(CaptureTimeProvenance::User);
+        details.set_offset(Some(19_800));
+        let known_offset = ExifInfo {
+            captured_at: current.captured_at,
+            capture_time_details: Some(details),
+            ..ExifInfo::default()
+        };
+        let export = metadata.for_export(MetadataParts::ALL, &known_offset, None);
+        let info = ExifInfo::read(export.exif().unwrap());
+        assert_eq!(
+            info.capture_time_details.unwrap().offset_seconds,
+            Some(19_800)
+        );
+
+        let estimated = ExifInfo {
+            captured_at: current.captured_at,
+            capture_time_details: known_offset.capture_time_details.clone(),
+            capture_time_is_estimated: true,
+            ..ExifInfo::default()
+        };
+        let export = metadata.for_export(MetadataParts::ALL, &estimated, None);
+        assert!(
+            export
+                .fields()
+                .iter()
+                .all(|field| kind_of(field.tag) != Kind::Time)
         );
 
         let without_camera = MetadataParts {

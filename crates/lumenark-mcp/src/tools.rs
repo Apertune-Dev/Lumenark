@@ -1086,7 +1086,12 @@ mod tests {
                 .update_file_info(
                     &image.path,
                     [image.width, image.height],
-                    (image.captured_at, image.has_capture_time),
+                    lumenark_catalog::FileCaptureTime {
+                        captured_at: image.captured_at,
+                        has_capture_time: image.has_capture_time,
+                        details: image.capture_time_details.as_ref(),
+                        file_hash: &image.file_hash,
+                    },
                     Some(&camera),
                 )
                 .unwrap();

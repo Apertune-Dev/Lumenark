@@ -546,7 +546,9 @@ pub(crate) fn metadata_of(
         keywords,
         edits: (!graph.is_unedited()).then(|| graph.clone()),
         description: image.description.clone(),
-        captured_at: image.captured_at.filter(|_| image.has_capture_time),
+        captured_at: image.captured_at,
+        capture_time_details: image.capture_time_details.clone(),
+        capture_time_is_estimated: image.captured_at.is_some() && !image.has_capture_time,
     })
 }
 
@@ -907,6 +909,28 @@ mod tests {
     }
 
     #[test]
+    fn test_metadata_of_keeps_legacy_details_unread() {
+        let setup = Setup::new();
+        let id = setup.photo("legacy.cr3");
+        let time = chrono::DateTime::UNIX_EPOCH.naive_utc();
+        setup
+            .catalog
+            .set_capture_times(&[(
+                id,
+                lumenark_catalog::CaptureTimeUpdate {
+                    time,
+                    is_known: true,
+                    details: None,
+                },
+            )])
+            .unwrap();
+        let (image, graph) = setup.catalog.get_image(id).unwrap();
+        let metadata = metadata_of(Some(&setup.catalog), (&image, &graph)).unwrap();
+        assert_eq!(metadata.captured_at, Some(time));
+        assert_eq!(metadata.capture_time_details, None);
+    }
+
+    #[test]
     fn test_descriptions_of_users_need_a_sidecar() {
         let setup = Setup::new();
         let ids = ["a.cr3", "b.cr3"].map(|name| setup.photo(name));
@@ -918,7 +942,8 @@ mod tests {
             ..PhotoMetadata::default()
         };
         for id in ids {
-            setup.catalog.fill_description(id, &found).unwrap();
+            let hash = setup.catalog.image(id).unwrap().file_hash;
+            setup.catalog.fill_description(id, &found, &hash).unwrap();
         }
         let remove = |_: &ImageRef, description: &mut lumenark_core::Description| {
             description.set_text(lumenark_core::DescriptionText::Creator, "");

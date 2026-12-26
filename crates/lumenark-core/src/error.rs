@@ -9,4 +9,10 @@ pub enum CoreError {
 
     #[error("Edits use format version {found}, but this app supports up to {supported}")]
     UnsupportedEditVersion { found: u32, supported: u32 },
+
+    #[error("Capture-time details use version {found}, but this app supports {supported}")]
+    UnsupportedCaptureTimeVersion { found: u32, supported: u32 },
+
+    #[error("Invalid capture-time details: {0}")]
+    InvalidCaptureTimeDetails(String),
 }
