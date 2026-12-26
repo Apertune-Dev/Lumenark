@@ -52,7 +52,7 @@ If a spec or decision seems wrong, say so. Do not change the approach silently.
 | SQL and schema | `lumenark-catalog`. Append a step to `MIGRATIONS`, never edit one |
 | Saved edit format | `edit_graph.rs` in `lumenark-core`. Increase `CURRENT_VERSION` for any change, and upgrade the previous version |
 | Pixels and codecs | `lumenark-image` |
-| Workflows that combine these | `lumenark-services` |
+| Workflows that combine these | `lumenark-services`, in the folder of their [area](docs/architecture.md#structure-of-lumenark-services) |
 | Widgets, dialogs, and status messages only | `lumenark-app`. Other frontends cannot use what is here |
 
 Dependencies go one way: frontends → services → capability crates → core. The complete list of crates is in
@@ -73,7 +73,7 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | Crop, lens, repairs | `develop` | ADR-020, 021, 024, 025, 038, 042 | core: `geometry.rs`, `lens.rs`, `repair.rs`; services: `develop/repairs.rs`, `develop/mask_moves.rs`, `add_ons/lens_profiles.rs` |
 | Layers and masks | `layers`, `masking` | ADR-013, 020, 044, 045 | services: `develop/layers.rs`; app: `layers_panel.rs`, `mask_tools.rs` |
 | File formats | `image-import`, `export` | ADR-016, 040, 041 | image: `raw.rs`, `decode.rs`, `encode.rs`; `lumenark-heif` |
-| Export | `export` | ADR-019, 037 | services: `export.rs`, `export_batch.rs`; app: `export_view.rs` |
+| Export | `export` | ADR-019, 037 | services: `export.rs`, `export/batch.rs`; app: `export_view.rs` |
 | Presets and looks | `presets` | ADR-032 | services: `develop/preset.rs`, `develop/layer_template.rs`, `add_ons/look_library.rs` |
 | AI features | `ai-integration` | ADR-010, 045; `docs/ai-integration.md` | `lumenark-ai`; services: `ai.rs`, `ai/onnx/provider.rs`, `ai/model_download.rs`; app: `ai_tasks.rs` |
 | MCP server | `mcp-server` | ADR-009; `docs/mcp-server.md` | `lumenark-mcp`; services: `develop/commands.rs`, `library/query.rs`, `preview.rs` |
