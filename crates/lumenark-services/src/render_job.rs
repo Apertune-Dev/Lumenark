@@ -6,8 +6,8 @@ use image::RgbaImage;
 use lumenark_core::{EditGraph, Mask};
 use lumenark_image::{Display, HistogramTask, Photo, Preview, Renderer, View};
 
+use crate::develop::session::{ImageSession, Shown};
 use crate::error::ServiceError;
-use crate::session::{ImageSession, Shown};
 use crate::thumbnails::LAYER_THUMBNAIL_SIZE;
 
 /// Tells whether two sessions or jobs belong to the same opened photo, without keeping it.

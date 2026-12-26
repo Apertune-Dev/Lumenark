@@ -1,5 +1,8 @@
-//! Looks, camera profiles, and plugins in backups. Photos need them to look the same on another
-//! computer.
+//! Files that users add to the app: looks, camera profiles, lens profiles, color profiles, and
+//! plugins.
+//!
+//! The modules below import and keep each kind. This file puts them into backups, because photos
+//! need them to look the same on another computer.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read, Write};
@@ -15,9 +18,20 @@ use lumenark_image::look_file_problem;
 use tracing::warn;
 
 use crate::error::ServiceError;
-use crate::lens_profiles::{LensProfileLibrary, MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES};
-use crate::look_library::{self, LookLibrary};
-use crate::plugins::{self, Plugins};
+
+pub(crate) mod color_profiles;
+mod lens_profiles;
+pub(crate) mod look_library;
+mod plugins;
+mod profile_check;
+
+pub use lens_profiles::{
+    CheckedLensProfiles, LensProfileImportReport, LensProfileLibrary, MAX_INPUT_BYTES,
+    MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES,
+};
+pub use look_library::{CheckedLook, ImportedLook, LookFileKind, LookLibrary, LookPreviews};
+pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
+pub use profile_check::ProfileCheck;
 
 /// Start of the names in a backup.
 const LOOKS: &str = "looks/";

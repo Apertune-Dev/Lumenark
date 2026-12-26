@@ -18,13 +18,13 @@ use lumenark_image::{Photo, Renderer, decode_image};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+use crate::develop::history::History;
+use crate::develop::mask_moves::for_each_mask;
+use crate::develop::people::{FoundPeople, PeopleSearch};
+use crate::develop::session::{ImageSession, SubjectSearch};
+use crate::develop::validation::validate_template_edit_graph;
 use crate::error::ServiceError;
-use crate::history::History;
-use crate::mask_moves::for_each_mask;
-use crate::people::{FoundPeople, PeopleSearch};
 use crate::preset_store::{Preset, PresetStore};
-use crate::session::{ImageSession, SubjectSearch};
-use crate::validation::validate_template_edit_graph;
 
 /// Extension of files used to share layer templates.
 pub const LAYER_TEMPLATE_EXTENSION: &str = "lumtemplate";

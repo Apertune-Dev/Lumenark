@@ -576,7 +576,7 @@ mod tests {
     use lumenark_catalog::HistorySave;
     use lumenark_core::{ColorLabel, CustomFieldDefinition, CustomFieldValueUpdate};
 
-    use crate::history::History;
+    use crate::develop::history::History;
 
     use super::*;
     use crate::metadata::xmp::update;

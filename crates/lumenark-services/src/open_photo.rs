@@ -15,13 +15,13 @@ use lumenark_image::{
 };
 use tracing::{info, warn};
 
+use crate::add_ons::look_library::starting_profile;
+use crate::develop::history::History;
+use crate::develop::session::ImageSession;
+use crate::develop::starting_detail::starting_detail;
+use crate::develop::starting_lens::starting_lens;
 use crate::error::ServiceError;
-use crate::history::History;
 use crate::import::photo_metadata::{FoundMetadata, camera_info, find_metadata, map_develop};
-use crate::look_library::starting_profile;
-use crate::session::ImageSession;
-use crate::starting_detail::starting_detail;
-use crate::starting_lens::starting_lens;
 
 /// A decoded photo that is not registered in the catalog yet.
 pub struct LoadedPhoto {

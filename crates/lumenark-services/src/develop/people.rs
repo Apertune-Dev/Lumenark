@@ -6,8 +6,8 @@ use lumenark_core::{EditGraph, LensCorrection, MaskShape, PersonPart, Repair};
 use lumenark_image::Photo;
 use lumenark_people::{MASK_SIDE, People, Portrait};
 
+use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
-use crate::session::ImageSession;
 
 /// What the result of a search depends on.
 #[derive(Clone, PartialEq)]

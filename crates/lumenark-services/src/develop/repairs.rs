@@ -6,8 +6,8 @@
 
 use lumenark_core::{Repair, RepairKind};
 
+use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
-use crate::session::ImageSession;
 
 /// The settings of a repair, apart from its place.
 #[derive(Debug, Clone, Copy, PartialEq)]

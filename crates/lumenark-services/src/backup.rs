@@ -15,8 +15,8 @@ use lumenark_catalog::{
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
+use crate::add_ons::color_profiles::{self, RestoredProfiles};
 use crate::add_ons::{AddOns, RestoredAddOns};
-use crate::color_profiles::{self, RestoredProfiles};
 use crate::error::ServiceError;
 use crate::import::jobs::ImportJobStore;
 
