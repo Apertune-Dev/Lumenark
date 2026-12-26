@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-use lumenark_catalog::{Catalog, KeptContent};
+use lumenark_catalog::{Catalog, KeptContent, KeptPhotos};
 use lumenark_core::{ImageId, ImageRef, PerceptualHash};
 
 use crate::error::ServiceError;
@@ -129,6 +129,75 @@ pub fn find_similar_photos(
         found.groups.push(SimilarGroup { photos });
     }
     Ok(Some(found))
+}
+
+/// A photo that is not in the library yet.
+pub(crate) struct NewPhoto {
+    /// Position in the list of candidates.
+    pub index: usize,
+    pub file_hash: String,
+    pub hash: Option<PerceptualHash>,
+    pub is_raw: bool,
+}
+
+/// A photo of a group in [`crate::ScanUpdate::Grouped`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SimilarNewPhoto {
+    pub index: usize,
+    /// Whether another file of the group has exactly the same content. An import adds only one of them,
+    /// unless the user wants all.
+    pub has_same_content: bool,
+}
+
+/// Find similar photos among new ones. RAW photos come first in a group, then the order is that of the
+/// candidates. `None` if it was cancelled.
+///
+/// The RAW and JPEG file of the same shot (`is_pair`) are no group of their own, because the user wants
+/// to import both as separate photos.
+pub(crate) fn group_new_photos(
+    photos: &[NewPhoto],
+    kept: &KeptPhotos,
+    is_pair: impl Fn(usize, usize) -> bool,
+    progress: &ImportProgress,
+) -> Option<Vec<Vec<SimilarNewPhoto>>> {
+    let mut contents = Vec::<Vec<&NewPhoto>>::new();
+    let mut positions = HashMap::new();
+    for photo in photos {
+        let position = *positions.entry(&photo.file_hash).or_insert(contents.len());
+        if position == contents.len() {
+            contents.push(Vec::new());
+        }
+        contents[position].push(photo);
+    }
+    let hashes: Vec<_> = contents.iter().map(|files| files[0].hash).collect();
+    let decisions: Vec<_> = contents
+        .iter()
+        .map(|files| kept.of(&files[0].file_hash))
+        .collect();
+    let is_kept = |a: usize, b: usize| share_decision(decisions[a], decisions[b]);
+    let groups = group(&hashes, is_kept, progress)?.into_iter().map(|group| {
+        let mut files: Vec<_> = group
+            .into_iter()
+            .flat_map(|content| {
+                let files = &contents[content];
+                files.iter().map(|photo| (*photo, files.len() > 1))
+            })
+            .collect();
+        files.sort_by_key(|(photo, _)| (Reverse(photo.is_raw), photo.index));
+        let photos = files
+            .into_iter()
+            .map(|(photo, has_same_content)| SimilarNewPhoto {
+                index: photo.index,
+                has_same_content,
+            });
+        photos.collect::<Vec<_>>()
+    });
+    let groups = groups.filter(|group| match group[..] {
+        [_] => false,
+        [a, b] => !is_pair(a.index, b.index),
+        _ => true,
+    });
+    Some(groups.collect())
 }
 
 /// Whether one decision is about both contents. Both lists are sorted.

@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 
 use chrono::NaiveDateTime;
 use image::RgbaImage;
-use lumenark_catalog::Catalog;
+use lumenark_catalog::{Catalog, KeptPhotos};
 use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef, PerceptualHash, compute_file_hash};
 use lumenark_image::{LinearImage, Renderer, perceptual_hash, photo_info};
 use tracing::warn;
@@ -22,6 +22,7 @@ use crate::error::ServiceError;
 use crate::import::{capture_time, library_format};
 use crate::pairs::{pair_files, stem};
 use crate::photo_import::{FailedFile, ImportProgress, ImportSource, find_at_source, is_video};
+use crate::similar_photos::{NewPhoto, SimilarNewPhoto, group_new_photos};
 use crate::thumbnails::{THUMBNAIL_SIZE, create_thumbnail};
 use crate::usb_camera::{CameraConnection, CameraFile, UsbCamera};
 
@@ -135,6 +136,9 @@ pub enum ScanUpdate {
         /// `None` if the photo cannot be decoded.
         look: Option<PhotoLook>,
     },
+    /// New photos that look similar to each other, or are identical. Comes once after all photos were
+    /// compared, if similar photos are wanted.
+    Grouped { groups: Vec<Vec<SimilarNewPhoto>> },
     /// `None` if it could not be created.
     Thumbnail {
         index: usize,
@@ -169,6 +173,11 @@ struct Work {
     to_compare: VecDeque<(usize, String)>,
     /// What photos look like that have a thumbnail already, so that they are decoded only once.
     hashes: HashMap<usize, Option<PerceptualHash>>,
+    /// How many photos are not compared yet. `None` if the new photos are not compared with each other,
+    /// or if that was done.
+    uncompared: Option<usize>,
+    /// Photos that were compared with the library.
+    compared: Vec<NewPhoto>,
 }
 
 /// What a worker does next.
@@ -178,6 +187,8 @@ enum Step {
     Check,
     /// Look for photos in the library that are similar to the one with this file hash.
     Compare(usize, String),
+    /// Look for similar photos among the new ones.
+    Group,
 }
 
 impl ImportScan {
@@ -273,6 +284,16 @@ impl Shared {
         self.has_changed.notify_all();
     }
 
+    /// Nothing is left to compare for a photo.
+    fn finish_comparing(&self, photo: Option<NewPhoto>) {
+        let mut work = self.lock();
+        work.compared.extend(photo);
+        if let Some(count) = &mut work.uncompared {
+            *count = count.saturating_sub(1);
+        }
+        self.has_changed.notify_all();
+    }
+
     /// Wait for something to do. `None` if the scan ends.
     fn next_step(&self, can_check: bool) -> Option<Step> {
         let mut work = self.lock();
@@ -293,6 +314,9 @@ impl Shared {
             }
             if let Some((index, hash)) = work.to_compare.pop_front() {
                 return Some(Step::Compare(index, hash));
+            }
+            if work.uncompared.take_if(|count| *count == 0).is_some() {
+                return Some(Step::Group);
             }
             let changed = self.has_changed.wait(work);
             work = changed.unwrap_or_else(PoisonError::into_inner);
@@ -363,6 +387,13 @@ impl Scanner {
         });
 
         let files = &found.files;
+        // The RAW and JPEG files that the user does not want to combine.
+        let pairs = pair_files(files);
+        let is_pair = |a: usize, b: usize| {
+            let is_pair = |jpeg: usize, raw: usize| pairs.get(&files[jpeg]) == Some(&files[raw]);
+            is_pair(a, b) || is_pair(b, a)
+        };
+        self.shared.lock().uncompared = similar.map(|_| unchecked.len());
         std::thread::scope(|scope| {
             for _ in 1..WORKERS {
                 let worker = self.clone_for_worker();
@@ -373,6 +404,7 @@ impl Scanner {
                             Step::Compare(index, hash) => {
                                 worker.compare(index, &files[index], hash, similar);
                             }
+                            Step::Group => worker.group(similar, is_pair),
                             Step::Check => {}
                         }
                     }
@@ -385,6 +417,7 @@ impl Scanner {
                     Step::Compare(index, hash) => {
                         self.compare(index, &files[index], hash, similar);
                     }
+                    Step::Group => self.group(similar, is_pair),
                     Step::Check => {
                         if let Some(index) = unchecked.pop() {
                             let photo = &candidates[index];
@@ -420,6 +453,8 @@ impl Scanner {
                             if let Some(hash) = to_compare {
                                 self.shared.lock().to_compare.push_back((index, hash));
                                 self.shared.has_changed.notify_one();
+                            } else {
+                                self.shared.finish_comparing(None);
                             }
                         }
                     }
@@ -492,12 +527,31 @@ impl Scanner {
             (Some(similar), Some(hash)) => similar.find(path, &hash),
             _ => Vec::new(),
         };
+        // Identical files are found even if they cannot be decoded.
+        let photo = NewPhoto {
+            index,
+            file_hash: file_hash.clone(),
+            hash: hash.flatten(),
+            is_raw: library_format(path).is_ok_and(|format| format.is_raw()),
+        };
         let look = hash.map(|hash| PhotoLook { file_hash, hash });
         self.send(ScanUpdate::Compared {
             index,
             matches,
             look,
         });
+        self.shared.finish_comparing(Some(photo));
+    }
+
+    /// Look for similar photos among the new ones.
+    fn group(&self, similar: Option<&SimilarPhotos>, is_pair: impl Fn(usize, usize) -> bool) {
+        let Some(similar) = similar else { return };
+        let mut photos = std::mem::take(&mut self.shared.lock().compared);
+        photos.sort_by_key(|photo| photo.index);
+        let progress = &self.shared.progress;
+        if let Some(groups) = group_new_photos(&photos, &similar.kept, is_pair, progress) {
+            self.send(ScanUpdate::Grouped { groups });
+        }
     }
 
     fn send_thumbnail(&self, index: usize, image: Result<RgbaImage, ServiceError>) {
@@ -627,6 +681,8 @@ struct SimilarPhotos {
     /// The first photo of each content.
     photos: Vec<(ImageRef, PerceptualHash)>,
     without_hash: usize,
+    /// What the user decided about similar photos so far.
+    kept: KeptPhotos,
 }
 
 impl SimilarPhotos {
@@ -648,6 +704,7 @@ impl SimilarPhotos {
         Ok(Self {
             photos,
             without_hash,
+            kept: catalog.kept_photos()?,
         })
     }
 
@@ -1042,7 +1099,7 @@ mod tests {
                     assert!(open.remove(&index), "checked before");
                     all.push((index, matches));
                 }
-                ScanUpdate::Thumbnail { .. } => {}
+                ScanUpdate::Thumbnail { .. } | ScanUpdate::Grouped { .. } => {}
                 update => panic!("{update:?}"),
             }
         }
@@ -1123,6 +1180,18 @@ mod tests {
             assert!(found[index].1.is_empty(), "{index}");
         }
 
+        // Both files are the same photo, which does not depend on the library.
+        let groups = loop {
+            if let ScanUpdate::Grouped { groups } = next(&third) {
+                break groups;
+            }
+        };
+        let group = [0, 1].map(|index| SimilarNewPhoto {
+            index,
+            has_same_content: false,
+        });
+        assert_eq!(groups, [group]);
+
         // The import stores what the scan found out, and nothing has to be decoded for it again.
         let (fourth, _) = scan(Some(third));
         let mut looks = HashMap::new();
@@ -1139,6 +1208,7 @@ mod tests {
             comparison: crate::ImportComparison {
                 perceptual_hashes: looks,
                 kept_with: HashMap::from([(kept[0].clone(), vec![photo("0.png")])]),
+                kept_together: Vec::new(),
             },
             ..setup.options(
                 ImportSource::Folder(setup.path("card")),

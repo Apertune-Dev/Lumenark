@@ -145,3 +145,21 @@ again.
   photo that is imported without a choice is undecided
 - Stored imports contain the hashes and these photos, so that they are not lost if the import continues later. Both are
   optional there. If storing them fails, the import still succeeds, and the next search asks again
+
+## New photos among each other
+
+- The scan already knows the BLAKE3 and perceptual hash of each new photo that it compared with the library. Once the
+  last one is known, it puts them into groups with the same rules as the Library, and leaves out what the user kept
+  together before. Nothing is decoded again
+- It comes at the end, not step by step, because one more photo can change the groups while the user decides
+- Photos that the library already has, as an identical file or as the same shot, are not part of it. They are a
+  question about the library
+- A RAW and JPEG file of the same shot that the user imports separately are no group of their own
+- One photo of each group stays and the others are compared with it, like in the Library. The choices are "Skip" and
+  "Keep both", because new photos have no edits that another file could use. Skipping deselects the photo in the grid
+- Photos without a choice are imported, but not remembered as kept. Of identical files, the import only adds one unless
+  the user keeps them, as before
+- Skipped files stay at the source, even if the import deletes the files that it copied
+- Photos that are hidden by a filter are not imported, so they are neither compared nor kept
+- Photos kept together are one decision about their contents. The import stores it when it ends, because all of them must
+  be in the library first. A stored import contains the groups, so an import that continues later stores the whole group

@@ -77,6 +77,13 @@ because of its perceptual hash without a decision of the user.
 - **THEN** they SHALL be imported unless the user decides otherwise
 - **THEN** the system SHALL NOT offer one choice for all of them
 
+#### Scenario: Similar photos at the same source
+- **WHEN** the user turned on looking for similar photos, and new photos look like each other
+- **THEN** the import view SHALL offer to compare them side by side before the import
+- **THEN** each SHALL be imported unless the user skips it or it is identical to another one
+- **THEN** photos that the user keeps together SHALL NOT be found as similar to each other
+  again, also if the import continues after an interruption
+
 #### Scenario: Import compared photos
 - **WHEN** new photos were compared with the library before their import
 - **THEN** the import SHALL store their perceptual hashes, also if it continues

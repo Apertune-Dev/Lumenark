@@ -18,6 +18,7 @@ happens to them.
 2. Hashes in the catalog, calculated in the background, and groups of similar photos
 3. Similar photos in the import view, and "Find similar photos" in the Library
 4. Remembering which similar photos the user keeps, and what new photos look like from the import view
+5. Comparing new photos with each other in the import view
 
 ## Out of scope
 
