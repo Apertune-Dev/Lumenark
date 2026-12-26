@@ -17,11 +17,11 @@ use same_file::Handle;
 use serde::{Deserialize, Serialize};
 use tracing::info;
 
-use crate::custom_metadata::custom_metadata_projection;
 use crate::error::ServiceError;
+use crate::metadata::custom_metadata::custom_metadata_projection;
+use crate::metadata::sidecar::metadata_of;
+use crate::metadata::xmp;
 use crate::session::ImageSession;
-use crate::sidecar::metadata_of;
-use crate::xmp;
 
 /// How to handle the case where the export destination already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

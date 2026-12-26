@@ -7,9 +7,7 @@
 mod add_ons;
 mod ai;
 mod backup;
-mod capture_time;
 mod color_profiles;
-mod custom_metadata;
 mod develop_commands;
 mod develop_preset;
 mod edit_copy;
@@ -24,16 +22,12 @@ mod layer_template;
 mod layers;
 mod lens_profiles;
 mod library;
-mod library_query;
-mod library_steps;
 mod look_library;
 mod mask_moves;
-mod missing_files;
+mod metadata;
 mod open_photo;
-mod pairs;
 mod pen_pressure;
 mod people;
-mod perceptual_hashes;
 mod plugins;
 mod preset_store;
 mod preview;
@@ -44,8 +38,6 @@ mod repair_search;
 mod repairs;
 mod session;
 mod settings_profile;
-mod sidecar;
-mod similar_photos;
 mod starting_detail;
 mod starting_lens;
 mod step_name;
@@ -53,25 +45,15 @@ mod step_name;
 mod tethering;
 pub mod theme;
 mod thumbnails;
-mod trash;
 mod upright;
 mod validation;
 mod video_player;
-mod xmp;
 
 pub use add_ons::{AddOnKind, AddOns, MissingAddOn, RestoredAddOns};
 pub use ai::{BuiltinDenoiseProvider, OnnxProvider};
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
     RestoredSettings,
-};
-pub use capture_time::{NewTime, TimeChange};
-pub use custom_metadata::{
-    CustomMetadataBatchReport, CustomMetadataFailure, CustomMetadataFailureKind,
-    apply_custom_metadata_template, create_custom_field, create_custom_template,
-    custom_field_definitions, custom_field_values, custom_metadata_projection,
-    custom_metadata_templates, delete_custom_field, delete_custom_template,
-    fill_custom_field_values, rename_custom_field, rename_custom_template, set_custom_field_values,
 };
 pub use develop_commands::{
     DevelopCommand, DevelopCommandOutcome, LayerParameter, NewLayer, apply_develop_command,
@@ -121,9 +103,13 @@ pub use lens_profiles::{
     CheckedLensProfiles, LensProfileImportReport, LensProfileLibrary, MAX_INPUT_BYTES,
     MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES,
 };
-pub use library::{KeywordPathOutcome, Library, can_use_file_of};
-pub use library_query::parse_library_query;
-pub use library_steps::UndoneStep;
+pub use library::{
+    FileSearch, FileSearchReport, FoundSimilar, KeywordPathOutcome, Library, NewTime, Pair,
+    PairChoice, Pairs, PerceptualHashReport, SeparateReport, SimilarGroup, SimilarNewPhoto,
+    SimilarPhoto, SystemTrash, TimeChange, TrashFailure, TrashMover, TrashReport, UndoneStep,
+    calculate_perceptual_hashes, can_use_file_of, combine_pairs, find_missing_files, find_pairs,
+    find_similar_photos, missing_photos, parse_library_query, separate_pairs,
+};
 pub use look_library::{CheckedLook, ImportedLook, LookFileKind, LookLibrary, LookPreviews};
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
@@ -135,14 +121,19 @@ pub use lumenark_plugin::{Manifest, Parameter, ParameterKind, Plugin, PluginErro
 pub use lumenark_tether::{
     CameraInfo, FoundCamera, Setting, SettingKind, TetherError, check_library,
 };
-pub use missing_files::{FileSearch, FileSearchReport, find_missing_files, missing_photos};
-pub use open_photo::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, read_photo};
-pub use pairs::{
-    Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
+pub use metadata::{
+    CustomMetadataBatchReport, CustomMetadataFailure, CustomMetadataFailureKind,
+    DevelopReimportPreview, DevelopReimportPreviewReport, ReimportReport, SavedSidecars,
+    SidecarNaming, SidecarReport, SidecarSettings, apply_custom_metadata_template,
+    create_custom_field, create_custom_template, custom_field_definitions, custom_field_values,
+    custom_metadata_projection, custom_metadata_templates, delete_custom_field,
+    delete_custom_template, fill_custom_field_values, preview_develop_reimport, reimport_sidecars,
+    reimport_sidecars_confirmed, rename_custom_field, rename_custom_template, save_sidecars,
+    set_custom_field_values, write_sidecars,
 };
+pub use open_photo::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, read_photo};
 pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
 pub use people::{FoundPeople, PeopleSearch};
-pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
 pub use preset_store::{Preset, PresetStore, PresetStoreError};
 pub use preview::{
@@ -165,14 +156,6 @@ pub use session::{ImageSession, LensChoice, Shown, SubjectSearch};
 pub use settings_profile::{
     PROFILE_EXTENSION, SettingsProfile, free_profile_name, set_default_profile,
 };
-pub use sidecar::{
-    DevelopReimportPreview, DevelopReimportPreviewReport, ReimportReport, SavedSidecars,
-    SidecarNaming, SidecarReport, SidecarSettings, preview_develop_reimport, reimport_sidecars,
-    reimport_sidecars_confirmed, save_sidecars, write_sidecars,
-};
-pub use similar_photos::{
-    FoundSimilar, SimilarGroup, SimilarNewPhoto, SimilarPhoto, find_similar_photos,
-};
 pub use starting_detail::use_starting_detail;
 pub use starting_lens::use_starting_lens;
 pub use step_name::step_names;
@@ -181,7 +164,6 @@ pub use tethering::{
     ConnectedCamera, LiveFrame, SessionFolder, SessionSubfolders, Tethering, setting_text,
 };
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails};
-pub use trash::{SystemTrash, TrashFailure, TrashMover, TrashReport};
 pub use upright::UprightSearch;
 pub use validation::validate_develop_preset;
 pub use video_player::play_video;

@@ -20,10 +20,10 @@ use lumenark_core::{
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 
-use crate::custom_metadata::custom_metadata_projection;
 use crate::error::ServiceError;
 use crate::import::photo_import::FailedFile;
-use crate::xmp::{Sidecar, contains_description, read, update_with_custom};
+use crate::metadata::custom_metadata::custom_metadata_projection;
+use crate::metadata::xmp::{Sidecar, contains_description, read, update_with_custom};
 
 pub use reimport::{
     DevelopReimportPreview, DevelopReimportPreviewReport, preview_develop_reimport,
@@ -579,7 +579,7 @@ mod tests {
     use crate::history::History;
 
     use super::*;
-    use crate::xmp::update;
+    use crate::metadata::xmp::update;
 
     struct Setup {
         dir: tempfile::TempDir,

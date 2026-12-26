@@ -302,7 +302,11 @@ fn test_pairs_stay_together() {
     ] {
         let setup = Setup::new();
         std::fs::create_dir(setup.path("card")).unwrap();
-        std::fs::write(setup.path("card/a.dng"), crate::pairs::sample_raw(1)).unwrap();
+        std::fs::write(
+            setup.path("card/a.dng"),
+            crate::library::pairs::sample_raw(1),
+        )
+        .unwrap();
         let jpeg = setup.path("card/a.jpg");
         RgbImage::new(6, 4).save(&jpeg).unwrap();
         let id = setup.create(&setup.options(true));

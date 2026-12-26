@@ -332,7 +332,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::xmp::{for_export_with_custom, read as read_xmp, update_with_custom};
+    use crate::metadata::xmp::{for_export_with_custom, read as read_xmp, update_with_custom};
 
     fn properties(text: &str) -> CustomMetadata {
         let document = Document::parse(text).unwrap();
@@ -506,7 +506,10 @@ mod tests {
 
     #[test]
     fn empty_envelopes_fail_closed_and_absent_envelopes_are_defaults() {
-        assert_eq!(CustomMetadata::default(), properties(crate::xmp::EMPTY));
+        assert_eq!(
+            CustomMetadata::default(),
+            properties(crate::metadata::xmp::EMPTY)
+        );
         let empty = format!(
             r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:lumenark="{LUMENARK}"><lumenark:CustomMetadata></lumenark:CustomMetadata></rdf:Description></rdf:RDF></x:xmpmeta>"#
         );
@@ -519,7 +522,7 @@ mod tests {
         assert!(merge(&parsed, &[]).is_err());
 
         let written = update_with_custom(
-            Some(crate::xmp::EMPTY),
+            Some(crate::metadata::xmp::EMPTY),
             &PhotoMetadata::default(),
             ImageId::new(),
             &[],

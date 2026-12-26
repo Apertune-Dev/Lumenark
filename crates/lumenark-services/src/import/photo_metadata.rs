@@ -14,8 +14,8 @@ use tracing::warn;
 
 use crate::error::ServiceError;
 use crate::import::photo_import::FailedFile;
-use crate::sidecar;
-use crate::xmp::{Sidecar, read};
+use crate::metadata::sidecar;
+use crate::metadata::xmp::{Sidecar, read};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FoundMetadata {

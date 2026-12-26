@@ -23,9 +23,9 @@ use crate::import::photo_import::{
     FailedFile, ImportProgress, ImportSource, find_at_source, is_video,
 };
 use crate::import::usb_camera::{CameraConnection, CameraFile, UsbCamera};
+use crate::library::pairs::{pair_files, stem};
+use crate::library::similar_photos::{NewPhoto, SimilarNewPhoto, group_new_photos};
 use crate::open_photo::{capture_time, library_format};
-use crate::pairs::{pair_files, stem};
-use crate::similar_photos::{NewPhoto, SimilarNewPhoto, group_new_photos};
 use crate::thumbnails::{THUMBNAIL_SIZE, create_thumbnail};
 
 /// How many thumbnails are created at the same time. Each needs memory for a complete photo.
@@ -1292,7 +1292,7 @@ mod tests {
         let raw = |path: &str, content| {
             let path = setup.path(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, crate::pairs::sample_raw(content)).unwrap();
+            std::fs::write(&path, crate::library::pairs::sample_raw(content)).unwrap();
             path
         };
         let first = raw("old/a.dng", 1);
@@ -1363,7 +1363,11 @@ mod tests {
         for folder in ["card", "camera/DCIM"] {
             let jpeg = setup.photo(&format!("{folder}/a.jpg"), 1);
             setup.photo(&format!("{folder}/b.jpg"), 2);
-            std::fs::write(jpeg.with_extension("dng"), crate::pairs::sample_raw(1)).unwrap();
+            std::fs::write(
+                jpeg.with_extension("dng"),
+                crate::library::pairs::sample_raw(1),
+            )
+            .unwrap();
         }
         let camera = crate::import::usb_camera::simulate_camera(setup.path("camera"));
         for source in [

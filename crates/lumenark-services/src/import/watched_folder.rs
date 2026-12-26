@@ -17,7 +17,7 @@ use crate::import::photo_import::{
     FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource, find_photos,
     is_video,
 };
-use crate::pairs::pair_files;
+use crate::library::pairs::pair_files;
 
 /// A JPEG waits this long for a RAW file that is still being written.
 const PAIR_WAIT: Duration = Duration::from_secs(30);
@@ -595,7 +595,7 @@ mod tests {
 
         fn raw(&self, name: &str) -> PathBuf {
             let path = self.file(name);
-            std::fs::write(&path, crate::pairs::sample_raw(1)).unwrap();
+            std::fs::write(&path, crate::library::pairs::sample_raw(1)).unwrap();
             path
         }
 
@@ -727,7 +727,7 @@ mod tests {
 
         setup.jpeg("b.jpg", 2);
         assert_eq!(poll(&mut watcher).unwrap().added, 1);
-        std::fs::write(setup.file("b.dng"), crate::pairs::sample_raw(2)).unwrap();
+        std::fs::write(setup.file("b.dng"), crate::library::pairs::sample_raw(2)).unwrap();
         let update = poll(&mut watcher).unwrap();
         assert_eq!(update.added, 1);
         let found = crate::find_pairs(&setup.catalog, &update.late_pairs).unwrap();
