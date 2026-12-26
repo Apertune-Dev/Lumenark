@@ -527,6 +527,8 @@ impl LumenarkApp {
                 }
                 TaskResult::Exported(result) => self.finish_export(result),
                 TaskResult::Imported(result) => self.finish_import(ctx, result),
+                TaskResult::ImportStopped(result) => self.finish_import_job(ctx, result),
+                TaskResult::ImportJobs(result) => self.show_import_jobs(result),
                 TaskResult::FilesChecked(result) => self.finish_checking_files(result),
                 TaskResult::FilesFound(result) => self.finish_finding_files(ctx, result),
                 TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
@@ -909,6 +911,9 @@ impl LumenarkApp {
                     self.ui_profile_menu(ui);
                     if ui.button("Plugins…").clicked() {
                         self.settings_window.open(Some(SettingsPage::Plugins));
+                    }
+                    if ui.button("Import history…").clicked() {
+                        self.import.history.open();
                     }
                     if ui.button("Catalog backup…").clicked() {
                         self.open_backups();
@@ -1692,6 +1697,7 @@ impl LumenarkApp {
                     ui.spinner();
                 }
                 self.ui_import_progress(ui);
+                self.ui_interrupted_import(ui);
                 self.ui_watch_status(ui);
                 self.ui_search_progress(ui);
                 self.ui_export_status(ui);
@@ -1884,6 +1890,8 @@ impl eframe::App for LumenarkApp {
             Module::Develop => self.ui_editor(ui),
             Module::Export => self.ui_export(ui),
         }
+        self.update_import_history(ctx);
+        self.ui_import_history(ctx);
         self.ui_import_report(ctx);
         self.ui_backups(ctx);
         self.ui_sidecar_questions(ctx);
@@ -1932,7 +1940,7 @@ impl eframe::App for LumenarkApp {
 
     fn on_exit(&mut self) {
         // The app ends once all tasks have.
-        self.import.cancel();
+        self.import.interrupt();
         if !self.tether.is_running() {
             self.watch.stop();
         }

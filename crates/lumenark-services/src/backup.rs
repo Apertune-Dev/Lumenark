@@ -18,6 +18,7 @@ use tracing::{info, warn};
 use crate::add_ons::{AddOns, RestoredAddOns};
 use crate::color_profiles::{self, RestoredProfiles};
 use crate::error::ServiceError;
+use crate::import_jobs::ImportJobStore;
 
 const EXTENSION: &str = "lumcat";
 const PREFIX: &str = "catalog-";
@@ -411,6 +412,9 @@ impl Backups {
             self.create(BackupKind::BeforeRestore)?;
         }
         let damaged = replace_catalog(&self.catalog, backup)?;
+        if let Err(e) = ImportJobStore::next_to(&self.catalog).clear() {
+            warn!(error = %e, "Failed to forget the imports of the previous catalog");
+        }
         let mut add_ons = self.files.add_ons.restore(&files, with_settings);
         let settings = if with_settings {
             // Only settings need ICC files.
@@ -566,9 +570,14 @@ mod tests {
         setup.add_photo("a");
         let backup = setup.backups.create(BackupKind::Manual).unwrap();
         setup.add_photo("b");
+        // An import whose finished photos are not in the backup.
+        let jobs = setup.dir.path().join("import-jobs");
+        std::fs::create_dir(&jobs).unwrap();
+        std::fs::write(jobs.join("job.json"), "{}").unwrap();
         let report = setup.backups.restore(&backup.path, true).unwrap();
         assert_eq!((report.image_count, report.damaged), (1, None));
         assert_eq!(setup.count(), 1);
+        assert!(!jobs.exists());
 
         // The state before can be restored as well.
         let before = setup.backups.list().unwrap();

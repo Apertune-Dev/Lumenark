@@ -5,11 +5,17 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use eframe::egui;
+use lumenark_catalog::Catalog;
 use lumenark_core::ImageRef;
-use lumenark_services::{FailedFile, ImportJob, ImportProgress, ImportReport, ImportScan};
+use lumenark_core::ImportJobId;
+use lumenark_services::{
+    FailedFile, ImportJob, ImportJobState, ImportProgress, ImportReport, ImportScan,
+    StoredImportJob,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
+use crate::import_history::ImportHistory;
 use crate::import_view::ImportView;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -55,8 +61,9 @@ pub(crate) struct Import {
     /// Open while the user chooses photos.
     pub view: Option<ImportView>,
     running: Option<Running>,
-    /// Result of the last import, if it has something the user should know.
-    report: Option<ImportReport>,
+    /// Result of an import with its summary, if it has something the user should know.
+    report: Option<(String, ImportReport)>,
+    pub history: ImportHistory,
 }
 
 struct Running {
@@ -75,31 +82,75 @@ impl Import {
         self.view.is_some()
     }
 
-    /// Prepare for the end of the app. Imported photos stay.
-    pub fn cancel(&mut self) {
+    pub fn show_report(&mut self, summary: String, report: ImportReport) {
+        self.report = Some((summary, report));
+    }
+
+    /// Prepare for the end of the app. Imported photos stay, and the rest can be imported later.
+    pub fn interrupt(&mut self) {
         if let Some(view) = self.view.take() {
             view.close();
         }
         if let Some(running) = &self.running {
-            running.progress.cancel();
+            running.progress.interrupt();
         }
     }
 }
 
 impl LumenarkApp {
-    /// Import photos on another thread, once the source is not in use any more.
+    /// Show the progress of an import that starts now.
+    fn begin_import(
+        &mut self,
+        ctx: &egui::Context,
+        id: Option<ImportJobId>,
+    ) -> Arc<ImportProgress> {
+        let progress = Arc::new(ImportProgress::default());
+        self.import.running = Some(Running {
+            progress: Arc::clone(&progress),
+            last_refresh: (ctx.input(|i| i.time), 0),
+        });
+        self.import.history.start(id);
+        self.show_status("Importing photos…");
+        progress
+    }
+
+    /// Continue an import that is recorded.
+    pub(crate) fn continue_import(&mut self, ctx: &egui::Context, id: ImportJobId) {
+        if !self.import.is_running() {
+            self.run_import_job(ctx, id, None);
+        }
+    }
+
+    /// Run an import that is recorded on another thread, once the source is not in use any more.
+    pub(crate) fn run_import_job(
+        &mut self,
+        ctx: &egui::Context,
+        id: ImportJobId,
+        scan: Option<ImportScan>,
+    ) {
+        let (Some(catalog), Some(store)) = (&self.catalog, self.import_jobs()) else {
+            return;
+        };
+        let catalog = catalog.path().to_path_buf();
+        let progress = self.begin_import(ctx, Some(id));
+        let work = move || {
+            if let Some(scan) = scan {
+                scan.stop();
+            }
+            let run = store.start(&Catalog::open(&catalog)?, id)?;
+            run.run(&progress).map(Box::new)
+        };
+        self.tasks.run(ctx, work, TaskResult::ImportStopped);
+    }
+
+    /// Import photos of a camera on another thread, once it is not in use any more.
     pub(crate) fn run_import(
         &mut self,
         ctx: &egui::Context,
         job: ImportJob,
         scan: Option<ImportScan>,
     ) {
-        let progress = Arc::new(ImportProgress::default());
-        self.import.running = Some(Running {
-            progress: Arc::clone(&progress),
-            last_refresh: (ctx.input(|i| i.time), 0),
-        });
-        self.show_status("Importing photos…");
+        let progress = self.begin_import(ctx, None);
         let work = move || {
             if let Some(scan) = scan {
                 scan.stop();
@@ -140,22 +191,54 @@ impl LumenarkApp {
         ctx: &egui::Context,
         result: Result<ImportReport, TaskError>,
     ) {
+        self.show_imported(ctx);
+        match result {
+            Ok(report) => self.show_import_result(summary(&report), report),
+            Err(e) => self.show_error("Import failed", e.as_ref()),
+        }
+    }
+
+    pub(crate) fn finish_import_job(
+        &mut self,
+        ctx: &egui::Context,
+        result: Result<Box<StoredImportJob>, TaskError>,
+    ) {
+        self.show_imported(ctx);
+        match result {
+            Ok(job) => {
+                self.show_import_result(job_summary(&job), job.report());
+                if let Some(problem) = &job.problem {
+                    self.show_error(
+                        state_text(job.state),
+                        &std::io::Error::other(problem.clone()),
+                    );
+                    self.show_import_problem(problem.clone());
+                }
+            }
+            Err(e) => {
+                self.show_error("The import is not finished", e.as_ref());
+                self.show_import_problem(e.to_string());
+            }
+        }
+    }
+
+    /// Show the photos that an import has added.
+    fn show_imported(&mut self, ctx: &egui::Context) {
         self.import.running = None;
+        self.import.history.finish();
         self.reopen_replaced(ctx);
         self.refresh_catalog_info();
         self.library.thumbnails.invalidate_all();
         self.missing_files.check();
-        match result {
-            Ok(report) => {
-                self.show_status(summary(&report));
-                let is_complete = report.failed.is_empty()
-                    && report.not_removed.is_empty()
-                    && report.failed_sidecars.is_empty()
-                    && report.foreign_edits.is_empty();
-                self.import.report = (!is_complete).then_some(report);
-            }
-            Err(e) => self.show_error("Import failed", e.as_ref()),
-        }
+    }
+
+    fn show_import_result(&mut self, summary: String, report: ImportReport) {
+        let is_complete = report.failed.is_empty()
+            && report.not_removed.is_empty()
+            && report.failed_sidecars.is_empty()
+            && report.foreign_edits.is_empty();
+        self.import.report = (!is_complete).then(|| (summary.clone(), report));
+        self.show_status(summary);
     }
 
     /// Open the photo again if it was open before its file was replaced.
@@ -173,7 +256,7 @@ impl LumenarkApp {
 
     /// List the files that had problems.
     pub(crate) fn ui_import_report(&mut self, ctx: &egui::Context) {
-        let Some(report) = &self.import.report else {
+        let Some((summary, report)) = &self.import.report else {
             return;
         };
         let mut is_open = true;
@@ -182,7 +265,7 @@ impl LumenarkApp {
             .collapsible(false)
             .default_width(480.0)
             .show(ctx, |ui| {
-                ui.label(summary(report));
+                ui.label(summary);
                 egui::ScrollArea::vertical()
                     .max_height(320.0)
                     .show(ui, |ui| {
@@ -225,12 +308,37 @@ fn ui_foreign_edits(ui: &mut egui::Ui, edits: &BTreeMap<String, usize>) {
     }
 }
 
+fn state_text(state: ImportJobState) -> &'static str {
+    match state {
+        ImportJobState::Pending => "Import not started",
+        ImportJobState::Running => "Import running",
+        ImportJobState::Interrupted => "Import interrupted",
+        ImportJobState::Completed => "Import finished",
+        ImportJobState::Failed => "Import failed",
+        ImportJobState::Cancelled => "Import stopped",
+    }
+}
+
+/// What a recorded import did, in all attempts together.
+pub(crate) fn job_summary(job: &StoredImportJob) -> String {
+    let mut text = summary_of(state_text(job.state), &job.report());
+    let (done, total) = job.progress();
+    if done < total {
+        text += &format!(", {} left", total - done);
+    }
+    text
+}
+
 fn summary(report: &ImportReport) -> String {
-    let start = if report.is_cancelled {
-        "Import stopped"
+    let state = if report.is_cancelled {
+        ImportJobState::Cancelled
     } else {
-        "Import finished"
+        ImportJobState::Completed
     };
+    summary_of(state_text(state), report)
+}
+
+fn summary_of(start: &str, report: &ImportReport) -> String {
     let mut parts = vec![format!("{} added", report.added)];
     for (count, text) in [
         (report.combined, "JPEG combined with RAW"),

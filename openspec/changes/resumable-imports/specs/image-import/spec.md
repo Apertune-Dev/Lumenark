@@ -12,6 +12,18 @@ itself, and SHALL NOT include the record in backups.
 - **THEN** each file SHALL be in the library exactly once, also if the user chose to keep duplicates
 - **THEN** the destination folder SHALL NOT contain incomplete copies under the names of photos
 
+#### Scenario: Application is started again
+- **WHEN** an import was interrupted and the user starts the application again
+- **THEN** the system SHALL show how many files are left and offer to continue
+
+#### Scenario: Files failed
+- **WHEN** files of an import failed and the user tries them again
+- **THEN** the system SHALL import only these files and those that are left
+
+#### Scenario: Backup restored
+- **WHEN** the user restores a backup of the catalog
+- **THEN** the system SHALL forget all recorded imports, and say so before
+
 #### Scenario: Unclear whether a file was imported
 - **WHEN** the library, the copy, and the source do not confirm that a photo is safe
 - **THEN** the system SHALL keep the source file and list it in the report

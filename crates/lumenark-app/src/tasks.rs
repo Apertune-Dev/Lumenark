@@ -13,8 +13,9 @@ use lumenark_ai::ProviderConfig;
 use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_services::{
     BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, FileSearchReport, FoundPeople,
-    FoundRepairs, ImportReport, ImportSource, LoadedPhoto, PlacedLayers, Plugin, RepairCopyReport,
-    RestoreReport, SavedSidecars, ServiceError, SidecarReport, TemplateReport,
+    FoundRepairs, ImportReport, ImportSource, LoadedImportJobs, LoadedPhoto, PlacedLayers, Plugin,
+    RepairCopyReport, RestoreReport, SavedSidecars, ServiceError, SidecarReport, StoredImportJob,
+    TemplateReport,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -44,6 +45,10 @@ pub enum TaskResult {
     },
     Exported(Result<BatchExportReport, TaskError>),
     Imported(Result<ImportReport, TaskError>),
+    /// An import that is recorded has ended, for any reason.
+    ImportStopped(Result<Box<StoredImportJob>, TaskError>),
+    /// The recorded imports.
+    ImportJobs(Result<LoadedImportJobs, TaskError>),
     /// Photos without a file.
     FilesChecked(Result<HashSet<ImageId>, TaskError>),
     /// Missing files that were found again.

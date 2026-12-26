@@ -9,8 +9,9 @@ use std::sync::Arc;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
 use lumenark_core::{FolderId, ImageFormat};
 use lumenark_services::{
-    Destination, DuplicateAction, FailedFile, ImportCandidate, ImportJob, ImportOptions,
-    ImportScan, ImportSource, ScanOptions, ScanUpdate, UsbCamera, find_devices, is_on_camera,
+    Destination, DuplicateAction, FailedFile, ImportCandidate, ImportJob, ImportJobStore,
+    ImportOptions, ImportScan, ImportSource, ScanOptions, ScanUpdate, UsbCamera, find_devices,
+    is_on_camera,
 };
 
 use crate::app::LumenarkApp;
@@ -982,11 +983,23 @@ impl LumenarkApp {
             keywords: view.new_photos.keywords(),
             duplicates,
         };
-        match ImportJob::new(catalog, options) {
+        // Cameras cannot be recognized again, so their imports are not recorded.
+        if matches!(options.source, ImportSource::Camera(_)) {
+            match ImportJob::new(catalog, options) {
+                Ok(job) => {
+                    let scan = view.scan.take();
+                    self.import.view = None;
+                    self.run_import(ctx, job, scan);
+                }
+                Err(e) => view.error = Some(e.to_string()),
+            }
+            return;
+        }
+        match ImportJobStore::next_to(catalog.path()).create(&options) {
             Ok(job) => {
                 let scan = view.scan.take();
                 self.import.view = None;
-                self.run_import(ctx, job, scan);
+                self.run_import_job(ctx, job.id, scan);
             }
             Err(e) => view.error = Some(e.to_string()),
         }

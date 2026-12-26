@@ -67,11 +67,27 @@ It stays then, and the photo gets a number after its name.
 An import continues only if its source and destination are there. The folder in which a drive appears
 can stay without the drive, and is empty then. Otherwise, photos would be copied to the wrong drive.
 
+## In the application
+
+Every import from a folder or memory card is recorded. Closing the application interrupts a running
+import after at most a part of a file, without a question, because nothing is lost.
+
+After a restart, the status bar shows how many photos are left, with buttons to continue and to show
+the import history. Only interrupted imports are offered there. Those that the user stopped can be
+continued in the history. A missing drive is only noticed when the user continues, because looking
+for it can take long. The history then says what is missing.
+
+The history has the last 20 finished imports and all others. Removing one does not change the
+library.
+
+Restoring a backup of the catalog clears the history. Photos that were finished may be missing in the
+older catalog, and continuing would skip them. The question before restoring says so.
+
 ## Known limits
 
 - If the application ends between creating a copy and recording it, an empty file stays in the
   destination folder.
 - Whether an interrupted photo had metadata in a sidecar is missing in the report. The library has
   the metadata.
-- Restoring a backup of the catalog must clear the jobs, because finished files may be missing in the
-  older catalog. This belongs to the second part, which uses the store in the application.
+- Imports from cameras are not recorded yet. If they are interrupted, they must be started again,
+  which skips finished files.

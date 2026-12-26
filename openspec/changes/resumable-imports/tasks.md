@@ -10,11 +10,11 @@
 
 ## 2. Folder imports in the application
 
-- [ ] Run imports from folders through the store
-- [ ] Interrupt instead of cancel when the application closes
-- [ ] Offer to continue after a restart, and show why if that is not possible
-- [ ] Job history, trying failed files again, and forgetting old jobs
-- [ ] Clear the jobs when a backup is restored
+- [x] Run imports from folders through the store
+- [x] Interrupt instead of cancel when the application closes
+- [x] Offer to continue after a restart, and show why if that is not possible
+- [x] Job history, trying failed files again, and forgetting old jobs
+- [x] Clear the jobs when a backup is restored
 - [ ] Check by hand on Windows and macOS
 
 ## 3. Cameras and automation
