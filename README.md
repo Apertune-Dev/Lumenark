@@ -64,18 +64,18 @@ project decisions are made.
 
 | Document | Description |
 |---|---|
-| [`docs/ai-onboarding.md`](docs/ai-onboarding.md) | **Start here for AI agents** — reading order |
 | [`docs/roadmap.md`](docs/roadmap.md) | **Current status**, milestones, known gaps |
 | [`docs/release-checklist.md`](docs/release-checklist.md) | Trying a build by hand before a release |
 | [`docs/vision.md`](docs/vision.md) | Project vision, principles, success criteria |
 | [`docs/feature-comparison.md`](docs/feature-comparison.md) | Feature analysis of Capture One, Lightroom, darktable, RawTherapee |
 | [`docs/architecture.md`](docs/architecture.md) | Technical architecture and crate layout |
-| [`docs/architecture-decisions.md`](docs/architecture-decisions.md) | **ADRs** — binding architectural decisions (the HOW) |
+| [`docs/decisions/`](docs/decisions/README.md) | **ADRs** — binding architectural decisions, with an index |
 | [`docs/ui-framework-decision.md`](docs/ui-framework-decision.md) | UI framework evaluation (egui confirmed) |
 | [`docs/dependencies.md`](docs/dependencies.md) | Open-source libraries and license analysis |
+| [`docs/licensing.md`](docs/licensing.md) | License rules, and how notices get into every download |
 | [`docs/ai-integration.md`](docs/ai-integration.md) | AI provider system design |
 | [`docs/plugins.md`](docs/plugins.md) | How to write plugins |
-| [`AGENTS.md`](AGENTS.md) | Instructions for AI coding agents |
+| [`AGENTS.md`](AGENTS.md) | **Start here for AI agents** — rules, and what to read for each task |
 | [`mockups/`](mockups/) | HTML UI mockups — open `index.html` in browser |
 
 ## Specifications (OpenSpec)

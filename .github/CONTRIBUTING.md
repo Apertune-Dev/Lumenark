@@ -25,7 +25,7 @@ only the relevant lines.
 
 - Pick an unassigned issue, or discuss a larger idea before starting work.
 - Read [the architecture](../docs/architecture.md), the
-  [architectural decisions](../docs/architecture-decisions.md), and the
+  [architectural decisions](../docs/decisions/README.md), and the
   [repository conventions](../AGENTS.md).
 - Follow the spec-driven workflow for features: an approved specification or
   active [OpenSpec](https://openspec.dev) change is required before implementation.
@@ -141,7 +141,7 @@ You confirm that you own the material or have permission to submit it and grant
 these rights. This is a license grant, **not a transfer of copyright ownership**.
 Third-party material remains under its original license; identify its source and
 license, ensure that you may redistribute it, and follow the project's
-[dependency and notice rules](../docs/dependencies.md).
+[dependency policy](../docs/dependencies.md) and [notice rules](../docs/licensing.md).
 
 ## Community expectations
 
