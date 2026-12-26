@@ -212,7 +212,7 @@ pub(crate) fn ui_files(ui: &mut egui::Ui, title: &str, files: &[FailedFile]) {
     }
 }
 
-fn ui_foreign_edits(ui: &mut egui::Ui, edits: &BTreeMap<&'static str, usize>) {
+fn ui_foreign_edits(ui: &mut egui::Ui, edits: &BTreeMap<String, usize>) {
     if edits.is_empty() {
         return;
     }

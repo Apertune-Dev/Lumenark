@@ -1,0 +1,26 @@
+# Image Import Spec Changes
+
+## ADDED Requirements
+
+### Requirement: Continue Interrupted Imports
+
+The system SHALL record the progress of imports on this computer. It SHALL NOT continue an import by
+itself, and SHALL NOT include the record in backups.
+
+#### Scenario: Application ends during an import
+- **WHEN** the application ends unexpectedly and the user continues the import
+- **THEN** each file SHALL be in the library exactly once, also if the user chose to keep duplicates
+- **THEN** the destination folder SHALL NOT contain incomplete copies under the names of photos
+
+#### Scenario: Unclear whether a file was imported
+- **WHEN** the library, the copy, and the source do not confirm that a photo is safe
+- **THEN** the system SHALL keep the source file and list it in the report
+
+#### Scenario: Drive is not connected
+- **WHEN** the source or the destination is missing
+- **THEN** the import SHALL stay interrupted, and the system SHALL say what is missing
+- **THEN** no other files SHALL be reported as failed because of that
+
+#### Scenario: Record from another version
+- **WHEN** the record of an import is damaged or from an unknown version
+- **THEN** the system SHALL leave it unchanged and report it

@@ -1,0 +1,24 @@
+# Tasks: Resumable Imports
+
+## 1. Job store and state machine
+
+- [x] Versioned files with atomic replacement, a journal, and a lock
+- [x] States of jobs and files, and their recovery after a crash
+- [x] Record storing and removing, and check them before continuing
+- [x] Imports from folders in the services layer
+- [x] Tests that end the import at each step, and with missing drives
+
+## 2. Folder imports in the application
+
+- [ ] Run imports from folders through the store
+- [ ] Interrupt instead of cancel when the application closes
+- [ ] Offer to continue after a restart, and show why if that is not possible
+- [ ] Job history, trying failed files again, and forgetting old jobs
+- [ ] Clear the jobs when a backup is restored
+- [ ] Check by hand on Windows and macOS
+
+## 3. Cameras and automation
+
+- [ ] Recognize a camera again, and its files
+- [ ] Imports from cameras through the store
+- [ ] `import_status` in the MCP server

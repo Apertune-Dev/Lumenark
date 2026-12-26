@@ -318,12 +318,7 @@ fn read_file(path: &Path) -> Result<Sidecar, ServiceError> {
 pub(crate) fn copy_all(photo: &Path, copy: &Path) -> Result<Vec<PathBuf>, FailedFile> {
     let mut copied = Vec::new();
     for path in find(photo) {
-        let has_short_name = path.file_stem() == photo.file_stem();
-        let target = if has_short_name {
-            copy.with_extension("xmp")
-        } else {
-            name_for(copy, SidecarNaming::WithExtension)
-        };
+        let target = copy_name(&path, photo, copy);
         match copy_new(&path, &target) {
             Ok(true) => copied.push(path),
             Ok(false) => {}
@@ -334,6 +329,21 @@ pub(crate) fn copy_all(photo: &Path, copy: &Path) -> Result<Vec<PathBuf>, Failed
         }
     }
     Ok(copied)
+}
+
+/// The name for a sidecar of `photo` next to its copy.
+fn copy_name(sidecar: &Path, photo: &Path, copy: &Path) -> PathBuf {
+    if sidecar.file_stem() == photo.file_stem() {
+        copy.with_extension("xmp")
+    } else {
+        name_for(copy, SidecarNaming::WithExtension)
+    }
+}
+
+/// Whether the copy of a photo has a sidecar with the same content as this one of the original.
+pub(crate) fn is_copied(sidecar: &Path, photo: &Path, copy: &Path) -> bool {
+    let copied = std::fs::read(copy_name(sidecar, photo, copy));
+    matches!((std::fs::read(sidecar), copied), (Ok(a), Ok(b)) if a == b)
 }
 
 /// Returns whether the target has the same content now.

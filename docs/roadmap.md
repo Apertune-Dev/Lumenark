@@ -197,7 +197,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | New photos in a watched folder take on the adjustments of the photo before them, but not its layers, repairs, crop, and lens corrections. If the user keeps editing an older photo, the changes do not reach the next one | Unassigned |
 | One folder can be watched at a time, not during a tethered session, and only until the app closes. A transfer that pauses for more than two seconds can be imported incomplete. Copied photos are then added once more when they are complete | Unassigned |
 | Duplicates are recognized by their content, or by name and capture time. Photos that only look similar are not found. A replaced photo cannot be taken back with undo | Unassigned |
-| Imports do not continue by themselves after a restart. Starting them again skips finished files | Unassigned |
+| Imports cannot be continued after a restart. Starting them again skips finished files. The services layer can record and continue imports from folders, but the application does not use that yet, and cameras are missing | [Resumable imports](../openspec/changes/resumable-imports/) |
 | Missing files with a new name are found only one by one or by importing their folder, and those with changed content not at all | Unassigned |
 | Undo in the Library does not include imports, and ends when the app closes | Unassigned |
 | The OS trash backend uses the unmaintained `trash` crate. It is isolated behind `TrashMover`, but needs hand testing on every desktop OS and a maintained replacement or sustained ownership | Before the first release |

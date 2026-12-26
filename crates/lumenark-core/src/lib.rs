@@ -26,6 +26,7 @@ mod export_metadata;
 mod focus;
 mod geometry;
 mod image_ref;
+mod import_job_id;
 mod lens;
 mod library;
 mod look;
@@ -61,6 +62,7 @@ pub use image_ref::{
     CameraInfo, ImageFormat, ImageId, ImageRef, OutputSharpening, ResizeTarget, SharpenPreset,
     compute_file_hash,
 };
+pub use import_job_id::ImportJobId;
 pub use lens::{Defringe, Fringes, LensCorrection, LensProfile, ManualLens};
 pub use library::{
     ColorLabel, Flag, Folder, FolderId, Keyword, KeywordId, MAX_RATING, PhotoFilter, Place,
