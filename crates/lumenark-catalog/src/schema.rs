@@ -26,6 +26,8 @@ const MIGRATIONS: &[&str] = &[
     AUDIT_LOG,
     CAMERA_INFO,
     CAPTURE_TIME_DETAILS,
+    CUSTOM_METADATA,
+    CUSTOM_METADATA_REFERENCE_GUARDS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -351,6 +353,60 @@ BEGIN
 END;
 ";
 
+/// Version 17: stable custom-field definitions, normalized variant values, and metadata templates.
+///
+/// Project scope and non-text types are represented for a later increment, but the phase-1
+/// catalog API only writes catalog-scoped text rows. Normalized keys enforce Unicode-aware
+/// Unicode-lowercase uniqueness in the catalog rather than relying on SQLite's ASCII NOCASE.
+const CUSTOM_METADATA: &str = "
+CREATE TABLE custom_field_definitions (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    namespace TEXT NOT NULL,
+    field_type TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    project_id TEXT,
+    project_key TEXT NOT NULL DEFAULT '',
+    namespace_key TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    UNIQUE (scope, project_key, namespace_key, name_key)
+);
+
+CREATE TABLE custom_field_values (
+    image_id TEXT NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+    field_id TEXT NOT NULL REFERENCES custom_field_definitions(id) ON DELETE RESTRICT,
+    value TEXT NOT NULL,
+    PRIMARY KEY (image_id, field_id)
+);
+
+CREATE INDEX custom_field_values_field ON custom_field_values(field_id);
+
+CREATE TABLE custom_metadata_templates (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE custom_metadata_template_values (
+    template_id TEXT NOT NULL REFERENCES custom_metadata_templates(id) ON DELETE CASCADE,
+    field_id TEXT NOT NULL REFERENCES custom_field_definitions(id) ON DELETE RESTRICT,
+    value TEXT NOT NULL,
+    PRIMARY KEY (template_id, field_id)
+);
+";
+
+/// Version 18: protect definitions with current or historical references from physical deletion.
+///
+/// Removal journals and Library undo history are connection-local, so another connection cannot
+/// enumerate them. Guard every definition that existed before this migration conservatively. New
+/// definitions start unguarded; the catalog sets the guard permanently on their first reference.
+const CUSTOM_METADATA_REFERENCE_GUARDS: &str = "
+ALTER TABLE custom_field_definitions
+    ADD COLUMN reference_guard INTEGER NOT NULL DEFAULT 0;
+
+UPDATE custom_field_definitions SET reference_guard = 1;
+";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -513,7 +569,7 @@ mod tests {
         )
         .unwrap();
 
-        migrate(&conn).unwrap();
+        apply(&conn, &MIGRATIONS[..16], check_version(&conn).unwrap()).unwrap();
 
         assert_eq!(check_version(&conn).unwrap(), 16);
         let row: (String, bool, Option<String>) = conn
@@ -527,6 +583,90 @@ mod tests {
         assert_eq!(row.0, "2025-05-01T10:30:00");
         assert!(row.1);
         assert_eq!(row.2, None);
+    }
+
+    #[test]
+    fn test_custom_metadata_migration_preserves_legacy_rows() {
+        let conn = Connection::open_in_memory().unwrap();
+        apply(&conn, &MIGRATIONS[..16], 0).unwrap();
+        conn.execute(
+            "INSERT INTO images (id, path, filename, width, height, format, file_hash,
+                 imported_at, edit_graph, captured_at, has_capture_time)
+             VALUES ('id', '/a.jpg', 'a.jpg', 3, 2, 'jpeg', 'h', 't', 'e',
+                 '2025-05-01T10:30:00', 1)",
+            [],
+        )
+        .unwrap();
+
+        apply(&conn, &MIGRATIONS[..17], check_version(&conn).unwrap()).unwrap();
+        assert_eq!(check_version(&conn).unwrap(), 17);
+        let captured: String = conn
+            .query_row(
+                "SELECT captured_at FROM images WHERE id = 'id'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(captured, "2025-05-01T10:30:00");
+        for table in [
+            "custom_field_definitions",
+            "custom_field_values",
+            "custom_metadata_templates",
+            "custom_metadata_template_values",
+        ] {
+            let count: i64 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "{table}");
+        }
+        // A second migration is a no-op, rather than trying to create the tables again.
+        apply(&conn, &MIGRATIONS[..17], check_version(&conn).unwrap()).unwrap();
+        assert_eq!(check_version(&conn).unwrap(), 17);
+    }
+
+    #[test]
+    fn test_custom_metadata_reference_guard_upgrade_is_conservative() {
+        let conn = Connection::open_in_memory().unwrap();
+        apply(&conn, &MIGRATIONS[..17], 0).unwrap();
+        conn.execute_batch(
+            "INSERT INTO custom_field_definitions
+                 (id, name, namespace, field_type, scope, project_key, namespace_key, name_key)
+             VALUES
+                 ('old', 'Old', 'com.example', 'text', 'catalog', '', 'com.example', 'old'),
+                 ('unused', 'Unused', 'com.example', 'text', 'catalog', '', 'com.example', 'unused');",
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        assert_eq!(check_version(&conn).unwrap(), 18);
+        let guarded: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM custom_field_definitions WHERE reference_guard = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(guarded, 2);
+        conn.execute(
+            "INSERT INTO custom_field_definitions
+                 (id, name, namespace, field_type, scope, project_key, namespace_key, name_key)
+             VALUES ('new', 'New', 'com.example', 'text', 'catalog', '', 'com.example', 'new')",
+            [],
+        )
+        .unwrap();
+        let new_guard: bool = conn
+            .query_row(
+                "SELECT reference_guard FROM custom_field_definitions WHERE id = 'new'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!new_guard);
+        migrate(&conn).unwrap();
+        assert_eq!(check_version(&conn).unwrap(), 18);
     }
 
     #[test]
