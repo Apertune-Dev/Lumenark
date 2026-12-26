@@ -6,6 +6,7 @@
 mod audit;
 mod backup;
 mod companions;
+mod custom_metadata;
 mod descriptions;
 mod error;
 mod focus;

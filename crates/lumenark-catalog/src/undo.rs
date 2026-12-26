@@ -4,7 +4,8 @@
 
 use chrono::NaiveDateTime;
 use lumenark_core::{
-    CaptureTimeDetails, ColorLabel, DescriptionText, Flag, FolderId, ImageId, KeywordId,
+    CaptureTimeDetails, ColorLabel, CustomFieldId, DescriptionText, Flag, FolderId, ImageId,
+    KeywordId,
 };
 use rusqlite::{OptionalExtension, params};
 
@@ -24,6 +25,11 @@ pub enum PhotoValue {
     Location {
         location: Option<[f64; 2]>,
         is_removed: bool,
+    },
+    /// A custom value. `None` is no row; `Some("")` is an intentional clearing.
+    CustomField {
+        field_id: CustomFieldId,
+        value: Option<String>,
     },
     CaptureTime {
         time: Option<NaiveDateTime>,
@@ -69,11 +75,12 @@ pub struct Changed {
 }
 
 /// The tables with rows of photos, except for `images` itself. All have an `image_id`.
-const PHOTO_TABLES: [&str; 4] = [
+const PHOTO_TABLES: [&str; 5] = [
     "history_entries",
     "folder_images",
     "keyword_images",
     "sidecars",
+    "custom_field_values",
 ];
 
 /// Copies of all tables that contain something about photos, without rows.
@@ -85,12 +92,16 @@ CREATE TEMP TABLE IF NOT EXISTS removed_folder_images AS SELECT * FROM main.fold
 CREATE TEMP TABLE IF NOT EXISTS removed_keyword_images AS
     SELECT * FROM main.keyword_images WHERE 0;
 CREATE TEMP TABLE IF NOT EXISTS removed_sidecars AS SELECT * FROM main.sidecars WHERE 0;
+CREATE TEMP TABLE IF NOT EXISTS removed_custom_field_values AS
+    SELECT * FROM main.custom_field_values WHERE 0;
 CREATE TEMP TABLE IF NOT EXISTS removed_companions AS SELECT * FROM main.companions WHERE 0;
 CREATE INDEX IF NOT EXISTS temp.idx_removed_images ON removed_images(id);
 CREATE INDEX IF NOT EXISTS temp.idx_removed_history ON removed_history_entries(image_id);
 CREATE INDEX IF NOT EXISTS temp.idx_removed_folders ON removed_folder_images(image_id);
 CREATE INDEX IF NOT EXISTS temp.idx_removed_keywords ON removed_keyword_images(image_id);
 CREATE INDEX IF NOT EXISTS temp.idx_removed_sidecars ON removed_sidecars(image_id);
+CREATE INDEX IF NOT EXISTS temp.idx_removed_custom_values
+    ON removed_custom_field_values(image_id);
 CREATE INDEX IF NOT EXISTS temp.idx_removed_companions ON removed_companions(photo_path);
 ";
 
@@ -213,6 +224,7 @@ impl Catalog {
         from: &PhotoValue,
         to: &PhotoValue,
     ) -> Result<bool, CatalogError> {
+        let image_id = id;
         let id = id.to_string();
         let set = |column: &str, from: &dyn rusqlite::ToSql, to: &dyn rusqlite::ToSql| {
             let sql = format!("UPDATE images SET {column} = ?1 WHERE id = ?2 AND {column} IS ?3");
@@ -254,6 +266,22 @@ impl Catalog {
                     was_removed,
                 ],
             )?,
+            (
+                PhotoValue::CustomField {
+                    field_id: from_field,
+                    value: from,
+                },
+                PhotoValue::CustomField {
+                    field_id: to_field,
+                    value: to,
+                },
+            ) if from_field == to_field => {
+                if self.replace_custom_field_value(image_id, *from_field, from, to)? {
+                    1
+                } else {
+                    0
+                }
+            }
             (
                 PhotoValue::CaptureTime {
                     time: from,
@@ -343,6 +371,9 @@ impl Catalog {
                        (image_id, position, name, edit_graph, created_at)
                    SELECT image_id, position, name, edit_graph, created_at
                    FROM temp.removed_history_entries WHERE image_id = ?1";
+        self.execute_cached(sql, &key)?;
+        let sql = "INSERT INTO main.custom_field_values
+                   SELECT * FROM temp.removed_custom_field_values WHERE image_id = ?1";
         self.execute_cached(sql, &key)?;
         for tree in [&FOLDERS, &KEYWORDS] {
             let (nodes, links, column) = (tree.nodes, tree.links, tree.node_column);
