@@ -13,8 +13,8 @@ use tracing::warn;
 use crate::error::ServiceError;
 use crate::history::History;
 use crate::import::photo_import::FailedFile;
+use crate::metadata::sidecar::metadata_of;
 use crate::open_photo::{capture_time_with_details, supported_format};
-use crate::sidecar::metadata_of;
 
 /// Files store times with a precision of up to two seconds.
 const TIME_TOLERANCE_SECONDS: i64 = 2;
@@ -284,7 +284,7 @@ pub fn separate_pairs(catalog: &Catalog, ids: &[ImageId]) -> Result<SeparateRepo
 /// A small DNG file with this content.
 #[cfg(test)]
 pub(crate) fn sample_raw(content: u8) -> Vec<u8> {
-    let mut file = include_bytes!("../tests/data/sample-dng.bin").to_vec();
+    let mut file = include_bytes!("../../tests/data/sample-dng.bin").to_vec();
     // After everything that is read.
     file.push(content);
     file

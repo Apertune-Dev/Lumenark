@@ -1,4 +1,8 @@
 //! The photo library: which photos are shown, and how they are organized.
+//!
+//! [`Library`] is here. The modules below work with many photos at once, such as [`pairs`] of RAW
+//! and JPEG files, [`similar_photos`], and [`missing_files`]. Ratings and other metadata in files
+//! are in [`crate::metadata`], and adding photos in [`crate::import`].
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
@@ -13,7 +17,29 @@ use lumenark_core::{
 };
 
 use crate::error::ServiceError;
-use crate::library_steps::{Steps, UndoneStep, description_changes};
+use crate::library::steps::{Steps, description_changes};
+
+mod capture_time;
+mod missing_files;
+pub(crate) mod pairs;
+mod perceptual_hashes;
+mod query;
+pub(crate) mod similar_photos;
+mod steps;
+mod trash;
+
+pub use capture_time::{NewTime, TimeChange};
+pub use missing_files::{FileSearch, FileSearchReport, find_missing_files, missing_photos};
+pub use pairs::{
+    Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
+};
+pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
+pub use query::parse_library_query;
+pub use similar_photos::{
+    FoundSimilar, SimilarGroup, SimilarNewPhoto, SimilarPhoto, find_similar_photos,
+};
+pub use steps::UndoneStep;
+pub use trash::{SystemTrash, TrashFailure, TrashMover, TrashReport};
 
 /// Everything in the catalog except for edits, kept in memory to show it quickly.
 ///

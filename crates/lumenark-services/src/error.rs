@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::xmp::XmpError;
+use crate::metadata::xmp::XmpError;
 use lumenark_catalog::CatalogError;
 use lumenark_core::LayerId;
 use lumenark_image::ImageError;

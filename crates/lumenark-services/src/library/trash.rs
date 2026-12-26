@@ -11,7 +11,7 @@ use lumenark_core::{ImageId, ImageRef};
 
 use crate::error::ServiceError;
 use crate::library::Library;
-use crate::sidecar;
+use crate::metadata::sidecar;
 
 /// The operating-system operation used by the trash workflow.
 ///
@@ -887,7 +887,7 @@ mod tests {
         let sidecars: Vec<_> = std::fs::read_dir(setup.dir.path())
             .unwrap()
             .map(|entry| entry.unwrap().path())
-            .filter(|path| crate::sidecar::is_sidecar(path))
+            .filter(|path| crate::metadata::sidecar::is_sidecar(path))
             .collect();
         assert!(sidecars.contains(&first));
         if cfg!(target_os = "linux") {

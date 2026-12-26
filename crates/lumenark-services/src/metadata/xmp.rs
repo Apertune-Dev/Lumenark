@@ -1242,7 +1242,7 @@ mod tests {
 
     #[test]
     fn test_lightroom_global_fixture_maps_and_preserves_foreign_xml() {
-        let text = include_str!("../tests/fixtures/lightroom-global.xmp");
+        let text = include_str!("../../tests/fixtures/lightroom-global.xmp");
         let sidecar = read(text).unwrap();
         let bag = sidecar.develop.unwrap();
         let outcome =

@@ -28,10 +28,10 @@ use crate::error::ServiceError;
 use crate::import::jobs::{ActiveJob, ImportOutcome, ImportStep, StoringStep};
 use crate::import::photo_metadata::{FoundMetadata, camera_info, find_metadata, map_develop};
 use crate::import::usb_camera::{UsbCamera, find_usb_cameras};
+use crate::library::pairs::{fill_missing, pair_files};
 use crate::look_library::starting_profile;
+use crate::metadata::sidecar::{self, metadata_of};
 use crate::open_photo::{capture_time_with_details, library_format};
-use crate::pairs::{fill_missing, pair_files};
-use crate::sidecar::{self, metadata_of};
 use crate::starting_detail::starting_detail;
 use crate::starting_lens::starting_lens;
 
@@ -1311,7 +1311,7 @@ mod tests {
         fn raw(&self, path: &str, content: u8) -> PathBuf {
             let path = self.path(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, crate::pairs::sample_raw(content)).unwrap();
+            std::fs::write(&path, crate::library::pairs::sample_raw(content)).unwrap();
             path
         }
 
@@ -1376,7 +1376,8 @@ mod tests {
             edits: Some(own),
             ..Default::default()
         };
-        let text = crate::xmp::update(None, &metadata, lumenark_core::ImageId::new()).unwrap();
+        let text =
+            crate::metadata::xmp::update(None, &metadata, lumenark_core::ImageId::new()).unwrap();
         std::fs::write(setup.path("in/edited.png.xmp"), text).unwrap();
 
         let mut adjusted = EditGraph::new(lumenark_core::ImageId::new());
@@ -1575,7 +1576,8 @@ mod tests {
             capture_time_is_estimated: true,
             ..lumenark_catalog::PhotoMetadata::default()
         };
-        let sidecar = crate::xmp::update(None, &metadata, lumenark_core::ImageId::new()).unwrap();
+        let sidecar =
+            crate::metadata::xmp::update(None, &metadata, lumenark_core::ImageId::new()).unwrap();
         std::fs::write(setup.path("card/b.png.xmp"), sidecar).unwrap();
         let options = ImportOptions {
             duplicates: [(replacement.clone(), DuplicateAction::Replace(old.clone()))]
@@ -2363,7 +2365,7 @@ mod tests {
         let updated = std::fs::read_to_string(&sidecar).unwrap();
         assert!(updated.contains("future-type") && updated.contains("future_property"));
         assert!(updated.contains("<foreign:Nested>keep</foreign:Nested>"));
-        let parsed = crate::xmp::read(&updated).unwrap();
+        let parsed = crate::metadata::xmp::read(&updated).unwrap();
         assert!(parsed.custom.issues.iter().any(|issue| {
             issue.kind == CustomMetadataIssueKind::UnsupportedDefinition
                 && issue.field_id == Some(future)
