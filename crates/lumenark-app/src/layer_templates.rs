@@ -78,11 +78,11 @@ fn doubt_text(doubt: MaskDoubt) -> &'static str {
     match doubt {
         MaskDoubt::Painted => "This mask was painted for another photo. Check whether it fits",
         MaskDoubt::FoundSubject => {
-            "The subject was searched for again in this photo. Check whether it is the right one"
+            "This was searched for again in this photo. Check whether it is the right area"
         }
         MaskDoubt::MissingSubject => {
-            "No subject was found in this photo, so the layer is hidden. Choose its area, then \
-             show the layer"
+            "Nothing suitable was found in this photo, so the layer is hidden. Choose its area, \
+             then show the layer"
         }
     }
 }
@@ -94,7 +94,7 @@ fn doubt_note(doubts: &[(LayerId, MaskDoubt)]) -> String {
     let mut note = String::new();
     if missing > 0 {
         note += &format!(
-            ". {} without a subject {} hidden",
+            ". {} without a matching area {} hidden",
             layer_count(missing),
             if missing == 1 { "is" } else { "are" }
         );
@@ -553,7 +553,7 @@ fn ui_save(
         ui.radio_value(only_selected, false, format!("The whole stack ({all})"));
         ui.add_space(4.0);
     }
-    ui.weak("Masks are saved as well. Subjects are searched for again in every photo.");
+    ui.weak("Masks are saved as well. Subjects and people are searched for again in every photo.");
     let trimmed = name.trim();
     let is_known = store.find(trimmed).is_some();
     if is_known {

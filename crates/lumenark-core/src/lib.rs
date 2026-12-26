@@ -68,7 +68,7 @@ pub use library::{
 };
 pub use look::{CameraProfile, CreativeLook, LookStyle};
 pub use look_list::LookGroup;
-pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape};
+pub use mask::{BrushStroke, Mask, MaskCombine, MaskComponent, MaskShape, PersonPart};
 pub use mask_image::MaskImage;
 pub use perspective::{Guide, Perspective, Upright};
 pub use plugin_effect::PluginEffect;

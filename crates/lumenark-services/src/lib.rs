@@ -58,6 +58,7 @@ mod onnx_provider;
 mod onnx_runtime;
 mod pairs;
 mod pen_pressure;
+mod people;
 mod photo_import;
 mod photo_metadata;
 mod plugins;
@@ -153,6 +154,7 @@ pub use pairs::{
     Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
 };
 pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
+pub use people::{FoundPeople, PeopleSearch};
 pub use photo_import::{
     Destination, DuplicateAction, FailedFile, ImportJob, ImportOptions, ImportProgress,
     ImportReport, ImportSource, ImportedPhoto, find_devices, is_on_camera,

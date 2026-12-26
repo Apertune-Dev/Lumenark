@@ -290,6 +290,33 @@ fn test_subjects_are_searched_for_again() {
     assert!(selected(layer, [0.75, 0.5]) < 50);
 }
 
+/// A mask as it is stored after finding hair.
+fn hair() -> MaskShape {
+    MaskShape::People {
+        parts: vec![PersonPart::Hair],
+        people: vec![[0.25, 0.5]],
+        image: Arc::new(MaskImage::new(2, 1, vec![255, 0]).unwrap()),
+    }
+}
+
+#[test]
+fn test_layer_without_people_is_hidden() {
+    let mut source = session([120, 80], Geometry::default(), false);
+    add_shape(&mut source, hair());
+    let template = template(&source, &[]);
+    // Nothing of the photo is in the template.
+    let MaskShape::People { image, .. } = shape(&template.layers().unwrap()[0]).clone() else {
+        panic!("another shape");
+    };
+    assert_eq!(image.values(), [0]);
+
+    let mut target = session([120, 80], Geometry::default(), false);
+    let doubts = apply(&template, &mut target);
+    let layer = &target.graph.layers[0];
+    assert_eq!(doubts, [(layer.id, MaskDoubt::MissingSubject)]);
+    assert!(!layer.enabled);
+}
+
 #[test]
 fn test_layer_without_subject_is_hidden() {
     let source = session_with_subject();

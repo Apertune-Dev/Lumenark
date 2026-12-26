@@ -95,6 +95,14 @@ pub enum MaskShape {
         /// How strongly each part of the photo is selected.
         image: Arc<MaskImage>,
     },
+    /// Parts of people that the app found.
+    People {
+        parts: Vec<PersonPart>,
+        /// Where the faces of the chosen people are. Empty for everyone in the photo.
+        people: Vec<[f32; 2]>,
+        /// How strongly each part of the photo is selected.
+        image: Arc<MaskImage>,
+    },
     /// AI-generated subject mask. The mask data is stored as a brush-shaped
     /// alpha buffer alongside the edit graph; this variant records the model
     /// and parameters used to generate it.
@@ -104,6 +112,29 @@ pub enum MaskShape {
     },
     /// AI-generated sky mask. Same storage approach as [`Self::AiSubject`].
     AiSky { model: String },
+}
+
+/// What can be selected in photos of people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonPart {
+    /// Everything, with clothes and what the person holds.
+    Person,
+    /// Hair, face, and what is worn there.
+    Head,
+    Hair,
+    /// Without eyes, eyebrows, and the mouth.
+    FaceSkin,
+    /// Neck, arms, hands, and other skin.
+    BodySkin,
+    Clothes,
+    Eyes,
+    /// The colored part of the eyes, with the pupil.
+    Irises,
+    Eyebrows,
+    Lips,
+    /// The inside of an open mouth.
+    Teeth,
 }
 
 /// A single freehand brush stroke, stored as normalized points.

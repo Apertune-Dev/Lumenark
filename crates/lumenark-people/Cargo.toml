@@ -1,0 +1,19 @@
+[package]
+name = "lumenark-people"
+description = "Finds people in photos, and the parts that they consist of"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lumenark-core = { path = "../lumenark-core" }
+lumenark-image = { path = "../lumenark-image" }
+thiserror = { workspace = true }
+tract-onnx = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }

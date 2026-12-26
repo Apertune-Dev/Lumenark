@@ -64,6 +64,7 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] Keys and dial of a tablet on Wayland (GNOME and KDE): they are listed in **Settings > Pen and tablet**, pressing one shows its line, and the chosen actions work in both windows
 - [ ] Touch: one finger moves the photo, two zoom it, and the palm does nothing while the pen is used
 - [ ] Drawing tablet on Wayland and Windows: pressing harder changes the brush as chosen in **Settings > Pen and tablet**, without visible steps, and the field there shows the pressure. A finger on a touch screen paints with full strength
+- [ ] **People** in Develop finds everyone in a group photo and in a RAW portrait. Hair, face skin, and eyes fit, and choosing one face selects only that person
 - [ ] The middle mouse button moves a zoomed photo in Develop
 - [ ] HDR photos (JPEG and HEIC) of an Android phone and an iPhone are about as bright as on the phone while **HDR** is on, and the histogram continues above white
 - [ ] Without an HDR screen, the **HDR** button is gray and explains why

@@ -106,6 +106,14 @@ fn move_shape(shape: &mut MaskShape, lens: &LensMove, photo: [u32; 2]) {
                 *image = Arc::new(moved);
             }
         }
+        MaskShape::People { people, image, .. } => {
+            for face in people {
+                *face = lens.point(*face).map(|value| value.clamp(0.0, 1.0));
+            }
+            if let Some(moved) = lens.picture(image) {
+                *image = Arc::new(moved);
+            }
+        }
         // These go by color, or have no place yet.
         MaskShape::LuminanceRange { .. }
         | MaskShape::ColorRange { .. }
@@ -268,7 +276,13 @@ mod tests {
             area: [[0.7, 0.1], [0.99, 0.3]],
             image: Arc::new(MaskImage::new(60, 40, values).unwrap()),
         };
+        let people = MaskShape::People {
+            parts: vec![lumenark_core::PersonPart::Hair],
+            people: vec![[0.8, 0.2]],
+            image: Arc::new(MaskImage::new(2, 1, vec![0, 255]).unwrap()),
+        };
         let start = vec![
+            layer(people),
             layer(MaskShape::LinearGradient {
                 start: [0.1, 0.1],
                 end: [0.5, 0.5],
@@ -281,6 +295,7 @@ mod tests {
             .unwrap();
         assert_ne!(at_once[0], start[0]);
         assert_ne!(at_once[1], start[1]);
+        assert_ne!(at_once[2], start[2]);
 
         let mut layers = start.clone();
         let mut before = MasksBefore::default();
@@ -305,8 +320,8 @@ mod tests {
         before
             .follow(&mut layers, &lens(60.0), &lens(0.0), PHOTO)
             .unwrap();
-        assert_eq!(layers.len(), 2);
-        let MaskShape::Brush { strokes } = shape(&layers[1]) else {
+        assert_eq!(layers.len(), 3);
+        let MaskShape::Brush { strokes } = shape(&layers[2]) else {
             panic!("no brush");
         };
         let expected = LensMove::new(&lens(60.0), &lens(0.0), PHOTO)

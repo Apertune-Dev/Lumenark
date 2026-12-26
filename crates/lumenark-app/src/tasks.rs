@@ -5,13 +5,14 @@
 use std::collections::HashSet;
 use std::error::Error;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use eframe::egui;
 use image::RgbaImage;
 use lumenark_ai::ProviderConfig;
 use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_services::{
-    BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, FileSearchReport,
+    BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, FileSearchReport, FoundPeople,
     FoundRepairs, ImportReport, ImportSource, LoadedPhoto, PlacedLayers, Plugin, RepairCopyReport,
     RestoreReport, SavedSidecars, ServiceError, SidecarReport, TemplateReport,
 };
@@ -59,6 +60,11 @@ pub enum TaskResult {
     SidecarsSaved(Result<SavedSidecars, TaskError>),
     /// Connected cameras and memory cards.
     Devices(Result<Vec<ImportSource>, TaskError>),
+    /// The people in a photo.
+    People {
+        image: ImageId,
+        result: Result<Arc<FoundPeople>, TaskError>,
+    },
     /// A subject in the open photo, or why there is none.
     Subject {
         target: SubjectTarget,

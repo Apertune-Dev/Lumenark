@@ -91,5 +91,6 @@ pub use profile::{Profile, ProofTransform};
 pub use raw::{ProfileSupport, raw_profile_support};
 pub use renderer::{HistogramTask, Photo, Preview, Renderer};
 pub use resize::resize_image;
+pub use subject::follow_edges;
 pub use view::View;
 pub use watermark::apply_watermark;

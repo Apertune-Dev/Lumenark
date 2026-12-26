@@ -48,6 +48,7 @@ mod missing_files;
 mod node_view;
 mod pen;
 mod pen_settings;
+mod people_tool;
 mod plugin_window;
 mod preset_dialog;
 mod preview;

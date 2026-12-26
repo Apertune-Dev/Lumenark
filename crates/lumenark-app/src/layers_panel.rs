@@ -17,6 +17,7 @@ use lumenark_services::{
 use crate::app::LumenarkApp;
 use crate::develop_tabs::DevelopTab;
 use crate::mask_tools::{BrushSettings, CanvasTool};
+use crate::people_tool::parts_name;
 use crate::shortcuts::ShortcutAction;
 
 const BLEND_MODES: [BlendMode; 13] = [
@@ -761,6 +762,7 @@ impl LumenarkApp {
                     self.choose_tool(tool);
                 }
             }
+            ui.menu_button("People", |ui| self.ui_people_menu(ui));
         });
     }
 
@@ -773,6 +775,7 @@ impl LumenarkApp {
                         self.choose_tool(tool);
                     }
                 }
+                ui.menu_button("People", |ui| self.ui_people_menu(ui));
             })
             .response
             .on_hover_text("Add an area to the mask of this layer");
@@ -908,6 +911,9 @@ impl LumenarkApp {
                      Subject tool, or paint with the brush.",
                 );
             }
+            MaskShape::People { parts, people, .. } => {
+                self.ui_people_mask(ui, layer, (parts, people));
+            }
             MaskShape::ColorRange { .. } => self.ui_color_range(ui, layer, shape),
             MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => {}
         }
@@ -1006,6 +1012,7 @@ pub fn shape_name(shape: &MaskShape) -> &'static str {
         MaskShape::ColorRange { .. } => "Color range",
         MaskShape::Brush { .. } => "Brush",
         MaskShape::Subject { .. } => "Subject",
+        MaskShape::People { parts, .. } => parts_name(parts),
         MaskShape::AiSubject { .. } => "AI Subject",
         MaskShape::AiSky { .. } => "AI Sky",
     }

@@ -46,7 +46,8 @@ fn new_raw_photos_can_start_with_a_corrected_lens() {
     assert_eq!(session.graph().reset().lens.profile, profile);
 
     std::fs::create_dir(dir.path().join("card")).unwrap();
-    let imported = copy("card/c.dng");
+    let imported = dir.path().join("card").join("c.dng");
+    std::fs::rename(copy("c.dng"), &imported).unwrap();
     let options = ImportOptions {
         source: ImportSource::Folder(dir.path().join("card")),
         include_subfolders: true,

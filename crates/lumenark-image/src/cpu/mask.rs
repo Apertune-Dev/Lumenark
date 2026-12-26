@@ -98,6 +98,7 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
         MaskShape::ColorRange { .. }
         | MaskShape::Brush { .. }
         | MaskShape::Subject { .. }
+        | MaskShape::People { .. }
         | MaskShape::AiSubject { .. }
         | MaskShape::AiSky { .. } => 0.0,
     }
