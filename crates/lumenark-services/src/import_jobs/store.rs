@@ -141,6 +141,15 @@ impl ImportJobStore {
         Ok(())
     }
 
+    /// Forget all jobs, also those that cannot be read, because the catalog was replaced. Finished
+    /// files could be missing in another one.
+    pub(crate) fn clear(&self) -> std::io::Result<()> {
+        match std::fs::remove_dir_all(&self.folder) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     /// Mark a job as running. `catalog` is only checked, so that a job cannot be used with the
     /// store of another catalog.
     pub(crate) fn activate(

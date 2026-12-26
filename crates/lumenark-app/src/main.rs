@@ -29,6 +29,7 @@ mod histogram;
 mod icon;
 mod import;
 mod import_duplicates;
+mod import_history;
 mod import_presets;
 mod import_view;
 mod layer_templates;

@@ -376,6 +376,8 @@ impl LumenarkApp {
         // A photo that was opened meanwhile would not be saved.
         self.close_everything();
         self.open_catalog();
+        // It belonged to the previous catalog.
+        self.import.history.reload();
         self.library.thumbnails.invalidate_all();
         self.missing_files.check();
         if result.is_ok() {
@@ -444,7 +446,8 @@ impl LumenarkApp {
         if let Some(question) = &mut self.backup_window.question {
             let text = "The library and all edits go back to how they were then. Changes since \
                         then are lost, unless you restore the backup that is created now. Photo \
-                        files do not change.";
+                        files do not change. The import history is cleared, also of imports that \
+                        are not finished.";
             let title = format!("Restore {}?", question.name);
             let answer = ui_confirm_with(ctx, &title, text, "Restore", |ui| {
                 ui.add_space(4.0);
@@ -662,7 +665,7 @@ fn ui_files(ui: &mut egui::Ui, files: &[BackupFile]) -> Option<Action> {
     action
 }
 
-fn local_time(time: DateTime<Utc>) -> String {
+pub(crate) fn local_time(time: DateTime<Utc>) -> String {
     let time = time.with_timezone(&Local);
     time.format("%Y-%m-%d %H:%M").to_string()
 }
