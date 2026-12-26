@@ -1,0 +1,5 @@
+# Photos that show the same scene, found by looking at the most similar pairs. Each line is a group.
+# They are neither duplicates nor wrong suggestions, so they are counted separately.
+0543_20150918_185854_904 0543_20150918_191324_709 4742_20150918_185419_875 4742_20150918_190218_179
+0218_20141102_112123_601 0382_20150924_093447_259
+0919_20150906_172244_696 4KK2_20150906_172222_214
