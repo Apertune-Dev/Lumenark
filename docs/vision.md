@@ -40,7 +40,7 @@ compromise on image quality, workflow speed, or user freedom.
 
 | Dimension | Capture One | Lightroom Classic | darktable | **Lumenark** |
 |---|---|---|---|---|
-| Price | Subscription / perpetual | Subscription | Free | **Free & open source** |
+| Price / license | Subscription / perpetual | Subscription | Free & open source (GPL-3.0-or-later) | **Free & open source (Apache-2.0)** |
 | Layers | Yes (best-in-class) | Limited (masks only) | Masks + blending | **Yes (core paradigm)** |
 | Tethered capture | Yes (best-in-class) | Limited | Limited | **Yes** |
 | Catalog DAM | Yes | Yes (best-in-class) | Yes | **Yes** |
