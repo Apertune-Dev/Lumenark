@@ -53,6 +53,13 @@ cargo run -p lumenark-app
 Linux needs a few system packages, listed in
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
+## Contributing
+
+We welcome testing, code, documentation, design, and community support. Read the
+[contribution guide](.github/CONTRIBUTING.md) for issue and discussion channels,
+the pull-request workflow, the Apache-2.0 contribution license grant, and how
+project decisions are made.
+
 ## Documentation
 
 | Document | Description |
