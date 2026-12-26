@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{
-    ADJUSTMENT_RANGE, Adjustments, CameraProfile, CreativeLook, EditGraph, FocusInfo, Geometry,
-    ImageRef, LayerId, LayerType, LensCorrection, LensProfile, MaskShape, MixerColor, Repair,
-    WhiteBalance,
+    ADJUSTMENT_RANGE, Adjustments, CameraProfile, CreativeLook, DevelopCompatibilityReport,
+    EditGraph, FocusInfo, Geometry, ImageRef, LayerId, LayerType, LensCorrection, LensProfile,
+    MaskShape, MixerColor, Repair, WhiteBalance,
 };
 use lumenark_image::{
     Histogram, HistogramTask, LensDatabase, LinearImage, Look, Metadata, Photo, Renderer, Shot,
@@ -31,6 +31,8 @@ pub struct ImageSession {
     /// The lens in the database, if it is known for sure.
     detected_lens: Option<String>,
     history: History,
+    /// Foreign-develop compatibility found while opening a new photo.
+    develop_report: Option<DevelopCompatibilityReport>,
     /// Lets masks follow the lens correction.
     masks_before: MasksBefore,
 }
@@ -96,6 +98,7 @@ impl ImageSession {
             shot: metadata.shot(),
             detected_lens,
             history,
+            develop_report: None,
             image_ref,
             graph,
             photo: Arc::new(photo),
@@ -112,6 +115,15 @@ impl ImageSession {
     /// Current edits of the open image.
     pub fn graph(&self) -> &EditGraph {
         &self.graph
+    }
+
+    /// Foreign-develop compatibility found while opening a new photo.
+    pub fn develop_report(&self) -> Option<&DevelopCompatibilityReport> {
+        self.develop_report.as_ref()
+    }
+
+    pub(crate) fn set_develop_report(&mut self, report: Option<DevelopCompatibilityReport>) {
+        self.develop_report = report;
     }
 
     /// Mutable access to the edit graph for layer operations.

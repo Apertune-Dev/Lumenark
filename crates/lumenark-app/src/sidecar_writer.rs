@@ -9,8 +9,9 @@ use eframe::egui;
 use lumenark_catalog::Catalog;
 use lumenark_core::ImageId;
 use lumenark_services::{
-    FailedFile, SavedSidecars, SidecarNaming, SidecarReport, reimport_sidecars, save_sidecars,
-    write_sidecars,
+    DevelopReimportPreviewReport, FailedFile, ReimportReport, SavedSidecars, ServiceError,
+    SidecarNaming, SidecarReport, preview_develop_reimport, reimport_sidecars,
+    reimport_sidecars_confirmed, save_sidecars, write_sidecars,
 };
 
 use crate::app::LumenarkApp;
@@ -43,6 +44,8 @@ pub(crate) struct SidecarWriter {
     wanted: Vec<ImageId>,
     /// Those of them with unread sidecars. The user decides whether to overwrite them.
     wanted_unread: Vec<(ImageId, PathBuf)>,
+    /// A foreign-develop re-import waiting for the user's informed confirmation.
+    reimport_preview: Option<DevelopReimportPreviewReport>,
 }
 
 /// Render the buttons for saving and reading sidecars.
@@ -77,6 +80,55 @@ impl SidecarWriter {
             .retain(|old| report.unread.iter().all(|new| new.0 != old.0));
         self.unread.extend(report.unread);
     }
+}
+
+fn ui_develop_preview(ui: &mut egui::Ui, preview: &DevelopReimportPreviewReport) {
+    for item in &preview.photos {
+        ui.strong(item.path.display().to_string());
+        if item.native_graph.is_some() {
+            ui.label("The native Lumenark graph takes precedence over foreign settings.");
+        }
+        let Some(outcome) = &item.develop else {
+            continue;
+        };
+        let report = &outcome.report;
+        let provenance = &report.provenance;
+        let process =
+            provenance
+                .process_version
+                .as_deref()
+                .unwrap_or(if provenance.assumed_process_2012 {
+                    "assumed Process 2012"
+                } else {
+                    "unknown"
+                });
+        ui.weak(format!(
+            "{} — mapping v{}, process {process}. Parameter mappings are not a pixel-identity guarantee.",
+            provenance.source.name(),
+            provenance.mapping_version
+        ));
+        for change in &report.mapped {
+            ui.label(format!(
+                "{}: {:.3} → {:.3}",
+                change.property, change.before, change.after
+            ));
+        }
+        for issue in &report.issues {
+            let value = issue.value.as_deref().unwrap_or_default();
+            ui.label(format!(
+                "{}: {}{}",
+                issue.property,
+                issue.kind.message(),
+                if value.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({value})")
+                }
+            ));
+        }
+        ui.add_space(4.0);
+    }
+    ui_files(ui, "Sidecars not read", &preview.failed);
 }
 
 impl LumenarkApp {
@@ -231,6 +283,8 @@ impl LumenarkApp {
             }
         } else if !self.sidecars.wanted_unread.is_empty() {
             self.ui_unread_question(ctx);
+        } else if self.sidecars.reimport_preview.is_some() {
+            self.ui_reimport_preview(ctx);
         } else if !self.library.photos_to_reimport.is_empty() {
             let text = "All metadata in the library, such as ratings and keywords, is replaced with \
                         those in the XMP sidecars. This cannot be undone. Edits are replaced only \
@@ -242,6 +296,25 @@ impl LumenarkApp {
                     self.reimport(ctx, &ids);
                 }
             }
+        }
+    }
+
+    /// Show the exact foreign changes and issues before confirming them.
+    fn ui_reimport_preview(&mut self, ctx: &egui::Context) {
+        let Some(preview) = self.sidecars.reimport_preview.take() else {
+            return;
+        };
+        let title = format!("Re-import {}?", photo_count(preview.photos.len()));
+        let text = "Review the foreign develop mappings and unsupported fields. Confirmed mappings change only their corresponding global controls; other catalog edits and foreign XMP are preserved.";
+        let answer = ui_confirm_with(ctx, &title, text, "Re-import", |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .show(ui, |ui| ui_develop_preview(ui, &preview));
+        });
+        match answer {
+            Some(true) => self.reimport_confirmed(ctx, &preview),
+            Some(false) => {}
+            None => self.sidecars.reimport_preview = Some(preview),
         }
     }
 
@@ -258,13 +331,53 @@ impl LumenarkApp {
         }
     }
 
+    /// Read a preview before asking to replace catalog state.
+    pub(crate) fn ask_to_reimport(&mut self, ids: Vec<ImageId>) {
+        // Save the open session first, so the preview contains the graph the
+        // user actually sees rather than an older catalog value.
+        if !self.may_close_session() {
+            return;
+        }
+        self.sidecars.reimport_preview = None;
+        self.library.photos_to_reimport.clear();
+        let Some(catalog) = &self.catalog else { return };
+        match preview_develop_reimport(catalog, &ids) {
+            Ok(preview) => {
+                if preview.photos.iter().any(|item| item.develop.is_some()) {
+                    self.sidecars.reimport_preview = Some(preview);
+                } else {
+                    // No foreign develop settings: retain the shorter native
+                    // metadata confirmation and its existing behavior.
+                    self.library.photos_to_reimport = ids;
+                }
+            }
+            Err(error) => self.show_error("Failed to preview re-import", &error),
+        }
+    }
+
     fn reimport(&mut self, ctx: &egui::Context, ids: &[ImageId]) {
-        // The history in the catalog must be complete.
         if !self.may_close_session() {
             return;
         }
         let Some(catalog) = &self.catalog else { return };
         let result = reimport_sidecars(catalog, ids);
+        self.finish_reimport(ctx, result);
+    }
+
+    fn reimport_confirmed(&mut self, ctx: &egui::Context, preview: &DevelopReimportPreviewReport) {
+        if !self.may_close_session() {
+            return;
+        }
+        let Some(catalog) = &self.catalog else { return };
+        let result = reimport_sidecars_confirmed(catalog, preview);
+        self.finish_reimport(ctx, result);
+    }
+
+    fn finish_reimport(
+        &mut self,
+        ctx: &egui::Context,
+        result: Result<ReimportReport, ServiceError>,
+    ) {
         self.refresh_catalog_info();
         self.show_changed_edits(ctx);
         let report = match result {
@@ -285,6 +398,14 @@ impl LumenarkApp {
             parts.push(format!(
                 "{count} without edits, which belong to a removed copy"
             ));
+        }
+        let developed = report
+            .develop
+            .iter()
+            .filter(|result| result.applied)
+            .count();
+        if developed > 0 {
+            parts.push(format!("{developed} foreign develop mappings"));
         }
         let text = format!("Metadata: {}", parts.join(", "));
         match report.failed.first() {

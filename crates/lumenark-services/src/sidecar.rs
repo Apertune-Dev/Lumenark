@@ -4,23 +4,27 @@
 //! The catalog wins (ADR-027). Sidecars are read only when a photo is added to it or when the user
 //! asks for it, and written after changes if the user wants that.
 
+mod reimport;
+
 use std::ffi::OsString;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
-use lumenark_catalog::{Catalog, HistorySave, PendingSidecar, PhotoMetadata};
-use lumenark_core::{EditGraph, Flag, ImageFormat, ImageId, ImageRef};
-use lumenark_image::photo_info;
+use lumenark_catalog::{Catalog, PendingSidecar, PhotoMetadata};
+use lumenark_core::{DevelopImportSummary, EditGraph, Flag, ImageFormat, ImageId, ImageRef};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 
 use crate::error::ServiceError;
-use crate::history::History;
 use crate::photo_import::FailedFile;
-use crate::photo_metadata::fill_from_photo;
 use crate::xmp::{Sidecar, contains_description, read, update};
+
+pub use reimport::{
+    DevelopReimportPreview, DevelopReimportPreviewReport, preview_develop_reimport,
+    reimport_sidecars_confirmed,
+};
 
 /// How many photos are recorded as written at once.
 const BATCH: usize = 50;
@@ -89,6 +93,8 @@ pub struct ReimportReport {
     pub without_sidecar: usize,
     /// Photos whose sidecar has edits of another virtual copy, which were not used.
     pub edits_of_others: usize,
+    /// Foreign develop compatibility results for the re-imported photos.
+    pub develop: Vec<DevelopImportSummary>,
     pub failed: Vec<FailedFile>,
 }
 
@@ -242,57 +248,18 @@ pub(crate) fn read_for(photo: &Path) -> Result<Option<Sidecar>, FailedFile> {
     }
 }
 
-/// Replace what the catalog knows about photos with the content of their sidecars. Edits are
-/// replaced only by those of Lumenark, and can be undone.
+/// Replace what the catalog knows about photos with the content of their sidecars.
+///
+/// This convenience API creates and immediately confirms a preview. It is only for
+/// callers that already obtained explicit confirmation. Applications displaying
+/// foreign mappings must call [`preview_develop_reimport`], show its report, and
+/// then call [`reimport_sidecars_confirmed`], so foreign changes are never hidden.
 pub fn reimport_sidecars(
     catalog: &Catalog,
     ids: &[ImageId],
 ) -> Result<ReimportReport, ServiceError> {
-    let mut report = ReimportReport::default();
-    for id in ids {
-        let (image, graph) = catalog.get_image(*id)?;
-        if !is_first(catalog, &image)? {
-            report.without_sidecar += 1;
-            continue;
-        }
-        let mut metadata = match read_for(&image.path) {
-            Ok(Some(mut sidecar)) => {
-                if is_of_other_copy(&image, &sidecar) && sidecar.metadata.edits.take().is_some() {
-                    report.edits_of_others += 1;
-                }
-                sidecar.metadata
-            }
-            Ok(None) => {
-                report.without_sidecar += 1;
-                continue;
-            }
-            Err(e) => {
-                report.failed.push(e);
-                continue;
-            }
-        };
-        // Like when importing it.
-        match photo_info(&image.path) {
-            Ok(info) => fill_from_photo(&mut metadata, &image.path, &info),
-            Err(_) => metadata.description.fill(image.description),
-        }
-        if let Some(mut edits) = metadata.edits.clone() {
-            edits.image_id = *id;
-            let mut history = History::load_from(catalog, *id, &graph)?;
-            history.finish_step(&edits);
-            let (new_entries, renamed) = history.pending_save();
-            let save = HistorySave {
-                graph: &edits,
-                position: history.current_position(),
-                new_entries: &new_entries,
-                renamed: &renamed,
-            };
-            catalog.save_history(*id, &save)?;
-        }
-        catalog.replace_metadata(*id, &metadata)?;
-        report.replaced.push(*id);
-    }
-    Ok(report)
+    let preview = preview_develop_reimport(catalog, ids)?;
+    reimport_sidecars_confirmed(catalog, &preview)
 }
 
 /// Whether an entry is the first one of its file. There is one sidecar for a file, and it does not
@@ -309,8 +276,14 @@ fn is_of_other_copy(image: &ImageRef, sidecar: &Sidecar) -> bool {
     image.variant > 0 && sidecar.variant.as_ref().is_some_and(|other| *other != id)
 }
 
+fn read_file_hashed(path: &Path) -> Result<(Sidecar, String), ServiceError> {
+    let text = std::fs::read_to_string(path)?;
+    let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+    Ok((read(&text)?, hash))
+}
+
 fn read_file(path: &Path) -> Result<Sidecar, ServiceError> {
-    Ok(read(&std::fs::read_to_string(path)?)?)
+    read_file_hashed(path).map(|(sidecar, _)| sidecar)
 }
 
 /// Copy the sidecars of a photo that was copied. Returns those that the copy has now. Existing
@@ -573,7 +546,10 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use lumenark_catalog::HistorySave;
     use lumenark_core::ColorLabel;
+
+    use crate::history::History;
 
     use super::*;
 
@@ -829,6 +805,188 @@ mod tests {
         std::fs::write(setup.path("a.cr3.xmp"), sidecar(3, "Rome")).unwrap();
         reimport_sidecars(&setup.catalog, &[id]).unwrap();
         assert_eq!(setup.catalog.get_image(id).unwrap().1, edited);
+    }
+
+    fn foreign_sidecar(exposure: &str) -> String {
+        format!(
+            r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+ <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   xmlns:foreign="urn:lumenark:test:foreign"
+   crs:ProcessVersion="6.7" crs:Version="15.4" crs:Exposure2012="{exposure}"
+   crs:Dehaze="+10" crs:FutureSetting="keep" foreign:Owner="foreign">
+  <crs:MaskGroupBasedCorrections><rdf:Seq><rdf:li crs:What="Correction"/></rdf:Seq></crs:MaskGroupBasedCorrections>
+ </rdf:Description>
+</rdf:RDF>"#
+        )
+    }
+
+    #[test]
+    fn foreign_reimport_previews_and_merges_only_mapped_fields() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        let mut current = EditGraph::new(id);
+        current.base.light.exposure = 0.25;
+        current.base.light.contrast = 15.0;
+        current.geometry.quarter_turns = 1;
+        setup.catalog.update_edit_graph(id, &current).unwrap();
+        let save = HistorySave {
+            graph: &current,
+            position: 1,
+            new_entries: &[(1, None, current.clone())],
+            renamed: &[],
+        };
+        setup.catalog.save_history(id, &save).unwrap();
+        let sidecar_path = setup.path("a.cr3.xmp");
+        let original_sidecar = foreign_sidecar("1.5");
+        std::fs::write(&sidecar_path, &original_sidecar).unwrap();
+        let original_photo = std::fs::read(setup.path("a.cr3")).unwrap();
+
+        let preview = preview_develop_reimport(&setup.catalog, &[id]).unwrap();
+        assert_eq!(preview.photos.len(), 1);
+        let item = &preview.photos[0];
+        let outcome = item.develop.as_ref().unwrap();
+        assert!(item.native_graph.is_none());
+        assert_eq!(outcome.report.mapped.len(), 1);
+        assert_eq!(outcome.report.mapped[0].before, 0.25);
+        assert_eq!(outcome.report.mapped[0].after, 1.5);
+        assert!(
+            outcome
+                .report
+                .issues
+                .iter()
+                .any(|issue| issue.property == "crs:Dehaze")
+        );
+        assert!(
+            outcome
+                .report
+                .issues
+                .iter()
+                .any(|issue| issue.property == "crs:FutureSetting")
+        );
+        // Cancellation is simply not confirming the preview.
+        assert_eq!(setup.catalog.get_image(id).unwrap().1, current);
+        assert_eq!(
+            std::fs::read_to_string(&sidecar_path).unwrap(),
+            original_sidecar
+        );
+
+        let report = reimport_sidecars_confirmed(&setup.catalog, &preview).unwrap();
+        assert_eq!(report.replaced, [id]);
+        assert_eq!(report.develop.len(), 1);
+        assert!(report.develop[0].applied);
+        let (_, graph) = setup.catalog.get_image(id).unwrap();
+        assert_eq!(graph.base.light.exposure, 1.5);
+        assert_eq!(
+            graph.base.light.contrast, 15.0,
+            "unmapped catalog edits stay"
+        );
+        assert_eq!(graph.geometry.quarter_turns, 1, "geometry stays");
+        let mut history = History::load_from(&setup.catalog, id, &graph).unwrap();
+        assert_eq!(history.undo().unwrap().base.light.exposure, 0.25);
+        assert_eq!(std::fs::read(setup.path("a.cr3")).unwrap(), original_photo);
+        assert_eq!(
+            std::fs::read_to_string(&sidecar_path).unwrap(),
+            original_sidecar
+        );
+
+        // A later Lumenark projection keeps every foreign value and structure.
+        setup.write(LONG);
+        let written = std::fs::read_to_string(&sidecar_path).unwrap();
+        for part in [
+            "crs:Dehaze=\"+10\"",
+            "crs:FutureSetting=\"keep\"",
+            "foreign:Owner=\"foreign\"",
+            "<rdf:li crs:What=\"Correction\"/>",
+        ] {
+            assert!(written.contains(part), "missing {part}");
+        }
+    }
+
+    #[test]
+    fn stale_foreign_preview_aborts_the_whole_batch_before_writes() {
+        let setup = Setup::new();
+        let first = setup.photo("a.cr3");
+        let second = setup.photo("b.cr3");
+        std::fs::write(setup.path("a.cr3.xmp"), foreign_sidecar("1")).unwrap();
+        std::fs::write(setup.path("b.cr3.xmp"), foreign_sidecar("2")).unwrap();
+        let preview = preview_develop_reimport(&setup.catalog, &[first, second]).unwrap();
+        assert_eq!(preview.photos.len(), 2);
+        std::fs::write(setup.path("b.cr3.xmp"), foreign_sidecar("3")).unwrap();
+
+        let error = reimport_sidecars_confirmed(&setup.catalog, &preview).unwrap_err();
+        assert!(matches!(error, ServiceError::ReimportChanged(_)));
+        assert_eq!(
+            setup
+                .catalog
+                .get_image(first)
+                .unwrap()
+                .1
+                .base
+                .light
+                .exposure,
+            0.0
+        );
+        assert_eq!(
+            setup
+                .catalog
+                .get_image(second)
+                .unwrap()
+                .1
+                .base
+                .light
+                .exposure,
+            0.0
+        );
+    }
+
+    #[test]
+    fn metadata_only_catalog_changes_also_stale_a_preview() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        std::fs::write(setup.path("a.cr3.xmp"), foreign_sidecar("1")).unwrap();
+        let preview = preview_develop_reimport(&setup.catalog, &[id]).unwrap();
+        setup.catalog.set_rating(&[id], 4).unwrap();
+
+        let error = reimport_sidecars_confirmed(&setup.catalog, &preview).unwrap_err();
+        assert!(matches!(error, ServiceError::ReimportChanged(_)));
+        assert_eq!(setup.catalog.get_image(id).unwrap().0.rating, 4);
+        assert_eq!(
+            setup.catalog.get_image(id).unwrap().1.base.light.exposure,
+            0.0
+        );
+    }
+
+    #[test]
+    fn native_graph_wins_over_foreign_mapping_during_reimport() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        let mut native = EditGraph::new(id);
+        native.base.light.exposure = 2.0;
+        let metadata = PhotoMetadata {
+            edits: Some(native.clone()),
+            ..PhotoMetadata::default()
+        };
+        let text = update(None, &metadata, id).unwrap();
+        let text = text.replace(
+            "xmp:Rating=",
+            "xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\" crs:ProcessVersion=\"6.7\" crs:Exposure2012=\"0.5\" xmp:Rating=",
+        );
+        std::fs::write(setup.path("a.cr3.xmp"), text).unwrap();
+
+        let preview = preview_develop_reimport(&setup.catalog, &[id]).unwrap();
+        let item = &preview.photos[0];
+        assert_eq!(item.native_graph, Some(native.clone()));
+        let outcome = item.develop.as_ref().unwrap();
+        assert!(!outcome.report.applicable);
+        assert!(
+            outcome
+                .report
+                .issues
+                .iter()
+                .any(|issue| { issue.kind == lumenark_core::DevelopIssueKind::NativeGraphPresent })
+        );
+        reimport_sidecars_confirmed(&setup.catalog, &preview).unwrap();
+        assert_eq!(setup.catalog.get_image(id).unwrap().1, native);
     }
 
     #[test]

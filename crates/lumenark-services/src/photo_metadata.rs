@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumenark_catalog::{Catalog, CatalogError, PhotoMetadata};
 use lumenark_core::{
-    CameraInfo, Description, EditGraph, LensProfile, StartingDetail, compute_file_hash,
+    CameraInfo, Description, DevelopMappingOutcome, DevelopPropertyBag, EditGraph, LensProfile,
+    StartingDetail, compute_file_hash, map_lightroom_global,
 };
 use lumenark_image::{PhotoInfo, Shot, photo_info};
 use tracing::warn;
@@ -28,6 +29,8 @@ pub(crate) struct FoundMetadata {
     pub start_lens: Option<LensProfile>,
     /// Applications with edits that cannot be used here.
     pub foreign_edits: Vec<&'static str>,
+    /// Foreign develop properties from the selected XMP source.
+    pub develop: Option<DevelopPropertyBag>,
     /// A sidecar that could not be read.
     pub failed: Option<FailedFile>,
 }
@@ -41,6 +44,18 @@ pub(crate) fn camera_info(shot: &Shot) -> CameraInfo {
     }
 }
 
+/// Map the selected foreign source onto a starting or current graph.
+/// The input graph is never changed by this helper.
+pub(crate) fn map_develop(
+    found: &FoundMetadata,
+    base: &EditGraph,
+) -> Option<DevelopMappingOutcome> {
+    found
+        .develop
+        .as_ref()
+        .map(|bag| map_lightroom_global(base, bag))
+}
+
 /// Read the sidecar of a photo, XMP inside of the photo, and its EXIF data.
 ///
 /// The first one with a rating, a label, keywords, or edits provides all of them, because the
@@ -52,6 +67,7 @@ pub(crate) fn find_metadata(path: &Path, info: &PhotoInfo) -> FoundMetadata {
             found.has_sidecar = true;
             found.metadata = sidecar.metadata;
             found.foreign_edits = sidecar.foreign_edits;
+            found.develop = sidecar.develop;
         }
         Ok(None) => {}
         Err(e) => found.failed = Some(e),
@@ -60,6 +76,7 @@ pub(crate) fn find_metadata(path: &Path, info: &PhotoInfo) -> FoundMetadata {
     if !found.has_sidecar {
         found.foreign_edits = embedded.foreign_edits;
         found.metadata = embedded.metadata;
+        found.develop = embedded.develop;
         if info.xmp.is_none() {
             let rating = info.exif.rating.unwrap_or_default();
             found.metadata.rating = rating.min(lumenark_core::MAX_RATING);

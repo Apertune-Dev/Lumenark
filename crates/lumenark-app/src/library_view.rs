@@ -1428,7 +1428,7 @@ impl LumenarkApp {
             }
             PhotoAction::AskForTime => self.ask_for_time(ids),
             PhotoAction::SaveSidecars => self.save_sidecars(ctx, ids),
-            PhotoAction::AskToReimport => self.library.photos_to_reimport = ids,
+            PhotoAction::AskToReimport => self.ask_to_reimport(ids),
             PhotoAction::CombinePairs => self.combine_pairs(ctx, &ids),
             PhotoAction::SeparatePairs => self.separate_pairs(&ids),
             PhotoAction::FindFile => {

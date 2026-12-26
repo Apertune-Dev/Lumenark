@@ -31,6 +31,9 @@ pub enum ServiceError {
     #[error("The file was changed by another program after its import: {0}")]
     FileChanged(PathBuf),
 
+    #[error("The sidecar or catalog state changed after the re-import preview: {0}. Preview again")]
+    ReimportChanged(PathBuf),
+
     #[error("No program could open the video {0}. Choose one for this kind of file in the system")]
     NoPlayer(PathBuf),
 

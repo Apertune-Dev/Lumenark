@@ -11,8 +11,9 @@ use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
 use lumenark_services::{
-    AddOns, AppFiles, History, ImageSession, LoadedPhoto, Place, Renderer, ServiceError, Shown,
-    Thumbnails, open_loaded, photo_path, use_starting_detail, use_starting_lens,
+    AddOns, AppFiles, History, ImageSession, ImportReport, LoadedPhoto, Place, Renderer,
+    ServiceError, Shown, Thumbnails, open_loaded, photo_path, use_starting_detail,
+    use_starting_lens,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -600,13 +601,27 @@ impl LumenarkApp {
         let foreign = self.catalog.as_ref().map(|c| photo.foreign_edits(c));
         let note = match foreign {
             Some(names) if !names.is_empty() => {
-                format!(". Edits were not imported: {}", names.join(", "))
+                format!(
+                    ". Foreign edits found: {}. Supported global fields are imported when compatible",
+                    names.join(", ")
+                )
             }
             _ => String::new(),
         };
         match open_loaded(self.catalog.as_ref(), *photo, self.requested_variant) {
             Ok(session) => {
                 let info = session.image_ref();
+                if let Some(report) = session.develop_report() {
+                    let applied = report.applicable && report.has_mapped_fields();
+                    let summary = report.summary(info.id, applied);
+                    self.import.show_report(
+                        format!("Develop compatibility for {}", info.filename),
+                        ImportReport {
+                            develop: vec![summary],
+                            ..Default::default()
+                        },
+                    );
+                }
                 self.show_status(format!(
                     "Loaded: {} ({}x{}){note}",
                     info.filename, info.width, info.height

@@ -10,6 +10,7 @@ mod color_grade;
 mod color_space;
 mod custom_metadata;
 mod description;
+mod develop_import;
 mod edit_graph;
 mod edit_graph_v1;
 mod edit_graph_v10;
@@ -60,6 +61,12 @@ pub use custom_metadata::{
 pub use description::{
     Description, DescriptionTemplate, DescriptionText, format_location, is_same_location,
     parse_location,
+};
+pub use develop_import::{
+    DevelopCompatibilityReport, DevelopFieldChange, DevelopFieldIssue, DevelopImportProvenance,
+    DevelopImportSummary, DevelopIssueKind, DevelopMappingOutcome, DevelopPropertyBag,
+    DevelopSource, LIGHTROOM_GLOBAL_MAPPING_VERSION, map_lightroom_global,
+    skipped_lightroom_global,
 };
 pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType, StartingDetail};
 pub use effects::{Grain, Vignette};
