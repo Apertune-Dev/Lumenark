@@ -14,7 +14,7 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
-use crate::focus_mode::show_panel;
+use crate::develop::focus_mode::show_panel;
 use crate::import::presets::NewPhotoChoice;
 use crate::import::view::{FolderChoice, ui_folder_field};
 use crate::import::watch::Presets;

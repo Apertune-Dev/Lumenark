@@ -10,7 +10,7 @@ use wgpu::rwh::{HasWindowHandle, RawWindowHandle};
 
 use crate::app::LumenarkApp;
 use crate::background::Background;
-use crate::tool_bar::{Icon, tool_button};
+use crate::develop::tool_bar::{Icon, tool_button};
 
 /// The user can turn on HDR in the settings of the system.
 const TIME_BETWEEN_CHECKS: Duration = Duration::from_secs(2);

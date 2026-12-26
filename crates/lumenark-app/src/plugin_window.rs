@@ -9,8 +9,8 @@ use lumenark_services::{
     set_effect_value,
 };
 
-use crate::adjustments_panel::slider;
 use crate::app::LumenarkApp;
+use crate::develop::adjustments_panel::slider;
 use crate::settings_window::SettingsPage;
 use crate::tasks::{TaskError, TaskResult};
 

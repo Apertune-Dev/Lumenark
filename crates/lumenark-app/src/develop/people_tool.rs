@@ -7,7 +7,7 @@ use lumenark_core::{ImageId, LayerId, MaskShape, PersonPart};
 use lumenark_services::{FoundPeople, set_mask_component_shape};
 
 use crate::app::{LumenarkApp, Module};
-use crate::develop_tabs::DevelopTab;
+use crate::develop::tabs::DevelopTab;
 use crate::tasks::{TaskError, TaskResult};
 
 /// Side of the pictures of faces, in points.

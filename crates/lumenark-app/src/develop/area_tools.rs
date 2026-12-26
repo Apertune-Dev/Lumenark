@@ -7,9 +7,9 @@ use lumenark_core::{
 use lumenark_services::{add_layer, add_mask_component, set_mask_component_shape};
 
 use crate::app::{LumenarkApp, Module};
-use crate::develop_tabs::DevelopTab;
-use crate::layers_panel::{shape_name, slider};
-use crate::mask_tools::{CanvasTool, DragLine, MIN_RADIUS};
+use crate::develop::layers_panel::{shape_name, slider};
+use crate::develop::mask_tools::{CanvasTool, DragLine, MIN_RADIUS};
+use crate::develop::tabs::DevelopTab;
 use crate::screen_map::ScreenMap;
 use crate::tasks::{TaskError, TaskResult};
 

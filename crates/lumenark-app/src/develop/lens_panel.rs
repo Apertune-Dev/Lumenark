@@ -8,8 +8,8 @@ use lumenark_services::{
     CheckedLensProfiles, ImageSession, LensChoice, LensProfileImportReport, LensProfileLibrary,
 };
 
-use crate::adjustments_panel::{percentage, slider, strength};
 use crate::app::LumenarkApp;
+use crate::develop::adjustments_panel::{percentage, slider, strength};
 use crate::tasks::{TaskError, TaskResult};
 
 /// Longest list of lenses to show.

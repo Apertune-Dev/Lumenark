@@ -8,8 +8,8 @@ use lumenark_core::{BlendMode, EditGraph, Layer, LayerId, LayerType, Mask};
 use lumenark_services::{move_layer_to, move_mask, set_layer_enabled};
 
 use crate::app::{LumenarkApp, Module};
-use crate::develop_tabs::DevelopTab;
-use crate::layers_panel::{exposure_label, shape_name, tag_color};
+use crate::develop::layers_panel::{exposure_label, shape_name, tag_color};
+use crate::develop::tabs::DevelopTab;
 
 const NODE: Vec2 = vec2(150.0, 48.0);
 /// Nodes that cannot be changed.

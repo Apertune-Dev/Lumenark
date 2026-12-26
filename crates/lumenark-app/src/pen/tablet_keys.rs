@@ -10,7 +10,7 @@ use lumenark_pen::{DialKind, Pad, PadAction};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{LumenarkApp, Module};
-use crate::mask_tools::CanvasTool;
+use crate::develop::mask_tools::CanvasTool;
 use crate::pen;
 use crate::settings_window::SettingsPage;
 use crate::shortcuts::{ShortcutAction, press};

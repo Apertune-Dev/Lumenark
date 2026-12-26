@@ -18,35 +18,36 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
 
-use crate::adjustments_panel::AdjustmentTools;
 use crate::ai_settings::AiCheck;
 use crate::backup_window::BackupWindow;
-use crate::canvas::ImageCanvas;
-use crate::crop_tool::CropTool;
-use crate::develop_tabs::DevelopTab;
-use crate::filmstrip;
-use crate::focus_mode::{FocusMode, show_panel};
-use crate::focus_points::FocusPoints;
-use crate::histogram::HistogramView;
+use crate::develop::adjustments_panel::AdjustmentTools;
+use crate::develop::canvas::ImageCanvas;
+use crate::develop::crop_tool::CropTool;
+use crate::develop::filmstrip;
+use crate::develop::focus_mode::{FocusMode, show_panel};
+use crate::develop::focus_points::FocusPoints;
+use crate::develop::histogram::HistogramView;
+use crate::develop::layer_templates::LayerTemplates;
+use crate::develop::layers_panel::LayerSelection;
+use crate::develop::lens_panel::LensPanel;
+use crate::develop::look_panel::LookPanel;
+use crate::develop::loupe::Loupe;
+use crate::develop::mask_tools::{CanvasTool, MaskTools, picked_position};
+use crate::develop::people_tool::PeopleTool;
+use crate::develop::preview::PreviewTexture;
+use crate::develop::repair_search::RepairSharing;
+use crate::develop::repair_tool::RepairTool;
+use crate::develop::tabs::DevelopTab;
 use crate::import::Import;
 use crate::import::watch::Watch;
-use crate::layer_templates::LayerTemplates;
-use crate::layers_panel::LayerSelection;
-use crate::lens_panel::LensPanel;
 use crate::library::description_editor::DescriptionReader;
 use crate::library::missing_files::MissingFiles;
 use crate::library::sidecar_writer::SidecarWriter;
 use crate::library::similar_photos::SimilarPhotos;
 use crate::library::view::LibraryView;
-use crate::look_panel::LookPanel;
-use crate::loupe::Loupe;
-use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::pen::is_finger;
-use crate::people_tool::PeopleTool;
+use crate::pen::tablet_keys::TabletInput;
 use crate::plugin_window::PluginWindow;
-use crate::preview::PreviewTexture;
-use crate::repair_search::RepairSharing;
-use crate::repair_tool::RepairTool;
 use crate::screen_colors::WindowScreen;
 use crate::screen_hdr::WindowHdr;
 use crate::screen_map::ScreenMap;
@@ -56,7 +57,6 @@ use crate::settings::{Settings, SettingsFile, Tab, default_dock};
 use crate::settings_profiles::SettingsProfiles;
 use crate::settings_window::{SettingsPage, centered};
 use crate::shortcuts::{ShortcutAction, take_pressed};
-use crate::tablet_keys::TabletInput;
 use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::tether::Tether;
 use crate::theme;
@@ -162,7 +162,7 @@ pub struct LumenarkApp {
     status_is_error: bool,
     pub(crate) settings: Settings,
     settings_file: SettingsFile,
-    pub(crate) step_names: crate::develop_tabs::StepNames,
+    pub(crate) step_names: crate::develop::tabs::StepNames,
     pub(crate) settings_window: crate::settings_window::SettingsWindow,
     pub(crate) ai_check: AiCheck,
     /// AI providers get one photo at a time.
@@ -176,7 +176,7 @@ pub struct LumenarkApp {
     /// Whether a photo is being loaded.
     pub(crate) is_loading: bool,
     /// Photos that are ready before the user opens them.
-    pub(crate) next_photos: crate::ready_photos::NextPhotos,
+    pub(crate) next_photos: crate::develop::ready_photos::NextPhotos,
     /// Whether the user went back to the open photo while another one was loading.
     is_outdated_load: bool,
     /// The photo to load after that. Only the latest one counts, so that stepping
@@ -191,7 +191,7 @@ pub struct LumenarkApp {
     /// Selected layers in the layer stack.
     pub(crate) selection: LayerSelection,
     /// Cached thumbnails for the layer stack panel.
-    pub(crate) layer_thumbnails: crate::layer_thumbnails::LayerThumbnailCache,
+    pub(crate) layer_thumbnails: crate::develop::layer_thumbnails::LayerThumbnailCache,
     /// Camera profiles and creative looks.
     pub(crate) look_panel: LookPanel,
     /// Controls for adjustments.
@@ -199,7 +199,7 @@ pub struct LumenarkApp {
     /// Tools for editing masks on the canvas.
     pub(crate) mask_tools: MaskTools,
     pub(crate) people: PeopleTool,
-    pub(crate) pen_trial: crate::pen_settings::PenTrial,
+    pub(crate) pen_trial: crate::pen::settings::PenTrial,
     /// Crop and rotation of the photo.
     pub(crate) crop_tool: CropTool,
     pub(crate) repair_tool: RepairTool,
@@ -216,7 +216,7 @@ pub struct LumenarkApp {
     pub(crate) import_presets: lumenark_services::PresetStore<lumenark_services::ImportPreset>,
     pub(crate) layer_templates: LayerTemplates,
     /// The dialog for develop presets.
-    pub(crate) preset_window: Option<crate::edit_presets::PresetWindow>,
+    pub(crate) preset_window: Option<crate::develop::edit_presets::PresetWindow>,
     /// Whether to show the photo without edits.
     pub(crate) show_before: bool,
     /// Whether the Library module shows a large loupe view instead of the grid.
@@ -317,7 +317,7 @@ impl LumenarkApp {
             opening: None,
             shown_in_filmstrip: None,
             selection: LayerSelection::default(),
-            layer_thumbnails: crate::layer_thumbnails::LayerThumbnailCache::new(),
+            layer_thumbnails: crate::develop::layer_thumbnails::LayerThumbnailCache::new(),
             adjustment_tools: AdjustmentTools::default(),
             mask_tools: MaskTools::default(),
             people: PeopleTool::default(),
@@ -908,7 +908,7 @@ impl LumenarkApp {
                 let icon = self.menu_icon.get_or_insert_with(|| {
                     ui.ctx().load_texture(
                         "menu-icon",
-                        crate::tool_bar::menu_icon_image(),
+                        crate::develop::tool_bar::menu_icon_image(),
                         egui::TextureOptions::LINEAR,
                     )
                 });

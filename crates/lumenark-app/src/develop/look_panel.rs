@@ -12,8 +12,8 @@ use lumenark_services::{
     CheckedLook, ImageSession, LookFileKind, LookLibrary, LookPreviews, look_file_problem,
 };
 
-use crate::adjustments_panel::slider;
 use crate::app::LumenarkApp;
+use crate::develop::adjustments_panel::slider;
 use crate::tasks::{TaskError, TaskResult};
 
 const COLUMNS: usize = 3;

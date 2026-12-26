@@ -20,8 +20,8 @@ use lumenark_services::{
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
-use crate::area_tools::SubjectTarget;
-use crate::edit_presets::PendingEdits;
+use crate::develop::area_tools::SubjectTarget;
+use crate::develop::edit_presets::PendingEdits;
 use crate::library::similar_photos::SimilarSearch;
 use crate::thumbnail_textures::LoadedThumbnail;
 

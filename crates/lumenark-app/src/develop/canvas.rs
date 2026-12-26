@@ -3,8 +3,8 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2, pos2, vec2};
 use lumenark_image::View;
 
+use crate::develop::preview::Frame;
 use crate::pen;
-use crate::preview::Frame;
 use crate::theme;
 
 /// Part of the canvas an image fills when fitted.

@@ -5,11 +5,11 @@ use lumenark_core::{Flag, ImageId};
 use lumenark_services::ImageSession;
 
 use crate::app::{LumenarkApp, Module};
+use crate::develop::mask_tools::CanvasTool;
+use crate::develop::tool_bar::{Icon, tool_button};
 use crate::library::filter::ui_stars;
-use crate::mask_tools::CanvasTool;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
-use crate::tool_bar::{Icon, tool_button};
 
 /// Seconds until the information fades out.
 const VISIBLE_SECONDS: f64 = 2.0;

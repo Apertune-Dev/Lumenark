@@ -5,9 +5,9 @@ use lumenark_core::ImageId;
 use lumenark_services::UndoneStep;
 
 use crate::app::LumenarkApp;
+use crate::develop::tool_bar::{Icon, tool_button};
 use crate::library::view::{LibraryView, photo_count};
 use crate::shortcuts::{ShortcutAction, Shortcuts};
-use crate::tool_bar::{Icon, tool_button};
 
 /// Something to do with the last change of the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

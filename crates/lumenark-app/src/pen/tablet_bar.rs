@@ -6,12 +6,12 @@ use lumenark_services::ImageSession;
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
-use crate::mask_tools::{BrushSettings, CanvasTool};
+use crate::develop::mask_tools::{BrushSettings, CanvasTool};
+use crate::develop::tool_bar::Icon;
 use crate::pen;
 use crate::screen_map::ScreenMap;
 use crate::second_window::{is_full_screen, viewport_id};
 use crate::shortcuts::ShortcutAction;
-use crate::tool_bar::Icon;
 
 /// Side of the buttons in points, which is about 9 mm. That is easy to hit with a pen.
 const BUTTON: f32 = 44.0;

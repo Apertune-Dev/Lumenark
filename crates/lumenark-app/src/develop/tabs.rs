@@ -6,11 +6,11 @@ use lumenark_services::{HistoryEntry, step_names};
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
+use crate::develop::mask_tools::CanvasTool;
+use crate::develop::tool_bar::Icon;
 use crate::library::capture_time_dialog::capture_time_description;
-use crate::mask_tools::CanvasTool;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
-use crate::tool_bar::Icon;
 
 const ICON: f32 = 18.0;
 
