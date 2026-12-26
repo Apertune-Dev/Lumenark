@@ -2,6 +2,10 @@
 //!
 //! This is the only place that puts photos into folders on disk (ADR-015).
 
+mod crash;
+mod recorded;
+
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
@@ -11,13 +15,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use chrono::{Datelike, NaiveDateTime};
 use lumenark_catalog::{Catalog, Companion, NewFile, NewPhoto};
-use lumenark_core::{DescriptionTemplate, EditGraph, FolderId, ImageRef, compute_file_hash};
+use lumenark_core::{
+    DescriptionTemplate, EditGraph, FolderId, ImageId, ImageRef, compute_file_hash,
+};
 use lumenark_image::photo_info;
 use tracing::{info, warn};
 
 use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
 use crate::import::{capture_time, library_format};
+use crate::import_jobs::{ActiveJob, ImportOutcome, ImportStep, StoringStep};
 use crate::look_library::starting_profile;
 use crate::pairs::{fill_missing, pair_files};
 use crate::photo_metadata::{FoundMetadata, camera_info, find_metadata};
@@ -25,6 +32,9 @@ use crate::sidecar::{self, metadata_of};
 use crate::starting_detail::starting_detail;
 use crate::starting_lens::starting_lens;
 use crate::usb_camera::{CameraConnection, CameraFile, StagingFolder, UsbCamera, find_usb_cameras};
+
+use crash::{Reached, reached};
+pub use recorded::ImportJobRun;
 
 /// Name of the folder with photos on every camera and memory card.
 pub(crate) const CAMERA_FOLDER: &str = "DCIM";
@@ -104,6 +114,7 @@ pub struct ImportProgress {
     pub(crate) done: AtomicUsize,
     pub(crate) total: AtomicUsize,
     is_cancelled: AtomicBool,
+    is_interrupted: AtomicBool,
 }
 
 impl ImportProgress {
@@ -118,8 +129,18 @@ impl ImportProgress {
         self.is_cancelled.store(true, Ordering::Relaxed);
     }
 
+    /// Stop soon, but not because the user wants that, for example because the app is closed.
+    pub fn interrupt(&self) {
+        self.is_interrupted.store(true, Ordering::Relaxed);
+        self.cancel();
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.is_cancelled.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn is_interrupted(&self) -> bool {
+        self.is_interrupted.load(Ordering::Relaxed)
     }
 }
 
@@ -164,7 +185,7 @@ pub struct ImportReport {
     /// Sidecars that could not be read or copied. Their photos were imported.
     pub failed_sidecars: Vec<FailedFile>,
     /// Applications with edits in sidecars that cannot be used, with the number of photos.
-    pub foreign_edits: BTreeMap<&'static str, usize>,
+    pub foreign_edits: BTreeMap<String, usize>,
     pub is_cancelled: bool,
 }
 
@@ -236,27 +257,38 @@ pub struct ImportJob {
     options: ImportOptions,
     /// A connection of its own, so that the app can use the catalog meanwhile.
     catalog: Catalog,
+    /// Where to record what is done, if the import can continue after a restart.
+    active: Option<RefCell<ActiveJob>>,
+}
+
+/// Whether an import with these options is possible. This is fast.
+pub(crate) fn check_options(options: &ImportOptions) -> Result<(), ServiceError> {
+    match &options.destination {
+        None => match &options.source {
+            ImportSource::Folder(path) if !is_on_camera(path) => Ok(()),
+            _ => Err(ServiceError::DestinationRequired),
+        },
+        Some(destination) if !destination.path.is_absolute() => {
+            Err(ServiceError::RelativeDestination)
+        }
+        Some(destination) if is_on_camera(&destination.path) => {
+            Err(ServiceError::DestinationOnCamera)
+        }
+        _ => Ok(()),
+    }
 }
 
 impl ImportJob {
     /// Check the options. This is fast.
     pub fn new(catalog: &Catalog, options: ImportOptions) -> Result<Self, ServiceError> {
-        match &options.destination {
-            None => match &options.source {
-                ImportSource::Folder(path) if !is_on_camera(path) => {}
-                _ => return Err(ServiceError::DestinationRequired),
-            },
-            Some(destination) if !destination.path.is_absolute() => {
-                return Err(ServiceError::RelativeDestination);
-            }
-            Some(destination) if is_on_camera(&destination.path) => {
-                return Err(ServiceError::DestinationOnCamera);
-            }
-            _ => {}
-        }
+        check_options(&options)?;
         let catalog = Catalog::open(catalog.path())?;
         catalog.set_patient()?;
-        Ok(Self { options, catalog })
+        Ok(Self {
+            options,
+            catalog,
+            active: None,
+        })
     }
 
     /// Import the photos one after the other. A file that fails does not stop it.
@@ -314,7 +346,7 @@ impl ImportJob {
             };
             let imported = self.import_one(&path, origin, progress, report);
             match imported {
-                Ok(ImportedFile { photo, stored }) => {
+                Ok(ImportedFile { photo, stored, .. }) => {
                     report.photos.push(ImportedPhoto {
                         source: path.clone(),
                         path: photo.path.clone(),
@@ -408,7 +440,7 @@ impl ImportJob {
         for entry in std::fs::read_dir(staging)? {
             std::fs::remove_file(entry?.path())?;
         }
-        let ImportedFile { photo, stored } = result?;
+        let ImportedFile { photo, stored, .. } = result?;
         let Some(stored) = stored else {
             return Ok(photo);
         };
@@ -488,28 +520,29 @@ impl ImportJob {
         // Next to the RAW file, with the same name, even if that got a number.
         let name = raw.path.file_stem().unwrap_or_default();
         let time = photo.captured_at;
-        let stored = self.store_file(source, name, &file_hash, time, progress)?;
+        let plan = Plan {
+            hash: &file_hash,
+            photo: Some(&raw.path),
+            outcome: ImportOutcome::Combined,
+            is_chosen: raw.is_chosen,
+        };
+        let stored = self.store_file(source, name, time, plan, progress)?;
         let companion = Companion {
             path: stored.path.clone(),
-            file_hash,
+            file_hash: file_hash.clone(),
         };
         if let Err(e) = self.catalog.set_companion(&raw.path, &companion) {
             stored.discard();
             return Err(e.into());
         }
+        reached(Reached::Committed);
         report.combined += 1;
         report.failed_sidecars.extend(found.failed.take());
         for name in &found.foreign_edits {
-            *report.foreign_edits.entry(name).or_default() += 1;
+            *report.foreign_edits.entry(name.to_string()).or_default() += 1;
         }
         if raw.is_new {
-            let (photo, graph) = self.catalog.get_image(photo.id)?;
-            let known = metadata_of(Some(&self.catalog), (&photo, &graph))?;
-            let mut metadata = known.clone();
-            fill_missing(&mut metadata, &found.metadata);
-            if metadata != known {
-                self.catalog.change_metadata(photo.id, &metadata)?;
-            }
+            self.fill_from_companion(photo.id, &found)?;
         }
         Ok(Some(ImportedFile {
             photo: LibraryPhoto {
@@ -517,8 +550,21 @@ impl ImportJob {
                 is_new: false,
                 is_chosen: raw.is_chosen,
             },
-            stored: Some(copy_sidecars(source, stored.path, report)),
+            stored: Some(copy_sidecars(source, (stored.path, file_hash), report)),
+            outcome: ImportOutcome::Combined,
         }))
+    }
+
+    /// Add the metadata of a JPEG to its RAW photo, where that has none.
+    fn fill_from_companion(&self, id: ImageId, found: &FoundMetadata) -> Result<(), ServiceError> {
+        let (photo, graph) = self.catalog.get_image(id)?;
+        let known = metadata_of(Some(&self.catalog), (&photo, &graph))?;
+        let mut metadata = known.clone();
+        fill_missing(&mut metadata, &found.metadata);
+        if metadata != known {
+            self.catalog.change_metadata(id, &metadata)?;
+        }
+        Ok(())
     }
 
     /// Import one file as a photo of its own.
@@ -566,7 +612,22 @@ impl ImportJob {
         }
 
         let name = source.file_stem().unwrap_or_default();
-        let stored = self.store_file(source, name, &file_hash, captured_at, progress)?;
+        let outcome = if same.is_empty() && with_companion.is_none() {
+            ImportOutcome::Added
+        } else {
+            ImportOutcome::FoundAgain
+        };
+        let plan = Plan {
+            hash: &file_hash,
+            // Only the JPEG of this photo is missing.
+            photo: with_companion
+                .as_ref()
+                .filter(|_| same.is_empty())
+                .map(|photo| photo.path.as_path()),
+            outcome,
+            is_chosen: keeps_both,
+        };
+        let stored = self.store_file(source, name, captured_at, plan, progress)?;
         let mut photo = LibraryPhoto {
             path: stored.path.clone(),
             is_new: false,
@@ -584,7 +645,7 @@ impl ImportJob {
             photo.path.clone_from(&existing.path);
             let companion = Companion {
                 path: stored.path.clone(),
-                file_hash,
+                file_hash: file_hash.clone(),
             };
             let updated = self.catalog.set_companion(&existing.path, &companion);
             updated
@@ -594,13 +655,13 @@ impl ImportJob {
             photo.is_new = true;
             let (width, height) = info.size;
             let path = stored.path.clone();
-            let mut image = ImageRef::new(path, width, height, format, file_hash);
+            let mut image = ImageRef::new(path, width, height, format, file_hash.clone());
             image.captured_at = captured_at;
             image.camera = Some(camera_info(&info.shot));
             report.with_sidecar += usize::from(found.has_sidecar);
             report.failed_sidecars.extend(found.failed.take());
             for name in &found.foreign_edits {
-                *report.foreign_edits.entry(name).or_default() += 1;
+                *report.foreign_edits.entry(name.to_string()).or_default() += 1;
             }
             let year = captured_at.map(|time| time.year());
             let description = &mut found.metadata.description;
@@ -639,6 +700,7 @@ impl ImportJob {
             stored.discard();
             return Err(e);
         }
+        reached(Reached::Committed);
         if photo.is_new {
             report.added += 1;
         } else {
@@ -646,7 +708,8 @@ impl ImportJob {
         }
         Ok(ImportedFile {
             photo,
-            stored: Some(copy_sidecars(source, stored.path, report)),
+            stored: Some(copy_sidecars(source, (stored.path, file_hash), report)),
+            outcome,
         })
     }
 
@@ -677,12 +740,18 @@ impl ImportJob {
         };
         let file_hash = hash_file(source, progress)?;
         let name = source.file_stem().unwrap_or_default();
-        let stored = self.store_file(source, name, &file_hash, captured_at, progress)?;
+        let plan = Plan {
+            hash: &file_hash,
+            photo: None,
+            outcome: ImportOutcome::Replaced,
+            is_chosen: true,
+        };
+        let stored = self.store_file(source, name, captured_at, plan, progress)?;
         let (width, height) = info.size;
         let file = NewFile {
             path: stored.path.clone(),
             format,
-            file_hash,
+            file_hash: file_hash.clone(),
             size: [width, height],
             captured_at,
             has_capture_time,
@@ -693,6 +762,7 @@ impl ImportJob {
             return Err(e.into());
         }
         // From here on, the library needs the file.
+        reached(Reached::Committed);
         report.replaced += 1;
         if let Err(e) = self.catalog.set_focus(&stored.path, &info.focus) {
             warn!(error = %e, "Failed to store the autofocus points");
@@ -710,7 +780,9 @@ impl ImportJob {
             stored: Some(StoredWithSidecars {
                 path: stored.path,
                 sidecars: Vec::new(),
+                hash: file_hash,
             }),
+            outcome: ImportOutcome::Replaced,
         })
     }
 
@@ -731,6 +803,7 @@ impl ImportJob {
         Ok(ImportedFile {
             photo,
             stored: None,
+            outcome: ImportOutcome::Duplicate,
         })
     }
 
@@ -766,16 +839,30 @@ impl ImportJob {
         &self,
         source: &Path,
         stem: &OsStr,
-        hash: &str,
         captured_at: Option<NaiveDateTime>,
+        plan: Plan<'_>,
         progress: &ImportProgress,
     ) -> Result<StoredFile, ServiceError> {
-        let in_place = StoredFile {
-            path: source.to_path_buf(),
-            is_new: false,
+        // From then on, an interrupted import knows where to look.
+        let record = |target: &Path, created: bool| {
+            self.record(ImportStep::Storing(StoringStep {
+                target: target.into(),
+                created,
+                photo: plan.photo.unwrap_or(target).into(),
+                hash: plan.hash.to_string(),
+                outcome: plan.outcome,
+                is_chosen: plan.is_chosen,
+            }))
+        };
+        let store_in_place = || {
+            record(source, false)?;
+            Ok(StoredFile {
+                path: source.to_path_buf(),
+                is_new: false,
+            })
         };
         let Some(destination) = &self.options.destination else {
-            return Ok(in_place);
+            return store_in_place();
         };
         let mut folder = destination.path.clone();
         if destination.by_date
@@ -789,7 +876,7 @@ impl ImportJob {
         if let Some(parent) = source.parent()
             && same_file::is_same_file(parent, &folder)?
         {
-            return Ok(in_place);
+            return store_in_place();
         }
 
         let stem = stem.to_string_lossy();
@@ -800,15 +887,22 @@ impl ImportJob {
             // Fails if the file exists, so nothing can be overwritten.
             match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(file) => {
-                    copy_verified(source, file, &path, hash, progress)?;
+                    if let Err(e) = record(&path, true) {
+                        let _ = std::fs::remove_file(&path);
+                        return Err(e);
+                    }
+                    reached(Reached::Reserved);
+                    copy_verified(source, file, &path, plan.hash, progress)?;
+                    reached(Reached::Copied);
                     return Ok(StoredFile { path, is_new: true });
                 }
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                     // Left over from an import that was interrupted.
                     if path.is_file()
                         && !self.catalog.has_file(&path)?
-                        && compute_file_hash(&path)? == hash
+                        && compute_file_hash(&path)? == plan.hash
                     {
+                        record(&path, false)?;
                         return Ok(StoredFile {
                             path,
                             is_new: false,
@@ -935,6 +1029,15 @@ struct Origin<'a> {
     choice: Option<&'a DuplicateAction>,
 }
 
+/// What a file will be once it is stored.
+struct Plan<'a> {
+    hash: &'a str,
+    /// The file of the photo that it belongs to. `None` if it is the photo.
+    photo: Option<&'a Path>,
+    outcome: ImportOutcome,
+    is_chosen: bool,
+}
+
 /// A photo that is in the library now.
 #[derive(Debug, Clone)]
 struct LibraryPhoto {
@@ -950,12 +1053,14 @@ struct ImportedFile {
     photo: LibraryPhoto,
     /// `None` if the library had the file already.
     stored: Option<StoredWithSidecars>,
+    outcome: ImportOutcome,
 }
 
 struct StoredWithSidecars {
     path: PathBuf,
     /// Its sidecars at the source, which were copied as well.
     sidecars: Vec<PathBuf>,
+    hash: String,
 }
 
 /// JPEG files that belong to a RAW file of the same import.
@@ -999,8 +1104,12 @@ impl ImportedPairs {
     }
 }
 
-/// Copy the sidecars of a file that was stored at `path`.
-fn copy_sidecars(source: &Path, path: PathBuf, report: &mut ImportReport) -> StoredWithSidecars {
+/// Copy the sidecars of a file that was stored at `path` with the content `hash`.
+fn copy_sidecars(
+    source: &Path,
+    (path, hash): (PathBuf, String),
+    report: &mut ImportReport,
+) -> StoredWithSidecars {
     let sidecars = if path == source {
         Vec::new()
     } else {
@@ -1010,7 +1119,11 @@ fn copy_sidecars(source: &Path, path: PathBuf, report: &mut ImportReport) -> Sto
             Vec::new()
         })
     };
-    StoredWithSidecars { path, sidecars }
+    StoredWithSidecars {
+        path,
+        sidecars,
+        hash,
+    }
 }
 
 /// Delete a file from the source after it was imported.
@@ -1018,6 +1131,7 @@ fn remove_with_sidecars(source: PathBuf, stored: StoredWithSidecars, report: &mu
     if let Err(e) = remove_source(&source, &stored.path) {
         return report.add_not_removed(source, &e);
     }
+    reached(Reached::Removed);
     for sidecar in stored.sidecars {
         if let Err(e) = std::fs::remove_file(&sidecar) {
             report.add_not_removed(sidecar, &e);
@@ -1060,6 +1174,7 @@ fn read_content(
     let mut file = File::open(path)?;
     let mut buffer = vec![0; 1 << 20];
     loop {
+        reached(Reached::Reading);
         if progress.is_cancelled() {
             return Err(ServiceError::Cancelled);
         }
@@ -1514,7 +1629,7 @@ mod tests {
         let report = setup.import(setup.options_to("photos", true));
         assert_eq!((report.added, report.unsupported), (2, 0));
         assert_eq!((report.with_sidecar, report.failed_sidecars.len()), (1, 1));
-        let expected = BTreeMap::from([("Lightroom or Camera Raw", 1)]);
+        let expected = BTreeMap::from([("Lightroom or Camera Raw".to_string(), 1)]);
         assert_eq!(report.foreign_edits, expected);
         assert!(!photo.exists() && !sidecar.exists());
         let copy = setup.path("library/a.png.xmp");

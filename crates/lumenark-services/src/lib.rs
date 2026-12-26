@@ -19,6 +19,7 @@ mod export_preset;
 mod export_queue;
 mod history;
 mod import;
+mod import_jobs;
 mod import_preset;
 mod import_scan;
 mod layer_template;
@@ -115,6 +116,12 @@ pub use export_preset::{ExportPreset, builtin_presets, find_export_preset, renam
 pub use export_queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, read_photo};
+pub use import_jobs::{
+    ImportFileResult, ImportFileState, ImportJobState, ImportJobStore, ImportOutcome, ImportStep,
+    LoadedImportJobs, RemovingStep, StoredDestination, StoredDuplicate, StoredImportFile,
+    StoredImportJob, StoredImportOptions, StoredImportSource, StoredPath, StoredProblem,
+    StoringStep,
+};
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
 pub use import_scan::{ImportCandidate, ImportScan, LibraryMatch, ScanOptions, ScanUpdate};
 pub use layer_template::{
@@ -156,8 +163,8 @@ pub use pairs::{
 pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
 pub use people::{FoundPeople, PeopleSearch};
 pub use photo_import::{
-    Destination, DuplicateAction, FailedFile, ImportJob, ImportOptions, ImportProgress,
-    ImportReport, ImportSource, ImportedPhoto, find_devices, is_on_camera,
+    Destination, DuplicateAction, FailedFile, ImportJob, ImportJobRun, ImportOptions,
+    ImportProgress, ImportReport, ImportSource, ImportedPhoto, find_devices, is_on_camera,
 };
 pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};

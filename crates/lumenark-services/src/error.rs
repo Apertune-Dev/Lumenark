@@ -106,6 +106,36 @@ pub enum ServiceError {
     #[error("The repair does not exist anymore")]
     RepairNotFound,
 
+    #[error("The source folder is missing, or its drive is not connected: {0}")]
+    SourceMissing(PathBuf),
+
+    #[error("The destination folder is missing, or its drive is not connected: {0}")]
+    DestinationMissing(PathBuf),
+
+    #[error("The library has this photo, but its file is missing or was changed: {0}")]
+    CopyChanged(PathBuf),
+
+    #[error("Imports from cameras cannot be continued yet")]
+    CameraNotResumable,
+
+    #[error("The progress of the import could not be stored: {0}")]
+    JobStore(std::io::Error),
+
+    #[error("This import does not exist any more")]
+    JobMissing,
+
+    #[error("This import is running already")]
+    JobRunning,
+
+    #[error("This import is complete")]
+    JobNotStartable,
+
+    #[error("The file of this import is damaged: {0}")]
+    JobDamaged(String),
+
+    #[error("This import was stored by another version of the app (format {0})")]
+    JobVersion(u32),
+
     #[error("Cancelled")]
     Cancelled,
 
