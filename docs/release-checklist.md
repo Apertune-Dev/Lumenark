@@ -70,6 +70,7 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] Drawing tablet on Wayland and Windows: pressing harder changes the brush as chosen in **Settings > Pen and tablet**, without visible steps, and the field there shows the pressure. A finger on a touch screen paints with full strength
 - [ ] **People** in Develop finds everyone in a group photo and in a RAW portrait. Hair, face skin, and eyes fit, and choosing one face selects only that person
 - [ ] **Sky** in Develop selects the sky of own landscapes, also with clouds, trees, a lake, at night, and of a RAW photo, and says so if there is none
+- [ ] **Wheel** in Develop selects the colors that the wheel shows, also in a RAW photo. Its range can be turned, made wider, and limited to strong or pale colors, and a click on the photo moves it
 - [ ] The middle mouse button moves a zoomed photo in Develop
 - [ ] HDR photos (JPEG and HEIC) of an Android phone and an iPhone are about as bright as on the phone while **HDR** is on, and the histogram continues above white
 - [ ] Without an HDR screen, the **HDR** button is gray and explains why

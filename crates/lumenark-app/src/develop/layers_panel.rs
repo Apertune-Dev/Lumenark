@@ -37,12 +37,13 @@ const BLEND_MODES: [BlendMode; 13] = [
 ];
 
 /// Tools that choose the area of a layer.
-const AREA_TOOLS: [(CanvasTool, &str); 6] = [
+const AREA_TOOLS: [(CanvasTool, &str); 7] = [
     (CanvasTool::Brush, "Brush"),
     (CanvasTool::DrawLinear, "Linear gradient"),
     (CanvasTool::DrawRadial, "Radial gradient"),
     (CanvasTool::PickLuminance, "Brightness range"),
     (CanvasTool::PickRangeColor, "Color range"),
+    (CanvasTool::PickHue, "Color wheel"),
     (CanvasTool::DrawSubject, "Subject"),
 ];
 
@@ -924,6 +925,7 @@ impl LumenarkApp {
                 ui.weak("If something is missing or too much, add a brush.");
             }
             MaskShape::ColorRange { .. } => self.ui_color_range(ui, layer, shape),
+            MaskShape::HueRange { .. } => self.ui_hue_range(ui, layer, shape),
             MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => {}
         }
     }
@@ -1019,6 +1021,7 @@ pub fn shape_name(shape: &MaskShape) -> &'static str {
         MaskShape::RadialGradient { .. } => "Radial gradient",
         MaskShape::LuminanceRange { .. } => "Brightness range",
         MaskShape::ColorRange { .. } => "Color range",
+        MaskShape::HueRange { .. } => "Color wheel",
         MaskShape::Brush { .. } => "Brush",
         MaskShape::Subject { .. } => "Subject",
         MaskShape::People { parts, .. } => parts_name(parts),

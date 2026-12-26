@@ -350,6 +350,15 @@ fn validate_component(
             validate_unit(&format!("component {index} color tolerance"), *tolerance)?;
             validate_unit(&format!("component {index} color smoothness"), *smoothness)?;
         }
+        MaskShape::HueRange {
+            hue,
+            width,
+            saturation: [least, most],
+            smoothness,
+        } => {
+            validate_hue_range(index, [*hue, *width], [*least, *most])?;
+            validate_unit(&format!("component {index} hue smoothness"), *smoothness)?;
+        }
         MaskShape::Brush { strokes } => {
             for stroke in strokes {
                 for point in &stroke.points {
@@ -438,6 +447,23 @@ fn validate_point(name: &str, point: [f32; 2]) -> Result<(), ServiceError> {
 
 pub(crate) fn validate_unit(name: &str, value: f32) -> Result<(), ServiceError> {
     check(value, 0.0..=1.0, name)
+}
+
+fn validate_hue_range(
+    index: usize,
+    [hue, width]: [f32; 2],
+    [least, most]: [f32; 2],
+) -> Result<(), ServiceError> {
+    check(hue, 0.0..=360.0, &format!("component {index} hue"))?;
+    check(width, 0.0..=360.0, &format!("component {index} hue width"))?;
+    validate_unit(&format!("component {index} least saturation"), least)?;
+    validate_unit(&format!("component {index} most saturation"), most)?;
+    if least > most {
+        return Err(invalid(format!(
+            "component {index} least saturation cannot exceed the most"
+        )));
+    }
+    Ok(())
 }
 
 fn check(value: f32, range: RangeInclusive<f32>, name: &str) -> Result<(), ServiceError> {
@@ -589,5 +615,31 @@ mod tests {
         invalid.opacity = 2.0;
         graph.add_layer(Layer::group("group", vec![invalid]));
         assert!(validate_edit_graph(&graph).is_err());
+    }
+
+    #[test]
+    fn test_hue_ranges() {
+        let is_valid = |hue, width, saturation| {
+            let shape = MaskShape::HueRange {
+                hue,
+                width,
+                saturation,
+                smoothness: 0.2,
+            };
+            let combine = lumenark_core::MaskCombine::Add;
+            let mask = Mask::new(vec![MaskComponent { combine, shape }]);
+            validate_mask(&mask, false).is_ok()
+        };
+        assert!(is_valid(350.0, 40.0, [0.1, 1.0]));
+        assert!(is_valid(0.0, 360.0, [0.0, 0.0]));
+        for (hue, width, saturation) in [
+            (-1.0, 40.0, [0.1, 1.0]),
+            (f32::NAN, 40.0, [0.1, 1.0]),
+            (10.0, 361.0, [0.1, 1.0]),
+            (10.0, 40.0, [0.6, 0.5]),
+            (10.0, 40.0, [0.1, 1.1]),
+        ] {
+            assert!(!is_valid(hue, width, saturation));
+        }
     }
 }

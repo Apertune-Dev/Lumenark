@@ -645,6 +645,12 @@ fn test_every_mask_shape_and_combination() {
             max: 0.6,
             smoothness: 0.1,
         },
+        MaskShape::HueRange {
+            hue: 10.0,
+            width: 80.0,
+            saturation: [0.1, 0.8],
+            smoothness: 0.3,
+        },
         MaskShape::ColorRange {
             colors: vec![[0.8, 0.3, 0.5], [0.2, 0.3, 0.6]],
             tolerance: 0.2,
@@ -1422,15 +1428,24 @@ fn test_smoothed_ranges() {
             tolerance: 0.2,
             smoothness: 0.4,
         },
+        MaskShape::HueRange {
+            hue: 20.0,
+            width: 60.0,
+            saturation: [0.2, 1.0],
+            smoothness: 0.4,
+        },
     ];
-    let layers = ranges.into_iter().zip([0.5, 0.8]).map(|(shape, amount)| {
-        let mut layer = Layer::exposure(-1.0);
-        let combine = MaskCombine::Add;
-        let mut mask = Mask::new(vec![MaskComponent { combine, shape }]);
-        mask.edge_smoothness = amount;
-        layer.mask = Some(mask);
-        layer
-    });
+    let layers = ranges
+        .into_iter()
+        .zip([0.5, 0.8, 0.6])
+        .map(|(shape, amount)| {
+            let mut layer = Layer::exposure(-1.0);
+            let combine = MaskCombine::Add;
+            let mut mask = Mask::new(vec![MaskComponent { combine, shape }]);
+            mask.edge_smoothness = amount;
+            layer.mask = Some(mask);
+            layer
+        });
     let mut edits = graph(layers.collect());
     let image = muted_photo(64, 48);
     let compare = |case, image: &RgbaImage, graph: &EditGraph, view| {

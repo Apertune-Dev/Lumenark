@@ -343,6 +343,11 @@ impl LumenarkApp {
                 self.pick_range_color(position, ui.input(|i| i.modifiers.shift));
                 ui.ctx().request_repaint();
             }
+        } else if self.mask_tools.tool == CanvasTool::PickHue {
+            if let Some(position) = picked_position(ui, area, map) {
+                self.pick_hue(position);
+                ui.ctx().request_repaint();
+            }
         } else if self.mask_tools.tool.is_for_color() {
             if let Some(position) = picked_position(ui, area, map) {
                 if self.mask_tools.tool == CanvasTool::PickGrey {

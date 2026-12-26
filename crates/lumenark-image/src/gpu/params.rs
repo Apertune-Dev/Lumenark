@@ -335,6 +335,16 @@ impl ShapeParams {
                 smoothness,
                 ..
             } => (3, [tolerance, smoothness, 0.0, 0.0], [0.0; 4]),
+            MaskShape::HueRange {
+                hue,
+                width,
+                saturation: [least, most],
+                smoothness,
+            } => (
+                6,
+                [hue, width / 2.0, least, most],
+                [smoothness, 0.0, 0.0, 0.0],
+            ),
             MaskShape::Brush { .. } => (4, [0.0; 4], [0.0; 4]),
             MaskShape::Subject { .. } | MaskShape::People { .. } | MaskShape::Sky { .. } => {
                 (5, [0.0; 4], [0.0; 4])
