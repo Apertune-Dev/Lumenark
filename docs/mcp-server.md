@@ -1,6 +1,6 @@
 # MCP server guide
 
-Lumenark's Model Context Protocol (MCP) frontend uses [`rmcp`](architecture-decisions.md#adr-009-rmcp-for-mcp-server)
+Lumenark's Model Context Protocol (MCP) frontend uses [`rmcp`](decisions/009-rmcp-for-mcp-server.md)
 (the official Rust MCP SDK). The headless Phase 2 through Phase 4 changes provide
 a stdio server for local automation, including strict rendered previews,
 thumbnail resources, persisted camera/lens filters, and inline search thumbnails.
