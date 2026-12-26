@@ -5,8 +5,8 @@ use std::sync::Arc;
 use lumenark_core::{EditGraph, Geometry, Upright};
 use lumenark_image::Photo;
 
+use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
-use crate::session::ImageSession;
 
 /// Finds the angle and perspective for a photo, which can run on another thread.
 pub struct UprightSearch {

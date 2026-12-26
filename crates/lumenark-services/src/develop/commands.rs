@@ -7,9 +7,9 @@
 use lumenark_catalog::Catalog;
 use lumenark_core::{Adjustments, BlendMode, ImageId, Layer, LayerId, LayerType, Mask};
 
-use crate::edit_copy::change_edit_graph_with_outcome;
+use crate::develop::edit_copy::change_edit_graph_with_outcome;
+use crate::develop::validation::{validate_edit_graph, validate_unit};
 use crate::error::ServiceError;
-use crate::validation::{validate_edit_graph, validate_unit};
 
 /// A new adjustment layer requested by a frontend.
 #[derive(Debug, Clone)]
@@ -164,11 +164,11 @@ fn set_parameter(
 }
 
 fn validate_adjustments(adjustments: &Adjustments) -> Result<(), ServiceError> {
-    crate::validation::validate_adjustments(adjustments)
+    crate::develop::validation::validate_adjustments(adjustments)
 }
 
 fn validate_mask(mask: &Mask, allow_subject: bool) -> Result<(), ServiceError> {
-    crate::validation::validate_mask(mask, allow_subject)
+    crate::develop::validation::validate_mask(mask, allow_subject)
 }
 
 fn invalid(message: impl Into<String>) -> ServiceError {
@@ -180,7 +180,7 @@ mod tests {
     use lumenark_core::{EditGraph, ImageFormat, ImageRef, MaskCombine, MaskComponent, MaskShape};
 
     use super::*;
-    use crate::history::History;
+    use crate::develop::history::History;
 
     fn catalog_with_photo() -> (Catalog, ImageId) {
         let catalog = Catalog::in_memory().unwrap();

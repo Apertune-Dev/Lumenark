@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use lumenark_catalog::HistoryEntry;
 use lumenark_core::{AdjustmentKind, Adjustments, EditGraph, Layer, LayerId, Light, MaskShape};
 
-use crate::mask_moves::for_each_mask;
+use crate::develop::mask_moves::for_each_mask;
 
 /// More changes than this are not listed.
 const MAX_PARTS: usize = 2;

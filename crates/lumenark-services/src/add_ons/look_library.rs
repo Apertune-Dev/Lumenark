@@ -11,8 +11,8 @@ use std::sync::Arc;
 use tracing::warn;
 
 use crate::add_ons::{Files, RestoredAddOns, write_whole};
+use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
-use crate::session::ImageSession;
 
 pub(crate) const INDEX: &str = "index.json";
 

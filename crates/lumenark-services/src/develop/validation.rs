@@ -7,7 +7,7 @@ use lumenark_core::{
     MaskComponent, MaskShape, MixerColor, STRENGTH_RANGE, Sharpening, ToneCurve, ToneTint,
 };
 
-use crate::develop_preset::DevelopPreset;
+use crate::develop::preset::DevelopPreset;
 use crate::error::ServiceError;
 
 /// How far outside of the photo points of stored masks can be, as a multiple of its size.

@@ -12,9 +12,9 @@ use lumenark_core::{ImageId, LensCorrection, Repair};
 use lumenark_image::{Orientation, Photo, Renderer, decode_image, validate_lens_correction};
 use tracing::warn;
 
+use crate::develop::history::History;
+use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
-use crate::history::History;
-use crate::session::ImageSession;
 
 /// Repairs of a photo, ready to use in others.
 #[derive(Debug, Clone, PartialEq)]

@@ -11,7 +11,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::ImageId;
 use tracing::warn;
 
-use crate::develop_preset::CopiedAdjustments;
+use crate::develop::preset::CopiedAdjustments;
 use crate::error::ServiceError;
 use crate::import::photo_import::{
     FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource, find_photos,

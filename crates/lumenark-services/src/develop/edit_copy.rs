@@ -3,10 +3,10 @@
 use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{CameraProfile, EditGraph, ImageId};
 
-use crate::develop_preset::{CopiedAdjustments, DevelopPreset};
+use crate::develop::history::History;
+use crate::develop::preset::{CopiedAdjustments, DevelopPreset};
+use crate::develop::validation::{validate_develop_preset, validate_edit_graph};
 use crate::error::ServiceError;
-use crate::history::History;
-use crate::validation::{validate_develop_preset, validate_edit_graph};
 
 /// What can be copied from one photo to others.
 #[derive(Debug, Clone, PartialEq)]

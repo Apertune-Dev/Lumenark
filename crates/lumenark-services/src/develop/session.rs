@@ -12,9 +12,9 @@ use lumenark_image::{
     Histogram, HistogramTask, LensDatabase, LinearImage, Look, Metadata, Photo, Renderer, Shot,
 };
 
+use crate::develop::history::History;
+use crate::develop::mask_moves::MasksBefore;
 use crate::error::ServiceError;
-use crate::history::History;
-use crate::mask_moves::MasksBefore;
 
 /// One open image: its catalog reference, edits, and unedited photo.
 ///

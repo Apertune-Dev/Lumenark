@@ -12,10 +12,10 @@ use lumenark_core::{
 use lumenark_image::{EncodeOptions, Renderer};
 use tracing::warn;
 
+use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
 use crate::export::{ExportJob, ExportOutcome, OverwritePolicy};
 use crate::open_photo::{load_photo, open_loaded};
-use crate::session::ImageSession;
 
 /// What happened to a photo of an export so far.
 #[derive(Debug, Clone, PartialEq, Eq)]

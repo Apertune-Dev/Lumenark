@@ -8,8 +8,8 @@ use lumenark_core::{CameraProfile, ImageId};
 use lumenark_image::{look_file_problem, raw_profile_support};
 use tracing::warn;
 
+use crate::add_ons::look_library::is_profile_for;
 use crate::error::ServiceError;
-use crate::look_library::is_profile_for;
 
 /// A question about photos of the library. Photos with a profile that does not fit cannot be
 /// exported, so it has to be asked before they get one.

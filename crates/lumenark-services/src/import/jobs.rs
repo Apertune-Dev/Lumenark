@@ -15,7 +15,7 @@ use lumenark_core::{
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::develop_preset::CopiedAdjustments;
+use crate::develop::preset::CopiedAdjustments;
 use crate::error::ServiceError;
 use crate::import::photo_import::{
     Destination, DuplicateAction, FailedFile, ImportComparison, ImportOptions, ImportReport,

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::develop_preset::{CopiedAdjustments, DevelopPreset};
+use crate::develop::preset::{CopiedAdjustments, DevelopPreset};
 use crate::error::ServiceError;
 use crate::preset_store::{Preset, PresetStore};
 
