@@ -5,7 +5,7 @@ use lumenark_services::{use_starting_detail, use_starting_lens};
 
 use crate::app::{LumenarkApp, Module};
 use crate::settings::default_dock;
-use crate::shortcut_settings::ShortcutEditor;
+use crate::settings::shortcut_settings::ShortcutEditor;
 
 const PAGE_LIST_WIDTH: f32 = 130.0;
 

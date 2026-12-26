@@ -10,7 +10,7 @@ use wgpu::rwh::{HasWindowHandle, RawWindowHandle};
 
 use crate::app::LumenarkApp;
 use crate::background::Background;
-use crate::screen_settings::checked;
+use crate::screens::settings::checked;
 use crate::tasks::TaskError;
 
 /// The user can change the settings of the system, or turn on HDR.

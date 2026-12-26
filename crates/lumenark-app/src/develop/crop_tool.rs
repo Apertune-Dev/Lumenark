@@ -8,7 +8,7 @@ use lumenark_core::{Geometry, Guide, ImageId, Perspective, Upright};
 use crate::app::LumenarkApp;
 use crate::develop::adjustments_panel::slider;
 use crate::develop::mask_tools::{CanvasTool, draw_line_with_shadow};
-use crate::screen_map::{ScreenMap, rect_within};
+use crate::screens::map::{ScreenMap, rect_within};
 use crate::tasks::{TaskError, TaskResult};
 use crate::theme;
 

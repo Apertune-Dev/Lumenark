@@ -10,7 +10,7 @@ use tracing::warn;
 
 use crate::app::LumenarkApp;
 use crate::settings::Settings;
-use crate::settings_window::SettingsPage;
+use crate::settings::window::SettingsPage;
 
 /// Not a part of profiles.
 const WITHOUT: [&str; 3] = ["active_profile", "second_screen", "tablet_keys"];
@@ -434,7 +434,7 @@ mod tests {
         let file = dir.path().join("a.lumprofile");
         let missing = "/does/not/exist".to_string();
         let mut settings = Settings {
-            screen: crate::screen_settings::ScreenColors::Profile(missing.clone().into()),
+            screen: crate::screens::settings::ScreenColors::Profile(missing.clone().into()),
             export_folder: Some(missing.clone().into()),
             ..Settings::default()
         };

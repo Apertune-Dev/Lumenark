@@ -53,7 +53,7 @@ If a spec or decision seems wrong, say so. Do not change the approach silently.
 | Saved edit format | `edit_graph.rs` in `lumenark-core`. Increase `CURRENT_VERSION` for any change, and upgrade the previous version |
 | Pixels and codecs | `lumenark-image` |
 | Workflows that combine these | `lumenark-services`, in the folder of their [area](docs/architecture.md#structure-of-lumenark-services) |
-| Widgets, dialogs, and status messages only | `lumenark-app`. Other frontends cannot use what is here |
+| Widgets, dialogs, and status messages only | `lumenark-app`, in the folder of their [area](docs/architecture.md#structure-of-lumenark-app). Other frontends cannot use what is here |
 
 Dependencies go one way: frontends → services → capability crates → core. The complete list of crates is in
 [`docs/architecture.md`](docs/architecture.md#crate-structure).
@@ -69,16 +69,16 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | Library, search, metadata | `library` | ADR-002, 015, 027, 036, 047 | services: `library.rs`, `metadata.rs`, `metadata/sidecar.rs`, `metadata/xmp.rs`; `lumenark-catalog`; app: `library.rs`, `library/view.rs` |
 | Similar photos | `library`, `image-import` | ADR-046 | services: `library/similar_photos.rs`, `import/scan.rs`; app: `library/similar_review.rs`, `import/similar.rs` |
 | Adjustments and rendering | `develop`, `gpu-compute` | ADR-004, 005, 012, 014, 018, 019, 022, 023, 026; "Non-destructive editing model" in `docs/architecture.md` | image: `plan.rs`, `adjust.rs`, `gpu/`, `cpu/`; services: `develop.rs`; app: `develop.rs`, `develop/adjustments_panel.rs` |
-| Color, screens, HDR | `develop`, `export` | ADR-019, 032, 033, 034, 035, 037, 039 | image: `output_color.rs`, `profile.rs`, `hdr.rs`; `lumenark-screen` |
+| Color, screens, HDR | `develop`, `export` | ADR-019, 032, 033, 034, 035, 037, 039 | image: `output_color.rs`, `profile.rs`, `hdr.rs`; app: `screens.rs`; `lumenark-screen` |
 | Crop, lens, repairs | `develop` | ADR-020, 021, 024, 025, 038, 042 | core: `geometry.rs`, `lens.rs`, `repair.rs`; services: `develop/repairs.rs`, `develop/mask_moves.rs`, `add_ons/lens_profiles.rs` |
 | Layers and masks | `layers`, `masking` | ADR-013, 020, 044, 045 | services: `develop/layers.rs`; app: `develop/layers_panel.rs`, `develop/mask_tools.rs` |
 | File formats | `image-import`, `export` | ADR-016, 040, 041 | image: `raw.rs`, `decode.rs`, `encode.rs`; `lumenark-heif` |
-| Export | `export` | ADR-019, 037 | services: `export.rs`, `export/batch.rs`; app: `export_view.rs` |
+| Export | `export` | ADR-019, 037 | services: `export.rs`, `export/batch.rs`; app: `export.rs`, `export/view.rs` |
 | Presets and looks | `presets` | ADR-032 | services: `develop/preset.rs`, `develop/layer_template.rs`, `add_ons/look_library.rs` |
 | AI features | `ai-integration` | ADR-010, 045; `docs/ai-integration.md` | `lumenark-ai`; services: `ai.rs`, `ai/onnx/provider.rs`, `ai/model_download.rs`; app: `ai_tasks.rs` |
 | MCP server | `mcp-server` | ADR-009; `docs/mcp-server.md` | `lumenark-mcp`; services: `develop/commands.rs`, `library/query.rs`, `preview.rs` |
 | Plugins | `plugins` | ADR-031; `docs/plugins.md` | `lumenark-plugin`; services: `add_ons/plugins.rs` |
-| Windows, shortcuts, settings, pens | `ui-framework` | ADR-003, 006, 043; `mockups/v2/README.md` | app: `app.rs`, `tasks.rs`, `settings_window.rs`, `shortcuts.rs`, `theme.rs`, `pen.rs` |
+| Windows, shortcuts, settings, pens | `ui-framework` | ADR-003, 006, 043; `mockups/v2/README.md` | app: `app.rs`, `tasks.rs`, `settings.rs`, `settings/window.rs`, `shortcuts.rs`, `theme.rs`, `pen.rs` |
 | Dependencies, packaging, release | `platform` | ADR-007; `docs/licensing.md`, `docs/release-checklist.md` | `packaging/`, `.github/workflows/` |
 
 New to the project? `crates/lumenark-services/tests/workflow.rs` opens, edits, and exports a photo with all layers of the

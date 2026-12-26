@@ -4,7 +4,7 @@ use eframe::egui;
 use lumenark_services::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
 
 use crate::app::LumenarkApp;
-use crate::export_view::{format_label, resize_label};
+use crate::export::view::{format_label, resize_label};
 
 /// Asks for the name of a preset.
 #[derive(Default)]

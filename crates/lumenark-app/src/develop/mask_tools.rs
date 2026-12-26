@@ -10,7 +10,7 @@ use lumenark_services::{
 };
 
 use crate::pen;
-use crate::screen_map::{ScreenMap, ellipse_axes};
+use crate::screens::map::{ScreenMap, ellipse_axes};
 
 const HANDLE_RADIUS: f32 = 6.0;
 /// Size of the area that reacts to the pointer, larger than what is drawn.

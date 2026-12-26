@@ -1,4 +1,8 @@
 //! Settings and panel layout that are kept until the next start.
+//!
+//! [`window`] shows them on pages, such as [`shortcut_settings`], [`theme_settings`], and
+//! [`ai_settings`]. Pens and screens have their pages in [`crate::pen`] and [`crate::screens`].
+//! [`profiles`] switches between named sets of settings.
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
@@ -18,7 +22,6 @@ use lumenark_services::{
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
-use crate::ai_settings::AiSettings;
 use crate::app::Module;
 use crate::develop::histogram::HistogramStyle;
 use crate::develop::tabs::DevelopTab;
@@ -26,10 +29,17 @@ use crate::import::ImportSettings;
 use crate::import::watch::WatchSettings;
 use crate::pen::tablet_bar::SecondWindowSettings;
 use crate::pen::tablet_keys::TabletKeys;
-use crate::screen_hdr::HdrSettings;
-use crate::screen_settings::ScreenColors;
-use crate::second_screen::SecondScreen;
+use crate::screens::hdr::HdrSettings;
+use crate::screens::second_screen::SecondScreen;
+use crate::screens::settings::ScreenColors;
+use crate::settings::ai_settings::AiSettings;
 use crate::tether::TetherSettings;
+
+pub mod ai_settings;
+pub mod profiles;
+pub mod shortcut_settings;
+pub mod theme_settings;
+pub mod window;
 
 /// Dockable panel tabs. Canvas is NOT a dock tab — it is a fixed central panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

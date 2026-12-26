@@ -10,7 +10,7 @@ use crate::app::{LumenarkApp, Module};
 use crate::develop::layers_panel::{shape_name, slider};
 use crate::develop::mask_tools::{CanvasTool, DragLine, MIN_RADIUS};
 use crate::develop::tabs::DevelopTab;
-use crate::screen_map::ScreenMap;
+use crate::screens::map::ScreenMap;
 use crate::tasks::{TaskError, TaskResult};
 
 /// Shortest side of a box around a subject, in points.
