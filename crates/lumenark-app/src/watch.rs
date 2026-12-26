@@ -294,6 +294,7 @@ impl LumenarkApp {
             adjustments,
             keywords: dialog.new_photos.keywords(),
             duplicates: Default::default(),
+            comparison: Default::default(),
         };
         let watch = WatchOptions {
             imports_existing: dialog.imports_existing,

@@ -138,6 +138,7 @@ impl ImportJob {
                 },
                 raw: pairs.raw_of(path),
                 choice: self.options.duplicates.get(path),
+                kept_with: self.kept_with(path),
             };
             let result = match &source {
                 Source::Folder(_) => self.import_from_folder(path, origin, step, progress),

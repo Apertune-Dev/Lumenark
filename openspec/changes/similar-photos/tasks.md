@@ -23,3 +23,9 @@
 - [x] Decide about each photo side by side, and apply the decisions after a confirmation
 - [x] Undo for replaced and removed photos
 - [ ] Check it by hand on Windows and macOS
+
+## 4. Remember decisions
+
+- [x] Remember which similar photos the user keeps, with undo, and show them again on request
+- [x] Tell undecided photos from kept ones, and keep a whole group at once
+- [x] Store what new photos look like with the import

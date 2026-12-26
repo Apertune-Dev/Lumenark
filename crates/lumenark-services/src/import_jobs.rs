@@ -10,14 +10,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use lumenark_core::{DescriptionTemplate, FolderId, ImportJobId};
+use lumenark_core::{DescriptionTemplate, FolderId, ImportJobId, PerceptualHash};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
 use crate::photo_import::{
-    Destination, DuplicateAction, FailedFile, ImportOptions, ImportReport, ImportSource,
-    ImportedPhoto,
+    Destination, DuplicateAction, FailedFile, ImportComparison, ImportOptions, ImportReport,
+    ImportSource, ImportedPhoto,
 };
 use crate::usb_camera::{CameraFile, UsbCamera};
 
@@ -105,6 +105,51 @@ pub struct StoredImportOptions {
     pub adjustments: Option<CopiedAdjustments>,
     pub keywords: Vec<Vec<String>>,
     pub duplicates: Vec<StoredDuplicate>,
+    /// What new photos look like. Only a shortcut, so that nobody misses unusable ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub perceptual_hashes: Vec<StoredPerceptualHash>,
+}
+
+/// What the content of a file looks like.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredPerceptualHash {
+    pub file_hash: String,
+    pub version: u8,
+    /// As hexadecimal digits. `None` if the photo shows too little.
+    pub hash: Option<String>,
+}
+
+impl StoredPerceptualHash {
+    fn new(file_hash: &str, hash: Option<PerceptualHash>) -> Self {
+        let digits = |hash: PerceptualHash| {
+            let bytes = hash.to_bytes();
+            bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+        };
+        Self {
+            file_hash: file_hash.to_owned(),
+            version: PerceptualHash::VERSION,
+            hash: hash.map(digits),
+        }
+    }
+
+    /// `None` if it is from another version, or damaged.
+    fn read(&self) -> Option<Option<PerceptualHash>> {
+        if self.version != PerceptualHash::VERSION {
+            return None;
+        }
+        let Some(digits) = &self.hash else {
+            return Some(None);
+        };
+        let (pairs, []) = digits.as_bytes().as_chunks::<2>() else {
+            return None;
+        };
+        let bytes = pairs.iter().map(|pair| {
+            let digits = std::str::from_utf8(pair).ok()?;
+            u8::from_str_radix(digits, 16).ok()
+        });
+        let bytes: Vec<_> = bytes.collect::<Option<_>>()?;
+        PerceptualHash::from_bytes(self.version, &bytes).map(Some)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,6 +213,9 @@ pub struct StoredDuplicate {
     pub path: StoredPath,
     /// The photo that uses the file from now on. `None` keeps both.
     pub replaces: Option<StoredPath>,
+    /// Photos of the library that the user keeps next to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_with: Vec<StoredPath>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -402,6 +450,7 @@ impl StoredImportOptions {
             ImportSource::Folder(path) => StoredImportSource::Folder(path.as_path().into()),
             ImportSource::Camera(camera) => StoredImportSource::Camera(camera.into()),
         };
+        let comparison = &options.comparison;
         let mut duplicates: Vec<_> = options
             .duplicates
             .iter()
@@ -411,9 +460,22 @@ impl StoredImportOptions {
                     DuplicateAction::KeepBoth => None,
                     DuplicateAction::Replace(photo) => Some(photo.as_path().into()),
                 },
+                kept_with: comparison
+                    .kept_with
+                    .get(path)
+                    .filter(|_| *action == DuplicateAction::KeepBoth)
+                    .into_iter()
+                    .flatten()
+                    .map(|photo| photo.as_path().into())
+                    .collect(),
             })
             .collect();
         duplicates.sort_by(|a, b| a.path.0.cmp(&b.path.0));
+        let hashes = comparison.perceptual_hashes.iter();
+        let mut perceptual_hashes: Vec<_> = hashes
+            .map(|(file_hash, hash)| StoredPerceptualHash::new(file_hash, *hash))
+            .collect();
+        perceptual_hashes.sort_by(|a, b| a.file_hash.cmp(&b.file_hash));
         Self {
             source,
             include_subfolders: options.include_subfolders,
@@ -430,6 +492,7 @@ impl StoredImportOptions {
             adjustments: options.adjustments.clone(),
             keywords: options.keywords.clone(),
             duplicates,
+            perceptual_hashes,
         }
     }
 
@@ -446,6 +509,21 @@ impl StoredImportOptions {
                 (duplicate.path.0.clone(), action)
             })
             .collect();
+        let kept_with = self
+            .duplicates
+            .iter()
+            .filter(|duplicate| !duplicate.kept_with.is_empty())
+            .map(|duplicate| {
+                let photos = duplicate.kept_with.iter().map(|photo| photo.0.clone());
+                (duplicate.path.0.clone(), photos.collect())
+            });
+        let hashes = self.perceptual_hashes.iter();
+        let comparison = ImportComparison {
+            perceptual_hashes: hashes
+                .filter_map(|stored| Some((stored.file_hash.clone(), stored.read()?)))
+                .collect(),
+            kept_with: kept_with.collect(),
+        };
         ImportOptions {
             source,
             include_subfolders: self.include_subfolders,
@@ -463,6 +541,7 @@ impl StoredImportOptions {
             adjustments: self.adjustments.clone(),
             keywords: self.keywords.clone(),
             duplicates,
+            comparison,
         }
     }
 }

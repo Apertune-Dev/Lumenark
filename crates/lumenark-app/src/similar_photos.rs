@@ -9,7 +9,7 @@ use eframe::egui;
 use lumenark_catalog::Catalog;
 use lumenark_core::ImageRef;
 use lumenark_services::{
-    ImportProgress, PerceptualHashReport, ServiceError, SimilarGroup, calculate_perceptual_hashes,
+    FoundSimilar, ImportProgress, PerceptualHashReport, ServiceError, calculate_perceptual_hashes,
     find_similar_photos,
 };
 
@@ -25,6 +25,8 @@ pub(crate) struct SimilarPhotos {
     /// Groups that the user did not look at yet, because the search ended while they did something
     /// else.
     found: Option<SimilarSearch>,
+    /// Photos that the last search left out, because the user kept them. Only if it found nothing else.
+    kept: usize,
     /// Open while the user decides.
     pub review: Option<SimilarReview>,
 }
@@ -32,7 +34,7 @@ pub(crate) struct SimilarPhotos {
 /// The result of a search.
 pub(crate) struct SimilarSearch {
     /// `None` if the user stopped it.
-    pub groups: Option<Vec<SimilarGroup>>,
+    pub found: Option<FoundSimilar>,
     /// What happened to photos that were not compared before.
     pub hashes: PerceptualHashReport,
     /// How many photos were searched.
@@ -54,33 +56,35 @@ impl SimilarPhotos {
 
     /// Forget all photos, because the catalog is replaced.
     pub fn close(&mut self) {
-        (self.found, self.review) = (None, None);
+        (self.found, self.review, self.kept) = (None, None, 0);
     }
 }
 
 fn search(
     catalog: PathBuf,
     photos: Vec<ImageRef>,
+    shows_kept: bool,
     progress: &ImportProgress,
 ) -> Result<SimilarSearch, ServiceError> {
     let catalog = Catalog::open(&catalog)?;
     catalog.set_patient()?;
     let hashes = calculate_perceptual_hashes(&catalog, &photos, progress)?;
-    let groups = if hashes.is_cancelled {
+    let found = if hashes.is_cancelled {
         None
     } else {
-        find_similar_photos(&catalog, &photos, progress)?
+        find_similar_photos(&catalog, &photos, shows_kept, progress)?
     };
     Ok(SimilarSearch {
-        groups,
+        found,
         hashes,
         count: photos.len(),
     })
 }
 
 impl LumenarkApp {
-    /// Look for similar photos among those that the grid shows.
-    pub(crate) fn find_similar(&mut self, ctx: &egui::Context) {
+    /// Look for similar photos among those that the grid shows. `shows_kept` includes those that the
+    /// user wanted to keep.
+    pub(crate) fn find_similar(&mut self, ctx: &egui::Context, shows_kept: bool) {
         if self.similar.is_running() {
             return;
         }
@@ -90,9 +94,9 @@ impl LumenarkApp {
         let photos: Vec<_> = ids.filter_map(|id| library.image(*id)).cloned().collect();
         let progress = Arc::new(ImportProgress::default());
         self.similar.search = Some(Arc::clone(&progress));
-        self.similar.found = None;
+        (self.similar.found, self.similar.kept) = (None, 0);
         let path = catalog.path().to_path_buf();
-        let work = move || search(path, photos, &progress);
+        let work = move || search(path, photos, shows_kept, &progress);
         self.tasks.run(ctx, work, TaskResult::SimilarFound);
         self.show_status("Looking for similar photos…");
     }
@@ -104,7 +108,11 @@ impl LumenarkApp {
             Err(e) => return self.show_error("Failed to find similar photos", e.as_ref()),
         };
         self.show_status(found_text(&found));
-        if found.groups.as_ref().is_none_or(Vec::is_empty) {
+        let Some(groups) = found.found.as_ref() else {
+            return;
+        };
+        if groups.groups.is_empty() {
+            self.similar.kept = groups.kept;
             return;
         }
         let is_free = self.module == Module::Library
@@ -123,11 +131,19 @@ impl LumenarkApp {
     /// Render the progress in the status bar, or what was found.
     pub(crate) fn ui_similar_status(&mut self, ui: &mut egui::Ui) {
         if let Some(found) = &self.similar.found {
-            let count = found.groups.as_ref().map_or(0, Vec::len);
+            let count = found.found.as_ref().map_or(0, |found| found.groups.len());
             let text = format!("Similar photos: {}…", group_count(count));
             if ui.small_button(text).clicked() {
                 self.similar.review = self.similar.found.take().and_then(SimilarReview::new);
                 self.set_module(Module::Library);
+            }
+        }
+        let is_free = self.module == Module::Library && !self.import.is_choosing();
+        if self.similar.kept > 0 && is_free {
+            let text = format!("Show {} kept before…", photo_count(self.similar.kept));
+            let hint = "Decide again about similar photos that you wanted to keep";
+            if ui.small_button(text).on_hover_text(hint).clicked() {
+                self.find_similar(ui.ctx(), true);
             }
         }
         let Some(progress) = &self.similar.search else {
@@ -156,10 +172,13 @@ fn group_count(count: usize) -> String {
 }
 
 fn found_text(found: &SimilarSearch) -> String {
-    let Some(groups) = &found.groups else {
+    let Some(similar) = &found.found else {
         return "Search for similar photos stopped. The next one continues there".into();
     };
-    let mut text = match groups.len() {
+    let mut text = match similar.groups.len() {
+        0 if similar.kept > 0 => {
+            format!("No new similar photos among {}", photo_count(found.count))
+        }
         0 => format!("No similar photos among {}", photo_count(found.count)),
         count => format!(
             "{} of similar photos among {}",
@@ -167,6 +186,9 @@ fn found_text(found: &SimilarSearch) -> String {
             photo_count(found.count)
         ),
     };
+    if similar.kept > 0 {
+        text += &format!(", {} kept before", similar.kept);
+    }
     let left_out = found.hashes.missing + found.hashes.failed.len();
     if left_out > 0 {
         text += &format!(", {left_out} could not be compared");
@@ -176,19 +198,29 @@ fn found_text(found: &SimilarSearch) -> String {
 
 #[cfg(test)]
 mod tests {
-    use lumenark_services::FailedFile;
+    use lumenark_services::{FailedFile, SimilarGroup};
 
     use super::*;
 
     #[test]
     fn test_found_text() {
         let mut found = SimilarSearch {
-            groups: Some(Vec::new()),
+            found: Some(FoundSimilar::default()),
             hashes: PerceptualHashReport::default(),
             count: 12,
         };
         assert_eq!(found_text(&found), "No similar photos among 12 photos");
-        found.groups = Some(vec![SimilarGroup { photos: Vec::new() }]);
+        let kept = FoundSimilar {
+            groups: Vec::new(),
+            kept: 4,
+        };
+        found.found = Some(kept);
+        let expected = "No new similar photos among 12 photos, 4 kept before";
+        assert_eq!(found_text(&found), expected);
+        found.found = Some(FoundSimilar {
+            groups: vec![SimilarGroup { photos: Vec::new() }],
+            kept: 0,
+        });
         found.hashes.missing = 2;
         found.hashes.failed.push(FailedFile {
             path: "a.jpg".into(),
@@ -196,7 +228,7 @@ mod tests {
         });
         let expected = "1 group of similar photos among 12 photos, 3 could not be compared";
         assert_eq!(found_text(&found), expected);
-        found.groups = None;
+        found.found = None;
         assert!(found_text(&found).contains("stopped"));
     }
 }

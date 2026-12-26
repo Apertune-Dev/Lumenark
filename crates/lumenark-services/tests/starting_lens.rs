@@ -62,6 +62,7 @@ fn new_raw_photos_can_start_with_a_corrected_lens() {
         keywords: Vec::new(),
         // All three files have the same content.
         duplicates: HashMap::from([(imported.clone(), DuplicateAction::KeepBoth)]),
+        comparison: Default::default(),
     };
     let job = ImportJob::new(&catalog, options).unwrap();
     assert_eq!(job.run(&ImportProgress::default()).unwrap().added, 1);

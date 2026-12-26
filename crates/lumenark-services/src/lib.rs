@@ -134,7 +134,7 @@ pub use import_jobs::{
 };
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
 pub use import_scan::{
-    ImportCandidate, ImportScan, LibraryMatch, MatchKind, ScanOptions, ScanUpdate,
+    ImportCandidate, ImportScan, LibraryMatch, MatchKind, PhotoLook, ScanOptions, ScanUpdate,
 };
 pub use layer_template::{
     LAYER_TEMPLATE_EXTENSION, LayerTemplate, MaskDoubt, PlacedLayers, TemplateImportReport,
@@ -176,8 +176,9 @@ pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
 pub use people::{FoundPeople, PeopleSearch};
 pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
 pub use photo_import::{
-    Destination, DuplicateAction, FailedFile, ImportJob, ImportJobRun, ImportOptions,
-    ImportProgress, ImportReport, ImportSource, ImportedPhoto, find_devices, is_on_camera,
+    Destination, DuplicateAction, FailedFile, ImportComparison, ImportJob, ImportJobRun,
+    ImportOptions, ImportProgress, ImportReport, ImportSource, ImportedPhoto, find_devices,
+    is_on_camera,
 };
 pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
@@ -206,7 +207,7 @@ pub use sidecar::{
     ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
     reimport_sidecars, save_sidecars, write_sidecars,
 };
-pub use similar_photos::{SimilarGroup, SimilarPhoto, find_similar_photos};
+pub use similar_photos::{FoundSimilar, SimilarGroup, SimilarPhoto, find_similar_photos};
 pub use starting_detail::use_starting_detail;
 pub use starting_lens::use_starting_lens;
 pub use step_name::step_names;

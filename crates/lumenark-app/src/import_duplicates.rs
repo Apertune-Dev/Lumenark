@@ -1,6 +1,7 @@
 //! Comparing photos at the source with those that the library may have already, to choose which
 //! ones to keep. It replaces the grid of the import view while it is open.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -133,6 +134,21 @@ impl PhotoList {
         let items = self.items.iter().enumerate();
         let duplicates = items.filter(|(_, item)| item.is_duplicate() && self.has_format(item));
         duplicates.map(|(index, _)| index).collect()
+    }
+
+    /// The photos of the library that the user keeps next to new ones.
+    pub fn kept_with(
+        &self,
+        choices: &HashMap<PathBuf, DuplicateAction>,
+    ) -> HashMap<PathBuf, Vec<PathBuf>> {
+        let candidates = self.items.iter().map(|item| &item.candidate);
+        let kept = candidates
+            .filter(|photo| choices.get(&photo.path) == Some(&DuplicateAction::KeepBoth))
+            .map(|photo| {
+                let matches = photo.matches.iter().map(|found| found.photo.clone());
+                (photo.path.clone(), matches.collect())
+            });
+        kept.collect()
     }
 
     /// Decide about a duplicate. `photo` is the file of the library to replace. Without it, that

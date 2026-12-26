@@ -97,6 +97,10 @@ Measured with generated hashes on four cores, in a release build:
 - Similar photos are the third kind of match, after identical files and files with the same name and time. They
   use the same comparison and choices. Without a choice, they are imported
 - There is no button to decide about all similar photos at once. It stays for the other two kinds
+- The view gives the import what it found out: the perceptual hash of each new photo that was compared, by its
+  BLAKE3 hash. The import stores it with the photo, so that the next search does not decode it again. A file that
+  changed in the meantime has another BLAKE3 hash, so it cannot get a wrong one
+- For this, new photos are also decoded if the library has nothing to compare them with
 - A RAW file and another format cannot replace each other, because the same edits look different
 - Photos on a USB camera are not compared, because only a small preview can be read before the import
 
@@ -107,7 +111,8 @@ Measured with generated hashes on four cores, in a release build:
 - One photo of each group stays, and the others are compared with it side by side. The user can swap them
 - The choices are the same as for imports: remove the photo, let the one that stays use its file, or keep both.
   Both stay until the user decides otherwise
-- Nothing changes before "Apply choices…" and a confirmation. Closing with open choices asks as well
+- Nothing changes before "Apply choices…" and a confirmation. Closing with open choices asks as well. Only keeping
+  photos needs no confirmation
 - Removed files stay on disk unless the user chooses the trash in the confirmation. The trash uses the same checks
   and report as "Delete from disk…"
 - Virtual copies share the file, so they are removed with it
@@ -121,3 +126,22 @@ Measured with generated hashes on four cores, in a release build:
   the undo steps, as before
 - Not possible for RAW photos with a JPEG companion, which would not belong to the new file
 - The sidecar of the new file counts as unknown, because it was written for the other photo
+
+## Photos that the user keeps
+
+"Keep both" is remembered, so that a burst is only shown once. Photos without a choice are undecided and are found
+again.
+
+- A decision is a list of file contents that all stay next to each other (`kept_decisions` and `kept_files`, catalog
+  version 21). A burst of 100 photos needs 100 rows, not one for each of its 4,950 pairs
+- The search does not count two photos of one decision as similar. A new photo is still compared with all of them, and
+  the group marks the others as "Kept before". Keeping the new one next to one of them is enough for the whole group
+- Identical files have the same content, so a decision also has their number. One more copy is a new question
+- Contents, not photos: virtual copies share it, a photo that gets another file is a new question, and a photo that was
+  removed and comes back is still known. Nothing deletes decisions with their photos
+- It is a part of the same undo step as the other choices. "Show … kept before…" searches without the decisions, for
+  example to remove a photo after all
+- The import view stores it for a photo with an explicit "Keep both", next to each photo that it was compared with. A
+  photo that is imported without a choice is undecided
+- Stored imports contain the hashes and these photos, so that they are not lost if the import continues later. Both are
+  optional there. If storing them fails, the import still succeeds, and the next search asks again

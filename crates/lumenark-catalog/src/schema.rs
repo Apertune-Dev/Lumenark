@@ -30,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
     CUSTOM_METADATA_REFERENCE_GUARDS,
     PERCEPTUAL_HASHES,
     CUSTOM_METADATA_SIDECARS,
+    KEPT_PHOTOS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -479,6 +480,25 @@ BEGIN
 END;
 ";
 
+/// Version 21: similar photos that the user wants to keep.
+///
+/// All contents of a decision stay next to each other. This is one row for each photo of a burst, not
+/// one for each pair. `files` is the number of identical files that the decision was about. Numbers of
+/// decisions are not used again, so that undoing and redoing one cannot change another. Nothing
+/// deletes a decision with its photos, because they can come back.
+const KEPT_PHOTOS: &str = "
+CREATE TABLE kept_decisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT
+);
+
+CREATE TABLE kept_files (
+    decision_id INTEGER NOT NULL REFERENCES kept_decisions(id) ON DELETE CASCADE,
+    file_hash TEXT NOT NULL,
+    files INTEGER NOT NULL,
+    PRIMARY KEY (decision_id, file_hash)
+) WITHOUT ROWID;
+";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -746,7 +766,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         apply(&conn, &MIGRATIONS[..19], 0).unwrap();
         migrate(&conn).unwrap();
-        assert_eq!(check_version(&conn).unwrap(), 20);
+        assert_eq!(check_version(&conn).unwrap(), MIGRATIONS.len() as i64);
         let triggers: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master
@@ -757,7 +777,7 @@ mod tests {
             .unwrap();
         assert_eq!(triggers, 6);
         migrate(&conn).unwrap();
-        assert_eq!(check_version(&conn).unwrap(), 20);
+        assert_eq!(check_version(&conn).unwrap(), MIGRATIONS.len() as i64);
     }
 
     #[test]
