@@ -185,6 +185,8 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks follow the lens correction with small differences: ellipses stay ellipses, and a brush stroke gets wider or narrower as a whole. Masks that shifted in an older version have to be corrected by hand. An assistant (MCP) cannot change the edits of a photo with an ellipse or brush larger than the photo | Unassigned |
 | WebP exports are always lossless, although the [spec](../openspec/specs/export/spec.md) requires a quality as well | Needs an encoder without bindings to libwebp |
+| Exports go to one chosen folder. The [spec](../openspec/specs/export/spec.md) also requires the structure of the catalog, and the folders of the originals | Unassigned |
+| Assistants (MCP) cannot start imports or use AI features, although the [spec](../openspec/specs/mcp-server/spec.md) requires both | Unassigned |
 | AVIF exports without HDR are 8-bit only | Accepted limitation of the `image` crate's encoder |
 | Painted masks and subjects must be checked after using a layer template, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |
 | The pressure of pens is not read on macOS and X11, and the second window has only brush, eraser, and repair. On GNOME, a pen cannot use the title bars of windows | Next steps of drawing tablets ([change](../openspec/changes/drawing-tablets/)) |

@@ -44,6 +44,21 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
   # ────────────────────────────────────────────
+  # Documents: links, specs, and lists must fit to each other and to the code
+  # ────────────────────────────────────────────
+  docs:
+    name: Documents
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test the check
+        run: python3 -m unittest discover -s scripts -v
+
+      - name: Check documents
+        run: python3 scripts/check_docs.py
+
+  # ────────────────────────────────────────────
   # Release config: a broken one would only show up when releasing
   # ────────────────────────────────────────────
   release-plan:
@@ -306,7 +321,7 @@ jobs:
     name: All checks
     # A skipped job would count as passed.
     if: ${{ always() }}
-    needs: [lint, release-plan, third-party-notices, test, test-fedora, build, build-fedora]
+    needs: [lint, docs, release-plan, third-party-notices, test, test-fedora, build, build-fedora]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job did not succeed

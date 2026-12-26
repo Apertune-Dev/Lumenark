@@ -150,6 +150,15 @@ The MCP server SHALL expose import operations:
 - `import_folder` — import a folder into the catalog
 - `import_status` — check import job status
 
+#### Scenario: State of an import
+- **WHEN** an MCP client calls `import_status` with the `id` of an import
+- **THEN** the server SHALL return its state, progress, and result
+
+#### Scenario: Import a folder
+- **WHEN** an MCP client calls `import_folder` with a folder that contains photos
+- **THEN** the photos SHALL be imported by the same workflow as in the desktop application
+- **THEN** `import_status` SHALL show this import
+
 ### Requirement: MCP Resources
 
 The MCP server SHALL expose `lumenark://catalog/schema`,

@@ -9,14 +9,19 @@ It has layers like Capture One, a catalog like Lightroom Classic, an MCP server,
 
 ## Commands
 
-Run all three before calling a change done. CI runs the same checks
+Run all four before calling a change done. CI runs the same checks
 on Linux and Windows. macOS is only checked after merging, because GitHub has few runners.
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
+python3 scripts/check_docs.py
 ```
+
+The last one takes less than a second. It finds broken links, finished changes that are not in the archive, wrong specs,
+and crates, decisions, or dependencies that are missing in their lists. If it is wrong about something, fix it with a
+test in `scripts/test_check_docs.py`.
 
 While working, test one crate with `cargo test -p <crate>`. Run the app with `cargo run -p lumenark-app`, and with
 `RUST_LOG=debug` for more logs.
