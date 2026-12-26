@@ -1,5 +1,7 @@
 # AI Integration Spec
 
+## Purpose
+
 Pluggable AI provider system supporting local models and hosted APIs, with
 per-capability routing configured by the user. See `docs/ai-integration.md`
 for the full design document.
@@ -16,6 +18,10 @@ provider's API directly.
 - **WHEN** a developer implements the `AiProvider` trait for a new backend
 - **THEN** the provider SHALL be usable for any capability it declares
   without changes to feature code
+
+#### Scenario: Provider registration
+- **WHEN** a provider implements the `AiProvider` trait and registers with the registry
+- **THEN** the provider SHALL be discoverable by ID and listed in settings
 
 ### Requirement: Local Provider Support
 
@@ -50,6 +56,10 @@ culling → Ollama).
 - **WHEN** a user sets denoise to a local provider and auto-tagging to Mistral
 - **THEN** denoise operations SHALL run locally with no network activity
 - **THEN** auto-tagging operations SHALL use the Mistral API
+
+#### Scenario: Route a capability
+- **WHEN** a user assigns a provider to a capability in settings
+- **THEN** the routing SHALL be persisted and restored on restart
 
 ### Requirement: Supported AI Capabilities
 
@@ -127,3 +137,78 @@ the HTTP request for hosted providers.
 - **WHEN** a user cancels a local super-resolution operation in progress
 - **THEN** the inference SHALL stop within 3 seconds
 - **THEN** no layer SHALL be created
+
+### Requirement: Ollama Local Provider
+
+The system SHALL provide an Ollama provider that communicates with a local
+Ollama server over HTTP. The provider SHALL support AutoTagging, CullingAssist,
+and NaturalLanguageEdit capabilities. The endpoint and model name SHALL be
+user-configurable. The provider SHALL be considered local (not remote) unless
+its address belongs to another computer.
+
+#### Scenario: Auto-tagging with Ollama
+- **WHEN** a user assigns the Ollama provider on this computer to AutoTagging and triggers it
+- **THEN** the image SHALL be sent to the local Ollama server
+- **THEN** keyword suggestions SHALL be returned from the vision model
+- **THEN** no data SHALL leave the user's machine
+
+#### Scenario: Ollama not running
+- **WHEN** the Ollama server is not reachable
+- **THEN** the health check SHALL report "Ollama is not running" clearly
+
+### Requirement: Built-in Denoise Provider
+
+The system SHALL provide a built-in denoise provider that wraps the existing
+multi-scale noise reduction algorithm. The provider SHALL support the Denoise
+capability with luminance, color, and detail parameters (0-100 scale). The
+provider SHALL operate entirely locally with no network communication.
+
+#### Scenario: Denoise with built-in provider
+- **WHEN** a user assigns the built-in provider to Denoise and triggers it
+- **THEN** the image SHALL be denoised using the multi-scale algorithm
+- **THEN** the result SHALL be returned as a PNG-encoded image
+- **THEN** no network connection SHALL be made
+
+### Requirement: Auto-Tagging UI
+
+The system SHALL provide an "Auto-Tag" button in the Library details panel
+that sends selected photos to the AI provider assigned to the AutoTagging
+capability and applies the returned keywords to the photos in the catalog.
+
+#### Scenario: Auto-tag selected photos
+- **WHEN** a user selects photos and clicks "Auto-Tag"
+- **THEN** each photo SHALL be sent to the assigned provider
+- **THEN** returned keywords SHALL be created (if needed) and assigned to each photo
+- **THEN** progress SHALL be visible in the status bar
+
+#### Scenario: No provider assigned
+- **WHEN** a user clicks "Auto-Tag" with no provider assigned to AutoTagging
+- **THEN** an error SHALL direct the user to configure a provider in Settings
+
+#### Scenario: Remote provider warning
+- **WHEN** the assigned provider is remote and the user has not acknowledged
+  the cloud warning
+- **THEN** the operation SHALL NOT proceed
+- **THEN** an error SHALL direct the user to acknowledge the warning in Settings
+
+### Requirement: AI Settings
+
+The settings SHALL show only AI capabilities that the app uses, and only providers that can run them.
+For Ollama, they SHALL contain its address and model.
+
+#### Scenario: Feature that does not exist yet
+- **WHEN** no function of the app uses a capability
+- **THEN** the settings SHALL NOT offer a choice for it
+
+#### Scenario: Check the connection
+- **WHEN** a user checks the connection to Ollama
+- **THEN** the settings SHALL show whether it can be reached and has the model, and how to fix it if not
+
+#### Scenario: Auto-tagging is not set up
+- **WHEN** a user starts auto-tagging without a provider
+- **THEN** the settings SHALL open at the AI section, and no photo SHALL be sent
+
+#### Scenario: Ollama on another computer
+- **WHEN** the address of Ollama belongs to another computer
+- **THEN** the settings SHALL say that photos are sent there
+- **THEN** no photo SHALL be sent until the user allowed it for this address

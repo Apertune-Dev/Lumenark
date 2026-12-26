@@ -1,5 +1,7 @@
 # Library Spec
 
+## Purpose
+
 Catalog-based digital asset management: tagging, rating, virtual folders, search,
 and metadata — the Lightroom Classic paradigm.
 
@@ -79,7 +81,8 @@ The system SHALL support pick/reject flagging for culling workflows.
 ### Requirement: Hierarchical Keywords / Tags
 
 The system SHALL support a hierarchical keyword tree (e.g. `Places > Europe >
-France > Paris`) with add, rename, merge, and delete operations.
+France > Paris`) with add, rename, move, merge, and delete operations. Upper and
+lower case SHALL be the same when keywords are compared.
 
 #### Scenario: Add hierarchical keyword
 - **WHEN** a user adds the keyword "Places/Europe/France/Paris" to an image
@@ -90,6 +93,17 @@ France > Paris`) with add, rename, merge, and delete operations.
 - **WHEN** a user renames "France" to "French Republic"
 - **THEN** all images tagged with the old keyword SHALL be updated
 - **THEN** child keywords SHALL retain their parent relationship
+
+#### Scenario: Merge keywords
+- **WHEN** a user merges "Frankreich" into "France"
+- **THEN** all photos with "Frankreich" SHALL have "France" instead
+- **THEN** keywords inside of "Frankreich" SHALL be moved, and merged with those of
+  the same name
+
+#### Scenario: Delete keyword
+- **WHEN** a user deletes a keyword
+- **THEN** it and all keywords inside of it SHALL be removed from all photos, after a
+  confirmation
 
 ### Requirement: Virtual Folders
 
@@ -125,13 +139,32 @@ SHALL NEVER move, copy, rename, or delete a file.
 ### Requirement: Smart Folders
 
 The system SHALL support smart folders: saved searches that are shown like virtual
-folders and update dynamically.
+folders and update dynamically. A rule consists of a place (all photos, photos in no
+folder, a virtual folder, or a keyword) and the conditions of the filter bar, which
+must all be met.
 
 #### Scenario: Smart folder
 - **WHEN** a user creates a smart folder with rule
   "rating >= 4 AND keyword contains 'landscape' AND captured within last 30 days"
 - **THEN** the folder SHALL automatically include all matching photos
 - **THEN** the membership SHALL update as photos are added or edited
+
+#### Scenario: Create from the filter
+- **WHEN** a user saves the active filter as a smart folder
+- **THEN** the folder SHALL contain the photos that are shown, and later all others
+  that match
+
+#### Scenario: Change the rule
+- **WHEN** a user edits the rule of a smart folder
+- **THEN** the filter bar SHALL show it, and the change SHALL apply when it is saved
+
+#### Scenario: Nesting
+- **WHEN** a rule would be based on another smart folder
+- **THEN** this SHALL NOT be allowed
+
+#### Scenario: Place of the rule is deleted
+- **WHEN** the folder or keyword that a rule is based on is deleted
+- **THEN** the smart folder SHALL be empty until its rule is changed
 
 ### Requirement: Full-Text Search
 
@@ -174,34 +207,173 @@ same source image without duplicating the file.
 
 The system SHALL optionally read from and write to XMP sidecar files alongside
 originals, enabling portability with other applications (Lightroom, darktable).
+XMP is a projection of catalog state, never a concurrent master: the catalog
+remains the single system of record (see "Metadata Conflict Resolution").
+
+Reading SHALL occur only at import. Writing SHALL occur only as an optional
+sidecar write-back (default off) after a successful catalog save, and as
+embedded metadata on export (see the export spec).
 
 #### Scenario: Write sidecar
 - **WHEN** XMP sidecar writing is enabled and a user edits an image
 - **THEN** the edit settings SHALL be written to `<filename>.xmp` alongside the original
+- **THEN** the sidecar SHALL be written only after the catalog save succeeds
 
 #### Scenario: Read sidecar
 - **WHEN** a user imports an image that has an existing XMP sidecar
-- **THEN** compatible edit settings SHALL be imported into the Lumenark edit graph
-- **THEN** incompatible settings SHALL be reported in an import note
+- **THEN** compatible flat metadata (rating, label, keywords, caption,
+  copyright, creator, GPS, capture time) SHALL be imported into the catalog
+- **THEN** a Lumenark edit graph in the custom `lumenark:` namespace SHALL be
+  imported when present
+- **THEN** foreign develop settings (`crs:`, `lr:`) SHALL be reported in an
+  import note and SHALL NOT be applied to the edit graph
+
+#### Scenario: Sidecar write-back scope
+- **WHEN** sidecar writing is enabled and an image has several virtual copies
+- **THEN** only the base (first) variant SHALL be written to `<filename>.xmp`
+- **THEN** additional virtual copies SHALL remain catalog-only
 
 ### Requirement: Duplicate Photo Detection
 
 The system SHALL detect visually similar or identical photos in the catalog
-using perceptual hashing, beyond exact file duplicates.
+using perceptual hashing, beyond exact file duplicates. Perceptual hashes SHALL
+only suggest photos. The system SHALL NOT delete, replace, or skip a photo
+because of its perceptual hash without a decision of the user.
 
 #### Scenario: Find similar images
-- **WHEN** a user runs "find duplicates" on a folder
+- **WHEN** a user runs "Find similar photos" on a folder or on filtered photos
 - **THEN** groups of visually similar images SHALL be presented for review
+
+#### Scenario: Changed versions of a photo
+- **WHEN** a photo was compressed again, made smaller, turned by 90 degrees,
+  mirrored, or changed in brightness
+- **THEN** it SHALL be similar to the original
+
+#### Scenario: Other metadata
+- **WHEN** two files only differ in their metadata
+- **THEN** their perceptual hashes SHALL be the same
+
+#### Scenario: Photo without content
+- **WHEN** a photo shows nearly nothing, like a black frame or a clear sky
+- **THEN** it SHALL NOT be similar to any photo
+
+#### Scenario: Another version of the algorithm
+- **WHEN** a stored hash was calculated by another version of the algorithm
+- **THEN** it SHALL NOT be compared, and SHALL be calculated again
+
+#### Scenario: Hashes are calculated once
+- **WHEN** a photo has virtual copies, or several files have the same content
+- **THEN** the hash SHALL be calculated once for all of them
+- **THEN** it SHALL be calculated again after the photo got another file
+
+#### Scenario: Cancel the calculation
+- **WHEN** the user cancels while hashes are calculated
+- **THEN** the finished ones SHALL stay in the catalog
+- **THEN** the next search SHALL only calculate the others
+
+#### Scenario: Series of similar photos
+- **WHEN** each photo of a series is similar to the next one, but the first one
+  is not similar to the last one
+- **THEN** each group SHALL have a photo that is similar to all others in it
+
+#### Scenario: Files that cannot be compared
+- **WHEN** a file is missing, damaged, or was changed by another program
+- **THEN** the search SHALL continue with the other photos
+- **THEN** the file SHALL be reported, and tried again by the next search
+
+#### Scenario: Decide about similar photos of the library
+- **WHEN** the user looks at a group
+- **THEN** each photo SHALL be shown next to the one that stays
+- **THEN** the user SHALL be able to remove it, to use its file for the photo
+  that stays, or to keep both
+- **THEN** both SHALL be kept without a decision
+
+#### Scenario: Remember photos to keep
+- **WHEN** the user decided to keep similar photos next to each other
+- **THEN** later searches SHALL NOT present them together again, unless the user
+  asks for them
+- **THEN** photos without a decision SHALL be presented again
+- **THEN** a new similar photo, or another file for one of them, SHALL be
+  presented
+
+#### Scenario: Apply decisions
+- **WHEN** the user applies decisions about similar photos
+- **THEN** the system SHALL ask for confirmation, and say what happens
+- **THEN** files SHALL only be moved to the trash if the user chooses that there
+- **THEN** the user SHALL be able to undo it if no file was moved to the trash
+
+#### Scenario: Similar photos before an import
+- **WHEN** the user turns on looking for similar photos in the import view
+- **THEN** new photos that look like photos of the library SHALL be marked
+- **THEN** they SHALL be imported unless the user decides otherwise
+- **THEN** the system SHALL NOT offer one choice for all of them
+
+#### Scenario: Similar photos at the same source
+- **WHEN** the user turned on looking for similar photos, and new photos look like each other
+- **THEN** the import view SHALL offer to compare them side by side before the import
+- **THEN** each SHALL be imported unless the user skips it or it is identical to another one
+- **THEN** photos that the user keeps together SHALL NOT be found as similar to each other
+  again, also if the import continues after an interruption
+
+#### Scenario: Import compared photos
+- **WHEN** new photos were compared with the library before their import
+- **THEN** the import SHALL store their perceptual hashes, also if it continues
+  after an interruption
+- **THEN** a file that changed since then SHALL NOT get the hash
 
 ### Requirement: Catalog Backup and Restore
 
 The system SHALL support creating timestamped backups of the catalog file and
-restoring from backup.
+restoring from backup. Backups SHALL be checked after they are created, and
+SHALL contain the settings and presets of the application.
 
-#### Scenario: Scheduled backup
-- **WHEN** catalog backup is enabled with a daily schedule
-- **THEN** a backup SHALL be created on exit or at the scheduled time
-- **THEN** old backups SHALL be pruned according to the retention policy
+#### Scenario: Close the application
+- **WHEN** the user closes the application, the catalog or the presets changed since the last backup, and the
+  chosen interval has passed
+- **THEN** the application SHALL ask whether to create a backup
+- **THEN** it SHALL close after the backup is created, or without one if the user chooses that
+- **THEN** old backups SHALL be pruned according to the retention policy after a new one is created,
+  except for manual ones
+
+#### Scenario: No reason to ask
+- **WHEN** neither the catalog nor the presets changed since the last backup, contains no photos, or the user turned
+  the question off
+- **THEN** the application SHALL close without asking
+
+#### Scenario: Backup fails while closing
+- **WHEN** the backup cannot be created
+- **THEN** the application SHALL stay open, show the reason, and offer to try again or close anyway
+
+#### Scenario: Manual backup
+- **WHEN** the user chooses to back up in the window for backups
+- **THEN** a backup SHALL be created, and never deleted automatically
+
+#### Scenario: No backup without consent
+- **WHEN** the user did not ask for a backup or agree to one
+- **THEN** none SHALL be created, except for the one before restoring
+
+#### Scenario: Restore a backup
+- **WHEN** a user restores a backup
+- **THEN** the current catalog SHALL be backed up first
+- **THEN** the library and all edits SHALL be those of the backup
+
+#### Scenario: Restore settings and presets
+- **WHEN** a user restores a backup and chooses to restore settings and presets as well
+- **THEN** those of the backup SHALL be used without a restart, except for the settings of backups
+- **THEN** the files from before SHALL be kept
+
+#### Scenario: Keep settings and presets
+- **WHEN** a user restores a backup without them, or the backup does not contain any
+- **THEN** the current settings and presets SHALL NOT change
+
+#### Scenario: Unusable backup
+- **WHEN** a user tries to restore a file that is damaged or not a catalog
+- **THEN** the current catalog SHALL NOT change
+
+#### Scenario: Damaged catalog
+- **WHEN** the catalog cannot be opened at the start
+- **THEN** the available backups SHALL be shown
+- **THEN** the damaged file SHALL be kept when a backup is restored
 
 ### Requirement: Grid, Loupe, and Compare Views
 
@@ -256,25 +428,26 @@ keywords, by dragging them from the grid to the sidebar and with a menu.
 
 ### Requirement: Projects
 
-A project SHALL be a virtual folder at the top level with settings of its own, for a
-body of work (e.g. a client engagement or personal series). Everything that applies
-to virtual folders SHALL apply to projects: a photo can be in several of them.
+A project SHALL be a top-level virtual folder marked with `is_project = true`.
+Projects SHALL appear in a dedicated "Projects" section in the sidebar, above
+the "Folders" section. Projects SHALL support create, rename, and delete
+operations. Projects SHALL be able to contain virtual folders and smart
+folders as children. Photos SHALL be assignable to projects the same way as
+folders (a photo can be in several projects).
 
 #### Scenario: Create project
-- **WHEN** a user creates a project "Wedding — Smith 2025"
-- **THEN** the project SHALL appear in the sidebar above other folders
-- **THEN** it SHALL be able to contain virtual folders and smart folders
+- **WHEN** a user clicks "+" in the Projects section and names it "Wedding — Smith 2025"
+- **THEN** the project SHALL appear in the Projects section of the sidebar
+- **THEN** it SHALL be possible to create subfolders inside it
+- **THEN** photos SHALL be draggable onto it
 
 #### Scenario: Project-scoped view
 - **WHEN** a user selects a project in the sidebar
-- **THEN** the grid SHALL show only photos in the project and its folders
-- **THEN** the filter bar SHALL scope its facets to the project
+- **THEN** the grid SHALL show only photos in the project and its subfolders
 
-#### Scenario: Project settings
-- **WHEN** a user configures a project
-- **THEN** the project SHALL support its own default develop preset,
-  export preset, and watermark
-- **THEN** these settings SHALL apply when working within the project
+#### Scenario: Projects are top-level
+- **WHEN** a user tries to drag a project under another folder
+- **THEN** the operation SHALL be rejected
 
 ### Requirement: Library Filter Bar
 
@@ -320,7 +493,9 @@ The library SHALL provide a panel in the sidebar with the tree of virtual folder
 ### Requirement: File Locations
 
 The library SHALL show where the file of a photo is stored, separate from virtual
-folders. The application SHALL NOT move files after the import.
+folders. The application SHALL NOT move files after import except through the
+explicitly confirmed **Move Photo Files to OS Trash** action. Virtual-folder
+operations SHALL NEVER move, copy, rename, or delete a file.
 
 #### Scenario: Show the location
 - **WHEN** a user points at a photo in the grid
@@ -331,3 +506,749 @@ folders. The application SHALL NOT move files after the import.
 - **THEN** the photo SHALL be displayed with a missing indicator
 - **THEN** the user SHALL be able to choose the new location of the file, or of the disk
   folder for all photos in it
+
+#### Scenario: Confirmed trash exception
+- **WHEN** a user confirms the separate OS trash action
+- **THEN** only the files in the approved deletion units SHALL be moved
+- **THEN** no virtual-folder operation SHALL move a file
+
+### Requirement: No Silent Loss of Edits
+
+If edits cannot be saved, the system SHALL tell the user and SHALL try again until
+it works.
+
+#### Scenario: Catalog is in use
+- **WHEN** another program blocks the catalog while a user edits
+- **THEN** the edits SHALL be saved once the catalog is available again
+
+#### Scenario: Open another photo with unsaved edits
+- **WHEN** edits still cannot be saved when a user opens another photo
+- **THEN** the user SHALL decide whether to lose them
+
+### Requirement: Remove Photos from the Library
+
+The system SHALL allow removing the selected photos from the library, with a
+visible control. This catalog-only action deletes their edits, ratings, and
+keywords from the catalog. Files SHALL stay on disk and SHALL NOT be changed by
+this action. Filesystem deletion SHALL require the separate **Move Photo Files
+to OS Trash** action.
+
+#### Scenario: Remove photos
+- **WHEN** a user removes selected photos from the library
+- **THEN** the system SHALL ask for a confirmation that says what is lost and that
+  the files stay on disk
+- **THEN** the photos SHALL disappear from all folders after it
+
+#### Scenario: Virtual copies
+- **WHEN** a user removes a photo that has virtual copies
+- **THEN** copies that are not selected SHALL stay with their edits
+
+#### Scenario: Open photo
+- **WHEN** a removed photo is open in another module
+- **THEN** it SHALL be closed
+
+### Requirement: Move Virtual Folders
+
+The system SHALL allow moving a virtual folder with its content into another one
+or to the top level, by dragging it and with a menu.
+
+#### Scenario: Move a folder
+- **WHEN** a user drags the folder "Italy" onto "Trips"
+- **THEN** "Italy" SHALL be a subfolder of "Trips", with its photos and subfolders
+- **THEN** no file SHALL be moved
+
+#### Scenario: Impossible target
+- **WHEN** the target is the folder itself, inside of it, or a smart folder
+- **THEN** moving SHALL NOT be possible
+
+#### Scenario: Name is taken
+- **WHEN** the target already has a folder with the same name
+- **THEN** nothing SHALL change and the user SHALL be told why
+
+### Requirement: Smart Folder Rules
+
+Smart folder rules SHALL support both AND and OR combination of filter
+conditions. The `PhotoFilter.match_any` field SHALL control the combination
+mode: `false` (default) requires all active conditions to be met (AND);
+`true` requires any active condition to be met (OR). The place/membership
+check SHALL always be ANDed with the filter result.
+
+#### Scenario: OR mode matches any condition
+- **WHEN** a smart folder rule has `match_any = true`, `min_rating = 3`, and `labels = [Red]`
+- **THEN** photos rated 3+ SHALL be included (even without the red label)
+- **THEN** photos labeled red SHALL be included (even with rating < 3)
+- **THEN** photos with rating < 3 and no red label SHALL be excluded
+
+#### Scenario: Empty filter in OR mode
+- **WHEN** a filter has `match_any = true` and no active conditions
+- **THEN** all photos in the place SHALL be included
+
+#### Scenario: Backward compatibility
+- **WHEN** an existing smart folder rule is loaded (no `match_any` field)
+- **THEN** it SHALL default to AND mode (`match_any = false`)
+
+### Requirement: Project Settings
+
+A project SHALL have its own settings, stored in a `project_settings` table
+keyed by folder id: a default develop preset, an export preset, and a
+watermark. All settings are optional; an unset setting inherits the
+application default. The project containing the selected library place is
+found by walking up the folder tree.
+
+#### Scenario: Configure project settings
+- **WHEN** a user opens "Project settings…" from a project's context menu
+- **THEN** the dialog SHALL offer the saved develop presets and the built-in
+  export presets as dropdowns, plus a watermark field
+
+#### Scenario: Default develop preset
+- **WHEN** a photo without any edits is opened while a place inside a project
+  is selected, and the project has a default develop preset
+- **THEN** the preset SHALL be applied to the photo
+- **THEN** a photo that already has edits SHALL NOT be modified
+
+#### Scenario: Export preset
+- **WHEN** a user opens the mass export dialog while a place inside a project
+  is selected, and the project has an export preset
+- **THEN** that preset SHALL be preselected in the dialog
+
+#### Scenario: Watermark
+- **WHEN** a project has a watermark configured
+- **THEN** it SHALL be stored with the project settings
+- **THEN** rendering it on export SHALL require a watermark engine (not yet implemented)
+
+### Requirement: Metadata Conflict Resolution
+
+The system SHALL resolve conflicts between the catalog and XMP sidecars with
+the rule **the database wins**:
+
+1. During a session the catalog SHALL be authoritative; sidecars SHALL NOT be
+   read to override catalog state.
+2. Sidecars SHALL be read only at import, when a file first enters the catalog.
+3. The system SHALL NOT auto-merge based on timestamps; a newer foreign
+   sidecar SHALL NOT silently override the catalog entry.
+4. Changing existing catalog state from a sidecar SHALL require an explicit
+   per-image user action ("Re-import metadata from sidecar").
+
+#### Scenario: Newer foreign sidecar
+- **WHEN** a sidecar was modified by another application after the image was
+  imported into the catalog
+- **THEN** the catalog entry SHALL remain unchanged on the next session
+- **THEN** the catalog value SHALL be kept unless the user explicitly
+  re-imports from the sidecar
+
+#### Scenario: Explicit re-import
+- **WHEN** a user chooses "Re-import metadata from sidecar" for an image
+- **THEN** the catalog entry's metadata SHALL be overwritten from the sidecar
+- **THEN** the edit graph SHALL be replaced only if the sidecar carries a
+  `lumenark:` edit graph
+
+#### Scenario: No mid-session override
+- **WHEN** a sidecar changes on disk while the image is open in Lumenark
+- **THEN** the open session and the catalog SHALL NOT change
+
+### Requirement: Sidecars of Other Applications
+
+Writing a sidecar SHALL NOT change or remove any content that Lumenark does not manage. The system
+SHALL find sidecars named after the whole file name and after the name without its extension.
+
+#### Scenario: Existing sidecar of Lightroom
+- **WHEN** Lumenark writes the rating of a photo that has a sidecar from Lightroom
+- **THEN** the rating SHALL change in that file
+- **THEN** the develop settings and all other properties in it SHALL stay the same
+
+#### Scenario: Damaged sidecar
+- **WHEN** a sidecar cannot be read
+- **THEN** the system SHALL NOT change it
+- **THEN** the system SHALL tell the user which file it is
+
+#### Scenario: Sidecar that was never read
+- **WHEN** a photo in the library has a sidecar that Lumenark never read, with metadata that is not
+  in the catalog
+- **THEN** the system SHALL NOT overwrite it until the user re-imports it or agrees to overwrite it
+
+### Requirement: Sidecars Follow Their Photos
+
+The system SHALL copy sidecars together with the photos of an import, and SHALL NOT overwrite
+existing files.
+
+#### Scenario: Move photos from a memory card
+- **WHEN** a user moves photos with sidecars to a folder
+- **THEN** the sidecars SHALL be in that folder with the names of the photos
+- **THEN** each source SHALL be deleted only after it was copied completely
+
+### Requirement: Reliable Sidecar Writing
+
+Every change to a rating, label, flag, keyword, or edit SHALL reach the sidecar if writing is on,
+even if the app ends before that. Writing SHALL NOT block the window.
+
+#### Scenario: The drive is not connected
+- **WHEN** a photo changes while its drive is not connected
+- **THEN** the system SHALL write its sidecar later, when the user tries again or starts the app
+
+### Requirement: Save Sidecars on Request
+
+The user SHALL be able to save the edits and metadata of selected photos to their sidecars, even if
+writing after changes is off.
+
+#### Scenario: Save edits while writing is off
+- **WHEN** a user edits a photo and saves its sidecar from the menu of the photo
+- **THEN** the sidecar SHALL contain the edits, rating, keywords, and texts of the catalog
+- **AND** sidecars of other photos SHALL NOT change
+
+#### Scenario: The sidecar was never read
+- **WHEN** a user saves the sidecar of a photo, and the file contains metadata that is not in the
+  catalog
+- **THEN** the system SHALL ask before overwriting it
+
+### Requirement: Sources of Metadata
+
+The system SHALL use the sidecar of a photo before XMP inside of the photo, and XMP before EXIF
+data. The system SHALL NOT combine ratings, labels, flags, keywords, or edits of several sources.
+
+#### Scenario: Sidecar and embedded XMP
+- **WHEN** a photo has a sidecar with a rating, and XMP inside with another rating and a title
+- **THEN** the catalog SHALL contain the rating of the sidecar and the title of the photo
+
+#### Scenario: Import an export with edits
+- **WHEN** a user imports a photo that Lumenark exported together with its edits
+- **THEN** the edits SHALL NOT be applied again
+
+#### Scenario: First entry was removed
+- **WHEN** a user re-imports the sidecar for a virtual copy whose first entry was removed
+- **THEN** the copy SHALL keep its own edits
+
+### Requirement: Editing Descriptions
+
+The system SHALL let users change and remove the title, caption, creator, copyright, and location
+of all selected photos at once. Original files SHALL NOT change.
+
+#### Scenario: Photos with different values
+- **WHEN** the selected photos have different titles
+- **THEN** the title field SHALL say so
+- **THEN** no title SHALL change unless the user types a new one or removes them
+
+#### Scenario: Replace texts of several photos
+- **WHEN** a user changes a value that several of the selected photos have already
+- **THEN** the system SHALL ask before it replaces them
+
+#### Scenario: Text that is not a location
+- **WHEN** a user types a location that the system does not understand
+- **THEN** the system SHALL say what it expects, and the location SHALL stay the same
+
+### Requirement: Removed Descriptions Stay Removed
+
+The system SHALL NOT include removed values in sidecars and exports, and SHALL NOT read them from
+the photo again.
+
+#### Scenario: Remove a location before sharing
+- **WHEN** a user removes the location of a photo whose original contains one, and exports it
+- **THEN** the exported file SHALL NOT contain a location in XMP or EXIF
+
+#### Scenario: DNG copies
+- **WHEN** a user exports the original RAW file as DNG
+- **THEN** the copy SHALL still contain everything that the original contains
+
+### Requirement: Creator and Copyright of New Photos
+
+The system SHALL add a creator and a copyright from the settings to imported photos that have none,
+and to selected photos on request.
+
+#### Scenario: Import with a copyright
+- **WHEN** a user imports a photo from 2024 with the copyright "© {year} Ana"
+- **THEN** its copyright SHALL be "© 2024 Ana"
+- **THEN** a photo that has a copyright already SHALL keep it
+
+### Requirement: Descriptions of Older Libraries
+
+The system SHALL read descriptions of photos that were added by versions without them, without
+blocking the window and without changing anything that the user entered.
+
+### Requirement: Search in Descriptions
+
+The search of the Library and rules of smart folders SHALL find words in titles, captions, creators,
+and copyright, in addition to file names and keywords.
+
+### Requirement: Combine RAW and JPEG Photos
+
+Users SHALL be able to combine selected RAW and JPEG photos with the same name that are in the same
+folder or were taken at the same time. The system SHALL NOT change any file.
+
+#### Scenario: Only one photo has metadata
+- **WHEN** a user combines a RAW photo with a JPEG photo that has a rating, keywords, and folders
+- **THEN** the RAW photo SHALL have them
+- **THEN** the JPEG SHALL NOT be a photo of its own any more
+
+#### Scenario: Different metadata or edits
+- **WHEN** both photos have different ratings, labels, flags, or texts, or the JPEG has edits
+- **THEN** the system SHALL ask which ones to keep
+- **THEN** nothing SHALL happen to these photos if the user cancels
+
+#### Scenario: Edits of the JPEG
+- **WHEN** the user keeps the edits of the JPEG
+- **THEN** the previous edits of the RAW photo SHALL stay in the history
+
+#### Scenario: Virtual copies of the JPEG
+- **WHEN** the JPEG photo has virtual copies
+- **THEN** the system SHALL NOT combine it
+
+### Requirement: Separate RAW and JPEG Photos
+
+Users SHALL be able to turn the JPEG of a pair into a photo of its own, with the same metadata and
+folders but without edits.
+
+#### Scenario: Missing JPEG
+- **WHEN** the JPEG file cannot be read
+- **THEN** it SHALL stay a part of the pair, and the system SHALL tell the user
+
+### Requirement: Pairs Are One Photo
+
+The library SHALL mark pairs, and SHALL show where both files are. Catalog-only
+removal SHALL leave both files on disk. The separate confirmed OS trash action
+SHALL include both files and their existing sidecars.
+
+#### Scenario: Remove a pair
+- **WHEN** a user removes a pair from the library with the catalog-only action
+- **THEN** the library SHALL forget both files, and both SHALL stay on disk
+
+#### Scenario: Trash a pair
+- **WHEN** a user confirms the OS trash action for a pair
+- **THEN** both files SHALL be moved before their catalog entries are removed
+
+#### Scenario: Open the JPEG
+- **WHEN** a user opens the JPEG file of a pair
+- **THEN** the system SHALL open the RAW photo
+
+### Requirement: Show Missing Files
+
+The system SHALL find out in the background which photos have no file at their path, and SHALL let
+users show only these photos.
+
+#### Scenario: Folder moved outside of the application
+- **WHEN** a user moves a folder with photos and starts the application
+- **THEN** the library SHALL show how many photos are missing, without scrolling to them
+
+#### Scenario: Disk connected again
+- **WHEN** the disk with the missing files is connected again and the user returns to the window
+- **THEN** the photos SHALL NOT be shown as missing any more
+
+### Requirement: Find Missing Files
+
+Users SHALL be able to choose the new file of a missing photo, or a folder to search for all missing
+files. The system SHALL only accept files with the same content, and SHALL NOT change any file.
+
+#### Scenario: Choose one file
+- **WHEN** a user chooses the new file of a photo whose folder was moved
+- **THEN** the photo SHALL use this file, and SHALL keep its edits, metadata, and virtual folders
+- **THEN** other missing photos from the moved folder SHALL be found as well
+
+#### Scenario: Different content
+- **WHEN** a user chooses a file with other content
+- **THEN** the photo SHALL stay missing, and the system SHALL tell the user why
+
+#### Scenario: File of another photo
+- **WHEN** a user chooses a file that belongs to another photo of the library
+- **THEN** nothing SHALL change, and the system SHALL tell the user why
+
+#### Scenario: Search a folder
+- **WHEN** a user chooses a folder that contains files with the names of missing photos
+- **THEN** those with the same content SHALL be connected with their photos
+- **THEN** the system SHALL say how many photos were found and how many are still missing
+
+#### Scenario: RAW and JPEG pair
+- **WHEN** the RAW file of a pair is found and its JPEG was moved with it
+- **THEN** the JPEG SHALL be found as well
+
+### Requirement: Undo Changes in the Library
+
+The system SHALL let users undo and redo changes of ratings, labels, flags, titles, captions,
+creators, copyrights, locations, and keywords of photos, and which folders contain them, with
+shortcuts and visible controls. It SHALL say what was undone. Steps SHALL be kept until the
+application closes.
+
+#### Scenario: Several photos
+- **WHEN** a user rates several photos at once and undoes it
+- **THEN** every photo SHALL have the rating it had before, after one step
+
+#### Scenario: Redo
+- **WHEN** a user undoes a change and redoes it
+- **THEN** the photos SHALL be as they were after the change
+
+#### Scenario: Changed by something else
+- **WHEN** a value was changed since by something that is not a step, for example by a sidecar
+- **THEN** undoing SHALL NOT replace this value
+
+#### Scenario: Deleted folder
+- **WHEN** a folder is deleted after photos were added to it or removed from it
+- **THEN** undoing SHALL NOT add these photos to any other folder
+
+### Requirement: Undo Removing Photos
+
+The system SHALL let users undo removing photos from the library through the
+catalog-only removal action. This SHALL restore their edits, history, metadata,
+keywords, folders, and the JPEG file reference of a RAW and JPEG pair.
+Filesystem trash deletion SHALL NOT create an undo step. After a successful
+trash deletion, library undo/redo history SHALL be cleared so older steps cannot
+restore catalog rows whose files are no longer present.
+
+#### Scenario: Restore photos
+- **WHEN** a user removes photos with the catalog-only action and undoes it
+- **THEN** the photos SHALL be in the library as before, and SHALL be selected
+
+#### Scenario: Imported again
+- **WHEN** a removed photo was imported again before the removal is undone
+- **THEN** the restored photo SHALL be added as a virtual copy, and both SHALL keep their edits
+
+#### Scenario: Files were moved to trash
+- **WHEN** a user successfully moves photos to the OS trash
+- **THEN** Lumenark SHALL NOT offer to undo that filesystem action
+- **THEN** older undo/redo steps SHALL NOT restore the removed catalog entries
+
+### Requirement: Undo Changes of Folders and Keywords
+
+The system SHALL let users undo and redo creating, renaming, moving, merging, and deleting virtual
+folders and keywords, changing the rules of smart folders, and changing the settings of projects.
+
+#### Scenario: Deleted folder
+- **WHEN** a user deletes a folder and undoes it
+- **THEN** the folder, everything inside of it, and its photos SHALL be as before
+
+#### Scenario: Merged keywords
+- **WHEN** a user merges a keyword into another one and undoes it
+- **THEN** both SHALL exist again, each on the photos that had it before
+
+#### Scenario: Earlier steps
+- **WHEN** a user adds photos to a folder, deletes it, and undoes both
+- **THEN** the folder SHALL exist without these photos
+
+#### Scenario: Name is taken
+- **WHEN** an import created a folder with the name of a deleted one before the deletion is undone
+- **THEN** both SHALL exist, and the restored one SHALL have a number
+
+#### Scenario: Photos were added by an import
+- **WHEN** a user undoes creating a folder that got photos by an import
+- **THEN** the folder SHALL stay
+
+### Requirement: Edit Capture Times
+
+The system SHALL let users correct the capture times of selected photos, without changing their
+original files. It SHALL show old and new times before the change.
+
+#### Scenario: Wrong time zone
+- **WHEN** a user moves the times of photos by two hours
+- **THEN** each photo SHALL be two hours later, and the library SHALL be sorted by the new times
+
+#### Scenario: Two cameras
+- **WHEN** a user selects the photos of one camera and enters the exact time of one of them
+- **THEN** the others SHALL move by the same amount
+
+#### Scenario: Virtual copies
+- **WHEN** the time of a photo changes
+- **THEN** its virtual copies SHALL move by the same amount
+
+#### Scenario: Undo
+- **WHEN** a user undoes the change
+- **THEN** all photos SHALL have their previous times and places
+
+#### Scenario: Export
+- **WHEN** a photo with a changed time is exported with its camera data
+- **THEN** the EXIF and XMP data of the export SHALL contain the new time
+
+#### Scenario: Impossible date
+- **WHEN** a photo has no time, or its new one would be outside of the years 1 to 9999
+- **THEN** it SHALL stay as it is, and the user SHALL see that before the change
+
+### Requirement: Looks and Plugins in Backups
+
+Backups SHALL contain the imported looks, camera profiles, and plugins of the user. Restoring a
+backup SHALL add those that are not on the computer, even if the user keeps the current settings.
+It SHALL NOT replace or remove any that are there.
+
+#### Scenario: New computer
+- **WHEN** a user restores a backup on a computer without any looks and plugins
+- **THEN** photos SHALL look as they did when the backup was created, without a restart
+- **THEN** plugins that were switched off SHALL be switched off
+
+#### Scenario: Other version of a plugin
+- **WHEN** a plugin in the backup is installed in another version
+- **THEN** the installed one SHALL stay, and the application SHALL name it
+
+#### Scenario: Something is missing
+- **WHEN** photos of the restored catalog use looks, camera profiles, or plugins that are not on
+  the computer
+- **THEN** the application SHALL list them with the number of photos, and tell how to add them
+
+#### Scenario: Damaged file
+- **WHEN** a look or plugin in the backup is damaged
+- **THEN** it SHALL NOT be added, and the application SHALL name it
+- **THEN** everything else SHALL be restored
+
+#### Scenario: New look
+- **WHEN** a user imported a look or installed a plugin since the last backup
+- **THEN** this SHALL count as a change when the application decides whether to ask for a backup
+
+### Requirement: ICC Files in Backups
+
+Backups SHALL contain the ICC files that settings, settings profiles, and export presets refer to.
+Restoring the settings of a backup SHALL add those that are not on the computer, and SHALL NOT
+replace any.
+
+#### Scenario: New computer
+- **WHEN** a user restores a backup with its settings on a computer without the ICC files
+- **THEN** exports and soft proofs SHALL use the same profiles as before
+
+#### Scenario: Current settings stay
+- **WHEN** a user restores a backup without its settings
+- **THEN** no ICC files SHALL be added
+
+#### Scenario: Damaged ICC file
+- **WHEN** an ICC file in the backup is damaged
+- **THEN** it SHALL NOT be added, and the application SHALL name it
+
+### Requirement: Move Photo Files to OS Trash
+
+The system SHALL provide a separate right-click action for selected photos that
+moves files to the OS trash/recycle bin. It SHALL show a warning triangle. The
+Delete shortcut and **Remove from the library…** SHALL remain catalog-only. The
+system SHALL NEVER fall back to permanent erasure.
+
+#### Scenario: Trash is unavailable
+- **WHEN** the operating system rejects a move to trash
+- **THEN** the system SHALL NOT permanently delete the file
+- **THEN** the affected catalog entries SHALL remain and the error SHALL be reported
+
+### Requirement: Trash Action Confirmation
+
+Confirmation SHALL precede every filesystem operation and SHALL explain the
+included originals, existing XMP sidecars in both naming conventions, RAW+JPEG
+companions and their sidecars, subsequent catalog removal, lack of application
+undo, cleared library history, and possible partial failure. Cancelling or
+dismissing SHALL change no files or catalog entries.
+
+#### Scenario: Cancel confirmation
+- **WHEN** a user invokes the warning-triangle trash action and cancels or closes the confirmation
+- **THEN** no file SHALL be moved and no catalog entry SHALL change
+
+### Requirement: Trash Deletion Unit Safety
+
+All virtual copies sharing an original SHALL form one deletion unit. Any outside
+reference to its original or companion SHALL block that unit before moves and
+explain that all references must be selected. Missing or inaccessible originals
+or cataloged companions SHALL block their unit; optional sidecars MAY be absent.
+Ambiguous cataloged sidecars, including sidecars discovered for an unselected
+original or companion in any folder, SHALL NOT be moved.
+
+#### Scenario: Shared virtual copy blocks deletion
+- **WHEN** a user selects only one virtual copy of an original
+- **THEN** no file of that original SHALL be moved
+- **THEN** the catalog entries SHALL remain and the explanation SHALL identify the shared reference
+
+#### Scenario: All virtual copies are selected
+- **WHEN** a user selects every catalog entry sharing an original and confirms
+- **THEN** the original and its companions SHALL be moved once
+- **THEN** all selected catalog entries SHALL be removed after success
+
+#### Scenario: Missing primary file
+- **WHEN** an original or cataloged companion is missing or inaccessible
+- **THEN** no file in that deletion unit SHALL be moved
+- **THEN** its catalog entries SHALL remain and the failure SHALL be reported
+
+### Requirement: Trash Alias Safety
+
+Symlink, hard-link, and case-alias references SHALL receive the same protection
+as stored paths. Every discoverable sidecar case variant SHALL be included.
+Distinct directory entries SHALL NOT be silently deduplicated, and ambiguous
+physical collisions SHALL block the affected unit.
+
+#### Scenario: Alias owns the same file
+- **WHEN** an unselected catalog entry references the original, companion, or sidecar through a symlink, hard link, or case alias
+- **THEN** the affected unit SHALL be blocked before any move
+- **THEN** the alias and its catalog entry SHALL remain valid
+
+#### Scenario: Mixed-case sidecars
+- **WHEN** a case-sensitive folder contains several sidecar names that differ only by case
+- **THEN** every existing variant SHALL be included in the deletion plan
+- **THEN** distinct directory entries SHALL NOT be silently deduplicated
+
+### Requirement: Trash Discovery Safety
+
+Sidecar names SHALL be compared as OS strings without lossy Unicode conversion.
+Enumeration, metadata, or physical-identity inspection errors SHALL block the
+affected unit rather than produce a partial plan or treat files as distinct.
+
+#### Scenario: Sidecar discovery is incomplete
+- **WHEN** a sidecar directory or entry cannot be enumerated or inspected
+- **THEN** no file in the affected unit SHALL be moved
+- **THEN** the catalog entries SHALL remain and the inspection error SHALL be reported
+
+#### Scenario: Linked sidecar names collide
+- **WHEN** two planned sidecar paths are links to the same file
+- **THEN** the affected unit SHALL be blocked rather than moving only one path
+
+#### Scenario: Distinct non-UTF-8 names
+- **WHEN** two OS names have the same lossy Unicode representation but different native bytes
+- **THEN** the unrelated name SHALL NOT be included in the deletion plan
+
+#### Scenario: Physical identity cannot be inspected
+- **WHEN** comparing two paths for a shared-file check returns an I/O error
+- **THEN** every affected unit SHALL be blocked and the inspection error SHALL be reported
+
+### Requirement: Trash Failure and Catalog Consistency
+
+Each unit SHALL be independent. Sidecars and companions SHALL move before the
+original. Failures SHALL preserve that unit's catalog IDs, report the reason and
+already-moved files, and not stop other units. Catalog IDs SHALL be removed in
+one transaction without undo only after every existing file moves successfully.
+A later catalog failure SHALL be reported together with the moves.
+
+#### Scenario: Trash a RAW and JPEG pair with sidecars
+- **WHEN** a user confirms the trash action for a RAW+JPEG pair with existing XMP sidecars
+- **THEN** the original, companion, and their existing sidecars SHALL be moved to the OS trash
+- **THEN** the catalog entries SHALL be removed only after every move succeeds
+
+#### Scenario: Partial multi-photo failure
+- **WHEN** one photo fails after some of its files moved and another photo can be processed
+- **THEN** the failed photo's catalog entries SHALL remain and the report SHALL list its moved files and reason
+- **THEN** the other photo SHALL still be processed and reported independently
+
+#### Scenario: Catalog removal fails after moves
+- **WHEN** files reached the trash but their catalog transaction fails
+- **THEN** the report SHALL state that files were moved and catalog removal failed
+- **THEN** the system SHALL NOT claim that the photo was successfully deleted
+
+### Requirement: Trash Concurrent Change Safety
+
+The app SHALL refuse the action while imports, watched-folder workers, exports,
+sidecar writers, or photo/thumbnail loads are active, and SHALL tell the user to
+retry when they finish. The service SHALL replan each unit and revalidate the
+complete catalog file-reference snapshot before every file move and inside the
+catalog removal transaction. A concurrent change SHALL keep the affected
+entries, stop further moves when detected, and report any files already moved.
+
+#### Scenario: Background work is active
+- **WHEN** a user confirms while a watched import, export, sidecar writer, or photo load is active
+- **THEN** no file SHALL be moved and no catalog entry SHALL change
+- **THEN** the app SHALL explain how to retry
+
+#### Scenario: Outside reference appears during deletion
+- **WHEN** another catalog entry gains the original, companion, or a planned sidecar after planning or while files are moving
+- **THEN** the affected catalog entries SHALL NOT be removed as if the plan had succeeded
+- **THEN** the report SHALL identify the concurrent change and any moved files
+
+### Requirement: Trash Refresh Reporting
+
+A post-move library refresh failure SHALL be included in the detailed report,
+and removed-photo cleanup SHALL still run. Removed IDs SHALL NOT remain visible
+or selected through any stale-model refresh while a failed reload is retried.
+A successful reload SHALL clear that pending-removal filter.
+
+#### Scenario: Refresh fails after moves
+- **WHEN** files moved but the library reload fails
+- **THEN** the detailed report SHALL be retained and shown
+- **THEN** removed-photo cleanup SHALL still run and removed IDs SHALL leave the grid and selection
+- **THEN** later stale refreshes SHALL keep those IDs hidden and the library SHALL remain marked outdated for a later reload attempt
+
+### Requirement: Trash Recovery and Undo Exclusion
+
+After success, the system SHALL close removed photos, clean selection and
+thumbnails, invalidate pending open/read-ahead/compare results, clear library
+undo/redo history, and report successful and failed counts. Recovery SHALL use
+the OS followed by reimport. This operation SHALL NOT be exposed through MCP.
+
+#### Scenario: No application undo
+- **WHEN** at least one photo is moved to trash successfully
+- **THEN** the action SHALL NOT create a library undo step
+- **THEN** previous library undo/redo steps SHALL be cleared so they cannot restore missing photos
+
+#### Scenario: Queued load finishes after deletion
+- **WHEN** an old open, compare, read-ahead, or thumbnail result arrives after its photo was removed
+- **THEN** the result SHALL NOT recreate the catalog entry or thumbnail state
+
+### Requirement: Videos in the Library
+
+The library SHALL show videos next to photos. Ratings, labels, keywords, folders, and removing SHALL work
+the same for both.
+
+#### Scenario: Open a video
+- **WHEN** the user double-clicks a video, or chooses **Open** in its context menu
+- **THEN** the default program of the system for its format SHALL play it
+
+#### Scenario: No program for videos
+- **WHEN** the system has no program for a video, or the file is missing
+- **THEN** a message SHALL say so
+
+#### Scenario: Going through photos
+- **WHEN** the user goes to the next photo in the loupe, the comparison, or Develop
+- **THEN** videos SHALL be skipped, and no other program SHALL start
+
+#### Scenario: Photos and videos are selected
+- **WHEN** the user edits or exports a selection that contains videos
+- **THEN** only the photos SHALL be used
+
+### Requirement: Capture Time Zone Details
+
+The system SHALL preserve and display the numeric UTC offset, optional named zone, provenance, and
+original file value associated with the effective local capture time. Unknown zones SHALL remain
+unknown, and original image files SHALL NOT be modified.
+
+#### Scenario: Offset and zone visible
+- **WHEN** a photo with a known numeric offset and named zone is selected
+- **THEN** the Library and Develop information views SHALL show its local capture time, offset, and zone name
+- **THEN** the named zone SHALL NOT be used to apply unrequested DST conversion
+
+#### Scenario: Unknown zone
+- **WHEN** a source contains a local capture time without an offset or zone
+- **THEN** the photo SHALL remain sorted by that local value
+- **THEN** the application SHALL NOT label it as UTC or assign the computer's zone
+
+#### Scenario: Estimated file time
+- **WHEN** no stored capture time exists and the file modification time is used
+- **THEN** the value SHALL be marked as estimated file-modification provenance
+- **THEN** it SHALL NOT be promoted to a camera-known capture time
+
+#### Scenario: Reset after restart
+- **WHEN** a user resets an edited capture time after restarting the application
+- **THEN** the original local value, offset, zone, provenance, and known/estimated flag SHALL be restored
+- **THEN** virtual copies of the same file SHALL be restored together
+
+#### Scenario: Legacy catalog
+- **WHEN** a catalog created before capture-time details existed is opened
+- **THEN** existing effective local times SHALL remain readable and sortable
+- **THEN** missing details MAY be enriched from a matching-hash file without overwriting a user-edited effective value
+- **THEN** a differing legacy user-edited value SHALL NOT inherit the file's old offset automatically
+- **THEN** an unknown original value SHALL remain unknown rather than being fabricated from the edited timestamp
+
+#### Scenario: Damaged details
+- **WHEN** stored capture-time details are damaged or use an unsupported version
+- **THEN** the application SHALL report an error
+- **THEN** it SHALL NOT silently discard the details and fabricate replacement zone information
+
+### Requirement: Edit Capture Time Offset
+
+The system SHALL let users edit the numeric offset independently of the local clock reading and
+SHALL preserve complete before/after values through batch editing and undo/redo.
+
+#### Scenario: Change offset
+- **WHEN** a user changes the numeric offset of selected photos
+- **THEN** their local clock readings SHALL NOT change
+- **THEN** the represented instants SHALL change by the offset difference
+- **THEN** the effective named zone SHALL be cleared unless it can be validated
+
+#### Scenario: Clear offset
+- **WHEN** a user clears a known numeric offset
+- **THEN** the local capture time SHALL remain unchanged
+- **THEN** the offset and effective zone SHALL become explicitly unknown
+
+#### Scenario: Move or align local times
+- **WHEN** a user moves or aligns local capture times
+- **THEN** the existing batch behavior SHALL be preserved
+- **THEN** the pre-edit file value SHALL remain available as the original for reset
+
+#### Scenario: Estimated value
+- **WHEN** a user edits the offset of an estimated value or resets to it
+- **THEN** the value SHALL remain estimated rather than becoming camera-known
+- **THEN** sidecars SHALL replace stale standard dates and preserve the value, details, and estimated flag
+
+#### Scenario: Undo and redo
+- **WHEN** a user undoes or redoes a local-time, offset, or reset batch
+- **THEN** every affected photo and virtual copy SHALL restore its complete before/after value
+- **THEN** the restored values and original details SHALL remain available after a restart

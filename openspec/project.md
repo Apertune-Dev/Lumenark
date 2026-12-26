@@ -42,6 +42,7 @@ This file provides project-level context for OpenSpec tooling and AI agents.
 | `mcp-server` | Model Context Protocol server exposing app operations |
 | `export` | Export pipeline, formats, presets, watermarking |
 | `presets` | Edit presets, profiles, and layer stack templates |
+| `plugins` | Effects that users install, in a sandbox |
 
 ## Workflow
 
@@ -50,8 +51,8 @@ This project uses the OpenSpec **propose → apply → archive** workflow:
 1. Create a change under `openspec/changes/<name>/` with `proposal.md`,
    `design.md`, `tasks.md`, and delta specs.
 2. Implement tasks, checking them off in `tasks.md`.
-3. Archive: merge deltas into `openspec/specs/`, move change to
-   `openspec/changes/archive/<date>-<name>/`.
+3. Archive as described in [`AGENTS.md`](../AGENTS.md): merge deltas into
+   `openspec/specs/`, move change to `openspec/changes/archive/<date>-<name>/`.
 
 ## Key Documents (human-readable)
 

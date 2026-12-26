@@ -5,7 +5,7 @@
 //! cargo run --release -p lumenark-image --example similar_photos -- FOLDER
 //! ```
 //!
-//! The results are in `openspec/changes/similar-photos/evaluation.md`.
+//! The results are in `openspec/changes/archive/2026-12-26-similar-photos/evaluation.md`.
 
 mod candidates;
 mod changes;

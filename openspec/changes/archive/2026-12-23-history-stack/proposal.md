@@ -5,7 +5,7 @@
 ## Why
 
 Undo steps are kept in memory only and are lost when another photo or virtual
-copy is opened (known gap in [`docs/roadmap.md`](../../../docs/roadmap.md)).
+copy is opened (known gap in [`docs/roadmap.md`](../../../../docs/roadmap.md)).
 The develop spec already requires a per-image history stack with named
 snapshots (`openspec/specs/develop/spec.md`), and the MCP spec assumes that
 operations are recorded in each image's history

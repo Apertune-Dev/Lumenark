@@ -1,5 +1,7 @@
 # Platform Spec
 
+## Purpose
+
 Cross-platform targets, licensing, and distribution requirements.
 
 ## Requirements
@@ -84,12 +86,20 @@ application-level settings across all modules.
   new profile
 - **THEN** open images and their edit graphs SHALL NOT be affected
 - **THEN** the catalog SHALL NOT be changed
+- **THEN** the user SHALL be able to get the previous settings back
+
+#### Scenario: Change settings while a profile is used
+- **WHEN** a user changes a setting after switching to a profile
+- **THEN** the profile SHALL stay as it is and be shown as changed
+- **THEN** the user SHALL be able to save the change in the profile
 
 #### Scenario: Export settings profile
 - **WHEN** a user exports a settings profile as a `.lumprofile` file
 - **THEN** another user SHALL be able to import it
 - **THEN** compatible settings SHALL be applied; incompatible ones SHALL be
   reported (e.g. file paths that don't exist on the target machine)
+- **THEN** the file SHALL NOT contain settings for backups, references to API
+  keys, or the permission to send photos to other computers
 
 #### Scenario: Default profile on startup
 - **WHEN** a user sets a profile as the default
@@ -131,3 +141,50 @@ backgrounds.
 - **WHEN** the application is installed from a Linux package
 - **THEN** the package SHALL install a desktop entry and hicolor theme icons
 - **THEN** the window's app ID SHALL match the name of the desktop entry
+
+### Requirement: Complete Releases
+
+A release SHALL only be published if it contains the programs for all supported
+platforms. macOS programs SHALL be available as an app that Finder can open.
+
+#### Scenario: One platform fails to build
+- **WHEN** the build fails for one platform
+- **THEN** no release SHALL be published
+
+### Requirement: Commercial Use of User Works
+
+Licenses for third-party software libraries and other components that Lumenark
+bundles or automatically downloads SHALL allow users to create, edit, export,
+and commercially use their own works, including selling photographs and other
+images produced with Lumenark. This applies to Rust crates, native libraries,
+AI model weights, fonts, and data assets. These licenses SHALL NOT prohibit or
+restrict commercial use of the resulting works.
+
+This requirement concerns commercial use of user output. It does not itself
+require permission to sell or redistribute Lumenark or the third-party
+component; software distribution rights are governed separately by the existing
+project policy.
+
+#### Scenario: Commercial-output license review
+- **WHEN** a third-party library or bundled component is considered for inclusion
+- **THEN** its license review SHALL confirm that resulting works may be used and
+  sold commercially
+- **THEN** its license and commercial-output permission SHALL be documented in
+  `docs/dependencies.md`
+- **THEN** the existing software distribution requirements SHALL be satisfied
+  separately
+
+#### Scenario: Commercial output is restricted or unclear
+- **WHEN** a component's license prohibits or restricts commercial use of works
+  produced with it, or commercial-output permission cannot be confirmed
+- **THEN** the component SHALL NOT be bundled or automatically downloaded by
+  Lumenark
+- **THEN** an alternative that permits commercial use of the resulting works
+  SHALL be sought
+
+#### Scenario: Software redistribution is reviewed
+- **WHEN** a license is reviewed for permission to sell or redistribute Lumenark
+  or the component itself
+- **THEN** that permission SHALL be evaluated under the existing software
+  distribution policy
+- **THEN** it SHALL NOT replace the commercial-output review

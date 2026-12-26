@@ -78,6 +78,47 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] A folder with letters like "ä" or "日本" in its name works
 - [ ] Closing during an export asks what to do, and the rest can be continued after the next start
 
+## Never tried by hand
+
+These features only passed automatic tests, or were tried on Linux without a graphics card. Unless a line
+says more, check them on Windows and macOS, with a graphics card. Remove a line once somebody did.
+
+**Library and import**
+
+- [ ] Import from a real camera and memory card, also with RAW and JPEG pairs, presets, duplicates, and videos
+- [ ] An import that was interrupted (app closed, card or camera removed) continues without copying or deleting anything twice
+- [ ] A watched folder with the software of a camera manufacturer. Tethering with real cameras on Linux and macOS
+- [ ] Finding missing files after a disk was disconnected
+- [ ] Undo for photos, folders, and keywords
+- [ ] Changing capture times and time zones, with photos of two cameras and with sidecars
+- [ ] Metadata and sidecars exchanged with Lightroom and darktable
+- [ ] Focus points of Nikon and other cameras
+- [ ] Similar photos with photos of other cameras and of people: the limits fit, and different photos are rarely suggested
+- [ ] Suggesting keywords with a real Ollama server
+
+**Develop**
+
+- [ ] The strength of the sliders, sharpening, noise reduction, color mixer, grading, black and white, vignette, and grain, with own photos
+- [ ] RAW photos of other cameras, also with X-Trans sensors and more than 40 megapixels
+- [ ] Profiles of real cameras, also copied to many photos on a slow drive
+- [ ] Masks for color ranges and people, and masks on photos with a corrected lens
+- [ ] Lens correction with photos of straight lines, repairs, and perspective
+- [ ] Layer templates with real photos, and the node view with many layers
+- [ ] Previews while moving a slider, with a soft proof and with plugins
+
+**Window and settings**
+
+- [ ] Focus mode, especially the title bar, and the second window with screens of different scale
+- [ ] Themes, settings profiles, and backups with looks and plugins, exchanged between two systems
+- [ ] The About dialog: version, licenses, and links
+- [ ] A backup of a large catalog
+
+**Export**
+
+- [ ] Every built-in preset, for one photo and for several
+- [ ] ICC profiles of a real print lab, for RGB and CMYK, compared with the soft proof
+- [ ] The export queue after closing and starting the app again
+
 ## Closing
 
 - [ ] **Catalog backup…** creates a backup, and restoring it brings back the library

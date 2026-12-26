@@ -1,5 +1,7 @@
 # Image Import Spec
 
+## Purpose
+
 Importing images from disk, folders, cameras, and watch folders into the
 Lumenark catalog.
 
@@ -25,15 +27,25 @@ and folder trees (recursive) into the catalog.
 
 The system SHALL support importing the following formats:
 
-- **RAW:** CR2/CR3 (Canon), NEF/NRW (Nikon), ARW/SRW (Sony), RAF (Fujifilm),
-  DNG (Adobe), ORF (Olympus), RW2 (Panasonic), PEF (Pentax), and others
-  supported by `rawloader` / LibRaw
-- **Raster:** JPEG, TIFF (8/16-bit), PNG, WebP, HEIF/HEIC, PSD (flattened), DNG
+- **RAW:** CR2/CR3 (Canon), NEF/NRW (Nikon), ARW (Sony), SRW (Samsung), RAF
+  (Fujifilm), DNG (Adobe), ORF (Olympus), RW2 (Panasonic), PEF (Pentax)
+- **Raster:** JPEG, TIFF (8/16-bit), PNG, WebP, HEIF/HEIC, PSD (flattened)
+
+RAW files SHALL be developed with the white balance that the camera chose.
 
 #### Scenario: Import RAW file
 - **WHEN** a user imports a .CR3 file
 - **THEN** the RAW data SHALL be decoded and a preview generated
 - **THEN** EXIF metadata SHALL be extracted and stored in the catalog
+
+#### Scenario: Unknown compression
+- **WHEN** the sensor data of a RAW file cannot be decoded, but it contains a preview in
+  full size
+- **THEN** the preview SHALL be used
+
+#### Scenario: Damaged RAW file
+- **WHEN** a RAW file is damaged
+- **THEN** it SHALL be listed as failed, and the import SHALL continue
 
 #### Scenario: Import unsupported format
 - **WHEN** a user attempts to import an unsupported file type
@@ -41,9 +53,9 @@ The system SHALL support importing the following formats:
 
 ### Requirement: Import from Camera
 
-The system SHALL import images from cameras and memory cards. Cameras SHALL be
-accessed directly via USB/PTP using libgphoto2. Memory cards, and cameras that appear
-as a drive, SHALL be recognized by their `DCIM` folder.
+The system SHALL import images from cameras, phones, and memory cards. Cameras and phones
+SHALL be accessed directly via USB with PTP or MTP. Memory cards, and cameras that
+appear as a drive, SHALL be recognized by their `DCIM` folder.
 
 The files SHALL always be transferred to a folder on disk that the user gives for the
 import. A catalog entry SHALL NOT refer to a file on a camera or memory card.
@@ -52,6 +64,10 @@ import. A catalog entry SHALL NOT refer to a file on a camera or memory card.
 - **WHEN** a camera is connected via USB
 - **THEN** the camera SHALL appear in the import dialog with its model name
 - **THEN** the user SHALL be able to browse thumbnails on the camera
+
+#### Scenario: Camera connected later
+- **WHEN** a camera is connected while the import dialog is open
+- **THEN** the user SHALL be able to search again
 
 #### Scenario: Import from camera
 - **WHEN** a user imports images from a camera or memory card
@@ -66,34 +82,113 @@ import. A catalog entry SHALL NOT refer to a file on a camera or memory card.
   successfully
 - **THEN** files that were not imported SHALL stay on the camera
 
+#### Scenario: Camera is disconnected
+- **WHEN** the connection is lost during an import
+- **THEN** the import SHALL stop and report how many photos are missing
+- **THEN** photos that were imported already SHALL stay in the library
+
+#### Scenario: Camera cannot be used
+- **WHEN** another program uses the camera, or it is locked
+- **THEN** the user SHALL be told what to do
+
 ### Requirement: Watch Folder (Auto-Import)
 
-The system SHALL monitor user-configured watch folders and automatically
-import new images as they appear.
+The system SHALL monitor a folder that the user chose, and automatically import new images as they
+appear, until the user stops it or closes the app. It SHALL NOT change the files in this folder.
 
 #### Scenario: New file in watch folder
-- **WHEN** a new supported image file appears in a watch folder
+- **WHEN** a new supported image file was completely written to the watched folder
 - **THEN** it SHALL be automatically imported into the catalog within 5 seconds
 - **THEN** the user SHALL see a non-blocking notification
 
+#### Scenario: File that is still being written
+- **WHEN** a file in the watched folder grows
+- **THEN** it SHALL NOT be imported before it stopped changing
+
+#### Scenario: Photos that are there already
+- **WHEN** a user starts to watch a folder with photos
+- **THEN** these SHALL be imported only if the user chose it
+
+#### Scenario: Show new photos
+- **WHEN** a photo is imported while the Library shows its place
+- **THEN** it SHALL be shown large, unless the user turned this off or is busy with a dialog, a text,
+  or comparing photos
+
+#### Scenario: RAW and JPEG
+- **WHEN** the RAW and the JPEG file of a shot appear one after the other, in any order
+- **THEN** they SHALL become one photo, if the user chose to combine them
+
+#### Scenario: Folder not available
+- **WHEN** the watched folder cannot be read
+- **THEN** the user SHALL see it, and watching SHALL continue once it is available again
+
+#### Scenario: Photo that cannot be imported
+- **WHEN** importing a photo fails
+- **THEN** the user SHALL see why, and the system SHALL try again
+
 ### Requirement: Import Presets
 
-The system SHALL support import presets that apply metadata templates,
-keywords, and initial develop settings during import.
+The system SHALL let users choose a develop preset and keywords for the photos of an import and of a
+watched folder, and save these choices as a named import preset. Creator and copyright from the
+settings SHALL be applied as well.
 
 #### Scenario: Apply preset on import
 - **WHEN** a user imports with a preset that adds keyword "client-X" and
   applies develop preset "Portrait Base"
 - **THEN** all imported images SHALL receive the keyword and the develop settings
+- **THEN** the user SHALL be able to undo the develop settings of each photo
+
+#### Scenario: Photo with edits
+- **WHEN** a photo has a sidecar with edits of Lumenark
+- **THEN** these edits SHALL stay, and the keywords SHALL be added to those of the sidecar
+
+#### Scenario: Photo that is in the library
+- **WHEN** an imported photo is in the library already
+- **THEN** its edits and keywords SHALL stay as they are
+
+#### Scenario: Same as the previous photo
+- **WHEN** a user chose this for a watched folder, adjusted a photo, and a new one appears
+- **THEN** the new photo SHALL have the same adjustments
+
+#### Scenario: Missing develop preset
+- **WHEN** the develop preset of an import preset does not exist any more
+- **THEN** the import SHALL NOT start, and the user SHALL see why
 
 ### Requirement: Duplicate Detection on Import
 
 The system SHALL detect duplicate images during import using BLAKE3 content
-hashing and SHALL give the user options for handling duplicates.
+hashing and SHALL give the user options for handling duplicates. It SHALL also
+point out files with other content whose name and capture time are those of a
+photo in the library.
 
 #### Scenario: Duplicate detected
 - **WHEN** an imported file's hash matches an existing catalog entry
-- **THEN** the user SHALL be shown options: skip, import as variant, or replace
+- **THEN** the user SHALL be shown options: skip, keep both, or replace
+- **THEN** the file SHALL be skipped if the user chooses nothing
+
+#### Scenario: Another file of the same shot
+- **WHEN** a file has the name and capture time of a photo in the library, but
+  other content
+- **THEN** the user SHALL be shown the same options
+- **THEN** the file SHALL be imported as another photo if the user chooses nothing
+
+#### Scenario: Keep both
+- **WHEN** the user keeps both
+- **THEN** the file SHALL become a photo of its own, without the edits of the other one
+
+#### Scenario: Replace
+- **WHEN** the user replaces a photo
+- **THEN** the photo and its virtual copies SHALL use the new file
+- **THEN** edits, ratings, keywords, and folders SHALL stay
+- **THEN** the previous file SHALL NOT be deleted
+
+#### Scenario: RAW and other formats
+- **WHEN** one of the files is a RAW file and the other one is not
+- **THEN** they SHALL NOT replace each other
+
+#### Scenario: Import without a user
+- **WHEN** a watched folder or a tethered camera delivers a duplicate
+- **THEN** it SHALL be skipped
 
 ### Requirement: Background Import Queue
 
@@ -167,26 +262,321 @@ folder structure of the source as virtual folders in it.
 
 ### Requirement: AF Point Metadata Extraction
 
-The system SHALL extract camera autofocus point data from EXIF/maker notes
-during import and store it in the catalog for later display.
+The system SHALL extract camera autofocus point data from EXIF/maker notes during import and store it in
+the catalog for later display.
 
 #### Scenario: Extract AF point data
-- **WHEN** an image with AF point EXIF data is imported
-- **THEN** the AF point position(s), selected AF area mode, and focus distance
-  SHALL be extracted and stored in the catalog
-- **THEN** the data SHALL be available for the AF point overlay in the
-  develop module
+- **WHEN** an image with AF point data is imported
+- **THEN** the AF point position(s), selected AF area mode, and focus distance SHALL be extracted and
+  stored in the catalog as far as the camera recorded them
+- **THEN** the data SHALL be available for the AF point overlay
 
 #### Scenario: Manufacturer-specific AF data
-- **WHEN** importing RAW files from Canon, Nikon, Sony, Fujifilm, or other
-  supported manufacturers
-- **THEN** manufacturer-specific AF point data (from maker notes) SHALL be
-  parsed where possible
-- **THEN** unparseable or unknown AF data SHALL be silently skipped without
-  failing the import
+- **WHEN** importing files from Canon, Nikon, Sony, Fujifilm, or other supported manufacturers
+- **THEN** manufacturer-specific AF point data (from maker notes) SHALL be parsed where possible
+- **THEN** unparseable or unknown AF data SHALL be silently skipped without failing the import
 
 #### Scenario: No AF data in file
-- **WHEN** an image has no AF point metadata (e.g. manual focus, scanned
-  film, smartphone photo)
+- **WHEN** an image has no AF point metadata (e.g. manual focus, scanned film)
 - **THEN** the import SHALL succeed normally
 - **THEN** the catalog entry SHALL record that no AF data is available
+
+#### Scenario: Photos of earlier versions
+- **WHEN** a photo is opened that was imported before AF data was stored
+- **THEN** its AF data SHALL be extracted and stored
+
+### Requirement: Upright Photos
+
+Photos SHALL be shown, edited and exported upright, following the orientation
+stored by the camera (EXIF).
+
+#### Scenario: Photo taken with a turned camera
+- **WHEN** a user opens a portrait photo that is stored sideways
+- **THEN** it SHALL be displayed upright
+- **THEN** exports SHALL be upright in every viewer
+
+### Requirement: Responsive While Opening
+
+Photos SHALL be loaded in the background. The window SHALL stay usable, and the
+open photo SHALL stay open until the next one is ready.
+
+#### Scenario: Open another photo while one is loading
+- **WHEN** a user opens a second photo before the first one is ready
+- **THEN** only the second one SHALL be shown
+
+#### Scenario: Damaged photo
+- **WHEN** a photo cannot be decoded
+- **THEN** the photo that was open SHALL stay open, and an error SHALL be shown
+
+### Requirement: Precision of Opened Files
+
+Files SHALL be opened with all bits per channel that they contain, as far as 16-bit floating
+point numbers in linear light can store them.
+
+#### Scenario: Open a 16-bit PNG
+- **WHEN** a user opens a PNG file with 16 bits per channel
+- **THEN** it SHALL NOT be reduced to 8 bits
+
+### Requirement: Color Profiles of Photos
+
+The ICC profile of a photo SHALL be applied when it is opened. Photos without a
+profile, or with a damaged one, SHALL count as sRGB.
+
+#### Scenario: Photo from a phone
+- **WHEN** a user opens a JPEG file with a Display P3 profile
+- **THEN** its colors SHALL not look paler than in other apps
+
+### Requirement: Import RAW and JPEG as One Photo
+
+The system SHALL import a RAW and a JPEG file with the same name in the same folder as one photo,
+unless the user turns this off. The RAW file SHALL be the one that is edited.
+
+#### Scenario: Memory card with both files
+- **WHEN** a user imports a folder with `IMG_1.CR3` and `IMG_1.JPG`
+- **THEN** the library SHALL contain one photo with the RAW file
+- **THEN** the JPEG SHALL be copied or moved to the same folder, with the same name
+
+#### Scenario: Name that is taken
+- **WHEN** the RAW file gets another name because the destination has a file with its name
+- **THEN** the JPEG SHALL get the same new name
+
+#### Scenario: Unclear names
+- **WHEN** a folder has several RAW files or several JPEG files with the same name
+- **THEN** the system SHALL import each of them as a photo
+
+#### Scenario: Damaged RAW file
+- **WHEN** the RAW file cannot be imported
+- **THEN** the JPEG SHALL be imported as a photo
+
+#### Scenario: Metadata of the JPEG
+- **WHEN** only the JPEG has a rating
+- **THEN** the photo SHALL have this rating
+
+#### Scenario: Import again
+- **WHEN** a user imports files again that are in the library as a pair or as separate photos
+- **THEN** the system SHALL NOT add, combine, or separate anything
+
+#### Scenario: Choose photos
+- **WHEN** a user chooses which photos to import
+- **THEN** each pair SHALL be shown as one photo with a mark
+
+### Requirement: Hot Pixels
+
+The system SHALL find single pixels of the sensor that are much too bright, and replace them with
+their surroundings when it decodes a RAW file. The file SHALL not change.
+
+#### Scenario: Long exposure
+- **WHEN** a RAW photo has colored dots from hot pixels
+- **THEN** they SHALL not be visible in Develop and in exports
+
+#### Scenario: Stars
+- **WHEN** a small light covers more than one pixel
+- **THEN** it SHALL stay
+
+### Requirement: Comparing Duplicates
+
+The import view SHALL let the user compare each possible duplicate with the
+photos in the library before choosing what to do with it.
+
+#### Scenario: Compare a photo
+- **WHEN** the user opens the comparison
+- **THEN** the new file and the photo in the library SHALL be shown side by side
+- **THEN** zooming or moving one of them SHALL do the same to the other one
+- **THEN** name, size, capture time, folder, and edits SHALL be shown, and
+  differences SHALL stand out
+
+#### Scenario: Several versions in the library
+- **WHEN** the library has virtual copies or several photos that match
+- **THEN** thumbnails of all of them SHALL be shown, and the user SHALL be able to
+  compare with each
+
+#### Scenario: Preview of a replacement
+- **WHEN** the user chooses to replace a photo
+- **THEN** the new file SHALL be shown with the edits of the library
+
+#### Scenario: Many duplicates
+- **WHEN** there are several duplicates of the same kind
+- **THEN** the user SHALL be able to use one choice for all of them
+- **THEN** thumbnails of all duplicates SHALL show their choice
+
+#### Scenario: Photos on a camera
+- **WHEN** the new file is on a camera
+- **THEN** its small preview SHALL be shown, with a note about it
+
+### Requirement: Photos with a High Dynamic Range
+
+The system SHALL keep the brighter highlights of JPEG photos that contain a gain map, in the formats
+Ultra HDR, ISO 21496-1, and that of iPhones. The original file SHALL NOT change.
+
+#### Scenario: Photo of a phone
+- **WHEN** a user opens a JPEG photo with a gain map
+- **THEN** the photo SHALL look the same as before while HDR is off
+- **THEN** the information about the photo SHALL say how many stops above white it can get
+
+#### Scenario: Damaged gain map
+- **WHEN** the gain map is damaged, or is not understood
+- **THEN** the photo SHALL open without its brighter highlights
+
+#### Scenario: Turned photo
+- **WHEN** the camera stored the photo sideways
+- **THEN** the brighter highlights SHALL be at the right place in the upright photo
+
+### Requirement: HEIC and AVIF Photos
+
+The system SHALL open and import photos in HEIC files (`.heic`, `.heif`, `.hif`) and AVIF files, with
+their metadata, color profile, and all bits per channel. The original file SHALL NOT change.
+
+#### Scenario: Photo of an iPhone
+- **WHEN** a user imports a HEIC photo that was taken upright
+- **THEN** the photo SHALL be upright, with its capture time, camera, and location
+- **THEN** its brighter highlights SHALL be visible while HDR is on
+
+#### Scenario: Missing decoder
+- **WHEN** the system cannot decode HEIC photos
+- **THEN** the import report SHALL say what to install
+- **THEN** the photo SHALL NOT be added to the library
+- **THEN** AVIF photos SHALL still open
+
+#### Scenario: RAW and HEIC
+- **WHEN** a RAW and a HEIC file with the same name are imported from the same folder, and pairs are combined
+- **THEN** they SHALL become one photo, like RAW and JPEG
+
+#### Scenario: Photo with light above white
+- **WHEN** a photo is stored in HDR10 or HLG
+- **THEN** light above white SHALL be kept, and SHALL be recoverable by making the photo darker
+
+### Requirement: Processed RAW Photos
+
+The system SHALL open DNG files that contain finished colors for each pixel, such as Apple ProRAW, also
+if they are compressed with JPEG XL.
+
+#### Scenario: New ProRAW photo
+- **WHEN** a user imports a ProRAW photo
+- **THEN** it SHALL be developed from its full data, not from its preview
+- **THEN** it SHALL start without sharpening and noise reduction, because the phone already did both
+
+### Requirement: Import Videos
+
+The system SHALL import videos together with photos from cameras, phones, memory cards, and folders. The
+user SHALL be able to leave them out.
+
+#### Scenario: Videos on a camera
+- **WHEN** a user imports from a camera or memory card that contains videos
+- **THEN** the videos SHALL be offered with the photos, marked with a sign for playing
+- **THEN** they SHALL be copied, compared, and added to the library like photos
+
+#### Scenario: Separate folder for videos
+- **WHEN** a camera stores videos next to the `DCIM` folder, in `PRIVATE`
+- **THEN** these videos SHALL be offered as well, but not their previews and small versions
+
+#### Scenario: Without videos
+- **WHEN** the user turns off **Include videos**
+- **THEN** only photos SHALL be offered
+
+#### Scenario: Canceling
+- **WHEN** the user cancels while a large video is being copied
+- **THEN** the import SHALL stop without waiting for the end of this video, and SHALL leave no partial copy
+
+### Requirement: New RAW Photos with a Corrected Lens
+
+The user SHALL be able to choose that new RAW photos start with a corrected lens. This SHALL be off at
+first.
+
+#### Scenario: New photo
+- **WHEN** the setting is on, and a RAW photo with a known lens is imported or opened for the first time
+- **THEN** its lens SHALL be corrected, and it SHALL not count as edited
+- **THEN** resetting its edits SHALL return to this
+
+#### Scenario: Other photos
+- **WHEN** a photo is in the library already, or is no RAW photo
+- **THEN** the setting SHALL not change it
+
+### Requirement: Continue Interrupted Imports
+
+The system SHALL record the progress of imports on this computer. It SHALL NOT continue an import by
+itself, and SHALL NOT include the record in backups.
+
+#### Scenario: Application ends during an import
+- **WHEN** the application ends unexpectedly and the user continues the import
+- **THEN** each file SHALL be in the library exactly once, also if the user chose to keep duplicates
+- **THEN** the destination folder SHALL NOT contain incomplete copies under the names of photos
+
+#### Scenario: Application is started again
+- **WHEN** an import was interrupted and the user starts the application again
+- **THEN** the system SHALL show how many files are left and offer to continue
+
+#### Scenario: Files failed
+- **WHEN** files of an import failed and the user tries them again
+- **THEN** the system SHALL import only these files and those that are left
+
+#### Scenario: Backup restored
+- **WHEN** the user restores a backup of the catalog
+- **THEN** the system SHALL forget all recorded imports, and say so before
+
+#### Scenario: Unclear whether a file was imported
+- **WHEN** the library, the copy, and the source do not confirm that a photo is safe
+- **THEN** the system SHALL keep the source file and list it in the report
+
+#### Scenario: Drive is not connected
+- **WHEN** the source or the destination is missing
+- **THEN** the import SHALL stay interrupted, and the system SHALL say what is missing
+- **THEN** no other files SHALL be reported as failed because of that
+
+#### Scenario: Connection to the camera is lost
+- **WHEN** a camera is disconnected during an import
+- **THEN** the import SHALL be interrupted, without reporting files as failed because of that
+- **THEN** it SHALL be possible to continue when the camera is connected again, also at another port
+
+#### Scenario: Another memory card in the camera
+- **WHEN** the user continues an import and the camera has other photos with the same names
+- **THEN** the system SHALL NOT import or delete them
+
+#### Scenario: Record from another version
+- **WHEN** the record of an import is damaged or from an unknown version
+- **THEN** the system SHALL leave it unchanged and report it
+
+### Requirement: Capture Time Metadata Preservation
+
+Import SHALL preserve the source of the effective local capture time together with its numeric
+offset, optional named zone, provenance, and original raw value. Import SHALL NOT modify original
+image contents.
+
+#### Scenario: EXIF offset
+- **WHEN** an image contains EXIF `DateTimeOriginal` and `OffsetTimeOriginal`
+- **THEN** the local reading and numeric offset SHALL be stored together
+- **THEN** the original lexical value and EXIF provenance SHALL be retained for reset and round-trip
+
+#### Scenario: XMP offset and zone
+- **WHEN** an XMP sidecar supplies a capture date with a numeric offset and Lumenark zone details
+- **THEN** the effective local reading SHALL NOT be converted to UTC
+- **THEN** the offset, zone name, XMP provenance, and original value SHALL be preserved
+
+#### Scenario: Unknown source zone
+- **WHEN** EXIF or XMP contains no numeric offset or named zone
+- **THEN** the offset and zone SHALL remain unknown
+- **THEN** import SHALL NOT substitute UTC or the host machine's time zone
+
+#### Scenario: Invalid source offset
+- **WHEN** a source offset cannot be parsed
+- **THEN** the effective offset SHALL be treated as unknown and the raw source value retained
+- **THEN** the image import SHALL continue
+
+#### Scenario: File modification fallback
+- **WHEN** neither EXIF nor XMP supplies a capture time
+- **THEN** the file modification fallback SHALL be marked `FileModified` and not camera-known
+- **THEN** no capture offset SHALL be asserted from the host machine
+
+#### Scenario: Hash mismatch
+- **WHEN** the file at a catalog path has a different content hash from the catalog row
+- **THEN** its capture time, details, and camera metadata SHALL NOT be associated with the old row
+- **THEN** background enrichment SHALL leave the row available for a later matching-file retry
+
+#### Scenario: XMP-only replacement
+- **WHEN** a replacement file supplies a known capture time only through XMP or its sidecar
+- **THEN** that local value, offset, provenance, and original details SHALL be adopted for the new file identity
+- **THEN** an estimated replacement value SHALL NOT overwrite an existing known value
+- **THEN** each variant SHALL independently preserve a user-owned estimated value or adopt the replacement's estimated value, as applicable
+
+#### Scenario: Original remains unchanged
+- **WHEN** capture-time metadata is imported or refreshed
+- **THEN** the original file's content hash SHALL remain unchanged

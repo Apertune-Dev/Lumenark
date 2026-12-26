@@ -1,5 +1,7 @@
 # Layers Spec
 
+## Purpose
+
 Capture One-style layer-based editing — the primary differentiating paradigm
 for Lumenark. Layers are stackable, maskable, groupable, and non-destructive.
 
@@ -7,14 +9,19 @@ for Lumenark. Layers are stackable, maskable, groupable, and non-destructive.
 
 ### Requirement: Layer Stack
 
-The system SHALL organize all edits as an ordered stack of layers. Each layer
-SHALL contain exactly one adjustment operation, an optional mask, an opacity
-value, and a blend mode.
+The system SHALL organize all edits as an ordered stack of layers. Each layer SHALL
+contain all adjustments that the background has, an optional mask, an opacity value,
+and a blend mode.
 
-#### Scenario: Add adjustment layer
-- **WHEN** a user adds a new "Exposure" layer above the background
-- **THEN** the layer SHALL appear in the layer stack
-- **THEN** its settings SHALL default to neutral (no visible change)
+#### Scenario: Add a layer
+- **WHEN** a user adds a layer
+- **THEN** they SHALL choose its area: the whole photo, brush, linear gradient, radial gradient,
+  brightness range, or subject
+- **THEN** all its adjustments SHALL be neutral (no visible change)
+
+#### Scenario: Several adjustments in one layer
+- **WHEN** a user changes exposure, white balance, and a curve of the selected layer
+- **THEN** all of them SHALL apply to the area of this layer only
 
 #### Scenario: Reorder layers
 - **WHEN** a user drags a layer to a new position in the stack
@@ -25,15 +32,14 @@ value, and a blend mode.
 
 The system SHALL support the following layer types:
 
-- **Fill layer** — applies an adjustment to the entire image (equivalent to a
-  global develop operation, but as a layer)
-- **Adjustment layer** — applies an adjustment through a mask
-- **Clone/Heal layer** — content-aware clone or heal through a mask
+- **Adjustment layer** — applies its adjustments to the entire image, or through a mask
 - **Image layer** — overlays another image (for compositing)
 - **Text layer** — overlays text (for watermarking workflows)
 
+Clone and heal SHALL NOT be layers. They repair the photo below all layers.
+
 #### Scenario: Adjustment layer with mask
-- **WHEN** a user creates an exposure adjustment layer and paints a brush mask
+- **WHEN** a user creates a layer, paints a brush mask, and changes its exposure
 - **THEN** the exposure adjustment SHALL only affect the painted region
 
 ### Requirement: Layer Opacity and Blend Modes
@@ -93,6 +99,8 @@ feathering, and density adjustment.
 
 The system SHALL provide a mask overlay mode (typically a red or user-chosen
 color at adjustable opacity) showing exactly where a mask is active on the image.
+The overlay SHALL come from the same calculation as the rendered mask, and SHALL
+also be visible on overexposed areas.
 
 #### Scenario: View mask overlay
 - **WHEN** a user holds the mask overlay shortcut while a layer is selected
@@ -111,13 +119,23 @@ NOT be deletable but its base settings SHALL be editable.
 
 ### Requirement: Layer Presets and Templates
 
-The system SHALL support saving individual layers or entire layer stacks as
-reusable presets/templates that can be applied to other images.
+The system SHALL support saving individual layers or entire layer stacks as reusable templates that
+can be applied to other images. Applying one SHALL add its layers above the existing ones as a single
+step that can be undone.
 
 #### Scenario: Save layer stack as template
 - **WHEN** a user saves a 5-layer portrait retouching stack as "Portrait Pro"
 - **THEN** applying "Portrait Pro" to another image SHALL recreate the full
   stack with all masks (masks SHALL be re-projected or re-generated)
+
+#### Scenario: Save some layers
+- **WHEN** a user selects layers and saves only these as a template
+- **THEN** the template SHALL contain them with their masks, and groups with their content
+
+#### Scenario: Several photos
+- **WHEN** a user applies a template to several selected photos in the Library
+- **THEN** its layers SHALL be added to each of them, as a step of its history
+- **THEN** the system SHALL tell how many photos have masks to check
 
 ### Requirement: Layer Rename and Color Coding
 
@@ -133,11 +151,21 @@ organization in the stack.
 The system SHALL provide an alternative node-graph visualization of the edit
 stack, where each layer is a node and masks are edges. The node view SHALL be
 a representation of the same underlying data as the stack view — edits in one
-view SHALL be reflected in the other.
+view SHALL be reflected in the other. A mask SHALL have a node that shows its
+kind, and the edge from there SHALL lead to its layer.
 
 #### Scenario: Edit in node view
 - **WHEN** a user reconnects a mask output to a different layer in node view
 - **THEN** the layer stack view SHALL update to reflect the new mask assignment
+
+#### Scenario: The other layer has a mask
+- **WHEN** a user reconnects a mask to a layer that already has one
+- **THEN** both layers SHALL exchange their masks
+- **THEN** one undo step SHALL restore both
+
+#### Scenario: Groups
+- **WHEN** the stack contains a group
+- **THEN** its node SHALL contain the nodes of its layers
 
 ### Requirement: Non-Destructive Guarantee for Layers
 
@@ -147,3 +175,32 @@ SHALL be stored in the catalog and optionally in XMP sidecars.
 #### Scenario: Original file integrity
 - **WHEN** a user creates 20 layers with complex masks and exports the image
 - **THEN** the original RAW file SHALL remain byte-identical
+
+### Requirement: Edits Inside Groups
+
+Every layer operation SHALL work the same way for layers inside groups: change
+settings, rename, move, duplicate, delete, group, and ungroup.
+
+#### Scenario: Move a layer into a group
+- **WHEN** a user drags a layer onto a layer inside a group
+- **THEN** the layer SHALL move into the group, next to that layer
+
+#### Scenario: Duplicate a group
+- **WHEN** a user duplicates a group and changes a layer in the copy
+- **THEN** the layers in the original group SHALL be unchanged
+
+#### Scenario: Group layers that are not adjacent
+- **WHEN** a user groups several selected layers
+- **THEN** the group SHALL take the place of the topmost one
+- **THEN** the layers SHALL keep their order
+
+### Requirement: Visible Area of New Layers
+
+The system SHALL show the mask of the selected layer while the layer has no changes,
+because its area could not be seen otherwise.
+
+#### Scenario: Paint on a new layer
+- **WHEN** a user paints on a layer without any changes
+- **THEN** the painted area SHALL be colored
+- **THEN** the color SHALL disappear with the first adjustment, unless the user turned on the
+  mask overlay

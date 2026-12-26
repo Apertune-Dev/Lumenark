@@ -5,9 +5,9 @@ Lumenark's Model Context Protocol (MCP) frontend uses [`rmcp`](architecture-deci
 a stdio server for local automation, including strict rendered previews,
 thumbnail resources, persisted camera/lens filters, and inline search thumbnails.
 Their exact scope and follow-up phases are recorded in
-[`openspec/changes/mcp-server-phase2/`](../openspec/changes/mcp-server-phase2/),
-[`openspec/changes/mcp-server-phase3/`](../openspec/changes/mcp-server-phase3/), and
-[`openspec/changes/mcp-server-phase4/`](../openspec/changes/mcp-server-phase4/);
+[`openspec/changes/archive/2026-12-25-mcp-server-phase2/`](../openspec/changes/archive/2026-12-25-mcp-server-phase2/),
+[`openspec/changes/archive/2026-12-25-mcp-server-phase3/`](../openspec/changes/archive/2026-12-25-mcp-server-phase3/), and
+[`openspec/changes/archive/2026-12-25-mcp-server-phase4/`](../openspec/changes/archive/2026-12-25-mcp-server-phase4/);
 the current project status is in [`docs/roadmap.md`](roadmap.md).
 
 ## Run the headless server
