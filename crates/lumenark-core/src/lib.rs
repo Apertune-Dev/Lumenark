@@ -5,6 +5,7 @@
 //! It has zero I/O dependencies — pure types only.
 
 mod adjustments;
+mod capture_time;
 mod color_grade;
 mod color_space;
 mod description;
@@ -39,6 +40,10 @@ mod watermark;
 pub use adjustments::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, NoiseReduction,
     STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, WhiteBalance,
+};
+pub use capture_time::{
+    CAPTURE_TIME_DETAILS_VERSION, CaptureTimeDetails, CaptureTimeOriginal, CaptureTimeProvenance,
+    format_utc_offset, parse_utc_offset,
 };
 pub use color_grade::{BlackWhite, ColorChange, ColorGrading, ColorMixer, MixerColor, ToneTint};
 pub use color_space::{ColorSpace, ExportColor, PrinterProfile, RenderingIntent};

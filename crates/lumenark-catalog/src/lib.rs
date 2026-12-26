@@ -26,11 +26,12 @@ pub use backup::{
     ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, replace_catalog,
 };
 pub use companions::Companion;
+pub use descriptions::CaptureTimeUpdate;
 pub use error::CatalogError;
 pub use history::{HistoryEntry, HistorySave};
 pub use library::NewPhoto;
 pub use schema::{CatalogSchema, SchemaObject};
 pub use sidecars::{PendingSidecar, PhotoMetadata};
-pub use store::{Catalog, NewFile};
+pub use store::{Catalog, FileCaptureTime, NewFile};
 pub use tree_undo::{NodesChange, TreeKind, TreeNode};
 pub use undo::{Changed, LibraryChange, PhotoValue};

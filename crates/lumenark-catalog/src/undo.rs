@@ -3,7 +3,9 @@
 //! Removed photos are kept in temporary tables, which SQLite deletes with the connection.
 
 use chrono::NaiveDateTime;
-use lumenark_core::{ColorLabel, DescriptionText, Flag, FolderId, ImageId, KeywordId};
+use lumenark_core::{
+    CaptureTimeDetails, ColorLabel, DescriptionText, Flag, FolderId, ImageId, KeywordId,
+};
 use rusqlite::{OptionalExtension, params};
 
 use crate::error::CatalogError;
@@ -27,6 +29,7 @@ pub enum PhotoValue {
         time: Option<NaiveDateTime>,
         /// Whether it is more than the date of the file.
         is_known: bool,
+        details: Option<Box<CaptureTimeDetails>>,
     },
 }
 
@@ -255,15 +258,30 @@ impl Catalog {
                 PhotoValue::CaptureTime {
                     time: from,
                     is_known: was_known,
+                    details: from_details,
                 },
-                PhotoValue::CaptureTime { time: to, is_known },
+                PhotoValue::CaptureTime {
+                    time: to,
+                    is_known,
+                    details: to_details,
+                },
             ) => {
                 let [from, to] =
                     [from, to].map(|time| time.map(|time| time.format(CAPTURE_TIME).to_string()));
+                let from_details = from_details
+                    .as_deref()
+                    .map(CaptureTimeDetails::to_json)
+                    .transpose()?;
+                let to_details = to_details
+                    .as_deref()
+                    .map(CaptureTimeDetails::to_json)
+                    .transpose()?;
                 self.conn.execute(
-                    "UPDATE images SET captured_at = ?1, has_capture_time = ?2
-                     WHERE id = ?3 AND captured_at IS ?4 AND has_capture_time IS ?5",
-                    params![to, is_known, id, from, was_known],
+                    "UPDATE images SET captured_at = ?1, has_capture_time = ?2,
+                         capture_time_details = ?3
+                     WHERE id = ?4 AND captured_at IS ?5 AND has_capture_time IS ?6
+                         AND capture_time_details IS ?7",
+                    params![to, is_known, to_details, id, from, was_known, from_details],
                 )?
             }
             // Values of different kinds.

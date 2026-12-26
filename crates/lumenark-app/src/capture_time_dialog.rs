@@ -2,7 +2,9 @@
 
 use chrono::{NaiveDateTime, TimeDelta};
 use eframe::egui;
-use lumenark_core::ImageId;
+use lumenark_core::{
+    CaptureTimeProvenance, ImageId, ImageRef, format_utc_offset, parse_utc_offset,
+};
 use lumenark_services::{Library, NewTime, TimeChange};
 
 use crate::app::LumenarkApp;
@@ -17,6 +19,14 @@ const FORMAT: &str = "%Y-%m-%d %H:%M:%S";
 enum Mode {
     Move,
     Align,
+    Offset,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DialogChange {
+    Time(TimeChange),
+    Offset(Option<i32>),
+    Reset,
 }
 
 pub(crate) struct TimeDialog {
@@ -28,6 +38,7 @@ pub(crate) struct TimeDialog {
     /// Index of the photo whose exact time the user enters.
     photo: usize,
     exact: String,
+    offset: String,
 }
 
 impl TimeDialog {
@@ -40,8 +51,10 @@ impl TimeDialog {
             amount: [0; 4],
             photo: photo.unwrap_or(0),
             exact: String::new(),
+            offset: String::new(),
         };
         dialog.reset_exact(library);
+        dialog.reset_offset(library);
         dialog
     }
 
@@ -51,19 +64,39 @@ impl TimeDialog {
         self.exact = time.map(format_time).unwrap_or_default();
     }
 
+    fn reset_offset(&mut self, library: &Library) {
+        let offset = self
+            .ids
+            .get(self.photo)
+            .and_then(|id| library.image(*id))
+            .and_then(|image| image.capture_time_details.as_ref())
+            .and_then(|details| details.offset_seconds);
+        self.offset = offset.and_then(format_utc_offset).unwrap_or_default();
+    }
+
     /// `None` while the user has not entered a valid one.
-    fn change(&self) -> Option<TimeChange> {
+    fn change(&self) -> Option<DialogChange> {
         match self.mode {
             Mode::Move => {
                 let [days, hours, minutes, seconds] = self.amount;
                 let seconds = ((days * 24 + hours) * 60 + minutes) * 60 + seconds;
                 let sign = if self.is_earlier { -1 } else { 1 };
-                Some(TimeChange::Move(TimeDelta::seconds(sign * seconds)))
+                Some(DialogChange::Time(TimeChange::Move(TimeDelta::seconds(
+                    sign * seconds,
+                ))))
             }
-            Mode::Align => Some(TimeChange::Align {
+            Mode::Align => Some(DialogChange::Time(TimeChange::Align {
                 photo: *self.ids.get(self.photo)?,
                 time: parse_time(&self.exact)?,
-            }),
+            })),
+            Mode::Offset => {
+                let text = self.offset.trim();
+                if text.is_empty() {
+                    Some(DialogChange::Offset(None))
+                } else {
+                    parse_utc_offset(text).map(|offset| DialogChange::Offset(Some(offset)))
+                }
+            }
         }
     }
 
@@ -73,7 +106,7 @@ impl TimeDialog {
         ctx: &egui::Context,
         library: &Library,
         thumbnails: &ThumbnailTextures,
-    ) -> (Option<TimeChange>, bool) {
+    ) -> (Option<DialogChange>, bool) {
         let mut confirmed = None;
         let mut is_done = false;
         let modal = egui::Modal::new(egui::Id::unique("capture time")).show(ctx, |ui| {
@@ -87,27 +120,72 @@ impl TimeDialog {
             self.ui_amount(ui);
             ui.add_space(4.0);
             self.ui_exact(ui, library, thumbnails);
+            ui.add_space(4.0);
+            self.ui_offset(ui);
             ui.add_space(8.0);
             ui.separator();
 
             let change = self.change();
-            let times = change.map(|change| library.preview_times(&self.ids, change));
-            let times = times.unwrap_or_default();
-            let changed = |time: &&NewTime| time.new.is_some() && time.new != time.old;
-            let count = times.iter().filter(changed).count();
-            if change.is_none() {
-                ui.colored_label(
-                    ui.visuals().error_fg_color,
-                    "Enter a date and time like 2025-12-31 18:30:00",
-                );
-            } else {
-                self.ui_preview(ui, library, &times);
+            let mut count = 0;
+            match change {
+                Some(DialogChange::Time(change)) => {
+                    let times = library.preview_times(&self.ids, change);
+                    let changed = |time: &&NewTime| time.new.is_some() && time.new != time.old;
+                    count = times.iter().filter(changed).count();
+                    self.ui_preview(ui, library, &times);
+                }
+                Some(DialogChange::Offset(offset)) => {
+                    ui.weak("Local date and time values stay unchanged.");
+                    let offset_text = offset
+                        .and_then(format_utc_offset)
+                        .unwrap_or_else(|| "Unknown".into());
+                    ui.label(format!("New UTC offset: {offset_text}"));
+                    count = self
+                        .ids
+                        .iter()
+                        .filter(|id| {
+                            library.image(**id).is_some_and(|image| {
+                                if image.captured_at.is_none() {
+                                    return false;
+                                }
+                                let details = image.capture_time_details.as_ref();
+                                let current = details.and_then(|details| details.offset_seconds);
+                                current != offset
+                                    || details.is_some_and(|details| details.zone_name.is_some())
+                            })
+                        })
+                        .count();
+                }
+                Some(DialogChange::Reset) => {
+                    ui.label("Restore the original file value, including its offset and zone.");
+                    count = self
+                        .ids
+                        .iter()
+                        .filter(|id| has_original(library, **id))
+                        .count();
+                }
+                None => {
+                    let message = if self.mode == Mode::Offset {
+                        "Enter an offset like +02:00 or -05:30, or leave it empty"
+                    } else {
+                        "Enter a date and time like 2025-12-31 18:30:00"
+                    };
+                    ui.colored_label(ui.visuals().error_fg_color, message);
+                }
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let accept = ui.add_enabled(count > 0, egui::Button::new("Change"));
                 if accept.clicked() {
                     confirmed = change;
+                    is_done = true;
+                }
+                let can_reset = self.ids.iter().any(|id| has_original(library, *id));
+                if ui
+                    .add_enabled(can_reset, egui::Button::new("Reset to original"))
+                    .clicked()
+                {
+                    confirmed = Some(DialogChange::Reset);
                     is_done = true;
                 }
                 is_done |= ui.button("Cancel").clicked();
@@ -183,6 +261,28 @@ impl TimeDialog {
         });
     }
 
+    fn ui_offset(&mut self, ui: &mut egui::Ui) {
+        ui.radio_value(&mut self.mode, Mode::Offset, "Change the UTC offset")
+            .on_hover_text("For example +02:00 or -05:30. Named zones are not converted.");
+        ui.indent("offset", |ui| {
+            ui.weak("Leave empty when the offset is unknown. Local times stay unchanged.");
+            let is_valid =
+                self.offset.trim().is_empty() || parse_utc_offset(&self.offset).is_some();
+            let mut field = egui::TextEdit::singleline(&mut self.offset)
+                .hint_text("+02:00")
+                .desired_width(100.0);
+            if !is_valid {
+                field = field.text_color(ui.visuals().error_fg_color);
+            }
+            if ui.add(field).changed() {
+                self.mode = Mode::Offset;
+            }
+            if self.ids.len() > 1 {
+                ui.weak("The same offset is applied to every selected photo.");
+            }
+        });
+    }
+
     fn ui_photo_choice(&mut self, ui: &mut egui::Ui, library: &Library) {
         let mut photo = self.photo;
         ui.horizontal(|ui| {
@@ -204,6 +304,7 @@ impl TimeDialog {
             self.photo = photo;
             self.mode = Mode::Align;
             self.reset_exact(library);
+            self.reset_offset(library);
         }
     }
 
@@ -249,11 +350,49 @@ impl TimeDialog {
     }
 }
 
+fn has_original(library: &Library, id: ImageId) -> bool {
+    library.image(id).is_some_and(|image| {
+        image
+            .capture_time_details
+            .as_ref()
+            .is_some_and(|details| details.original.is_some())
+    })
+}
+
 fn name_of(library: &Library, id: ImageId) -> String {
     let image = library.image(id);
     image
         .map(|image| image.filename.clone())
         .unwrap_or_default()
+}
+
+pub(crate) fn capture_time_description(image: &ImageRef) -> Option<String> {
+    let local = image.captured_at?;
+    let mut text = local.format(FORMAT).to_string();
+    let mut suffix = Vec::new();
+    if let Some(details) = &image.capture_time_details {
+        if let Some(offset) = details.offset_seconds.and_then(format_utc_offset) {
+            suffix.push(offset);
+        }
+        if let Some(zone) = &details.zone_name {
+            suffix.push(zone.clone());
+        }
+        let provenance = match details.provenance {
+            CaptureTimeProvenance::Exif => Some("EXIF"),
+            CaptureTimeProvenance::Xmp => Some("XMP"),
+            CaptureTimeProvenance::FileModified => Some("estimated from file modification"),
+            CaptureTimeProvenance::User => Some("edited"),
+            CaptureTimeProvenance::Legacy => Some("legacy"),
+        };
+        suffix.extend(provenance.map(String::from));
+    } else if !image.has_capture_time {
+        suffix.push("estimated from file modification".into());
+    }
+    if !suffix.is_empty() {
+        text.push_str(" — ");
+        text.push_str(&suffix.join(", "));
+    }
+    Some(text)
 }
 
 fn format_time(time: NaiveDateTime) -> String {
@@ -290,10 +429,28 @@ impl LumenarkApp {
             return;
         };
         let Some(change) = change else { return };
-        let count = self
-            .change_library(|library, catalog| library.change_times(catalog, &dialog.ids, change));
+        let (count, message) = match change {
+            DialogChange::Time(change) => (
+                self.change_library(|library, catalog| {
+                    library.change_times(catalog, &dialog.ids, change)
+                }),
+                "Capture time changed",
+            ),
+            DialogChange::Offset(offset) => (
+                self.change_library(|library, catalog| {
+                    library.change_offset(catalog, &dialog.ids, offset)
+                }),
+                "Capture time offset changed",
+            ),
+            DialogChange::Reset => (
+                self.change_library(|library, catalog| {
+                    library.reset_capture_times(catalog, &dialog.ids)
+                }),
+                "Capture time reset",
+            ),
+        };
         if let Some(count) = count {
-            self.show_status(format!("Capture time changed: {}", photo_count(count)));
+            self.show_status(format!("{message}: {}", photo_count(count)));
         }
     }
 }
@@ -314,15 +471,54 @@ mod tests {
     }
 
     #[test]
+    fn test_capture_time_description_includes_zone_and_provenance() {
+        let mut image = ImageRef::new(
+            "photo.jpg".into(),
+            6,
+            4,
+            lumenark_core::ImageFormat::Jpeg,
+            String::new(),
+        );
+        image.captured_at = parse_time("2025-05-01 10:00:00");
+        image.has_capture_time = true;
+        image.capture_time_details = Some(lumenark_core::CaptureTimeDetails::from_source(
+            image.captured_at.unwrap(),
+            true,
+            Some(7_200),
+            Some("Europe/Helsinki".into()),
+            CaptureTimeProvenance::Exif,
+            "raw".into(),
+        ));
+        assert_eq!(
+            capture_time_description(&image).as_deref(),
+            Some("2025-05-01 10:00:00 — +02:00, Europe/Helsinki, EXIF")
+        );
+        image.capture_time_details = None;
+        image.has_capture_time = false;
+        assert!(
+            capture_time_description(&image)
+                .unwrap()
+                .ends_with("estimated from file modification")
+        );
+    }
+
+    #[test]
     fn test_amount() {
         let mut dialog = TimeDialog::new(&Library::default(), vec![ImageId::new()], None);
         dialog.amount = [1, 2, 3, 4];
         let seconds = 86_400 + 2 * 3600 + 3 * 60 + 4;
         let expected = TimeChange::Move(TimeDelta::seconds(seconds));
-        assert_eq!(dialog.change(), Some(expected));
+        assert_eq!(dialog.change(), Some(DialogChange::Time(expected)));
         dialog.is_earlier = true;
         let expected = TimeChange::Move(TimeDelta::seconds(-seconds));
-        assert_eq!(dialog.change(), Some(expected));
+        assert_eq!(dialog.change(), Some(DialogChange::Time(expected)));
+        dialog.mode = Mode::Offset;
+        dialog.offset = "+05:30".into();
+        assert_eq!(dialog.change(), Some(DialogChange::Offset(Some(19_800))));
+        dialog.offset.clear();
+        assert_eq!(dialog.change(), Some(DialogChange::Offset(None)));
+        dialog.offset = "-00:00".into();
+        assert_eq!(dialog.change(), None, "unknown is not a numeric offset");
         dialog.mode = Mode::Align;
         assert_eq!(dialog.change(), None, "no time entered");
     }

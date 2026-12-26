@@ -12,7 +12,7 @@ use tracing::warn;
 
 use crate::error::ServiceError;
 use crate::history::History;
-use crate::import::{capture_time, supported_format};
+use crate::import::{capture_time_with_details, supported_format};
 use crate::photo_import::FailedFile;
 use crate::sidecar::metadata_of;
 
@@ -187,7 +187,11 @@ pub(crate) fn fill_missing(metadata: &mut PhotoMetadata, other: &PhotoMetadata) 
         }
     }
     metadata.description.fill(other.description.clone());
-    metadata.captured_at = metadata.captured_at.or(other.captured_at);
+    if metadata.captured_at.is_none() && other.captured_at.is_some() {
+        metadata.captured_at = other.captured_at;
+        metadata.capture_time_details = other.capture_time_details.clone();
+        metadata.capture_time_is_estimated = other.capture_time_is_estimated;
+    }
 }
 
 /// Turn each JPEG into the companion of its RAW photo. No file is changed.
@@ -256,12 +260,21 @@ pub fn separate_pairs(catalog: &Catalog, ids: &[ImageId]) -> Result<SeparateRepo
             }
         };
         let (width, height) = info.size;
-        let captured_at = capture_time(&path, info.exif.captured_at);
+        let (captured_at, has_capture_time, details) = capture_time_with_details(
+            &path,
+            info.exif.captured_at,
+            info.exif.capture_time_is_estimated,
+            info.exif.capture_time_details.clone(),
+        );
         let format = supported_format(&path)?;
         let mut other = ImageRef::new(path, width, height, format, companion.file_hash);
         other.captured_at = captured_at;
+        other.has_capture_time = has_capture_time;
+        other.capture_time_details = details.clone();
         let mut metadata = metadata_of(Some(catalog), (&image, &graph))?;
-        metadata.captured_at = info.exif.captured_at;
+        metadata.captured_at = captured_at;
+        metadata.capture_time_is_estimated = captured_at.is_some() && !has_capture_time;
+        metadata.capture_time_details = details;
         catalog.separate_photos(image.id, &other, &metadata)?;
         report.separated += 1;
     }

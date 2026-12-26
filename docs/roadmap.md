@@ -97,6 +97,7 @@ fallback. There is no release yet.
 | Undo for folders and keywords | Takes back creating, renaming, moving, merging, and deleting them, and changes of smart folders and project settings | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/undo-folders-keywords/)) |
 | Keep the export queue | Photos that are not exported yet stay queued after closing the app, which asks whether to stop or finish a running export | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/keep-export-queue/)) |
 | Edit capture times | Corrects a wrong clock or time zone by moving times, or by the exact time of one photo | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/edit-capture-times/)) |
+| Capture-time and time-zone preservation | Preserves EXIF/XMP offsets, named zones, provenance, and original values. Edits numeric offsets and resets after restart, with virtual copies and undo/redo | 🔍 Implemented, needs checking by hand with real cameras and on Windows and macOS ([change](../openspec/changes/capture-time-timezone-preservation/)) |
 | Watched folder | Imports photos as soon as they appear in a folder, for example from the software of a camera, and shows each one large | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/watched-folder/)) |
 | Presets and keywords on import | New photos get a develop preset and keywords, also from a watched folder, where they can start with the edits of the previous photo. Choices can be saved as import presets | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-presets/)) |
 | AI settings | Show only AI features that work. Address, model, and a connection check for Ollama, which suggests keywords. Photos are sent to other computers only if the user allows it | 🔍 Implemented, needs checking with a real model ([change](../openspec/changes/ai-settings/)) |
@@ -202,7 +203,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The OS trash backend uses the unmaintained `trash` crate. It is isolated behind `TrashMover`, but needs hand testing on every desktop OS and a maintained replacement or sustained ownership | Before the first release |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
 | Custom metadata fields cannot be edited, and there is only one metadata template | Unassigned |
-| Time zones of photos are not stored. After changing a capture time, the original one is only known until the app closes. If a photo has no EXIF time, exports contain a changed one in XMP only | Unassigned |
+| Named capture-time zones are preserved but not used for automatic DST conversion. Estimated capture times and photos with no EXIF time or offset fields use XMP rather than EXIF for the changed value; missing EXIF fields are not added to protect manufacturer notes | Unassigned |
 | Exports contain XMP and EXIF data, but not the older IPTC format (IIM) | Unassigned |
 | Metadata of a JPEG export is limited to 64 KB, which edits with painted masks can exceed | Unassigned |
 | Virtual copies have no sidecar | Unassigned |
