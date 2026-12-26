@@ -87,9 +87,9 @@ fn test_job_contains_all_options() {
         selection: None,
         ..options
     };
-    let stored = job.options.to_options();
+    let stored = job.options.to_options(job.options.source.find().unwrap());
     assert_eq!(stored.duplicates, expected.duplicates);
-    assert_eq!(StoredImportOptions::new(&expected).unwrap(), job.options);
+    assert_eq!(StoredImportOptions::new(&expected), job.options);
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn test_paths_that_are_not_unicode() {
 fn test_running_job_is_interrupted_after_a_crash() {
     let setup = Setup::new();
     let id = setup.store.create(&setup.options()).unwrap().id;
-    let mut active = setup.store.activate(&setup.catalog, id).unwrap();
+    let (mut active, _) = setup.store.activate(&setup.catalog, id).unwrap();
     active.begin(1).unwrap();
     let step = ImportStep::Storing(StoringStep {
         target: Path::new("/library/b.png").into(),
@@ -167,7 +167,7 @@ fn test_running_job_is_interrupted_after_a_crash() {
 fn test_journal_of_an_older_file_is_ignored() {
     let setup = Setup::new();
     let id = setup.store.create(&setup.options()).unwrap().id;
-    let mut active = setup.store.activate(&setup.catalog, id).unwrap();
+    let (mut active, _) = setup.store.activate(&setup.catalog, id).unwrap();
     active.begin(0).unwrap();
     let state = ImportFileState::Failed {
         reason: "Disk full".into(),
@@ -227,7 +227,7 @@ fn test_only_finished_jobs_are_forgotten() {
         ImportJobState::Completed,
     ] {
         let id = setup.store.create(&setup.options()).unwrap().id;
-        let active = setup.store.activate(&setup.catalog, id).unwrap();
+        let (active, _) = setup.store.activate(&setup.catalog, id).unwrap();
         active.stop(state, None).unwrap();
         ids.push(id);
     }

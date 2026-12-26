@@ -643,7 +643,7 @@ mod tests {
     use image::{Rgb, RgbImage};
 
     use super::*;
-    use crate::photo_import::{Destination, ImportJob, ImportOptions, ImportReport};
+    use crate::photo_import::{Destination, ImportOptions, ImportReport};
 
     struct Setup {
         dir: tempfile::TempDir,
@@ -699,8 +699,9 @@ mod tests {
                 keywords: Vec::new(),
                 duplicates: HashMap::new(),
             };
-            let job = ImportJob::new(&self.catalog, options).unwrap();
-            job.run(&ImportProgress::default()).unwrap()
+            crate::import_jobs::run_new(&self.catalog, &options)
+                .unwrap()
+                .report()
         }
     }
 

@@ -33,6 +33,15 @@ itself, and SHALL NOT include the record in backups.
 - **THEN** the import SHALL stay interrupted, and the system SHALL say what is missing
 - **THEN** no other files SHALL be reported as failed because of that
 
+#### Scenario: Connection to the camera is lost
+- **WHEN** a camera is disconnected during an import
+- **THEN** the import SHALL be interrupted, without reporting files as failed because of that
+- **THEN** it SHALL be possible to continue when the camera is connected again, also at another port
+
+#### Scenario: Another memory card in the camera
+- **WHEN** the user continues an import and the camera has other photos with the same names
+- **THEN** the system SHALL NOT import or delete them
+
 #### Scenario: Record from another version
 - **WHEN** the record of an import is damaged or from an unknown version
 - **THEN** the system SHALL leave it unchanged and report it

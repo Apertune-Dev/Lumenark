@@ -15,10 +15,12 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use super::{
-    CURRENT_VERSION, ImportFileState, ImportJobState, ImportStep, StoredImportFile, StoredImportJob,
+    CURRENT_VERSION, CameraFileIdentity, ImportFileState, ImportJobState, ImportStep,
+    StoredImportFile, StoredImportJob,
 };
 use crate::error::ServiceError;
-use crate::photo_import::{FailedFile, ImportOptions, check_options};
+use crate::photo_import::{FailedFile, ImportOptions, ImportSource, check_options};
+use crate::usb_camera::StagingFolder;
 
 /// Name of the folder next to the catalog. The paths in it are only useful on this computer, so it
 /// is not a part of backups.
@@ -49,6 +51,26 @@ impl ImportJobStore {
     /// Read all jobs. Those that were running when the app ended are interrupted from now on.
     /// Nothing starts by itself.
     pub fn load(&self) -> Result<LoadedImportJobs, ServiceError> {
+        self.load_with(|path| self.load_one(path))
+    }
+
+    /// Read all jobs like [`Self::load`], but do not change any file.
+    pub fn read(&self) -> Result<LoadedImportJobs, ServiceError> {
+        self.load_with(|path| {
+            let mut job = self.read_one(path)?;
+            if job.state == ImportJobState::Running && !self.is_locked(job.id)? {
+                // It could have ended since it was read.
+                job = self.read_one(path)?;
+                job.recover();
+            }
+            Ok(job)
+        })
+    }
+
+    fn load_with(
+        &self,
+        load_one: impl Fn(&Path) -> Result<StoredImportJob, ServiceError>,
+    ) -> Result<LoadedImportJobs, ServiceError> {
         let mut loaded = LoadedImportJobs::default();
         let entries = match std::fs::read_dir(&self.folder) {
             Ok(entries) => entries,
@@ -60,7 +82,7 @@ impl ImportJobStore {
             if path.extension().is_none_or(|extension| extension != "json") {
                 continue;
             }
-            match self.load_one(&path) {
+            match load_one(&path) {
                 Ok(job) => loaded.jobs.push(job),
                 Err(e) => {
                     warn!(path = %path.display(), error = %e, "Cannot use an import job");
@@ -74,13 +96,18 @@ impl ImportJobStore {
         Ok(loaded)
     }
 
-    fn load_one(&self, path: &Path) -> Result<StoredImportJob, ServiceError> {
+    fn read_one(&self, path: &Path) -> Result<StoredImportJob, ServiceError> {
         let job = read(path)?;
         if self.file(job.id, "json") != path {
             return Err(ServiceError::JobDamaged(
                 "it has the name of another job".into(),
             ));
         }
+        Ok(job)
+    }
+
+    fn load_one(&self, path: &Path) -> Result<StoredImportJob, ServiceError> {
+        let job = self.read_one(path)?;
         if job.state != ImportJobState::Running {
             return Ok(job);
         }
@@ -101,7 +128,7 @@ impl ImportJobStore {
     /// Keep a new import, which waits for [`Self::start`].
     pub fn create(&self, options: &ImportOptions) -> Result<StoredImportJob, ServiceError> {
         check_options(options)?;
-        let mut job = StoredImportJob::new(options)?;
+        let mut job = StoredImportJob::new(options);
         std::fs::create_dir_all(&self.folder).map_err(ServiceError::JobStore)?;
         self.write(&mut job)?;
         Ok(job)
@@ -119,6 +146,13 @@ impl ImportJobStore {
     /// Forget a job. Imported photos stay in the library.
     pub fn remove(&self, id: ImportJobId) -> Result<(), ServiceError> {
         let lock = self.lock(id)?;
+        // Only if the import crashed. The folder can be on a drive that is not connected.
+        if let Ok(job) = read(&self.file(id, "json"))
+            && let Some(destination) = &job.options.destination
+            && let Err(e) = StagingFolder::remove_left_over(&destination.path.0, id)
+        {
+            warn!(error = %e, "Failed to delete the temporary folder of an import");
+        }
         for extension in ["json", "log"] {
             match std::fs::remove_file(self.file(id, extension)) {
                 Err(e) if e.kind() != ErrorKind::NotFound => return Err(ServiceError::JobStore(e)),
@@ -156,13 +190,14 @@ impl ImportJobStore {
         &self,
         catalog: &Catalog,
         id: ImportJobId,
-    ) -> Result<ActiveJob, ServiceError> {
+    ) -> Result<(ActiveJob, ImportSource), ServiceError> {
         if catalog.path().with_file_name(FOLDER) != self.folder {
             return Err(ServiceError::JobMissing);
         }
         let lock = self.lock(id)?;
         let mut job = self.read_locked(id)?;
         job.check_available()?;
+        let source = job.options.source.find()?;
         job.start()?;
         if job.attempts == 1
             && let Some(destination) = &job.options.destination
@@ -184,7 +219,7 @@ impl ImportJobStore {
             _lock: lock,
         };
         active.write()?;
-        Ok(active)
+        Ok((active, source))
     }
 
     /// Read a job that nobody else can change now.
@@ -216,6 +251,20 @@ impl ImportJobStore {
         }
     }
 
+    /// Whether an import runs, without creating files.
+    fn is_locked(&self, id: ImportJobId) -> Result<bool, ServiceError> {
+        let file = match File::open(self.file(id, "lock")) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(ServiceError::JobStore(e)),
+        };
+        match file.try_lock_shared() {
+            Ok(()) => Ok(false),
+            Err(TryLockError::WouldBlock) => Ok(true),
+            Err(TryLockError::Error(e)) => Err(ServiceError::JobStore(e)),
+        }
+    }
+
     /// Replace the file of a job. Its journal is outdated afterwards.
     fn write(&self, job: &mut StoredImportJob) -> Result<(), ServiceError> {
         job.revision += 1;
@@ -224,7 +273,7 @@ impl ImportJobStore {
             let mut partial = tempfile::NamedTempFile::new_in(&self.folder)?;
             partial.write_all(&content)?;
             partial.as_file().sync_all()?;
-            partial.persist(self.file(job.id, "json"))?;
+            persist(partial, &self.file(job.id, "json"))?;
             // Otherwise the old file could be back after a power failure.
             #[cfg(unix)]
             File::open(&self.folder)?.sync_all()?;
@@ -232,6 +281,33 @@ impl ImportJobStore {
         };
         write().map_err(ServiceError::JobStore)
     }
+}
+
+/// Windows does not replace a file while another program reads it, which takes only a moment.
+fn persist(mut partial: tempfile::NamedTempFile, path: &Path) -> std::io::Result<()> {
+    let mut attempts = 50;
+    loop {
+        attempts -= 1;
+        match partial.persist(path) {
+            Ok(_) => return Ok(()),
+            Err(e) if attempts > 0 && e.error.kind() == ErrorKind::PermissionDenied => {
+                partial = e.file;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(e) => return Err(e.error),
+        }
+    }
+}
+
+/// Create and run an import.
+#[cfg(test)]
+pub(crate) fn run_new(
+    catalog: &Catalog,
+    options: &ImportOptions,
+) -> Result<StoredImportJob, ServiceError> {
+    let store = ImportJobStore::next_to(catalog.path());
+    let run = store.start(catalog, store.create(options)?.id)?;
+    run.run(&Default::default())
 }
 
 /// A line of the journal: the new state of a file.
@@ -316,6 +392,21 @@ impl ActiveJob {
         self.job.unsupported = unsupported;
         self.job.unreadable = unreadable.into_iter().map(Into::into).collect();
         self.write()
+    }
+
+    /// Remember which files on the camera are meant, as far as that is not known yet.
+    pub fn identify_files(
+        &mut self,
+        identity: impl Fn(&Path) -> Option<CameraFileIdentity>,
+    ) -> Result<(), ServiceError> {
+        let mut is_changed = false;
+        for file in self.job.files.iter_mut().flatten() {
+            if file.identity.is_none() {
+                file.identity = identity(&file.path.0);
+                is_changed |= file.identity.is_some();
+            }
+        }
+        if is_changed { self.write() } else { Ok(()) }
     }
 
     fn write(&mut self) -> Result<(), ServiceError> {

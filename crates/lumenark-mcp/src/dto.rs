@@ -556,6 +556,62 @@ pub struct LayerEditResponse {
     pub changed: bool,
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportStatusRequest {
+    /// UUID of one import, which is returned with its failed files. Lists the latest imports if
+    /// it is missing.
+    pub id: Option<String>,
+    /// Maximum imports to list, 1-50. Defaults to 10.
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ImportFileProblem {
+    pub path: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ImportStatus {
+    pub id: String,
+    /// `pending`, `running`, `interrupted`, `completed`, `failed`, or `cancelled`.
+    pub state: String,
+    /// The folder, or the name of the camera.
+    pub source: String,
+    /// Null if the photos stay where they are.
+    pub destination: Option<String>,
+    pub created_at: String,
+    pub started_at: Option<String>,
+    pub ended_at: Option<String>,
+    pub attempts: u32,
+    /// Null until the source was searched.
+    pub total_files: Option<usize>,
+    /// Handled files, including failed ones.
+    pub done_files: usize,
+    pub added: usize,
+    pub combined: usize,
+    pub duplicates: usize,
+    pub found_again: usize,
+    pub replaced: usize,
+    pub failed: usize,
+    /// Imported files that should have been deleted from the source, but are still there.
+    pub not_removed: usize,
+    /// Why the import as a whole stopped.
+    pub problem: Option<String>,
+    /// The first 100 failed files. Only if one import was requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed_files: Option<Vec<ImportFileProblem>>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ImportStatusResponse {
+    /// The newest import is the first one.
+    pub imports: Vec<ImportStatus>,
+    /// Records that are damaged or from another version.
+    pub unreadable: usize,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AuditListRequest {

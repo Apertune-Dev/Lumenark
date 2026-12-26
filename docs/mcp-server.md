@@ -233,6 +233,15 @@ does not enter the write-audit boundary because it is a read operation. Error
 `image_not_found`, `invalid_render_options`, `source_changed`, `render_failed`,
 `render_join`, and `response_too_large`.
 
+### Imports
+
+| Tool | Operation |
+|---|---|
+| `import_status` | Show the state, progress, and result of the imports that the desktop application has recorded on this computer, newest first. With an `id`, show one import and its first 100 failed files |
+
+It is read-only and not audited. `limit` is 1–50 and defaults to 10. An import whose application ended
+is shown as `interrupted`. Only the desktop application can start or continue imports.
+
 ### Audit and settings
 
 | Tool | Operation |
@@ -332,7 +341,7 @@ evidence that an AI analysis or background export actually ran.
 No tool deletes an original, overwrites an original, removes an import source,
 or exposes arbitrary filesystem deletion. `develop_export_render` returns image
 pixels only; it does not write to an export destination. Export/import background
-jobs and AI tools are not registered as placeholders. Desktop embedding, shared
+jobs that a client starts and AI tools are not registered as placeholders. Desktop embedding, shared
 desktop/MCP state, Streamable HTTP, authentication, remote-write confirmation,
 secret storage, desktop participation in file ownership (or optimistic
 concurrency/reload), the app-visible audit viewer, and automatic legacy

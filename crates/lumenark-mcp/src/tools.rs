@@ -3,12 +3,12 @@
 use chrono::NaiveDate;
 use lumenark_catalog::{AuditOutcome, bounded_audit_text};
 use lumenark_core::{
-    Adjustments, BlendMode, ColorLabel, Flag, FolderId, ImageRef, KeywordId, Layer, LayerType,
-    Mask, Place, SmartRule,
+    Adjustments, BlendMode, ColorLabel, Flag, FolderId, ImageRef, ImportJobId, KeywordId, Layer,
+    LayerType, Mask, Place, SmartRule,
 };
 use lumenark_services::{
-    DevelopCommand, LayerParameter, NewLayer, apply_develop_command_detailed,
-    apply_develop_preset_detailed, parse_library_query,
+    DevelopCommand, ImportJobState, ImportJobStore, LayerParameter, NewLayer, StoredImportJob,
+    apply_develop_command_detailed, apply_develop_preset_detailed, parse_library_query,
 };
 use rmcp::{
     ErrorData,
@@ -26,6 +26,60 @@ use crate::server::{
     retry_pending_audits, service_error, track_service,
 };
 use crate::settings::MAX_AUDIT_LIMIT;
+
+const DEFAULT_IMPORTS: u32 = 10;
+const MAX_IMPORTS: u32 = 50;
+/// How many failed files of an import are listed.
+const MAX_FAILED_FILES: usize = 100;
+
+fn parse_import_id(id: &str) -> Result<ImportJobId, ErrorData> {
+    let id = uuid::Uuid::parse_str(id).map_err(|_| invalid("invalid import UUID"))?;
+    Ok(ImportJobId(id))
+}
+
+fn import_status(job: &StoredImportJob, with_files: bool) -> ImportStatus {
+    let report = job.report();
+    let state = match job.state {
+        ImportJobState::Pending => "pending",
+        ImportJobState::Running => "running",
+        ImportJobState::Interrupted => "interrupted",
+        ImportJobState::Completed => "completed",
+        ImportJobState::Failed => "failed",
+        ImportJobState::Cancelled => "cancelled",
+    };
+    let destination = job.options.destination.as_ref();
+    let failed_files = with_files.then(|| {
+        let files = report.failed.iter().take(MAX_FAILED_FILES);
+        files
+            .map(|file| ImportFileProblem {
+                path: file.path.display().to_string(),
+                reason: file.reason.chars().take(1024).collect(),
+            })
+            .collect()
+    });
+    let (done_files, total) = job.progress();
+    ImportStatus {
+        id: job.id.to_string(),
+        state: state.into(),
+        source: job.options.source.to_string(),
+        destination: destination.map(|to| to.path.0.display().to_string()),
+        created_at: job.created_at.to_rfc3339(),
+        started_at: job.started_at.map(|time| time.to_rfc3339()),
+        ended_at: job.ended_at.map(|time| time.to_rfc3339()),
+        attempts: job.attempts,
+        total_files: job.files.is_some().then_some(total),
+        done_files,
+        added: report.added,
+        combined: report.combined,
+        duplicates: report.duplicates,
+        found_again: report.found_again,
+        replaced: report.replaced,
+        failed: report.failed.len(),
+        not_removed: report.not_removed.len(),
+        problem: job.problem.clone(),
+        failed_files,
+    }
+}
 
 #[tool_router(vis = "pub(crate)")]
 impl LumenarkMcp {
@@ -671,6 +725,46 @@ impl LumenarkMcp {
         self.render_tool(request).await
     }
 
+    /// Show what the imports of the desktop application do.
+    #[tool(
+        name = "import_status",
+        description = "Show the state, progress, and result of recorded imports, newest first, or of one import with its failed files. Read-only: it cannot start, continue, or stop an import."
+    )]
+    fn import_status(
+        &self,
+        Parameters(request): Parameters<ImportStatusRequest>,
+    ) -> Result<Json<ImportStatusResponse>, ErrorData> {
+        let limit = request.limit.unwrap_or(DEFAULT_IMPORTS);
+        if !(1..=MAX_IMPORTS).contains(&limit) {
+            return Err(invalid(format!(
+                "limit must be between 1 and {MAX_IMPORTS}"
+            )));
+        }
+        let id = request.id.as_deref().map(parse_import_id).transpose()?;
+        // Reading many jobs can take a moment, and does not need the catalog.
+        let store = ImportJobStore::next_to(self.lock_state()?.catalog.path());
+        let loaded = store.read().map_err(service_error)?;
+        let unreadable = loaded.unreadable.len();
+        let jobs = loaded.jobs.iter();
+        let imports: Vec<_> = match id {
+            Some(id) => jobs
+                .filter(|job| job.id == id)
+                .map(|job| import_status(job, true))
+                .collect(),
+            None => jobs
+                .take(limit as usize)
+                .map(|job| import_status(job, false))
+                .collect(),
+        };
+        if id.is_some() && imports.is_empty() {
+            return Err(invalid("import not found"));
+        }
+        Ok(Json(ImportStatusResponse {
+            imports,
+            unreadable,
+        }))
+    }
+
     /// List persistent MCP write audit records.
     #[tool(
         name = "mcp_audit_list",
@@ -1253,6 +1347,72 @@ mod tests {
             one.thumbnails_returned,
             usize::from(one.images[0].thumbnail.is_some())
         );
+    }
+
+    #[test]
+    fn import_status_shows_progress_and_changes_nothing() {
+        use lumenark_services::{ImportOptions, ImportProgress, ImportSource};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.lumcat");
+        let catalog = lumenark_catalog::Catalog::create(&path).unwrap();
+        let source = dir.path().join("card");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("damaged.png"), "").unwrap();
+        let options = ImportOptions {
+            source: ImportSource::Folder(source.clone()),
+            include_subfolders: true,
+            selection: None,
+            destination: None,
+            folder: None,
+            new_folder: None,
+            recreate_folders: false,
+            template: Default::default(),
+            combines_pairs: true,
+            adjustments: None,
+            keywords: Vec::new(),
+            duplicates: Default::default(),
+        };
+        let store = ImportJobStore::next_to(&path);
+        let first = store.create(&options).unwrap().id;
+        let run = store.start(&catalog, first).unwrap();
+        run.run(&ImportProgress::default()).unwrap();
+        let second = store.create(&options).unwrap().id;
+        let _running = store.start(&catalog, second).unwrap();
+
+        drop(catalog);
+
+        let options = McpOptions {
+            read_only: true,
+            ..Default::default()
+        };
+        let server = LumenarkMcp::open(&path, options).unwrap();
+        let status = |id: Option<String>, limit| {
+            server.import_status(Parameters(ImportStatusRequest { id, limit }))
+        };
+        let Json(all) = status(None, None).unwrap();
+        let states: Vec<_> = all.imports.iter().map(|job| job.state.as_str()).collect();
+        assert_eq!(states, ["running", "completed"]);
+        assert_eq!(all.imports[0].total_files, None);
+        assert_eq!(all.imports[1].source, source.display().to_string());
+        assert!(all.imports[1].failed_files.is_none());
+        assert_eq!(status(None, Some(1)).unwrap().0.imports.len(), 1);
+
+        let Json(one) = status(Some(first.to_string()), None).unwrap();
+        let job = &one.imports[0];
+        assert_eq!((job.done_files, job.total_files), (1, Some(1)));
+        assert_eq!((job.added, job.failed), (0, 1));
+        let failed = job.failed_files.as_ref().unwrap();
+        assert!(failed[0].path.ends_with("damaged.png"));
+
+        for (id, limit) in [
+            (Some("x".to_string()), None),
+            (Some(uuid::Uuid::new_v4().to_string()), None),
+            (None, Some(0)),
+            (None, Some(51)),
+        ] {
+            assert!(status(id, limit).is_err());
+        }
     }
 
     #[tokio::test]

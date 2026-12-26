@@ -183,6 +183,7 @@ fn test_stdio_phase2_tools_resources_prompts_and_audit() {
         "develop_create_layer",
         "develop_set_layer_param",
         "develop_export_render",
+        "import_status",
         "mcp_audit_list",
         "settings_list",
         "settings_get",

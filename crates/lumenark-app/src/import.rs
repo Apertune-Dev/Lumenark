@@ -9,8 +9,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::ImageRef;
 use lumenark_core::ImportJobId;
 use lumenark_services::{
-    FailedFile, ImportJob, ImportJobState, ImportProgress, ImportReport, ImportScan,
-    StoredImportJob,
+    FailedFile, ImportJobState, ImportProgress, ImportReport, ImportScan, StoredImportJob,
 };
 use serde::{Deserialize, Serialize};
 
@@ -99,11 +98,7 @@ impl Import {
 
 impl LumenarkApp {
     /// Show the progress of an import that starts now.
-    fn begin_import(
-        &mut self,
-        ctx: &egui::Context,
-        id: Option<ImportJobId>,
-    ) -> Arc<ImportProgress> {
+    fn begin_import(&mut self, ctx: &egui::Context, id: ImportJobId) -> Arc<ImportProgress> {
         let progress = Arc::new(ImportProgress::default());
         self.import.running = Some(Running {
             progress: Arc::clone(&progress),
@@ -132,7 +127,7 @@ impl LumenarkApp {
             return;
         };
         let catalog = catalog.path().to_path_buf();
-        let progress = self.begin_import(ctx, Some(id));
+        let progress = self.begin_import(ctx, id);
         let work = move || {
             if let Some(scan) = scan {
                 scan.stop();
@@ -141,23 +136,6 @@ impl LumenarkApp {
             run.run(&progress).map(Box::new)
         };
         self.tasks.run(ctx, work, TaskResult::ImportStopped);
-    }
-
-    /// Import photos of a camera on another thread, once it is not in use any more.
-    pub(crate) fn run_import(
-        &mut self,
-        ctx: &egui::Context,
-        job: ImportJob,
-        scan: Option<ImportScan>,
-    ) {
-        let progress = self.begin_import(ctx, None);
-        let work = move || {
-            if let Some(scan) = scan {
-                scan.stop();
-            }
-            job.run(&progress)
-        };
-        self.tasks.run(ctx, work, TaskResult::Imported);
     }
 
     /// Render the progress in the status bar.
@@ -186,18 +164,6 @@ impl LumenarkApp {
             .request_repaint_after(std::time::Duration::from_millis(200));
     }
 
-    pub(crate) fn finish_import(
-        &mut self,
-        ctx: &egui::Context,
-        result: Result<ImportReport, TaskError>,
-    ) {
-        self.show_imported(ctx);
-        match result {
-            Ok(report) => self.show_import_result(summary(&report), report),
-            Err(e) => self.show_error("Import failed", e.as_ref()),
-        }
-    }
-
     pub(crate) fn finish_import_job(
         &mut self,
         ctx: &egui::Context,
@@ -212,7 +178,6 @@ impl LumenarkApp {
                         state_text(job.state),
                         &std::io::Error::other(problem.clone()),
                     );
-                    self.show_import_problem(problem.clone());
                 }
             }
             Err(e) => {
@@ -329,15 +294,6 @@ pub(crate) fn job_summary(job: &StoredImportJob) -> String {
     text
 }
 
-fn summary(report: &ImportReport) -> String {
-    let state = if report.is_cancelled {
-        ImportJobState::Cancelled
-    } else {
-        ImportJobState::Completed
-    };
-    summary_of(state_text(state), report)
-}
-
 fn summary_of(start: &str, report: &ImportReport) -> String {
     let mut parts = vec![format!("{} added", report.added)];
     for (count, text) in [
@@ -367,10 +323,10 @@ mod tests {
             added: 3,
             ..Default::default()
         };
-        assert_eq!(summary(&report), "Import finished: 3 added");
+        let text = summary_of(state_text(ImportJobState::Completed), &report);
+        assert_eq!(text, "Import finished: 3 added");
         report.duplicates = 2;
-        report.is_cancelled = true;
-        let expected = "Import stopped: 3 added, 2 already in the library";
-        assert_eq!(summary(&report), expected);
+        let text = summary_of(state_text(ImportJobState::Cancelled), &report);
+        assert_eq!(text, "Import stopped: 3 added, 2 already in the library");
     }
 }
