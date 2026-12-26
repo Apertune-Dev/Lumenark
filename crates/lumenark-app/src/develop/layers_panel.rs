@@ -15,9 +15,9 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
-use crate::develop_tabs::DevelopTab;
-use crate::mask_tools::{BrushSettings, CanvasTool};
-use crate::people_tool::parts_name;
+use crate::develop::mask_tools::{BrushSettings, CanvasTool};
+use crate::develop::people_tool::parts_name;
+use crate::develop::tabs::DevelopTab;
 use crate::shortcuts::ShortcutAction;
 
 const BLEND_MODES: [BlendMode; 13] = [
@@ -533,7 +533,7 @@ impl LumenarkApp {
     /// `layer_count` is how many layers from the bottom to include
     /// (0 for the background, `index + 1` for the layer at `index`).
     fn ui_layer_thumbnail(&mut self, ui: &mut egui::Ui, layer_id: LayerId, layer_count: usize) {
-        use crate::layer_thumbnails::LAYER_THUMB_SIZE;
+        use crate::develop::layer_thumbnails::LAYER_THUMB_SIZE;
 
         let size = egui::vec2(LAYER_THUMB_SIZE, LAYER_THUMB_SIZE);
         let Some(session) = &self.session else {
@@ -967,7 +967,7 @@ impl LumenarkApp {
             if crate::pen::was_pressure_seen(ui.ctx()) {
                 ui.horizontal(|ui| {
                     ui.label("Pen pressure");
-                    crate::pen_settings::ui_pressure_use(ui, &mut self.settings.pen.pressure);
+                    crate::pen::settings::ui_pressure_use(ui, &mut self.settings.pen.pressure);
                 });
             }
             ui.weak("Drag on the photo to paint. [ and ] change the size.");

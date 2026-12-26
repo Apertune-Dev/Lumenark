@@ -7,8 +7,8 @@ use lumenark_services::{
     finish_repair_copy,
 };
 
-use crate::adjustments_panel::slider;
 use crate::app::LumenarkApp;
+use crate::develop::adjustments_panel::slider;
 use crate::library::view::photo_count;
 use crate::tasks::{TaskError, TaskResult};
 

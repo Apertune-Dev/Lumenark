@@ -9,9 +9,9 @@ use lumenark_services::{
     move_repair, move_repair_source, remove_repair, set_repair_settings,
 };
 
-use crate::adjustments_panel::slider;
 use crate::app::LumenarkApp;
-use crate::mask_tools::{CanvasTool, draw_line_with_shadow};
+use crate::develop::adjustments_panel::slider;
+use crate::develop::mask_tools::{CanvasTool, draw_line_with_shadow};
 use crate::screen_map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
 

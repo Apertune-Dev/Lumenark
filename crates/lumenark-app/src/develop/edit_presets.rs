@@ -10,13 +10,13 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
+use crate::develop::look_panel::profile_hint;
+use crate::develop::preset_dialog::{PresetChange, ui_manage_presets};
+use crate::develop::tool_bar::{Icon, tool_button};
 use crate::library::sidebar::ui_confirm;
 use crate::library::view::{LibraryView, PhotoAction, photo_count};
-use crate::look_panel::profile_hint;
-use crate::preset_dialog::{PresetChange, ui_manage_presets};
 use crate::shortcuts::ShortcutAction;
 use crate::tasks::{TaskError, TaskResult};
-use crate::tool_bar::{Icon, tool_button};
 
 const COPY_HINT: &str = "Copy the adjustments, the look, and the camera profile of this photo. \
                          Not its layers, crop, lens correction, and repairs";

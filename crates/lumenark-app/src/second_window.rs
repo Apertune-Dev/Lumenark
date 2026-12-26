@@ -8,16 +8,16 @@ use lumenark_core::ImageId;
 use lumenark_services::Shown;
 
 use crate::app::{LumenarkApp, Module};
-use crate::canvas::ImageCanvas;
+use crate::develop::canvas::ImageCanvas;
+use crate::develop::preview::PreviewTexture;
+use crate::develop::tool_bar::{Icon, tool_button};
 use crate::icon;
 use crate::pen::is_finger;
-use crate::preview::PreviewTexture;
 use crate::screen_colors::WindowScreen;
 use crate::screen_hdr::WindowHdr;
 use crate::screen_map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
-use crate::tool_bar::{Icon, tool_button};
 
 pub(crate) struct SecondWindow {
     is_open: bool,

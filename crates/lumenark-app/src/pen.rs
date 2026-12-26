@@ -1,4 +1,7 @@
 //! Pens of drawing tablets work like a mouse everywhere in the app (ADR-043).
+//!
+//! [`fingers`] tells touches from pens, [`settings`] is the page of the settings, [`tablet_bar`] has
+//! tools for tablets with a screen, and [`tablet_keys`] are the keys on a tablet.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -10,7 +13,12 @@ use lumenark_pen::{
     Pad, PadEvent, PenAction, PenButton, PenCursor, PenEvent, PenReader, PenWindow,
 };
 
-use crate::fingers::Fingers;
+use crate::pen::fingers::Fingers;
+
+pub mod fingers;
+pub mod settings;
+pub mod tablet_bar;
+pub mod tablet_keys;
 
 /// Adds what pens do to the input of the windows.
 struct PenPlugin {

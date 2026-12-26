@@ -16,10 +16,10 @@ use lumenark_services::{
 use crate::app::LumenarkApp;
 use crate::background::Background;
 use crate::backup_window::size_text;
-use crate::canvas::ImageCanvas;
+use crate::develop::canvas::ImageCanvas;
+use crate::develop::preview::PreviewTexture;
 use crate::import::view::{ImportView, Item, PhotoList};
 use crate::library::view::{paint_badge, paint_no_preview, paint_texture};
-use crate::preview::PreviewTexture;
 use crate::tasks::TaskError;
 use crate::theme;
 

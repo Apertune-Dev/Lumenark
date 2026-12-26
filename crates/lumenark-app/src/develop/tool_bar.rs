@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 
 use crate::app::LumenarkApp;
-use crate::mask_tools::CanvasTool;
+use crate::develop::mask_tools::CanvasTool;
 use crate::theme;
 use lumenark_services::ImageSession;
 

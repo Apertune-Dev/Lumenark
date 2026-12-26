@@ -6,9 +6,9 @@ use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, vec2};
 use lumenark_core::{FocusArea, FocusInfo, ImageId};
 
 use crate::app::{LumenarkApp, Module};
+use crate::develop::tool_bar::{Icon, tool_button};
 use crate::screen_map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
-use crate::tool_bar::{Icon, tool_button};
 
 const NOT_AVAILABLE: &str = "The camera stored no focus points in this photo";
 

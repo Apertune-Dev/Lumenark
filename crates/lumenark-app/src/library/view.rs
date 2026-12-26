@@ -10,7 +10,7 @@ use lumenark_core::{CameraProfile, ColorLabel, Flag, FolderId, ImageId, PhotoFil
 use lumenark_services::{Library, ServiceError, SystemTrash, TrashFailure, TrashReport};
 
 use crate::app::LumenarkApp;
-use crate::focus_mode::show_panel;
+use crate::develop::focus_mode::show_panel;
 use crate::library::capture_time_dialog::TimeDialog;
 use crate::library::description_editor::DescriptionEditor;
 use crate::library::details::KeywordEditor;

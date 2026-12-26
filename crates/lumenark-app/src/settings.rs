@@ -20,15 +20,15 @@ use tracing::warn;
 
 use crate::ai_settings::AiSettings;
 use crate::app::Module;
-use crate::develop_tabs::DevelopTab;
-use crate::histogram::HistogramStyle;
+use crate::develop::histogram::HistogramStyle;
+use crate::develop::tabs::DevelopTab;
 use crate::import::ImportSettings;
 use crate::import::watch::WatchSettings;
+use crate::pen::tablet_bar::SecondWindowSettings;
+use crate::pen::tablet_keys::TabletKeys;
 use crate::screen_hdr::HdrSettings;
 use crate::screen_settings::ScreenColors;
 use crate::second_screen::SecondScreen;
-use crate::tablet_bar::SecondWindowSettings;
-use crate::tablet_keys::TabletKeys;
 use crate::tether::TetherSettings;
 
 /// Dockable panel tabs. Canvas is NOT a dock tab — it is a fixed central panel.

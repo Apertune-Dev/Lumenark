@@ -8,9 +8,9 @@ use lumenark_image::View;
 use lumenark_services::Shown;
 
 use crate::app::{LumenarkApp, Module};
-use crate::develop_tabs::DevelopTab;
-use crate::mask_tools::CanvasTool;
-use crate::preview::PreviewTexture;
+use crate::develop::mask_tools::CanvasTool;
+use crate::develop::preview::PreviewTexture;
+use crate::develop::tabs::DevelopTab;
 use crate::theme;
 
 /// Height in points.

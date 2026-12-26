@@ -3,47 +3,21 @@
 // Otherwise, Windows opens a console next to the window. Debug builds keep it for the log.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod adjustments_panel;
 mod ai_settings;
 mod ai_tasks;
 mod app;
-mod area_tools;
 mod background;
 mod backup_window;
-mod canvas;
-mod color_tools;
 mod credits;
-mod crop_tool;
-mod develop_tabs;
-mod edit_presets;
+mod develop;
 mod export_presets;
 mod export_run;
 mod export_view;
-mod filmstrip;
-mod fingers;
-mod focus_mode;
-mod focus_points;
-mod histogram;
 mod icon;
 mod import;
-mod layer_templates;
-mod layer_thumbnails;
-mod layers_panel;
-mod lens_panel;
 mod library;
-mod look_panel;
-mod loupe;
-mod mask_tools;
-mod node_view;
 mod pen;
-mod pen_settings;
-mod people_tool;
 mod plugin_window;
-mod preset_dialog;
-mod preview;
-mod ready_photos;
-mod repair_search;
-mod repair_tool;
 mod screen_colors;
 mod screen_hdr;
 mod screen_map;
@@ -55,8 +29,6 @@ mod settings_profiles;
 mod settings_window;
 mod shortcut_settings;
 mod shortcuts;
-mod tablet_bar;
-mod tablet_keys;
 mod tasks;
 // Tethering is not available on Windows (ADR-030).
 #[cfg_attr(windows, path = "no_tether.rs")]
@@ -64,7 +36,6 @@ mod tether;
 mod theme;
 mod theme_settings;
 mod thumbnail_textures;
-mod tool_bar;
 
 use std::sync::Arc;
 

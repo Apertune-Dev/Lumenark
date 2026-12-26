@@ -8,8 +8,8 @@ use lumenark_core::{
     NoiseReduction, STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, Vignette, WhiteBalance,
 };
 
-use crate::color_tools::{ColorTools, black_white};
-use crate::mask_tools::CanvasTool;
+use crate::develop::color_tools::{ColorTools, black_white};
+use crate::develop::mask_tools::CanvasTool;
 
 const LABEL_WIDTH: f32 = 76.0;
 /// Largest side of the curve editor, in points.

@@ -4,8 +4,8 @@ use eframe::egui::{self, Color32, Mesh, Pos2, Sense, Shape, Stroke, Vec2, vec2};
 use lumenark_core::{BlackWhite, ColorGrading, ColorMixer, MixerColor, STRENGTH_RANGE, ToneTint};
 use lumenark_image::hue_color;
 
-use crate::adjustments_panel::{percentage, slider, strength};
-use crate::mask_tools::CanvasTool;
+use crate::develop::adjustments_panel::{percentage, slider, strength};
+use crate::develop::mask_tools::CanvasTool;
 
 const SWATCH: f32 = 20.0;
 /// Largest diameter of a color wheel, in points.
