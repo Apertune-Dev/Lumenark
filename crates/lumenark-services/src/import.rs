@@ -18,7 +18,7 @@ use tracing::{info, warn};
 use crate::error::ServiceError;
 use crate::history::History;
 use crate::look_library::starting_profile;
-use crate::photo_metadata::{FoundMetadata, camera_info, find_metadata};
+use crate::photo_metadata::{FoundMetadata, camera_info, find_metadata, map_develop};
 use crate::session::ImageSession;
 use crate::starting_detail::starting_detail;
 use crate::starting_lens::starting_lens;
@@ -185,6 +185,7 @@ pub fn open_loaded(
     if catalog.is_some() && variant.is_some() && existing.is_none() {
         return Err(ServiceError::FileMissing(path));
     }
+    let mut develop_report = None;
     let (image_ref, graph) = match (catalog, existing) {
         (Some(catalog), Some(existing)) => {
             // Refresh every variant that needs it, but let the catalog compare each row's hash
@@ -250,6 +251,18 @@ pub fn open_loaded(
                 graph.profile = profile;
                 let is_changed = graph.profile != CameraProfile::Standard;
                 let has_edits = loaded.found.metadata.edits.is_some();
+                let mut has_added_edits = is_changed && !has_edits;
+                if !has_edits && let Some(outcome) = map_develop(&loaded.found, &graph) {
+                    develop_report = Some(outcome.report.clone());
+                    let applied = outcome.report.applicable && outcome.report.has_mapped_fields();
+                    if applied {
+                        graph = outcome.graph;
+                        has_added_edits = is_changed || !graph.is_unedited();
+                    }
+                } else if has_edits && let Some(bag) = &loaded.found.develop {
+                    develop_report =
+                        Some(lumenark_core::skipped_lightroom_global(&graph, bag).report);
+                }
                 warn_custom_metadata_issues(&loaded.found.custom_metadata_issues);
                 let photo = NewPhoto {
                     image: image_ref,
@@ -258,7 +271,7 @@ pub fn open_loaded(
                     has_sidecar: loaded.found.has_sidecar,
                     has_own_description: false,
                     added_keywords: Vec::new(),
-                    added_edits: (is_changed && !has_edits).then_some(graph),
+                    added_edits: (has_added_edits && !has_edits).then_some(graph),
                     start,
                     start_lens,
                     custom_metadata: loaded.found.custom_metadata,
@@ -267,11 +280,19 @@ pub fn open_loaded(
                 warn_custom_metadata_issues(&report.issues);
                 catalog.get_image(id)?
             } else {
-                image_ref.description = loaded.found.metadata.description;
+                image_ref.description = loaded.found.metadata.description.clone();
                 image_ref.has_capture_time = loaded.has_capture_time;
                 let mut graph =
                     EditGraph::starting_with(image_ref.id, start).with_start_lens(start_lens);
                 graph.profile = profile;
+                if loaded.found.metadata.edits.is_none()
+                    && let Some(outcome) = map_develop(&loaded.found, &graph)
+                {
+                    develop_report = Some(outcome.report.clone());
+                    if outcome.report.applicable && outcome.report.has_mapped_fields() {
+                        graph = outcome.graph;
+                    }
+                }
                 (image_ref, graph)
             }
         }
@@ -292,14 +313,16 @@ pub fn open_loaded(
     let detected_lens = LensDatabase::shared()
         .find(&shot)
         .map(|lens| lens.name.clone());
-    Ok(ImageSession::new(
+    let mut session = ImageSession::new(
         image_ref,
         graph,
         loaded.photo,
         loaded.metadata,
         detected_lens,
         history,
-    ))
+    );
+    session.set_develop_report(develop_report);
+    Ok(session)
 }
 
 /// When a photo was taken. Uses the modification time of the file if the camera did
@@ -405,6 +428,41 @@ mod tests {
             details.unwrap().provenance,
             CaptureTimeProvenance::FileModified
         );
+    }
+
+    #[test]
+    fn single_open_preserves_foreign_develop_compatibility_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lightroom.png");
+        RgbImage::from_pixel(6, 4, Rgb([100; 3]))
+            .save(&path)
+            .unwrap();
+        let sidecar = dir.path().join("lightroom.png.xmp");
+        std::fs::write(
+            &sidecar,
+            include_str!("../tests/fixtures/lightroom-global.xmp"),
+        )
+        .unwrap();
+        let original_photo = std::fs::read(&path).unwrap();
+        let original_sidecar = std::fs::read(&sidecar).unwrap();
+
+        let session = open_image(None, &Renderer::cpu(), &path).unwrap();
+
+        assert_eq!(session.graph().base.light.exposure, 0.5);
+        assert_eq!(session.graph().base.light.contrast, -20.0);
+        let report = session.develop_report().unwrap();
+        assert!(report.applicable);
+        assert!(report.has_mapped_fields());
+        assert_eq!(report.mapped.len(), 15);
+        assert!(report.issues.iter().any(|issue| {
+            issue.property == "crs:FutureSetting"
+                && issue.kind == lumenark_core::DevelopIssueKind::UnsupportedField
+        }));
+        let summary = report.summary(session.image_ref().id, true);
+        assert!(summary.applied);
+        assert_eq!(summary.mapped, 15);
+        assert_eq!(std::fs::read(&path).unwrap(), original_photo);
+        assert_eq!(std::fs::read(&sidecar).unwrap(), original_sidecar);
     }
 
     /// The headline scenario of the history stack: edits are undone after the

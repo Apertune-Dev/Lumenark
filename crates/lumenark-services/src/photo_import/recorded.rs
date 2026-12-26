@@ -257,6 +257,7 @@ impl ImportJob {
             has_sidecar: report.with_sidecar > 0,
             failed_sidecars: into_problems(&mut report.failed_sidecars),
             foreign_edits: report.foreign_edits.keys().cloned().collect(),
+            develop: std::mem::take(&mut report.develop),
             not_removed: Vec::new(),
         };
         Ok(Imported {

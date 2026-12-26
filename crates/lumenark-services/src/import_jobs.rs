@@ -10,7 +10,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use lumenark_core::{DescriptionTemplate, FolderId, ImportJobId, PerceptualHash};
+use lumenark_core::{
+    DescriptionTemplate, DevelopImportSummary, FolderId, ImportJobId, PerceptualHash,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::develop_preset::CopiedAdjustments;
@@ -350,6 +352,9 @@ pub struct ImportFileResult {
     /// Applications with edits that cannot be used.
     #[serde(default)]
     pub foreign_edits: Vec<String>,
+    /// Foreign develop compatibility results for this file.
+    #[serde(default)]
+    pub develop: Vec<DevelopImportSummary>,
     /// Files that are still at the source, although they should have been deleted.
     #[serde(default)]
     pub not_removed: Vec<StoredProblem>,
@@ -733,6 +738,7 @@ fn add_result(report: &mut ImportReport, source: &Path, result: &ImportFileResul
     for name in &result.foreign_edits {
         *report.foreign_edits.entry(name.clone()).or_default() += 1;
     }
+    report.develop.extend(result.develop.iter().cloned());
 }
 
 #[cfg(test)]

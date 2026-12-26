@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use lumenark_catalog::Catalog;
+use lumenark_core::DevelopImportSummary;
 use lumenark_core::ImageRef;
 use lumenark_core::ImportJobId;
 use lumenark_services::{
@@ -204,7 +205,8 @@ impl LumenarkApp {
         let is_complete = report.failed.is_empty()
             && report.not_removed.is_empty()
             && report.failed_sidecars.is_empty()
-            && report.foreign_edits.is_empty();
+            && report.foreign_edits.is_empty()
+            && report.develop.iter().all(|result| result.issues.is_empty());
         self.import.report = (!is_complete).then(|| (summary.clone(), report));
         self.show_status(summary);
     }
@@ -243,6 +245,7 @@ impl LumenarkApp {
                         let title = "Imported without their XMP sidecar";
                         ui_files(ui, title, &report.failed_sidecars);
                         ui_foreign_edits(ui, &report.foreign_edits);
+                        ui_develop_reports(ui, &report.develop);
                     });
             });
         if !is_open {
@@ -268,11 +271,60 @@ fn ui_foreign_edits(ui: &mut egui::Ui, edits: &BTreeMap<String, usize>) {
         return;
     }
     ui.add_space(6.0);
-    ui.strong("Edits of other applications were found, but not imported");
-    ui.weak("They stay in the XMP files. Ratings, labels, and keywords were imported.");
+    ui.strong("Edits of other applications were found");
+    ui.weak("Supported global fields are imported when possible. Foreign XMP stays in the files.");
     for (name, count) in edits {
         let plural = if *count == 1 { "" } else { "s" };
         ui.label(format!("{name}: {count} photo{plural}"));
+    }
+}
+
+fn ui_develop_reports(ui: &mut egui::Ui, reports: &[DevelopImportSummary]) {
+    if reports.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    ui.strong("Foreign develop compatibility");
+    for result in reports {
+        let provenance = &result.provenance;
+        let process =
+            provenance
+                .process_version
+                .as_deref()
+                .unwrap_or(if provenance.assumed_process_2012 {
+                    "assumed Process 2012"
+                } else {
+                    "unknown"
+                });
+        ui.label(format!(
+            "{} — {} (mapping v{}, process {process})",
+            result.image_id,
+            provenance.source.name(),
+            provenance.mapping_version
+        ));
+        ui.weak(format!(
+            "{} mapped, {} changed; {}",
+            result.mapped,
+            result.changed,
+            if result.applied {
+                "applied"
+            } else {
+                "not applied"
+            }
+        ));
+        for issue in &result.issues {
+            let value = issue.value.as_deref().unwrap_or_default();
+            ui.label(format!(
+                "{}: {}{}",
+                issue.property,
+                issue.kind.message(),
+                if value.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({value})")
+                }
+            ));
+        }
     }
 }
 
@@ -312,6 +364,14 @@ fn summary_of(start: &str, report: &ImportReport) -> String {
         if count > 0 {
             parts.push(format!("{count} {text}"));
         }
+    }
+    let developed = report
+        .develop
+        .iter()
+        .filter(|result| result.applied)
+        .count();
+    if developed > 0 {
+        parts.push(format!("{developed} with foreign develop mappings"));
     }
     format!("{start}: {}", parts.join(", "))
 }

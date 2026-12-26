@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use chrono::{Datelike, NaiveDateTime};
 use lumenark_catalog::{Catalog, Companion, KeptGroup, NewFile, NewPhoto};
 use lumenark_core::{
-    CustomMetadataIssue, DescriptionTemplate, EditGraph, FolderId, ImageId, ImageRef,
-    PerceptualHash, compute_file_hash,
+    CustomMetadataIssue, DescriptionTemplate, DevelopImportSummary, EditGraph, FolderId, ImageId,
+    ImageRef, PerceptualHash, compute_file_hash,
 };
 use lumenark_image::photo_info;
 use tracing::{info, warn};
@@ -29,7 +29,7 @@ use crate::import::{capture_time_with_details, library_format};
 use crate::import_jobs::{ActiveJob, ImportOutcome, ImportStep, StoringStep};
 use crate::look_library::starting_profile;
 use crate::pairs::{fill_missing, pair_files};
-use crate::photo_metadata::{FoundMetadata, camera_info, find_metadata};
+use crate::photo_metadata::{FoundMetadata, camera_info, find_metadata, map_develop};
 use crate::sidecar::{self, metadata_of};
 use crate::starting_detail::starting_detail;
 use crate::starting_lens::starting_lens;
@@ -203,6 +203,8 @@ pub struct ImportReport {
     pub failed_sidecars: Vec<FailedFile>,
     /// Applications with edits in sidecars that cannot be used, with the number of photos.
     pub foreign_edits: BTreeMap<String, usize>,
+    /// Per-image foreign develop compatibility results.
+    pub develop: Vec<DevelopImportSummary>,
     /// Custom fields that were not applied exactly as their XMP entries described.
     pub custom_metadata_issues: Vec<CustomMetadataIssue>,
     pub is_cancelled: bool,
@@ -545,6 +547,58 @@ impl ImportJob {
         Ok(())
     }
 
+    /// Prepare the starting graph and any import/foreign edits for a new photo.
+    fn prepare_new_graph(
+        &self,
+        found: &mut FoundMetadata,
+        image_id: ImageId,
+        format: lumenark_core::ImageFormat,
+        info: &lumenark_image::PhotoInfo,
+        size: [u32; 2],
+        report: &mut ImportReport,
+    ) {
+        if found.metadata.edits.is_some() {
+            if let Some(bag) = &found.develop {
+                report
+                    .develop
+                    .push(DevelopImportSummary::native_graph_skipped(image_id, bag));
+            }
+            return;
+        }
+        if format.is_raw() && !info.is_processed {
+            found.start = starting_detail(info.exif.iso);
+        }
+        if format.is_raw() {
+            found.start_lens = starting_lens(&info.shot, info.lens_profile.clone(), size);
+        }
+        let mut graph = EditGraph::starting_with(image_id, found.start)
+            .with_start_lens(found.start_lens.clone());
+        if format.is_raw() {
+            let camera = (&info.exif.camera_maker, &info.exif.camera);
+            graph.profile = starting_profile(camera.0.as_deref(), camera.1.as_deref());
+        }
+        let develop = map_develop(found, &graph);
+        let has_mapped_develop = develop
+            .as_ref()
+            .is_some_and(|outcome| outcome.report.applicable && outcome.report.has_mapped_fields());
+        if let Some(outcome) = develop {
+            let applied = outcome.report.applicable && outcome.report.has_mapped_fields();
+            if applied {
+                graph = outcome.graph;
+            }
+            report
+                .develop
+                .push(outcome.report.summary(image_id, applied));
+        }
+        // As with a native sidecar graph, an import preset is not combined
+        // with a nonempty foreign mapping. If no supported field mapped, the
+        // preset remains eligible.
+        if !has_mapped_develop && let Some(adjustments) = &self.options.adjustments {
+            adjustments.paste_to_graph(&mut graph);
+        }
+        found.added_edits = Some(graph).filter(|graph| !graph.is_unedited());
+    }
+
     /// Import one file as a photo of its own.
     fn import_file(
         &self,
@@ -654,25 +708,7 @@ impl ImportJob {
             let description = &mut found.metadata.description;
             found.has_own_description = self.options.template.apply(description, year);
             found.added_keywords.clone_from(&self.options.keywords);
-            if found.metadata.edits.is_none() {
-                if format.is_raw() && !info.is_processed {
-                    found.start = starting_detail(info.exif.iso);
-                }
-                if format.is_raw() {
-                    found.start_lens =
-                        starting_lens(&info.shot, info.lens_profile.clone(), [width, height]);
-                }
-                let mut graph = EditGraph::starting_with(image.id, found.start)
-                    .with_start_lens(found.start_lens.clone());
-                if format.is_raw() {
-                    let camera = (&info.exif.camera_maker, &info.exif.camera);
-                    graph.profile = starting_profile(camera.0.as_deref(), camera.1.as_deref());
-                }
-                if let Some(adjustments) = &self.options.adjustments {
-                    adjustments.paste_to_graph(&mut graph);
-                }
-                found.added_edits = Some(graph).filter(|graph| !graph.is_unedited());
-            }
+            self.prepare_new_graph(&mut found, image.id, format, &info, [width, height], report);
             let added = self.add_to_library(image, folders, found, report);
             // Nobody misses a photo only because this is not known.
             if added.is_ok()
@@ -1771,9 +1807,63 @@ mod tests {
         let image = setup.catalog.find_by_path(&stored).unwrap().unwrap();
         assert_eq!(image.rating, 4);
         let (_, graph) = setup.catalog.get_image(image.id).unwrap();
-        assert_eq!(graph, lumenark_core::EditGraph::new(image.id));
+        let mut expected_graph = lumenark_core::EditGraph::new(image.id);
+        expected_graph.base.light.exposure = 1.0;
+        assert_eq!(graph, expected_graph);
+        assert_eq!(report.develop.len(), 1);
+        assert!(report.develop[0].applied);
+        assert_eq!(report.develop[0].mapped, 1);
+        assert!(report.develop[0].issues.iter().any(|issue| {
+            issue.property == "crs:Dehaze"
+                && issue.kind == lumenark_core::DevelopIssueKind::UnsupportedField
+        }));
         assert_eq!(setup.catalog.keyword_names(image.id).unwrap(), [["Rome"]]);
-        assert!(setup.catalog.pending_sidecars(9).unwrap().is_empty());
+        let pending = setup.catalog.pending_sidecars(9).unwrap();
+        assert_eq!(
+            pending.len(),
+            1,
+            "the imported graph needs a Lumenark projection"
+        );
+        assert_eq!(pending[0].image, image.id);
+    }
+
+    #[test]
+    fn test_lightroom_fixture_import_preserves_sources_and_duplicate_catalog_edits() {
+        let setup = Setup::new();
+        let photo = setup.photo("in/a.png", 1);
+        let sidecar = setup.path("in/a.png.xmp");
+        let text = include_str!("../tests/fixtures/lightroom-global.xmp");
+        std::fs::write(&sidecar, text).unwrap();
+        let original_photo = std::fs::read(&photo).unwrap();
+        let original_sidecar = std::fs::read(&sidecar).unwrap();
+
+        let report = setup.import(setup.options("in"));
+        assert_eq!(report.added, 1);
+        assert_eq!(std::fs::read(&photo).unwrap(), original_photo);
+        assert_eq!(std::fs::read(&sidecar).unwrap(), original_sidecar);
+        let image = setup.catalog.find_by_path(&photo).unwrap().unwrap();
+        let (_, graph) = setup.catalog.get_image(image.id).unwrap();
+        assert_eq!(graph.base.light.exposure, 0.5);
+        assert_eq!(graph.base.light.contrast, -20.0);
+        assert_eq!(graph.base.color.vibrance, 25.0);
+        assert_eq!(graph.base.sharpening.amount, 40.0);
+        assert_eq!(graph.base.noise_reduction.luminance, 35.0);
+        assert_eq!(report.develop.len(), 1);
+        assert!(report.develop[0].applied);
+        assert_eq!(report.develop[0].mapped, 15);
+        assert!(report.develop[0].issues.iter().any(|issue| {
+            issue.property == "crs:FutureSetting"
+                && issue.kind == lumenark_core::DevelopIssueKind::UnsupportedField
+        }));
+
+        // A duplicate import never reapplies the foreign mapping or replaces
+        // the graph that is already in the catalog.
+        let again = setup.import(setup.options("in"));
+        assert_eq!(again.duplicates, 1);
+        assert!(again.develop.is_empty());
+        assert_eq!(setup.catalog.get_image(image.id).unwrap().1, graph);
+        assert_eq!(std::fs::read(&photo).unwrap(), original_photo);
+        assert_eq!(std::fs::read(&sidecar).unwrap(), original_sidecar);
     }
 
     #[test]

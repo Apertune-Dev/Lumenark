@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Original synthetic test data for Lumenark. Apache-2.0; see README.md. -->
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Lumenark synthetic fixture">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+    xmlns:lr="http://ns.adobe.com/lightroom/1.0/"
+    xmlns:foreign="urn:lumenark:test:foreign"
+    crs:ProcessVersion="6.7"
+    crs:Version="15.4"
+    crs:HasSettings="true"
+    crs:RawFileName="synthetic.png"
+    crs:WhiteBalance="Custom"
+    crs:Exposure2012="+0.50"
+    crs:Contrast2012="-20"
+    crs:Highlights2012="-40"
+    crs:Shadows2012="+30"
+    crs:Whites2012="+10"
+    crs:Blacks2012="-5"
+    crs:Temperature="6500"
+    crs:Tint="+12"
+    crs:Vibrance="+25"
+    crs:Saturation="-15"
+    crs:Sharpness="40"
+    crs:SharpenRadius="1.5"
+    crs:LuminanceNoiseReduction="35"
+    crs:LuminanceNoiseReductionDetail="60"
+    crs:ColorNoiseReduction="20"
+    crs:Dehaze="+12"
+    crs:FutureSetting="preserve-me"
+    foreign:Owner="foreign-xml">
+   <crs:MaskGroupBasedCorrections>
+    <rdf:Seq><rdf:li crs:What="Correction"/></rdf:Seq>
+   </crs:MaskGroupBasedCorrections>
+   <lr:hierarchicalSubject>
+    <rdf:Bag><rdf:li>Places|Italy</rdf:li></rdf:Bag>
+   </lr:hierarchicalSubject>
+   <foreign:Note><rdf:Bag><rdf:li>keep this structure</rdf:li></rdf:Bag></foreign:Note>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>

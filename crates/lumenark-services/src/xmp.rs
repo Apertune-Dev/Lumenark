@@ -1,14 +1,15 @@
 //! Metadata of photos as XMP, which other applications understand (ADR-027). No access to files.
 
 mod custom_metadata;
+mod develop;
 mod document;
 
 use chrono::NaiveDateTime;
 use lumenark_catalog::PhotoMetadata;
 use lumenark_core::{
     CaptureTimeDetails, CaptureTimeProvenance, ColorLabel, CustomMetadataField, Description,
-    EditGraph, Flag, ImageId, MAX_RATING, MetadataParts, format_utc_offset, is_same_location,
-    parse_utc_offset,
+    DevelopPropertyBag, EditGraph, Flag, ImageId, MAX_RATING, MetadataParts, format_utc_offset,
+    is_same_location, parse_utc_offset,
 };
 use roxmltree::Document;
 use serde::{Deserialize, Serialize};
@@ -85,6 +86,8 @@ pub struct Sidecar {
     pub metadata: PhotoMetadata,
     /// Applications with edits in the file that cannot be used here.
     pub foreign_edits: Vec<&'static str>,
+    /// Foreign develop properties, retained separately from native Lumenark edits.
+    pub develop: Option<DevelopPropertyBag>,
     /// The catalog entry that Lumenark wrote it for.
     pub variant: Option<String>,
     /// Versioned custom definitions, values, and per-field compatibility reports.
@@ -123,6 +126,7 @@ impl Sidecar {
 pub fn read(text: &str) -> Result<Sidecar, XmpError> {
     let document = Document::parse(text)?;
     let properties = Properties::new(&document).ok_or(XmpError::NoXmp)?;
+    let develop = develop::read_properties(&document);
 
     let stars = |number: f32| number.round().clamp(0.0, f32::from(MAX_RATING)) as u8;
     let rating = properties.number((XMP, "Rating")).unwrap_or(0.0);
@@ -216,6 +220,7 @@ pub fn read(text: &str) -> Result<Sidecar, XmpError> {
         },
         variant: properties.value((LUMENARK, "VariantId")).map(String::from),
         foreign_edits,
+        develop,
         custom,
     })
 }
@@ -1233,6 +1238,58 @@ mod tests {
         let unedited =
             LIGHTROOM_FILE.replace("crs:HasCrop=", "crs:HasSettings=\"False\" crs:HasCrop=");
         assert!(read(&unedited).unwrap().foreign_edits.is_empty());
+    }
+
+    #[test]
+    fn test_lightroom_global_fixture_maps_and_preserves_foreign_xml() {
+        let text = include_str!("../tests/fixtures/lightroom-global.xmp");
+        let sidecar = read(text).unwrap();
+        let bag = sidecar.develop.unwrap();
+        let outcome =
+            lumenark_core::map_lightroom_global(&EditGraph::new(ImageId::default()), &bag);
+        let graph = outcome.graph;
+        assert_eq!(graph.base.light.exposure, 0.5);
+        assert_eq!(graph.base.light.contrast, -20.0);
+        assert_eq!(graph.base.light.highlights, -40.0);
+        assert_eq!(graph.base.light.shadows, 30.0);
+        assert_eq!(graph.base.color.vibrance, 25.0);
+        assert_eq!(graph.base.color.saturation, -15.0);
+        assert_eq!(graph.base.sharpening.amount, 40.0);
+        assert_eq!(graph.base.sharpening.radius, 1.5);
+        assert_eq!(graph.base.noise_reduction.luminance, 35.0);
+        assert_eq!(graph.base.noise_reduction.detail, 60.0);
+        assert_eq!(graph.base.noise_reduction.color, 20.0);
+        assert!((graph.base.white_balance.kelvin() - 6500.0).abs() < 0.1);
+        assert_eq!(graph.base.white_balance.tint, 12.0);
+        assert_eq!(outcome.report.mapped.len(), 15);
+        for property in [
+            "crs:Dehaze",
+            "crs:FutureSetting",
+            "crs:MaskGroupBasedCorrections",
+        ] {
+            assert!(
+                outcome
+                    .report
+                    .issues
+                    .iter()
+                    .any(|issue| issue.property == property)
+            );
+        }
+
+        let metadata = PhotoMetadata {
+            edits: Some(graph),
+            ..PhotoMetadata::default()
+        };
+        let written = update(Some(text), &metadata, ImageId::default()).unwrap();
+        for part in [
+            "crs:Dehaze=\"+12\"",
+            "crs:FutureSetting=\"preserve-me\"",
+            "foreign:Owner=\"foreign-xml\"",
+            "<rdf:li crs:What=\"Correction\"/>",
+            "keep this structure",
+        ] {
+            assert!(written.contains(part), "missing {part}");
+        }
     }
 
     #[test]

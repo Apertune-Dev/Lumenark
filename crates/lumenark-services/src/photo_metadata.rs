@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumenark_catalog::{Catalog, CatalogError, PhotoMetadata};
 use lumenark_core::{
-    CameraInfo, CustomMetadataField, CustomMetadataIssue, Description, EditGraph, LensProfile,
-    StartingDetail, compute_file_hash,
+    CameraInfo, CustomMetadataField, CustomMetadataIssue, Description, DevelopMappingOutcome,
+    DevelopPropertyBag, EditGraph, LensProfile, StartingDetail, compute_file_hash,
+    map_lightroom_global,
 };
 use lumenark_image::{PhotoInfo, Shot, photo_info};
 use tracing::warn;
@@ -29,6 +30,8 @@ pub(crate) struct FoundMetadata {
     pub start_lens: Option<LensProfile>,
     /// Applications with edits that cannot be used here.
     pub foreign_edits: Vec<&'static str>,
+    /// Foreign develop properties from the selected XMP source.
+    pub develop: Option<DevelopPropertyBag>,
     /// Supported custom definitions and values from the selected XMP source.
     pub custom_metadata: Vec<CustomMetadataField>,
     /// Custom entries that were not applied exactly as written.
@@ -46,6 +49,18 @@ pub(crate) fn camera_info(shot: &Shot) -> CameraInfo {
     }
 }
 
+/// Map the selected foreign source onto a starting or current graph.
+/// The input graph is never changed by this helper.
+pub(crate) fn map_develop(
+    found: &FoundMetadata,
+    base: &EditGraph,
+) -> Option<DevelopMappingOutcome> {
+    found
+        .develop
+        .as_ref()
+        .map(|bag| map_lightroom_global(base, bag))
+}
+
 /// Read the sidecar of a photo, XMP inside of the photo, and its EXIF data.
 ///
 /// The first one with a rating, a label, keywords, or edits provides all of them, because the
@@ -57,6 +72,7 @@ pub(crate) fn find_metadata(path: &Path, info: &PhotoInfo) -> FoundMetadata {
             found.has_sidecar = true;
             found.metadata = sidecar.metadata;
             found.foreign_edits = sidecar.foreign_edits;
+            found.develop = sidecar.develop;
             found.custom_metadata = sidecar.custom.fields;
             found.custom_metadata_issues = sidecar.custom.issues;
         }
@@ -67,6 +83,7 @@ pub(crate) fn find_metadata(path: &Path, info: &PhotoInfo) -> FoundMetadata {
     if !found.has_sidecar {
         found.foreign_edits = embedded.foreign_edits;
         found.metadata = embedded.metadata;
+        found.develop = embedded.develop;
         found.custom_metadata = embedded.custom.fields;
         found.custom_metadata_issues = embedded.custom.issues;
         if info.xmp.is_none() {

@@ -204,8 +204,9 @@ pub use settings_profile::{
     PROFILE_EXTENSION, SettingsProfile, free_profile_name, set_default_profile,
 };
 pub use sidecar::{
-    ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
-    reimport_sidecars, save_sidecars, write_sidecars,
+    DevelopReimportPreview, DevelopReimportPreviewReport, ReimportReport, SavedSidecars,
+    SidecarNaming, SidecarReport, SidecarSettings, preview_develop_reimport, reimport_sidecars,
+    reimport_sidecars_confirmed, save_sidecars, write_sidecars,
 };
 pub use similar_photos::{
     FoundSimilar, SimilarGroup, SimilarNewPhoto, SimilarPhoto, find_similar_photos,

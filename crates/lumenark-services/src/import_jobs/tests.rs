@@ -287,3 +287,37 @@ fn test_only_finished_jobs_are_forgotten() {
     // Data, journal, and lock of both.
     assert_eq!(files.count(), 6);
 }
+
+#[test]
+fn develop_reports_survive_persistent_result_roundtrip() {
+    use lumenark_core::{DevelopPropertyBag, EditGraph, ImageId, map_lightroom_global};
+
+    let id = ImageId::new();
+    let mut bag = DevelopPropertyBag::default();
+    bag.insert("crs:ProcessVersion", "6.7", false);
+    bag.insert("crs:Exposure2012", "1", false);
+    let outcome = map_lightroom_global(&EditGraph::new(id), &bag);
+    let summary = outcome.report.summary(id, true);
+    let result = ImportFileResult {
+        outcome: ImportOutcome::Added,
+        photo: StoredPath::from(Path::new("library/a.png")),
+        stored: None,
+        is_chosen: false,
+        has_sidecar: true,
+        failed_sidecars: Vec::new(),
+        foreign_edits: vec!["Lightroom or Camera Raw".into()],
+        develop: vec![summary.clone()],
+        not_removed: Vec::new(),
+    };
+    let json = serde_json::to_string(&result).unwrap();
+    let restored: ImportFileResult = serde_json::from_str(&json).unwrap();
+    let mut report = ImportReport::default();
+    add_result(&mut report, Path::new("card/a.png"), &restored);
+    assert_eq!(report.develop, [summary]);
+
+    // Jobs written before this field existed still load with an empty report.
+    let mut value = serde_json::to_value(&result).unwrap();
+    value.as_object_mut().unwrap().remove("develop");
+    let older: ImportFileResult = serde_json::from_value(value).unwrap();
+    assert!(older.develop.is_empty());
+}
