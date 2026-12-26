@@ -3,8 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use lumenark_core::{
-    ColorLabel, EditGraph, Flag, Folder, FolderId, ImageId, ImageRef, Keyword, KeywordId,
-    LensProfile, MAX_RATING, ProjectSettings, SmartRule, StartingDetail,
+    ColorLabel, CustomMetadataField, CustomMetadataImportReport, EditGraph, Flag, Folder, FolderId,
+    ImageId, ImageRef, Keyword, KeywordId, LensProfile, MAX_RATING, ProjectSettings, SmartRule,
+    StartingDetail,
 };
 use rusqlite::{OptionalExtension, ToSql, params};
 
@@ -33,6 +34,8 @@ pub struct NewPhoto {
     /// What the photo starts with, if `metadata` has no edits.
     pub start: StartingDetail,
     pub start_lens: Option<LensProfile>,
+    /// Supported custom definitions and values from the same sidecar or embedded XMP.
+    pub custom_metadata: Vec<CustomMetadataField>,
 }
 
 impl Catalog {
@@ -427,7 +430,18 @@ impl Catalog {
         photos: &[NewPhoto],
         folder: Option<FolderId>,
     ) -> Result<(), CatalogError> {
+        self.add_photos_with_custom_metadata(photos, folder)
+            .map(|_| ())
+    }
+
+    /// Add photos and their custom metadata atomically, returning per-field compatibility reports.
+    pub fn add_photos_with_custom_metadata(
+        &self,
+        photos: &[NewPhoto],
+        folder: Option<FolderId>,
+    ) -> Result<CustomMetadataImportReport, CatalogError> {
         let tx = self.write_transaction()?;
+        let mut report = CustomMetadataImportReport::default();
         // The user may have deleted the folder during the import.
         let folder = match folder {
             Some(id) => match self.check_accepts_content(Some(id)) {
@@ -453,6 +467,7 @@ impl Catalog {
                     graph.image_id = image.id;
                     self.insert_image_with_graph(image, &graph)?;
                     self.set_metadata(image.id, &photo.metadata)?;
+                    self.import_custom_metadata(image.id, &photo.custom_metadata, &mut report)?;
                     self.mark_sidecar_as_current(image.id, photo.has_sidecar)?;
                     if photo.has_own_description {
                         self.mark_description_as_own(image.id)?;
@@ -470,7 +485,7 @@ impl Catalog {
             }
         }
         tx.commit()?;
-        Ok(())
+        Ok(report)
     }
 
     /// Add the keywords and edits of the import, which its sidecar does not contain.
@@ -651,6 +666,7 @@ mod tests {
             added_edits: None,
             start: StartingDetail::default(),
             start_lens: None,
+            custom_metadata: Vec::new(),
         };
         let photos = [
             new_photo("a.jpg", &["Italy"]), // in the library already
@@ -737,6 +753,7 @@ mod tests {
                 added_edits: None,
                 start: StartingDetail::default(),
                 start_lens: None,
+                custom_metadata: Vec::new(),
             };
             catalog.add_photos(&[photo], None).unwrap();
         }

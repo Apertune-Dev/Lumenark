@@ -87,6 +87,12 @@ impl LoadedPhoto {
     }
 }
 
+fn warn_custom_metadata_issues(issues: &[lumenark_core::CustomMetadataIssue]) {
+    for issue in issues {
+        warn!(%issue.message, "Custom metadata was not applied exactly as written");
+    }
+}
+
 /// Open an image, adding it to the catalog or restoring its saved edits.
 ///
 /// Without a catalog the image can still be edited, but edits are not saved.
@@ -257,6 +263,7 @@ pub fn open_loaded(
                     develop_report =
                         Some(lumenark_core::skipped_lightroom_global(&graph, bag).report);
                 }
+                warn_custom_metadata_issues(&loaded.found.custom_metadata_issues);
                 let photo = NewPhoto {
                     image: image_ref,
                     subfolders: Vec::new(),
@@ -267,8 +274,10 @@ pub fn open_loaded(
                     added_edits: (has_added_edits && !has_edits).then_some(graph),
                     start,
                     start_lens,
+                    custom_metadata: loaded.found.custom_metadata,
                 };
-                catalog.add_photos(&[photo], None)?;
+                let report = catalog.add_photos_with_custom_metadata(&[photo], None)?;
+                warn_custom_metadata_issues(&report.issues);
                 catalog.get_image(id)?
             } else {
                 image_ref.description = loaded.found.metadata.description.clone();

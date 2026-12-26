@@ -613,6 +613,7 @@ mod tests {
                 adjustments: None,
                 keywords: Vec::new(),
                 duplicates: Default::default(),
+                comparison: Default::default(),
             }
         }
 

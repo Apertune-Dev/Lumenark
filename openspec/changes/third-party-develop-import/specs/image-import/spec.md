@@ -31,7 +31,7 @@ The system SHALL import only an explicitly versioned subset of global Lightroom/
 
 ### Requirement: Explicit Re-import Preview and Confirmation
 
-The system SHALL show mapped before/after values and per-field compatibility issues before an explicit sidecar re-import changes foreign develop settings. Confirmation SHALL be bound to the previewed sidecar content and catalog graph.
+The system SHALL show mapped before/after values and per-field compatibility issues before an explicit sidecar re-import changes foreign develop settings. Confirmation SHALL be bound to the previewed sidecar content, catalog graph, and standard/custom catalog metadata.
 
 #### Scenario: Preview before confirmation
 - **WHEN** a user requests re-import for a photo with supported and unsupported foreign develop fields
@@ -45,7 +45,7 @@ The system SHALL show mapped before/after values and per-field compatibility iss
 - **THEN** the change SHALL be recorded in the existing edit history
 
 #### Scenario: Stale preview
-- **WHEN** the sidecar content, current catalog graph, or catalog metadata changes after the preview and before confirmation
+- **WHEN** the sidecar content, current catalog graph, standard catalog metadata, or custom metadata values or definitions change after the preview and before confirmation
 - **THEN** the confirmed action SHALL be rejected before any selected photo is changed
 - **THEN** the user SHALL be asked to preview the re-import again
 

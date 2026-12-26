@@ -52,6 +52,13 @@ impl Setup {
                     DuplicateAction::Replace(path("old.png")),
                 ),
             ]),
+            comparison: ImportComparison {
+                perceptual_hashes: HashMap::from([
+                    ("a".into(), Some(PerceptualHash::from_waves(|x, _| x == 3))),
+                    ("black".into(), None),
+                ]),
+                kept_with: HashMap::from([(path("card/a.png"), vec![path("old.png")])]),
+            },
         }
     }
 
@@ -89,7 +96,40 @@ fn test_job_contains_all_options() {
     };
     let stored = job.options.to_options(job.options.source.find().unwrap());
     assert_eq!(stored.duplicates, expected.duplicates);
+    assert_eq!(stored.comparison, expected.comparison);
     assert_eq!(StoredImportOptions::new(&expected), job.options);
+}
+
+/// Jobs of earlier versions have no comparison, and an update can change the hashes.
+#[test]
+fn test_missing_or_unusable_comparison() {
+    let mut stored = StoredImportOptions::new(&Setup::new().options());
+    let source = || ImportSource::Folder("/card".into());
+    let mut json = serde_json::to_value(&stored).unwrap();
+    let options = json.as_object_mut().unwrap();
+    options.remove("perceptual_hashes").unwrap();
+    for duplicate in options["duplicates"].as_array_mut().unwrap() {
+        duplicate.as_object_mut().unwrap().remove("kept_with");
+    }
+    let old: StoredImportOptions = serde_json::from_value(json).unwrap();
+    let comparison = old.to_options(source()).comparison;
+    assert_eq!(comparison, ImportComparison::default());
+
+    let hash = stored.perceptual_hashes[0].clone();
+    for (version, digits) in [
+        (hash.version + 1, hash.hash.clone()),
+        (hash.version, Some("0g".repeat(32))),
+        (hash.version, Some("ä0".into())),
+        (hash.version, Some("123".into())),
+        (hash.version + 1, None),
+    ] {
+        (
+            stored.perceptual_hashes[0].version,
+            stored.perceptual_hashes[0].hash,
+        ) = (version, digits);
+        let known = stored.to_options(source()).comparison.perceptual_hashes;
+        assert_eq!(known.len(), 1, "only the black photo");
+    }
 }
 
 #[test]

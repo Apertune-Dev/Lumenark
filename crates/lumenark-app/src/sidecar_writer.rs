@@ -88,43 +88,44 @@ fn ui_develop_preview(ui: &mut egui::Ui, preview: &DevelopReimportPreviewReport)
         if item.native_graph.is_some() {
             ui.label("The native Lumenark graph takes precedence over foreign settings.");
         }
-        let Some(outcome) = &item.develop else {
-            continue;
-        };
-        let report = &outcome.report;
-        let provenance = &report.provenance;
-        let process =
-            provenance
-                .process_version
-                .as_deref()
-                .unwrap_or(if provenance.assumed_process_2012 {
+        for issue in &item.custom_metadata_issues {
+            let name = issue.field_name.as_deref().unwrap_or("Custom metadata");
+            ui.label(format!("{name}: {}", issue.message));
+        }
+        if let Some(outcome) = &item.develop {
+            let report = &outcome.report;
+            let provenance = &report.provenance;
+            let process = provenance.process_version.as_deref().unwrap_or(
+                if provenance.assumed_process_2012 {
                     "assumed Process 2012"
                 } else {
                     "unknown"
-                });
-        ui.weak(format!(
-            "{} — mapping v{}, process {process}. Parameter mappings are not a pixel-identity guarantee.",
-            provenance.source.name(),
-            provenance.mapping_version
-        ));
-        for change in &report.mapped {
-            ui.label(format!(
-                "{}: {:.3} → {:.3}",
-                change.property, change.before, change.after
+                },
+            );
+            ui.weak(format!(
+                "{} — mapping v{}, process {process}. Parameter mappings are not a pixel-identity guarantee.",
+                provenance.source.name(),
+                provenance.mapping_version
             ));
-        }
-        for issue in &report.issues {
-            let value = issue.value.as_deref().unwrap_or_default();
-            ui.label(format!(
-                "{}: {}{}",
-                issue.property,
-                issue.kind.message(),
-                if value.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({value})")
-                }
-            ));
+            for change in &report.mapped {
+                ui.label(format!(
+                    "{}: {:.3} → {:.3}",
+                    change.property, change.before, change.after
+                ));
+            }
+            for issue in &report.issues {
+                let value = issue.value.as_deref().unwrap_or_default();
+                ui.label(format!(
+                    "{}: {}{}",
+                    issue.property,
+                    issue.kind.message(),
+                    if value.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({value})")
+                    }
+                ));
+            }
         }
         ui.add_space(4.0);
     }
@@ -305,7 +306,7 @@ impl LumenarkApp {
             return;
         };
         let title = format!("Re-import {}?", photo_count(preview.photos.len()));
-        let text = "Review the foreign develop mappings and unsupported fields. Confirmed mappings change only their corresponding global controls; other catalog edits and foreign XMP are preserved.";
+        let text = "Standard and custom metadata are replaced by this re-import. Review the foreign develop mappings and all compatibility issues. Confirmed foreign mappings change only their corresponding global controls; unrelated develop edits and foreign XMP are preserved.";
         let answer = ui_confirm_with(ctx, &title, text, "Re-import", |ui| {
             egui::ScrollArea::vertical()
                 .max_height(280.0)

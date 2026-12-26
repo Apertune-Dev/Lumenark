@@ -234,7 +234,7 @@ impl Settings {
             resize: self.export_resize,
             output_sharpening: self.output_sharpening(),
             overwrite_policy: self.export_overwrite_policy,
-            metadata: Some(self.export_metadata),
+            metadata: Some(self.export_metadata.clone()),
             watermark: Some(self.watermark.clone()),
             folder: self.export_folder.clone(),
         }
@@ -253,8 +253,8 @@ impl Settings {
             self.export_sharpen_amount = sharpening.amount;
         }
         self.export_overwrite_policy = preset.overwrite_policy;
-        if let Some(metadata) = preset.metadata {
-            self.export_metadata = metadata;
+        if let Some(metadata) = &preset.metadata {
+            self.export_metadata = metadata.clone();
         }
         if let Some(watermark) = &preset.watermark {
             if watermark.active().is_some() {

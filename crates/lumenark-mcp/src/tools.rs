@@ -1,14 +1,16 @@
 //! `rmcp` tool handlers for the headless MCP surface.
 
 use chrono::NaiveDate;
-use lumenark_catalog::{AuditOutcome, bounded_audit_text};
+use lumenark_catalog::{AuditOutcome, Catalog, bounded_audit_text};
 use lumenark_core::{
-    Adjustments, BlendMode, ColorLabel, Flag, FolderId, ImageRef, ImportJobId, KeywordId, Layer,
+    Adjustments, BlendMode, ColorLabel, CustomFieldDefinition, CustomFieldId,
+    CustomFieldValueUpdate, Flag, FolderId, ImageId, ImageRef, ImportJobId, KeywordId, Layer,
     LayerType, Mask, Place, SmartRule,
 };
 use lumenark_services::{
     DevelopCommand, ImportJobState, ImportJobStore, LayerParameter, NewLayer, StoredImportJob,
-    apply_develop_command_detailed, apply_develop_preset_detailed, parse_library_query,
+    apply_develop_command_detailed, apply_develop_preset_detailed, custom_field_definitions,
+    custom_metadata_projection, parse_library_query, set_custom_field_values,
 };
 use rmcp::{
     ErrorData,
@@ -216,6 +218,7 @@ impl LumenarkMcp {
             .map(|keyword| keyword.name.clone())
             .collect();
         let camera = camera_summary(&image);
+        let custom_metadata = custom_values(&state.catalog, image.id)?;
         Ok(Json(ImageDetail {
             id: image.id.to_string(),
             filename: image.filename.clone(),
@@ -229,11 +232,132 @@ impl LumenarkMcp {
             captured_at: image.captured_at.map(|time| time.to_string()),
             camera,
             keywords,
+            custom_metadata,
             variant: image.variant,
             layer_count: graph.layers.len(),
             total_layer_count: count_layers(&graph.layers),
             repair_count: graph.repairs.len(),
         }))
+    }
+
+    /// List stable custom-field definitions.
+    #[tool(
+        name = "library_list_custom_fields",
+        description = "List custom metadata definitions with stable UUIDs, names, namespaces, types, and scopes. Read-only."
+    )]
+    fn library_list_custom_fields(&self) -> Result<Json<ListCustomFieldsResponse>, ErrorData> {
+        let state = self.lock_state()?;
+        let fields = custom_field_definitions(&state.catalog).map_err(service_error)?;
+        Ok(Json(ListCustomFieldsResponse {
+            fields: fields.iter().map(custom_field_info).collect(),
+        }))
+    }
+
+    /// Get custom values for one image variant.
+    #[tool(
+        name = "library_get_custom_metadata",
+        description = "Get custom definitions and variant-scoped values for one image UUID. Null is unknown; an empty string is intentional clearing. Read-only."
+    )]
+    fn library_get_custom_metadata(
+        &self,
+        Parameters(request): Parameters<GetImageRequest>,
+    ) -> Result<Json<CustomMetadataResponse>, ErrorData> {
+        let id = Self::parse_id(&request.id)?;
+        let state = self.lock_state()?;
+        Self::ensure_images(&state, &[id])?;
+        Ok(Json(CustomMetadataResponse {
+            image_id: id.to_string(),
+            fields: custom_values(&state.catalog, id)?,
+        }))
+    }
+
+    /// Set custom values with per-item validation and an audit record.
+    #[tool(
+        name = "library_set_custom_metadata",
+        description = "Set 1–100 custom values for one image UUID. Each value is a string or null; null clears the value. Returns before/after changes and per-item failures."
+    )]
+    fn library_set_custom_metadata(
+        &self,
+        Parameters(request): Parameters<SetCustomMetadataRequest>,
+    ) -> Result<Json<SetCustomMetadataResponse>, ErrorData> {
+        let audit_target = request.id.clone();
+        let response = self.write(
+            "library_set_custom_metadata",
+            &[audit_target],
+            move |state| {
+                let image_id = Self::parse_id(&request.id)?;
+                Self::ensure_images(state, &[image_id])?;
+                if request.values.is_empty() || request.values.len() > 100 {
+                    return Err(invalid("between 1 and 100 custom values are required"));
+                }
+                let mut updates = Vec::with_capacity(request.values.len());
+                for update in &request.values {
+                    let field_id = CustomFieldId::parse(&update.field_id)
+                        .ok_or_else(|| invalid("invalid custom field UUID"))?;
+                    let value = match &update.value {
+                        Value::Null => None,
+                        Value::String(value) => Some(value.clone()),
+                        _ => {
+                            return Err(invalid("custom values must be JSON strings or null"));
+                        }
+                    };
+                    updates.push(CustomFieldValueUpdate {
+                        image_id,
+                        field_id,
+                        value,
+                    });
+                }
+                let result = {
+                    let catalog = &state.catalog;
+                    set_custom_field_values(catalog, &updates)
+                };
+                let report = track_service(state, result, |report| !report.changes.is_empty())?;
+                let changed = report.changes.len();
+                let failed = report.failures.len();
+                let accepted = updates.len().saturating_sub(failed);
+                let response = SetCustomMetadataResponse {
+                    changes: report
+                        .changes
+                        .iter()
+                        .map(|change| CustomMetadataChangeInfo {
+                            image_id: change.image_id.to_string(),
+                            field_id: change.field_id.to_string(),
+                            before: change.before.clone(),
+                            after: change.after.clone(),
+                        })
+                        .collect(),
+                    failures: report
+                        .failures
+                        .iter()
+                        .map(|failure| CustomMetadataFailureInfo {
+                            kind: failure.kind.as_str().to_string(),
+                            image_id: failure.image_id.map(|id| id.to_string()),
+                            field_id: failure.field_id.map(|id| id.to_string()),
+                            message: failure.message.clone(),
+                        })
+                        .collect(),
+                };
+                let field_ids = collection_audit_field(format!(
+                    "field_ids={:?}",
+                    updates
+                        .iter()
+                        .map(|update| update.field_id.to_string())
+                        .collect::<Vec<_>>()
+                ));
+                let detail = format!(
+                    "image={image_id} accepted={accepted} changed={changed} failed={failed}; {field_ids}"
+                );
+                let outcome = if failed == 0 {
+                    AuditOutcome::Success
+                } else if accepted == 0 {
+                    AuditOutcome::Error
+                } else {
+                    AuditOutcome::Partial
+                };
+                Ok(WriteSuccess::with_outcome(response, outcome, Some(detail)))
+            },
+        )?;
+        Ok(Json(response))
     }
 
     /// List virtual folders, smart folders, and projects.
@@ -870,6 +994,30 @@ impl LumenarkMcp {
     }
 }
 
+fn custom_field_info(definition: &CustomFieldDefinition) -> CustomFieldInfo {
+    CustomFieldInfo {
+        id: definition.id.to_string(),
+        name: definition.name.clone(),
+        namespace: definition.namespace.clone(),
+        field_type: definition.field_type.as_str().to_string(),
+        scope: definition.scope.as_str().to_string(),
+    }
+}
+
+fn custom_values(
+    catalog: &Catalog,
+    image_id: ImageId,
+) -> Result<Vec<CustomMetadataValueInfo>, ErrorData> {
+    let fields = custom_metadata_projection(catalog, image_id).map_err(service_error)?;
+    Ok(fields
+        .iter()
+        .map(|field| CustomMetadataValueInfo {
+            definition: custom_field_info(&field.definition),
+            value: field.value.clone(),
+        })
+        .collect())
+}
+
 fn image_summary(image: &ImageRef) -> ImageSummary {
     ImageSummary {
         id: image.id.to_string(),
@@ -1372,6 +1520,7 @@ mod tests {
             adjustments: None,
             keywords: Vec::new(),
             duplicates: Default::default(),
+            comparison: Default::default(),
         };
         let store = ImportJobStore::next_to(&path);
         let first = store.create(&options).unwrap().id;
@@ -2738,5 +2887,127 @@ mod tests {
                         && detail.contains("Trips")
                 })
         }));
+    }
+
+    #[test]
+    fn custom_metadata_tools_round_trip_and_audit_partial_failures() {
+        let (server, ids) = test_server(&["a.jpg"]);
+        let image_id = ids[0];
+        let definition = {
+            let state = server.lock_state().unwrap();
+            state
+                .catalog
+                .create_custom_field(&CustomFieldDefinition::new("Client", "com.example"))
+                .unwrap()
+        };
+        let Json(listed) = server.library_list_custom_fields().unwrap();
+        assert_eq!(listed.fields.len(), 1);
+        assert_eq!(listed.fields[0].id, definition.id.to_string());
+
+        let missing = CustomFieldId::new();
+        let Json(response) = server
+            .library_set_custom_metadata(Parameters(SetCustomMetadataRequest {
+                id: image_id.to_string(),
+                values: vec![
+                    CustomMetadataUpdate {
+                        field_id: definition.id.to_string(),
+                        value: Value::String("Acme".into()),
+                    },
+                    CustomMetadataUpdate {
+                        field_id: missing.to_string(),
+                        value: Value::String("rejected".into()),
+                    },
+                ],
+            }))
+            .unwrap();
+        assert_eq!(response.changes.len(), 1);
+        assert_eq!(response.changes[0].after.as_deref(), Some("Acme"));
+        assert_eq!(response.failures.len(), 1);
+        assert_eq!(response.failures[0].kind, "field_not_found");
+        {
+            let state = server.lock_state().unwrap();
+            let audit = state.catalog.list_audit(1).unwrap();
+            assert_eq!(audit[0].outcome, AuditOutcome::Partial);
+            assert!(
+                !audit[0]
+                    .detail
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("Acme")
+            );
+        }
+
+        let Json(noop) = server
+            .library_set_custom_metadata(Parameters(SetCustomMetadataRequest {
+                id: image_id.to_string(),
+                values: vec![
+                    CustomMetadataUpdate {
+                        field_id: definition.id.to_string(),
+                        value: Value::String("Acme".into()),
+                    },
+                    CustomMetadataUpdate {
+                        field_id: CustomFieldId::new().to_string(),
+                        value: Value::String("rejected".into()),
+                    },
+                ],
+            }))
+            .unwrap();
+        assert!(noop.changes.is_empty());
+        assert_eq!(noop.failures.len(), 1);
+        {
+            let state = server.lock_state().unwrap();
+            let audit = state.catalog.list_audit(1).unwrap();
+            assert_eq!(audit[0].outcome, AuditOutcome::Partial);
+            assert!(
+                audit[0]
+                    .detail
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("accepted=1 changed=0 failed=1")
+            );
+        }
+
+        let Json(values) = server
+            .library_get_custom_metadata(Parameters(GetImageRequest {
+                id: image_id.to_string(),
+            }))
+            .unwrap();
+        assert_eq!(values.fields.len(), 1);
+        assert_eq!(values.fields[0].value.as_deref(), Some("Acme"));
+        let Json(detail) = server
+            .library_get_image(Parameters(GetImageRequest {
+                id: image_id.to_string(),
+            }))
+            .unwrap();
+        assert_eq!(detail.custom_metadata.len(), 1);
+
+        let Json(cleared) = server
+            .library_set_custom_metadata(Parameters(SetCustomMetadataRequest {
+                id: image_id.to_string(),
+                values: vec![CustomMetadataUpdate {
+                    field_id: definition.id.to_string(),
+                    value: Value::Null,
+                }],
+            }))
+            .unwrap();
+        assert_eq!(cleared.changes[0].after, None);
+        let Json(values) = server
+            .library_get_custom_metadata(Parameters(GetImageRequest {
+                id: image_id.to_string(),
+            }))
+            .unwrap();
+        assert_eq!(values.fields[0].value, None);
+
+        assert!(
+            server
+                .library_set_custom_metadata(Parameters(SetCustomMetadataRequest {
+                    id: image_id.to_string(),
+                    values: vec![CustomMetadataUpdate {
+                        field_id: definition.id.to_string(),
+                        value: Value::from(42),
+                    }],
+                }))
+                .is_err()
+        );
     }
 }

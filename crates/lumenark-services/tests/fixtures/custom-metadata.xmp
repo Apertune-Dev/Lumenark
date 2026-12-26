@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Original Lumenark test fixture, licensed under Apache-2.0. See README.md. -->
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Lumenark fixture">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description xmlns:lumenark="https://github.com/Apertune-Dev/Lumenark/ns/1.0/"
+      xmlns:foreign="urn:lumenark:test:foreign"
+      lumenark:Version="1"
+      lumenark:VariantId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      foreign:Keep="yes">
+   <lumenark:CustomMetadata>{"version":1,"future_top_level":"keep","fields":[{"id":"11111111-1111-4111-8111-111111111111","name":"Project","namespace":"org.example","field_type":"text","scope":"catalog","project_id":null,"value":" Acme "},{"id":"22222222-2222-4222-8222-222222222222","name":"Cleared","namespace":"org.example","field_type":"text","scope":"catalog","project_id":null,"value":""},{"id":"33333333-3333-4333-8333-333333333333","name":"client","namespace":"COM.EXAMPLE","field_type":"text","scope":"catalog","project_id":null,"value":"skip"},{"id":"44444444-4444-4444-8444-444444444444","name":"Future","namespace":"org.future","field_type":"future-type","scope":"catalog","project_id":null,"value":"keep","future_property":{"nested":true}}]}</lumenark:CustomMetadata>
+   <foreign:Nested>keep</foreign:Nested>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>

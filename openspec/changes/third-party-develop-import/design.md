@@ -97,12 +97,13 @@ These are parameter mappings, not a promise of identical tone or color rendering
 
 ## Explicit re-import and confirmation
 
-`preview_develop_reimport` reads the selected base variants and returns, per photo, the current graph and metadata, sidecar content hash, native-graph state, and a candidate mapping report/graph. The dialog lists mapped before/after values and every issue before any catalog change. Cancelling performs no writes.
+`preview_develop_reimport` reads the selected base variants and returns, per photo, the current graph, standard and custom metadata, sidecar content hash, native-graph state, and a candidate mapping report/graph. The dialog lists mapped before/after values and every foreign-develop and custom-metadata issue before any catalog change. Cancelling performs no writes.
 
-`reimport_sidecars_confirmed` accepts those previews. It preflights every selected photo and rejects the batch if the current graph, catalog metadata, or sidecar hash differs from the preview. This prevents a changed file or another catalog edit from being overwritten under a stale confirmation.
+`reimport_sidecars_confirmed` accepts those previews. It preflights every selected photo and rejects the batch if the current graph, standard or custom catalog metadata, or sidecar hash differs from the preview. This prevents a changed file or another catalog edit from being overwritten under a stale confirmation. Standard and custom metadata are then re-imported together through the catalog's existing explicit re-import transaction.
 
 After confirmation:
 
+- Standard and custom metadata retain the custom-metadata interchange behavior; custom fields absent from the sidecar remain untouched.
 - Existing native-Lumenark re-import behavior is unchanged.
 - With no native graph, valid foreign fields merge into the current graph. Unrelated catalog edits and all non-mapped graph sections remain unchanged, and a changed graph is saved as a new history step.
 - Unsupported/invalid fields are only reported; they are not applied and are not removed from the source sidecar.

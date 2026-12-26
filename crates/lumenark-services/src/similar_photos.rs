@@ -2,11 +2,11 @@
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-use lumenark_catalog::Catalog;
+use lumenark_catalog::{Catalog, KeptContent};
 use lumenark_core::{ImageId, ImageRef, PerceptualHash};
 
 use crate::error::ServiceError;
@@ -31,47 +31,117 @@ pub struct SimilarPhoto {
     pub id: ImageId,
     /// Whether another file of the group has exactly the same content.
     pub has_same_content: bool,
+    /// Whether the user kept it next to another photo of the group before.
+    pub was_kept: bool,
+}
+
+/// What [`find_similar_photos`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FoundSimilar {
+    pub groups: Vec<SimilarGroup>,
+    /// Photos that are in no group, only because the user decided to keep them and similar ones.
+    pub kept: usize,
 }
 
 /// Find similar photos among `photos`, in their order. Only photos whose hash was calculated before
 /// ([`crate::calculate_perceptual_hashes`]) and files with the same content are found. `None` if it
 /// was cancelled.
+///
+/// Photos that the user wants to keep next to each other are not similar, unless `shows_kept`.
 pub fn find_similar_photos(
     catalog: &Catalog,
     photos: &[ImageRef],
+    shows_kept: bool,
     progress: &ImportProgress,
-) -> Result<Option<Vec<SimilarGroup>>, ServiceError> {
+) -> Result<Option<FoundSimilar>, ServiceError> {
     let known = catalog.perceptual_hashes()?;
     let contents = contents(photos);
     let hashes: Vec<Option<PerceptualHash>> = contents
         .iter()
         .map(|content| known.get(&content[0].file_hash).copied().flatten())
         .collect();
-    let Some(groups) = group(&hashes, progress) else {
+    let decisions = catalog.kept_photos()?;
+    let decisions: Vec<&[KeptContent]> = contents
+        .iter()
+        .map(|content| decisions.of(&content[0].file_hash))
+        .collect();
+    // Whether all of the identical files stay.
+    let keeps_copies = |index: usize| {
+        let count = contents[index].len();
+        let mut kept = decisions[index].iter();
+        count > 1 && kept.any(|kept| kept.files as usize >= count)
+    };
+    let was_left_out: Vec<_> = contents.iter().map(|_| AtomicBool::new(false)).collect();
+    let is_kept = |a: usize, b: usize| {
+        let is_kept = !shows_kept && share_decision(decisions[a], decisions[b]);
+        if is_kept {
+            for index in [a, b] {
+                was_left_out[index].store(true, Ordering::Relaxed);
+            }
+        }
+        is_kept
+    };
+    let Some(groups) = group(&hashes, is_kept, progress) else {
         return Ok(None);
     };
-    let groups = groups.into_iter().filter_map(|group| {
-        let mut photos: Vec<(&ImageRef, bool)> = group
-            .iter()
-            .flat_map(|index| {
-                let files = &contents[*index];
-                files.iter().map(|photo| (*photo, files.len() > 1))
-            })
-            .collect();
+
+    let mut found = FoundSimilar::default();
+    for group in groups {
+        if let [index] = group[..] {
+            let count = contents[index].len();
+            let hides_copies = !shows_kept && keeps_copies(index);
+            if count == 1 || hides_copies {
+                let is_left_out = hides_copies || was_left_out[index].load(Ordering::Relaxed);
+                found.kept += if is_left_out { count } else { 0 };
+                continue;
+            }
+        }
+        // How many contents of the group each decision is about.
+        let mut shared = HashMap::<i64, usize>::new();
+        for kept in group.iter().flat_map(|index| decisions[*index]) {
+            *shared.entry(kept.decision).or_default() += 1;
+        }
+        let mut photos = Vec::new();
+        for index in group {
+            let files = &contents[index];
+            let has_same_content = files.len() > 1;
+            let mut kept = decisions[index].iter();
+            // One of several identical files can be new.
+            let was_kept = if has_same_content {
+                keeps_copies(index)
+            } else {
+                kept.any(|kept| shared[&kept.decision] > 1)
+            };
+            photos.extend(files.iter().map(|photo| {
+                let similar = SimilarPhoto {
+                    id: photo.id,
+                    has_same_content,
+                    was_kept,
+                };
+                (*photo, similar)
+            }));
+        }
         photos.sort_by_key(|(photo, _)| {
             let pixels = u64::from(photo.width) * u64::from(photo.height);
             (Reverse(photo.format.is_raw()), Reverse(pixels))
         });
-        let photos = photos
-            .into_iter()
-            .map(|(photo, has_same_content)| SimilarPhoto {
-                id: photo.id,
-                has_same_content,
-            });
-        let photos: Vec<_> = photos.collect();
-        (photos.len() > 1).then_some(SimilarGroup { photos })
-    });
-    Ok(Some(groups.collect()))
+        let photos = photos.into_iter().map(|(_, similar)| similar).collect();
+        found.groups.push(SimilarGroup { photos });
+    }
+    Ok(Some(found))
+}
+
+/// Whether one decision is about both contents. Both lists are sorted.
+fn share_decision(a: &[KeptContent], b: &[KeptContent]) -> bool {
+    let (mut a, mut b) = (a.iter().peekable(), b.iter().peekable());
+    while let (Some(first), Some(second)) = (a.peek(), b.peek()) {
+        match first.decision.cmp(&second.decision) {
+            std::cmp::Ordering::Less => a.next(),
+            std::cmp::Ordering::Greater => b.next(),
+            std::cmp::Ordering::Equal => return true,
+        };
+    }
+    false
 }
 
 /// The files of each content. Only the first one of several virtual copies counts.
@@ -105,13 +175,21 @@ fn contents(photos: &[ImageRef]) -> Vec<Vec<&ImageRef>> {
 /// the hashes. `None` if it was cancelled.
 ///
 /// The most similar ones are combined first. A group needs one member that is similar to all others.
-/// Otherwise, a series of photos could connect two that have nothing in common.
-fn group(hashes: &[Option<PerceptualHash>], progress: &ImportProgress) -> Option<Vec<Vec<usize>>> {
+/// Otherwise, a series of photos could connect two that have nothing in common. Pairs with `is_kept`
+/// are not similar.
+fn group(
+    hashes: &[Option<PerceptualHash>],
+    is_kept: impl Fn(usize, usize) -> bool + Sync,
+    progress: &ImportProgress,
+) -> Option<Vec<Vec<usize>>> {
     let orientations: Vec<_> = hashes
         .iter()
         .map(|hash| hash.map(|hash| hash.orientations()))
         .collect();
-    let distance = |a: usize, b: usize| hashes[a]?.similar_distance(orientations[b].as_ref()?);
+    let distance = |a: usize, b: usize| {
+        let distance = hashes[a]?.similar_distance(orientations[b].as_ref()?);
+        distance.filter(|_| !is_kept(a, b))
+    };
     let mut pairs = similar_pairs(hashes.len(), distance, progress)?;
     pairs.sort_unstable();
 

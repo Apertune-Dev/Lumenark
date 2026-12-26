@@ -171,6 +171,9 @@ fn test_stdio_phase2_tools_resources_prompts_and_audit() {
     for name in [
         "library_search",
         "library_get_image",
+        "library_list_custom_fields",
+        "library_get_custom_metadata",
+        "library_set_custom_metadata",
         "library_list_folders",
         "library_list_keywords",
         "library_create_folder",

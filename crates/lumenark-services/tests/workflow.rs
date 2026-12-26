@@ -2,14 +2,16 @@
 
 #![allow(clippy::unwrap_used)] // clippy.toml only exempts #[test] functions
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
 use lumenark_catalog::Catalog;
 use lumenark_core::{
-    Adjustments, CameraProfile, ColorSpace, DescriptionTemplate, EditGraph, ExportMetadata, Layer,
-    LensProfile, Mask, MaskCombine, MaskComponent, MaskShape, MetadataChoice, MetadataParts,
-    MixerColor, OutputSharpening, ResizeTarget, SharpenPreset,
+    Adjustments, CameraProfile, ColorSpace, CustomFieldDefinition, CustomFieldValueUpdate,
+    CustomMetadataSelection, DescriptionTemplate, EditGraph, ExportMetadata, Layer, LensProfile,
+    Mask, MaskCombine, MaskComponent, MaskShape, MetadataChoice, MetadataParts, MixerColor,
+    OutputSharpening, ResizeTarget, SharpenPreset,
 };
 use lumenark_image::ImageError;
 use lumenark_services::{
@@ -125,6 +127,7 @@ fn new_photos_start_with_the_profile_of_their_camera() {
         adjustments: None,
         keywords: Vec::new(),
         duplicates: Default::default(),
+        comparison: Default::default(),
     };
     let import = ImportJob::new(&catalog, options).unwrap();
     assert_eq!(import.run(&ImportProgress::default()).unwrap().added, 2);
@@ -997,6 +1000,26 @@ fn metadata_travels_with_exports_and_is_imported_again() {
     let id = session.image_ref().id;
     // Changed in the library while the photo is open.
     catalog.set_rating(&[id], 5).unwrap();
+    let client = catalog
+        .create_custom_field(&CustomFieldDefinition::new("Client", "com.example"))
+        .unwrap();
+    let project = catalog
+        .create_custom_field(&CustomFieldDefinition::new("Project", "org.example"))
+        .unwrap();
+    catalog
+        .set_custom_field_values(&[
+            CustomFieldValueUpdate {
+                image_id: id,
+                field_id: client.id,
+                value: Some("Acme".into()),
+            },
+            CustomFieldValueUpdate {
+                image_id: id,
+                field_id: project.id,
+                value: Some(String::new()),
+            },
+        ])
+        .unwrap();
 
     let export = |name: &str, metadata| {
         let path = dir.path().join(name);
@@ -1019,16 +1042,19 @@ fn metadata_travels_with_exports_and_is_imported_again() {
         assert!(xmp.contains(part), "{part}");
     }
     assert!(!xmp.contains("EditGraph"));
+    assert!(xmp.contains("Client") && xmp.contains("Project"));
     let custom = ExportMetadata {
         choice: MetadataChoice::Custom,
         custom: MetadataParts {
             location: false,
             ..MetadataParts::ALL
         },
+        custom_fields: Default::default(),
     };
     let file = std::fs::read(export("c.jpg", custom)).unwrap();
     let file = String::from_utf8_lossy(&file);
     assert!(file.contains("Forum") && !file.contains("GPS"));
+    assert!(!file.contains("Client") && !file.contains("Project"));
 
     // Another photo application only gets the exported file.
     let other = Catalog::in_memory().unwrap();
@@ -1040,7 +1066,42 @@ fn metadata_travels_with_exports_and_is_imported_again() {
     let time = image.captured_at.unwrap().to_string();
     assert_eq!(time, "2020-02-03 04:05:06");
     assert_eq!(other.keyword_names(image.id).unwrap(), [["Rome"]]);
+    let values = other.custom_field_values(image.id).unwrap();
+    assert_eq!(values[&client.id], "Acme");
+    assert_eq!(values[&project.id], "");
     assert!(other.pending_sidecars(1).unwrap().is_empty());
+
+    let selected = ExportMetadata {
+        choice: MetadataChoice::Custom,
+        custom: MetadataParts::NONE,
+        custom_fields: CustomMetadataSelection {
+            include: true,
+            fields: BTreeSet::from([client.id]),
+        },
+    };
+    let selected_path = export("selected.jpg", selected);
+    let selected_catalog = Catalog::in_memory().unwrap();
+    let selected_session =
+        open_image(Some(&selected_catalog), &Renderer::cpu(), &selected_path).unwrap();
+    let values = selected_catalog
+        .custom_field_values(selected_session.image_ref().id)
+        .unwrap();
+    assert_eq!(values[&client.id], "Acme");
+    assert!(!values.contains_key(&project.id));
+
+    let none = ExportMetadata {
+        choice: MetadataChoice::None,
+        ..ExportMetadata::default()
+    };
+    let none_path = export("none.jpg", none);
+    let none_catalog = Catalog::in_memory().unwrap();
+    let none_session = open_image(Some(&none_catalog), &Renderer::cpu(), &none_path).unwrap();
+    assert!(
+        none_catalog
+            .custom_field_values(none_session.image_ref().id)
+            .unwrap()
+            .is_empty()
+    );
 
     // Sidecars come first, and the photo completes them.
     let text = SIDECAR
@@ -1052,6 +1113,44 @@ fn metadata_travels_with_exports_and_is_imported_again() {
     assert_eq!(session.image_ref().rating, 1);
     let title = session.image_ref().description.title.as_deref();
     assert_eq!(title, Some("Forum"));
+}
+
+#[test]
+fn dng_copy_keeps_original_bytes_regardless_of_custom_metadata_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.dng");
+    std::fs::write(&source, include_bytes!("data/sample-dng.bin")).unwrap();
+    let original = std::fs::read(&source).unwrap();
+    let catalog = Catalog::in_memory().unwrap();
+    let session = open_image(Some(&catalog), &Renderer::cpu(), &source).unwrap();
+    let definition = catalog
+        .create_custom_field(&CustomFieldDefinition::new("Private", "com.example"))
+        .unwrap();
+    catalog
+        .set_custom_field_values(&[CustomFieldValueUpdate {
+            image_id: session.image_ref().id,
+            field_id: definition.id,
+            value: Some("catalog only".into()),
+        }])
+        .unwrap();
+    let destination = dir.path().join("copy.dng");
+    let metadata = ExportMetadata {
+        choice: MetadataChoice::None,
+        ..ExportMetadata::default()
+    };
+    ExportJob::new(
+        Some(&catalog),
+        &session,
+        &destination,
+        OPTIONS,
+        OverwritePolicy::Error,
+    )
+    .unwrap()
+    .with_metadata(metadata)
+    .run(&Renderer::cpu())
+    .unwrap();
+    assert_eq!(std::fs::read(&destination).unwrap(), original);
+    assert_eq!(std::fs::read(&source).unwrap(), original);
 }
 
 #[test]

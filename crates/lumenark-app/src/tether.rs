@@ -464,6 +464,7 @@ impl LumenarkApp {
             adjustments,
             keywords: new_photos.keywords(),
             duplicates: Default::default(),
+            comparison: Default::default(),
         };
         let watch = WatchOptions {
             imports_existing: false,

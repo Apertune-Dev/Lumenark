@@ -101,9 +101,9 @@ pub use capture_time::{NewTime, TimeChange};
 pub use custom_metadata::{
     CustomMetadataBatchReport, CustomMetadataFailure, CustomMetadataFailureKind,
     apply_custom_metadata_template, create_custom_field, create_custom_template,
-    custom_field_definitions, custom_field_values, custom_metadata_templates, delete_custom_field,
-    delete_custom_template, fill_custom_field_values, rename_custom_field, rename_custom_template,
-    set_custom_field_values,
+    custom_field_definitions, custom_field_values, custom_metadata_projection,
+    custom_metadata_templates, delete_custom_field, delete_custom_template,
+    fill_custom_field_values, rename_custom_field, rename_custom_template, set_custom_field_values,
 };
 pub use develop_commands::{
     DevelopCommand, DevelopCommandOutcome, LayerParameter, NewLayer, apply_develop_command,
@@ -134,7 +134,7 @@ pub use import_jobs::{
 };
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
 pub use import_scan::{
-    ImportCandidate, ImportScan, LibraryMatch, MatchKind, ScanOptions, ScanUpdate,
+    ImportCandidate, ImportScan, LibraryMatch, MatchKind, PhotoLook, ScanOptions, ScanUpdate,
 };
 pub use layer_template::{
     LAYER_TEMPLATE_EXTENSION, LayerTemplate, MaskDoubt, PlacedLayers, TemplateImportReport,
@@ -176,8 +176,9 @@ pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
 pub use people::{FoundPeople, PeopleSearch};
 pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
 pub use photo_import::{
-    Destination, DuplicateAction, FailedFile, ImportJob, ImportJobRun, ImportOptions,
-    ImportProgress, ImportReport, ImportSource, ImportedPhoto, find_devices, is_on_camera,
+    Destination, DuplicateAction, FailedFile, ImportComparison, ImportJob, ImportJobRun,
+    ImportOptions, ImportProgress, ImportReport, ImportSource, ImportedPhoto, find_devices,
+    is_on_camera,
 };
 pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
@@ -207,7 +208,7 @@ pub use sidecar::{
     SidecarNaming, SidecarReport, SidecarSettings, preview_develop_reimport, reimport_sidecars,
     reimport_sidecars_confirmed, save_sidecars, write_sidecars,
 };
-pub use similar_photos::{SimilarGroup, SimilarPhoto, find_similar_photos};
+pub use similar_photos::{FoundSimilar, SimilarGroup, SimilarPhoto, find_similar_photos};
 pub use starting_detail::use_starting_detail;
 pub use starting_lens::use_starting_lens;
 pub use step_name::step_names;

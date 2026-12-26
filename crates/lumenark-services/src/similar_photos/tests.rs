@@ -10,7 +10,7 @@ fn hash(bits: std::ops::Range<usize>) -> Option<PerceptualHash> {
 }
 
 fn groups(hashes: &[Option<PerceptualHash>]) -> Vec<Vec<usize>> {
-    let found = group(hashes, &ImportProgress::default()).unwrap();
+    let found = group(hashes, |_, _| false, &ImportProgress::default()).unwrap();
     let all: usize = found.iter().map(Vec::len).sum();
     assert_eq!(all, hashes.len(), "every hash is in one group");
     found.into_iter().filter(|group| group.len() > 1).collect()
@@ -74,7 +74,10 @@ fn test_many_similar_photos() {
 fn test_cancel() {
     let progress = ImportProgress::default();
     progress.cancel();
-    assert_eq!(group(&[hash(0..0), hash(0..1)], &progress), None);
+    assert_eq!(
+        group(&[hash(0..0), hash(0..1)], |_, _| false, &progress),
+        None
+    );
 }
 
 fn photo(catalog: &Catalog, name: &str, size: [u32; 2], file_hash: &str) -> ImageRef {
@@ -107,10 +110,10 @@ fn test_photos_of_the_library() {
 
     let find = |photos: &[ImageRef]| {
         let progress = ImportProgress::default();
-        let groups = find_similar_photos(&catalog, photos, &progress)
+        let found = find_similar_photos(&catalog, photos, false, &progress)
             .unwrap()
             .unwrap();
-        let photos = groups.into_iter().map(|group| group.photos);
+        let photos = found.groups.into_iter().map(|group| group.photos);
         let ids = photos.map(|photos| {
             let ids = photos
                 .iter()
@@ -140,4 +143,56 @@ fn test_photos_of_the_library() {
         find(&[copy.clone(), raw.clone()]),
         [[(raw.id, false), (copy.id, false)]]
     );
+}
+
+#[test]
+fn test_kept_photos_are_not_similar() {
+    let catalog = Catalog::in_memory().unwrap();
+    let burst = ["1.jpg", "2.jpg", "3.jpg"].map(|name| photo(&catalog, name, [6, 4], name));
+    let same = ["a.jpg", "b.jpg"].map(|name| photo(&catalog, name, [6, 4], "same"));
+    for (index, image) in burst.iter().enumerate() {
+        let hash = hash(0..index);
+        catalog.set_perceptual_hash(&image.file_hash, hash).unwrap();
+    }
+    let keep = |photos: &[&ImageRef], earlier: &[&ImageRef]| {
+        let ids = |photos: &[&ImageRef]| photos.iter().map(|photo| photo.id).collect();
+        let group = lumenark_catalog::KeptGroup {
+            photos: ids(photos),
+            earlier: ids(earlier),
+        };
+        catalog.resolve_similar(&[], &[], &[group]).unwrap();
+    };
+    // Whether each photo of the groups was kept before, and the number of photos that are left out.
+    let find = |photos: &[ImageRef], shows_kept: bool| {
+        let progress = ImportProgress::default();
+        let found = find_similar_photos(&catalog, photos, shows_kept, &progress);
+        let found = found.unwrap().unwrap();
+        let groups = found.groups.into_iter().map(|group| {
+            let photos = group.photos.into_iter();
+            photos
+                .map(|photo| (photo.id, photo.was_kept))
+                .collect::<Vec<_>>()
+        });
+        (groups.collect::<Vec<_>>(), found.kept)
+    };
+    let all: Vec<_> = burst.iter().chain(&same).cloned().collect();
+    let [one, two, three] = &burst;
+
+    keep(&[one, two], &[]);
+    assert_eq!(find(&all[..2], false), (vec![], 2));
+    // A new photo is compared with both, and one decision is enough for all of them.
+    let group = vec![(one.id, true), (two.id, true), (three.id, false)];
+    assert_eq!(find(&all[..3], false), (vec![group], 0));
+    keep(&[one, three], &[two]);
+    assert_eq!(find(&all[..3], false), (vec![], 3));
+    let everything = burst.iter().map(|photo| (photo.id, true)).collect();
+    assert_eq!(find(&all[..3], true), (vec![everything], 0));
+
+    keep(&[&same[0], &same[1]], &[]);
+    assert_eq!(find(&all, false), (vec![], 5));
+    let third = photo(&catalog, "c.jpg", [6, 4], "same");
+    let copies = [same[0].clone(), same[1].clone(), third];
+    let (groups, _) = find(&copies, false);
+    assert!(groups[0].iter().all(|(_, was_kept)| !was_kept));
+    assert_eq!(groups[0].len(), 3);
 }

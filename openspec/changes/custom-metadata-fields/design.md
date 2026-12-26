@@ -107,6 +107,10 @@ journals and session undo history cannot be enumerated reliably during migration
 start at zero. The first value or template reference sets the guard to one permanently for this
 phase, including when a value is later cleared or its template is deleted.
 
+Migration 20 adds triggers that mark sidecars pending after custom-value inserts, updates, and
+deletes, and after definition creation, rename, or deletion. Definition changes mark every image;
+value changes mark only the affected variant.
+
 `project_key` is empty for catalog scope and contains the stable project folder ID for a future
 project scope. It avoids SQLite's NULL behavior in unique indexes. Phase 1 writes only empty
 `project_key`/`catalog` rows. Values are relational rows, not a JSON map.
@@ -148,17 +152,43 @@ fill-only catalog primitive rechecks absence inside the write transaction, so a 
 clearing cannot be overwritten by a stale template read. The application-workflows phase will
 connect these changes to `Library` and its existing undo stack.
 
-## Later interchange rules
+## Interchange encoding and conflict behavior
 
-Phase 3 must map field IDs and namespaces explicitly, preserve unknown XMP properties when updating
-existing sidecars, and support export all/none/custom field selection. Sidecar updates must replace
-only explicitly owned properties rather than deleting an entire namespace; dynamic namespaces must
-not require leaked static strings. Embedded exports continue to regenerate metadata from catalog
-state and do not copy unknown source XMP, preserving the existing privacy rule unless a superseding
-ADR explicitly changes it. DNG/original-copy paths must state their metadata behavior without
-rewriting originals. Since values are variant-scoped, a sidecar for a virtual copy must identify
-that variant or remain unwritten; values from one variant must never be written as though they
-belonged to every copy. Original image bytes remain untouched.
+Custom metadata uses the `lumenark:CustomMetadata` XML element with a versioned JSON envelope:
+`{"version":1,"fields":[...]}`. Each field flattens its `CustomFieldDefinition` and adds an
+explicit `value` string or null. The stable UUID, display name, namespace, type, and scope therefore
+remain explicit without dynamic XML namespaces or leaked static strings. Null means unknown and an
+empty string means intentionally cleared.
+
+Sidecars contain all definitions and values for the base variant. Embedded exports contain only
+selected fields with present values. New exports never copy unknown source XMP. DNG/original-copy
+exports remain byte-identical copies and ignore metadata selection. Original image bytes are never
+modified.
+
+The writer replaces exact owned XMP properties rather than the whole Lumenark namespace. Foreign
+XML, unknown Lumenark properties, top-level envelope extensions, and unrecognized field entries are
+preserved. An unsupported envelope version, malformed global structure, or duplicate current stable
+ID fails closed before a sidecar is replaced. Readback verification checks every current projection
+after writing.
+
+Initial import shares the `add_photos` transaction. For the same stable ID, the catalog definition
+wins and a compatible value imports with a conflict report. A different ID with the same normalized
+name, namespace, and scope is skipped and reported; names are never assignment keys. Invalid or
+unsupported entries are reported per field, while database errors roll back the photo and values.
+Explicit re-import changes only entries present in the sidecar: present null clears, absent fields
+remain untouched, and standard plus custom metadata share one transaction.
+
+Virtual copies retain base-variant-only sidecar writing and re-import; copies are skipped rather
+than collapsing values into a shared file. Embedded export uses the current variant ID and values.
+Importing an exported file as a new base variant adopts those values with the new image ID.
+
+ExportMetadata keeps the existing All/None/Custom choice. All selects every available stable ID,
+None selects none, and Custom combines an include switch with a stable-ID set. Selection stays out
+of `MetadataParts`, which `lumenark-image` uses independently for EXIF/MakerNote preservation.
+MCP exposes definition list, variant-value get, and bounded batch set tools using the same service
+projection and validation. Audit outcomes count accepted items, including valid no-ops, rather than
+only changed rows; mixed accepted/rejected batches are partial. Audit details contain counts and
+stable IDs, not value text.
 
 ## Verification
 
@@ -166,6 +196,11 @@ Phase 1 tests cover migrations 16→17 and 17→18, guard initialization and rer
 and Unicode names/values, duplicate names, unknown images/fields, atomic catalog rollback, service
 partial failure, rename/delete with current and historical references, never-referenced deletion,
 variant copying, two-connection removal/restoration, template application, clear/delete/undo/redo
-for absent and empty-string values, missing-definition errors, and reopen persistence. Later phases
-retain separate tests for Unicode search, import presets, unknown-XMP preservation, and export
-all/none/custom behavior.
+for absent and empty-string values, missing-definition errors, and reopen persistence.
+
+Phase 3 tests cover migration 18→19 and trigger scope, fixed-UUID fixture imports, same-ID and
+same-name conflicts, unsupported versions and empty envelopes, unknown XML and envelope entries,
+atomic photo import, explicit re-import, original-file/sidecar integrity, base-variant isolation,
+custom-only export, All/None/selected-ID behavior, byte-identical DNG copies, and MCP round trips
+with partial-failure audits. Phase 2 retains separate tests for Unicode search, import presets, and
+application batch/template workflows.

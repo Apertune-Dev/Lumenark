@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use chrono::{Datelike, NaiveDateTime};
 use lumenark_catalog::{Catalog, Companion, NewFile, NewPhoto};
 use lumenark_core::{
-    DescriptionTemplate, DevelopImportSummary, EditGraph, FolderId, ImageId, ImageRef,
-    compute_file_hash,
+    CustomMetadataIssue, DescriptionTemplate, DevelopImportSummary, EditGraph, FolderId, ImageId,
+    ImageRef, PerceptualHash, compute_file_hash,
 };
 use lumenark_image::photo_info;
 use tracing::{info, warn};
@@ -88,6 +88,18 @@ pub struct ImportOptions {
     /// What the user chose for photos that the library may have already. The keys are paths of
     /// [`crate::ImportCandidate`]s. Without a choice, only files with new content are imported.
     pub duplicates: HashMap<PathBuf, DuplicateAction>,
+    pub comparison: ImportComparison,
+}
+
+/// What comparing new photos with the library before the import has shown, so that nobody has to do it
+/// again. Without it, the import is the same.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportComparison {
+    /// What photos look like, by the hash of their file. `None` if they show too little.
+    pub perceptual_hashes: HashMap<String, Option<PerceptualHash>>,
+    /// Files of the library that the user wants to keep next to a new photo, by the path of its
+    /// [`crate::ImportCandidate`]. Only used for photos with [`DuplicateAction::KeepBoth`].
+    pub kept_with: HashMap<PathBuf, Vec<PathBuf>>,
 }
 
 /// What to do with a photo that the library may have already.
@@ -190,6 +202,8 @@ pub struct ImportReport {
     pub foreign_edits: BTreeMap<String, usize>,
     /// Per-image foreign develop compatibility results.
     pub develop: Vec<DevelopImportSummary>,
+    /// Custom fields that were not applied exactly as their XMP entries described.
+    pub custom_metadata_issues: Vec<CustomMetadataIssue>,
     pub is_cancelled: bool,
 }
 
@@ -347,6 +361,7 @@ impl ImportJob {
                 folders: source_folders(folder, &path),
                 raw: pairs.raw_of(&path),
                 choice: self.options.duplicates.get(&path),
+                kept_with: self.kept_with(&path),
             };
             let imported = self.import_one(&path, origin, progress, report);
             match imported {
@@ -369,6 +384,28 @@ impl ImportJob {
             progress.done.fetch_add(1, Ordering::Relaxed);
         }
         Ok(())
+    }
+
+    /// Photos that the user wants to keep next to the one from this path.
+    fn kept_with(&self, path: &Path) -> &[PathBuf] {
+        let kept_with = self.options.comparison.kept_with.get(path);
+        kept_with.map_or(&[], Vec::as_slice)
+    }
+
+    /// Store what is known from comparing the photo with the library before the import. Nobody misses
+    /// the photo only because this fails. The next search for similar photos finds out again then.
+    fn store_comparison(&self, stored: &Path, file_hash: &str, kept_with: &[PathBuf]) {
+        let hashes = &self.options.comparison.perceptual_hashes;
+        if let Some(hash) = hashes.get(file_hash)
+            && let Err(e) = self.catalog.set_perceptual_hash(file_hash, *hash)
+        {
+            warn!(error = %e, "Failed to store how a photo looks");
+        }
+        if !kept_with.is_empty()
+            && let Err(e) = self.catalog.keep_with(stored, kept_with)
+        {
+            warn!(error = %e, "Failed to store which similar photos to keep");
+        }
     }
 
     fn removes_source(&self) -> bool {
@@ -603,9 +640,9 @@ impl ImportJob {
             let mut found_again = missing.clone();
             found_again.path.clone_from(&stored.path);
             let updated = self.catalog.update_path(&missing.path, &stored.path);
-            updated
-                .map_err(ServiceError::from)
-                .and_then(|()| self.add_to_library(found_again, folders, FoundMetadata::default()))
+            updated.map_err(ServiceError::from).and_then(|()| {
+                self.add_to_library(found_again, folders, FoundMetadata::default(), report)
+            })
         } else if let Some(existing) = with_companion {
             // Only the JPEG was missing.
             photo.path.clone_from(&existing.path);
@@ -614,9 +651,9 @@ impl ImportJob {
                 file_hash: file_hash.clone(),
             };
             let updated = self.catalog.set_companion(&existing.path, &companion);
-            updated
-                .map_err(ServiceError::from)
-                .and_then(|()| self.add_to_library(existing, folders, FoundMetadata::default()))
+            updated.map_err(ServiceError::from).and_then(|()| {
+                self.add_to_library(existing, folders, FoundMetadata::default(), report)
+            })
         } else {
             photo.is_new = true;
             let (width, height) = info.size;
@@ -636,7 +673,7 @@ impl ImportJob {
             found.has_own_description = self.options.template.apply(description, year);
             found.added_keywords.clone_from(&self.options.keywords);
             self.prepare_new_graph(&mut found, image.id, format, &info, [width, height], report);
-            let added = self.add_to_library(image, folders, found);
+            let added = self.add_to_library(image, folders, found, report);
             // Nobody misses a photo only because this is not known.
             if added.is_ok()
                 && let Err(e) = self.catalog.set_focus(&stored.path, &info.focus)
@@ -652,6 +689,8 @@ impl ImportJob {
         }
         reached(Reached::Committed);
         if photo.is_new {
+            let kept_with = if keeps_both { origin.kept_with } else { &[] };
+            self.store_comparison(&photo.path, &file_hash, kept_with);
             report.added += 1;
         } else {
             report.found_again += 1;
@@ -720,12 +759,13 @@ impl ImportJob {
         // From here on, the library needs the file.
         reached(Reached::Committed);
         report.replaced += 1;
+        self.store_comparison(&stored.path, &file_hash, &[]);
         if let Err(e) = self.catalog.set_focus(&stored.path, &info.focus) {
             warn!(error = %e, "Failed to store the autofocus points");
         }
         let mut replaced = existing;
         replaced.path.clone_from(&stored.path);
-        self.add_to_library(replaced, folders, FoundMetadata::default())?;
+        self.add_to_library(replaced, folders, FoundMetadata::default(), report)?;
         Ok(ImportedFile {
             photo: LibraryPhoto {
                 path: stored.path.clone(),
@@ -754,7 +794,7 @@ impl ImportJob {
             is_new: false,
             is_chosen: false,
         };
-        self.add_to_library(existing, folders, FoundMetadata::default())?;
+        self.add_to_library(existing, folders, FoundMetadata::default(), report)?;
         report.duplicates += 1;
         Ok(ImportedFile {
             photo,
@@ -770,7 +810,11 @@ impl ImportJob {
         image: ImageRef,
         folders: Vec<String>,
         found: FoundMetadata,
+        report: &mut ImportReport,
     ) -> Result<(), ServiceError> {
+        report
+            .custom_metadata_issues
+            .extend(found.custom_metadata_issues.iter().cloned());
         let mut subfolders: Vec<_> = self.options.new_folder.iter().cloned().collect();
         if self.options.recreate_folders {
             subfolders.extend(folders);
@@ -785,8 +829,12 @@ impl ImportJob {
             added_edits: found.added_edits,
             start: found.start,
             start_lens: found.start_lens,
+            custom_metadata: found.custom_metadata,
         };
-        self.catalog.add_photos(&[photo], self.options.folder)?;
+        let imported = self
+            .catalog
+            .add_photos_with_custom_metadata(&[photo], self.options.folder)?;
+        report.custom_metadata_issues.extend(imported.issues);
         Ok(())
     }
 
@@ -983,6 +1031,8 @@ struct Origin<'a> {
     raw: Option<&'a LibraryPhoto>,
     /// What the user chose if the library may have it already.
     choice: Option<&'a DuplicateAction>,
+    /// See [`ImportComparison::kept_with`].
+    kept_with: &'a [PathBuf],
 }
 
 /// What a file will be once it is stored.
@@ -1188,11 +1238,13 @@ fn remove_source(source: &Path, stored: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use image::{Rgb, RgbImage};
-    use lumenark_core::Folder;
+    use lumenark_core::{
+        CustomFieldDefinition, CustomFieldValueUpdate, CustomMetadataIssueKind, Folder,
+        PhotoFilter, Place,
+    };
 
     use super::*;
     use crate::library::Library;
-    use lumenark_core::{PhotoFilter, Place};
 
     struct Setup {
         dir: tempfile::TempDir,
@@ -1241,6 +1293,7 @@ mod tests {
                 adjustments: None,
                 keywords: Vec::new(),
                 duplicates: HashMap::new(),
+                comparison: ImportComparison::default(),
             }
         }
 
@@ -2014,6 +2067,7 @@ mod tests {
             folders: Vec::new(),
             raw: None,
             choice: None,
+            kept_with: &[],
         };
         assert!(matches!(
             job.import_file(&source, origin, &progress, &mut ImportReport::default()),
@@ -2208,5 +2262,76 @@ mod tests {
         let left = setup.catalog.photos_without_description(None, 9).unwrap();
         assert_eq!(left[0].1, paths[1]);
         assert!(setup.catalog.pending_sidecars(1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn custom_xmp_imports_atomically_and_preserves_source_files() {
+        let setup = Setup::new();
+        let photo = setup.photo("in/custom.png", 7);
+        let sidecar = setup.path("in/custom.png.xmp");
+        let original_photo = std::fs::read(&photo).unwrap();
+        let existing = setup
+            .catalog
+            .create_custom_field(&CustomFieldDefinition::new("Client", "com.example"))
+            .unwrap();
+        let id_of = |id| lumenark_core::CustomFieldId::parse(id).unwrap();
+        let valid = id_of("11111111-1111-4111-8111-111111111111");
+        let cleared = id_of("22222222-2222-4222-8222-222222222222");
+        let conflict = id_of("33333333-3333-4333-8333-333333333333");
+        let future = id_of("44444444-4444-4444-8444-444444444444");
+        std::fs::write(
+            &sidecar,
+            include_str!("../tests/fixtures/custom-metadata.xmp"),
+        )
+        .unwrap();
+        let original_sidecar = std::fs::read(&sidecar).unwrap();
+
+        let report = setup.import(setup.options("in"));
+        assert_eq!(report.added, 1, "{report:?}");
+        assert_eq!(report.custom_metadata_issues.len(), 2);
+        assert!(report.custom_metadata_issues.iter().any(|issue| {
+            issue.kind == CustomMetadataIssueKind::DefinitionConflict
+                && issue.field_id == Some(conflict)
+        }));
+        assert!(report.custom_metadata_issues.iter().any(|issue| {
+            issue.kind == CustomMetadataIssueKind::UnsupportedDefinition
+                && issue.field_id == Some(future)
+        }));
+        let id = setup.catalog.find_by_path(&photo).unwrap().unwrap().id;
+        let values = setup.catalog.custom_field_values(id).unwrap();
+        assert_eq!(values[&valid], "Acme");
+        assert_eq!(values[&cleared], "");
+        assert!(!values.contains_key(&conflict));
+        assert!(!values.contains_key(&future));
+        assert!(!values.contains_key(&existing.id));
+        assert_eq!(std::fs::read(&photo).unwrap(), original_photo);
+        assert_eq!(std::fs::read(&sidecar).unwrap(), original_sidecar);
+
+        setup
+            .catalog
+            .set_custom_field_values(&[CustomFieldValueUpdate {
+                image_id: id,
+                field_id: valid,
+                value: Some("Changed".into()),
+            }])
+            .unwrap();
+        let written = sidecar::write_sidecars(
+            &setup.catalog,
+            sidecar::SidecarNaming::WithExtension,
+            &AtomicBool::new(false),
+            None,
+        )
+        .unwrap();
+        assert_eq!(written.written, 1);
+        assert!(written.failed.is_empty() && written.unread.is_empty());
+        let updated = std::fs::read_to_string(&sidecar).unwrap();
+        assert!(updated.contains("future-type") && updated.contains("future_property"));
+        assert!(updated.contains("<foreign:Nested>keep</foreign:Nested>"));
+        let parsed = crate::xmp::read(&updated).unwrap();
+        assert!(parsed.custom.issues.iter().any(|issue| {
+            issue.kind == CustomMetadataIssueKind::UnsupportedDefinition
+                && issue.field_id == Some(future)
+        }));
+        assert_eq!(std::fs::read(&photo).unwrap(), original_photo);
     }
 }

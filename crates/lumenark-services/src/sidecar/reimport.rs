@@ -6,10 +6,12 @@ use std::path::PathBuf;
 
 use lumenark_catalog::{Catalog, HistorySave, PhotoMetadata};
 use lumenark_core::{
-    DevelopMappingOutcome, EditGraph, ImageId, map_lightroom_global, skipped_lightroom_global,
+    CustomMetadataField, CustomMetadataIssue, DevelopMappingOutcome, EditGraph, ImageId,
+    map_lightroom_global, skipped_lightroom_global,
 };
 use lumenark_image::photo_info;
 
+use crate::custom_metadata::custom_metadata_projection;
 use crate::error::ServiceError;
 use crate::history::History;
 use crate::photo_import::FailedFile;
@@ -26,11 +28,15 @@ pub struct DevelopReimportPreview {
     pub native_graph: Option<EditGraph>,
     /// The foreign mapping and its compatibility report, if foreign properties exist.
     pub develop: Option<DevelopMappingOutcome>,
+    /// Custom entries that were not applied exactly as their XMP entries described.
+    pub custom_metadata_issues: Vec<CustomMetadataIssue>,
     sidecar_path: PathBuf,
     sidecar_hash: String,
     current_graph: EditGraph,
     current_metadata: PhotoMetadata,
+    current_custom: Vec<CustomMetadataField>,
     metadata: PhotoMetadata,
+    custom: Vec<CustomMetadataField>,
 }
 
 /// The result of reading sidecars before asking the user for confirmation.
@@ -71,6 +77,8 @@ pub fn preview_develop_reimport(
         if is_of_other_copy(&image, &sidecar) && sidecar.metadata.edits.take().is_some() {
             report.edits_of_others += 1;
         }
+        let custom = sidecar.custom.fields.clone();
+        let custom_metadata_issues = sidecar.custom.issues.clone();
         let mut metadata = sidecar.metadata.clone();
         // Like when importing it. Failure to decode the photo does not erase
         // the description already in the catalog.
@@ -87,16 +95,20 @@ pub fn preview_develop_reimport(
             }
         });
         let current_metadata = metadata_of(Some(catalog), (&image, &graph))?;
+        let current_custom = custom_metadata_projection(catalog, *id)?;
         report.photos.push(DevelopReimportPreview {
             image_id: *id,
             path: image.path.clone(),
             native_graph,
             develop,
+            custom_metadata_issues,
             sidecar_path,
             sidecar_hash,
             current_graph: graph,
             current_metadata,
+            current_custom,
             metadata,
+            custom,
         });
     }
     Ok(report)
@@ -120,9 +132,11 @@ pub fn reimport_sidecars_confirmed(
         }
         let (image, graph) = catalog.get_image(item.image_id)?;
         let current_metadata = metadata_of(Some(catalog), (&image, &graph))?;
+        let current_custom = custom_metadata_projection(catalog, item.image_id)?;
         if image.path != item.path
             || graph != item.current_graph
             || current_metadata != item.current_metadata
+            || current_custom != item.current_custom
             || !sidecar_is_current(item)?
         {
             return Err(ServiceError::ReimportChanged(item.path.clone()));
@@ -150,7 +164,12 @@ pub fn reimport_sidecars_confirmed(
                 )?;
             }
         }
-        catalog.replace_metadata(item.image_id, &item.metadata)?;
+        report
+            .custom_metadata_issues
+            .extend(item.custom_metadata_issues.iter().cloned());
+        let imported =
+            catalog.replace_metadata_with_custom(item.image_id, &item.metadata, &item.custom)?;
+        report.custom_metadata_issues.extend(imported.issues);
         if let Some(outcome) = &item.develop {
             let applied = outcome.report.applicable && outcome.report.has_mapped_fields();
             report

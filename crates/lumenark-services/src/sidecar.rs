@@ -13,13 +13,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 use lumenark_catalog::{Catalog, PendingSidecar, PhotoMetadata};
-use lumenark_core::{DevelopImportSummary, EditGraph, Flag, ImageFormat, ImageId, ImageRef};
+use lumenark_core::{
+    CustomMetadataField, CustomMetadataIssue, DevelopImportSummary, EditGraph, Flag, ImageFormat,
+    ImageId, ImageRef,
+};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 
+use crate::custom_metadata::custom_metadata_projection;
 use crate::error::ServiceError;
 use crate::photo_import::FailedFile;
-use crate::xmp::{Sidecar, contains_description, read, update};
+use crate::xmp::{Sidecar, contains_description, read, update_with_custom};
 
 pub use reimport::{
     DevelopReimportPreview, DevelopReimportPreviewReport, preview_develop_reimport,
@@ -95,6 +99,8 @@ pub struct ReimportReport {
     pub edits_of_others: usize,
     /// Foreign develop compatibility results for the re-imported photos.
     pub develop: Vec<DevelopImportSummary>,
+    /// Custom entries that were not applied exactly as written.
+    pub custom_metadata_issues: Vec<CustomMetadataIssue>,
     pub failed: Vec<FailedFile>,
 }
 
@@ -451,17 +457,23 @@ fn write_photo(
         return Err(ServiceError::PhotoMissing);
     }
     let metadata = metadata_of(Some(catalog), photo)?;
+    let custom = custom_metadata_projection(catalog, pending.image)?;
+    let has_custom = custom.iter().any(|field| field.value.is_some());
     let mut targets = find(path);
     if !pending.is_known {
         for target in &targets {
             let sidecar = read_file(target)?;
-            if sidecar.has_unreadable_edits() || has_more(&sidecar.metadata, &metadata) {
+            if sidecar.has_unreadable_edits()
+                || !sidecar.custom.issues.is_empty()
+                || has_more(&sidecar.metadata, &metadata)
+                || custom_has_more(&sidecar.custom.fields, &custom)
+            {
                 return Err(ServiceError::UnreadSidecar(target.clone()));
             }
         }
     }
     if targets.is_empty() {
-        if metadata.is_empty() && !catalog.has_own_description(pending.image)? {
+        if metadata.is_empty() && !has_custom && !catalog.has_own_description(pending.image)? {
             return Ok(None);
         }
         targets.push(name_for(path, naming));
@@ -473,7 +485,7 @@ fn write_photo(
             Err(e) if e.kind() == ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         };
-        let text = update(existing.as_deref(), &metadata, pending.image)?;
+        let text = update_with_custom(existing.as_deref(), &metadata, pending.image, &custom)?;
         if existing.is_none_or(|existing| existing != text) {
             replace(&target, &text)?;
             written += 1;
@@ -502,6 +514,21 @@ fn has_more(file: &PhotoMetadata, catalog: &PhotoMetadata) -> bool {
     let is_unedited = file.edits.is_none() || edits(file) == edits(catalog);
     let has_same = is_unrated && is_unlabeled && is_unflagged && is_unedited;
     !has_same || !file.keywords.iter().all(is_known) || !contains_description(catalog, file)
+}
+
+/// Whether a sidecar has custom values or display metadata that the catalog does not contain.
+fn custom_has_more(file: &[CustomMetadataField], catalog: &[CustomMetadataField]) -> bool {
+    file.iter().any(|incoming| {
+        if incoming.value.is_none() {
+            return false;
+        }
+        let current = catalog
+            .iter()
+            .find(|current| current.definition.id == incoming.definition.id);
+        current.is_none_or(|current| {
+            incoming.value != current.value || incoming.definition != current.definition
+        })
+    })
 }
 
 /// What the catalog knows about a photo.
@@ -547,11 +574,12 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use lumenark_catalog::HistorySave;
-    use lumenark_core::ColorLabel;
+    use lumenark_core::{ColorLabel, CustomFieldDefinition, CustomFieldValueUpdate};
 
     use crate::history::History;
 
     use super::*;
+    use crate::xmp::update;
 
     struct Setup {
         dir: tempfile::TempDir,
@@ -957,6 +985,38 @@ mod tests {
     }
 
     #[test]
+    fn custom_metadata_changes_also_stale_a_preview() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        let definition = setup
+            .catalog
+            .create_custom_field(&CustomFieldDefinition::new("Client", "com.example"))
+            .unwrap();
+        let update = |value: &str| CustomFieldValueUpdate {
+            image_id: id,
+            field_id: definition.id,
+            value: Some(value.into()),
+        };
+        setup
+            .catalog
+            .set_custom_field_values(&[update("Sidecar")])
+            .unwrap();
+        assert_eq!(setup.write(LONG).written, 1);
+        let preview = preview_develop_reimport(&setup.catalog, &[id]).unwrap();
+        setup
+            .catalog
+            .set_custom_field_values(&[update("Catalog edit")])
+            .unwrap();
+
+        let error = reimport_sidecars_confirmed(&setup.catalog, &preview).unwrap_err();
+        assert!(matches!(error, ServiceError::ReimportChanged(_)));
+        assert_eq!(
+            setup.catalog.custom_field_values(id).unwrap()[&definition.id],
+            "Catalog edit"
+        );
+    }
+
+    #[test]
     fn native_graph_wins_over_foreign_mapping_during_reimport() {
         let setup = Setup::new();
         let id = setup.photo("a.cr3");
@@ -1115,5 +1175,99 @@ mod tests {
         let description = setup.read("a.cr3.xmp").description;
         assert_eq!(description.creator.as_deref(), Some(""));
         assert_eq!(setup.write(LONG).written, 0);
+    }
+
+    #[test]
+    fn custom_sidecars_round_trip_without_touching_originals_or_other_variants() {
+        let setup = Setup::new();
+        let id = setup.photo("a.cr3");
+        let photo_path = setup.path("a.cr3");
+        let sidecar_path = setup.path("a.cr3.xmp");
+        let original = std::fs::read(&photo_path).unwrap();
+        let definition = setup
+            .catalog
+            .create_custom_field(&CustomFieldDefinition::new("Client", "com.example"))
+            .unwrap();
+        let value = |value: &str| CustomFieldValueUpdate {
+            image_id: id,
+            field_id: definition.id,
+            value: Some(value.into()),
+        };
+        setup
+            .catalog
+            .set_custom_field_values(&[value("Acme")])
+            .unwrap();
+        let report = setup.write(LONG);
+        assert_eq!(report.written, 1);
+        assert!(report.failed.is_empty() && report.unread.is_empty());
+        assert_eq!(std::fs::read(&photo_path).unwrap(), original);
+
+        // A later Lumenark write keeps an unrelated description and namespace byte-for-byte.
+        let foreign = std::fs::read_to_string(&sidecar_path)
+            .unwrap()
+            .replace(
+                "</rdf:RDF>",
+                "<rdf:Description xmlns:foreign=\"urn:foreign\" foreign:Keep=\"yes\"><foreign:Nested>keep</foreign:Nested></rdf:Description></rdf:RDF>",
+            );
+        std::fs::write(&sidecar_path, foreign).unwrap();
+        setup
+            .catalog
+            .set_custom_field_values(&[value("Changed")])
+            .unwrap();
+        assert_eq!(setup.write(LONG).written, 1);
+        let written = std::fs::read_to_string(&sidecar_path).unwrap();
+        assert!(written.contains("foreign:Keep=\"yes\""));
+        assert!(written.contains("<foreign:Nested>keep</foreign:Nested>"));
+
+        // Explicit re-import restores the sidecar value, but a field absent from it is untouched.
+        let later = setup
+            .catalog
+            .create_custom_field(&CustomFieldDefinition::new("Later", "org.example"))
+            .unwrap();
+        setup
+            .catalog
+            .set_custom_field_values(&[CustomFieldValueUpdate {
+                image_id: id,
+                field_id: later.id,
+                value: Some("keep".into()),
+            }])
+            .unwrap();
+        let report = reimport_sidecars(&setup.catalog, &[id]).unwrap();
+        assert_eq!(report.replaced, [id]);
+        assert!(report.custom_metadata_issues.is_empty());
+        let values = setup.catalog.custom_field_values(id).unwrap();
+        assert_eq!(values[&definition.id], "Changed");
+        assert_eq!(values[&later.id], "keep");
+
+        // The sidecar contains Changed after the last write, so edit the catalog once more before
+        // checking restoration. Virtual copies never read or write the base variant's sidecar.
+        setup
+            .catalog
+            .set_custom_field_values(&[value("Catalog edit")])
+            .unwrap();
+        let report = reimport_sidecars(&setup.catalog, &[id]).unwrap();
+        assert_eq!(report.replaced, [id]);
+        assert_eq!(
+            setup.catalog.custom_field_values(id).unwrap()[&definition.id],
+            "Changed"
+        );
+        let copy = setup.catalog.create_variant(id).unwrap().id;
+        setup
+            .catalog
+            .set_custom_field_values(&[CustomFieldValueUpdate {
+                image_id: copy,
+                field_id: definition.id,
+                value: Some("copy".into()),
+            }])
+            .unwrap();
+        let saved = save_sidecars(&setup.catalog, &[copy], LONG).unwrap();
+        assert_eq!(saved.copies, 1);
+        let reimported = reimport_sidecars(&setup.catalog, &[copy]).unwrap();
+        assert_eq!(reimported.without_sidecar, 1);
+        assert_eq!(
+            setup.catalog.custom_field_values(copy).unwrap()[&definition.id],
+            "copy"
+        );
+        assert_eq!(std::fs::read(&photo_path).unwrap(), original);
     }
 }

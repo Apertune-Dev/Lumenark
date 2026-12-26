@@ -342,7 +342,7 @@ impl LumenarkApp {
             output_sharpening: self.settings.output_sharpening(),
             overwrite_policy: self.settings.export_overwrite_policy,
             watermark: self.export_watermark(),
-            metadata: self.settings.export_metadata,
+            metadata: self.settings.export_metadata.clone(),
         };
         let items = self.export_state.start(is_retry);
         let count = items.len();

@@ -1783,8 +1783,8 @@ misinterpret process versions, local corrections, or unknown future properties.
    imports leave catalog entries unchanged.
 3. **Explicit confirmed re-import:** a preview lists mapped before/after values and every
    unsupported or invalid property. Confirmation is bound to the sidecar content hash and current
-   catalog graph and metadata; stale previews are rejected before writes. Confirmed mappings merge
-   only their corresponding global controls and enter the existing history.
+   catalog graph and standard/custom metadata; stale previews are rejected before writes. Confirmed
+   mappings merge only their corresponding global controls and enter the existing history.
 4. **Honest reports:** source, mapping version, process/application versions, and assumptions are
    reported. Invalid, duplicate, out-of-range, and unsupported fields are skipped per field and
    remain in the source XMP. Parameter mapping does not claim pixel-identical rendering.
