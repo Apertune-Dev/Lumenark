@@ -2,16 +2,19 @@
 //!
 //! The catalog and the files decide what happened, not the record. That only says where to look.
 
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{ErrorKind, Read};
 
 use lumenark_core::ImportJobId;
 
 use super::camera::OpenCamera;
+use super::files::read_content;
 use super::*;
 use crate::import::jobs::{
     ImportFileResult, ImportFileState, ImportJobState, ImportJobStore, RemovingStep,
     StoredImportJob, StoredPath, StoredProblem,
 };
+use crate::metadata::sidecar;
 
 /// A stored import that is ready to run on another thread.
 pub struct ImportJobRun {
