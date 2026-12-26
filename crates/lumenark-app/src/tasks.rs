@@ -13,7 +13,7 @@ use lumenark_ai::ProviderConfig;
 use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_services::{
     BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, FileSearchReport, FoundPeople,
-    FoundRepairs, ImportReport, ImportSource, LoadedImportJobs, LoadedPhoto, PlacedLayers, Plugin,
+    FoundRepairs, ImportSource, LoadedImportJobs, LoadedPhoto, PlacedLayers, Plugin,
     RepairCopyReport, RestoreReport, SavedSidecars, ServiceError, SidecarReport, StoredImportJob,
     TemplateReport,
 };
@@ -44,7 +44,6 @@ pub enum TaskResult {
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
     Exported(Result<BatchExportReport, TaskError>),
-    Imported(Result<ImportReport, TaskError>),
     /// An import that is recorded has ended, for any reason.
     ImportStopped(Result<Box<StoredImportJob>, TaskError>),
     /// The recorded imports.

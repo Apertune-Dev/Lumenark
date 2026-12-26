@@ -6,6 +6,7 @@ use std::io::ErrorKind;
 
 use lumenark_core::ImportJobId;
 
+use super::camera::OpenCamera;
 use super::*;
 use crate::import_jobs::{
     ImportFileResult, ImportFileState, ImportJobState, ImportJobStore, RemovingStep,
@@ -17,11 +18,27 @@ pub struct ImportJobRun {
     import: ImportJob,
 }
 
+/// Where the files come from while the import runs.
+enum Source<'a> {
+    Folder(&'a Path),
+    Camera(OpenCamera<'a>),
+}
+
+/// A file that the library has now.
+pub(super) struct Imported {
+    pub result: ImportFileResult,
+    /// `None` if the library had it already.
+    pub stored: Option<StoredWithSidecars>,
+    /// Whether an earlier run of the import did it.
+    pub is_earlier: bool,
+}
+
 impl ImportJobStore {
-    /// Prepare to run a job, or to continue it. Fails if its source or destination is missing.
+    /// Prepare to run a job, or to continue it. Fails if its source, for example the camera, or its
+    /// destination is missing.
     pub fn start(&self, catalog: &Catalog, id: ImportJobId) -> Result<ImportJobRun, ServiceError> {
-        let active = self.activate(catalog, id)?;
-        let options = active.job().options.to_options();
+        let (active, source) = self.activate(catalog, id)?;
+        let options = active.job().options.to_options(source);
         let mut import = ImportJob::new(catalog, options)?;
         import.active = Some(RefCell::new(active));
         Ok(ImportJobRun { import })
@@ -37,13 +54,24 @@ impl ImportJobRun {
         let active = self.import.active.take().ok_or(ServiceError::JobMissing)?;
         let active = active.into_inner();
         let (state, problem) = match &result {
-            Ok(()) if progress.is_interrupted() => (ImportJobState::Interrupted, None),
-            Ok(()) if progress.is_cancelled() => (ImportJobState::Cancelled, None),
+            Ok(()) | Err(ServiceError::Cancelled) if progress.is_interrupted() => {
+                (ImportJobState::Interrupted, None)
+            }
+            Ok(()) | Err(ServiceError::Cancelled) if progress.is_cancelled() => {
+                (ImportJobState::Cancelled, None)
+            }
             Ok(()) => (ImportJobState::Completed, None),
             Err(
                 e @ (ServiceError::SourceMissing(_)
                 | ServiceError::DestinationMissing(_)
-                | ServiceError::JobStore(_)),
+                | ServiceError::JobStore(_)
+                | ServiceError::CameraMissing(_)
+                | ServiceError::CameraPhotosMissing(_)
+                | ServiceError::CameraDisconnected
+                | ServiceError::CameraLocked
+                | ServiceError::CameraInUse
+                | ServiceError::CameraNotAllowed
+                | ServiceError::Camera(_)),
             ) => (ImportJobState::Interrupted, Some(e.to_string())),
             Err(e) => (ImportJobState::Failed, Some(e.to_string())),
         };
@@ -65,24 +93,19 @@ impl ImportJob {
         }
     }
 
-    fn active(&self) -> Result<&RefCell<ActiveJob>, ServiceError> {
+    pub(super) fn active(&self) -> Result<&RefCell<ActiveJob>, ServiceError> {
         self.active.as_ref().ok_or(ServiceError::JobMissing)
     }
 
     fn import_recorded(&self, progress: &ImportProgress) -> Result<(), ServiceError> {
-        let ImportSource::Folder(folder) = &self.options.source else {
-            return Err(ServiceError::CameraNotResumable);
+        let source = match &self.options.source {
+            ImportSource::Folder(folder) => {
+                self.find_in_folder(folder, progress)?;
+                Source::Folder(folder)
+            }
+            ImportSource::Camera(camera) => Source::Camera(self.open_camera(camera, progress)?),
         };
         let active = self.active()?;
-        if active.borrow().job().files.is_none() {
-            let found = find_at_source(folder, self.options.include_subfolders, progress)?;
-            if progress.is_cancelled() {
-                // The list is not complete.
-                return Ok(());
-            }
-            let mut active = active.borrow_mut();
-            active.set_files(found.files, found.unsupported, found.failed)?;
-        }
         let files = active.borrow().job().files.clone().unwrap_or_default();
         let paths: Vec<_> = files.iter().map(|file| file.path.0.clone()).collect();
         let mut pairs = ImportedPairs::new(&paths, self.options.combines_pairs);
@@ -109,11 +132,19 @@ impl ImportJob {
             active.borrow().job().check_available()?;
             let step = active.borrow_mut().begin(index)?;
             let origin = Origin {
-                folders: source_folders(folder, path),
+                folders: match &source {
+                    Source::Folder(folder) => source_folders(folder, path),
+                    Source::Camera(camera) => camera.folders(path),
+                },
                 raw: pairs.raw_of(path),
                 choice: self.options.duplicates.get(path),
             };
-            let result = self.import_file_recorded(path, origin, step, progress);
+            let result = match &source {
+                Source::Folder(_) => self.import_from_folder(path, origin, step, progress),
+                Source::Camera(camera) => {
+                    self.import_from_camera(camera, path, origin, step, progress)
+                }
+            };
             let mut active = active.borrow_mut();
             match result {
                 Ok(result) => {
@@ -123,8 +154,11 @@ impl ImportJob {
                 Err(e @ ServiceError::JobStore(_)) => return Err(e),
                 Err(ServiceError::Cancelled) => break,
                 Err(e) => {
-                    // The file stays interrupted if a drive is gone.
+                    // The file stays interrupted if a drive or the camera is gone.
                     active.job().check_available()?;
+                    if matches!(&source, Source::Camera(camera) if camera.is_lost(&e)) {
+                        return Err(ServiceError::CameraDisconnected);
+                    }
                     warn!(path = %path.display(), error = %e, "Failed to import");
                     let (reason, step) = (e.to_string(), active.step()?);
                     active.finish_file(ImportFileState::Failed { reason, step })?;
@@ -135,41 +169,38 @@ impl ImportJob {
         Ok(())
     }
 
-    fn import_file_recorded(
+    /// Make a list of the files to import, unless there is one.
+    fn find_in_folder(&self, folder: &Path, progress: &ImportProgress) -> Result<(), ServiceError> {
+        let active = self.active()?;
+        if active.borrow().job().files.is_some() {
+            return Ok(());
+        }
+        let found = find_at_source(folder, self.options.include_subfolders, progress)?;
+        if progress.is_cancelled() {
+            // The list is not complete.
+            return Err(ServiceError::Cancelled);
+        }
+        let mut active = active.borrow_mut();
+        active.set_files(found.files, found.unsupported, found.failed)
+    }
+
+    fn import_from_folder(
         &self,
         source: &Path,
         origin: Origin<'_>,
         step: Option<ImportStep>,
         progress: &ImportProgress,
     ) -> Result<ImportFileResult, ServiceError> {
-        let mut report = ImportReport::default();
-        let earlier = match step {
+        let step = match step {
             Some(ImportStep::Removing(step)) => return self.finish_removal(source, step, progress),
-            Some(ImportStep::Storing(step)) => {
-                self.finish_storing(source, &origin, step, progress, &mut report)?
-            }
+            Some(ImportStep::Storing(step)) => Some(step),
             None => None,
         };
-        let is_earlier = earlier.is_some();
-        let imported = match earlier {
-            Some(imported) => imported,
-            None => self.import_one(source, origin, progress, &mut report)?,
-        };
-        let ImportedFile {
-            photo,
+        let Imported {
+            mut result,
             stored,
-            outcome,
-        } = imported;
-        let mut result = ImportFileResult {
-            outcome,
-            photo: StoredPath(photo.path),
-            stored: stored.as_ref().map(|stored| stored.path.as_path().into()),
-            is_chosen: photo.is_chosen,
-            has_sidecar: report.with_sidecar > 0,
-            failed_sidecars: into_problems(&mut report.failed_sidecars),
-            foreign_edits: report.foreign_edits.keys().cloned().collect(),
-            not_removed: Vec::new(),
-        };
+            is_earlier,
+        } = self.import_local(source, origin, step, progress)?;
         let Some(stored) = stored.filter(|_| self.removes_source()) else {
             return Ok(result);
         };
@@ -185,9 +216,51 @@ impl ImportJob {
             // The source could be another card with the same file names now.
             return self.finish_removal(source, step, progress);
         }
+        let mut report = ImportReport::default();
         remove_with_sidecars(source.to_path_buf(), stored, &mut report);
         result.not_removed = into_problems(&mut report.not_removed);
         Ok(result)
+    }
+
+    /// Import a file on this computer, but leave it where it is. `step` is what an earlier run was
+    /// going to do.
+    pub(super) fn import_local(
+        &self,
+        source: &Path,
+        origin: Origin<'_>,
+        step: Option<StoringStep>,
+        progress: &ImportProgress,
+    ) -> Result<Imported, ServiceError> {
+        let mut report = ImportReport::default();
+        let earlier = match step {
+            Some(step) => self.finish_storing(source, &origin, step, progress, &mut report)?,
+            None => None,
+        };
+        let is_earlier = earlier.is_some();
+        let imported = match earlier {
+            Some(imported) => imported,
+            None => self.import_one(source, origin, progress, &mut report)?,
+        };
+        let ImportedFile {
+            photo,
+            stored,
+            outcome,
+        } = imported;
+        let result = ImportFileResult {
+            outcome,
+            photo: StoredPath(photo.path),
+            stored: stored.as_ref().map(|stored| stored.path.as_path().into()),
+            is_chosen: photo.is_chosen,
+            has_sidecar: report.with_sidecar > 0,
+            failed_sidecars: into_problems(&mut report.failed_sidecars),
+            foreign_edits: report.foreign_edits.keys().cloned().collect(),
+            not_removed: Vec::new(),
+        };
+        Ok(Imported {
+            result,
+            stored,
+            is_earlier,
+        })
     }
 
     /// Find out whether the library got the file before the import was interrupted, and do the rest
@@ -284,8 +357,7 @@ impl ImportJob {
             return Ok(result);
         };
         let mut left = Vec::new();
-        let is_stored =
-            self.catalog.has_file(&stored)? && self.has_content(&stored, &hash, progress)?;
+        let is_stored = self.is_stored(&stored, &hash, progress)?;
         if source.exists() {
             if !is_stored {
                 left.push(StoredProblem {
@@ -320,6 +392,16 @@ impl ImportJob {
         }
         result.not_removed = left;
         Ok(result)
+    }
+
+    /// Whether the library has a file, and it still has this content.
+    pub(super) fn is_stored(
+        &self,
+        path: &Path,
+        hash: &str,
+        progress: &ImportProgress,
+    ) -> Result<bool, ServiceError> {
+        Ok(self.catalog.has_file(path)? && self.has_content(path, hash, progress)?)
     }
 
     /// Whether a file has this content. A missing file has not.

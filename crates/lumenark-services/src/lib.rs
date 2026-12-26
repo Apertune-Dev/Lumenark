@@ -117,10 +117,10 @@ pub use export_queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 pub use history::History;
 pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, read_photo};
 pub use import_jobs::{
-    ImportFileResult, ImportFileState, ImportJobState, ImportJobStore, ImportOutcome, ImportStep,
-    LoadedImportJobs, RemovingStep, StoredDestination, StoredDuplicate, StoredImportFile,
-    StoredImportJob, StoredImportOptions, StoredImportSource, StoredPath, StoredProblem,
-    StoringStep,
+    CameraFileIdentity, ImportFileResult, ImportFileState, ImportJobState, ImportJobStore,
+    ImportOutcome, ImportStep, LoadedImportJobs, RemovingStep, StoredCamera, StoredDestination,
+    StoredDuplicate, StoredImportFile, StoredImportJob, StoredImportOptions, StoredImportSource,
+    StoredPath, StoredProblem, StoringStep,
 };
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
 pub use import_scan::{ImportCandidate, ImportScan, LibraryMatch, ScanOptions, ScanUpdate};

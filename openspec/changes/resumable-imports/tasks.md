@@ -19,6 +19,7 @@
 
 ## 3. Cameras and automation
 
-- [ ] Recognize a camera again, and its files
-- [ ] Imports from cameras through the store
-- [ ] `import_status` in the MCP server
+- [x] Recognize a camera again, and its files
+- [x] Imports from cameras through the store
+- [x] `import_status` in the MCP server
+- [ ] Check by hand with a real camera

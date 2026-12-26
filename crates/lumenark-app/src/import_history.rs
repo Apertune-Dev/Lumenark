@@ -4,7 +4,6 @@ use eframe::egui;
 use lumenark_core::ImportJobId;
 use lumenark_services::{
     FailedFile, ImportJobState, ImportJobStore, LoadedImportJobs, ServiceError, StoredImportJob,
-    StoredImportSource,
 };
 
 use crate::app::LumenarkApp;
@@ -43,9 +42,8 @@ struct Entry {
 
 impl Entry {
     fn new(job: StoredImportJob) -> Self {
-        let StoredImportSource::Folder(source) = &job.options.source;
         Self {
-            source: source.0.display().to_string(),
+            source: job.options.source.to_string(),
             summary: job_summary(&job),
             has_failed_files: job.has_failed_files(),
             job,
@@ -90,9 +88,9 @@ impl ImportHistory {
         self.reload();
     }
 
-    /// Another import starts, which is `None` if it is not recorded.
-    pub fn start(&mut self, id: Option<ImportJobId>) {
-        self.running = id;
+    /// Another import starts.
+    pub fn start(&mut self, id: ImportJobId) {
+        self.running = Some(id);
         self.problem = None;
     }
 
@@ -211,7 +209,7 @@ impl LumenarkApp {
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     if entries.is_empty() && history.unreadable.is_empty() {
-                        ui.label("No imports from folders yet");
+                        ui.label("No imports yet");
                     }
                     for entry in entries {
                         if history.running == Some(entry.job.id) {

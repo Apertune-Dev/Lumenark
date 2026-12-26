@@ -12,6 +12,8 @@ use super::super::crash::with_hook;
 use super::*;
 use crate::library::Library;
 
+mod camera;
+
 struct Setup {
     dir: tempfile::TempDir,
     catalog: Catalog,

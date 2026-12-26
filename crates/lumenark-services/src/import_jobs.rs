@@ -19,8 +19,11 @@ use crate::photo_import::{
     Destination, DuplicateAction, FailedFile, ImportOptions, ImportReport, ImportSource,
     ImportedPhoto,
 };
+use crate::usb_camera::{CameraFile, UsbCamera};
 
 pub(crate) use store::ActiveJob;
+#[cfg(test)]
+pub(crate) use store::run_new;
 pub use store::{ImportJobStore, LoadedImportJobs};
 
 /// Version of the files. Increase it for changes that older versions would misunderstand, and
@@ -108,6 +111,48 @@ pub struct StoredImportOptions {
 #[serde(rename_all = "snake_case")]
 pub enum StoredImportSource {
     Folder(StoredPath),
+    Camera(StoredCamera),
+}
+
+/// What is known about a camera, to find it when it is connected again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredCamera {
+    /// The first part of the paths of its files.
+    pub name: String,
+    pub vendor_id: u16,
+    pub product_id: u16,
+    pub serial: Option<String>,
+}
+
+impl From<&UsbCamera> for StoredCamera {
+    fn from(camera: &UsbCamera) -> Self {
+        Self {
+            name: camera.name.clone(),
+            vendor_id: camera.vendor_id,
+            product_id: camera.product_id,
+            serial: camera.serial.clone(),
+        }
+    }
+}
+
+impl StoredImportSource {
+    /// Find the source. Whether a folder exists is a question for
+    /// [`StoredImportJob::check_available`].
+    fn find(&self) -> Result<ImportSource, ServiceError> {
+        Ok(match self {
+            Self::Folder(path) => ImportSource::Folder(path.0.clone()),
+            Self::Camera(camera) => ImportSource::Camera(UsbCamera::find(camera)?),
+        })
+    }
+}
+
+impl std::fmt::Display for StoredImportSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Folder(path) => path.0.display().fmt(f),
+            Self::Camera(camera) => camera.name.fmt(f),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,9 +175,27 @@ pub struct StoredImportFile {
     /// Where the file is at the source.
     pub path: StoredPath,
     pub state: ImportFileState,
+    /// Only for files on a camera, once the camera has listed them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<CameraFileIdentity>,
     /// How often its import was started.
     #[serde(default)]
     pub attempts: u32,
+}
+
+impl StoredImportFile {
+    /// Whether a file on the camera is the one that the user wanted to import.
+    pub(crate) fn is_same(&self, found: Option<&CameraFile>) -> bool {
+        found.is_some_and(|found| self.identity.as_ref() == Some(&found.identity()))
+    }
+}
+
+/// Another memory card can have a file with the same path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CameraFileIdentity {
+    pub size: u64,
+    /// When it was changed, as the clock of the camera says.
+    pub time: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,11 +397,10 @@ fn path_from_units(units: Vec<u16>) -> Option<PathBuf> {
 }
 
 impl StoredImportOptions {
-    /// Fails for cameras, which cannot be recognized again yet.
-    fn new(options: &ImportOptions) -> Result<Self, ServiceError> {
+    fn new(options: &ImportOptions) -> Self {
         let source = match &options.source {
             ImportSource::Folder(path) => StoredImportSource::Folder(path.as_path().into()),
-            ImportSource::Camera(_) => return Err(ServiceError::CameraNotResumable),
+            ImportSource::Camera(camera) => StoredImportSource::Camera(camera.into()),
         };
         let mut duplicates: Vec<_> = options
             .duplicates
@@ -352,7 +414,7 @@ impl StoredImportOptions {
             })
             .collect();
         duplicates.sort_by(|a, b| a.path.0.cmp(&b.path.0));
-        Ok(Self {
+        Self {
             source,
             include_subfolders: options.include_subfolders,
             destination: options.destination.as_ref().map(|to| StoredDestination {
@@ -368,12 +430,11 @@ impl StoredImportOptions {
             adjustments: options.adjustments.clone(),
             keywords: options.keywords.clone(),
             duplicates,
-        })
+        }
     }
 
     /// The options for the import. The files to import are only in the job.
-    pub(crate) fn to_options(&self) -> ImportOptions {
-        let StoredImportSource::Folder(folder) = &self.source;
+    pub(crate) fn to_options(&self, source: ImportSource) -> ImportOptions {
         let duplicates: HashMap<_, _> = self
             .duplicates
             .iter()
@@ -386,7 +447,7 @@ impl StoredImportOptions {
             })
             .collect();
         ImportOptions {
-            source: ImportSource::Folder(folder.0.clone()),
+            source,
             include_subfolders: self.include_subfolders,
             selection: None,
             destination: self.destination.as_ref().map(|to| Destination {
@@ -407,12 +468,12 @@ impl StoredImportOptions {
 }
 
 impl StoredImportJob {
-    fn new(options: &ImportOptions) -> Result<Self, ServiceError> {
+    fn new(options: &ImportOptions) -> Self {
         let mut job = Self {
             version: CURRENT_VERSION,
             id: ImportJobId::new(),
             revision: 0,
-            options: StoredImportOptions::new(options)?,
+            options: StoredImportOptions::new(options),
             state: ImportJobState::Pending,
             problem: None,
             files: None,
@@ -426,7 +487,7 @@ impl StoredImportJob {
         if let Some(selection) = &options.selection {
             job.set_files(selection.iter().cloned().collect());
         }
-        Ok(job)
+        job
     }
 
     pub(crate) fn set_files(&mut self, mut files: Vec<PathBuf>) {
@@ -434,6 +495,7 @@ impl StoredImportJob {
         let files = files.into_iter().map(|path| StoredImportFile {
             path: StoredPath(path),
             state: ImportFileState::Pending,
+            identity: None,
             attempts: 0,
         });
         self.files = Some(files.collect());
@@ -446,28 +508,32 @@ impl StoredImportJob {
         (files.len() - open, files.len())
     }
 
+    /// Files that the import did not start with yet.
+    pub(crate) fn pending_files(&self) -> impl Iterator<Item = &StoredImportFile> {
+        let files = self.files.iter().flatten();
+        files.filter(|file| file.state.is_open() && file.state.step().is_none())
+    }
+
     /// Whether the user has a reason to try the failed files again.
     pub fn has_failed_files(&self) -> bool {
         let mut files = self.files.iter().flatten();
         files.any(|file| matches!(file.state, ImportFileState::Failed { .. }))
     }
 
-    /// Whether the source and the destination are there. Fails with the one that is missing, which
-    /// is on a drive that is not connected in most cases.
+    /// Whether the folders of the source and the destination are there. Fails with the one that is
+    /// missing, which is on a drive that is not connected in most cases. Does not look for cameras.
     pub fn check_available(&self) -> Result<(), ServiceError> {
         let files = self.files.as_deref();
-        let StoredImportSource::Folder(StoredPath(source)) = &self.options.source;
-        let needs_source =
-            files.is_none_or(|files| files.iter().any(|file| file.state.needs_source()));
         // The folder where a drive appears can stay when the drive is gone. It is empty then.
         let has_content =
             |folder: &Path| std::fs::read_dir(folder).is_ok_and(|mut list| list.next().is_some());
-        if needs_source && !source.is_dir() {
-            return Err(ServiceError::SourceMissing(source.clone()));
-        }
-        let was_found = files.is_some_and(|files| !files.is_empty());
-        if needs_source && was_found && !has_content(source) {
-            return Err(ServiceError::SourceMissing(source.clone()));
+        if let StoredImportSource::Folder(StoredPath(source)) = &self.options.source {
+            let needs_source =
+                files.is_none_or(|files| files.iter().any(|file| file.state.needs_source()));
+            let was_found = files.is_some_and(|files| !files.is_empty());
+            if needs_source && (!source.is_dir() || (was_found && !has_content(source))) {
+                return Err(ServiceError::SourceMissing(source.clone()));
+            }
         }
         let Some(StoredDestination { path, .. }) = &self.options.destination else {
             return Ok(());

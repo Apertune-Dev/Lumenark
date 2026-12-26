@@ -2,6 +2,7 @@
 //!
 //! This is the only place that puts photos into folders on disk (ADR-015).
 
+mod camera;
 mod crash;
 mod recorded;
 
@@ -31,9 +32,9 @@ use crate::photo_metadata::{FoundMetadata, camera_info, find_metadata};
 use crate::sidecar::{self, metadata_of};
 use crate::starting_detail::starting_detail;
 use crate::starting_lens::starting_lens;
-use crate::usb_camera::{CameraConnection, CameraFile, StagingFolder, UsbCamera, find_usb_cameras};
+use crate::usb_camera::{UsbCamera, find_usb_cameras};
 
-use crash::{Reached, reached};
+pub(crate) use crash::{Reached, reached};
 pub use recorded::ImportJobRun;
 
 /// Name of the folder with photos on every camera and memory card.
@@ -291,14 +292,14 @@ impl ImportJob {
         })
     }
 
-    /// Import the photos one after the other. A file that fails does not stop it.
+    /// Import the photos of a folder one after the other. A file that fails does not stop it.
     ///
-    /// Fails only if the source folder or the camera cannot be read.
+    /// Fails only if the folder cannot be read. Photos of cameras need a [`crate::ImportJobStore`].
     pub fn run(self, progress: &ImportProgress) -> Result<ImportReport, ServiceError> {
         let mut report = ImportReport::default();
         let result = match &self.options.source {
             ImportSource::Folder(folder) => self.import_folder(folder, progress, &mut report),
-            ImportSource::Camera(camera) => self.import_camera(camera, progress, &mut report),
+            ImportSource::Camera(_) => Err(ServiceError::CameraNotRecorded),
         };
         match result {
             Err(e) if !progress.is_cancelled() => return Err(e),
@@ -365,103 +366,6 @@ impl ImportJob {
             progress.done.fetch_add(1, Ordering::Relaxed);
         }
         Ok(())
-    }
-
-    /// Import all photos of a camera. Each one is downloaded to a temporary folder first.
-    fn import_camera(
-        &self,
-        camera: &UsbCamera,
-        progress: &ImportProgress,
-        report: &mut ImportReport,
-    ) -> Result<(), ServiceError> {
-        let destination = self.options.destination.as_ref();
-        let destination = destination.ok_or(ServiceError::DestinationRequired)?;
-        let connection = CameraConnection::open(camera)?;
-        let (mut files, unreadable) = connection.find_files(progress)?;
-        let found = files.len();
-        files.retain(|file| library_format(Path::new(file.name())).is_ok());
-        report.unsupported = found - files.len();
-        report.failed.extend(camera.unreadable_files(unreadable));
-        if let Some(selection) = &self.options.selection {
-            report.unsupported = 0;
-            files.retain(|file| selection.contains(&file.display_path(camera)));
-            let found: HashSet<_> = files.iter().map(|file| file.display_path(camera)).collect();
-            let mut missing: Vec<_> = selection.difference(&found).cloned().collect();
-            missing.sort();
-            for path in missing {
-                let reason = "The photo is not on the camera any more".to_string();
-                report.failed.push(FailedFile { path, reason });
-            }
-        }
-        progress.total.store(files.len(), Ordering::Relaxed);
-        let paths: Vec<_> = files.iter().map(|file| file.display_path(camera)).collect();
-        let mut pairs = ImportedPairs::new(&paths, self.options.combines_pairs);
-        files.sort_by_cached_key(|file| pairs.position_of(&file.display_path(camera)));
-
-        let staging = StagingFolder::create_in(&destination.path)?;
-        for (index, file) in files.iter().enumerate() {
-            if progress.is_cancelled() {
-                break;
-            }
-            let path = file.display_path(camera);
-            let origin = Origin {
-                folders: file.folders.clone(),
-                raw: pairs.raw_of(&path),
-                choice: self.options.duplicates.get(&path),
-            };
-            let source = (file, origin);
-            match self.import_from_camera(&connection, source, &staging.0, progress, report) {
-                Ok(photo) => pairs.add(&path, photo),
-                Err(ServiceError::Cancelled) => break,
-                Err(e @ ServiceError::CameraDisconnected) => {
-                    let count = files.len() - index;
-                    let reason = format!("{e}. {count} photos were not imported");
-                    report.failed.push(FailedFile { path, reason });
-                    break;
-                }
-                Err(e) => report.add_failed(path, &e),
-            }
-            progress.done.fetch_add(1, Ordering::Relaxed);
-        }
-        Ok(())
-    }
-
-    fn import_from_camera(
-        &self,
-        connection: &CameraConnection,
-        (file, origin): (&CameraFile, Origin<'_>),
-        staging: &Path,
-        progress: &ImportProgress,
-        report: &mut ImportReport,
-    ) -> Result<LibraryPhoto, ServiceError> {
-        let download = connection.download(file, staging, progress);
-        let result = download.and_then(|path| self.import_one(&path, origin, progress, report));
-        // The name must be free for the next photo, which can have the same one.
-        for entry in std::fs::read_dir(staging)? {
-            std::fs::remove_file(entry?.path())?;
-        }
-        let ImportedFile { photo, stored, .. } = result?;
-        let Some(stored) = stored else {
-            return Ok(photo);
-        };
-        if self.removes_source() {
-            // The photo is safe already, so a problem now is not a failed import.
-            let is_same = connection
-                .hash(file, progress)
-                .and_then(|hash| Ok(hash == compute_file_hash(&stored.path)?));
-            let result = match is_same {
-                Ok(true) => connection.delete(file),
-                Ok(false) => Err(ServiceError::DamagedCopy),
-                Err(e) => Err(e),
-            };
-            if let Err(e) = result {
-                let ImportSource::Camera(camera) = &self.options.source else {
-                    return Err(e);
-                };
-                report.add_not_removed(file.display_path(camera), &e);
-            }
-        }
-        Ok(photo)
     }
 
     fn removes_source(&self) -> bool {
@@ -1316,6 +1220,10 @@ mod tests {
         }
 
         fn import(&self, options: ImportOptions) -> ImportReport {
+            if matches!(options.source, ImportSource::Camera(_)) {
+                let job = crate::import_jobs::run_new(&self.catalog, &options);
+                return job.unwrap().report();
+            }
             let job = ImportJob::new(&self.catalog, options).unwrap();
             job.run(&ImportProgress::default()).unwrap()
         }
@@ -2116,23 +2024,9 @@ mod tests {
         // Without a DCIM folder, everything is imported.
         assert_eq!(setup.import(options.clone()).added, 1);
 
-        mtp_rs::virtual_device::unregister_virtual_device(camera.location);
-        let job = ImportJob::new(&setup.catalog, options).unwrap();
-        assert!(job.run(&ImportProgress::default()).is_err());
-    }
-
-    #[test]
-    fn test_cancelled_import_from_a_camera() {
-        let setup = Setup::new();
-        let source = setup.photo("camera/DCIM/a.png", 1);
-        let mut options = setup.options_to("", true);
-        options.source = ImportSource::Camera(connect_camera(&setup, "camera"));
-        let progress = ImportProgress::default();
-        progress.cancel();
-        let job = ImportJob::new(&setup.catalog, options).unwrap();
-        assert!(job.run(&progress).unwrap().is_cancelled);
-        assert!(source.exists());
-        assert!(setup.catalog_paths().is_empty());
+        crate::usb_camera::disconnect(&camera);
+        let result = crate::import_jobs::run_new(&setup.catalog, &options);
+        assert!(matches!(result, Err(ServiceError::CameraMissing(name)) if name == camera.name));
     }
 
     #[test]

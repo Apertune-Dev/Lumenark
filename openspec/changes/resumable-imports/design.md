@@ -67,9 +67,39 @@ It stays then, and the photo gets a number after its name.
 An import continues only if its source and destination are there. The folder in which a drive appears
 can stay without the drive, and is empty then. Otherwise, photos would be copied to the wrong drive.
 
+## Cameras
+
+Cameras have no path. The job has the name, the USB vendor and product, and the serial number of the
+camera, but not where it was plugged in. A camera is the same one if the vendor and the serial number
+are the same. The product can depend on the USB mode. Without a serial number, the product must be
+the same, and only one such camera may be connected.
+
+Another memory card can have files with the same names. So the job also has the size and time of each
+file, as soon as the camera has listed them. A file that differs is not used:
+
+| Found on the camera | What happens |
+|---|---|
+| None of the files that the import did not start with | The import stays interrupted, and asks for the first memory card |
+| Some of them | The others fail, and can be tried again |
+
+Each photo is downloaded to a hidden folder in the destination. It has the ID of the job in its name,
+so what is left after a crash is deleted when the import continues or is forgotten. The states and
+steps are the same as for folders. Before a photo is deleted from the camera, it is read again, and
+must have the recorded content, like the copy.
+
+If the connection is lost, the import is interrupted, and no file fails because of it. If that
+happened while a photo was deleted, the next run looks whether it is still there, and checks
+everything again.
+
+## MCP server
+
+`import_status` shows the state, progress, and result of the recorded imports. It only reads, so an
+import that a crash interrupted is shown as interrupted, but its files are not changed. Starting
+imports from there is a part of the MCP proposals.
+
 ## In the application
 
-Every import from a folder or memory card is recorded. Closing the application interrupts a running
+Every import is recorded. Closing the application interrupts a running
 import after at most a part of a file, without a question, because nothing is lost.
 
 After a restart, the status bar shows how many photos are left, with buttons to continue and to show
@@ -89,5 +119,7 @@ older catalog, and continuing would skip them. The question before restoring say
   destination folder.
 - Whether an interrupted photo had metadata in a sidecar is missing in the report. The library has
   the metadata.
-- Imports from cameras are not recorded yet. If they are interrupted, they must be started again,
-  which skips finished files.
+- If the application ends before the camera has listed its files, only their names are known. With
+  another memory card, the photos with these names are imported then.
+- A phone that reports times in its current time zone does not have the same files after a journey.
+  A new import skips the finished ones.

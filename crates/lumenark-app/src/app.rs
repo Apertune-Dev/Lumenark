@@ -526,7 +526,6 @@ impl LumenarkApp {
                     self.finish_compare_loading(ctx, id, result);
                 }
                 TaskResult::Exported(result) => self.finish_export(result),
-                TaskResult::Imported(result) => self.finish_import(ctx, result),
                 TaskResult::ImportStopped(result) => self.finish_import_job(ctx, result),
                 TaskResult::ImportJobs(result) => self.show_import_jobs(result),
                 TaskResult::FilesChecked(result) => self.finish_checking_files(result),

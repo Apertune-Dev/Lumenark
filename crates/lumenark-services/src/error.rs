@@ -115,8 +115,23 @@ pub enum ServiceError {
     #[error("The library has this photo, but its file is missing or was changed: {0}")]
     CopyChanged(PathBuf),
 
-    #[error("Imports from cameras cannot be continued yet")]
-    CameraNotResumable,
+    #[error("Imports from cameras must be recorded")]
+    CameraNotRecorded,
+
+    #[error("This camera is not connected: {0}. Connect it and turn it on, then continue")]
+    CameraMissing(String),
+
+    #[error("Several cameras of this model are connected: {0}. Connect only the right one")]
+    CameraAmbiguous(String),
+
+    #[error(
+        "The photos are not on the camera: {0}. If it has another memory card now, insert the \
+         first one, then continue"
+    )]
+    CameraPhotosMissing(String),
+
+    #[error("The photo is not on the camera any more")]
+    PhotoNotOnCamera,
 
     #[error("The progress of the import could not be stored: {0}")]
     JobStore(std::io::Error),
