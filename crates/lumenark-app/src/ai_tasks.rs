@@ -15,7 +15,7 @@ use lumenark_image::decode_reduced;
 use tokio_util::sync::CancellationToken;
 
 use crate::app::LumenarkApp;
-use crate::library_view::photo_count;
+use crate::library::view::photo_count;
 use crate::tasks::TaskError;
 
 /// Longest side of photos for AI providers. Models reduce larger ones anyway.

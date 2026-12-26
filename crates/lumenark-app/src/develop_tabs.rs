@@ -6,7 +6,7 @@ use lumenark_services::{HistoryEntry, step_names};
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
-use crate::capture_time_dialog::capture_time_description;
+use crate::library::capture_time_dialog::capture_time_description;
 use crate::mask_tools::CanvasTool;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;

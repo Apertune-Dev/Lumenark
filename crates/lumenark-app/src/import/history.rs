@@ -9,7 +9,7 @@ use lumenark_services::{
 use crate::app::LumenarkApp;
 use crate::backup_window::local_time;
 use crate::import::{job_summary, ui_files};
-use crate::library_view::photo_count;
+use crate::library::view::photo_count;
 use crate::settings_window::centered;
 use crate::tasks::{TaskError, TaskResult};
 

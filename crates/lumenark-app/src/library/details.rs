@@ -4,10 +4,10 @@ use eframe::egui;
 use lumenark_core::{ColorLabel, Flag, ImageId, Place};
 
 use crate::app::LumenarkApp;
-use crate::capture_time_dialog::capture_time_description;
-use crate::library_filter::{ui_label_button, ui_stars};
-use crate::library_sidebar::Node;
-use crate::library_view::{LibraryView, PhotoAction, file_count};
+use crate::library::capture_time_dialog::capture_time_description;
+use crate::library::filter::{ui_label_button, ui_stars};
+use crate::library::sidebar::Node;
+use crate::library::view::{LibraryView, PhotoAction, file_count};
 use crate::shortcuts::ShortcutAction;
 
 /// How many existing keywords are suggested.
@@ -155,7 +155,7 @@ impl LumenarkApp {
             action = Some(PhotoAction::AskForTime);
         }
         self.library.ui_missing_actions(ui, &ids, &mut action);
-        crate::sidecar_writer::ui_sidecar_actions(ui, &mut action);
+        crate::library::sidecar_writer::ui_sidecar_actions(ui, &mut action);
         self.library.ui_pair_actions(ui, &ids, &mut action);
         if ui.button("Remove from the library…").clicked() {
             action = Some(PhotoAction::AskToRemove);

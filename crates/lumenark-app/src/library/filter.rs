@@ -5,8 +5,8 @@ use eframe::egui::{self, RichText, Sense, Vec2};
 use lumenark_core::{ColorLabel, Flag, FolderId, MAX_RATING, PhotoFilter, Place, SmartRule};
 
 use crate::app::LumenarkApp;
-use crate::library_sidebar::Node;
-use crate::library_view::{LibraryMode, LibraryView, PhotoSelection, label_color};
+use crate::library::sidebar::Node;
+use crate::library::view::{LibraryMode, LibraryView, PhotoSelection, label_color};
 use crate::shortcuts::{ShortcutAction, Shortcuts};
 use crate::tool_bar::{Icon, tool_button};
 

@@ -10,7 +10,7 @@ use lumenark_core::{FolderId, ImageId, KeywordId, Place};
 use lumenark_services::Library;
 
 use crate::app::LumenarkApp;
-use crate::library_view::{DraggedPhotos, LibraryView, ProjectSettingsDialog, photo_count};
+use crate::library::view::{DraggedPhotos, LibraryView, ProjectSettingsDialog, photo_count};
 use crate::theme;
 
 /// A folder or a keyword.

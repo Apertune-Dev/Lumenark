@@ -1,4 +1,4 @@
-//! Searching for similar photos in the Library. [`crate::similar_review`] is where the user decides
+//! Searching for similar photos in the Library. [`crate::library::similar_review`] is where the user decides
 //! about them.
 
 use std::path::PathBuf;
@@ -14,8 +14,8 @@ use lumenark_services::{
 };
 
 use crate::app::{LumenarkApp, Module};
-use crate::library_view::photo_count;
-use crate::similar_review::SimilarReview;
+use crate::library::similar_review::SimilarReview;
+use crate::library::view::photo_count;
 use crate::tasks::{TaskError, TaskResult};
 
 /// State of finding similar photos.

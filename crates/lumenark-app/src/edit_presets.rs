@@ -10,8 +10,8 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
-use crate::library_sidebar::ui_confirm;
-use crate::library_view::{LibraryView, PhotoAction, photo_count};
+use crate::library::sidebar::ui_confirm;
+use crate::library::view::{LibraryView, PhotoAction, photo_count};
 use crate::look_panel::profile_hint;
 use crate::preset_dialog::{PresetChange, ui_manage_presets};
 use crate::shortcuts::ShortcutAction;

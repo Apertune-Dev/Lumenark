@@ -11,10 +11,10 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
-use crate::description_editor::DescriptionReader;
 use crate::export_run::progress_bar;
-use crate::library_sidebar::ui_confirm_with;
-use crate::library_view::photo_count;
+use crate::library::description_editor::DescriptionReader;
+use crate::library::sidebar::ui_confirm_with;
+use crate::library::view::photo_count;
 use crate::settings_window::centered;
 use crate::tasks::{TaskError, TaskResult};
 

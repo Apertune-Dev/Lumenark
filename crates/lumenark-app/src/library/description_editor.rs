@@ -11,8 +11,8 @@ use lumenark_core::{DescriptionText, ImageId, format_location, parse_location};
 use lumenark_services::{Library, read_missing_descriptions};
 
 use crate::app::LumenarkApp;
-use crate::library_sidebar::ui_confirm;
-use crate::library_view::photo_count;
+use crate::library::sidebar::ui_confirm;
+use crate::library::view::photo_count;
 use crate::tasks::{TaskError, TaskResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

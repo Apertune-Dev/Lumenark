@@ -17,9 +17,9 @@ use crate::import::duplicates::{
     file_size, paint_cell, ui_choice, ui_compared_side,
 };
 use crate::import::ui_files;
-use crate::library_sidebar::{ui_confirm, ui_confirm_with};
-use crate::library_view::{paint_badge, photo_count};
-use crate::similar_photos::SimilarSearch;
+use crate::library::sidebar::{ui_confirm, ui_confirm_with};
+use crate::library::similar_photos::SimilarSearch;
+use crate::library::view::{paint_badge, photo_count};
 
 /// A photo of a group.
 struct Member {

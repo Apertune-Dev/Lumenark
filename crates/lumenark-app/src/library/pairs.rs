@@ -5,8 +5,8 @@ use lumenark_core::ImageId;
 use lumenark_services::{Pair, PairChoice, combine_pairs, find_pairs, separate_pairs};
 
 use crate::app::LumenarkApp;
-use crate::library_sidebar::ui_confirm_with;
-use crate::library_view::{LibraryView, PhotoAction, photo_count};
+use crate::library::sidebar::ui_confirm_with;
+use crate::library::view::{LibraryView, PhotoAction, photo_count};
 
 /// Pairs where both photos have different metadata or edits.
 pub(crate) struct PairQuestion {

@@ -6,8 +6,8 @@ use eframe::egui::{
 use lumenark_core::{ColorLabel, Flag, ImageId};
 
 use crate::app::LumenarkApp;
-use crate::library_filter::{ui_label_button, ui_stars};
-use crate::library_view::LibraryView;
+use crate::library::filter::{ui_label_button, ui_stars};
+use crate::library::view::LibraryView;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
 
@@ -230,7 +230,7 @@ impl LibraryView {
         }
         if let Some(label) = image.label {
             let bar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 3.0), rect.max);
-            painter.rect_filled(bar, 0.0, crate::library_view::label_color(label));
+            painter.rect_filled(bar, 0.0, crate::library::view::label_color(label));
         }
         let highlight = visuals.selection.bg_fill;
         if is_current {

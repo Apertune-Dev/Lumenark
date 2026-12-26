@@ -15,7 +15,7 @@ use tracing::error;
 
 use crate::app::{LumenarkApp, Module};
 use crate::export_presets::PresetDialog;
-use crate::library_view::{REJECT_COLOR, photo_count};
+use crate::library::view::{REJECT_COLOR, photo_count};
 use crate::tasks::{TaskError, TaskResult};
 
 /// A photo in the export queue.

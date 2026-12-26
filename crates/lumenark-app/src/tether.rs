@@ -18,7 +18,7 @@ use crate::focus_mode::show_panel;
 use crate::import::presets::NewPhotoChoice;
 use crate::import::view::{FolderChoice, ui_folder_field};
 use crate::import::watch::Presets;
-use crate::library_sidebar::NodeTree;
+use crate::library::sidebar::NodeTree;
 use crate::shortcuts::ShortcutAction;
 
 /// Choices that are suggested for the next session.
