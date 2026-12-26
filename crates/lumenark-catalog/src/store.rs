@@ -475,6 +475,11 @@ impl Catalog {
              WHERE id = ?2",
             params![id.to_string(), image.id.to_string()],
         )?;
+        tx.execute(
+            "INSERT INTO custom_field_values (image_id, field_id, value)
+             SELECT ?1, field_id, value FROM custom_field_values WHERE image_id = ?2",
+            params![image.id.to_string(), id.to_string()],
+        )?;
         FOLDERS.copy_links(self, id, image.id)?;
         KEYWORDS.copy_links(self, id, image.id)?;
         tx.commit()?;
@@ -958,7 +963,7 @@ mod tests {
         assert_eq!(stored.capture_time_details, Some(details.clone()));
         let copy = catalog.create_variant(image.id).unwrap();
         assert_eq!(copy.capture_time_details, Some(details));
-        assert_eq!(catalog.schema_snapshot().unwrap().version, 16);
+        assert_eq!(catalog.schema_snapshot().unwrap().version, 18);
     }
 
     #[test]

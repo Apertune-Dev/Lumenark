@@ -8,6 +8,7 @@ mod adjustments;
 mod capture_time;
 mod color_grade;
 mod color_space;
+mod custom_metadata;
 mod description;
 mod edit_graph;
 mod edit_graph_v1;
@@ -48,6 +49,13 @@ pub use capture_time::{
 };
 pub use color_grade::{BlackWhite, ColorChange, ColorGrading, ColorMixer, MixerColor, ToneTint};
 pub use color_space::{ColorSpace, ExportColor, PrinterProfile, RenderingIntent};
+pub use custom_metadata::{
+    CustomFieldDefinition, CustomFieldId, CustomFieldScope, CustomFieldType,
+    CustomFieldValueChange, CustomFieldValueUpdate, CustomFieldValues, CustomMetadataTemplate,
+    CustomTemplateId, CustomTemplateValue, MAX_CUSTOM_FIELD_NAME_CHARS,
+    MAX_CUSTOM_FIELD_NAMESPACE_CHARS, MAX_CUSTOM_FIELD_VALUE_CHARS, normalize_custom_field_value,
+    render_custom_template_value,
+};
 pub use description::{
     Description, DescriptionTemplate, DescriptionText, format_location, is_same_location,
     parse_location,

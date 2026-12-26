@@ -15,4 +15,7 @@ pub enum CoreError {
 
     #[error("Invalid capture-time details: {0}")]
     InvalidCaptureTimeDetails(String),
+
+    #[error("Invalid custom metadata: {0}")]
+    InvalidCustomMetadata(String),
 }

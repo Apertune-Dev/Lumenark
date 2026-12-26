@@ -54,6 +54,21 @@ pub enum CatalogError {
 
     #[error("Audit log error: {0}")]
     Audit(String),
+
+    #[error("Custom field not found in catalog: {0}")]
+    CustomFieldNotFound(String),
+
+    #[error("Custom field is still used by values or templates: {0}")]
+    CustomFieldInUse(String),
+
+    #[error("Custom metadata template not found in catalog: {0}")]
+    CustomTemplateNotFound(String),
+
+    #[error("The custom metadata name {0} is already used here")]
+    CustomMetadataNameExists(String),
+
+    #[error("Invalid custom metadata: {0}")]
+    InvalidCustomMetadata(String),
 }
 
 impl CatalogError {
