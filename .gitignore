@@ -150,6 +150,7 @@ logs/
 models/
 # Small ones that are built into the app
 !assets/people/*.onnx
+!assets/sky/*.onnx
 
 # === Editor Config (allow shared config) ===
 !.editorconfig
