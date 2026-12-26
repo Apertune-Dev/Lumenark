@@ -52,8 +52,9 @@ pub use color_grade::{BlackWhite, ColorChange, ColorGrading, ColorMixer, MixerCo
 pub use color_space::{ColorSpace, ExportColor, PrinterProfile, RenderingIntent};
 pub use custom_metadata::{
     CustomFieldDefinition, CustomFieldId, CustomFieldScope, CustomFieldType,
-    CustomFieldValueChange, CustomFieldValueUpdate, CustomFieldValues, CustomMetadataTemplate,
-    CustomTemplateId, CustomTemplateValue, MAX_CUSTOM_FIELD_NAME_CHARS,
+    CustomFieldValueChange, CustomFieldValueUpdate, CustomFieldValues, CustomMetadataField,
+    CustomMetadataImportReport, CustomMetadataIssue, CustomMetadataIssueKind,
+    CustomMetadataTemplate, CustomTemplateId, CustomTemplateValue, MAX_CUSTOM_FIELD_NAME_CHARS,
     MAX_CUSTOM_FIELD_NAMESPACE_CHARS, MAX_CUSTOM_FIELD_VALUE_CHARS, normalize_custom_field_value,
     render_custom_template_value,
 };
@@ -64,7 +65,7 @@ pub use description::{
 pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType, StartingDetail};
 pub use effects::{Grain, Vignette};
 pub use error::CoreError;
-pub use export_metadata::{ExportMetadata, MetadataChoice, MetadataParts};
+pub use export_metadata::{CustomMetadataSelection, ExportMetadata, MetadataChoice, MetadataParts};
 pub use focus::{FocusArea, FocusInfo};
 pub use geometry::{Frame, Geometry};
 pub use image_ref::{

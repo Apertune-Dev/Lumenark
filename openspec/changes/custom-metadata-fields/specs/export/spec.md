@@ -23,3 +23,17 @@ of custom values.
 - **WHEN** a virtual copy with a different custom value is exported
 - **THEN** the exported metadata SHALL describe that variant
 - **THEN** another variant's value SHALL NOT be substituted silently
+
+#### Scenario: All none and selected custom fields
+- **WHEN** metadata choice is All
+- **THEN** every present custom value SHALL be emitted, including intentional empty strings
+- **WHEN** metadata choice is None
+- **THEN** no custom definition or value SHALL be emitted
+- **WHEN** metadata choice is Custom
+- **THEN** only enabled fields whose stable IDs are selected SHALL be emitted
+- **THEN** unknown values and unselected stable IDs SHALL NOT be emitted
+
+#### Scenario: Original-copy export
+- **WHEN** export format is DNG or another original-copy path
+- **THEN** source and destination bytes SHALL be identical regardless of metadata selection
+- **THEN** custom metadata choices SHALL NOT rewrite the copy or the original

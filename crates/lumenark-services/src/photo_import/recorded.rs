@@ -292,7 +292,12 @@ impl ImportJob {
         let photo = self.catalog.find_by_path(&step.photo.0)?;
         let photo = photo.ok_or_else(changed)?;
         let id = photo.id;
-        self.add_to_library(photo, origin.folders.clone(), FoundMetadata::default())?;
+        self.add_to_library(
+            photo,
+            origin.folders.clone(),
+            FoundMetadata::default(),
+            report,
+        )?;
         match step.outcome {
             ImportOutcome::Added | ImportOutcome::Replaced => {
                 if let Err(e) = photo_info(&target)

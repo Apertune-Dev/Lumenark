@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumenark_catalog::{Catalog, CatalogError, PhotoMetadata};
 use lumenark_core::{
-    CameraInfo, Description, EditGraph, LensProfile, StartingDetail, compute_file_hash,
+    CameraInfo, CustomMetadataField, CustomMetadataIssue, Description, EditGraph, LensProfile,
+    StartingDetail, compute_file_hash,
 };
 use lumenark_image::{PhotoInfo, Shot, photo_info};
 use tracing::warn;
@@ -28,6 +29,10 @@ pub(crate) struct FoundMetadata {
     pub start_lens: Option<LensProfile>,
     /// Applications with edits that cannot be used here.
     pub foreign_edits: Vec<&'static str>,
+    /// Supported custom definitions and values from the selected XMP source.
+    pub custom_metadata: Vec<CustomMetadataField>,
+    /// Custom entries that were not applied exactly as written.
+    pub custom_metadata_issues: Vec<CustomMetadataIssue>,
     /// A sidecar that could not be read.
     pub failed: Option<FailedFile>,
 }
@@ -52,6 +57,8 @@ pub(crate) fn find_metadata(path: &Path, info: &PhotoInfo) -> FoundMetadata {
             found.has_sidecar = true;
             found.metadata = sidecar.metadata;
             found.foreign_edits = sidecar.foreign_edits;
+            found.custom_metadata = sidecar.custom.fields;
+            found.custom_metadata_issues = sidecar.custom.issues;
         }
         Ok(None) => {}
         Err(e) => found.failed = Some(e),
@@ -60,6 +67,8 @@ pub(crate) fn find_metadata(path: &Path, info: &PhotoInfo) -> FoundMetadata {
     if !found.has_sidecar {
         found.foreign_edits = embedded.foreign_edits;
         found.metadata = embedded.metadata;
+        found.custom_metadata = embedded.custom.fields;
+        found.custom_metadata_issues = embedded.custom.issues;
         if info.xmp.is_none() {
             let rating = info.exif.rating.unwrap_or_default();
             found.metadata.rating = rating.min(lumenark_core::MAX_RATING);

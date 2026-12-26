@@ -380,6 +380,8 @@ pub struct ImageDetail {
     /// Null when file metadata has not been read; fields can be null after a read.
     pub camera: Option<CameraSummary>,
     pub keywords: Vec<String>,
+    /// Custom definitions and this variant's values, keyed by stable field IDs.
+    pub custom_metadata: Vec<CustomMetadataValueInfo>,
     /// 0 for the first catalog entry of a file, 1+ for virtual copies.
     pub variant: u32,
     /// Number of top-level layers, including groups and effects.
@@ -387,6 +389,72 @@ pub struct ImageDetail {
     /// Number of layers recursively, including layers inside groups.
     pub total_layer_count: usize,
     pub repair_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct CustomFieldInfo {
+    pub id: String,
+    pub name: String,
+    pub namespace: String,
+    pub field_type: String,
+    pub scope: String,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct CustomMetadataValueInfo {
+    pub definition: CustomFieldInfo,
+    /// Null means unknown; an empty string is an intentional clearing.
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ListCustomFieldsResponse {
+    pub fields: Vec<CustomFieldInfo>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CustomMetadataResponse {
+    pub image_id: String,
+    pub fields: Vec<CustomMetadataValueInfo>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetCustomMetadataRequest {
+    #[serde(alias = "image_id")]
+    pub id: String,
+    /// At most 100 updates. Each value must be a JSON string or null.
+    pub values: Vec<CustomMetadataUpdate>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CustomMetadataUpdate {
+    pub field_id: String,
+    /// A string stores a value (including an intentional empty string); null clears it.
+    pub value: Value,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CustomMetadataChangeInfo {
+    pub image_id: String,
+    pub field_id: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CustomMetadataFailureInfo {
+    pub kind: String,
+    pub image_id: Option<String>,
+    pub field_id: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SetCustomMetadataResponse {
+    pub changes: Vec<CustomMetadataChangeInfo>,
+    pub failures: Vec<CustomMetadataFailureInfo>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

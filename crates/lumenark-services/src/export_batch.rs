@@ -233,7 +233,7 @@ impl ExportRun {
             ExportJob::with_resize(catalog, session, destination, options, self.resize, policy)?;
         Ok(job
             .with_output_sharpening(self.output_sharpening)
-            .with_metadata(self.metadata)
+            .with_metadata(self.metadata.clone())
             .with_watermark(self.watermark.clone()))
     }
 

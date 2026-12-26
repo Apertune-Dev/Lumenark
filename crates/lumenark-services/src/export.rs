@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use lumenark_catalog::{Catalog, PhotoMetadata};
 use lumenark_core::{
-    EditGraph, ExportMetadata, ImageFormat, ImageId, MetadataParts, OutputSharpening, ResizeTarget,
-    WatermarkConfig,
+    CustomMetadataField, EditGraph, ExportMetadata, ImageFormat, ImageId, MetadataParts,
+    OutputSharpening, ResizeTarget, WatermarkConfig,
 };
 use lumenark_image::{
     EncodeOptions, ExifInfo, LinearImage, Metadata, Photo, Renderer, apply_watermark, copy_file,
@@ -17,6 +17,7 @@ use same_file::Handle;
 use serde::{Deserialize, Serialize};
 use tracing::info;
 
+use crate::custom_metadata::custom_metadata_projection;
 use crate::error::ServiceError;
 use crate::session::ImageSession;
 use crate::sidecar::metadata_of;
@@ -103,6 +104,8 @@ pub struct ExportJob {
     parts: MetadataParts,
     /// What the catalog knows about the photo.
     current: PhotoMetadata,
+    /// Stable custom definitions and this variant's values, before export selection.
+    custom: Vec<CustomMetadataField>,
     id: ImageId,
     policy: OverwritePolicy,
 }
@@ -138,9 +141,14 @@ impl ExportJob {
         let stored = catalog.map(|catalog| catalog.get_image(id)).transpose()?;
         let image = stored.map_or_else(|| session.image_ref.clone(), |(image, _)| image);
         let current = metadata_of(catalog, (&image, &session.graph))?;
+        let custom = match catalog {
+            Some(catalog) => custom_metadata_projection(catalog, id)?,
+            None => Vec::new(),
+        };
         Ok(Self {
             parts: MetadataParts::ALL,
             current,
+            custom,
             id,
             photo: Arc::clone(&session.photo),
             metadata: Arc::clone(&session.metadata),
@@ -165,6 +173,10 @@ impl ExportJob {
 
     /// Choose which metadata the file contains. The default is everything except for edits.
     pub fn with_metadata(mut self, metadata: ExportMetadata) -> Self {
+        let selected =
+            metadata.custom_field_ids(self.custom.iter().map(|field| field.definition.id));
+        self.custom
+            .retain(|field| selected.contains(&field.definition.id));
         self.parts = metadata.parts();
         self
     }
@@ -226,7 +238,7 @@ impl ExportJob {
         let mut parts = self.parts;
         // The photo still contains it.
         parts.location &= !description.location_is_removed;
-        let xmp = xmp::for_export(&self.current, parts, self.id)?;
+        let xmp = xmp::for_export_with_custom(&self.current, parts, self.id, &self.custom)?;
         let current = ExifInfo {
             camera_maker: None,
             camera: None,

@@ -29,6 +29,7 @@ const MIGRATIONS: &[&str] = &[
     CUSTOM_METADATA,
     CUSTOM_METADATA_REFERENCE_GUARDS,
     PERCEPTUAL_HASHES,
+    CUSTOM_METADATA_SIDECARS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -433,6 +434,51 @@ BEGIN
 END;
 ";
 
+/// Version 20: custom definitions and variant values participate in sidecar change tracking.
+const CUSTOM_METADATA_SIDECARS: &str = "
+CREATE TRIGGER custom_field_values_insert_sidecar
+AFTER INSERT ON custom_field_values
+BEGIN
+    INSERT INTO sidecars (image_id) VALUES (NEW.image_id)
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+
+CREATE TRIGGER custom_field_values_update_sidecar
+AFTER UPDATE ON custom_field_values
+BEGIN
+    INSERT INTO sidecars (image_id) VALUES (NEW.image_id)
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+
+CREATE TRIGGER custom_field_values_delete_sidecar
+AFTER DELETE ON custom_field_values
+BEGIN
+    INSERT INTO sidecars (image_id) VALUES (OLD.image_id)
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+
+CREATE TRIGGER custom_field_definitions_insert_sidecar
+AFTER INSERT ON custom_field_definitions
+BEGIN
+    INSERT INTO sidecars (image_id) SELECT id FROM images WHERE TRUE
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+
+CREATE TRIGGER custom_field_definitions_update_sidecar
+AFTER UPDATE ON custom_field_definitions
+BEGIN
+    INSERT INTO sidecars (image_id) SELECT id FROM images WHERE TRUE
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+
+CREATE TRIGGER custom_field_definitions_delete_sidecar
+AFTER DELETE ON custom_field_definitions
+BEGIN
+    INSERT INTO sidecars (image_id) SELECT id FROM images WHERE TRUE
+    ON CONFLICT (image_id) DO UPDATE SET change = change + 1;
+END;
+";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -693,6 +739,25 @@ mod tests {
         assert!(!new_guard);
         migrate(&conn).unwrap();
         assert_eq!(check_version(&conn).unwrap(), MIGRATIONS.len() as i64);
+    }
+
+    #[test]
+    fn test_custom_metadata_sidecar_migration_is_rerun_safe() {
+        let conn = Connection::open_in_memory().unwrap();
+        apply(&conn, &MIGRATIONS[..19], 0).unwrap();
+        migrate(&conn).unwrap();
+        assert_eq!(check_version(&conn).unwrap(), 20);
+        let triggers: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'trigger' AND name LIKE 'custom_field_%_sidecar'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(triggers, 6);
+        migrate(&conn).unwrap();
+        assert_eq!(check_version(&conn).unwrap(), 20);
     }
 
     #[test]

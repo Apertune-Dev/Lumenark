@@ -17,7 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use chrono::{Datelike, NaiveDateTime};
 use lumenark_catalog::{Catalog, Companion, NewFile, NewPhoto};
 use lumenark_core::{
-    DescriptionTemplate, EditGraph, FolderId, ImageId, ImageRef, compute_file_hash,
+    CustomMetadataIssue, DescriptionTemplate, EditGraph, FolderId, ImageId, ImageRef,
+    compute_file_hash,
 };
 use lumenark_image::photo_info;
 use tracing::{info, warn};
@@ -187,6 +188,8 @@ pub struct ImportReport {
     pub failed_sidecars: Vec<FailedFile>,
     /// Applications with edits in sidecars that cannot be used, with the number of photos.
     pub foreign_edits: BTreeMap<String, usize>,
+    /// Custom fields that were not applied exactly as their XMP entries described.
+    pub custom_metadata_issues: Vec<CustomMetadataIssue>,
     pub is_cancelled: bool,
 }
 
@@ -548,9 +551,9 @@ impl ImportJob {
             let mut found_again = missing.clone();
             found_again.path.clone_from(&stored.path);
             let updated = self.catalog.update_path(&missing.path, &stored.path);
-            updated
-                .map_err(ServiceError::from)
-                .and_then(|()| self.add_to_library(found_again, folders, FoundMetadata::default()))
+            updated.map_err(ServiceError::from).and_then(|()| {
+                self.add_to_library(found_again, folders, FoundMetadata::default(), report)
+            })
         } else if let Some(existing) = with_companion {
             // Only the JPEG was missing.
             photo.path.clone_from(&existing.path);
@@ -559,9 +562,9 @@ impl ImportJob {
                 file_hash: file_hash.clone(),
             };
             let updated = self.catalog.set_companion(&existing.path, &companion);
-            updated
-                .map_err(ServiceError::from)
-                .and_then(|()| self.add_to_library(existing, folders, FoundMetadata::default()))
+            updated.map_err(ServiceError::from).and_then(|()| {
+                self.add_to_library(existing, folders, FoundMetadata::default(), report)
+            })
         } else {
             photo.is_new = true;
             let (width, height) = info.size;
@@ -599,7 +602,7 @@ impl ImportJob {
                 }
                 found.added_edits = Some(graph).filter(|graph| !graph.is_unedited());
             }
-            let added = self.add_to_library(image, folders, found);
+            let added = self.add_to_library(image, folders, found, report);
             // Nobody misses a photo only because this is not known.
             if added.is_ok()
                 && let Err(e) = self.catalog.set_focus(&stored.path, &info.focus)
@@ -688,7 +691,7 @@ impl ImportJob {
         }
         let mut replaced = existing;
         replaced.path.clone_from(&stored.path);
-        self.add_to_library(replaced, folders, FoundMetadata::default())?;
+        self.add_to_library(replaced, folders, FoundMetadata::default(), report)?;
         Ok(ImportedFile {
             photo: LibraryPhoto {
                 path: stored.path.clone(),
@@ -717,7 +720,7 @@ impl ImportJob {
             is_new: false,
             is_chosen: false,
         };
-        self.add_to_library(existing, folders, FoundMetadata::default())?;
+        self.add_to_library(existing, folders, FoundMetadata::default(), report)?;
         report.duplicates += 1;
         Ok(ImportedFile {
             photo,
@@ -733,7 +736,11 @@ impl ImportJob {
         image: ImageRef,
         folders: Vec<String>,
         found: FoundMetadata,
+        report: &mut ImportReport,
     ) -> Result<(), ServiceError> {
+        report
+            .custom_metadata_issues
+            .extend(found.custom_metadata_issues.iter().cloned());
         let mut subfolders: Vec<_> = self.options.new_folder.iter().cloned().collect();
         if self.options.recreate_folders {
             subfolders.extend(folders);
@@ -748,8 +755,12 @@ impl ImportJob {
             added_edits: found.added_edits,
             start: found.start,
             start_lens: found.start_lens,
+            custom_metadata: found.custom_metadata,
         };
-        self.catalog.add_photos(&[photo], self.options.folder)?;
+        let imported = self
+            .catalog
+            .add_photos_with_custom_metadata(&[photo], self.options.folder)?;
+        report.custom_metadata_issues.extend(imported.issues);
         Ok(())
     }
 
@@ -1151,11 +1162,13 @@ fn remove_source(source: &Path, stored: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use image::{Rgb, RgbImage};
-    use lumenark_core::Folder;
+    use lumenark_core::{
+        CustomFieldDefinition, CustomFieldValueUpdate, CustomMetadataIssueKind, Folder,
+        PhotoFilter, Place,
+    };
 
     use super::*;
     use crate::library::Library;
-    use lumenark_core::{PhotoFilter, Place};
 
     struct Setup {
         dir: tempfile::TempDir,
@@ -2117,5 +2130,76 @@ mod tests {
         let left = setup.catalog.photos_without_description(None, 9).unwrap();
         assert_eq!(left[0].1, paths[1]);
         assert!(setup.catalog.pending_sidecars(1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn custom_xmp_imports_atomically_and_preserves_source_files() {
+        let setup = Setup::new();
+        let photo = setup.photo("in/custom.png", 7);
+        let sidecar = setup.path("in/custom.png.xmp");
+        let original_photo = std::fs::read(&photo).unwrap();
+        let existing = setup
+            .catalog
+            .create_custom_field(&CustomFieldDefinition::new("Client", "com.example"))
+            .unwrap();
+        let id_of = |id| lumenark_core::CustomFieldId::parse(id).unwrap();
+        let valid = id_of("11111111-1111-4111-8111-111111111111");
+        let cleared = id_of("22222222-2222-4222-8222-222222222222");
+        let conflict = id_of("33333333-3333-4333-8333-333333333333");
+        let future = id_of("44444444-4444-4444-8444-444444444444");
+        std::fs::write(
+            &sidecar,
+            include_str!("../tests/fixtures/custom-metadata.xmp"),
+        )
+        .unwrap();
+        let original_sidecar = std::fs::read(&sidecar).unwrap();
+
+        let report = setup.import(setup.options("in"));
+        assert_eq!(report.added, 1, "{report:?}");
+        assert_eq!(report.custom_metadata_issues.len(), 2);
+        assert!(report.custom_metadata_issues.iter().any(|issue| {
+            issue.kind == CustomMetadataIssueKind::DefinitionConflict
+                && issue.field_id == Some(conflict)
+        }));
+        assert!(report.custom_metadata_issues.iter().any(|issue| {
+            issue.kind == CustomMetadataIssueKind::UnsupportedDefinition
+                && issue.field_id == Some(future)
+        }));
+        let id = setup.catalog.find_by_path(&photo).unwrap().unwrap().id;
+        let values = setup.catalog.custom_field_values(id).unwrap();
+        assert_eq!(values[&valid], "Acme");
+        assert_eq!(values[&cleared], "");
+        assert!(!values.contains_key(&conflict));
+        assert!(!values.contains_key(&future));
+        assert!(!values.contains_key(&existing.id));
+        assert_eq!(std::fs::read(&photo).unwrap(), original_photo);
+        assert_eq!(std::fs::read(&sidecar).unwrap(), original_sidecar);
+
+        setup
+            .catalog
+            .set_custom_field_values(&[CustomFieldValueUpdate {
+                image_id: id,
+                field_id: valid,
+                value: Some("Changed".into()),
+            }])
+            .unwrap();
+        let written = sidecar::write_sidecars(
+            &setup.catalog,
+            sidecar::SidecarNaming::WithExtension,
+            &AtomicBool::new(false),
+            None,
+        )
+        .unwrap();
+        assert_eq!(written.written, 1);
+        assert!(written.failed.is_empty() && written.unread.is_empty());
+        let updated = std::fs::read_to_string(&sidecar).unwrap();
+        assert!(updated.contains("future-type") && updated.contains("future_property"));
+        assert!(updated.contains("<foreign:Nested>keep</foreign:Nested>"));
+        let parsed = crate::xmp::read(&updated).unwrap();
+        assert!(parsed.custom.issues.iter().any(|issue| {
+            issue.kind == CustomMetadataIssueKind::UnsupportedDefinition
+                && issue.field_id == Some(future)
+        }));
+        assert_eq!(std::fs::read(&photo).unwrap(), original_photo);
     }
 }

@@ -59,7 +59,10 @@ desktop's separate lenient preset loader is unchanged.
 | Tool | Operation |
 |---|---|
 | `library_search` | Search with text, supported query terms, structured rating/label/flag/date/camera/lens filters, folder/keyword placement, OR matching, a bounded result limit, and optional inline JPEG thumbnails |
-| `library_get_image` | Read file metadata, persisted camera/lens metadata, keywords, capture time, variant, and layer/repair counts |
+| `library_get_image` | Read file metadata, persisted camera/lens metadata, keywords, custom values, capture time, variant, and layer/repair counts |
+| `library_list_custom_fields` | List custom-field definitions with stable UUIDs, names, namespaces, types, and scopes |
+| `library_get_custom_metadata` | Read custom definitions and values for one image variant; `null` is unknown and `""` is intentionally cleared |
+| `library_set_custom_metadata` | Set 1–100 string-or-null values for one variant; returns before/after changes and per-item failures |
 | `library_list_folders` | List virtual folders, smart folders, projects, rules, and photo counts |
 | `library_list_keywords` | List the hierarchical keyword tree and photo counts |
 | `library_create_folder` | Create a regular virtual folder or a top-level smart folder |
@@ -78,6 +81,12 @@ success that hides the uncertainty. An empty label is invalid; use the explicit 
 `none` to clear it. Smart-rule JSON is checked recursively for unknown fields,
 and invalid smart-folder nesting returns `invalid_params` with audit outcome
 `rejected`. Tag results and audit details include newly created keyword IDs.
+
+Custom metadata updates reference stable field UUIDs, never mutable names. Each
+call targets one variant and accepts 1–100 explicit JSON string-or-null values.
+The valid subset is applied atomically; invalid items are returned separately,
+and mixed results are audited as partial. Audit details contain counts and field
+IDs, not custom value text.
 
 #### Camera/lens filters and inline search thumbnails
 

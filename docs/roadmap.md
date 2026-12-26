@@ -90,7 +90,7 @@ fallback. There is no release yet.
 | Catalog backups | Backups when closing and by hand, restoring, and help if the catalog is damaged | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/catalog-backup/)) |
 | XMP metadata | Sidecars and XMP inside of photos are read when importing. Sidecars are written after changes if turned on, and saved or re-imported for selected photos on request. Exports contain all, none, or chosen metadata | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/xmp-sidecars/)) |
 | Metadata editing | Titles, captions, creators, copyright, and locations of one or many photos, filled in when importing, and found by the search | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/metadata-editing/)) |
-| Custom metadata foundation | Catalog-scoped text definitions, variant-scoped values, stable-ID templates, validation, service batch/template APIs, and cross-connection/undo delete protection | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/custom-metadata-fields/)) |
+| Custom metadata foundation and interchange | Catalog-scoped text definitions, variant-scoped values, stable-ID templates, validation, service APIs, cross-connection/undo delete protection, versioned XMP sidecars/exports, and MCP values | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/custom-metadata-fields/)) |
 | Import view | Choose photos by thumbnail before importing them, with filters, copy or move, and a new virtual folder | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/import-view/)) |
 | Resumable imports | Imports continue after the app was closed or crashed, or a drive or camera was gone, without adding photos twice. A history lists the last imports and tries failed files again. The MCP server shows their status | 🔍 Implemented and tried on Linux. Needs checking by hand on Windows and macOS, and with a real camera ([change](../openspec/changes/resumable-imports/)) |
 | RAW and JPEG pairs | Both files of a shot are one photo, combined when importing or later in the library, and separated on request | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/raw-jpeg-pairs/)) |
@@ -205,7 +205,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Undo in the Library does not include imports, and ends when the app closes | Unassigned |
 | The OS trash backend uses the unmaintained `trash` crate. It is isolated behind `TrashMover`, but needs hand testing on every desktop OS and a maintained replacement or sustained ownership | Before the first release |
 | Rules of smart folders contain one place only (AND/OR of conditions is supported) | Unassigned |
-| Custom metadata fields still need batch editing UI, import presets, Unicode search and smart folders, and XMP/export/MCP interchange | Unassigned |
+| Custom metadata fields still need batch editing UI, import presets, Unicode search and smart folders | Unassigned |
 | Named capture-time zones are preserved but not used for automatic DST conversion. Estimated capture times and photos with no EXIF time or offset fields use XMP rather than EXIF for the changed value; missing EXIF fields are not added to protect manufacturer notes | Unassigned |
 | Exports contain XMP and EXIF data, but not the older IPTC format (IIM) | Unassigned |
 | Metadata of a JPEG export is limited to 64 KB, which edits with painted masks can exceed | Unassigned |
