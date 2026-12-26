@@ -10,9 +10,6 @@ mod backup;
 mod develop;
 mod error;
 mod export;
-mod export_batch;
-mod export_preset;
-mod export_queue;
 mod import;
 mod library;
 mod metadata;
@@ -61,14 +58,11 @@ pub use develop::{
 };
 pub use error::ServiceError;
 pub use export::{
-    ExportJob, ExportOutcome, OverwritePolicy, export_image, export_image_with_policy,
+    BatchExportReport, ExportBatch, ExportItem, ExportJob, ExportOutcome, ExportPreset,
+    ExportProgress, ExportQueueFile, ExportRun, OverwritePolicy, PhotoExport, StoredPhoto,
+    StoredQueue, builtin_presets, export_image, export_image_with_policy, export_names,
+    find_export_preset, rename_export_preset,
 };
-pub use export_batch::{
-    BatchExportReport, ExportBatch, ExportItem, ExportProgress, ExportRun, PhotoExport,
-    export_names,
-};
-pub use export_preset::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
-pub use export_queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 pub use import::{
     CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
     ImportComparison, ImportFileResult, ImportFileState, ImportJob, ImportJobRun, ImportJobState,

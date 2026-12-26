@@ -86,7 +86,23 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 
 **Dependency rule:** frontends → services → capability crates → core. A crate
 never depends on one to its left. The services in the diagram above are modules
-in `lumenark-services`. Their names there are only a sketch: most modules start with a comment about what they do.
+in `lumenark-services`. Their names there are only a sketch, and the real ones are below.
+
+## Structure of `lumenark-services`
+
+Each area has a file with an overview and a folder of the same name. Put new code into the area that it belongs to, and
+directly into `src/` only what several areas use.
+
+| Area | Contents |
+|---|---|
+| `import` | Finding, copying, and registering new photos, import jobs, USB cameras, watched folders |
+| `library` | Organizing photos: search, undo, pairs, similar photos, missing files, trash |
+| `metadata` | Sidecars, XMP, and custom fields |
+| `develop` | Editing: session, history, layers, repairs, presets, templates |
+| `add_ons` | Looks, profiles, and plugins that users install |
+| `export` | Exporting one photo or many, presets, and the queue |
+| `ai` | Local models and their downloads |
+| `tethering` | Taking photos with a connected camera |
 
 ## Key Architectural Decisions
 

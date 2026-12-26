@@ -1,4 +1,7 @@
 //! Exporting edited images.
+//!
+//! One photo is exported here. [`batch`] exports many with progress, [`queue`] keeps the photos that
+//! wait until the next start, and [`preset`] has named settings.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -22,6 +25,17 @@ use crate::error::ServiceError;
 use crate::metadata::custom_metadata::custom_metadata_projection;
 use crate::metadata::sidecar::metadata_of;
 use crate::metadata::xmp;
+
+mod batch;
+mod preset;
+mod queue;
+
+pub use batch::{
+    BatchExportReport, ExportBatch, ExportItem, ExportProgress, ExportRun, PhotoExport,
+    export_names,
+};
+pub use preset::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
+pub use queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 
 /// How to handle the case where the export destination already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
