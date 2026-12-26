@@ -76,7 +76,7 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | Export | `export` | ADR-019, 037 | services: `export.rs`, `export/batch.rs`; app: `export.rs`, `export/view.rs` |
 | Presets and looks | `presets` | ADR-032 | services: `develop/preset.rs`, `develop/layer_template.rs`, `add_ons/look_library.rs` |
 | AI features | `ai-integration` | ADR-010, 045; `docs/ai-integration.md` | `lumenark-ai`; services: `ai.rs`, `ai/onnx/provider.rs`, `ai/model_download.rs`; app: `ai_tasks.rs` |
-| MCP server | `mcp-server` | ADR-009; `docs/mcp-server.md` | `lumenark-mcp`; services: `develop/commands.rs`, `library/query.rs`, `preview.rs` |
+| MCP server | `mcp-server` | ADR-009; `docs/mcp-server.md` | mcp: `tools.rs`, `server.rs`; services: `develop/commands.rs`, `library/query.rs`, `preview.rs` |
 | Plugins | `plugins` | ADR-031; `docs/plugins.md` | `lumenark-plugin`; services: `add_ons/plugins.rs` |
 | Windows, shortcuts, settings, pens | `ui-framework` | ADR-003, 006, 043; `mockups/v2/README.md` | app: `app.rs`, `tasks.rs`, `settings.rs`, `settings/window.rs`, `shortcuts.rs`, `theme.rs`, `pen.rs` |
 | Dependencies, packaging, release | `platform` | ADR-007; `docs/licensing.md`, `docs/release-checklist.md` | `packaging/`, `.github/workflows/` |
