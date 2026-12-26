@@ -12,6 +12,7 @@ mod error;
 mod focus;
 mod history;
 mod library;
+mod perceptual_hashes;
 mod schema;
 mod sidecars;
 mod store;

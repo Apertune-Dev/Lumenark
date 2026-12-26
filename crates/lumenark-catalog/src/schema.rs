@@ -28,6 +28,7 @@ const MIGRATIONS: &[&str] = &[
     CAPTURE_TIME_DETAILS,
     CUSTOM_METADATA,
     CUSTOM_METADATA_REFERENCE_GUARDS,
+    PERCEPTUAL_HASHES,
 ];
 
 /// SQL statements to create the initial schema.
@@ -407,6 +408,31 @@ ALTER TABLE custom_field_definitions
 UPDATE custom_field_definitions SET reference_guard = 1;
 ";
 
+/// Version 19: what photos look like, to find similar ones.
+///
+/// They belong to the content of a file, so that virtual copies and identical files share them, and
+/// changed files get new ones. The hash is NULL if the photo shows too little. They can be calculated
+/// again anytime, so they are deleted with the last photo that has the content.
+const PERCEPTUAL_HASHES: &str = "
+CREATE TABLE perceptual_hashes (
+    file_hash TEXT PRIMARY KEY,
+    version INTEGER NOT NULL,
+    hash BLOB
+) WITHOUT ROWID;
+
+CREATE TRIGGER perceptual_hash_photo_deleted AFTER DELETE ON images
+WHEN NOT EXISTS (SELECT 1 FROM images WHERE file_hash = OLD.file_hash)
+BEGIN
+    DELETE FROM perceptual_hashes WHERE file_hash = OLD.file_hash;
+END;
+
+CREATE TRIGGER perceptual_hash_photo_changed AFTER UPDATE OF file_hash ON images
+WHEN NOT EXISTS (SELECT 1 FROM images WHERE file_hash = OLD.file_hash)
+BEGIN
+    DELETE FROM perceptual_hashes WHERE file_hash = OLD.file_hash;
+END;
+";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -641,7 +667,7 @@ mod tests {
 
         migrate(&conn).unwrap();
 
-        assert_eq!(check_version(&conn).unwrap(), 18);
+        assert_eq!(check_version(&conn).unwrap(), MIGRATIONS.len() as i64);
         let guarded: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM custom_field_definitions WHERE reference_guard = 1",
@@ -666,7 +692,7 @@ mod tests {
             .unwrap();
         assert!(!new_guard);
         migrate(&conn).unwrap();
-        assert_eq!(check_version(&conn).unwrap(), 18);
+        assert_eq!(check_version(&conn).unwrap(), MIGRATIONS.len() as i64);
     }
 
     #[test]

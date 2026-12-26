@@ -29,3 +29,23 @@ because of its perceptual hash without a decision of the user.
 #### Scenario: Another version of the algorithm
 - **WHEN** a stored hash was calculated by another version of the algorithm
 - **THEN** it SHALL NOT be compared, and SHALL be calculated again
+
+#### Scenario: Hashes are calculated once
+- **WHEN** a photo has virtual copies, or several files have the same content
+- **THEN** the hash SHALL be calculated once for all of them
+- **THEN** it SHALL be calculated again after the photo got another file
+
+#### Scenario: Cancel the calculation
+- **WHEN** the user cancels while hashes are calculated
+- **THEN** the finished ones SHALL stay in the catalog
+- **THEN** the next search SHALL only calculate the others
+
+#### Scenario: Series of similar photos
+- **WHEN** each photo of a series is similar to the next one, but the first one
+  is not similar to the last one
+- **THEN** each group SHALL have a photo that is similar to all others in it
+
+#### Scenario: Files that cannot be compared
+- **WHEN** a file is missing, damaged, or was changed by another program
+- **THEN** the search SHALL continue with the other photos
+- **THEN** the file SHALL be reported, and tried again by the next search

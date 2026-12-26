@@ -61,6 +61,7 @@ mod onnx_runtime;
 mod pairs;
 mod pen_pressure;
 mod people;
+mod perceptual_hashes;
 mod photo_import;
 mod photo_metadata;
 mod plugins;
@@ -74,6 +75,7 @@ mod repairs;
 mod session;
 mod settings_profile;
 mod sidecar;
+mod similar_photos;
 mod starting_detail;
 mod starting_lens;
 mod step_name;
@@ -170,6 +172,7 @@ pub use pairs::{
 };
 pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
 pub use people::{FoundPeople, PeopleSearch};
+pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
 pub use photo_import::{
     Destination, DuplicateAction, FailedFile, ImportJob, ImportJobRun, ImportOptions,
     ImportProgress, ImportReport, ImportSource, ImportedPhoto, find_devices, is_on_camera,
@@ -201,6 +204,7 @@ pub use sidecar::{
     ReimportReport, SavedSidecars, SidecarNaming, SidecarReport, SidecarSettings,
     reimport_sidecars, save_sidecars, write_sidecars,
 };
+pub use similar_photos::{SimilarGroup, SimilarPhoto, find_similar_photos};
 pub use starting_detail::use_starting_detail;
 pub use starting_lens::use_starting_lens;
 pub use step_name::step_names;

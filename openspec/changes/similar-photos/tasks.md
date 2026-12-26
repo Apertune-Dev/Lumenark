@@ -11,9 +11,10 @@
 
 ## 2. Catalog and services
 
-- [ ] Store hashes in the catalog
-- [ ] Calculate missing hashes in the background, with progress and cancelling
-- [ ] Find groups of similar photos
+- [x] Store hashes in the catalog, and delete them with the last photo that has the content
+- [x] Calculate missing hashes with several threads, with progress and cancelling
+- [x] Find groups of similar photos without long chains
+- [x] Try it with real photos: smaller and turned copies, bursts, and RAW and JPEG files
 
 ## 3. User workflows
 
