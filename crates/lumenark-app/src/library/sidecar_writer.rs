@@ -16,8 +16,8 @@ use lumenark_services::{
 
 use crate::app::LumenarkApp;
 use crate::import::ui_files;
-use crate::library_sidebar::{ui_confirm, ui_confirm_with};
-use crate::library_view::{PhotoAction, photo_count};
+use crate::library::sidebar::{ui_confirm, ui_confirm_with};
+use crate::library::view::{PhotoAction, photo_count};
 use crate::tasks::{TaskError, TaskResult};
 
 /// Several changes in a row are written together.

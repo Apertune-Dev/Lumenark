@@ -16,7 +16,7 @@ use lumenark_services::{OutputColor, OverwritePolicy};
 
 use crate::app::{LumenarkApp, Module};
 use crate::export_run::{QueuedPhoto, describe};
-use crate::library_view::{
+use crate::library::view::{
     FOOTER, GridLayout, paint_badge, paint_no_preview, paint_texture, photo_count,
 };
 use crate::settings::ui_black_point;

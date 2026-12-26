@@ -15,7 +15,7 @@ use crate::import::duplicates::{
     ui_choice, ui_compared_side, ui_strip,
 };
 use crate::import::view::{ImportView, Item, PhotoList};
-use crate::library_view::photo_count;
+use crate::library::view::photo_count;
 
 const UNDECIDED: Color32 = Color32::from_gray(190);
 

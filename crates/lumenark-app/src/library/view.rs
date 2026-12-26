@@ -10,12 +10,12 @@ use lumenark_core::{CameraProfile, ColorLabel, Flag, FolderId, ImageId, PhotoFil
 use lumenark_services::{Library, ServiceError, SystemTrash, TrashFailure, TrashReport};
 
 use crate::app::LumenarkApp;
-use crate::capture_time_dialog::TimeDialog;
-use crate::description_editor::DescriptionEditor;
 use crate::focus_mode::show_panel;
-use crate::library_details::KeywordEditor;
-use crate::library_pairs::PairQuestion;
-use crate::library_sidebar::{Node, NodeTree, ui_confirm, ui_confirm_with, ui_drag_label};
+use crate::library::capture_time_dialog::TimeDialog;
+use crate::library::description_editor::DescriptionEditor;
+use crate::library::details::KeywordEditor;
+use crate::library::pairs::PairQuestion;
+use crate::library::sidebar::{Node, NodeTree, ui_confirm, ui_confirm_with, ui_drag_label};
 use crate::screen_map::ScreenMap;
 use crate::tasks::TaskResult;
 use crate::theme;
@@ -1621,7 +1621,7 @@ impl LibraryView {
                 *action = Some(PhotoAction::AskForTime);
             }
             self.ui_missing_actions(ui, &ids, action);
-            crate::sidecar_writer::ui_sidecar_actions(ui, action);
+            crate::library::sidecar_writer::ui_sidecar_actions(ui, action);
             self.ui_pair_actions(ui, &ids, action);
             if ui.button("Remove from the library…").clicked() {
                 *action = Some(PhotoAction::AskToRemove);

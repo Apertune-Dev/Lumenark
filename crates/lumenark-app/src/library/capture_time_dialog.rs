@@ -8,7 +8,7 @@ use lumenark_core::{
 use lumenark_services::{Library, NewTime, TimeChange};
 
 use crate::app::LumenarkApp;
-use crate::library_view::{paint_texture, photo_count};
+use crate::library::view::{paint_texture, photo_count};
 use crate::thumbnail_textures::ThumbnailTextures;
 
 /// How many photos the preview shows.

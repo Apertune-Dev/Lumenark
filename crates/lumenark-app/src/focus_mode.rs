@@ -5,7 +5,7 @@ use lumenark_core::{Flag, ImageId};
 use lumenark_services::ImageSession;
 
 use crate::app::{LumenarkApp, Module};
-use crate::library_filter::ui_stars;
+use crate::library::filter::ui_stars;
 use crate::mask_tools::CanvasTool;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;

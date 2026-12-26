@@ -9,7 +9,7 @@ use lumenark_services::{
 
 use crate::adjustments_panel::slider;
 use crate::app::LumenarkApp;
-use crate::library_view::photo_count;
+use crate::library::view::photo_count;
 use crate::tasks::{TaskError, TaskResult};
 
 const DEFAULT_SENSITIVITY: f32 = 50.0;

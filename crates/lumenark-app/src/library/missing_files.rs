@@ -13,7 +13,7 @@ use lumenark_services::{
 };
 
 use crate::app::{LumenarkApp, Module};
-use crate::library_view::{LibraryView, PhotoAction, photo_count};
+use crate::library::view::{LibraryView, PhotoAction, photo_count};
 use crate::tasks::{TaskError, TaskResult};
 
 pub(crate) struct MissingFiles {

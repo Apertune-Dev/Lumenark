@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 
 use crate::area_tools::SubjectTarget;
 use crate::edit_presets::PendingEdits;
-use crate::similar_photos::SimilarSearch;
+use crate::library::similar_photos::SimilarSearch;
 use crate::thumbnail_textures::LoadedThumbnail;
 
 /// Why a task has no result: it failed, or it ended because of a bug.

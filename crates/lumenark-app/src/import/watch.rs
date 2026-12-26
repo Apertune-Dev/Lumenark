@@ -16,8 +16,8 @@ use crate::app::{LumenarkApp, Module};
 use crate::import::presets::NewPhotoChoice;
 use crate::import::ui_files;
 use crate::import::view::{FolderChoice, ui_folder_field};
-use crate::library_sidebar::NodeTree;
-use crate::library_view::photo_count;
+use crate::library::sidebar::NodeTree;
+use crate::library::view::photo_count;
 
 /// Choices that are suggested the next time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

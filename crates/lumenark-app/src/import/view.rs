@@ -19,8 +19,8 @@ use crate::import::duplicates::{Choice, Review};
 use crate::import::presets::NewPhotoChoice;
 use crate::import::similar::{NewGroup, NewReview};
 use crate::import::{ImportSettings, ui_files};
-use crate::library_sidebar::{Node, NodeTree};
-use crate::library_view::{
+use crate::library::sidebar::{Node, NodeTree};
+use crate::library::view::{
     FOOTER, GridLayout, file_count, paint_badge, paint_no_preview, paint_pair_badge, paint_texture,
     paint_video, photo_count,
 };

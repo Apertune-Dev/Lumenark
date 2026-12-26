@@ -5,7 +5,7 @@ use lumenark_core::ImageId;
 use lumenark_services::UndoneStep;
 
 use crate::app::LumenarkApp;
-use crate::library_view::{LibraryView, photo_count};
+use crate::library::view::{LibraryView, photo_count};
 use crate::shortcuts::{ShortcutAction, Shortcuts};
 use crate::tool_bar::{Icon, tool_button};
 

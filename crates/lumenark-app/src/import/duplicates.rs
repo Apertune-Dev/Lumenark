@@ -18,7 +18,7 @@ use crate::background::Background;
 use crate::backup_window::size_text;
 use crate::canvas::ImageCanvas;
 use crate::import::view::{ImportView, Item, PhotoList};
-use crate::library_view::{paint_badge, paint_no_preview, paint_texture};
+use crate::library::view::{paint_badge, paint_no_preview, paint_texture};
 use crate::preview::PreviewTexture;
 use crate::tasks::TaskError;
 use crate::theme;
