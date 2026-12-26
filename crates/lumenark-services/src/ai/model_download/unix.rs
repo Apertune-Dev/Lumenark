@@ -20,7 +20,7 @@ use rustix::fs::{
 use same_file::Handle;
 use tempfile::{NamedTempFile, TempPath};
 
-use crate::model_download::{io_error, preserve_cleanup, with_cleanup};
+use crate::ai::model_download::{io_error, preserve_cleanup, with_cleanup};
 
 static NEXT_STAGING_ID: AtomicU64 = AtomicU64::new(0);
 const CREATE_ATTEMPTS: usize = 128;

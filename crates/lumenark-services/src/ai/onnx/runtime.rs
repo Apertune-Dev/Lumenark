@@ -65,7 +65,7 @@ pub(crate) fn prepare_bytes(
     } = select_runtime(choice)?;
 
     let mut reader = std::io::Cursor::new(bytes);
-    let model = crate::onnx_compat::model_for_read(&mut reader)
+    let model = crate::ai::onnx::compat::model_for_read(&mut reader)
         .map_err(|error| model_error(path, "load", error))?;
     validate_input_signature(&model)?;
 
@@ -284,7 +284,7 @@ fn model_error(path: &Path, action: &str, error: impl std::fmt::Display) -> AiEr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::onnx_fixtures::{
+    use crate::ai::onnx::fixtures::{
         expected_values, input_values, runtime_unavailable, write_identity, write_resize_x2,
     };
     use lumenark_ai::ColorEncoding;

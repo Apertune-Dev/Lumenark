@@ -1,10 +1,10 @@
 use lumenark_ai::{ColorEncoding, ModelAdapter};
 
-use crate::onnx_fixtures::{
+use crate::ai::onnx::fixtures::{
     write_pixel_shuffle_invalid_depth, write_pixel_shuffle_with_blocksize,
     write_pixel_shuffle_zero_blocksize,
 };
-use crate::onnx_runtime::{RuntimeChoice, prepare};
+use crate::ai::onnx::runtime::{RuntimeChoice, prepare};
 
 fn adapter() -> ModelAdapter {
     ModelAdapter {

@@ -23,6 +23,15 @@ use tempfile::NamedTempFile;
 use tempfile::TempPath;
 use tokio_util::sync::CancellationToken;
 
+mod health;
+#[cfg(test)]
+mod tests;
+mod transport;
+#[cfg(unix)]
+mod unix;
+#[cfg(test)]
+mod windows_tests;
+
 const HASH_BUFFER_BYTES: usize = 64 * 1024;
 const WRITE_BUFFER_BYTES: usize = 1024 * 1024;
 
@@ -627,7 +636,7 @@ async fn open_response<T: ModelDownloadTransport>(
 }
 
 #[cfg(unix)]
-pub(crate) use crate::model_download_unix::UnixStaging as StagingCreation;
+pub(crate) use crate::ai::model_download::unix::UnixStaging as StagingCreation;
 
 #[cfg(not(unix))]
 pub(crate) struct StagingCreation {
@@ -638,7 +647,7 @@ pub(crate) struct StagingCreation {
 
 #[cfg(unix)]
 fn create_staging_blocking(destination: &Path) -> Result<StagingCreation, ModelDownloadError> {
-    crate::model_download_unix::create(destination)
+    crate::ai::model_download::unix::create(destination)
 }
 
 #[cfg(not(unix))]
@@ -670,7 +679,7 @@ where
 {
     let destination = destination.to_path_buf();
     run_fs_to_completion(cancellation, ModelIoOperation::CreateTemporary, move || {
-        crate::model_download_unix::create_with_hook(&destination, after_open)
+        crate::ai::model_download::unix::create_with_hook(&destination, after_open)
     })
     .await
 }
@@ -681,13 +690,13 @@ struct StagingGuard {
     directory: PathBuf,
     temporary: Option<TempPath>,
     #[cfg(unix)]
-    unix: Arc<crate::model_download_unix::UnixStagingIo>,
+    unix: Arc<crate::ai::model_download::unix::UnixStagingIo>,
 }
 
 impl StagingGuard {
     #[cfg(unix)]
     fn new(creation: StagingCreation) -> (Self, File, Handle) {
-        let crate::model_download_unix::UnixStaging {
+        let crate::ai::model_download::unix::UnixStaging {
             directory,
             temporary,
             identity,

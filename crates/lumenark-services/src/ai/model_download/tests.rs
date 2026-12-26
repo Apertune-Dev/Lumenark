@@ -17,13 +17,13 @@ use same_file::Handle;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use crate::model_download::{
+use crate::ai::model_download::health::OnnxModelHealthCheck;
+use crate::ai::model_download::{
     FinalPathCleaner, ModelDownloadTransport, ModelHealthCheck, TransportResponse, catch_unwind,
     check_final_path, check_final_path_with_cleaner, cleanup_staging_with, create_staging,
     create_staging_with_hook, download_model, persist_using, run_fs, with_cleanup,
 };
-use crate::model_download_health::OnnxModelHealthCheck;
-use crate::onnx_fixtures::write_identity;
+use crate::ai::onnx::fixtures::write_identity;
 
 struct FakeBody {
     chunks: VecDeque<Result<Vec<u8>, String>>,
@@ -1348,7 +1348,7 @@ async fn staging_directory_cleanup_rejects_replaced_or_missing_pathname() {
     let creation = create_staging(destination.path(), &CancellationToken::new())
         .await
         .unwrap();
-    let crate::model_download_unix::UnixStaging {
+    let crate::ai::model_download::unix::UnixStaging {
         directory,
         temporary,
         identity: _,
@@ -1564,7 +1564,7 @@ async fn cancelled_stalled_persistence_is_cleaned_after_the_worker_finishes() {
     let creation = create_staging(destination.path(), &CancellationToken::new())
         .await
         .unwrap();
-    let crate::model_download_unix::UnixStaging {
+    let crate::ai::model_download::unix::UnixStaging {
         directory,
         mut temporary,
         identity,

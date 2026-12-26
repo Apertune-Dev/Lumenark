@@ -121,5 +121,4 @@ pub(crate) fn register(framework: &mut Onnx) {
 }
 
 #[cfg(test)]
-#[path = "onnx_pixel_shuffle_tests.rs"]
 mod tests;

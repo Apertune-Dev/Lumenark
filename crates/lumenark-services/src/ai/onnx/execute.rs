@@ -7,9 +7,9 @@ use lumenark_ai::{AiCapability, AiError, InferenceRuntime, LinearImageTile, Mode
 use tokio_util::sync::CancellationToken;
 use tract_onnx::prelude::*;
 
-use crate::onnx_cache::{ModelCache, prepare_cached};
-use crate::onnx_image::{decode_output, encode_tile};
-use crate::onnx_runtime::RuntimeChoice;
+use crate::ai::onnx::cache::{ModelCache, prepare_cached};
+use crate::ai::onnx::image::{decode_output, encode_tile};
+use crate::ai::onnx::runtime::RuntimeChoice;
 
 #[derive(Clone, Copy, Debug)]
 struct Bounds {
@@ -298,5 +298,4 @@ pub(crate) fn execute(
 }
 
 #[cfg(test)]
-#[path = "onnx_execute_tests.rs"]
 mod tests;

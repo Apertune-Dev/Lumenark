@@ -75,7 +75,7 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | File formats | `image-import`, `export` | ADR-016, 040, 041 | image: `raw.rs`, `decode.rs`, `encode.rs`; `lumenark-heif` |
 | Export | `export` | ADR-019, 037 | services: `export.rs`, `export_batch.rs`; app: `export_view.rs` |
 | Presets and looks | `presets` | ADR-032 | services: `develop_preset.rs`, `layer_template.rs`, `look_library.rs` |
-| AI features | `ai-integration` | ADR-010, 045; `docs/ai-integration.md` | `lumenark-ai`; services: `onnx_provider.rs`, `model_download.rs`; app: `ai_tasks.rs` |
+| AI features | `ai-integration` | ADR-010, 045; `docs/ai-integration.md` | `lumenark-ai`; services: `ai.rs`, `ai/onnx/provider.rs`, `ai/model_download.rs`; app: `ai_tasks.rs` |
 | MCP server | `mcp-server` | ADR-009; `docs/mcp-server.md` | `lumenark-mcp`; services: `develop_commands.rs`, `library_query.rs`, `preview.rs` |
 | Plugins | `plugins` | ADR-031; `docs/plugins.md` | `lumenark-plugin`; services: `plugins.rs` |
 | Windows, shortcuts, settings, pens | `ui-framework` | ADR-003, 006, 043; `mockups/v2/README.md` | app: `app.rs`, `tasks.rs`, `settings_window.rs`, `shortcuts.rs`, `theme.rs` |

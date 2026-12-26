@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use lumenark_ai::{AiError, ModelCatalogEntry, ModelDownloadError};
 use tokio_util::sync::CancellationToken;
 
-use crate::model_download::ModelHealthCheck;
+use crate::ai::model_download::ModelHealthCheck;
 
 pub(crate) struct OnnxModelHealthCheck;
 
@@ -23,7 +23,7 @@ impl ModelHealthCheck for OnnxModelHealthCheck {
         let adapter = entry.adapter.clone();
         let native_cancellation = cancellation.clone();
         let task = tokio::task::spawn_blocking(move || {
-            crate::onnx_provider::check_onnx_model(
+            crate::ai::onnx::provider::check_onnx_model(
                 &path,
                 capability,
                 &adapter,

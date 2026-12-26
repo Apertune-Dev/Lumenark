@@ -5,8 +5,8 @@
 //! dependencies. See ADR-011.
 
 mod add_ons;
+mod ai;
 mod backup;
-mod builtin_denoise;
 mod capture_time;
 mod color_profiles;
 mod custom_metadata;
@@ -32,32 +32,6 @@ mod library_steps;
 mod look_library;
 mod mask_moves;
 mod missing_files;
-// Dormant until a compiled curated registry consumes this workflow. Keeping the
-// modules crate-private is intentional; only their dead-code lint is allowed.
-#[allow(dead_code)]
-mod model_download;
-#[allow(dead_code)]
-mod model_download_health;
-#[cfg(test)]
-mod model_download_tests;
-#[allow(dead_code)]
-mod model_download_transport;
-#[cfg(unix)]
-mod model_download_unix;
-#[cfg(test)]
-mod model_download_windows_tests;
-mod onnx_cache;
-mod onnx_compat;
-mod onnx_execute;
-#[cfg(test)]
-mod onnx_fixtures;
-mod onnx_image;
-#[cfg(test)]
-mod onnx_operator_tests;
-mod onnx_pad;
-mod onnx_pixel_shuffle;
-mod onnx_provider;
-mod onnx_runtime;
 mod pairs;
 mod pen_pressure;
 mod people;
@@ -92,11 +66,11 @@ mod watched_folder;
 mod xmp;
 
 pub use add_ons::{AddOnKind, AddOns, MissingAddOn, RestoredAddOns};
+pub use ai::{BuiltinDenoiseProvider, OnnxProvider};
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
     RestoredSettings,
 };
-pub use builtin_denoise::BuiltinDenoiseProvider;
 pub use capture_time::{NewTime, TimeChange};
 pub use custom_metadata::{
     CustomMetadataBatchReport, CustomMetadataFailure, CustomMetadataFailureKind,
@@ -168,7 +142,6 @@ pub use lumenark_tether::{
     CameraInfo, FoundCamera, Setting, SettingKind, TetherError, check_library,
 };
 pub use missing_files::{FileSearch, FileSearchReport, find_missing_files, missing_photos};
-pub use onnx_provider::OnnxProvider;
 pub use pairs::{
     Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
 };

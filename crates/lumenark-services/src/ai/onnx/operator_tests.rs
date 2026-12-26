@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use lumenark_ai::{ColorEncoding, InferenceRuntime, ModelAdapter};
 use tract_onnx::prelude::{IntoTValue, Tensor, tvec};
 
-use crate::onnx_fixtures::{
+use crate::ai::onnx::fixtures::{
     OPERATOR_FIXTURES, input_values, runtime_unavailable, write_axes_pad, write_int32_pad,
     write_negative_pad, write_operator_fixtures, write_shared_pad,
 };
-use crate::onnx_runtime::{RuntimeChoice, prepare};
+use crate::ai::onnx::runtime::{RuntimeChoice, prepare};
 
 struct CoverageCase {
     name: &'static str,
