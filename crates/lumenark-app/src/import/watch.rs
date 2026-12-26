@@ -13,9 +13,9 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::{LumenarkApp, Module};
+use crate::import::presets::NewPhotoChoice;
 use crate::import::ui_files;
-use crate::import_presets::NewPhotoChoice;
-use crate::import_view::{FolderChoice, ui_folder_field};
+use crate::import::view::{FolderChoice, ui_folder_field};
 use crate::library_sidebar::NodeTree;
 use crate::library_view::photo_count;
 

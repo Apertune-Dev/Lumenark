@@ -30,6 +30,7 @@ use crate::focus_mode::{FocusMode, show_panel};
 use crate::focus_points::FocusPoints;
 use crate::histogram::HistogramView;
 use crate::import::Import;
+use crate::import::watch::Watch;
 use crate::layer_templates::LayerTemplates;
 use crate::layers_panel::LayerSelection;
 use crate::lens_panel::LensPanel;
@@ -61,7 +62,6 @@ use crate::tether::Tether;
 use crate::theme;
 use crate::theme_settings::ThemeSettings;
 use crate::thumbnail_textures::ThumbnailTextures;
-use crate::watch::Watch;
 
 /// Seconds until edits that could not be saved are saved again.
 const SAVE_RETRY_SECONDS: f64 = 5.0;

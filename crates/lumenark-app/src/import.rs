@@ -1,5 +1,8 @@
-//! Settings, progress, and result of importing photos. [`crate::import_view`] is where the user
-//! chooses them.
+//! Importing photos. Settings, progress, and the result are here.
+//!
+//! In [`view`], the user chooses the photos, and in [`presets`] their first edits. [`duplicates`] and
+//! [`similar`] replace its grid to compare photos. [`history`] lists earlier imports, and [`watch`]
+//! imports from a folder while the user takes photos.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -15,9 +18,16 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
-use crate::import_history::ImportHistory;
-use crate::import_view::ImportView;
+use crate::import::history::ImportHistory;
+use crate::import::view::ImportView;
 use crate::tasks::{TaskError, TaskResult};
+
+pub mod duplicates;
+pub mod history;
+pub mod presets;
+pub mod similar;
+pub mod view;
+pub mod watch;
 
 /// Seconds between updates of the grid while photos are imported.
 const REFRESH_SECONDS: f64 = 3.0;
