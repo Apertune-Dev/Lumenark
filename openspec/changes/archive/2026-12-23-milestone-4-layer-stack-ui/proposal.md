@@ -3,7 +3,7 @@
 **Status: implemented, needs checking by hand (see [tasks](tasks.md))**
 
 The delta specs for this milestone are part of
-[fix-review-findings](../fix-review-findings/), which repaired what did not work.
+[fix-review-findings](../2026-12-22-fix-review-findings/), which repaired what did not work.
 
 ## Why
 

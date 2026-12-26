@@ -1,5 +1,7 @@
 # Masking Spec
 
+## Purpose
+
 Manual and AI-assisted masking tools for local adjustments. Complements the
 Layers spec — masks are attached to layers but defined here.
 
@@ -48,13 +50,21 @@ specified brightness range, with adjustable range bounds and smoothness.
 
 ### Requirement: Color Range Mask
 
-The system SHALL provide a color range mask using an eyedropper to sample a
-color, with adjustable tolerance, and a refine slider.
+The system SHALL provide a color range mask using an eyedropper to sample one or more colors, with
+adjustable tolerance and smoothness. Hue and saturation SHALL count more than brightness.
 
 #### Scenario: Select skin tones
 - **WHEN** a user samples a skin tone with the color range eyedropper and
   adjusts tolerance
 - **THEN** pixels within the tolerance SHALL be selected for the mask
+
+#### Scenario: Object in light and shadow
+- **WHEN** a user samples the bright side of a colored object
+- **THEN** its shaded side SHALL be selected as well, unless it is nearly black
+
+#### Scenario: Add a color
+- **WHEN** a user clicks on another color while holding Shift
+- **THEN** pixels similar to either color SHALL be selected
 
 ### Requirement: Mask Boolean Operations
 
@@ -67,12 +77,17 @@ operations, allowing complex mask constructions from simple primitives.
 
 ### Requirement: Mask Refinement
 
-The system SHALL provide feather, edge smoothness, and density/opacity controls
-for refining any mask after creation.
+The system SHALL provide feather and density/opacity controls for refining any mask after creation,
+and edge smoothness for masks with luminance or color ranges.
 
 #### Scenario: Feather a mask edge
 - **WHEN** a user increases the feather slider on a brush mask
 - **THEN** the mask edge SHALL become progressively softer
+
+#### Scenario: Range in a noisy photo
+- **WHEN** a user increases the edge smoothness of a mask with a color range
+- **THEN** noise and fine texture SHALL no longer make holes in the mask
+- **THEN** the photo itself SHALL NOT become smoother
 
 ### Requirement: AI Subject Masking
 
@@ -127,3 +142,74 @@ Luminance and color range masks SHALL be calculated from the unedited image.
 #### Scenario: Edit below a range mask
 - **WHEN** a user changes the base exposure below a luminance-masked layer
 - **THEN** the area selected by the mask SHALL NOT change
+
+### Requirement: Mask Editing on the Photo
+
+Gradients SHALL be editable with handles on the photo, and brush masks by
+painting on it. This SHALL apply to every component of a mask, one at a time.
+Handles and strokes SHALL be able to go beyond the edges of the photo. The rest
+of the photo SHALL still be movable and zoomable.
+
+#### Scenario: Fast drag
+- **WHEN** a user drags a handle faster than the display is updated
+- **THEN** the handle SHALL stay grabbed until the button is released
+
+#### Scenario: Erase
+- **WHEN** a user holds Alt when starting a brush stroke
+- **THEN** the whole stroke SHALL remove from the mask
+
+#### Scenario: Pick a brightness
+- **WHEN** a user picks a point on the photo for a luminance range mask
+- **THEN** the range SHALL be centered on the brightness of the photo there
+
+### Requirement: Drawing Gradients
+
+Users SHALL place gradients by dragging on the photo. A linear gradient SHALL go from the
+start to the end of the drag. A radial gradient SHALL have its center at the start.
+
+#### Scenario: Gradient for the sky
+- **WHEN** a user drags from the top of the photo to the horizon with the linear gradient tool
+- **THEN** the layer SHALL have its full effect at the top and none below the horizon
+
+### Requirement: Subject Selection by Color
+
+The system SHALL find a subject in a box that the user draws, on the user's machine and
+without a trained model. It SHALL compare the colors inside and outside of the box.
+Nothing outside of the box SHALL be selected, except for a soft edge. This does not replace
+AI Subject Masking.
+
+#### Scenario: Subject with its own colors
+- **WHEN** a user draws a box around a rocket in front of the sky
+- **THEN** the mask SHALL cover the rocket
+
+#### Scenario: Incomplete selection
+- **WHEN** a part of the subject is missing
+- **THEN** the user SHALL be able to add another box or brush strokes to the same mask
+
+#### Scenario: Nothing stands out
+- **WHEN** the colors in the box do not differ from those around it
+- **THEN** the system SHALL say so and leave the layers unchanged
+
+### Requirement: Masks of People
+
+The system SHALL find people in a photo, and SHALL select the whole person, head, hair, clothes, face skin, body skin,
+eyes, irises, eyebrows, lips, or teeth as the mask of a layer. It SHALL work without a network connection, a
+download, or a provider that the user has to configure. The system SHALL NOT recognize who somebody is.
+
+#### Scenario: Smooth the skin of a face
+- **WHEN** a user chooses "Face skin" for a portrait
+- **THEN** the mask SHALL cover the face without eyes, eyebrows, and the mouth
+- **THEN** the mask SHALL be editable with other areas, such as a brush
+
+#### Scenario: Only one person
+- **WHEN** a photo shows several people, and the user clicks on one of the faces that were found
+- **THEN** the mask SHALL be limited to that person
+
+#### Scenario: Nothing found
+- **WHEN** a user chooses a part that the photo does not have
+- **THEN** the system SHALL say so, and SHALL NOT change the layers
+
+#### Scenario: Same edits for another portrait
+- **WHEN** a layer template with a mask of hair is used in another photo
+- **THEN** the system SHALL search for hair in that photo
+- **THEN** the layer SHALL be hidden if there is none

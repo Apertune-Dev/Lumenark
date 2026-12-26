@@ -40,7 +40,7 @@ Run the app with `cargo run -p lumenark-app`. Set `RUST_LOG=debug` for more logs
 | `crates/` | Rust workspace. [`docs/architecture.md`](docs/architecture.md) has the crate list |
 | `docs/` | Design documents, ADRs, roadmap |
 | `openspec/specs/<domain>/spec.md` | Source-of-truth requirements |
-| `openspec/changes/<name>/` | Active changes |
+| `openspec/changes/<name>/` | Unfinished changes |
 | `openspec/changes/archive/` | Finished changes (history, do not edit) |
 | `mockups/` | HTML UI mockups, open `index.html` in a browser. Detailed screens for every module are in `mockups/v2/` (see its README) |
 | `assets/lensfun/` | Lens database, CC BY-SA 3.0 (see its README) |
@@ -67,7 +67,14 @@ without a corresponding approved spec in `openspec/specs/` or an active change i
    `design.md`, `tasks.md`, and delta specs under `specs/`.
 2. **Apply** — Implement the tasks in `tasks.md`, checking them off as you go.
 3. **Archive** — Merge delta specs into `openspec/specs/` and move the change
-   folder to `openspec/changes/archive/<date>-<change-name>/`.
+   folder to `openspec/changes/archive/<date>-<change-name>/`. Do this in the pull
+   request that finishes the implementation, without waiting for checks by hand.
+   Move those to `docs/release-checklist.md`, and what is missing on purpose to the
+   known gaps in `docs/roadmap.md`. `openspec/changes/` only contains unfinished work.
+
+`openspec/specs/` describes the application without phases or words like "this
+change". It also contains requirements that are not implemented yet, so check the known
+gaps in the roadmap and the code before you rely on one.
 
 ### Spec format rules
 

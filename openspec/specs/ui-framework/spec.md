@@ -1,5 +1,7 @@
 # UI Framework Spec
 
+## Purpose
+
 UI toolkit selection and user interface requirements.
 
 **Decision: `egui` / `eframe`** (confirmed by project owner). See
@@ -49,9 +51,10 @@ filmstrip bottom, image canvas center).
 
 ### Requirement: Module Switcher
 
-The UI SHALL provide a module switcher at the top right with Library, Develop,
-Layers, and Export, in that order. The active module SHALL be highlighted with
-the accent color.
+The UI SHALL provide a module switcher at the top right with Library, Develop, and
+Export, in that order. The active module SHALL be highlighted with the accent color.
+Layers SHALL be part of the Develop module. Photos SHALL be added in the Library module
+only. If the library is not available, it SHALL offer to open single photos.
 
 #### Scenario: Switch module
 - **WHEN** a user selects a module
@@ -112,34 +115,44 @@ context-aware (different shortcuts active in different modules/views).
 - **THEN** the system SHALL warn about the conflict
 - **THEN** the user SHALL choose to replace, merge (context-dependent), or cancel
 
+#### Scenario: Same key in different modules
+- **WHEN** a user assigns a key for the Library that is used only in Develop
+- **THEN** both SHALL keep the key, and no conflict SHALL be shown
+
+#### Scenario: No key
+- **WHEN** a user removes the key of an action
+- **THEN** the action SHALL have no shortcut, and SHALL stay available as a button
+
 ### Requirement: Focus Mode
 
-The application SHALL provide a Focus Mode that maximizes the image viewing
-area by temporarily hiding all panels, toolbars, and the filmstrip. Focus Mode
-SHALL be toggleable via keyboard shortcut and SHALL remember the previous
-panel layout when exiting.
+The application SHALL provide a Focus Mode that maximizes the image viewing area by temporarily hiding all
+panels, toolbars, and the filmstrip. Focus Mode SHALL be toggleable via keyboard shortcut and SHALL
+remember the previous panel layout when exiting. It SHALL be available in Develop and in the Library.
 
 #### Scenario: Enter focus mode
-- **WHEN** a user presses the Focus Mode shortcut (default: F) or clicks the
-  focus mode button
-- **THEN** all panels (left, right), toolbar, title bar, and filmstrip SHALL
-  hide with a smooth transition
+- **WHEN** a user presses the Focus Mode shortcut (default: F) or clicks the focus mode button
+- **THEN** all panels (left, right), toolbar, title bar, and filmstrip SHALL hide with a smooth transition
 - **THEN** the image SHALL expand to fill the entire window
-- **THEN** a minimal overlay SHALL show basic info (filename, zoom level) that
-  fades out after 2 seconds of inactivity
+- **THEN** a minimal overlay SHALL show basic info (filename, zoom level) that fades out after 2 seconds of
+  inactivity
+
+#### Scenario: Enter focus mode from the grid
+- **WHEN** a user enters focus mode while the Library shows the grid
+- **THEN** the selected photo SHALL be shown
+- **THEN** exiting SHALL return to the grid
 
 #### Scenario: Exit focus mode
 - **WHEN** a user presses the Focus Mode shortcut again or presses Escape
 - **THEN** all panels SHALL return to their previous positions and sizes
-- **THEN** the previous view state SHALL be fully restored
+- **THEN** the previous view state SHALL be restored, except for the zoom and comparison of another photo
 
 #### Scenario: Work in focus mode
 - **WHEN** a user is in focus mode
-- **THEN** they SHALL still be able to: zoom (scroll/pinch), pan (drag),
-  navigate images (arrow keys), rate (0-5), flag (P/X), and toggle
-  before/after (\\)
-- **THEN** a minimal floating toolbar SHALL appear on mouse movement near
-  the bottom edge, providing quick access to common tools
+- **THEN** they SHALL still be able to: zoom (scroll/pinch), pan (drag), navigate images (arrow keys), rate
+  (0-5), flag (P/X), undo and redo, and toggle before/after (\\)
+- **THEN** a minimal floating toolbar SHALL appear on mouse movement near the bottom edge, providing quick
+  access to common tools
+- **THEN** errors SHALL be shown, since the status bar is hidden
 
 #### Scenario: Focus mode with secondary monitor
 - **WHEN** a user is in focus mode with a secondary loupe window open
@@ -199,12 +212,27 @@ the system SHALL warn before saving a theme with a ratio below 4.5 to 1.
 
 ### Requirement: Multi-Monitor Support
 
-The UI SHALL support displaying the loupe/secondary view on a second monitor
-while the main workspace remains on the primary display.
+The UI SHALL support displaying the loupe/secondary view on a second monitor while the main workspace
+remains on the primary display.
 
 #### Scenario: Second window loupe
 - **WHEN** a user opens a secondary viewer window and moves it to another monitor
 - **THEN** the secondary window SHALL show the same image at independent zoom/pan
+- **THEN** changes of the image SHALL appear in both windows
+
+#### Scenario: Second window with the grid
+- **WHEN** the main window shows the grid of the Library and the user selects a photo
+- **THEN** the secondary window SHALL show this photo
+- **THEN** the main window SHALL keep showing the grid
+
+#### Scenario: Full screen
+- **WHEN** a user presses the Focus Mode shortcut in the secondary window or clicks its full screen button
+- **THEN** the image SHALL fill the screen on which the window is
+- **THEN** Escape SHALL bring back the window
+
+#### Scenario: Shortcuts
+- **WHEN** a user presses a shortcut while the secondary window is active
+- **THEN** it SHALL work like in the main window
 
 ### Requirement: Info Panel Shot Data
 
@@ -220,3 +248,473 @@ empty row.
 #### Scenario: Missing values
 - **WHEN** the metadata of a photo does not contain an ISO or a shutter speed
 - **THEN** the panel SHALL omit the row of the missing value
+
+### Requirement: Panels Stay Available
+
+Panels SHALL not be closable as long as there is no way to open them again.
+
+#### Scenario: Panel tabs
+- **WHEN** a user moves panels around
+- **THEN** every panel SHALL still be reachable
+
+### Requirement: Shortcuts and Text Input
+
+Shortcuts SHALL be ignored while the user types text, and only then.
+
+#### Scenario: Rename with shortcut characters
+- **WHEN** a user presses Delete or types "[" while renaming a layer
+- **THEN** only the name SHALL change
+
+#### Scenario: Shortcut after using a slider
+- **WHEN** a user changed a slider and then presses a shortcut
+- **THEN** the shortcut SHALL work
+
+### Requirement: Settings Persist
+
+The theme, the JPEG quality, and the panel layout SHALL persist across sessions.
+Damaged settings SHALL be replaced by defaults and SHALL NOT prevent the start.
+
+#### Scenario: Restart
+- **WHEN** a user chooses the light theme and restarts the app
+- **THEN** the light theme SHALL be active from the start
+
+### Requirement: Functions Are Visible
+
+Every function SHALL be available through a visible control or a right-click menu.
+Keys and gestures SHALL only be shortcuts for them. Selecting several items with
+Ctrl (Cmd on macOS) or Shift is excepted.
+
+#### Scenario: Show a mask without the keyboard
+- **WHEN** a user switches on "Show mask"
+- **THEN** the mask of the selected layer SHALL stay visible until it is switched off
+
+#### Scenario: Erase without the keyboard
+- **WHEN** a user chooses "Erase" and drags on the photo
+- **THEN** the stroke SHALL remove from the mask
+
+#### Scenario: Zoom while painting
+- **WHEN** a user clicks a zoom button while the brush is active
+- **THEN** the zoom SHALL change and nothing SHALL be painted
+
+### Requirement: Develop Tool Bar
+
+The Develop module SHALL show a bar above the photo with buttons for moving, cropping,
+straightening, brush, linear gradient, radial gradient, brightness range, and subject, and for
+showing the photo without edits, the mask, and the filmstrip. The active tool SHALL be
+highlighted. The buttons SHALL show icons only if there is no room for their names.
+
+#### Scenario: Tool for an area with the background selected
+- **WHEN** the background is selected and a user drags with the linear gradient tool
+- **THEN** a new layer with this gradient as mask SHALL be created and selected
+
+#### Scenario: Tool for an area with a layer selected
+- **WHEN** a layer is selected and a user drags with the linear gradient tool
+- **THEN** the gradient SHALL be added to the mask of this layer
+
+### Requirement: Filmstrip
+
+The Develop module SHALL show the photos that the library shows, in the same order, in a
+strip below the photo that scrolls sideways. It SHALL highlight the open photo, show its
+position, and offer its rating, color label, and flag. Users SHALL be able to hide it (T).
+
+#### Scenario: Next photo
+- **WHEN** a user presses the right arrow key, or the button for the next photo
+- **THEN** the edits of the open photo SHALL be saved and the next photo SHALL open
+
+#### Scenario: Stepping quickly
+- **WHEN** a user goes on to another photo while one is loading
+- **THEN** only the last chosen photo SHALL be loaded afterwards
+
+### Requirement: Develop Tabs
+
+The Develop module SHALL group its settings beside the photo into tabs, each with an icon and
+a name: Light, Color, Mask, Lens, Crop, and Info. A mark SHALL show which tabs contain
+changes. The app SHALL remember the tab.
+
+#### Scenario: Tabs for layers
+- **WHEN** Light, Color, or Mask is open
+- **THEN** the layer stack SHALL be visible and the settings SHALL belong to the selected layer
+
+#### Scenario: Crop
+- **WHEN** a user opens the Crop tab or chooses the crop tool
+- **THEN** both SHALL be active, and closing one SHALL close the other
+- **THEN** the previous tab SHALL be shown afterwards
+
+#### Scenario: Paint a mask
+- **WHEN** a user chooses the brush
+- **THEN** the Mask tab with the settings of the brush SHALL open
+
+### Requirement: Detail Tab
+
+The Develop module SHALL have a tab with an icon for sharpening and noise reduction, between
+Color and Mask. It SHALL belong to the selected layer and show the layer stack, like the tabs for
+light and color.
+
+#### Scenario: View at 100%
+- **WHEN** the Detail tab is open
+- **THEN** a part of the photo SHALL be shown at 100% instead of the histogram
+- **THEN** a frame on the photo SHALL mark this part
+
+#### Scenario: Look at another part
+- **WHEN** a user clicks on the photo with the cursor, or drags in the 100% view
+- **THEN** the view SHALL show that part, and SHALL not leave the photo
+
+#### Scenario: Before
+- **WHEN** a user turns on the before view
+- **THEN** the 100% view SHALL show the photo without edits as well
+
+### Requirement: Color Wheels
+
+The Color tab SHALL show one color wheel each for shadows, midtones, and highlights. The
+direction from the center SHALL be the hue, and the distance the saturation.
+
+#### Scenario: Add a color
+- **WHEN** a user clicks or drags in a wheel
+- **THEN** the color SHALL follow the pointer, and the preview SHALL show it
+- **THEN** the sliders below SHALL show the values of this wheel
+
+#### Scenario: Outside the wheel
+- **WHEN** a user drags beyond the edge
+- **THEN** the hue SHALL still follow, at full saturation
+
+#### Scenario: Remove a color
+- **WHEN** a user double-clicks a wheel
+- **THEN** its color SHALL be removed
+
+### Requirement: Color Mixer Swatches
+
+The Color tab SHALL show a swatch for each range of the color mixer, and sliders for the selected
+one. Changed ranges SHALL be marked.
+
+### Requirement: Repair Tool
+
+The tool bar SHALL have a tool for repairs (Q). While it is active, all repairs SHALL be shown as
+outlines on the photo, and their settings SHALL replace the content of the tabs beside it.
+
+#### Scenario: Select a repair
+- **WHEN** a user clicks on the outline of a repair or inside it
+- **THEN** its source SHALL be shown, and the settings SHALL change this repair
+
+#### Scenario: Move
+- **WHEN** a user drags a repair or its source
+- **THEN** only the dragged one SHALL move, and the preview SHALL follow
+
+#### Scenario: Other source
+- **WHEN** a user chooses "Other source"
+- **THEN** the area SHALL be replaced with a different part of the photo
+
+#### Scenario: Keys
+- **WHEN** a user presses the keys for the brush size or for deleting while the tool is active
+- **THEN** they SHALL change the repair, and not a brush or layer
+
+### Requirement: Dust and Copying in the Repair Tool
+
+The settings of the repair tool and the Detail tab SHALL have a button to find dust with a
+sensitivity. The repair tool SHALL also have buttons to copy and paste all repairs. The menu of photos in the Library SHALL offer to paste copied repairs.
+
+#### Scenario: Responsive window
+- **WHEN** dust is searched or repairs are pasted
+- **THEN** the window SHALL stay usable
+- **THEN** the user SHALL be told how many repairs or photos changed
+
+### Requirement: About Dialog
+
+The application SHALL provide an About dialog that shows the version of
+the application, its license, and the credits of the data and data
+sources it bundles or uses. Each credit SHALL name the source and its
+license, with a link where the license requires one. The credits SHALL
+include the lens database, and SHALL gain an entry for every data
+source the application adds, such as map tiles and place-name data.
+
+The application SHALL provide a menu button with a hamburger icon in
+the main window's toolbar, in place of a dedicated settings button.
+The menu SHALL contain entries for the settings, the catalog backups,
+the About dialog, and exiting the application. The first three open
+their windows; the exit entry closes the application like the
+window's close button.
+
+#### Scenario: Open the About dialog
+- **WHEN** a user opens the About dialog
+- **THEN** the dialog SHALL show the version of the application, its Apache-2.0 license, and the list of credits
+
+#### Scenario: Open from the application menu
+- **WHEN** a user chooses About in the hamburger menu
+- **THEN** the About dialog SHALL open
+
+#### Scenario: Application menu entries
+- **WHEN** a user opens the hamburger menu
+- **THEN** it SHALL show entries for the settings, the catalog backups, the About dialog, and exit
+
+#### Scenario: Exit from the application menu
+- **WHEN** a user chooses Exit in the hamburger menu
+- **THEN** the application SHALL close like the window's close button, saving settings and edits
+
+#### Scenario: Lens data credit
+- **WHEN** a user opens the About dialog
+- **THEN** the credits SHALL include the Lensfun lens database with its CC BY-SA 3.0 license and a link to the license
+
+#### Scenario: Credit for every data source
+- **WHEN** the application bundles or uses a data source whose license requires attribution
+- **THEN** the About dialog SHALL list a credit naming the source and its license
+
+### Requirement: Export Module
+
+The application SHALL provide a single Export module that contains all
+export functionality, for one photo and for batches. The application
+SHALL NOT provide separate export dialogs for single photos and batches.
+
+The module SHALL show the photos queued for export with their thumbnails
+and names, the export settings (format, quality, bit depth, color space,
+resize, output sharpening, metadata, watermark, destination, and the
+policy for existing files), and the available export presets. Selecting a preset SHALL apply
+its settings to the shown controls. The export SHALL run as a background
+job, like today.
+
+Photos reach the module through a queue: an export action in Develop
+queues the open photo, and an export action in the Library queues the
+selected photos. The user SHALL be able to remove single photos from the
+queue, or all of them, without removing them from the library.
+
+The switch to the Export module SHALL be disabled while there is nothing
+to export, and SHALL tell the user why.
+
+#### Scenario: Nothing to export
+- **WHEN** the queue is empty and no photo is selected in the Library
+- **THEN** the switch to the Export module SHALL be disabled
+
+#### Scenario: Open the module with selected photos
+- **WHEN** the queue is empty and a user opens the module from the Library
+- **THEN** the selected photos SHALL be queued
+
+#### Scenario: Remove a photo from the queue
+- **WHEN** a user removes a photo from the queue
+- **THEN** the other queued photos SHALL stay queued
+- **AND** the removed photo SHALL stay in the library
+
+#### Scenario: Export one photo from Develop
+- **WHEN** a user chooses to export the photo open in the Develop module
+- **THEN** the Export module SHALL open with that photo queued
+- **AND** the export SHALL use the settings shown in the module
+
+#### Scenario: Export a selection from the Library
+- **WHEN** a user chooses to export the selected photos in the Library
+- **THEN** the Export module SHALL open with the selection queued
+- **AND** all queued photos SHALL be exported with the settings shown in the module
+
+While an export runs, the module SHALL show the state of every photo and
+the overall progress, and SHALL offer to cancel. Photos of one export
+SHALL NOT replace each other, even if their file names are the same.
+
+#### Scenario: Photos with the same file name
+- **WHEN** a user exports two photos named `a.jpg` with the policy to overwrite files
+- **THEN** both SHALL be written, the second one with a number in its name
+
+#### Scenario: Cancel an export
+- **WHEN** a user cancels a running export
+- **THEN** it SHALL stop after the current photo, and exported files SHALL stay
+- **AND** the user SHALL be able to export the remaining photos
+
+#### Scenario: Retry failed photos
+- **WHEN** some photos of an export failed
+- **THEN** the module SHALL show why
+- **AND** SHALL offer to export only those again
+
+#### Scenario: Apply a preset
+- **WHEN** a user selects an export preset in the Export module
+- **THEN** the settings shown in the module SHALL change to the preset's settings
+
+Users SHALL be able to save the shown settings as a named preset, and to
+update, rename, and delete their presets. The folder SHALL only be saved
+if the user chooses it. A preset SHALL NOT have the name of a built-in
+one. Backups SHALL contain the presets.
+
+#### Scenario: Save a preset
+- **WHEN** a user saves the current settings as "Client" and applies it later
+- **THEN** all settings SHALL be the same as when it was saved
+- **AND** the folder SHALL only change if the preset contains one
+
+#### Scenario: Change settings after applying a preset
+- **WHEN** a user applies a preset and changes a setting
+- **THEN** the module SHALL NOT show the preset as the current settings any more
+- **AND** SHALL offer to update a preset of the user with them
+
+#### Scenario: Rename a preset that a project uses
+- **WHEN** a user renames an export preset that is set in a project
+- **THEN** the project SHALL use the preset with its new name
+
+#### Scenario: Preset of a project was deleted
+- **WHEN** photos of a project are queued and its export preset does not exist
+- **THEN** the settings SHALL stay, and the user SHALL be told
+
+The application SHALL remember the export folder. If it does not exist
+when an export starts, the export SHALL fail with a message, and the
+folder SHALL NOT be created.
+
+#### Scenario: Export to a drive that is not connected
+- **WHEN** the remembered folder does not exist
+- **THEN** no photo SHALL be exported, and the user SHALL be told why
+
+#### Scenario: One place for export
+- **WHEN** a user looks for export functionality
+- **THEN** the Export module SHALL be the only place that offers it
+
+### Requirement: Import View
+
+The Library module SHALL provide an Import view that opens inside the
+main window for importing photos. A close/cancel button and the Esc key
+SHALL close the view and return to the Library grid.
+
+The view SHALL let the user choose the source of the photos (a folder,
+or a camera / mass storage device, like the current import dialog), the
+destination folder the photos are transferred to, and whether photos
+are copied or moved. Moving SHALL remove a source file only after its
+copy was verified, per the Non-Destructive Guarantee. The view SHALL
+also let the user choose to create a new virtual folder in the catalog
+that the imported photos are organized into.
+
+The view SHALL show a thumbnail grid of the photos available at the
+source, modeled on the Library grid. All listed photos SHALL be
+selected by default, and only the selected photos SHALL be imported
+when the user clicks Import. The view SHALL provide Select all and
+Select none buttons.
+
+The view SHALL offer a filter that shows only photos not yet imported
+into the catalog, and a filter by file format (or all formats) when the
+source contains photos in multiple formats.
+
+#### Scenario: Open and close
+- **WHEN** a user opens the Import view from the Library
+- **THEN** the view SHALL open inside the main window
+- **WHEN** the user presses Esc or clicks the close/cancel button
+- **THEN** the view SHALL close and the Library grid SHALL be shown
+
+#### Scenario: Choose source and destination
+- **WHEN** a user chooses a folder or a camera as the source and a destination folder
+- **THEN** the view SHALL list the photos found at the source as a thumbnail grid
+
+#### Scenario: Copy or move
+- **WHEN** the user chooses to copy the photos
+- **THEN** the source files SHALL stay in place
+- **WHEN** the user chooses to move the photos
+- **THEN** each source file SHALL be removed only after its copy was verified
+
+#### Scenario: Selection gates the import
+- **WHEN** the view lists photos
+- **THEN** all of them SHALL be selected by default
+- **WHEN** the user clicks Select none and then selects some photos and clicks Import
+- **THEN** only the selected photos SHALL be imported
+- **WHEN** the user clicks Select all
+- **THEN** all listed photos SHALL be selected
+
+#### Scenario: Show only new photos
+- **WHEN** the user enables the only-new filter
+- **THEN** photos already imported into the catalog SHALL be hidden from the grid
+
+#### Scenario: Filter by format
+- **WHEN** the source contains photos in multiple formats, such as RAW and JPEG
+- **THEN** the user SHALL be able to filter the grid by format or show all formats
+
+#### Scenario: Organize into a virtual folder
+- **WHEN** the user chooses to create a virtual folder for the import
+- **THEN** the imported photos SHALL be organized into that virtual folder in the catalog
+
+### Requirement: Settings Window
+
+All settings SHALL be in one window with pages that are grouped by topic. Settings that are also shown in a dialog
+SHALL be the same in both.
+
+#### Scenario: Change an import setting
+- **WHEN** a user changes how files are imported on the Import page
+- **THEN** the import view SHALL start with this choice
+
+#### Scenario: Close with the keyboard
+- **WHEN** the settings are open and the user presses Escape
+- **THEN** the window SHALL close
+
+### Requirement: Ways to Show Photos in the Library
+
+The Library SHALL have buttons next to each other for the grid, the loupe, and the comparison of two photos. Stars,
+labels, and flags SHALL be available in all of them.
+
+#### Scenario: Rate while comparing
+- **WHEN** a user compares two photos and clicks a star below them
+- **THEN** the photo at the right SHALL get this rating
+
+### Requirement: Names of History Steps
+
+The history SHALL say what each step changed.
+
+#### Scenario: Change the exposure
+- **WHEN** a user changes the exposure of a photo
+- **THEN** the new step SHALL be called "Exposure"
+
+### Requirement: Controls for the Quality of RAW Photos
+
+The Lens tab SHALL have sliders for purple and green fringes, with a button that resets both. The
+import page of the settings SHALL have a checkbox for the starting values of new RAW photos.
+
+#### Scenario: Mark on the tab
+- **WHEN** sharpening and noise reduction have their starting values
+- **THEN** the Detail tab SHALL not be marked as edited
+
+### Requirement: Previews Without a Graphics Card
+
+Previews, histograms, and thumbnails of layers that the CPU calculates SHALL not block the window.
+The earlier picture of the same photo SHALL stay visible until the new one is ready.
+
+#### Scenario: Move a slider
+- **WHEN** a user moves a slider and rendering takes long
+- **THEN** the slider SHALL follow the pointer without waiting
+- **THEN** a coarse preview SHALL follow the changes, and a sharp one SHALL replace it afterwards
+
+#### Scenario: Zoom
+- **WHEN** a user zooms before a new preview is ready
+- **THEN** the earlier picture SHALL be enlarged or reduced at once
+
+#### Scenario: Open another photo
+- **WHEN** another photo is opened
+- **THEN** the picture of the photo before SHALL not be shown for it
+
+### Requirement: Choosing Themes
+
+The settings SHALL have a page for the appearance with all themes, both built-in ones and those of
+the user. Choosing a built-in theme SHALL keep the density and the text size. A theme of the user
+SHALL set everything that it contains.
+
+#### Scenario: Built-in theme
+- **WHEN** a user with compact spacing and a text size of 125 % chooses "Lumenark Light"
+- **THEN** the colors SHALL change, and spacing and text size SHALL stay
+
+#### Scenario: Undo changes of a theme
+- **WHEN** a user changed the accent color of "Studio Pro" and resets it
+- **THEN** the accent color of "Studio Pro" SHALL be used again
+
+#### Scenario: Settings of an older version
+- **WHEN** the settings contain a theme from before themes could be changed
+- **THEN** the matching built-in theme SHALL be used, and all other settings SHALL stay
+
+### Requirement: Text Size With the Keyboard
+
+The text size SHALL also change with the usual shortcuts for zooming the window. A size that was
+chosen this way SHALL be kept after a restart, and SHALL be between 80 and 200 %.
+
+#### Scenario: Larger text
+- **WHEN** a user presses Ctrl and + twice, and restarts the app
+- **THEN** the text SHALL still be larger, and the settings SHALL show its size
+
+### Requirement: Theme Files
+
+Files with a theme SHALL contain their format and version. An imported theme SHALL be added to
+the others and used. It SHALL NOT replace a theme with the same name.
+
+#### Scenario: Name that is taken
+- **WHEN** a user imports "My Theme" and already has a theme with this name
+- **THEN** it SHALL be added as "My Theme 2"
+
+#### Scenario: Other kinds of files
+- **WHEN** a user imports a file that is not a theme, or is from a newer version
+- **THEN** the app SHALL say so, and the current theme SHALL stay
+
+#### Scenario: Backup
+- **WHEN** a user restores a backup that contains themes
+- **THEN** the themes of the user SHALL be the ones in the backup

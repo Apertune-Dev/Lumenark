@@ -21,3 +21,4 @@ domains:
   - mcp-server
   - export
   - presets
+  - plugins
