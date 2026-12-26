@@ -40,7 +40,7 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 - [ ] RAW files of your camera open with natural colors, the right way up
 - [ ] Photos can be dragged onto folders and keywords, and selected with Shift and Ctrl (Cmd on macOS)
 - [ ] Undo brings back a deleted folder and a removed photo
-- [ ] **Find similar photos…** in the Library shows a smaller copy next to its original. Replacing it keeps the edits, undo brings both back, and files only reach the trash if that was chosen
+- [ ] **Find similar photos…** in the Library shows a smaller copy next to its original. Replacing it keeps the edits, undo brings both back, and files only reach the trash if that was chosen. A burst that was kept is not found again, but **Show … kept before…** does
 
 ## Develop
 

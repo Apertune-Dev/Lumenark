@@ -1,10 +1,13 @@
 //! Deciding about similar photos of the Library, side by side. It replaces the grid while it is
 //! open. Nothing changes before the user applies the decisions.
 
+use std::collections::HashSet;
+
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Vec2, pos2, vec2};
+use lumenark_catalog::KeptGroup;
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
-    FailedFile, ImageSession, Library, SimilarGroup, SystemTrash, can_use_file_of,
+    FailedFile, FoundSimilar, ImageSession, Library, SimilarGroup, SystemTrash, can_use_file_of,
 };
 
 use crate::app::LumenarkApp;
@@ -22,8 +25,25 @@ use crate::similar_photos::SimilarSearch;
 struct Member {
     id: ImageId,
     has_same_content: bool,
-    /// What happens to it. Always [`Choice::KeepBoth`] for the photo that stays.
-    choice: Choice,
+    /// Whether the user kept it next to another photo of the group before.
+    was_kept: bool,
+    /// What happens to it. `None` before the user decides, and always for the photo that stays.
+    choice: Option<Choice>,
+}
+
+impl Member {
+    /// Whether nobody decided about it so far.
+    fn is_open(&self) -> bool {
+        self.choice.is_none() && !self.was_kept
+    }
+
+    fn badge(&self) -> (&'static str, Color32) {
+        match self.choice {
+            Some(choice) => (name(choice), choice.color()),
+            None if self.was_kept => ("Kept before", Color32::from_gray(190)),
+            None => ("Undecided", Color32::from_gray(190)),
+        }
+    }
 }
 
 struct Group {
@@ -43,31 +63,76 @@ impl Group {
         }
     }
 
+    /// The first photo to decide about.
     fn first(&self) -> usize {
-        usize::from(self.kept == 0)
+        let mut members = self.members.iter().enumerate();
+        let open = members.find(|(index, member)| *index != self.kept && member.is_open());
+        open.map_or(usize::from(self.kept == 0), |(index, _)| index)
     }
 
     fn last(&self) -> usize {
         self.members.len() - 1 - usize::from(self.kept + 1 == self.members.len())
     }
 
+    /// Decide about a photo. The same choice again takes it back.
     fn choose(&mut self, member: usize, choice: Choice) {
+        if self.members[member].choice == Some(choice) {
+            self.members[member].choice = None;
+            return;
+        }
         if choice == Choice::Replace {
             // Only one file can take the place of a photo.
             for other in &mut self.members {
-                if other.choice == Choice::Replace {
-                    other.choice = Choice::KeepBoth;
+                if other.choice == Some(Choice::Replace) {
+                    other.choice = None;
                 }
             }
         }
-        self.members[member].choice = choice;
+        self.members[member].choice = Some(choice);
+    }
+
+    /// Whether [`Self::keep_all`] would change anything.
+    fn has_open(&self) -> bool {
+        let mut members = self.members.iter().enumerate();
+        members.any(|(index, member)| index != self.kept && member.is_open())
+    }
+
+    /// Keep all photos that the user did not decide about yet.
+    fn keep_all(&mut self) {
+        for (index, member) in self.members.iter_mut().enumerate() {
+            if index != self.kept && member.is_open() {
+                member.choice = Some(Choice::KeepBoth);
+            }
+        }
+    }
+
+    /// The photos that all stay. `None` if the user did not say so about any.
+    fn kept_group(&self) -> Option<KeptGroup> {
+        let chosen = |choice| {
+            let members = self.members.iter().enumerate();
+            let members = members.filter(move |(index, member)| {
+                *index != self.kept
+                    && member.choice == choice
+                    && (choice.is_some() || member.was_kept)
+            });
+            members.map(|(_, member)| member.id).collect::<Vec<_>>()
+        };
+        let mut photos = chosen(Some(Choice::KeepBoth));
+        if photos.is_empty() {
+            return None;
+        }
+        photos.insert(0, self.members[self.kept].id);
+        Some(KeptGroup {
+            photos,
+            earlier: chosen(None),
+        })
     }
 
     /// Compare with another photo from now on. The decisions were about the previous one.
     fn keep(&mut self, member: usize) {
         self.kept = member;
         for member in &mut self.members {
-            member.choice = Choice::KeepBoth;
+            member.choice = None;
         }
     }
 }
@@ -78,11 +143,23 @@ struct Decisions {
     /// Photos that stay, each with the one whose file it uses.
     replaced: Vec<(ImageId, ImageId)>,
     removed: Vec<ImageId>,
+    /// Photos that are not suggested together again.
+    kept: Vec<KeptGroup>,
 }
 
 impl Decisions {
     fn len(&self) -> usize {
-        self.replaced.len() + self.removed.len()
+        self.replaced.len() + self.removed.len() + self.kept_count()
+    }
+
+    /// How many photos the user decided to keep, without those that they were compared with.
+    fn kept_count(&self) -> usize {
+        self.kept.iter().map(|group| group.photos.len() - 1).sum()
+    }
+
+    /// Whether photos or their files change.
+    fn has_changes(&self) -> bool {
+        !self.replaced.is_empty() || !self.removed.is_empty()
     }
 }
 
@@ -109,16 +186,20 @@ pub(crate) struct SimilarReview {
     trashes_files: bool,
     missing: usize,
     failed: Vec<FailedFile>,
+    /// How many photos the search left out, because the user kept them before.
+    left_out: usize,
 }
 
 impl SimilarReview {
     /// `None` if nothing was found.
     pub fn new(found: SimilarSearch) -> Option<Self> {
-        let groups = found.groups?.into_iter().map(|SimilarGroup { photos }| {
+        let FoundSimilar { groups, kept } = found.found?;
+        let groups = groups.into_iter().map(|SimilarGroup { photos }| {
             let members = photos.into_iter().map(|photo| Member {
                 id: photo.id,
                 has_same_content: photo.has_same_content,
-                choice: Choice::KeepBoth,
+                was_kept: photo.was_kept,
+                choice: None,
             });
             Group {
                 members: members.collect(),
@@ -129,9 +210,10 @@ impl SimilarReview {
         if groups.is_empty() {
             return None;
         }
+        let first = groups[0].first();
         Some(Self {
             groups,
-            shown: (0, 1),
+            shown: (0, first),
             kept: Side::new(),
             other: Side::new(),
             shared_view: (1.0, Vec2::ZERO),
@@ -140,6 +222,7 @@ impl SimilarReview {
             trashes_files: false,
             missing: found.hashes.missing,
             failed: found.hashes.failed,
+            left_out: kept,
         })
     }
 
@@ -196,11 +279,12 @@ impl SimilarReview {
             let kept = group.members[group.kept].id;
             for member in &group.members {
                 match member.choice {
-                    Choice::Skip => decisions.removed.push(member.id),
-                    Choice::Replace => decisions.replaced.push((kept, member.id)),
-                    Choice::KeepBoth => {}
+                    Some(Choice::Skip) => decisions.removed.push(member.id),
+                    Some(Choice::Replace) => decisions.replaced.push((kept, member.id)),
+                    Some(Choice::KeepBoth) | None => {}
                 }
             }
+            decisions.kept.extend(group.kept_group());
         }
         decisions
     }
@@ -230,6 +314,24 @@ impl SimilarReview {
         let group = next.min(self.groups.len() - 1);
         self.show((group, self.groups[group].first()));
         true
+    }
+
+    /// Finish the decisions after they were applied. Returns the photos that nothing is left to decide
+    /// about, because they stay.
+    fn forget_kept(&mut self) -> HashSet<ImageId> {
+        let mut done = HashSet::new();
+        for group in &mut self.groups {
+            if let Some(kept) = group.kept_group() {
+                done.extend(kept.photos.into_iter().skip(1).chain(kept.earlier));
+            }
+            for member in &mut group.members {
+                // The photo that stays has the other file now.
+                if member.choice == Some(Choice::Replace) {
+                    member.choice = None;
+                }
+            }
+        }
+        done
     }
 
     /// Move one photo like the user moved the other one.
@@ -265,7 +367,7 @@ fn description(choice: Choice) -> &'static str {
     match choice {
         Choice::Skip => "Keep only the photo on the left",
         Choice::Replace => "Use the file on the right, with the edits and rating of the left",
-        Choice::KeepBoth => "Both photos stay in the library",
+        Choice::KeepBoth => "Both photos stay, and are not found together again",
     }
 }
 
@@ -276,7 +378,7 @@ fn hint(choice: Choice) -> &'static str {
             "The left photo keeps everything but its file. The entry on the right is removed with \
              its own edits. The previous file stays on disk. "
         }
-        Choice::KeepBoth => "",
+        Choice::KeepBoth => "Until one of them gets another file. ",
     }
 }
 
@@ -293,6 +395,12 @@ fn question_text(decisions: &Decisions) -> String {
         parts.push(format!(
             "{} will be removed, with virtual copies, edits, ratings, and keywords.",
             photo_count(decisions.removed.len())
+        ));
+    }
+    if !decisions.kept.is_empty() {
+        parts.push(format!(
+            "{} will be kept, and not found as similar again.",
+            photo_count(decisions.kept_count())
         ));
     }
     parts.join(" ")
@@ -324,6 +432,9 @@ impl LumenarkApp {
                 review.choose(choice, &self.library.library);
             }
         }
+        if pressed(Key::Num4) {
+            review.groups[review.shown.0].keep_all();
+        }
         for (key, is_next) in [(Key::ArrowLeft, false), (Key::ArrowRight, true)] {
             if pressed(key)
                 && let Some(next) = review.neighbor(is_next)
@@ -353,10 +464,11 @@ impl LumenarkApp {
         }
 
         let mut closes = false;
+        let mut shows_kept = false;
         let mut next = None;
         egui::Panel::top("similar_top").show(ui, |ui| {
             ui.add_space(4.0);
-            (closes, next) = ui_top(ui, &review);
+            (closes, next) = ui_top(ui, &review, &mut shows_kept);
             ui.add_space(4.0);
         });
         egui::Panel::bottom("similar_bottom").show(ui, |ui| {
@@ -376,7 +488,10 @@ impl LumenarkApp {
             closes = false;
         }
         self.similar.review = Some(review);
-        if closes {
+        if shows_kept {
+            self.close_similar();
+            self.find_similar(ui.ctx(), true);
+        } else if closes {
             self.close_similar();
         } else if let Some(question) = question {
             self.ui_similar_question(ui.ctx(), question);
@@ -393,7 +508,7 @@ impl LumenarkApp {
             for (number, choice) in (1..).zip(Choice::ALL) {
                 let is_enabled = choice != Choice::Replace || can_replace;
                 let texts = [name(choice), description(choice)];
-                let response = ui_choice(ui, width, texts, choice == chosen, is_enabled)
+                let response = ui_choice(ui, width, texts, Some(choice) == chosen, is_enabled)
                     .on_hover_text(format!("{}Key {number}", hint(choice)))
                     .on_disabled_hover_text(
                         "A RAW file and another format cannot replace each other, and neither can \
@@ -414,17 +529,29 @@ impl LumenarkApp {
                 review.groups[group].keep(member);
                 review.show((group, previous));
             }
+            let group = &mut review.groups[review.shown.0];
+            let hint = "Keep all photos of this group that you did not decide about. Key 4";
+            let button = ui.add_enabled(group.has_open(), egui::Button::new("Keep the others"));
+            if button.on_hover_text(hint).clicked() {
+                group.keep_all();
+            }
             let decisions = review.decisions();
             let (removed, replaced) = (decisions.removed.len(), decisions.replaced.len());
+            let kept = decisions.kept_count();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let button = egui::Button::new("Apply choices…");
+                // Keeping photos needs no confirmation.
+                let asks = decisions.has_changes();
+                let text = ["Apply choices", "Apply choices…"][usize::from(asks)];
+                let button = egui::Button::new(text);
                 let button = ui
                     .add_enabled(decisions.len() > 0, button)
-                    .on_disabled_hover_text("All photos stay so far");
+                    .on_disabled_hover_text("There are no choices yet. Undecided photos stay");
                 if button.clicked() {
                     review.question = Some(Question::Apply);
                 }
-                ui.weak(format!("Remove: {removed} · Replace: {replaced}"));
+                ui.weak(format!(
+                    "Remove: {removed} · Replace: {replaced} · Keep: {kept}"
+                ));
             });
         });
     }
@@ -469,12 +596,12 @@ impl LumenarkApp {
                         egui::WidgetInfo::selected(kind, true, is_shown, file)
                     });
                     let texture = self.library.thumbnails.get(member.id);
-                    let is_bright = member.choice != Choice::Skip;
+                    let is_bright = member.choice != Some(Choice::Skip);
                     paint_cell(ui, rect, texture, is_shown, is_bright);
                     let (text, color) = if is_kept {
                         ("Stays", Color32::WHITE)
                     } else {
-                        (name(member.choice), member.choice.color())
+                        member.badge()
                     };
                     let corner = rect.left_bottom() + vec2(4.0, -4.0);
                     let painter = ui.painter_at(rect);
@@ -555,6 +682,10 @@ impl LumenarkApp {
             return;
         }
 
+        if !decisions.has_changes() {
+            review.question = None;
+            return self.apply_similar(&decisions, false);
+        }
         let title = format!("Apply {count} choice{plural}?");
         let text = question_text(&decisions);
         let trashes_files = &mut review.trashes_files;
@@ -601,13 +732,17 @@ impl LumenarkApp {
             return self.show_error("Nothing changed, because saving the edits failed", &e);
         }
 
-        let Decisions { replaced, removed } = decisions;
+        let Decisions {
+            replaced,
+            removed,
+            kept: kept_groups,
+        } = decisions;
         let kept: Vec<_> = replaced.iter().map(|(kept, _)| *kept).collect();
         let kept = self.library.library.with_copies(&kept);
         let only_removed: &[ImageId] = if trashes_files { &[] } else { removed };
-        if !replaced.is_empty() || !only_removed.is_empty() {
+        if !replaced.is_empty() || !only_removed.is_empty() || !kept_groups.is_empty() {
             let result = self.change_library(|library, catalog| {
-                library.resolve_similar(catalog, replaced, only_removed)
+                library.resolve_similar(catalog, replaced, only_removed, kept_groups)
             });
             // An error is visible already, and nothing changed.
             let Some(gone) = result else { return };
@@ -627,15 +762,9 @@ impl LumenarkApp {
 
         let library = &self.library.library;
         if let Some(review) = &mut self.similar.review {
-            for group in &mut review.groups {
-                // The photo has the other file now. Failed removals can be tried again.
-                for member in &mut group.members {
-                    if member.choice == Choice::Replace {
-                        member.choice = Choice::KeepBoth;
-                    }
-                }
-            }
-            if !review.forget_removed(|id| library.image(id).is_some()) {
+            // Failed removals can be tried again.
+            let done = review.forget_kept();
+            if !review.forget_removed(|id| library.image(id).is_some() && !done.contains(&id)) {
                 self.close_similar();
             }
         }
@@ -646,6 +775,7 @@ fn applied_text(decisions: &Decisions) -> String {
     let counts = [
         ("replaced", decisions.replaced.len()),
         ("removed", decisions.removed.len()),
+        ("kept", decisions.kept_count()),
     ];
     let parts = counts.iter().filter(|(_, count)| *count > 0);
     let parts: Vec<_> = parts
@@ -665,7 +795,11 @@ fn similar_facts(image: &ImageRef, side: &Side) -> Facts {
 }
 
 /// Render where the user is. Returns whether to close it, and the photo to go to.
-fn ui_top(ui: &mut egui::Ui, review: &SimilarReview) -> (bool, Option<(usize, usize)>) {
+fn ui_top(
+    ui: &mut egui::Ui,
+    review: &SimilarReview,
+    shows_kept: &mut bool,
+) -> (bool, Option<(usize, usize)>) {
     let (mut closes, mut next) = (false, None);
     ui.horizontal(|ui| {
         let help = "Back to all photos (Esc)";
@@ -698,6 +832,16 @@ fn ui_top(ui: &mut egui::Ui, review: &SimilarReview) -> (bool, Option<(usize, us
         } else {
             "They look similar. This can be a copy, or another photo of the same subject"
         });
+        if review.left_out > 0 {
+            let text = format!("Show {} kept before…", review.left_out);
+            let hint = "Search again, with similar photos that you wanted to keep";
+            let has_choices = review.decisions().len() > 0;
+            *shows_kept = ui
+                .add_enabled(!has_choices, egui::Button::new(text))
+                .on_hover_text(hint)
+                .on_disabled_hover_text("Apply your choices first")
+                .clicked();
+        }
         let left_out = review.missing + review.failed.len();
         if left_out > 0 {
             let text = format!("Not compared: {}", photo_count(left_out));
@@ -725,11 +869,15 @@ mod tests {
                 .map(|_| SimilarPhoto {
                     id: ImageId::new(),
                     has_same_content: false,
+                    was_kept: false,
                 })
                 .collect(),
         });
         let found = SimilarSearch {
-            groups: Some(groups.collect()),
+            found: Some(FoundSimilar {
+                groups: groups.collect(),
+                kept: 0,
+            }),
             hashes: PerceptualHashReport::default(),
             count: 10,
         };
@@ -773,6 +921,7 @@ mod tests {
         let expected = Decisions {
             replaced: vec![(ids(0, 0), ids(0, 2))],
             removed: vec![ids(0, 3), ids(1, 1)],
+            kept: Vec::new(),
         };
         assert_eq!(review.decisions(), expected);
         assert_eq!(applied_text(&expected), "1 replaced, 2 removed");
@@ -783,6 +932,52 @@ mod tests {
         let removed = vec![id(&review, 1, 1)];
         assert_eq!(review.decisions().removed, removed);
         assert!(review.decisions().replaced.is_empty());
+    }
+
+    #[test]
+    fn test_kept_photos() {
+        let mut review = review(&[5, 2]);
+        review.groups[0].members[4].was_kept = true;
+        review.groups[0].choose(1, Choice::Skip);
+        review.groups[0].choose(2, Choice::KeepBoth);
+        // The same choice again takes it back.
+        review.groups[1].choose(1, Choice::KeepBoth);
+        review.groups[1].choose(1, Choice::KeepBoth);
+        let ids = |group, member| id(&review, group, member);
+        let kept = |photos| KeptGroup {
+            photos,
+            earlier: vec![ids(0, 4)],
+        };
+        let decisions = review.decisions();
+        assert_eq!(decisions.kept, [kept(vec![ids(0, 0), ids(0, 2)])]);
+        assert_eq!(applied_text(&decisions), "1 removed, 1 kept");
+        let all = kept(vec![ids(0, 0), ids(0, 2), ids(0, 3)]);
+
+        review.groups[0].keep_all();
+        assert!(!review.groups[0].has_open());
+        assert_eq!(review.decisions().kept, [all]);
+        assert_eq!(review.decisions().len(), 3);
+
+        // The photo that could not be removed is the only one left of the group.
+        let done = review.forget_kept();
+        assert_eq!(done.len(), 3);
+        assert!(review.forget_removed(|id| !done.contains(&id)));
+        assert_eq!(review.groups[0].members.len(), 2);
+        assert_eq!(review.decisions().len(), 1);
+    }
+
+    /// New photos of a burst come first, and earlier decisions alone are nothing to apply.
+    #[test]
+    fn test_photos_that_were_kept_before() {
+        let mut review = review(&[4]);
+        for member in [0, 1, 2] {
+            review.groups[0].members[member].was_kept = true;
+        }
+        assert_eq!(review.groups[0].first(), 3);
+        assert_eq!(review.decisions(), Decisions::default());
+        review.groups[0].members[3].was_kept = true;
+        assert_eq!(review.groups[0].first(), 1);
+        assert!(!review.groups[0].has_open());
     }
 
     #[test]

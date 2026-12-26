@@ -1520,6 +1520,7 @@ mod tests {
             adjustments: None,
             keywords: Vec::new(),
             duplicates: Default::default(),
+            comparison: Default::default(),
         };
         let store = ImportJobStore::next_to(&path);
         let first = store.create(&options).unwrap().id;

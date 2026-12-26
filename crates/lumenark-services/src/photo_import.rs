@@ -18,7 +18,7 @@ use chrono::{Datelike, NaiveDateTime};
 use lumenark_catalog::{Catalog, Companion, NewFile, NewPhoto};
 use lumenark_core::{
     CustomMetadataIssue, DescriptionTemplate, EditGraph, FolderId, ImageId, ImageRef,
-    compute_file_hash,
+    PerceptualHash, compute_file_hash,
 };
 use lumenark_image::photo_info;
 use tracing::{info, warn};
@@ -88,6 +88,18 @@ pub struct ImportOptions {
     /// What the user chose for photos that the library may have already. The keys are paths of
     /// [`crate::ImportCandidate`]s. Without a choice, only files with new content are imported.
     pub duplicates: HashMap<PathBuf, DuplicateAction>,
+    pub comparison: ImportComparison,
+}
+
+/// What comparing new photos with the library before the import has shown, so that nobody has to do it
+/// again. Without it, the import is the same.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportComparison {
+    /// What photos look like, by the hash of their file. `None` if they show too little.
+    pub perceptual_hashes: HashMap<String, Option<PerceptualHash>>,
+    /// Files of the library that the user wants to keep next to a new photo, by the path of its
+    /// [`crate::ImportCandidate`]. Only used for photos with [`DuplicateAction::KeepBoth`].
+    pub kept_with: HashMap<PathBuf, Vec<PathBuf>>,
 }
 
 /// What to do with a photo that the library may have already.
@@ -347,6 +359,7 @@ impl ImportJob {
                 folders: source_folders(folder, &path),
                 raw: pairs.raw_of(&path),
                 choice: self.options.duplicates.get(&path),
+                kept_with: self.kept_with(&path),
             };
             let imported = self.import_one(&path, origin, progress, report);
             match imported {
@@ -369,6 +382,28 @@ impl ImportJob {
             progress.done.fetch_add(1, Ordering::Relaxed);
         }
         Ok(())
+    }
+
+    /// Photos that the user wants to keep next to the one from this path.
+    fn kept_with(&self, path: &Path) -> &[PathBuf] {
+        let kept_with = self.options.comparison.kept_with.get(path);
+        kept_with.map_or(&[], Vec::as_slice)
+    }
+
+    /// Store what is known from comparing the photo with the library before the import. Nobody misses
+    /// the photo only because this fails. The next search for similar photos finds out again then.
+    fn store_comparison(&self, stored: &Path, file_hash: &str, kept_with: &[PathBuf]) {
+        let hashes = &self.options.comparison.perceptual_hashes;
+        if let Some(hash) = hashes.get(file_hash)
+            && let Err(e) = self.catalog.set_perceptual_hash(file_hash, *hash)
+        {
+            warn!(error = %e, "Failed to store how a photo looks");
+        }
+        if !kept_with.is_empty()
+            && let Err(e) = self.catalog.keep_with(stored, kept_with)
+        {
+            warn!(error = %e, "Failed to store which similar photos to keep");
+        }
     }
 
     fn removes_source(&self) -> bool {
@@ -618,6 +653,8 @@ impl ImportJob {
         }
         reached(Reached::Committed);
         if photo.is_new {
+            let kept_with = if keeps_both { origin.kept_with } else { &[] };
+            self.store_comparison(&photo.path, &file_hash, kept_with);
             report.added += 1;
         } else {
             report.found_again += 1;
@@ -686,6 +723,7 @@ impl ImportJob {
         // From here on, the library needs the file.
         reached(Reached::Committed);
         report.replaced += 1;
+        self.store_comparison(&stored.path, &file_hash, &[]);
         if let Err(e) = self.catalog.set_focus(&stored.path, &info.focus) {
             warn!(error = %e, "Failed to store the autofocus points");
         }
@@ -957,6 +995,8 @@ struct Origin<'a> {
     raw: Option<&'a LibraryPhoto>,
     /// What the user chose if the library may have it already.
     choice: Option<&'a DuplicateAction>,
+    /// See [`ImportComparison::kept_with`].
+    kept_with: &'a [PathBuf],
 }
 
 /// What a file will be once it is stored.
@@ -1217,6 +1257,7 @@ mod tests {
                 adjustments: None,
                 keywords: Vec::new(),
                 duplicates: HashMap::new(),
+                comparison: ImportComparison::default(),
             }
         }
 
@@ -1936,6 +1977,7 @@ mod tests {
             folders: Vec::new(),
             raw: None,
             choice: None,
+            kept_with: &[],
         };
         assert!(matches!(
             job.import_file(&source, origin, &progress, &mut ImportReport::default()),

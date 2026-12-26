@@ -7,6 +7,7 @@ use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, params, params_from_iter};
 
 use crate::error::CatalogError;
+use crate::kept_photos::KeptGroup;
 use crate::store::Catalog;
 use crate::undo::{LibraryChange, REMOVED_TABLES};
 
@@ -35,7 +36,8 @@ pub struct FileChange {
 }
 
 impl Catalog {
-    /// Remove the photos `removed`, and let others use the file of a similar photo, all or nothing.
+    /// Remove the photos `removed`, let others use the file of a similar photo, and remember which ones
+    /// all stay, all or nothing.
     ///
     /// Each of `replaced` has the path of the photo that stays, and that of the file to use. The photo
     /// that stays keeps its virtual copies, its edits, and what the user said about it. The other one
@@ -44,6 +46,7 @@ impl Catalog {
         &self,
         replaced: &[(PathBuf, PathBuf)],
         removed: &[ImageId],
+        kept: &[KeptGroup],
     ) -> Result<Vec<LibraryChange>, CatalogError> {
         let tx = self.write_transaction()?;
         self.conn.execute_batch(REMOVED_TABLES)?;
@@ -54,6 +57,8 @@ impl Catalog {
         if !removed.is_empty() {
             changes.push(self.remove_in_transaction(removed.to_vec())?);
         }
+        // About the files that the photos have now.
+        self.keep_groups(kept, &mut changes)?;
         tx.commit()?;
         Ok(changes)
     }
@@ -220,7 +225,7 @@ mod tests {
         let before = everything(&catalog);
 
         let replaced = [("/small.jpg".into(), "/large.jpg".into())];
-        let changes = catalog.resolve_similar(&replaced, &[removed]).unwrap();
+        let changes = catalog.resolve_similar(&replaced, &[removed], &[]).unwrap();
         let after = paths(&catalog);
         assert_eq!(after.len(), 2);
         for id in [photo, copy] {
@@ -257,12 +262,12 @@ mod tests {
         ] {
             let replaced = [ok.clone(), (wrong.0.into(), wrong.1.into())];
             assert!(
-                catalog.resolve_similar(&replaced, &[]).is_err(),
+                catalog.resolve_similar(&replaced, &[], &[]).is_err(),
                 "{wrong:?}"
             );
             assert_eq!(paths(&catalog), before);
         }
-        let result = catalog.resolve_similar(&[ok], &[ImageId::new()]);
+        let result = catalog.resolve_similar(&[ok], &[ImageId::new()], &[]);
         assert!(matches!(result, Err(CatalogError::ImageNotFound(_))));
         assert_eq!(paths(&catalog), before);
     }
@@ -273,7 +278,7 @@ mod tests {
         let photo = insert(&catalog, "/a.jpg", 60);
         insert(&catalog, "/sent.jpg", 30);
         let replaced = [("/a.jpg".into(), "/sent.jpg".into())];
-        catalog.resolve_similar(&replaced, &[]).unwrap();
+        catalog.resolve_similar(&replaced, &[], &[]).unwrap();
         let image = catalog.image(photo).unwrap();
         assert_eq!((image.width, image.has_capture_time), (30, true));
     }

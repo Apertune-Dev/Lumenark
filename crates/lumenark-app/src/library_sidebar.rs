@@ -293,7 +293,7 @@ impl LumenarkApp {
                 });
             }
             Action::AskToDelete(node) => view.node_to_delete = Some(node),
-            Action::FindSimilar => self.find_similar(ctx),
+            Action::FindSimilar => self.find_similar(ctx, false),
             Action::Import(folder) => self.open_import_view(ctx, folder),
             Action::Watch => self.open_watch_dialog(),
             Action::EditRule(id) => view.start_editing_rule(id),

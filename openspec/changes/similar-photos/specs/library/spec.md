@@ -57,6 +57,14 @@ because of its perceptual hash without a decision of the user.
   that stays, or to keep both
 - **THEN** both SHALL be kept without a decision
 
+#### Scenario: Remember photos to keep
+- **WHEN** the user decided to keep similar photos next to each other
+- **THEN** later searches SHALL NOT present them together again, unless the user
+  asks for them
+- **THEN** photos without a decision SHALL be presented again
+- **THEN** a new similar photo, or another file for one of them, SHALL be
+  presented
+
 #### Scenario: Apply decisions
 - **WHEN** the user applies decisions about similar photos
 - **THEN** the system SHALL ask for confirmation, and say what happens
@@ -68,3 +76,9 @@ because of its perceptual hash without a decision of the user.
 - **THEN** new photos that look like photos of the library SHALL be marked
 - **THEN** they SHALL be imported unless the user decides otherwise
 - **THEN** the system SHALL NOT offer one choice for all of them
+
+#### Scenario: Import compared photos
+- **WHEN** new photos were compared with the library before their import
+- **THEN** the import SHALL store their perceptual hashes, also if it continues
+  after an interruption
+- **THEN** a file that changed since then SHALL NOT get the hash

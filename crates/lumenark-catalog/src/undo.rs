@@ -11,6 +11,7 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::error::CatalogError;
 use crate::file_change::FileChange;
+use crate::kept_photos::KeptDecision;
 use crate::store::{CAPTURE_TIME, Catalog};
 use crate::tree::{FOLDERS, KEYWORDS, Tree};
 use crate::tree_undo::NodesChange;
@@ -65,6 +66,8 @@ pub enum LibraryChange {
     Removed(Vec<ImageId>),
     /// A photo uses another file. See [`Catalog::resolve_similar`].
     File(Box<FileChange>),
+    /// Similar photos that all stay. See [`Catalog::resolve_similar`].
+    Kept(KeptDecision),
     /// Folders or keywords themselves.
     Nodes(NodesChange),
 }
@@ -75,6 +78,8 @@ pub struct Changed {
     pub images: Vec<ImageId>,
     /// Whether folders or keywords themselves are different.
     pub has_nodes: bool,
+    /// Whether decisions to keep similar photos are different.
+    pub has_kept: bool,
 }
 
 /// The tables with rows of photos, except for `images` itself. All have an `image_id`.
@@ -206,6 +211,10 @@ impl Catalog {
                 if self.apply_file_change(file, is_undo)? {
                     changed.images.push(file.image);
                 }
+            }
+            LibraryChange::Kept(decision) => {
+                self.apply_kept(decision, is_undo)?;
+                changed.has_kept = true;
             }
             LibraryChange::Nodes(nodes) => changed.has_nodes |= self.apply_nodes(nodes, is_undo)?,
             LibraryChange::Removed(images) => {

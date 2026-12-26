@@ -112,7 +112,7 @@ fn travel_text(travel: Travel, step: &UndoneStep) -> String {
         Travel::Redo => "Redone",
     };
     let count = match step.changed.len() {
-        0 if step.changes_nodes => return format!("{verb}: {}", step.name),
+        0 if step.changes_nodes || step.changes_kept => return format!("{verb}: {}", step.name),
         // Something else changed the same photos since, or deleted them.
         0 => "nothing left to change".to_string(),
         count => photo_count(count),
@@ -132,6 +132,7 @@ mod tests {
             name: "Rating",
             changed: (0..count).map(|_| ImageId::new()).collect(),
             changes_nodes: false,
+            changes_kept: false,
             restored: Vec::new(),
             removed: Vec::new(),
         };
@@ -146,6 +147,12 @@ mod tests {
             name: "Moving a folder",
             changes_nodes: true,
             ..step(0)
+        };
+        assert_eq!(travel_text(Travel::Undo, &step), "Undone: Moving a folder");
+        let step = UndoneStep {
+            changes_nodes: false,
+            changes_kept: true,
+            ..step
         };
         assert_eq!(travel_text(Travel::Undo, &step), "Undone: Moving a folder");
     }

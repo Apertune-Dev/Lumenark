@@ -1,16 +1,17 @@
 //! The view for choosing which photos to import, and where to. It replaces the Library while it
 //! is open.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
-use lumenark_core::{FolderId, ImageFormat};
+use lumenark_core::{FolderId, ImageFormat, PerceptualHash};
 use lumenark_services::{
-    Destination, DuplicateAction, FailedFile, ImportCandidate, ImportJobStore, ImportOptions,
-    ImportScan, ImportSource, ScanOptions, ScanUpdate, UsbCamera, find_devices, is_on_camera,
+    Destination, DuplicateAction, FailedFile, ImportCandidate, ImportComparison, ImportJobStore,
+    ImportOptions, ImportScan, ImportSource, ScanOptions, ScanUpdate, UsbCamera, find_devices,
+    is_on_camera,
 };
 
 use crate::app::LumenarkApp;
@@ -275,6 +276,8 @@ pub(crate) struct ImportView {
     failed: Vec<FailedFile>,
     /// Photos of the library that similar ones cannot be found for yet.
     without_hash: usize,
+    /// What the new photos look like, by the hash of their file.
+    looks: HashMap<String, Option<PerceptualHash>>,
 }
 
 impl ImportView {
@@ -315,7 +318,13 @@ impl ImportView {
                     item.is_comparing = is_compared_later;
                     is_checked = true;
                 }
-                ScanUpdate::Compared { index, matches } => {
+                ScanUpdate::Compared {
+                    index,
+                    matches,
+                    look,
+                } => {
+                    self.looks
+                        .extend(look.map(|look| (look.file_hash, look.hash)));
                     let item = &mut self.photos.items[index];
                     item.candidate.matches = matches;
                     item.is_comparing = false;
@@ -952,7 +961,7 @@ impl LumenarkApp {
         view.review = None;
         (view.error, view.is_searching) = (None, false);
         (view.unsupported, view.failed) = (0, Vec::new());
-        view.without_hash = 0;
+        (view.without_hash, view.looks) = (0, HashMap::new());
         let previous = view.scan.take();
         let Some(options) = source else {
             return;
@@ -1002,7 +1011,11 @@ impl LumenarkApp {
             let action = item.resolution.clone().filter(|_| item.is_selected)?;
             Some((item.candidate.path.clone(), action))
         });
-        let duplicates = duplicates.collect();
+        let duplicates: HashMap<_, _> = duplicates.collect();
+        let comparison = ImportComparison {
+            perceptual_hashes: view.looks.clone(),
+            kept_with: view.photos.kept_with(&duplicates),
+        };
         let copies_files = settings.copies_files || view.is_on_camera();
         let destination = Destination {
             path: settings.destination.trim().into(),
@@ -1022,6 +1035,7 @@ impl LumenarkApp {
             adjustments,
             keywords: view.new_photos.keywords(),
             duplicates,
+            comparison,
         };
         match ImportJobStore::next_to(catalog.path()).create(&options) {
             Ok(job) => {

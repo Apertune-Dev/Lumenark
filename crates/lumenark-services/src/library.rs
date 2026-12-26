@@ -5,7 +5,7 @@ use std::hash::Hash;
 
 use chrono::{Datelike, Days, Local, NaiveDate};
 use lumenark_catalog::{
-    Catalog, CatalogError, LibraryChange, NodesChange, PhotoValue, TreeKind, TreeNode,
+    Catalog, CatalogError, KeptGroup, LibraryChange, NodesChange, PhotoValue, TreeKind, TreeNode,
 };
 use lumenark_core::{
     ColorLabel, Description, DescriptionTemplate, DescriptionText, Flag, Folder, FolderId, ImageId,
@@ -346,12 +346,14 @@ impl Library {
     ///
     /// Each of `replaced` has the photo that stays, and the one whose file it uses from now on. That
     /// one is removed. `removed` are photos that are removed without replacing another one. Virtual
-    /// copies share the file, so they are included. Returns all removed entries.
+    /// copies share the file, so they are included. Photos in `kept` all stay, and are not found
+    /// together again. Returns all removed entries.
     pub fn resolve_similar(
         &mut self,
         catalog: &Catalog,
         replaced: &[(ImageId, ImageId)],
         removed: &[ImageId],
+        kept: &[KeptGroup],
     ) -> Result<Vec<ImageId>, ServiceError> {
         let mut files = Vec::new();
         for (photo, other) in replaced {
@@ -362,7 +364,7 @@ impl Library {
             files.push((photo.path, other.path));
         }
         let removed = self.with_copies(removed);
-        let changes = catalog.resolve_similar(&files, &removed)?;
+        let changes = catalog.resolve_similar(&files, &removed, kept)?;
         let gone = changes.iter().filter_map(|change| match change {
             LibraryChange::Removed(ids) => Some(ids),
             _ => None,
@@ -1822,12 +1824,12 @@ mod tests {
         library.set_rating(&catalog, &[small], 5).unwrap();
 
         // A RAW file needs other edits, and nothing else happens then.
-        let result = library.resolve_similar(&catalog, &[(small, raw)], &[sent]);
+        let result = library.resolve_similar(&catalog, &[(small, raw)], &[sent], &[]);
         assert!(matches!(result, Err(ServiceError::DifferentKind(_))));
         assert_eq!(library.images().len(), 6);
 
         let removed = library
-            .resolve_similar(&catalog, &[(small, large)], &[sent])
+            .resolve_similar(&catalog, &[(small, large)], &[sent], &[])
             .unwrap();
         assert_eq!(
             HashSet::from_iter(removed),

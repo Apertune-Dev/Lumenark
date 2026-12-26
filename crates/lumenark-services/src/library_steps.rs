@@ -25,6 +25,8 @@ pub struct UndoneStep {
     pub changed: Vec<ImageId>,
     /// Whether folders or keywords themselves are different now.
     pub changes_nodes: bool,
+    /// Whether other similar photos are kept now.
+    pub changes_kept: bool,
     /// Photos that are in the library again.
     pub restored: Vec<ImageId>,
     /// Photos that are not in the library any more.
@@ -116,6 +118,7 @@ impl Steps {
             name: step.name,
             restored: removed_photos(step, &changed.images),
             changes_nodes: changed.has_nodes,
+            changes_kept: changed.has_kept,
             removed: Vec::new(),
             changed: changed.images,
         };
@@ -134,6 +137,7 @@ impl Steps {
             restored: Vec::new(),
             removed: removed_photos(step, &changed.images),
             changes_nodes: changed.has_nodes,
+            changes_kept: changed.has_kept,
             changed: changed.images,
         };
         self.done.extend(self.undone.pop());

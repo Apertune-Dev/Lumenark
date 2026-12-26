@@ -68,6 +68,7 @@ impl Setup {
             adjustments: None,
             keywords: Vec::new(),
             duplicates: HashMap::new(),
+            comparison: Default::default(),
         }
     }
 
