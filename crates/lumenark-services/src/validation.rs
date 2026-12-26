@@ -388,6 +388,14 @@ fn validate_component(
                 )));
             }
         }
+        MaskShape::People { parts, people, .. } if is_stored => {
+            if parts.is_empty() {
+                return Err(invalid(format!("component {index} has no parts of people")));
+            }
+            for face in people {
+                validate_point(&format!("component {index} face"), *face)?;
+            }
+        }
         MaskShape::AiSubject {
             model,
             confidence_threshold,
@@ -399,7 +407,10 @@ fn validate_component(
             )?;
         }
         MaskShape::AiSky { model } if is_stored => validate_model(model, index)?,
-        MaskShape::Subject { .. } | MaskShape::AiSubject { .. } | MaskShape::AiSky { .. } => {
+        MaskShape::Subject { .. }
+        | MaskShape::People { .. }
+        | MaskShape::AiSubject { .. }
+        | MaskShape::AiSky { .. } => {
             return Err(invalid(
                 "subject and AI masks require the rendering/AI follow-up",
             ));

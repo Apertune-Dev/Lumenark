@@ -882,11 +882,27 @@ impl Photo {
         if !lens.is_warping() && repairs.is_empty() {
             return Ok(subject::find(image, area));
         }
-        let side = image.width().max(image.height());
-        let scale = (subject::MASK_SIDE as f32 / side as f32).min(1.0);
-        let mut view = View::full(self.size());
+        let image = self.corrected(lens, repairs, subject::MASK_SIDE)?;
+        Ok(subject::find(&image, area))
+    }
+
+    /// The photo with a corrected lens and repairs, but without other edits. Its longer side
+    /// has at most `longest` pixels.
+    pub fn corrected(
+        &self,
+        lens: &LensCorrection,
+        repairs: &[Repair],
+        longest: u32,
+    ) -> Result<LinearImage, ImageError> {
+        let size = self.size();
+        let scale = (longest as f32 / size[0].max(size[1]) as f32).min(1.0);
+        let mut view = View::full(size);
         view.output = view.size.map(|side| (side * scale).round().max(1.0) as u32);
-        Ok(subject::find(&self.unedited(lens, repairs, view)?, area))
+        if !lens.is_warping() && repairs.is_empty() {
+            let [width, height] = view.output;
+            return Ok(self.source.image().reduced_to(width, height));
+        }
+        self.unedited(lens, repairs, view)
     }
 
     /// Where a position in the photo with a corrected lens is in the original one. Both

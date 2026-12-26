@@ -126,5 +126,8 @@ Full list with license analysis: [`docs/dependencies.md`](docs/dependencies.md)
 Apache-2.0. See [`docs/dependencies.md`](docs/dependencies.md)
 for dependency license compatibility analysis.
 
+The models that find people in [`assets/people/`](assets/people/README.md) are by Google and
+licensed under Apache-2.0.
+
 The lens database in [`assets/lensfun/`](assets/lensfun/README.md) comes from the
 [Lensfun project](https://lensfun.github.io/) and is licensed under CC BY-SA 3.0.

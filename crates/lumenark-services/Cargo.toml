@@ -14,6 +14,7 @@ lumenark-ai = { path = "../lumenark-ai" }
 lumenark-core = { path = "../lumenark-core" }
 lumenark-catalog = { path = "../lumenark-catalog" }
 lumenark-image = { path = "../lumenark-image" }
+lumenark-people = { path = "../lumenark-people" }
 lumenark-plugin = { path = "../lumenark-plugin" }
 async-trait = { workspace = true }
 blake3 = { workspace = true }

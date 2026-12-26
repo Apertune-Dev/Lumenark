@@ -8,6 +8,7 @@ members = [
     "crates/lumenark-plugin",
     "crates/lumenark-tether",
     "crates/lumenark-pen",
+    "crates/lumenark-people",
     "crates/lumenark-screen",
     "crates/lumenark-heif",
     "crates/lumenark-services",
@@ -178,6 +179,16 @@ jxl-grid = { opt-level = 3 }
 jxl-modular = { opt-level = 3 }
 jxl-render = { opt-level = 3 }
 jxl-vardct = { opt-level = 3 }
+lumenark-people = { opt-level = 3 }
+matrixmultiply = { opt-level = 3 }
+ndarray = { opt-level = 3 }
+tract-core = { opt-level = 3 }
+tract-data = { opt-level = 3 }
+tract-hir = { opt-level = 3 }
+tract-linalg = { opt-level = 3 }
+tract-nnef = { opt-level = 3 }
+tract-onnx = { opt-level = 3 }
+tract-onnx-opl = { opt-level = 3 }
 
 [profile.release]
 lto = "thin"

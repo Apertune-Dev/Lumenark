@@ -283,12 +283,9 @@ fn remove_specks(marks: &mut [bool], width: usize) {
     }
 }
 
-/// Enlarge the cut and let its edge follow the photo (guided filter by He, Sun, and
-/// Tang, 2010).
+/// Enlarge the cut and let its edge follow the photo.
 fn refine(guide: &Picture, cut: &Picture, is_subject: &[bool]) -> Vec<u8> {
     const RADIUS: usize = 5;
-    /// Differences in brightness below its square root do not count as edges.
-    const NOISE: f32 = 4e-4;
 
     let (width, height) = (guide.width, guide.height);
     let brightness: Vec<f32> = guide
@@ -303,29 +300,40 @@ fn refine(guide: &Picture, cut: &Picture, is_subject: &[bool]) -> Vec<u8> {
             f32::from(u8::from(is_subject[y * cut.width + x]))
         })
         .collect();
+    let values = follow_edges(&brightness, &rough, width, RADIUS).into_iter();
+    // Almost nothing and almost everything are noise.
+    let clear = values.map(|value| ((value - 0.1) / 0.8).clamp(0.0, 1.0));
+    clear.map(|value| (value * 255.0).round() as u8).collect()
+}
+
+/// Let the edges of a rough mask follow the photo (guided filter by He, Sun, and Tang, 2010).
+///
+/// Both are rows of `width` values. The brightness is encoded as sRGB. Edges move up to
+/// about `radius` values.
+pub fn follow_edges(brightness: &[f32], rough: &[f32], width: usize, radius: usize) -> Vec<f32> {
+    /// Differences in brightness below its square root do not count as edges.
+    const NOISE: f32 = 4e-4;
+
+    let count = brightness.len();
     let product =
         |a: &[f32], b: &[f32]| -> Vec<f32> { a.iter().zip(b).map(|(a, b)| a * b).collect() };
-    let smooth = |values: &[f32]| blur(values, width, RADIUS);
-    let mean_guide = smooth(&brightness);
-    let mean_mask = smooth(&rough);
-    let mean_square = smooth(&product(&brightness, &brightness));
-    let mean_product = smooth(&product(&brightness, &rough));
-    let slope: Vec<f32> = (0..width * height)
+    let smooth = |values: &[f32]| blur(values, width, radius);
+    let mean_guide = smooth(brightness);
+    let mean_mask = smooth(rough);
+    let mean_square = smooth(&product(brightness, brightness));
+    let mean_product = smooth(&product(brightness, rough));
+    let slope: Vec<f32> = (0..count)
         .map(|i| {
             let variance = mean_square[i] - mean_guide[i] * mean_guide[i];
             (mean_product[i] - mean_guide[i] * mean_mask[i]) / (variance.max(0.0) + NOISE)
         })
         .collect();
-    let offset: Vec<f32> = (0..width * height)
+    let offset: Vec<f32> = (0..count)
         .map(|i| mean_mask[i] - slope[i] * mean_guide[i])
         .collect();
     let (slope, offset) = (smooth(&slope), smooth(&offset));
-    (0..width * height)
-        .map(|i| {
-            let value = slope[i] * brightness[i] + offset[i];
-            // Almost nothing and almost everything are noise.
-            (((value - 0.1) / 0.8).clamp(0.0, 1.0) * 255.0).round() as u8
-        })
+    (0..count)
+        .map(|i| slope[i] * brightness[i] + offset[i])
         .collect()
 }
 
