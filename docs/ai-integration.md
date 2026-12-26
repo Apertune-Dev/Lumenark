@@ -77,7 +77,9 @@ pub struct AiResponse {
 
 ## Provider Categories
 
-### 1. Local — Pure Rust (`candle`)
+Today, the app has a simple built-in denoise, local ONNX models with `tract` (3), and Ollama (4). The others are planned.
+
+### 1. Local — Pure Rust (`candle`, planned)
 
 - ** crate:** `candle-core`, `candle-nn`, `candle-transformers`
 - **Models:** ONNX-format models converted to candle, or native safetensors
@@ -86,7 +88,7 @@ pub struct AiResponse {
 - **Hardware:** CPU + CUDA/Metal/Vulkan via candle's backends
 - **License:** MIT OR Apache-2.0
 
-### 2. Local — ONNX Runtime (`ort`)
+### 2. Local — ONNX Runtime (`ort`, planned)
 
 - **Crate:** `ort` (Rust bindings for ONNX Runtime)
 - **Models:** Vast ONNX model zoo — most state-of-the-art vision models ship ONNX
@@ -113,14 +115,14 @@ Denoise and super-resolution can use different model paths and adapter metadata 
 
 ### 4. Local — Ollama (LLM server)
 
-- **Crate:** `ollama-rs`
+- **Crate:** `reqwest`, with our own requests
 - **Models:** LLaVA, BakLLaVA, or other vision-language models for natural-language
   editing, auto-tagging, and culling assistance
 - **Best for:** Natural language edit commands, semantic tagging, EXIF-aware
   descriptions
 - **Hardware:** Runs on user's Ollama instance (localhost)
 
-### 5. Hosted — Mistral AI
+### 5. Hosted — Mistral AI (planned)
 
 - **API:** `https://api.mistral.ai/v1/`
 - **Models:** Pixtral (vision), Mistral Large (text)
@@ -128,14 +130,14 @@ Denoise and super-resolution can use different model paths and adapter metadata 
   smart folder suggestions
 - **Auth:** User-supplied API key stored in OS keychain (via `keyring` crate)
 
-### 6. Hosted — Anthropic Claude
+### 6. Hosted — Anthropic Claude (planned)
 
 - **API:** `https://api.anthropic.com/v1/`
 - **Models:** Claude with vision
 - **Best for:** Natural-language editing, culling assistance, metadata generation
 - **Auth:** User-supplied API key in OS keychain
 
-### 7. Hosted — OpenAI-compatible
+### 7. Hosted — OpenAI-compatible (planned)
 
 - **API:** Any OpenAI-compatible endpoint (OpenAI, Groq, Together, self-hosted
   vLLM, etc.)

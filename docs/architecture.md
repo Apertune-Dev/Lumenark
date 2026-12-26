@@ -53,8 +53,8 @@ MCP server, CLI, future web frontend) to share the same core.
 │  └────────────────┘  └──────────────┘  └─────────────────┘ │
 │  ┌────────────────┐  ┌──────────────┐  ┌─────────────────┐ │
 │  │ Codecs         │  │ AI runtimes  │  │ File system     │ │
-│  │ (JPEG/TIFF/    │  │ (candle,     │  │ watched folders │ │
-│  │  PNG/WebP/     │  │  ort, HTTP   │  │                 │ │
+│  │ (JPEG/TIFF/    │  │ (tract,      │  │ watched folders │ │
+│  │  PNG/WebP/     │  │  HTTP        │  │                 │ │
 │  │  AVIF via      │  │  clients)    │  │                 │ │
 │  │  image-rs etc) │  │              │  │                 │ │
 │  └────────────────┘  └──────────────┘  └─────────────────┘ │
@@ -72,21 +72,21 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-catalog` | SQLite schema, migrations, queries | Exists |
 | `lumenark-services` | Workflows shared by all frontends (ADR-011), including imports from folders, watched folders, memory cards, and USB cameras, tethered sessions, and XMP sidecars | Exists |
 | `lumenark-app` | Desktop frontend (egui). The only crate with UI dependencies | Exists |
-| `lumenark-metadata` | EXIF/IPTC read and write | Planned |
+| `lumenark-metadata` | EXIF/IPTC read and write. In `lumenark-image` and `lumenark-services` until then | Planned |
 | `lumenark-plugin` | Reads plugins and runs them in a WebAssembly sandbox (ADR-031) | Exists |
 | `lumenark-tether` | Controls cameras with libgphoto2, which it loads when needed (ADR-030). Empty on Windows | Exists |
 | `lumenark-screen` | Asks the system for the color profiles of screens, and whether it converts colors itself (ADR-034, ADR-035) | Exists |
 | `lumenark-people` | Finds people in photos, and their hair, skin, eyes, and other parts, with small neural networks that are built in (ADR-045) | Exists |
 | `lumenark-pen` | Reads the pens and keys of drawing tablets on Wayland, where pens do not work like a mouse by themselves (ADR-043) | Exists |
 | `lumenark-heif` | Reads HEIC and AVIF files. Decodes AVIF itself, and HEIC with the system (ADR-040) | Exists |
-| `lumenark-ai` | AI provider trait, registry, backends | Planned |
-| `lumenark-export` | Resizing, sharpening, watermarks, export presets | Planned |
+| `lumenark-ai` | AI provider trait, registry, Ollama, and the list of models that can be downloaded. Local ONNX models run in `lumenark-services` | Exists |
+| `lumenark-export` | Resizing, sharpening, watermarks, export presets. In `lumenark-image` and `lumenark-services` until then | Planned |
 | `lumenark-mcp` | Reusable MCP server frontend (rmcp), currently headless stdio | Exists |
 | `lumenark-cli` | Headless CLI frontend | Planned |
 
 **Dependency rule:** frontends → services → capability crates → core. A crate
 never depends on one to its left. The services in the diagram above are modules
-in `lumenark-services`. Only importing, the library, editing and exporting exist so far.
+in `lumenark-services`. Their names there are only a sketch: most modules start with a comment about what they do.
 
 ## Key Architectural Decisions
 
@@ -162,9 +162,8 @@ pub trait AiProvider: Send + Sync {
 }
 ```
 
-Providers include: `candle` (local, pure Rust), `ort` (ONNX Runtime, local),
-`ollama` (local LLM server), and HTTP-based hosted providers (Mistral, Anthropic,
-OpenAI-compatible). Users configure routing per capability in settings.
+Providers are a simple built-in denoise, local ONNX models (`tract`), and Ollama (local LLM
+server). Hosted providers (Mistral, Anthropic, OpenAI-compatible) are planned. Users configure routing per capability in settings.
 
 ### 5. MCP server
 

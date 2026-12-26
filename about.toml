@@ -1,6 +1,6 @@
 # Licenses are tried in priority order for dual-licensed crates. Every license
 # family still carries its own attribution, source, or share-alike obligations;
-# acceptance here does not remove them. See docs/dependencies.md.
+# acceptance here does not remove them. See docs/licensing.md.
 accepted = [
     "Apache-2.0",
     "MIT",
