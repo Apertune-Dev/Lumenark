@@ -781,7 +781,8 @@ mod tests {
         assert!(setup.catalog.image(image.id).is_ok());
     }
 
-    #[cfg(unix)]
+    // macOS does not allow such names.
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn non_utf8_names_do_not_collapse_through_lossy_case_matching() {
         use std::ffi::OsString;
@@ -880,18 +881,29 @@ mod tests {
     fn every_mixed_case_sidecar_is_moved() {
         let setup = Setup::new();
         let image = setup.photo("case.jpg", ImageFormat::Jpeg);
-        let lower = setup.sidecar("case.jpg.xmp");
-        let mixed = setup.sidecar("case.jpg.XmP");
+        // The second name is the same file on most disks of macOS, which ignore the case.
+        let first = setup.sidecar("case.jpg.XmP");
+        let second = setup.sidecar("case.jpg.xmp");
+        let sidecars: Vec<_> = std::fs::read_dir(setup.dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| crate::sidecar::is_sidecar(path))
+            .collect();
+        assert!(sidecars.contains(&first));
+        if cfg!(target_os = "linux") {
+            assert_eq!(sidecars.len(), 2);
+        }
         let mut library = setup.library();
         let report = setup.move_photos(&mut library, &[image.id]);
         assert_eq!(report.removed, [image.id]);
-        assert_eq!(report.moved_files, 3);
+        assert_eq!(report.moved_files, 1 + sidecars.len());
         assert!(report.failed.is_empty());
         assert!(!image.path.exists());
-        assert!(!lower.exists());
-        assert!(!mixed.exists());
-        assert!(setup.trash.contains(&lower));
-        assert!(setup.trash.contains(&mixed));
+        assert!(!first.exists());
+        assert!(!second.exists());
+        for sidecar in &sidecars {
+            assert!(setup.trash.contains(sidecar), "{}", sidecar.display());
+        }
     }
 
     #[test]
