@@ -216,7 +216,7 @@ fn float_tensor(name: &str, dims: Vec<i64>, values: Vec<f32>) -> TensorProto {
 fn int64_tensor(name: &str, values: &[i64]) -> TensorProto {
     TensorProto {
         dims: vec![values.len() as i64],
-        data_type: crate::onnx_compat::ONNX_INT64,
+        data_type: crate::ai::onnx::compat::ONNX_INT64,
         int64_data: values.to_vec(),
         name: name.into(),
         ..Default::default()
@@ -226,7 +226,7 @@ fn int64_tensor(name: &str, values: &[i64]) -> TensorProto {
 fn int64_raw_tensor(name: &str, values: &[i64]) -> TensorProto {
     TensorProto {
         dims: vec![values.len() as i64],
-        data_type: crate::onnx_compat::ONNX_INT64,
+        data_type: crate::ai::onnx::compat::ONNX_INT64,
         raw_data: values
             .iter()
             .flat_map(|value| value.to_le_bytes())

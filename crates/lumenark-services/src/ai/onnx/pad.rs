@@ -1,7 +1,7 @@
 //! ONNX Pad support through tract's public typed padding operation.
 //!
 //! Both opset-11 attribute pads and opset-13 initializer pads are accepted.
-//! Opset-13 initializers are normalized in memory by `onnx_compat`; the user's
+//! Opset-13 initializers are normalized in memory by `compat`; the user's
 //! ONNX bytes are never rewritten or reserialized. Negative pads, axes inputs,
 //! and shared pad initializers are rejected explicitly.
 

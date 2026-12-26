@@ -1,5 +1,5 @@
 use super::*;
-use crate::onnx_fixtures::{write_conv3x3_depth_to_space, write_conv3x3_shift};
+use crate::ai::onnx::fixtures::{write_conv3x3_depth_to_space, write_conv3x3_shift};
 use lumenark_ai::ColorEncoding;
 
 fn adapter(scale: u32, tile_size: Option<u32>, halo: u32) -> ModelAdapter {

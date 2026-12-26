@@ -16,10 +16,10 @@ use lumenark_ai::{
 use tokio_util::sync::CancellationToken;
 use tract_onnx::prelude::*;
 
-use crate::onnx_cache::{ModelCache, clear_cache};
-use crate::onnx_execute::execute;
-use crate::onnx_image::{decode_output, encode_tile, health_tile};
-use crate::onnx_runtime::{HEALTH_CHECK_DIMENSIONS, PreparedModel, RuntimeChoice, prepare};
+use crate::ai::onnx::cache::{ModelCache, clear_cache};
+use crate::ai::onnx::execute::execute;
+use crate::ai::onnx::image::{decode_output, encode_tile, health_tile};
+use crate::ai::onnx::runtime::{HEALTH_CHECK_DIMENSIONS, PreparedModel, RuntimeChoice, prepare};
 
 const CAPABILITIES: &[AiCapability] = &[AiCapability::Denoise, AiCapability::SuperResolution];
 pub(crate) const DENOISE_MODEL_KEY: &str = "denoise_model";
@@ -414,5 +414,4 @@ fn parse_adapter(config: &ProviderConfig, key: &str) -> Result<Option<ModelAdapt
 }
 
 #[cfg(test)]
-#[path = "onnx_provider_tests.rs"]
 mod tests;

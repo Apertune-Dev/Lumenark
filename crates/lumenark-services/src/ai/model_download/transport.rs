@@ -8,7 +8,7 @@ use lumenark_ai::{ModelDownloadError, model_url_origin};
 use reqwest::{Url, header};
 use tokio_util::sync::CancellationToken;
 
-use crate::model_download::{ModelDownloadTransport, TransportResponse};
+use crate::ai::model_download::{ModelDownloadTransport, TransportResponse};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const IO_TIMEOUT: Duration = Duration::from_secs(60);

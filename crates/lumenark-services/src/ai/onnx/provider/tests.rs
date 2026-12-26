@@ -1,6 +1,6 @@
 use super::*;
-use crate::onnx_cache::cache_stats;
-use crate::onnx_fixtures::{
+use crate::ai::onnx::cache::cache_stats;
+use crate::ai::onnx::fixtures::{
     expected_values, input_values, tile_samples, write_identity, write_resize_x2,
 };
 use lumenark_ai::{ColorEncoding, LinearImageTile};

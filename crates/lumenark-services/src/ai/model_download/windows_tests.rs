@@ -3,7 +3,7 @@
 use lumenark_ai::ModelDownloadError;
 use tokio_util::sync::CancellationToken;
 
-use crate::model_download::create_staging;
+use crate::ai::model_download::create_staging;
 
 #[tokio::test]
 async fn windows_staging_fails_closed_before_creating_files() {

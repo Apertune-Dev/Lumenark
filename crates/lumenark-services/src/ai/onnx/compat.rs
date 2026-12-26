@@ -14,8 +14,8 @@ pub(crate) const ONNX_INT64: i32 = 7;
 
 pub(crate) fn framework() -> Onnx {
     let mut framework = tract_onnx::onnx();
-    crate::onnx_pixel_shuffle::register(&mut framework);
-    crate::onnx_pad::register(&mut framework);
+    crate::ai::onnx::pixel_shuffle::register(&mut framework);
+    crate::ai::onnx::pad::register(&mut framework);
     framework
 }
 

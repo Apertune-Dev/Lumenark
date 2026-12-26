@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use lumenark_ai::{AiCapability, AiError, InferenceRuntime, ModelAdapter};
 
-use crate::onnx_runtime::{
+use crate::ai::onnx::runtime::{
     PreparedModel, ResolvedRuntime, RuntimeChoice, prepare_bytes, resolve_runtime,
 };
 
@@ -141,7 +141,7 @@ pub(crate) fn cache_stats(cache: &Mutex<ModelCache>) -> (usize, usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::onnx_fixtures::write_identity;
+    use crate::ai::onnx::fixtures::write_identity;
     use lumenark_ai::ColorEncoding;
 
     fn adapter() -> ModelAdapter {
