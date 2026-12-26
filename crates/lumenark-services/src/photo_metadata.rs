@@ -4,7 +4,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumenark_catalog::{Catalog, CatalogError, PhotoMetadata};
-use lumenark_core::{CameraInfo, Description, EditGraph, LensProfile, StartingDetail};
+use lumenark_core::{
+    CameraInfo, Description, EditGraph, LensProfile, StartingDetail, compute_file_hash,
+};
 use lumenark_image::{PhotoInfo, Shot, photo_info};
 use tracing::warn;
 
@@ -96,13 +98,18 @@ fn exif_metadata(info: &PhotoInfo) -> PhotoMetadata {
             ..Description::default()
         },
         captured_at: exif.captured_at,
+        capture_time_details: exif.capture_time_details,
         ..PhotoMetadata::default()
     }
 }
 
 fn fill(metadata: &mut PhotoMetadata, other: PhotoMetadata) {
     metadata.description.fill(other.description);
-    metadata.captured_at = metadata.captured_at.or(other.captured_at);
+    if metadata.captured_at.is_none() && other.captured_at.is_some() {
+        metadata.captured_at = other.captured_at;
+        metadata.capture_time_details = other.capture_time_details;
+        metadata.capture_time_is_estimated = other.capture_time_is_estimated;
+    }
 }
 
 /// Read descriptions of photos that were added by versions without them. Returns how many were
@@ -117,11 +124,11 @@ pub fn read_missing_descriptions(
     let (mut count, mut last) = (0, None);
     loop {
         let photos = catalog.photos_without_description(last, BATCH)?;
-        let Some((id, _)) = photos.last() else {
+        let Some((id, _, _)) = photos.last() else {
             return Ok(count);
         };
         last = Some(*id);
-        for (id, path) in photos {
+        for (id, path, expected_hash) in photos {
             if is_cancelled.load(Ordering::Relaxed) {
                 return Ok(count);
             }
@@ -134,7 +141,18 @@ pub fn read_missing_descriptions(
                 // Trying again would not help.
                 Err(e) => warn!(path = %path.display(), error = %e, "Failed to read photo"),
             }
-            match catalog.fill_description(id, &metadata) {
+            match compute_file_hash(&path) {
+                Ok(actual_hash) if actual_hash == expected_hash => {}
+                Ok(_) => {
+                    warn!(path = %path.display(), "Skipped metadata of a replacement file");
+                    continue;
+                }
+                Err(e) => {
+                    warn!(path = %path.display(), error = %e, "Failed to hash photo");
+                    continue;
+                }
+            }
+            match catalog.fill_description(id, &metadata, &expected_hash) {
                 Ok(()) => count += 1,
                 // The user removed the photo.
                 Err(CatalogError::ImageNotFound(_)) => {}

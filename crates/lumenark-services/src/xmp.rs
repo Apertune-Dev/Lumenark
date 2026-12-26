@@ -5,9 +5,11 @@ mod document;
 use chrono::NaiveDateTime;
 use lumenark_catalog::PhotoMetadata;
 use lumenark_core::{
-    ColorLabel, Description, EditGraph, Flag, ImageId, MAX_RATING, MetadataParts, is_same_location,
+    CaptureTimeDetails, CaptureTimeProvenance, ColorLabel, Description, EditGraph, Flag, ImageId,
+    MAX_RATING, MetadataParts, format_utc_offset, is_same_location, parse_utc_offset,
 };
 use roxmltree::Document;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use self::document::{NewProperties, Properties, Property};
@@ -59,6 +61,9 @@ pub enum XmpError {
 
     #[error("Edits cannot be stored: {0}")]
     Edits(#[from] lumenark_core::CoreError),
+
+    #[error("Capture-time details cannot be stored: {0}")]
+    CaptureTime(String),
 }
 
 /// The content of a sidecar.
@@ -69,6 +74,28 @@ pub struct Sidecar {
     pub foreign_edits: Vec<&'static str>,
     /// The catalog entry that Lumenark wrote it for.
     pub variant: Option<String>,
+}
+
+/// Additional details are accepted only with the standard local value and offset they describe.
+#[derive(Debug, Serialize, Deserialize)]
+struct CaptureTimeEnvelope {
+    local: NaiveDateTime,
+    #[serde(default)]
+    is_estimated: bool,
+    details: CaptureTimeDetails,
+}
+
+impl CaptureTimeEnvelope {
+    fn from_json(text: &str) -> Result<Self, lumenark_core::CoreError> {
+        let envelope: Self = serde_json::from_str(text)?;
+        envelope.details.validate()?;
+        Ok(envelope)
+    }
+
+    fn to_json(&self) -> Result<String, lumenark_core::CoreError> {
+        self.details.validate()?;
+        Ok(serde_json::to_string(self)?)
+    }
 }
 
 impl Sidecar {
@@ -128,6 +155,37 @@ pub fn read(text: &str) -> Result<Sidecar, XmpError> {
         foreign_edits.push("darktable");
     }
 
+    let capture = CAPTURE_TIMES
+        .iter()
+        .find_map(|property| parse_capture_time(properties.value(*property)?));
+    let (captured_at, capture_time_details, capture_time_is_estimated) = if let Some((
+        local,
+        mut details,
+    )) = capture
+    {
+        let mut is_estimated = false;
+        if let Some(text) = properties.value((LUMENARK, "CaptureTimeDetails")) {
+            match CaptureTimeEnvelope::from_json(text) {
+                Ok(envelope)
+                    if envelope.local == local
+                        && envelope.details.offset_seconds == details.offset_seconds =>
+                {
+                    is_estimated = envelope.is_estimated;
+                    details = envelope.details;
+                }
+                Ok(_) => {
+                    tracing::warn!("Ignoring stale Lumenark capture-time details in XMP")
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "Ignoring damaged Lumenark capture-time details in XMP")
+                }
+            }
+        }
+        (Some(local), Some(details), is_estimated)
+    } else {
+        (None, None, false)
+    };
+
     Ok(Sidecar {
         metadata: PhotoMetadata {
             rating: stars(own_rating.filter(|_| rating < 0.0).unwrap_or(rating)),
@@ -136,9 +194,9 @@ pub fn read(text: &str) -> Result<Sidecar, XmpError> {
             keywords: read_keywords(&properties, is_own),
             edits,
             description: read_description(&properties),
-            captured_at: CAPTURE_TIMES
-                .iter()
-                .find_map(|property| parse_time(properties.value(*property)?)),
+            captured_at,
+            capture_time_details,
+            capture_time_is_estimated,
         },
         variant: properties.value((LUMENARK, "VariantId")).map(String::from),
         foreign_edits,
@@ -236,6 +294,30 @@ fn parse_time(text: &str) -> Option<NaiveDateTime> {
     date.and_hms_opt(hours, number(3..5).unwrap_or(0), seconds)
 }
 
+/// Read the local value and numeric offset without converting the local reading to UTC.
+fn parse_capture_time(text: &str) -> Option<(NaiveDateTime, CaptureTimeDetails)> {
+    let local = parse_time(text)?;
+    let time = text.get(10..)?.trim();
+    let offset = if time.ends_with(['Z', 'z']) {
+        Some(0)
+    } else {
+        let start = time
+            .char_indices()
+            .find(|(_, character)| matches!(character, '+' | '-'))
+            .map(|(index, _)| index);
+        start.and_then(|start| parse_utc_offset(&time[start..]))
+    };
+    let details = CaptureTimeDetails::from_source(
+        local,
+        true,
+        offset,
+        None,
+        CaptureTimeProvenance::Xmp,
+        text.to_string(),
+    );
+    Some((local, details))
+}
+
 fn read_label(properties: &Properties) -> Option<ColorLabel> {
     if let Some(name) = properties.value((XMP, "Label")) {
         return ColorLabel::from_name(&name.to_lowercase());
@@ -299,6 +381,28 @@ pub fn update(
     // Other applications can store more than the catalog does, such as translations and time
     // zones. So only replace what is different, in a description of its own.
     let known = read(text)?.metadata;
+    // A legacy catalog row may not have been enriched yet. Keep compatible details already in its
+    // sidecar. A different local value keeps only the original for reset, not the old offset/zone.
+    let mut current = metadata.clone();
+    if current.captured_at.is_some() && current.capture_time_details.is_none() {
+        if current.captured_at == known.captured_at {
+            if current.capture_time_is_estimated == known.capture_time_is_estimated {
+                current.capture_time_details = known.capture_time_details.clone();
+                current.capture_time_is_estimated = known.capture_time_is_estimated;
+            }
+        } else if let Some(known_details) = known.capture_time_details.clone() {
+            // An offset or zone for the old local value may not apply to the edited one. Preserve
+            // only the original file value, and leave reset unavailable if that was not stored.
+            let mut details = CaptureTimeDetails::new(if current.capture_time_is_estimated {
+                CaptureTimeProvenance::FileModified
+            } else {
+                CaptureTimeProvenance::Legacy
+            });
+            details.original = known_details.original;
+            current.capture_time_details = Some(details);
+        }
+    }
+    let metadata = &current;
     let (mut new, mut replaced) = (NewProperties::default(), Vec::new());
     add_description(&mut new, metadata, &known, &mut replaced);
     let text = if replaced.is_empty() {
@@ -384,6 +488,11 @@ pub fn for_export(
             location_is_removed: false,
         },
         captured_at: metadata.captured_at.filter(|_| parts.camera),
+        capture_time_details: metadata
+            .capture_time_details
+            .clone()
+            .filter(|_| parts.camera),
+        capture_time_is_estimated: metadata.capture_time_is_estimated && parts.camera,
     };
     if included == PhotoMetadata::default() {
         return Ok(None);
@@ -426,12 +535,28 @@ pub(crate) fn contains_description(file: &PhotoMetadata, catalog: &PhotoMetadata
         && has(&theirs.creator, &ours.creator)
         && has_location
         && !(ours.location_is_removed && theirs.location.is_some())
-        && (catalog.captured_at.is_none() || has_time(file, catalog))
+        && (catalog.captured_at.is_none()
+            || (has_time(file, catalog) && has_capture_time_details(file, catalog)))
 }
 
 fn has_time(file: &PhotoMetadata, catalog: &PhotoMetadata) -> bool {
     let seconds = |metadata: &PhotoMetadata| Some(metadata.captured_at?.and_utc().timestamp());
+    let offset = |metadata: &PhotoMetadata| {
+        metadata
+            .capture_time_details
+            .as_ref()
+            .and_then(|details| details.offset_seconds)
+    };
     seconds(file) == seconds(catalog)
+        && offset(file) == offset(catalog)
+        && file.capture_time_is_estimated == catalog.capture_time_is_estimated
+}
+
+fn has_capture_time_details(file: &PhotoMetadata, catalog: &PhotoMetadata) -> bool {
+    catalog
+        .capture_time_details
+        .as_ref()
+        .is_none_or(|details| file.capture_time_details.as_ref() == Some(details))
 }
 
 /// Everything that belongs to a location, such as the altitude.
@@ -445,6 +570,14 @@ const LOCATION: [Property; 8] = [
     (EXIF, "GPSProcessingMethod"),
     (EXIF, "GPSVersionID"),
 ];
+
+fn format_capture_time(time: NaiveDateTime, offset_seconds: Option<i32>) -> String {
+    let local = time.format("%Y-%m-%dT%H:%M:%S").to_string();
+    match offset_seconds.and_then(format_utc_offset) {
+        Some(offset) => format!("{local}{offset}"),
+        None => local,
+    }
+}
 
 /// Add what differs from the `existing` file, and what to remove for it.
 fn add_description(
@@ -506,7 +639,11 @@ fn add_description(
         .captured_at
         .filter(|_| !has_time(existing, metadata))
     {
-        let time = time.format("%Y-%m-%dT%H:%M:%S").to_string();
+        let offset = metadata
+            .capture_time_details
+            .as_ref()
+            .and_then(|details| details.offset_seconds);
+        let time = format_capture_time(time, offset);
         new.add_namespace("xmp", XMP);
         new.add_namespace("photoshop", PHOTOSHOP);
         new.values.push(("photoshop:DateCreated", time.clone()));
@@ -571,6 +708,27 @@ fn new_properties(metadata: &PhotoMetadata) -> Result<NewProperties, XmpError> {
     if let Some(edits) = &metadata.edits {
         new.texts.push(("lumenark:EditGraph", edits.to_json()?));
     }
+    if let Some(local) = metadata.captured_at {
+        // Missing legacy details stay explicitly without an original. Do not invent an offset,
+        // zone, raw value, or a reset original from the effective local value.
+        let details = metadata.capture_time_details.clone().unwrap_or_else(|| {
+            CaptureTimeDetails::new(if metadata.capture_time_is_estimated {
+                CaptureTimeProvenance::FileModified
+            } else {
+                CaptureTimeProvenance::Legacy
+            })
+        });
+        let envelope = CaptureTimeEnvelope {
+            local,
+            is_estimated: metadata.capture_time_is_estimated,
+            details,
+        };
+        let json = envelope
+            .to_json()
+            .map_err(|error| XmpError::CaptureTime(error.to_string()))?;
+        new.add_namespace("lumenark", LUMENARK);
+        new.texts.push(("lumenark:CaptureTimeDetails", json));
+    }
     Ok(new)
 }
 
@@ -590,6 +748,7 @@ mod tests {
         layer.id = lumenark_core::LayerId::nil();
         graph.layers.push(layer);
         let keyword = |path: &str| path.split('/').map(String::from).collect();
+        let captured_at = parse_time("2024-05-01T10:20:30");
         PhotoMetadata {
             rating: 4,
             label: Some(ColorLabel::Green),
@@ -604,7 +763,18 @@ mod tests {
                 location: Some([-48.5, 2.260_001_2]),
                 location_is_removed: false,
             },
-            captured_at: parse_time("2024-05-01T10:20:30"),
+            captured_at,
+            capture_time_details: captured_at.map(|local| {
+                CaptureTimeDetails::from_source(
+                    local,
+                    true,
+                    None,
+                    None,
+                    CaptureTimeProvenance::Xmp,
+                    "2024-05-01T10:20:30".into(),
+                )
+            }),
+            capture_time_is_estimated: false,
         }
     }
 
@@ -621,6 +791,238 @@ mod tests {
         assert!(empty.is_empty());
         // The catalog does not know that other applications added these.
         assert_eq!(empty.description, info().description);
+    }
+
+    #[test]
+    fn test_capture_time_offset_zone_and_original_round_trip() {
+        let original_time = parse_time("2024-05-01T10:20:30").unwrap();
+        let effective_time = original_time + chrono::TimeDelta::hours(2);
+        let mut details = CaptureTimeDetails::from_source(
+            original_time,
+            true,
+            Some(7_200),
+            Some("Europe/Helsinki".into()),
+            CaptureTimeProvenance::Exif,
+            "2024:05:01 10:20:30 +02:00".into(),
+        );
+        details.mark_user(original_time, true);
+        details.set_offset(Some(19_800));
+        let metadata = PhotoMetadata {
+            captured_at: Some(effective_time),
+            capture_time_details: Some(details.clone()),
+            ..PhotoMetadata::default()
+        };
+
+        let text = write(None, &metadata).unwrap();
+        assert!(text.contains("2024-05-01T12:20:30+05:30"));
+        let found = read(&text).unwrap().metadata;
+        assert_eq!(found.captured_at, Some(effective_time));
+        assert_eq!(found.capture_time_details, Some(details));
+
+        // The standard value disagrees with the extension, so the extension is not trusted.
+        let stale = text.replacen("+05:30", "-00:00", 2);
+        let found = read(&stale).unwrap().metadata;
+        let details = found.capture_time_details.unwrap();
+        assert_eq!(details.offset_seconds, None);
+        assert_eq!(details.provenance, CaptureTimeProvenance::Xmp);
+    }
+
+    #[test]
+    fn test_reset_estimated_time_replaces_the_edited_sidecar_date() {
+        let original_time = parse_time("2024-05-01T10:20:30").unwrap();
+        let edited_time = original_time + chrono::TimeDelta::hours(2);
+        let original = CaptureTimeDetails::from_source(
+            original_time,
+            false,
+            None,
+            None,
+            CaptureTimeProvenance::FileModified,
+            "mtime".into(),
+        );
+        let mut edited_details = original.clone();
+        edited_details.mark_user(original_time, false);
+        edited_details.set_offset(Some(3_600));
+        let edited = PhotoMetadata {
+            captured_at: Some(edited_time),
+            capture_time_details: Some(edited_details),
+            capture_time_is_estimated: false,
+            ..PhotoMetadata::default()
+        };
+        let sidecar = write(None, &edited).unwrap();
+        assert!(sidecar.contains("2024-05-01T12:20:30+01:00"));
+
+        let reset = PhotoMetadata {
+            captured_at: Some(original_time),
+            capture_time_details: Some(original.clone()),
+            capture_time_is_estimated: true,
+            ..PhotoMetadata::default()
+        };
+        let text = write(Some(&sidecar), &reset).unwrap();
+        assert!(!text.contains("2024-05-01T12:20:30+01:00"));
+        let found = read(&text).unwrap().metadata;
+        assert_eq!(found.captured_at, Some(original_time));
+        assert!(found.capture_time_is_estimated);
+        assert_eq!(found.capture_time_details, Some(original));
+    }
+
+    #[test]
+    fn test_legacy_sidecar_details_are_preserved_without_fabrication() {
+        let original_time = parse_time("2024-05-01T10:20:30").unwrap();
+        let richer = CaptureTimeDetails::from_source(
+            original_time,
+            true,
+            Some(7_200),
+            Some("Europe/Helsinki".into()),
+            CaptureTimeProvenance::Exif,
+            "real raw".into(),
+        );
+        let existing = PhotoMetadata {
+            captured_at: Some(original_time),
+            capture_time_details: Some(richer.clone()),
+            ..PhotoMetadata::default()
+        };
+        let sidecar = write(None, &existing).unwrap();
+
+        let same = PhotoMetadata {
+            captured_at: Some(original_time),
+            capture_time_details: None,
+            ..PhotoMetadata::default()
+        };
+        let text = write(Some(&sidecar), &same).unwrap();
+        assert_eq!(
+            read(&text).unwrap().metadata.capture_time_details,
+            Some(richer)
+        );
+
+        let edited_time = original_time + chrono::TimeDelta::hours(2);
+        let edited = PhotoMetadata {
+            captured_at: Some(edited_time),
+            capture_time_details: None,
+            ..PhotoMetadata::default()
+        };
+        let text = write(Some(&sidecar), &edited).unwrap();
+        let details = read(&text).unwrap().metadata.capture_time_details.unwrap();
+        assert_eq!(details.offset_seconds, None);
+        assert_eq!(details.zone_name, None);
+        assert_eq!(details.provenance, CaptureTimeProvenance::Legacy);
+        let original = details.original.unwrap();
+        assert_eq!(original.local, original_time);
+        assert_eq!(original.offset_seconds, Some(7_200));
+        assert_eq!(original.raw, "real raw");
+
+        let text = write(None, &edited).unwrap();
+        let details = read(&text).unwrap().metadata.capture_time_details.unwrap();
+        assert_eq!(details.offset_seconds, None);
+        assert_eq!(details.original, None);
+    }
+
+    #[test]
+    fn test_legacy_sidecar_adoption_requires_the_same_estimated_state() {
+        let local = parse_time("2024-05-01T10:20:30").unwrap();
+        let estimated_details = CaptureTimeDetails::from_source(
+            local,
+            false,
+            Some(3_600),
+            None,
+            CaptureTimeProvenance::FileModified,
+            "estimated raw".into(),
+        );
+        let estimated = PhotoMetadata {
+            captured_at: Some(local),
+            capture_time_details: Some(estimated_details),
+            capture_time_is_estimated: true,
+            ..PhotoMetadata::default()
+        };
+        let sidecar = write(None, &estimated).unwrap();
+        let known = PhotoMetadata {
+            captured_at: Some(local),
+            capture_time_details: None,
+            capture_time_is_estimated: false,
+            ..PhotoMetadata::default()
+        };
+
+        let text = write(Some(&sidecar), &known).unwrap();
+        let found = read(&text).unwrap().metadata;
+        assert!(!found.capture_time_is_estimated);
+        let details = found.capture_time_details.unwrap();
+        assert_eq!(details.provenance, CaptureTimeProvenance::Legacy);
+        assert_eq!(details.offset_seconds, None);
+        assert_eq!(details.original, None);
+
+        let known_details = CaptureTimeDetails::from_source(
+            local,
+            true,
+            Some(7_200),
+            None,
+            CaptureTimeProvenance::Exif,
+            "known raw".into(),
+        );
+        let known_sidecar = write(
+            None,
+            &PhotoMetadata {
+                captured_at: Some(local),
+                capture_time_details: Some(known_details),
+                capture_time_is_estimated: false,
+                ..PhotoMetadata::default()
+            },
+        )
+        .unwrap();
+        let estimated_current = PhotoMetadata {
+            captured_at: Some(local),
+            capture_time_details: None,
+            capture_time_is_estimated: true,
+            ..PhotoMetadata::default()
+        };
+        let text = write(Some(&known_sidecar), &estimated_current).unwrap();
+        let found = read(&text).unwrap().metadata;
+        assert!(found.capture_time_is_estimated);
+        let details = found.capture_time_details.unwrap();
+        assert_eq!(details.provenance, CaptureTimeProvenance::FileModified);
+        assert_eq!(details.offset_seconds, None);
+        assert_eq!(details.original, None);
+    }
+
+    #[test]
+    fn test_estimated_offset_survives_export_without_becoming_known() {
+        let local = parse_time("2024-05-01T10:20:30").unwrap();
+        let mut details = CaptureTimeDetails::from_source(
+            local,
+            false,
+            None,
+            None,
+            CaptureTimeProvenance::FileModified,
+            "mtime".into(),
+        );
+        details.mark_user(local, false);
+        details.set_offset(Some(3_600));
+        let metadata = PhotoMetadata {
+            captured_at: Some(local),
+            capture_time_details: Some(details),
+            capture_time_is_estimated: true,
+            ..PhotoMetadata::default()
+        };
+        let text = for_export(&metadata, MetadataParts::ALL, ImageId::default())
+            .unwrap()
+            .unwrap();
+        let found = read(&text).unwrap().metadata;
+        assert_eq!(found.captured_at, Some(local));
+        assert!(found.capture_time_is_estimated);
+        assert_eq!(
+            found.capture_time_details.unwrap().offset_seconds,
+            Some(3_600)
+        );
+    }
+
+    #[test]
+    fn test_xmp_offsets_keep_the_local_reading_and_unknown_zone() {
+        let (local, details) = parse_capture_time("2024-05-01T10:20:30+05:30").unwrap();
+        assert_eq!(local, parse_time("2024-05-01T10:20:30").unwrap());
+        assert_eq!(details.offset_seconds, Some(19_800));
+        let (_, details) = parse_capture_time("2024-05-01T10:20:30-00:00").unwrap();
+        assert_eq!(details.offset_seconds, None);
+        assert!(details.original.unwrap().raw.ends_with("-00:00"));
+        let (_, details) = parse_capture_time("2024-05-01T10:20:30Z").unwrap();
+        assert_eq!(details.offset_seconds, Some(0));
     }
 
     #[test]
@@ -855,7 +1257,8 @@ mod tests {
         assert_eq!(export(MetadataParts::NONE), None);
         let text = export(MetadataParts::ALL).unwrap();
         assert!(text.contains("xmp:Rating=\"4\"") && text.contains("<rdf:li>Rome</rdf:li>"));
-        assert!(!text.contains("lumenark"));
+        assert!(text.contains("lumenark:CaptureTimeDetails"));
+        assert!(!text.contains("EditGraph") && !text.contains("VariantId"));
         let expected = PhotoMetadata {
             flag: Flag::None,
             edits: None,

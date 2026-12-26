@@ -4,6 +4,7 @@ use eframe::egui;
 use lumenark_core::{ColorLabel, Flag, ImageId, Place};
 
 use crate::app::LumenarkApp;
+use crate::capture_time_dialog::capture_time_description;
 use crate::library_filter::{ui_label_button, ui_stars};
 use crate::library_sidebar::Node;
 use crate::library_view::{LibraryView, PhotoAction, file_count};
@@ -135,9 +136,9 @@ impl LumenarkApp {
                 ui.weak("JPEG");
                 ui.label(companion.display().to_string());
             }
-            if let Some(time) = first.captured_at {
-                ui.weak("Date");
-                ui.label(time.format("%Y-%m-%d %H:%M:%S").to_string());
+            if let Some(time) = capture_time_description(&first) {
+                ui.weak("Taken");
+                ui.label(time);
             }
             if first.width > 0 {
                 ui.weak("Size");

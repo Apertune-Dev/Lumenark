@@ -6,6 +6,7 @@ use lumenark_services::{HistoryEntry, step_names};
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
+use crate::capture_time_dialog::capture_time_description;
 use crate::mask_tools::CanvasTool;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
@@ -210,7 +211,7 @@ impl LumenarkApp {
         let shot = session.shot();
         // It may have changed in the library since the photo was opened.
         let known = self.library.library.image(image.id);
-        let taken = known.unwrap_or(image).captured_at;
+        let capture_time = known.unwrap_or(image);
         let size = session.size();
         let focus = session.focus();
         let rows = [
@@ -226,10 +227,7 @@ impl LumenarkApp {
                 (session.brighter_stops())
                     .map(|stops| format!("Highlights up to {stops:.1} stops above white")),
             ),
-            (
-                "Taken",
-                taken.map(|time| time.format("%Y-%m-%d %H:%M").to_string()),
-            ),
+            ("Taken", capture_time_description(capture_time)),
             ("Camera", shot.camera.clone()),
             ("Lens", shot.lens.clone()),
             (

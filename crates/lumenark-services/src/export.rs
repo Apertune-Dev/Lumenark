@@ -232,6 +232,8 @@ impl ExportJob {
             camera: None,
             iso: None,
             captured_at: self.current.captured_at,
+            capture_time_details: self.current.capture_time_details.clone(),
+            capture_time_is_estimated: self.current.capture_time_is_estimated,
             location: description.location,
             title: description.title,
             creator: description.creator,

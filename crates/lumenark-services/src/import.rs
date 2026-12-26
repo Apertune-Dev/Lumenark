@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use chrono::{DateTime, Local, NaiveDateTime};
-use lumenark_catalog::{Catalog, NewPhoto};
+use lumenark_catalog::{Catalog, FileCaptureTime, NewPhoto};
 use lumenark_core::{
-    CameraProfile, EditGraph, ImageFormat, ImageId, ImageRef, StartingDetail, compute_file_hash,
+    CameraProfile, CaptureTimeDetails, CaptureTimeProvenance, EditGraph, ImageFormat, ImageId,
+    ImageRef, StartingDetail, compute_file_hash,
 };
 use lumenark_image::{
     DecodedImage, ImageError, LensDatabase, Metadata, Photo, Renderer, decode_image, photo_info,
@@ -28,6 +29,7 @@ pub struct LoadedPhoto {
     format: ImageFormat,
     file_hash: String,
     captured_at: Option<NaiveDateTime>,
+    has_capture_time: bool,
     photo: Photo,
     metadata: Metadata,
     /// Whether it needs no sharpening and noise reduction to start with, although it is RAW.
@@ -61,6 +63,7 @@ impl LoadedPhoto {
             format: self.format,
             file_hash: self.file_hash.clone(),
             captured_at: self.captured_at,
+            has_capture_time: self.has_capture_time,
             photo: self.photo.in_memory(),
             metadata: self.metadata.clone(),
             is_processed: self.is_processed,
@@ -129,13 +132,22 @@ pub fn read_photo(path: &Path) -> Result<LoadedPhoto, ServiceError> {
     drop(LensDatabase::shared());
     let info = photo_info(path)?;
     // A damaged sidecar is not a reason not to open the photo.
-    let found = find_metadata(path, &info);
+    let mut found = find_metadata(path, &info);
+    let (captured_at, has_capture_time, details) = capture_time_with_details(
+        path,
+        found.metadata.captured_at,
+        found.metadata.capture_time_is_estimated,
+        found.metadata.capture_time_details.take(),
+    );
+    found.metadata.capture_time_is_estimated = captured_at.is_some() && !has_capture_time;
+    found.metadata.capture_time_details = details;
     Ok(LoadedPhoto {
         is_processed: info.is_processed,
         path: path.to_path_buf(),
         format,
         file_hash: compute_file_hash(path)?,
-        captured_at: capture_time(path, found.metadata.captured_at),
+        captured_at,
+        has_capture_time,
         found,
         photo: Photo::new(image, look).with_gain_map(gain_map),
         metadata,
@@ -157,10 +169,11 @@ pub fn open_loaded(
     let LoadedPhoto { path, format, .. } = loaded;
     let [width, height] = loaded.photo.size();
 
-    let existing = match catalog {
-        Some(catalog) => catalog.find_by_path(&path)?,
-        None => None,
+    let variants = match catalog {
+        Some(catalog) => catalog.list_variants(&path)?,
+        None => Vec::new(),
     };
+    let existing = variants.first().cloned();
     // A queued load must not recreate a catalog entry after its selected
     // variant was removed (for example, by the confirmed trash workflow).
     if catalog.is_some() && variant.is_some() && existing.is_none() {
@@ -168,23 +181,30 @@ pub fn open_loaded(
     }
     let (image_ref, graph) = match (catalog, existing) {
         (Some(catalog), Some(existing)) => {
-            // Differs when the file was replaced, or was added by a version that
-            // did not turn photos upright. The capture time was not stored by earlier versions.
-            // Camera metadata is refreshed only for the same file identity. A changed file keeps
-            // its previous/unread value until explicit replacement, rather than pairing new
-            // metadata with the old hash.
-            let hash_matches = existing.file_hash == loaded.file_hash;
-            if (existing.width, existing.height) != (width, height)
-                || existing.captured_at.is_none()
-                || (existing.camera.is_none() && hash_matches)
-            {
-                let is_known = loaded.found.metadata.captured_at.is_some();
-                let time = (loaded.captured_at, is_known);
+            // Refresh every variant that needs it, but let the catalog compare each row's hash
+            // with the opened file before associating time, details, or camera metadata.
+            let needs_refresh = variants.iter().any(|image| {
+                let hash_matches = image.file_hash == loaded.file_hash;
+                (image.width, image.height) != (width, height)
+                    || image.captured_at.is_none()
+                    || (image.camera.is_none() && hash_matches)
+                    || (image
+                        .capture_time_details
+                        .as_ref()
+                        .is_none_or(|details| details.original.is_none())
+                        && hash_matches)
+            });
+            if needs_refresh {
                 catalog.update_file_info(
                     &path,
                     [width, height],
-                    time,
-                    hash_matches.then_some(&camera),
+                    FileCaptureTime {
+                        captured_at: loaded.captured_at,
+                        has_capture_time: loaded.has_capture_time,
+                        details: loaded.found.metadata.capture_time_details.as_ref(),
+                        file_hash: &loaded.file_hash,
+                    },
+                    Some(&camera),
                 )?;
             }
             catalog.get_image(variant.unwrap_or(existing.id))?
@@ -214,6 +234,8 @@ pub fn open_loaded(
             };
             let mut image_ref = ImageRef::new(path, width, height, format, loaded.file_hash);
             image_ref.captured_at = loaded.captured_at;
+            image_ref.has_capture_time = loaded.has_capture_time;
+            image_ref.capture_time_details = loaded.found.metadata.capture_time_details.clone();
             image_ref.camera = Some(camera);
             if let Some(catalog) = catalog {
                 let id = image_ref.id;
@@ -237,7 +259,7 @@ pub fn open_loaded(
                 catalog.get_image(id)?
             } else {
                 image_ref.description = loaded.found.metadata.description;
-                image_ref.has_capture_time = loaded.found.metadata.captured_at.is_some();
+                image_ref.has_capture_time = loaded.has_capture_time;
                 let mut graph =
                     EditGraph::starting_with(image_ref.id, start).with_start_lens(start_lens);
                 graph.profile = profile;
@@ -281,6 +303,46 @@ pub(crate) fn capture_time(path: &Path, stored: Option<NaiveDateTime>) -> Option
     stored.or_else(modified)
 }
 
+/// The effective local capture time, whether it is known, and details of that same value.
+pub(crate) fn capture_time_with_details(
+    path: &Path,
+    stored: Option<NaiveDateTime>,
+    is_estimated: bool,
+    details: Option<CaptureTimeDetails>,
+) -> (Option<NaiveDateTime>, bool, Option<CaptureTimeDetails>) {
+    let captured_at = capture_time(path, stored);
+    let has_capture_time = stored.is_some() && !is_estimated;
+    let details = captured_at.map(|local| {
+        if stored.is_some() {
+            details.unwrap_or_else(|| {
+                let provenance = if is_estimated {
+                    CaptureTimeProvenance::FileModified
+                } else {
+                    CaptureTimeProvenance::Legacy
+                };
+                CaptureTimeDetails::from_source(
+                    local,
+                    has_capture_time,
+                    None,
+                    None,
+                    provenance,
+                    local.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                )
+            })
+        } else {
+            CaptureTimeDetails::from_source(
+                local,
+                false,
+                None,
+                None,
+                CaptureTimeProvenance::FileModified,
+                local.format("%Y-%m-%dT%H:%M:%S").to_string(),
+            )
+        }
+    });
+    (captured_at, has_capture_time, details)
+}
+
 /// The format of a photo or video that the library can contain.
 pub(crate) fn library_format(path: &Path) -> Result<ImageFormat, ImageError> {
     let extension = path.extension().and_then(|extension| extension.to_str());
@@ -306,6 +368,35 @@ mod tests {
     use image::{Rgb, RgbImage};
 
     use super::*;
+
+    #[test]
+    fn test_capture_time_fallback_and_legacy_provenance() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.jpg");
+        std::fs::write(&path, "photo").unwrap();
+        let (modified, is_known, details) = capture_time_with_details(&path, None, false, None);
+        assert!(modified.is_some() && !is_known);
+        let details = details.unwrap();
+        assert_eq!(details.provenance, CaptureTimeProvenance::FileModified);
+        assert_eq!(details.offset_seconds, None);
+        assert!(!details.original.unwrap().has_capture_time);
+
+        let stored = DateTime::UNIX_EPOCH.naive_utc();
+        let (effective, is_known, details) =
+            capture_time_with_details(&path, Some(stored), false, None);
+        assert_eq!(effective, Some(stored));
+        assert!(is_known);
+        let details = details.unwrap();
+        assert_eq!(details.provenance, CaptureTimeProvenance::Legacy);
+        assert!(details.original.unwrap().has_capture_time);
+
+        let (_, is_known, details) = capture_time_with_details(&path, Some(stored), true, None);
+        assert!(!is_known);
+        assert_eq!(
+            details.unwrap().provenance,
+            CaptureTimeProvenance::FileModified
+        );
+    }
 
     /// The headline scenario of the history stack: edits are undone after the
     /// photo was closed and reopened, and the undo itself survives a reopen.
@@ -359,6 +450,7 @@ mod tests {
             compute_file_hash(&path).unwrap(),
         );
         legacy.captured_at = Some(chrono::DateTime::UNIX_EPOCH.naive_utc());
+        legacy.has_capture_time = true;
         catalog.insert_image(&legacy).unwrap();
         assert_eq!(legacy.camera, None);
 
@@ -371,6 +463,12 @@ mod tests {
         );
         let (stored, _) = catalog.get_image(legacy.id).unwrap();
         assert_eq!(stored.camera, Some(lumenark_core::CameraInfo::default()));
+        assert_eq!(stored.captured_at, legacy.captured_at);
+        assert!(stored.has_capture_time);
+        assert_eq!(
+            stored.capture_time_details.unwrap().provenance,
+            CaptureTimeProvenance::Legacy
+        );
     }
 
     #[test]
@@ -384,6 +482,15 @@ mod tests {
         let catalog = Catalog::create(&dir.path().join("test.lumcat")).unwrap();
         let mut legacy = ImageRef::new(path.clone(), 6, 4, ImageFormat::Png, original_hash.clone());
         legacy.captured_at = Some(chrono::DateTime::UNIX_EPOCH.naive_utc());
+        legacy.has_capture_time = true;
+        legacy.capture_time_details = Some(CaptureTimeDetails::from_source(
+            legacy.captured_at.unwrap(),
+            true,
+            Some(7_200),
+            Some("Europe/Helsinki".into()),
+            CaptureTimeProvenance::Exif,
+            "old raw".into(),
+        ));
         catalog.insert_image(&legacy).unwrap();
 
         // Same dimensions, different bytes and therefore a different identity.
@@ -398,6 +505,66 @@ mod tests {
         assert_eq!(stored.camera, None);
         assert_eq!(stored.file_hash, original_hash);
         assert_ne!(stored.file_hash, compute_file_hash(&path).unwrap());
+        assert_eq!(stored.captured_at, legacy.captured_at);
+        assert!(stored.has_capture_time);
+        assert_eq!(stored.capture_time_details, legacy.capture_time_details);
+    }
+
+    #[test]
+    fn selected_variant_is_refreshed_when_its_details_are_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("variant.png");
+        RgbImage::from_pixel(6, 4, Rgb([100; 3]))
+            .save(&path)
+            .unwrap();
+        let catalog = Catalog::create(&dir.path().join("test.lumcat")).unwrap();
+        let mut first = ImageRef::new(
+            path.clone(),
+            6,
+            4,
+            ImageFormat::Png,
+            compute_file_hash(&path).unwrap(),
+        );
+        first.captured_at = Some(chrono::DateTime::UNIX_EPOCH.naive_utc());
+        first.has_capture_time = true;
+        first.camera = Some(lumenark_core::CameraInfo::default());
+        catalog.insert_image(&first).unwrap();
+        let copy = catalog.create_variant(first.id).unwrap();
+        let first_details = CaptureTimeDetails::from_source(
+            first.captured_at.unwrap(),
+            true,
+            Some(7_200),
+            Some("Europe/Helsinki".into()),
+            CaptureTimeProvenance::Exif,
+            "first raw".into(),
+        );
+        catalog
+            .set_capture_times(&[(
+                first.id,
+                lumenark_catalog::CaptureTimeUpdate {
+                    time: first.captured_at.unwrap(),
+                    is_known: true,
+                    details: Some(first_details.clone()),
+                },
+            )])
+            .unwrap();
+        assert_eq!(copy.capture_time_details, None);
+
+        let loaded = load_photo(&Renderer::cpu(), &path).unwrap();
+        let session = open_loaded(Some(&catalog), loaded, Some(copy.id)).unwrap();
+        assert_eq!(session.image_ref().id, copy.id);
+        assert!(session.image_ref().capture_time_details.is_some());
+        assert_eq!(
+            catalog.image(first.id).unwrap().capture_time_details,
+            Some(first_details)
+        );
+        assert!(
+            catalog
+                .image(copy.id)
+                .unwrap()
+                .capture_time_details
+                .is_some()
+        );
     }
 
     #[test]
