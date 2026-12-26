@@ -88,7 +88,36 @@ Measured with generated hashes on four cores, in a release build:
 | 20,000 that are all similar | 7 s, with 76 MB of memory in total |
 | 100,000 without similar ones | 38 s |
 
-## For the next part
+## Import view
 
-- The application calls a group "similar", not "duplicates", and shows the capture times
-- The import view compares new files with the hashes of the library
+- "Look for similar photos" is off at first, because every new photo must be decoded for it. Only photos that
+  are not identical and not the same shot are compared
+- The library is compared as far as its hashes are known. The view says how many photos are missing, and that
+  "Find similar photos…" calculates them. The import does not do that itself, because it can take long
+- Similar photos are the third kind of match, after identical files and files with the same name and time. They
+  use the same comparison and choices. Without a choice, they are imported
+- There is no button to decide about all similar photos at once. It stays for the other two kinds
+- A RAW file and another format cannot replace each other, because the same edits look different
+- Photos on a USB camera are not compared, because only a small preview can be read before the import
+
+## Library
+
+- "Find similar photos…" searches what the grid shows, so folders and filters limit it. The status bar shows the
+  progress and can stop it. If the user does something else in the meantime, a button there opens the result
+- One photo of each group stays, and the others are compared with it side by side. The user can swap them
+- The choices are the same as for imports: remove the photo, let the one that stays use its file, or keep both.
+  Both stay until the user decides otherwise
+- Nothing changes before "Apply choices…" and a confirmation. Closing with open choices asks as well
+- Removed files stay on disk unless the user chooses the trash in the confirmation. The trash uses the same checks
+  and report as "Delete from disk…"
+- Virtual copies share the file, so they are removed with it
+
+## Using the file of another photo
+
+- `Catalog::resolve_similar` removes the other photo and changes the file of the one that stays in one
+  transaction. Edits, rating, keywords, folders, and virtual copies of the photo that stays do not change
+- It keeps its capture time if the user changed it, or if the other file only has an estimated one
+- The step can be undone, because the catalog knows everything about both files. Moving files to the trash clears
+  the undo steps, as before
+- Not possible for RAW photos with a JPEG companion, which would not belong to the new file
+- The sidecar of the new file counts as unknown, because it was written for the other photo

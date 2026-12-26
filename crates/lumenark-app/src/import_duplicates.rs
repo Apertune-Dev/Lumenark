@@ -2,12 +2,14 @@
 //! ones to keep. It replaces the grid of the import view while it is open.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_catalog::Catalog;
 use lumenark_core::{EditGraph, ImageId, ImageRef};
+use lumenark_image::Renderer;
 use lumenark_services::{
-    DuplicateAction, ImageSession, ImportCandidate, LoadedPhoto, Shown, open_loaded,
+    DuplicateAction, ImageSession, ImportCandidate, LoadedPhoto, MatchKind, Shown, open_loaded,
 };
 
 use crate::app::LumenarkApp;
@@ -16,16 +18,17 @@ use crate::backup_window::size_text;
 use crate::canvas::ImageCanvas;
 use crate::import_view::{ImportView, Item, PhotoList};
 use crate::library_view::{paint_badge, paint_no_preview, paint_texture};
+use crate::preview::PreviewTexture;
 use crate::tasks::TaskError;
 use crate::theme;
 
 /// Of the photos in the strip at the bottom.
-const STRIP_CELL: Vec2 = vec2(104.0, 78.0);
+pub(crate) const STRIP_CELL: Vec2 = vec2(104.0, 78.0);
 /// Of the photos of the library, if there are several.
 const VERSION_CELL: Vec2 = vec2(84.0, 63.0);
-const GAP: f32 = 6.0;
+pub(crate) const GAP: f32 = 6.0;
 /// Between the lines about a photo.
-const FACTS_SPACING: f32 = 2.0;
+pub(crate) const FACTS_SPACING: f32 = 2.0;
 
 /// What happens to a photo that the library may have already.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,7 +57,7 @@ impl Choice {
         }
     }
 
-    fn color(self) -> Color32 {
+    pub(crate) fn color(self) -> Color32 {
         match self {
             Self::Skip => Color32::WHITE,
             Self::Replace => Color32::from_rgb(255, 180, 90),
@@ -70,8 +73,20 @@ impl Item {
     }
 
     fn is_same_content(&self) -> bool {
-        let mut matches = self.candidate.matches.iter();
-        matches.any(|photo| photo.is_same_content)
+        self.kind() == Some(MatchKind::SameContent)
+    }
+
+    /// The best reason why the library may have the photo.
+    fn kind(&self) -> Option<MatchKind> {
+        let kinds = [
+            MatchKind::SameContent,
+            MatchKind::SameShot,
+            MatchKind::SimilarLook,
+        ];
+        let matches = &self.candidate.matches;
+        kinds
+            .into_iter()
+            .find(|kind| matches.iter().any(|photo| photo.kind == *kind))
     }
 
     pub fn choice(&self) -> Choice {
@@ -98,6 +113,7 @@ impl Item {
             (Some(_), Choice::Replace) => "Replaces",
             (Some(_), Choice::KeepBoth) => "Keep both",
             _ if self.is_same_content() => "In library",
+            _ if self.kind() == Some(MatchKind::SameShot) => "Same shot in library",
             _ => "Similar in library",
         };
         let is_chosen = self.resolution.is_some();
@@ -149,11 +165,15 @@ impl PhotoList {
         self.apply_filter();
     }
 
-    /// Photos that are duplicates in the same way as this one.
+    /// Photos that are duplicates in the same way as this one, to decide about them together.
     fn similar(&self, index: usize) -> Vec<usize> {
-        let is_same_content = self.items[index].is_same_content();
+        let kind = self.items[index].kind();
+        // Whether photos only look similar must be decided for each one.
+        if kind == Some(MatchKind::SimilarLook) {
+            return vec![index];
+        }
         let mut similar = self.duplicates();
-        similar.retain(|other| self.items[*other].is_same_content() == is_same_content);
+        similar.retain(|other| self.items[*other].kind() == kind);
         similar
     }
 
@@ -187,12 +207,12 @@ struct Version {
 }
 
 /// A file, and the entry of the library to open for it.
-type Source = (PathBuf, Option<ImageId>);
+pub(crate) type Source = (PathBuf, Option<ImageId>);
 
 /// One of the two large photos.
 #[derive(Default)]
-struct Side {
-    canvas: ImageCanvas,
+pub(crate) struct Side {
+    pub canvas: ImageCanvas,
     session: Option<(Source, ImageSession)>,
     /// The edits that the photo was opened with.
     own_edits: Option<EditGraph>,
@@ -201,7 +221,7 @@ struct Side {
 }
 
 impl Side {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             canvas: ImageCanvas::full(),
             ..Self::default()
@@ -209,7 +229,7 @@ impl Side {
     }
 
     /// Load a photo unless it is there. One after the other, because each needs much memory.
-    fn load(
+    pub fn load(
         &mut self,
         source: &Source,
         catalog: Option<&Catalog>,
@@ -239,7 +259,12 @@ impl Side {
         }
     }
 
-    fn session(&self) -> Option<&ImageSession> {
+    /// Whether a photo is being read.
+    pub fn is_loading(&self) -> bool {
+        self.running.is_some()
+    }
+
+    pub fn session(&self) -> Option<&ImageSession> {
         self.session.as_ref().map(|(_, session)| session)
     }
 
@@ -327,7 +352,7 @@ impl Review {
     }
 }
 
-fn file_size(path: &Path) -> Option<u64> {
+pub(crate) fn file_size(path: &Path) -> Option<u64> {
     std::fs::metadata(path).ok().map(|data| data.len())
 }
 
@@ -356,10 +381,10 @@ fn versions(catalog: &Catalog, candidate: &ImportCandidate) -> Vec<Version> {
 
 /// What the user can compare about a photo, as text. Unknown values are empty.
 #[derive(Default)]
-struct Facts([(&'static str, String); 6]);
+pub(crate) struct Facts([(&'static str, String); 6]);
 
 impl Facts {
-    fn new(image: Option<&ImageRef>, path: &Path, size: Option<u64>, edits: String) -> Self {
+    pub fn new(image: Option<&ImageRef>, path: &Path, size: Option<u64>, edits: String) -> Self {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let folder = path.parent().unwrap_or(path).display().to_string();
         let pixels = image.map(|image| format!("{} × {}", image.width, image.height));
@@ -376,7 +401,7 @@ impl Facts {
     }
 
     /// Render the values. Those that differ from the `other` photo stand out.
-    fn ui(&self, ui: &mut egui::Ui, id: &str, other: &Self) {
+    pub fn ui(&self, ui: &mut egui::Ui, id: &str, other: &Self) {
         let grid = egui::Grid::new(id)
             .num_columns(2)
             .min_row_height(facts_row(ui))
@@ -400,25 +425,88 @@ impl Facts {
 }
 
 /// Height of a line about a photo.
-fn facts_row(ui: &egui::Ui) -> f32 {
+pub(crate) fn facts_row(ui: &egui::Ui) -> f32 {
     ui.text_style_height(&egui::TextStyle::Body)
 }
 
 /// What the user did to a photo in the library.
-fn edits_text(version: &Version) -> String {
-    let edits = if version.is_edited {
-        "Edited"
-    } else {
-        "Not edited"
-    };
+pub(crate) fn edits_text(image: &ImageRef, is_edited: bool) -> String {
+    let edits = if is_edited { "Edited" } else { "Not edited" };
     let mut parts = vec![edits.to_string()];
-    if version.image.rating > 0 {
-        parts.push("★".repeat(version.image.rating.into()));
+    if image.rating > 0 {
+        parts.push("★".repeat(image.rating.into()));
     }
-    if version.image.variant > 0 {
-        parts.push(format!("virtual copy {}", version.image.variant));
+    if image.variant > 0 {
+        parts.push(format!("virtual copy {}", image.variant));
     }
     parts.join(", ")
+}
+
+/// What to show instead of a photo that is not loaded.
+pub(crate) struct Placeholder<'a> {
+    pub title: &'a str,
+    pub texture: Option<&'a egui::TextureHandle>,
+    /// Why only the small picture is there, unless it is loading or failed.
+    pub note: &'a str,
+}
+
+/// Render one of two photos to compare.
+pub(crate) fn ui_compared_side(
+    ui: &mut egui::Ui,
+    area: Rect,
+    side: &mut Side,
+    preview: &mut PreviewTexture,
+    renderer: &Arc<Renderer>,
+    placeholder: &Placeholder,
+) {
+    let ctx = ui.ctx().clone();
+    let color = theme::canvas_text_color(&ctx);
+    let title = placeholder.title;
+    let builder = egui::UiBuilder::new().id_salt(title).max_rect(area);
+    ui.scope_builder(builder, |ui| {
+        if let Some((_, session)) = &side.session {
+            let geometry = session.graph().geometry;
+            let shown = Shown {
+                geometry,
+                mask: None,
+                is_unedited: false,
+            };
+            let size = geometry.output_size(session.photo_size());
+            let mut result = Ok(());
+            side.canvas.ui(ui, size, |view| {
+                let frame;
+                (frame, result) = preview.update(&ctx, renderer, session, view, shown);
+                frame
+            });
+            if let Err(e) = result {
+                tracing::warn!(error = %e, "Failed to show a photo to compare");
+            }
+            side.canvas.ui_zoom(ui, area, size);
+            return;
+        }
+        let painter = ui.painter_at(area);
+        painter.rect_filled(area, 0.0, theme::canvas_color(&ctx));
+        match placeholder.texture {
+            Some(texture) => paint_texture(&painter, texture, area, Color32::WHITE),
+            None => paint_no_preview(&painter, area, color),
+        }
+        let note = match &side.failed {
+            Some((_, error)) => error,
+            None if side.running.is_some() => "Loading…",
+            None => placeholder.note,
+        };
+        let position = area.center_bottom() - vec2(0.0, 8.0);
+        paint_badge(
+            &painter,
+            position,
+            Align2::CENTER_BOTTOM,
+            note,
+            Color32::WHITE,
+        );
+    });
+    let corner = area.left_top() + vec2(8.0, 8.0);
+    let painter = ui.painter_at(area);
+    paint_badge(&painter, corner, Align2::LEFT_TOP, title, Color32::WHITE);
 }
 
 impl LumenarkApp {
@@ -471,6 +559,9 @@ impl LumenarkApp {
                 ui.separator();
                 let item = &view.photos.items[review.index];
                 ui.strong(match item {
+                    item if item.kind() == Some(MatchKind::SimilarLook) => {
+                        "Looks similar. It can be a copy, or another photo of the same subject"
+                    }
                     item if !item.is_same_content() => "Same name and time, but another file",
                     _ if view.camera.is_some() => "Same name, size, and time",
                     _ => "The files are identical",
@@ -521,7 +612,10 @@ impl LumenarkApp {
             new_edits.into(),
         );
         let library_facts = review.chosen_version().map(|version| {
-            let (image, edits) = (&version.image, edits_text(version));
+            let (image, edits) = (
+                &version.image,
+                edits_text(&version.image, version.is_edited),
+            );
             Facts::new(Some(image), &image.path, version.file_size, edits)
         });
         let library_facts = library_facts.unwrap_or_default();
@@ -603,63 +697,17 @@ impl LumenarkApp {
                 "In the library",
             )
         };
-        let (ctx, renderer) = (ui.ctx().clone(), &self.renderer);
-        let color = theme::canvas_text_color(&ctx);
-        let builder = egui::UiBuilder::new().id_salt(title).max_rect(area);
-        ui.scope_builder(builder, |ui| {
-            if let Some((_, session)) = &side.session {
-                let geometry = session.graph().geometry;
-                let shown = Shown {
-                    geometry,
-                    mask: None,
-                    is_unedited: false,
-                };
-                let size = geometry.output_size(session.photo_size());
-                let mut result = Ok(());
-                side.canvas.ui(ui, size, |view| {
-                    let frame;
-                    (frame, result) = preview.update(&ctx, renderer, session, view, shown);
-                    frame
-                });
-                if let Err(e) = result {
-                    tracing::warn!(error = %e, "Failed to show a photo to compare");
-                }
-                side.canvas.ui_zoom(ui, area, size);
-                return;
-            }
-            let painter = ui.painter_at(area);
-            painter.rect_filled(area, 0.0, theme::canvas_color(&ctx));
-            let texture = if is_new {
-                item.texture.as_ref()
-            } else {
-                version.and_then(|id| self.library.thumbnails.get(id))
-            };
-            match texture {
-                Some(texture) => paint_texture(&painter, texture, area, Color32::WHITE),
-                None => paint_no_preview(&painter, area, color),
-            }
-            let note = match &side.failed {
-                Some((_, error)) => error,
-                None if side.running.is_some() => "Loading…",
-                None => "Only the small preview, until it is imported",
-            };
-            let position = area.center_bottom() - vec2(0.0, 8.0);
-            paint_badge(
-                &painter,
-                position,
-                Align2::CENTER_BOTTOM,
-                note,
-                Color32::WHITE,
-            );
-        });
-        let corner = area.left_top() + vec2(8.0, 8.0);
-        paint_badge(
-            &ui.painter_at(area),
-            corner,
-            Align2::LEFT_TOP,
+        let texture = if is_new {
+            item.texture.as_ref()
+        } else {
+            version.and_then(|id| self.library.thumbnails.get(id))
+        };
+        let placeholder = Placeholder {
             title,
-            Color32::WHITE,
-        );
+            texture,
+            note: "Only the small preview, until it is imported",
+        };
+        ui_compared_side(ui, area, side, preview, &self.renderer, &placeholder);
     }
 
     /// Let the user choose one of several photos of the library.
@@ -688,7 +736,11 @@ impl LumenarkApp {
                         let line = Rect::from_min_max(photo.left_bottom(), rect.max);
                         let mut line = ui.new_child(egui::UiBuilder::new().max_rect(line));
                         line.add(egui::Label::new(egui::RichText::new(name).small()).truncate());
-                        let hint = format!("{}\n{}", image.path.display(), edits_text(version));
+                        let hint = format!(
+                            "{}\n{}",
+                            image.path.display(),
+                            edits_text(image, version.is_edited)
+                        );
                         if response.on_hover_text(hint).clicked() {
                             clicked = Some(position);
                         }
@@ -706,6 +758,33 @@ impl LumenarkApp {
     }
 }
 
+/// Render a large button with a name and a description.
+pub(crate) fn ui_choice(
+    ui: &mut egui::Ui,
+    width: f32,
+    [name, description]: [&str; 2],
+    is_chosen: bool,
+    is_enabled: bool,
+) -> egui::Response {
+    let mut text = egui::text::LayoutJob {
+        halign: egui::Align::Center,
+        ..Default::default()
+    };
+    let visuals = ui.visuals();
+    let on_highlight = visuals.selection.stroke.color;
+    let colors = [visuals.strong_text_color(), visuals.text_color()];
+    let [color, small_color] = if is_chosen { [on_highlight; 2] } else { colors };
+    let title = egui::TextFormat::simple(egui::FontId::proportional(15.0), color);
+    text.append(name, 0.0, title);
+    let small = egui::TextFormat::simple(egui::FontId::proportional(11.5), small_color);
+    text.append(&format!("\n{description}"), 0.0, small);
+    let button = egui::Button::new(text)
+        .selected(is_chosen)
+        .min_size(vec2(width, 44.0));
+    ui.add_enabled_ui(is_enabled, |ui| ui.add_sized([width, 44.0], button))
+        .inner
+}
+
 /// Render the three choices and a button to use one for all similar photos.
 fn ui_choices(ui: &mut egui::Ui, photos: &mut PhotoList, review: &Review) {
     let chosen = photos.items[review.index].choice();
@@ -714,22 +793,6 @@ fn ui_choices(ui: &mut egui::Ui, photos: &mut PhotoList, review: &Review) {
     let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0;
     ui.horizontal(|ui| {
         for (number, choice) in (1..).zip(Choice::ALL) {
-            let mut text = egui::text::LayoutJob {
-                halign: egui::Align::Center,
-                ..Default::default()
-            };
-            let is_chosen = choice == chosen;
-            let visuals = ui.visuals();
-            let on_highlight = visuals.selection.stroke.color;
-            let colors = [visuals.strong_text_color(), visuals.text_color()];
-            let [color, small_color] = if is_chosen { [on_highlight; 2] } else { colors };
-            let title = egui::TextFormat::simple(egui::FontId::proportional(15.0), color);
-            text.append(choice.name(), 0.0, title);
-            let small = egui::TextFormat::simple(egui::FontId::proportional(11.5), small_color);
-            text.append(&format!("\n{}", choice.description()), 0.0, small);
-            let button = egui::Button::new(text)
-                .selected(is_chosen)
-                .min_size(vec2(width, 44.0));
             let is_enabled = choice != Choice::Replace || can_replace;
             let hint = match choice {
                 Choice::Skip => String::new(),
@@ -738,13 +801,12 @@ fn ui_choices(ui: &mut egui::Ui, photos: &mut PhotoList, review: &Review) {
                     .into(),
                 Choice::KeepBoth => "The photo in the library does not change. ".into(),
             };
-            let response = ui
-                .add_enabled_ui(is_enabled, |ui| ui.add_sized([width, 44.0], button))
-                .inner
+            let texts = [choice.name(), choice.description()];
+            let response = ui_choice(ui, width, texts, choice == chosen, is_enabled)
                 .on_hover_text(format!("{hint}Key {number}"))
                 .on_disabled_hover_text(
-                    "The library has this file as the JPEG of a RAW photo, which cannot be \
-                     replaced by it",
+                    "The library has this file as the JPEG of a RAW photo, or only one of both is a \
+                     RAW file. The same edits would not fit",
                 );
             if response.clicked() {
                 let photo = version.map(|version| version.image.path.as_path());
@@ -758,7 +820,7 @@ fn ui_choices(ui: &mut egui::Ui, photos: &mut PhotoList, review: &Review) {
         let kind = if photos.items[review.index].is_same_content() {
             "identical"
         } else {
-            "similar"
+            "matching"
         };
         let is_done = (similar.iter()).all(|index| photos.items[*index].choice() == chosen);
         let text = format!(
@@ -841,7 +903,7 @@ fn ui_strip(
 }
 
 /// Paint a small photo with a border.
-fn paint_cell(
+pub(crate) fn paint_cell(
     ui: &egui::Ui,
     rect: Rect,
     texture: Option<&egui::TextureHandle>,
@@ -899,23 +961,24 @@ fn review_shortcuts(
 #[cfg(test)]
 mod tests {
     use lumenark_core::ImageFormat;
-    use lumenark_services::LibraryMatch;
+    use lumenark_services::{LibraryMatch, MatchKind};
 
     use super::*;
+    use MatchKind::{SameContent, SameShot, SimilarLook};
 
     /// Photos at the source, each with the photos of the library that may be the same.
-    fn list(photos: &[(&str, &[&str], bool)]) -> PhotoList {
-        let candidates = photos.iter().map(|&(name, matches, is_same_content)| {
+    fn list(photos: &[(&str, &[&str], MatchKind)]) -> PhotoList {
+        let candidates = photos.iter().map(|&(name, matches, kind)| {
             let matches = matches.iter().map(|photo| LibraryMatch {
                 photo: photo.into(),
-                is_same_content,
+                kind,
                 can_replace: true,
             });
             ImportCandidate {
                 path: name.into(),
                 companion: None,
                 format: ImageFormat::Jpeg,
-                is_imported: Some(is_same_content),
+                is_imported: Some(kind == SameContent),
                 matches: matches.collect(),
             }
         });
@@ -931,9 +994,9 @@ mod tests {
         use Choice::{KeepBoth, Replace, Skip};
 
         let mut list = list(&[
-            ("same", &["x"], true),
-            ("similar", &["x", "y"], false),
-            ("new", &[], false),
+            ("same", &["x"], SameContent),
+            ("similar", &["x", "y"], SameShot),
+            ("new", &[], SameShot),
         ]);
         assert_eq!(list.duplicates(), [0, 1]);
         // Nobody loses a photo without a choice.
@@ -966,10 +1029,10 @@ mod tests {
         use Choice::{KeepBoth, Replace, Skip};
 
         let mut list = list(&[
-            ("a", &["x"], true),
-            ("b", &["x"], true),
-            ("c", &["x", "z"], true),
-            ("d", &["w"], false),
+            ("a", &["x"], SameContent),
+            ("b", &["x"], SameContent),
+            ("c", &["x", "z"], SameContent),
+            ("d", &["w"], SameShot),
         ]);
         list.choose_for_similar(0, Replace);
         assert_eq!(choices(&list), [Replace, Skip, Replace, KeepBoth]);
@@ -979,5 +1042,16 @@ mod tests {
         list.choose_for_similar(0, KeepBoth);
         list.choose_for_similar(3, Skip);
         assert_eq!(choices(&list), [KeepBoth, KeepBoth, KeepBoth, Skip]);
+    }
+
+    /// The user decides about each photo that only looks similar.
+    #[test]
+    fn test_similar_looks_have_no_common_choice() {
+        let mut list = list(&[("a", &["x"], SimilarLook), ("b", &["y"], SimilarLook)]);
+        assert_eq!(choices(&list), [Choice::KeepBoth; 2]);
+        assert_eq!(list.items[0].duplicate_badge().0, "Similar in library");
+        assert_eq!(list.similar(0), [0]);
+        list.choose_for_similar(0, Choice::Skip);
+        assert_eq!(choices(&list), [Choice::Skip, Choice::KeepBoth]);
     }
 }

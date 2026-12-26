@@ -37,6 +37,8 @@ pub(crate) struct Item {
     pub resolution: Option<DuplicateAction>,
     pub texture: Option<egui::TextureHandle>,
     has_failed: bool,
+    /// Whether the scan still looks for similar photos.
+    is_comparing: bool,
     /// When it was last shown.
     last_use: u64,
 }
@@ -70,6 +72,7 @@ impl PhotoList {
             resolution: None,
             texture: None,
             has_failed: false,
+            is_comparing: false,
             last_use: 0,
         });
         let mut list = Self {
@@ -270,6 +273,8 @@ pub(crate) struct ImportView {
     pub review: Option<Review>,
     unsupported: usize,
     failed: Vec<FailedFile>,
+    /// Photos of the library that similar ones cannot be found for yet.
+    without_hash: usize,
 }
 
 impl ImportView {
@@ -290,21 +295,30 @@ impl ImportView {
                     candidates,
                     unsupported,
                     failed,
+                    without_hash,
                 } => {
                     self.photos = PhotoList::new(candidates, only_new);
                     self.unsupported = unsupported;
                     self.failed = failed;
+                    self.without_hash = without_hash;
                     self.is_searching = false;
                 }
                 ScanUpdate::Checked {
                     index,
                     is_imported,
                     matches,
+                    is_compared_later,
                 } => {
-                    let candidate = &mut self.photos.items[index].candidate;
-                    candidate.is_imported = Some(is_imported);
-                    candidate.matches = matches;
+                    let item = &mut self.photos.items[index];
+                    item.candidate.is_imported = Some(is_imported);
+                    item.candidate.matches = matches;
+                    item.is_comparing = is_compared_later;
                     is_checked = true;
+                }
+                ScanUpdate::Compared { index, matches } => {
+                    let item = &mut self.photos.items[index];
+                    item.candidate.matches = matches;
+                    item.is_comparing = false;
                 }
                 ScanUpdate::Thumbnail { index, image } => {
                     let item = &mut self.photos.items[index];
@@ -343,6 +357,7 @@ impl ImportView {
             include_subfolders,
             combines_pairs: settings.combines_pairs,
             includes_videos: settings.includes_videos,
+            finds_similar: settings.finds_similar && self.camera.is_none(),
         })
     }
 
@@ -407,6 +422,7 @@ impl ImportView {
         });
         settings.ui_pairs(ui);
         settings.ui_videos(ui);
+        ui.add_enabled_ui(self.camera.is_none(), |ui| settings.ui_similar(ui));
         // Looking at a memory card can be slow, so not in every frame.
         if self.source != self.checked_source {
             self.checked_source.clone_from(&self.source);
@@ -498,6 +514,20 @@ impl ImportView {
             if unchecked > 0 {
                 let checked = all - unchecked;
                 ui.weak(format!("Comparing with the library: {checked} of {all}"));
+            }
+            let comparing = photos.items.iter().filter(|item| item.is_comparing).count();
+            if unchecked == 0 && comparing > 0 {
+                ui.weak(format!("Looking for similar photos: {comparing} left"));
+            }
+            if self.without_hash > 0 {
+                let hint = "Similar photos are only found if the library was compared before. Use \
+                            “Find similar photos…” in the Library for that";
+                let count = photo_count(self.without_hash);
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!("{count} of the library not compared yet"),
+                )
+                .on_hover_text(hint);
             }
             if self.unsupported > 0 {
                 ui.weak(format!("In other formats: {}", self.unsupported));
@@ -714,6 +744,7 @@ impl ImportSettings {
         ui.checkbox(&mut self.only_new, "Only show new photos");
         self.ui_pairs(ui);
         self.ui_videos(ui);
+        self.ui_similar(ui);
         ui.add_space(4.0);
         ui.label("Files");
         self.ui_files(ui, false);
@@ -731,6 +762,15 @@ impl ImportSettings {
                     player of the system";
         ui.checkbox(&mut self.includes_videos, "Include videos")
             .on_hover_text(hint);
+    }
+
+    fn ui_similar(&mut self, ui: &mut egui::Ui) {
+        let hint = "Compares how new photos look with those of the library, for example to find \
+                    smaller copies. This reads each photo completely, so it takes longer. Similar \
+                    photos are imported unless you decide otherwise";
+        ui.checkbox(&mut self.finds_similar, "Look for similar photos")
+            .on_hover_text(hint)
+            .on_disabled_hover_text("Not for cameras, because their previews are too small");
     }
 
     fn ui_files(&mut self, ui: &mut egui::Ui, is_camera: bool) {
@@ -912,6 +952,7 @@ impl LumenarkApp {
         view.review = None;
         (view.error, view.is_searching) = (None, false);
         (view.unsupported, view.failed) = (0, Vec::new());
+        view.without_hash = 0;
         let previous = view.scan.take();
         let Some(options) = source else {
             return;

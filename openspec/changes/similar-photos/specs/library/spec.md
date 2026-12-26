@@ -10,7 +10,7 @@ only suggest photos. The system SHALL NOT delete, replace, or skip a photo
 because of its perceptual hash without a decision of the user.
 
 #### Scenario: Find similar images
-- **WHEN** a user runs "find duplicates" on a folder
+- **WHEN** a user runs "Find similar photos" on a folder or on filtered photos
 - **THEN** groups of visually similar images SHALL be presented for review
 
 #### Scenario: Changed versions of a photo
@@ -49,3 +49,22 @@ because of its perceptual hash without a decision of the user.
 - **WHEN** a file is missing, damaged, or was changed by another program
 - **THEN** the search SHALL continue with the other photos
 - **THEN** the file SHALL be reported, and tried again by the next search
+
+#### Scenario: Decide about similar photos of the library
+- **WHEN** the user looks at a group
+- **THEN** each photo SHALL be shown next to the one that stays
+- **THEN** the user SHALL be able to remove it, to use its file for the photo
+  that stays, or to keep both
+- **THEN** both SHALL be kept without a decision
+
+#### Scenario: Apply decisions
+- **WHEN** the user applies decisions about similar photos
+- **THEN** the system SHALL ask for confirmation, and say what happens
+- **THEN** files SHALL only be moved to the trash if the user chooses that there
+- **THEN** the user SHALL be able to undo it if no file was moved to the trash
+
+#### Scenario: Similar photos before an import
+- **WHEN** the user turns on looking for similar photos in the import view
+- **THEN** new photos that look like photos of the library SHALL be marked
+- **THEN** they SHALL be imported unless the user decides otherwise
+- **THEN** the system SHALL NOT offer one choice for all of them

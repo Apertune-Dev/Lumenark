@@ -3,7 +3,7 @@
 //! The scan runs on threads of its own until it is dropped, because a camera cannot be opened
 //! twice, and because thumbnails are only created for photos that are visible.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -14,8 +14,8 @@ use std::thread::JoinHandle;
 use chrono::NaiveDateTime;
 use image::RgbaImage;
 use lumenark_catalog::Catalog;
-use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash};
-use lumenark_image::{Renderer, photo_info};
+use lumenark_core::{EditGraph, ImageFormat, ImageId, ImageRef, PerceptualHash, compute_file_hash};
+use lumenark_image::{LinearImage, Renderer, perceptual_hash, photo_info};
 use tracing::warn;
 
 use crate::error::ServiceError;
@@ -27,6 +27,8 @@ use crate::usb_camera::{CameraConnection, CameraFile, UsbCamera};
 
 /// How many thumbnails are created at the same time. Each needs memory for a complete photo.
 const WORKERS: usize = 3;
+/// How many similar photos of the library are offered for one new photo.
+const MAX_SIMILAR: usize = 12;
 /// Files store times with a precision of up to two seconds.
 const TIME_TOLERANCE_SECONDS: i64 = 2;
 
@@ -51,11 +53,21 @@ pub struct ImportCandidate {
 pub struct LibraryMatch {
     /// The file of the photo.
     pub photo: PathBuf,
-    /// Whether the files are the same. Otherwise only the name and the capture time are.
-    pub is_same_content: bool,
+    pub kind: MatchKind,
     /// Whether the new file can be used instead. Not if the library has it as a part of a RAW
-    /// photo.
+    /// photo, or if one is a RAW file and the other is not.
     pub can_replace: bool,
+}
+
+/// Why a photo of the library seems to be the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchKind {
+    /// The files are the same.
+    SameContent,
+    /// Only the name and the capture time are the same.
+    SameShot,
+    /// It only looks similar, so it can be another photo of the same subject.
+    SimilarLook,
 }
 
 impl ImportCandidate {
@@ -80,6 +92,10 @@ pub struct ScanOptions {
     pub combines_pairs: bool,
     /// Show videos as well. They are not counted otherwise.
     pub includes_videos: bool,
+    /// Compare how photos look with those of the library whose perceptual hash is known. This
+    /// decodes each new photo. Photos on a camera are not compared, because their previews are too
+    /// small.
+    pub finds_similar: bool,
 }
 
 /// News from a running scan. The numbers are positions in the list of candidates.
@@ -92,10 +108,21 @@ pub enum ScanUpdate {
         unsupported: usize,
         /// Folders that could not be read.
         failed: Vec<FailedFile>,
+        /// Photos of the library that similar photos cannot be found for, because their perceptual
+        /// hash is not known. 0 if they are not wanted.
+        without_hash: usize,
     },
     Checked {
         index: usize,
         is_imported: bool,
+        matches: Vec<LibraryMatch>,
+        /// Whether [`Self::Compared`] follows.
+        is_compared_later: bool,
+    },
+    /// Photos of the library that look similar, the most similar one first. Only comes for photos
+    /// without other matches.
+    Compared {
+        index: usize,
         matches: Vec<LibraryMatch>,
     },
     /// `None` if it could not be created.
@@ -128,6 +155,10 @@ struct Work {
     wanted: Vec<usize>,
     /// Thumbnails that are being created.
     running: HashSet<usize>,
+    /// Photos to compare with similar ones of the library.
+    to_compare: VecDeque<usize>,
+    /// What photos look like that have a thumbnail already, so that they are decoded only once.
+    hashes: HashMap<usize, Option<PerceptualHash>>,
 }
 
 /// What a worker does next.
@@ -135,6 +166,8 @@ enum Step {
     Thumbnail(usize),
     /// Compare the content of the next photo with the library.
     Check,
+    /// Look for similar photos in the library.
+    Compare(usize),
 }
 
 impl ImportScan {
@@ -162,6 +195,7 @@ impl ImportScan {
             on_change: Arc::new(on_change),
             combines_pairs: options.combines_pairs,
             includes_videos: options.includes_videos,
+            finds_similar: options.finds_similar,
         };
         let thread = std::thread::spawn(move || {
             if let Some(previous) = previous {
@@ -236,7 +270,9 @@ impl Shared {
             if self.progress.is_cancelled() {
                 return None;
             }
-            let Work { wanted, running } = &mut *work;
+            let Work {
+                wanted, running, ..
+            } = &mut *work;
             if let Some(position) = wanted.iter().position(|index| !running.contains(index)) {
                 let index = wanted.remove(position);
                 running.insert(index);
@@ -244,6 +280,9 @@ impl Shared {
             }
             if can_check {
                 return Some(Step::Check);
+            }
+            if let Some(index) = work.to_compare.pop_front() {
+                return Some(Step::Compare(index));
             }
             let changed = self.has_changed.wait(work);
             work = changed.unwrap_or_else(PoisonError::into_inner);
@@ -259,6 +298,7 @@ struct Scanner {
     on_change: Arc<dyn Fn() + Send + Sync>,
     combines_pairs: bool,
     includes_videos: bool,
+    finds_similar: bool,
 }
 
 impl Scanner {
@@ -292,7 +332,13 @@ impl Scanner {
                 matches: Vec::new(),
             });
         }
-        let known = KnownPhotos::new(catalog.list_images()?);
+        let images = catalog.list_images()?;
+        let similar = self
+            .finds_similar
+            .then(|| SimilarPhotos::new(&catalog, &images))
+            .transpose()?;
+        let similar = similar.as_ref();
+        let known = KnownPhotos::new(images);
         let is_unchecked = |index: &usize| candidates[*index].is_imported.is_none();
         let mut unchecked = (0..candidates.len())
             .filter(is_unchecked)
@@ -303,6 +349,7 @@ impl Scanner {
             candidates: candidates.clone(),
             unsupported: found.unsupported,
             failed: found.failed,
+            without_hash: similar.map_or(0, |similar| similar.without_hash),
         });
 
         let files = &found.files;
@@ -310,8 +357,12 @@ impl Scanner {
             for _ in 1..WORKERS {
                 let worker = self.clone_for_worker();
                 scope.spawn(move || {
-                    while let Some(Step::Thumbnail(index)) = worker.shared.next_step(false) {
-                        worker.create_thumbnail(index, &files[index]);
+                    while let Some(step) = worker.shared.next_step(false) {
+                        match step {
+                            Step::Thumbnail(index) => worker.create_thumbnail(index, &files[index]),
+                            Step::Compare(index) => worker.compare(index, &files[index], similar),
+                            Step::Check => {}
+                        }
                     }
                 });
             }
@@ -319,6 +370,7 @@ impl Scanner {
             while let Some(step) = self.shared.next_step(!unchecked.is_empty()) {
                 match step {
                     Step::Thumbnail(index) => self.create_thumbnail(index, &files[index]),
+                    Step::Compare(index) => self.compare(index, &files[index], similar),
                     Step::Check => {
                         if let Some(index) = unchecked.pop() {
                             let photo = &candidates[index];
@@ -340,11 +392,20 @@ impl Scanner {
                                     known.same_shots(&photo.path, photo.format, time)
                                 });
                             }
+                            let is_compared_later = matches.is_empty()
+                                && !photo.format.is_video()
+                                && similar.is_some_and(|similar| !similar.photos.is_empty());
                             self.send(ScanUpdate::Checked {
                                 index,
                                 is_imported,
                                 matches,
+                                is_compared_later,
                             });
+                            // Afterwards, so that the updates of a photo have this order.
+                            if is_compared_later {
+                                self.shared.lock().to_compare.push_back(index);
+                                self.shared.has_changed.notify_one();
+                            }
                         }
                     }
                 }
@@ -362,6 +423,7 @@ impl Scanner {
             on_change: Arc::clone(&self.on_change),
             combines_pairs: self.combines_pairs,
             includes_videos: self.includes_videos,
+            finds_similar: self.finds_similar,
         }
     }
 
@@ -375,14 +437,41 @@ impl Scanner {
     }
 
     fn create_thumbnail(&self, index: usize, path: &Path) {
+        let image = self.decode(path);
+        if self.finds_similar
+            && let Ok(image) = &image
+        {
+            let hash = perceptual_hash(image);
+            self.shared.lock().hashes.insert(index, hash);
+        }
+        self.send_thumbnail(index, image.map(|image| image.to_rgba8()));
+    }
+
+    /// A small version of the photo without edits.
+    fn decode(&self, path: &Path) -> Result<LinearImage, ServiceError> {
         let graph = EditGraph::new(ImageId::new());
         // A damaged file must not end the scan.
         let create = AssertUnwindSafe(|| create_thumbnail(&self.renderer, path, &graph));
-        let image = catch_unwind(create).unwrap_or_else(|_| {
+        catch_unwind(create).unwrap_or_else(|_| {
             let error = std::io::Error::other("decoding failed because of a bug");
             Err(error.into())
+        })
+    }
+
+    /// Look for similar photos in the library.
+    fn compare(&self, index: usize, path: &Path, similar: Option<&SimilarPhotos>) {
+        let known = self.shared.lock().hashes.remove(&index);
+        let hash = known.unwrap_or_else(|| {
+            let image = self.decode(path).inspect_err(|e| {
+                warn!(path = %path.display(), error = %e, "Failed to compare how a photo looks");
+            });
+            image.ok().and_then(|image| perceptual_hash(&image))
         });
-        self.send_thumbnail(index, image.map(|image| image.to_rgba8()));
+        let matches = match (similar, hash) {
+            (Some(similar), Some(hash)) => similar.find(path, &hash),
+            _ => Vec::new(),
+        };
+        self.send(ScanUpdate::Compared { index, matches });
     }
 
     fn send_thumbnail(&self, index: usize, image: Result<RgbaImage, ServiceError>) {
@@ -444,6 +533,7 @@ impl Scanner {
             unsupported,
             candidates,
             failed: camera.unreadable_files(unreadable).into_iter().collect(),
+            without_hash: 0,
         });
         // Only one thread can use the camera.
         while let Some(Step::Thumbnail(index)) = self.shared.next_step(false) {
@@ -468,7 +558,7 @@ fn find_content(catalog: &Catalog, path: &Path) -> Vec<LibraryMatch> {
             .filter(|image| image.path.exists())
             .map(|image| LibraryMatch {
                 photo: image.path,
-                is_same_content: true,
+                kind: MatchKind::SameContent,
                 can_replace: true,
             })
             .collect();
@@ -477,7 +567,7 @@ fn find_content(catalog: &Catalog, path: &Path) -> Vec<LibraryMatch> {
         {
             matches.push(LibraryMatch {
                 photo: photo.path,
-                is_same_content: true,
+                kind: MatchKind::SameContent,
                 can_replace: false,
             });
         }
@@ -504,6 +594,57 @@ fn read_thumbnail(bytes: &[u8]) -> Result<RgbaImage, ServiceError> {
 /// The time in the file of a photo.
 fn original_time(path: &Path) -> Option<NaiveDateTime> {
     photo_info(path).ok()?.exif.captured_at
+}
+
+/// Photos of the library whose looks are known.
+struct SimilarPhotos {
+    /// The first photo of each content.
+    photos: Vec<(ImageRef, PerceptualHash)>,
+    without_hash: usize,
+}
+
+impl SimilarPhotos {
+    fn new(catalog: &Catalog, images: &[ImageRef]) -> Result<Self, ServiceError> {
+        let known = catalog.perceptual_hashes()?;
+        let mut contents = HashSet::new();
+        let (mut photos, mut without_hash) = (Vec::new(), 0);
+        for image in images {
+            if image.format.is_video() || !contents.insert(&image.file_hash) {
+                continue;
+            }
+            match known.get(&image.file_hash) {
+                Some(Some(hash)) => photos.push((image.clone(), *hash)),
+                // It shows too little to be similar to anything.
+                Some(None) => {}
+                None => without_hash += 1,
+            }
+        }
+        Ok(Self {
+            photos,
+            without_hash,
+        })
+    }
+
+    /// The most similar photos, whose files must exist.
+    fn find(&self, path: &Path, hash: &PerceptualHash) -> Vec<LibraryMatch> {
+        let orientations = hash.orientations();
+        let similar = self.photos.iter().filter_map(|(image, other)| {
+            let distance = other.similar_distance(&orientations)?;
+            Some((distance, image))
+        });
+        let mut similar: Vec<_> = similar.collect();
+        similar.sort_by(|a, b| (a.0, &a.1.path).cmp(&(b.0, &b.1.path)));
+        let format = library_format(path).ok();
+        let existing = similar.into_iter().filter(|(_, image)| image.path.exists());
+        existing
+            .take(MAX_SIMILAR)
+            .map(|(_, image)| LibraryMatch {
+                photo: image.path.clone(),
+                kind: MatchKind::SimilarLook,
+                can_replace: format.is_some_and(|format| format.is_same_kind(image.format)),
+            })
+            .collect()
+    }
 }
 
 /// Photos of the library by their name, to find those that show the same shot.
@@ -593,7 +734,7 @@ impl KnownPhotos {
         let same = self.named_like(name).filter(is_same);
         same.map(|known| LibraryMatch {
             photo: (known.companion_of.as_ref()).unwrap_or(&known.path).clone(),
-            is_same_content: true,
+            kind: MatchKind::SameContent,
             can_replace: known.companion_of.is_none(),
         })
         .collect()
@@ -615,7 +756,7 @@ impl KnownPhotos {
         shots
             .map(|known| LibraryMatch {
                 photo: known.path.clone(),
-                is_same_content: false,
+                kind: MatchKind::SameShot,
                 can_replace: true,
             })
             .collect()
@@ -638,6 +779,7 @@ fn plain_name(stem: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::time::{Duration, Instant};
 
     use image::{Rgb, RgbImage};
@@ -648,13 +790,19 @@ mod tests {
     struct Setup {
         dir: tempfile::TempDir,
         catalog: Catalog,
+        finds_similar: Cell<bool>,
     }
 
     impl Setup {
         fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
             let catalog = Catalog::create(&dir.path().join("test.lumcat")).unwrap();
-            Self { dir, catalog }
+            let finds_similar = Cell::new(false);
+            Self {
+                dir,
+                catalog,
+                finds_similar,
+            }
         }
 
         fn path(&self, path: &str) -> PathBuf {
@@ -677,6 +825,7 @@ mod tests {
                 include_subfolders: true,
                 combines_pairs: true,
                 includes_videos: true,
+                finds_similar: self.finds_similar.get(),
             };
             ImportScan::start(&self.catalog, renderer, options, previous, || {})
         }
@@ -807,6 +956,7 @@ mod tests {
                 index,
                 is_imported,
                 matches,
+                ..
             } = next(&scan)
             else {
                 panic!("nothing else was requested");
@@ -819,12 +969,134 @@ mod tests {
             include_subfolders: true,
             combines_pairs: true,
             includes_videos: false,
+            finds_similar: false,
         };
         let renderer = Arc::new(Renderer::cpu());
         let scan = ImportScan::start(&setup.catalog, renderer, options, Some(scan), || {});
         let (found, unsupported) = candidates(&scan);
         assert_eq!((found.len(), unsupported), (1, 0));
         scan.stop();
+    }
+
+    /// A picture with enough content to be compared. Each number gives another one.
+    fn picture(number: u32) -> RgbImage {
+        RgbImage::from_fn(240, 160, |x, y| {
+            let step = 30 + number * 7;
+            let value = (x * x / (50 + number) + y * (2 + number) + x * y / step) % 256;
+            Rgb([value as u8; 3])
+        })
+    }
+
+    /// The updates about matches, in their order, until nothing is left to compare.
+    fn matches(scan: &ImportScan, count: usize) -> Vec<(usize, Vec<LibraryMatch>)> {
+        let mut all = Vec::new();
+        let (mut checked, mut open) = (0, HashSet::new());
+        while checked < count || !open.is_empty() {
+            match next(scan) {
+                ScanUpdate::Checked {
+                    index,
+                    matches,
+                    is_compared_later,
+                    ..
+                } => {
+                    checked += 1;
+                    if is_compared_later {
+                        assert!(matches.is_empty());
+                        open.insert(index);
+                    } else {
+                        all.push((index, matches));
+                    }
+                }
+                ScanUpdate::Compared { index, matches } => {
+                    assert!(open.remove(&index), "checked before");
+                    all.push((index, matches));
+                }
+                ScanUpdate::Thumbnail { .. } => {}
+                update => panic!("{update:?}"),
+            }
+        }
+        all.sort_by_key(|(index, _)| *index);
+        all
+    }
+
+    #[test]
+    fn test_similar_photos_of_the_library() {
+        let setup = Setup::new();
+        std::fs::create_dir_all(setup.path("old")).unwrap();
+        std::fs::create_dir_all(setup.path("card")).unwrap();
+        for number in 0..3 {
+            let path = setup.path(&format!("old/{number}.png"));
+            picture(number * 5).save(path).unwrap();
+        }
+        let old = ["old/0.png", "old/1.png", "old/2.png"].map(|name| setup.path(name));
+        let selection: Vec<_> = old.iter().map(PathBuf::as_path).collect();
+        let source = ImportSource::Folder(setup.path("old"));
+        assert_eq!(setup.import(source, &selection).added, 3);
+
+        let small = image::imageops::thumbnail(&picture(0), 120, 80);
+        let turned = image::imageops::rotate90(&small);
+        small.save(setup.path("card/a.jpg")).unwrap();
+        turned.save(setup.path("card/b.png")).unwrap();
+        picture(20).save(setup.path("card/c.png")).unwrap();
+        // Identical files are found without looking at them.
+        std::fs::copy(&old[1], setup.path("card/d.png")).unwrap();
+        std::fs::write(setup.path("card/e.jpg"), "no image").unwrap();
+        std::fs::write(setup.path("card/f.mp4"), "video").unwrap();
+        let scan = |previous| {
+            let source = ImportSource::Folder(setup.path("card"));
+            let scan = setup.scan(source, previous);
+            let ScanUpdate::Found { without_hash, .. } = next(&scan) else {
+                panic!("comes first");
+            };
+            (scan, without_hash)
+        };
+
+        // Only if the user wants it, and if the library was compared before.
+        let (first, without_hash) = scan(None);
+        assert_eq!(without_hash, 0);
+        let is_empty = |(_, found): &(usize, Vec<_>)| found.is_empty();
+        assert_eq!(
+            matches(&first, 6)
+                .iter()
+                .filter(|found| is_empty(found))
+                .count(),
+            5
+        );
+        setup.finds_similar.set(true);
+        let (second, without_hash) = scan(Some(first));
+        assert_eq!(without_hash, 3);
+        assert_eq!(
+            matches(&second, 6)
+                .iter()
+                .filter(|found| is_empty(found))
+                .count(),
+            5
+        );
+
+        let images = setup.catalog.list_images().unwrap();
+        let progress = ImportProgress::default();
+        crate::calculate_perceptual_hashes(&setup.catalog, &images, &progress).unwrap();
+        let (third, without_hash) = scan(Some(second));
+        third.request_thumbnails(vec![1, 0]);
+        assert_eq!(without_hash, 0);
+        let found = matches(&third, 6);
+        let similar = |can_replace| LibraryMatch {
+            photo: setup.path("library/0.png"),
+            kind: MatchKind::SimilarLook,
+            can_replace,
+        };
+        assert_eq!(found[0].1, [similar(true)]);
+        assert_eq!(found[1].1, [similar(true)]);
+        assert_eq!(found[3].1[0].kind, MatchKind::SameContent);
+        for index in [2, 4, 5] {
+            assert!(found[index].1.is_empty(), "{index}");
+        }
+
+        // Missing files are not offered.
+        std::fs::remove_file(setup.path("library/0.png")).unwrap();
+        let (fourth, _) = scan(Some(third));
+        assert!(matches(&fourth, 6)[0].1.is_empty());
+        fourth.stop();
     }
 
     #[test]
@@ -899,11 +1171,11 @@ mod tests {
         assert_eq!(names, ["a.dng", "a_1.dng", "b.dng", "c.dng"]);
         let same_shot = LibraryMatch {
             photo: library("a.dng"),
-            is_same_content: false,
+            kind: MatchKind::SameShot,
             can_replace: true,
         };
         let same_content = LibraryMatch {
-            is_same_content: true,
+            kind: MatchKind::SameContent,
             ..same_shot.clone()
         };
         for expected in [
@@ -916,6 +1188,7 @@ mod tests {
                 index,
                 is_imported,
                 matches,
+                ..
             } = next(&scan)
             else {
                 panic!("nothing else was requested");

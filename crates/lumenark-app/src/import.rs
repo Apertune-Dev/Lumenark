@@ -37,6 +37,8 @@ pub struct ImportSettings {
     pub combines_pairs: bool,
     /// Offer videos as well.
     pub includes_videos: bool,
+    /// Compare how photos look with those of the library.
+    pub finds_similar: bool,
 }
 
 impl Default for ImportSettings {
@@ -50,6 +52,7 @@ impl Default for ImportSettings {
             only_new: false,
             combines_pairs: true,
             includes_videos: true,
+            finds_similar: false,
         }
     }
 }

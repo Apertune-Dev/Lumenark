@@ -1,6 +1,7 @@
 //! Undo and redo in the Library module.
 
 use eframe::egui;
+use lumenark_core::ImageId;
 use lumenark_services::UndoneStep;
 
 use crate::app::LumenarkApp;
@@ -84,6 +85,13 @@ impl LumenarkApp {
         self.library.renamed_node = None;
         if !step.removed.is_empty() {
             self.forget_removed_photos(&step.removed);
+        }
+        if !step.removed.is_empty() || !step.restored.is_empty() {
+            // Other photos of such a step use another file now.
+            let is_same = |id: &&ImageId| step.removed.contains(id) || step.restored.contains(id);
+            let changed = step.changed.iter().filter(|id| !is_same(id));
+            let changed: Vec<_> = changed.copied().collect();
+            self.reload_changed_files(&changed);
         }
         if let Some(first) = step.restored.first() {
             self.refresh_catalog_info();

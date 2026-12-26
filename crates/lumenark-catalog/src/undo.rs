@@ -10,6 +10,7 @@ use lumenark_core::{
 use rusqlite::{OptionalExtension, params};
 
 use crate::error::CatalogError;
+use crate::file_change::FileChange;
 use crate::store::{CAPTURE_TIME, Catalog};
 use crate::tree::{FOLDERS, KEYWORDS, Tree};
 use crate::tree_undo::NodesChange;
@@ -62,6 +63,8 @@ pub enum LibraryChange {
     },
     /// Photos that were deleted with [`Catalog::remove_images`].
     Removed(Vec<ImageId>),
+    /// A photo uses another file. See [`Catalog::resolve_similar`].
+    File(Box<FileChange>),
     /// Folders or keywords themselves.
     Nodes(NodesChange),
 }
@@ -84,7 +87,7 @@ const PHOTO_TABLES: [&str; 5] = [
 ];
 
 /// Copies of all tables that contain something about photos, without rows.
-const REMOVED_TABLES: &str = "
+pub(crate) const REMOVED_TABLES: &str = "
 CREATE TEMP TABLE IF NOT EXISTS removed_images AS SELECT * FROM main.images WHERE 0;
 CREATE TEMP TABLE IF NOT EXISTS removed_history_entries AS
     SELECT * FROM main.history_entries WHERE 0;
@@ -198,6 +201,11 @@ impl Catalog {
                 changed
                     .images
                     .extend(KEYWORDS.change_links(self, keyword.0, images, adds)?);
+            }
+            LibraryChange::File(file) => {
+                if self.apply_file_change(file, is_undo)? {
+                    changed.images.push(file.image);
+                }
             }
             LibraryChange::Nodes(nodes) => changed.has_nodes |= self.apply_nodes(nodes, is_undo)?,
             LibraryChange::Removed(images) => {
@@ -319,7 +327,7 @@ impl Catalog {
     }
 
     /// Returns whether the image existed. Needs a transaction and [`REMOVED_TABLES`].
-    fn move_to_removed(&self, id: ImageId) -> Result<bool, CatalogError> {
+    pub(crate) fn move_to_removed(&self, id: ImageId) -> Result<bool, CatalogError> {
         self.delete_removed(id)?;
         let id = id.to_string();
         let sql = "INSERT INTO temp.removed_images SELECT * FROM main.images WHERE id = ?1";

@@ -167,6 +167,8 @@ enum Action {
     AskToDelete(Node),
     Import(Option<FolderId>),
     Watch,
+    /// Compare how the photos of the grid look.
+    FindSimilar,
     EditRule(FolderId),
     ProjectSettings(FolderId),
     Toggle(Node),
@@ -195,6 +197,17 @@ impl LumenarkApp {
                     action = Some(Action::Watch);
                 }
             }
+            let hint = "Compares how the photos that are shown now look, for example to find \
+                        smaller copies. This reads each photo once, which can take long, but \
+                        nothing changes until you decide";
+            let can_search = !self.similar.is_running() && self.library.visible.len() > 1;
+            ui.add_enabled_ui(can_search, |ui| {
+                let button = egui::Button::new("Find similar photos…");
+                let button = ui.add_sized([ui.available_width(), 22.0], button);
+                if button.on_hover_text(hint).clicked() {
+                    action = Some(Action::FindSimilar);
+                }
+            });
         });
         ui.separator();
 
@@ -280,6 +293,7 @@ impl LumenarkApp {
                 });
             }
             Action::AskToDelete(node) => view.node_to_delete = Some(node),
+            Action::FindSimilar => self.find_similar(ctx),
             Action::Import(folder) => self.open_import_view(ctx, folder),
             Action::Watch => self.open_watch_dialog(),
             Action::EditRule(id) => view.start_editing_rule(id),

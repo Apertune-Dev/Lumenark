@@ -133,7 +133,9 @@ pub use import_jobs::{
     StoredPath, StoredProblem, StoringStep,
 };
 pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
-pub use import_scan::{ImportCandidate, ImportScan, LibraryMatch, ScanOptions, ScanUpdate};
+pub use import_scan::{
+    ImportCandidate, ImportScan, LibraryMatch, MatchKind, ScanOptions, ScanUpdate,
+};
 pub use layer_template::{
     LAYER_TEMPLATE_EXTENSION, LayerTemplate, MaskDoubt, PlacedLayers, TemplateImportReport,
     TemplateJob, TemplateReport, TemplateSearch, add_placed_layers, export_templates,
@@ -151,7 +153,7 @@ pub use lens_profiles::{
     CheckedLensProfiles, LensProfileImportReport, LensProfileLibrary, MAX_INPUT_BYTES,
     MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES,
 };
-pub use library::{KeywordPathOutcome, Library};
+pub use library::{KeywordPathOutcome, Library, can_use_file_of};
 pub use library_query::parse_library_query;
 pub use library_steps::UndoneStep;
 pub use look_library::{CheckedLook, ImportedLook, LookFileKind, LookLibrary, LookPreviews};
