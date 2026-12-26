@@ -65,9 +65,9 @@ requirements by their headings (`### Requirement:`), because some specs are long
 
 | Task | Spec in `openspec/specs/` | Also read | Start in the code |
 |---|---|---|---|
-| Import, cameras, watched folders | `image-import`, `tethering` | ADR-015, 017, 028, 029, 030 | services: `photo_import.rs`, `import_scan.rs`, `import_jobs.rs`, `tethering.rs`; app: `import_view.rs` |
+| Import, cameras, watched folders | `image-import`, `tethering` | ADR-015, 017, 028, 029, 030 | services: `import.rs`, `import/photo_import.rs`, `import/scan.rs`, `import/jobs.rs`, `tethering.rs`; app: `import_view.rs` |
 | Library, search, metadata | `library` | ADR-002, 015, 027, 036, 047 | services: `library.rs`, `sidecar.rs`, `xmp.rs`; `lumenark-catalog`; app: `library_view.rs` |
-| Similar photos | `library`, `image-import` | ADR-046 | services: `similar_photos.rs`, `import_scan.rs`; app: `similar_review.rs`, `import_similar.rs` |
+| Similar photos | `library`, `image-import` | ADR-046 | services: `similar_photos.rs`, `import/scan.rs`; app: `similar_review.rs`, `import_similar.rs` |
 | Adjustments and rendering | `develop`, `gpu-compute` | ADR-004, 005, 012, 014, 018, 019, 022, 023, 026; "Non-destructive editing model" in `docs/architecture.md` | image: `plan.rs`, `adjust.rs`, `gpu/`, `cpu/`; app: `adjustments_panel.rs` |
 | Color, screens, HDR | `develop`, `export` | ADR-019, 032, 033, 034, 035, 037, 039 | image: `output_color.rs`, `profile.rs`, `hdr.rs`; `lumenark-screen` |
 | Crop, lens, repairs | `develop` | ADR-020, 021, 024, 025, 038, 042 | core: `geometry.rs`, `lens.rs`, `repair.rs`; services: `repairs.rs`, `mask_moves.rs` |

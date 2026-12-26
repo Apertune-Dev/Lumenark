@@ -14,7 +14,7 @@ use tracing::warn;
 
 use crate::error::ServiceError;
 use crate::export::{ExportJob, ExportOutcome, OverwritePolicy};
-use crate::import::{load_photo, open_loaded};
+use crate::open_photo::{load_photo, open_loaded};
 use crate::session::ImageSession;
 
 /// What happened to a photo of an export so far.
@@ -266,7 +266,7 @@ mod tests {
     use lumenark_image::{BitDepth, OutputColor};
 
     use super::*;
-    use crate::import::open_image;
+    use crate::open_photo::open_image;
 
     struct Setup {
         dir: tempfile::TempDir,

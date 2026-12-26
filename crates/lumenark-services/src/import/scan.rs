@@ -19,12 +19,14 @@ use lumenark_image::{LinearImage, Renderer, perceptual_hash, photo_info};
 use tracing::warn;
 
 use crate::error::ServiceError;
-use crate::import::{capture_time, library_format};
+use crate::import::photo_import::{
+    FailedFile, ImportProgress, ImportSource, find_at_source, is_video,
+};
+use crate::import::usb_camera::{CameraConnection, CameraFile, UsbCamera};
+use crate::open_photo::{capture_time, library_format};
 use crate::pairs::{pair_files, stem};
-use crate::photo_import::{FailedFile, ImportProgress, ImportSource, find_at_source, is_video};
 use crate::similar_photos::{NewPhoto, SimilarNewPhoto, group_new_photos};
 use crate::thumbnails::{THUMBNAIL_SIZE, create_thumbnail};
-use crate::usb_camera::{CameraConnection, CameraFile, UsbCamera};
 
 /// How many thumbnails are created at the same time. Each needs memory for a complete photo.
 const WORKERS: usize = 3;
@@ -868,7 +870,7 @@ mod tests {
     use image::{Rgb, RgbImage};
 
     use super::*;
-    use crate::photo_import::{Destination, ImportOptions, ImportReport};
+    use crate::import::photo_import::{Destination, ImportOptions, ImportReport};
 
     struct Setup {
         dir: tempfile::TempDir,
@@ -936,7 +938,7 @@ mod tests {
 
         fn import(&self, source: ImportSource, selection: &[&Path]) -> ImportReport {
             let options = self.options(source, selection);
-            crate::import_jobs::run_new(&self.catalog, &options)
+            crate::import::jobs::run_new(&self.catalog, &options)
                 .unwrap()
                 .report()
         }
@@ -1215,7 +1217,7 @@ mod tests {
                 &[&kept[0], &kept[1]],
             )
         };
-        let job = crate::import_jobs::run_new(&setup.catalog, &options).unwrap();
+        let job = crate::import::jobs::run_new(&setup.catalog, &options).unwrap();
         assert_eq!(job.report().added, 2);
         let images = setup.catalog.list_images().unwrap();
         let report = crate::calculate_perceptual_hashes(&setup.catalog, &images, &progress);
@@ -1243,7 +1245,7 @@ mod tests {
         setup.photo("camera/DCIM/a.png", 1);
         setup.photo("camera/DCIM/b.png", 2);
         std::fs::write(setup.path("camera/DCIM/notes.txt"), "").unwrap();
-        let camera = crate::usb_camera::simulate_camera(setup.path("camera"));
+        let camera = crate::import::usb_camera::simulate_camera(setup.path("camera"));
         let source = || ImportSource::Camera(camera.clone());
         let scan = setup.scan(source(), None);
         let (found, unsupported) = candidates(&scan);
@@ -1363,7 +1365,7 @@ mod tests {
             setup.photo(&format!("{folder}/b.jpg"), 2);
             std::fs::write(jpeg.with_extension("dng"), crate::pairs::sample_raw(1)).unwrap();
         }
-        let camera = crate::usb_camera::simulate_camera(setup.path("camera"));
+        let camera = crate::import::usb_camera::simulate_camera(setup.path("camera"));
         for source in [
             ImportSource::Folder(setup.path("card")),
             ImportSource::Camera(camera),

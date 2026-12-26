@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use mtp_rs::virtual_device::force_operation_wedge;
 
 use super::*;
-use crate::usb_camera::{connect, disconnect, simulate_camera};
+use crate::import::usb_camera::{connect, disconnect, simulate_camera};
 
 impl Setup {
     /// A camera with three different photos.

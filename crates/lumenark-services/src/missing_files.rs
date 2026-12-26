@@ -10,7 +10,7 @@ use lumenark_core::{ImageId, compute_file_hash};
 use tracing::info;
 
 use crate::error::ServiceError;
-use crate::photo_import::{FailedFile, ImportProgress, find_photos};
+use crate::import::photo_import::{FailedFile, ImportProgress, find_photos};
 
 /// Find all photos without a file. Can be slow for network drives.
 pub fn missing_photos(catalog: &Catalog) -> Result<HashSet<ImageId>, ServiceError> {

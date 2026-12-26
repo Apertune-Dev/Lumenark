@@ -12,8 +12,8 @@ use tracing::warn;
 
 use crate::error::ServiceError;
 use crate::history::History;
-use crate::import::{capture_time_with_details, supported_format};
-use crate::photo_import::FailedFile;
+use crate::import::photo_import::FailedFile;
+use crate::open_photo::{capture_time_with_details, supported_format};
 use crate::sidecar::metadata_of;
 
 /// Files store times with a precision of up to two seconds.

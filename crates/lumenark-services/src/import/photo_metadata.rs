@@ -13,7 +13,7 @@ use lumenark_image::{PhotoInfo, Shot, photo_info};
 use tracing::warn;
 
 use crate::error::ServiceError;
-use crate::photo_import::FailedFile;
+use crate::import::photo_import::FailedFile;
 use crate::sidecar;
 use crate::xmp::{Sidecar, read};
 

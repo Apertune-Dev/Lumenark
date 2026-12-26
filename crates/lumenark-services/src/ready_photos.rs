@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::import::LoadedPhoto;
+use crate::open_photo::LoadedPhoto;
 
 /// How much memory the photos may need, apart from the open one.
 const MEMORY: u64 = 1 << 30;
@@ -104,7 +104,7 @@ mod tests {
     use lumenark_image::Renderer;
 
     use super::*;
-    use crate::import::{load_photo, open_loaded, read_photo};
+    use crate::open_photo::{load_photo, open_loaded, read_photo};
 
     fn write(path: &Path, light: u8, width: u32) {
         let image = RgbImage::from_pixel(width, 4, Rgb([light; 3]));

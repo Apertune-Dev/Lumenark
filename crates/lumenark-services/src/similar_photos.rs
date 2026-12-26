@@ -10,7 +10,7 @@ use lumenark_catalog::{Catalog, KeptContent, KeptPhotos};
 use lumenark_core::{ImageId, ImageRef, PerceptualHash};
 
 use crate::error::ServiceError;
-use crate::photo_import::ImportProgress;
+use crate::import::photo_import::ImportProgress;
 
 /// How many similar photos are remembered for each photo. Thousands of photos of a time lapse are all
 /// similar to each other, and their pairs would need too much memory.

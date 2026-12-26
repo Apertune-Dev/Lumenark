@@ -13,7 +13,7 @@ use lumenark_image::{Renderer, perceptual_hash};
 use tracing::{info, warn};
 
 use crate::error::ServiceError;
-use crate::photo_import::{FailedFile, ImportProgress};
+use crate::import::photo_import::{FailedFile, ImportProgress};
 use crate::thumbnails::create_thumbnail;
 
 /// How many photos are decoded at the same time. Each needs memory for a complete photo.

@@ -2,8 +2,8 @@
 
 use super::recorded::Imported;
 use super::*;
-use crate::import_jobs::{ImportFileResult, RemovingStep, StoredProblem};
-use crate::usb_camera::{CameraConnection, CameraFile, StagingFolder};
+use crate::import::jobs::{ImportFileResult, RemovingStep, StoredProblem};
+use crate::import::usb_camera::{CameraConnection, CameraFile, StagingFolder};
 
 /// A camera that is connected, with the files that the import may use.
 pub(super) struct OpenCamera<'a> {

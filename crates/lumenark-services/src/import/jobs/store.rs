@@ -19,8 +19,8 @@ use super::{
     StoredImportFile, StoredImportJob,
 };
 use crate::error::ServiceError;
-use crate::photo_import::{FailedFile, ImportOptions, ImportSource, check_options};
-use crate::usb_camera::StagingFolder;
+use crate::import::photo_import::{FailedFile, ImportOptions, ImportSource, check_options};
+use crate::import::usb_camera::StagingFolder;
 
 /// Name of the folder next to the catalog. The paths in it are only useful on this computer, so it
 /// is not a part of backups.

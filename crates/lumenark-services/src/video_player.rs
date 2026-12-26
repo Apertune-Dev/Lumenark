@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
 use crate::error::ServiceError;
-use crate::photo_import::is_video;
+use crate::import::photo_import::is_video;
 
 /// Programs that start the player end soon if there is none. Some of them, however, run as long as
 /// the player.
