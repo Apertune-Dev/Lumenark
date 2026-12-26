@@ -1,5 +1,7 @@
 # GPU Compute Spec
 
+## Purpose
+
 GPU-accelerated image processing pipeline. GPU compute SHALL be used as much
 as possible for all image operations, with support for all generally available
 GPU vendors (NVIDIA, AMD, Intel) across all target platforms.
@@ -192,12 +194,12 @@ algorithms.
 ### Requirement: Matching Renderers
 
 The GPU and CPU renderers SHALL produce the same image from the same edit graph,
-within 1/255 per channel in 8-bit sRGB output at full resolution, and within 2/255
-in reduced previews.
+within 1/255 per channel in 8-bit sRGB output, or 3/255 in channels that are nearly black
+while another one is bright.
 
 #### Scenario: Export without a GPU
 - **WHEN** the same edit is exported once on the GPU and once on the CPU
-- **THEN** no channel of any pixel SHALL differ by more than 1/255 before encoding
+- **THEN** no visible difference SHALL exist between them
 
 ### Requirement: Screen-Resolution Preview
 

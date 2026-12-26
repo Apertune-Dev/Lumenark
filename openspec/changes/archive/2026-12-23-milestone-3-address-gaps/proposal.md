@@ -4,7 +4,7 @@
 
 ## Why
 
-The roadmap ([`docs/roadmap.md`](../../../docs/roadmap.md)) lists 14 known gaps
+The roadmap ([`docs/roadmap.md`](../../../../docs/roadmap.md)) lists 14 known gaps
 after M2. This milestone addresses 13 of them (all except Windows/macOS
 hand-testing, which requires physical hardware access). The gaps fall into
 four categories: quick wins, performance, features, and architecture.

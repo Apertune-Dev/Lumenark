@@ -3,7 +3,7 @@
 ## 1. Scope and specification relationships
 
 This change implements the inference foundation only. It supersedes the
-CPU-first and PNG-only follow-up plan in `openspec/changes/onnx-provider/`;
+CPU-first and PNG-only follow-up plan in `openspec/changes/archive/2026-12-24-onnx-provider/`;
 the existing provider trait, capability enum, and configuration tests remain
 valid.
 

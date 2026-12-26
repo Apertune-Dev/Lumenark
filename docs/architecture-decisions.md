@@ -1003,7 +1003,7 @@ Lightroom/darktable also need their flat metadata to survive the move.
   features; reaffirmed here
 
 ### Consequences
-- The full specification lives in `openspec/changes/hybrid-xmp/` (proposal,
+- The full specification lives in `openspec/changes/archive/2026-12-24-hybrid-xmp/` (proposal,
   design, delta specs for the library and export domains)
 - Implementation requires a pure-Rust XMP reader/writer dependency, to be
   added to `docs/dependencies.md` through that change
@@ -1739,7 +1739,7 @@ files. Several simple perceptual hashes exist, and their usual limits are rules 
 
 ### Decision
 1. **A hash with 255 bits:** the signs of 16 × 16 waves of the brightness (a variant of pHash). It was the best of
-   nine candidates in an [evaluation](../openspec/changes/similar-photos/evaluation.md) with 4,100 public photos
+   nine candidates in an [evaluation](../openspec/changes/archive/2026-12-26-similar-photos/evaluation.md) with 4,100 public photos
 2. **Up to 72 different bits are similar,** and up to 40 for turned or mirrored photos. The hashes of all orientations
    follow from the stored one
 3. **It only suggests.** Identical files are still recognized by BLAKE3, and only users decide to skip, replace, or

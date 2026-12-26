@@ -28,7 +28,7 @@ impl PerceptualHash {
     pub const SIDE: usize = SIDE;
 
     /// The largest distance of photos that are shown to the user as similar. See
-    /// `openspec/changes/similar-photos/evaluation.md`.
+    /// `openspec/changes/archive/2026-12-26-similar-photos/evaluation.md`.
     pub const SIMILAR_DISTANCE: u32 = 72;
 
     /// The same for a photo that was turned or mirrored. Copies have small distances even then, but

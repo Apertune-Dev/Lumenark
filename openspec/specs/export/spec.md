@@ -1,5 +1,7 @@
 # Export Spec
 
+## Purpose
+
 Rendering and exporting edited images to various formats, sizes, and destinations.
 
 ## Requirements
@@ -8,7 +10,22 @@ Rendering and exporting edited images to various formats, sizes, and destination
 
 The system SHALL support exporting to: JPEG, TIFF (8/16-bit), PNG, WebP, AVIF,
 DNG, and the original RAW format (copy). JPEG SHALL support quality 1–100 and
-progressive encoding.
+progressive encoding. WebP SHALL support lossy quality 1–100 and lossless mode.
+DNG export SHALL copy the original RAW file when the source is a RAW format.
+
+#### Scenario: Export WebP
+- **WHEN** a user exports an image as WebP at quality 80
+- **THEN** the edit graph SHALL be rendered at full resolution
+- **THEN** the output SHALL be encoded as a lossy WebP file
+
+#### Scenario: Export DNG from RAW source
+- **WHEN** a user exports a RAW photo as DNG
+- **THEN** the original RAW file SHALL be copied to the destination with a .dng extension
+- **THEN** the file content SHALL be identical to the original
+
+#### Scenario: Export DNG from non-RAW source
+- **WHEN** a user exports a JPEG photo as DNG
+- **THEN** the export SHALL fail with an error explaining that DNG requires a RAW source
 
 #### Scenario: Export JPEG
 - **WHEN** a user exports an image as JPEG at quality 90
@@ -22,9 +39,9 @@ progressive encoding.
 ### Requirement: Export Resize
 
 The system SHALL support resizing on export by: dimensions (width/height/long
-edge/short edge), megapixels, percentage, or preset sizes (e.g. "2048px long
-edge for web"). Resampling algorithms SHALL include at minimum: Lanczos,
-Bicubic, Bilinear, and Nearest.
+edge/short edge), megapixels, percentage, or preset sizes. Resampling
+algorithms SHALL include at minimum: Lanczos, Bicubic, Bilinear, and Nearest.
+Resize SHALL be applied in linear light before color space conversion.
 
 #### Scenario: Resize for web
 - **WHEN** a user exports with "2048px long edge" and Lanczos resampling
@@ -41,36 +58,101 @@ presets for "Screen" and "Print" (glossy/matte) and an amount control.
 
 ### Requirement: Color Space Conversion
 
-The system SHALL support exporting in sRGB, Adobe RGB (1998), and ProPhoto RGB
-color spaces, with optional ICC profile embedding.
+The system SHALL support exporting in sRGB, Display P3, Adobe RGB (1998), Rec. 2020, and ProPhoto
+RGB, and in an RGB or CMYK ICC profile that the user chooses. Every exported JPEG, PNG, TIFF, WebP,
+and AVIF file SHALL contain the ICC profile of its colors. The profiles of the color spaces SHALL
+follow the ICC specification. A profile of the user SHALL be stored unchanged.
 
 #### Scenario: Export for print lab
 - **WHEN** a user exports as Adobe RGB TIFF with embedded profile
 - **THEN** the output SHALL be tagged with the Adobe RGB ICC profile
 
+#### Scenario: AVIF in a larger color space
+- **WHEN** a user exports the same photo as AVIF in sRGB and in Display P3
+- **THEN** both files SHALL have the same colors in another color-managed app, except for those
+  that sRGB does not contain
+
+#### Scenario: Profile of a print lab
+- **WHEN** a user chooses the ICC file of a print lab and exports a photo
+- **THEN** the photo SHALL be converted to this profile with the chosen intent
+- **AND** the file SHALL contain the profile
+
+#### Scenario: Printing press
+- **WHEN** a user chooses a CMYK profile and exports a photo as JPEG or TIFF
+- **THEN** the file SHALL contain the four inks and the profile
+
 ### Requirement: Watermarking
 
 The system SHALL support text and image watermarks with adjustable position
-(9-grid + custom offset), opacity, scale, and font selection for text.
+(9-grid + custom offset), opacity, scale, and font selection for text. A
+watermark in the settings SHALL apply to every export. The watermark of a
+project SHALL replace it for exports from this project.
 
 #### Scenario: Text watermark
 - **WHEN** a user applies a "© 2025 Name" text watermark at bottom-right
 - **THEN** the watermark SHALL be rendered onto the exported image
 - **THEN** the original and the catalog edit SHALL NOT include the watermark
 
+#### Scenario: Global watermark
+- **WHEN** a user enables a global watermark in Settings and exports a photo
+- **THEN** the watermark SHALL be rendered onto the exported image
+
+#### Scenario: Project overrides global
+- **WHEN** a user exports within a project that has its own watermark, and a
+  global watermark is also configured
+- **THEN** the project watermark SHALL be rendered, not the global one
+
+#### Scenario: No watermark
+- **WHEN** a user exports and neither the project nor the global settings
+  have a watermark enabled
+- **THEN** the exported image SHALL have no watermark
+
+#### Scenario: Watermark configuration
+- **WHEN** a user edits a project's watermark in the project settings dialog
+- **THEN** they SHALL be able to set the text, 9-grid position, scale,
+  opacity, and color (white or black)
+
 ### Requirement: Metadata Control
 
 The system SHALL allow controlling which metadata is included in exports:
 all, none, or custom selection (EXIF, IPTC, XMP, GPS, camera info, etc.).
 
+Exported files SHALL carry the catalog's current flat metadata (rating,
+label, keywords, caption/title, copyright, creator, GPS, capture time) as
+embedded XMP/IPTC, so that metadata travels with shared images. The Lumenark
+edit graph SHALL NOT be embedded by default; it MAY be included under the
+custom selection via the `lumenark:` namespace. DNG export copies the
+original unchanged and SHALL NOT rewrite metadata.
+
 #### Scenario: Strip GPS on export
 - **WHEN** a user exports with "exclude GPS" enabled
 - **THEN** the output file SHALL contain no GPS coordinates
 
+#### Scenario: Keywords travel with the export
+- **WHEN** a user exports an image that has keywords and rating in the catalog
+- **THEN** the exported file SHALL contain those keywords in `dc:subject` and
+  the rating in `xmp:Rating`
+- **THEN** the catalog entry SHALL be unchanged by the export
+
+#### Scenario: Edit graph not embedded by default
+- **WHEN** a user exports with the default metadata selection
+- **THEN** the output file SHALL NOT contain the Lumenark edit graph
+
 ### Requirement: Export Presets
 
 The system SHALL support saving export configurations (format, size, quality,
-color space, watermark, metadata, destination) as named reusable presets.
+color space, watermark, metadata, destination) as named reusable presets. It
+SHALL also provide built-in export presets combining format, quality,
+resize, and color space settings for common use cases. Presets SHALL include
+at minimum: Instagram (1080px JPEG q80 sRGB), Web (2048px JPEG q85 sRGB),
+Web WebP (2048px WebP q80 sRGB), Print (full-res TIFF 16-bit Adobe RGB),
+and Email (1024px JPEG q75 sRGB).
+
+#### Scenario: Apply Instagram preset
+- **WHEN** a user selects the "Instagram" export preset
+- **THEN** the export SHALL use JPEG format at quality 80
+- **THEN** the output SHALL be resized to 1080px on the long edge
+- **THEN** the color space SHALL be sRGB
 
 #### Scenario: Apply export preset
 - **WHEN** a user selects the "Web Gallery" export preset
@@ -97,8 +179,224 @@ mirroring the catalog structure, or the same folder as the original.
 Export SHALL NEVER overwrite original files. If an export path collides with
 an existing file, the user SHALL be prompted to rename, skip, or overwrite
 (the overwrite SHALL only ever target previously exported files, never
-originals tracked in the catalog).
+originals tracked in the catalog). An original SHALL be recognized by the file
+itself, also if the export path is a link to it.
 
 #### Scenario: Collision with original
 - **WHEN** an export path would overwrite an original image tracked in the catalog
 - **THEN** the export SHALL be blocked with an error message
+
+#### Scenario: Link to an original
+- **WHEN** an export path is a hard link or symbolic link to an original image
+- **THEN** the export SHALL be blocked with an error message
+
+### Requirement: Complete Exports Only
+
+An export SHALL replace an existing file only once the new file is complete.
+
+#### Scenario: Export fails
+- **WHEN** exporting over a previous export fails, for example because the disk is full
+- **THEN** the previous export SHALL still be there, unchanged
+
+### Requirement: Metadata Is Kept
+
+Until users can choose metadata, exports SHALL contain the EXIF data and the RGB
+color profile of the original. The orientation SHALL match the exported pixels,
+and an embedded preview of the unedited photo SHALL NOT be shown by viewers.
+
+#### Scenario: Photo with a wide color profile
+- **WHEN** a user exports a photo that has an Adobe RGB profile
+- **THEN** the export SHALL have the same profile
+
+### Requirement: Responsive While Exporting
+
+Exports SHALL run in the background with the edits at the time of the export.
+Closing the app SHALL not cut off a running export.
+
+#### Scenario: Edit during an export
+- **WHEN** a user changes the photo while it is being exported
+- **THEN** the export SHALL not contain that change
+
+### Requirement: Bits per Channel
+
+The user SHALL be able to choose between 8 and 16 bits per channel for PNG files. JPEG
+files have 8.
+
+#### Scenario: Export 16-bit PNG
+- **WHEN** a user exports a PNG file with 16 bits
+- **THEN** the file SHALL contain tones between those that 8 bits can store
+
+### Requirement: Color Profile in Exports
+
+Every export SHALL contain the profile of its color space: sRGB, Display P3, Adobe RGB, or
+ProPhoto RGB. The default SHALL be sRGB.
+
+#### Scenario: Photo in Adobe RGB, export in sRGB
+- **WHEN** a user exports a photo in Adobe RGB with the default settings
+- **THEN** its colors SHALL be converted to sRGB and look the same
+
+### Requirement: TIFF Export
+
+The user SHALL be able to export TIFF files with 8 or 16 bits per channel, with metadata.
+
+#### Scenario: 16-bit TIFF
+- **WHEN** a user exports to a file with the extension `.tif`
+- **THEN** it SHALL have the chosen bits per channel, the color profile, and the camera data
+
+### Requirement: Batch Export
+
+The system SHALL support exporting multiple selected photos from the Library
+module to a chosen destination folder using a selected preset. Each photo
+SHALL be exported as a background task with progress reporting.
+
+#### Scenario: Mass export selected photos
+- **WHEN** a user selects 10 photos in the Library and chooses Export with
+  the "Web" preset to a folder
+- **THEN** all 10 photos SHALL be exported as 2048px JPEG q85 sRGB files
+- **THEN** progress SHALL be visible in the status bar
+- **THEN** existing files SHALL be handled according to the overwrite policy
+
+### Requirement: Consistent Export Metadata
+
+Metadata in an exported file SHALL NOT contradict the catalog, and SHALL NOT contain excluded values
+in any format. This includes metadata blocks inside of the EXIF data of the original.
+
+#### Scenario: Location in several places
+- **WHEN** a RAW file has a location in EXIF data and in XMP, and a user excludes the location
+- **THEN** the exported file SHALL contain neither of them
+
+#### Scenario: Changed creator
+- **WHEN** the catalog has another creator than the EXIF data of the original
+- **THEN** the exported file SHALL only contain the creator of the catalog
+
+#### Scenario: Copy of the original
+- **WHEN** a user chooses an export format that copies the original
+- **THEN** the system SHALL say that the copy keeps all of its metadata
+
+### Requirement: Keep the Export Queue
+
+The system SHALL keep queued photos that are not exported yet when the application closes, with the
+reason if they failed. It SHALL NOT start an export by itself.
+
+#### Scenario: Continue after a restart
+- **WHEN** an export was stopped and the user starts the application again
+- **THEN** the system SHALL show how many photos are left and offer to continue
+- **THEN** continuing SHALL export only these photos, with the names they would have had
+
+#### Scenario: Application ended unexpectedly
+- **WHEN** the application ends during an export without being closed
+- **THEN** the photos without a file SHALL be in the queue after the next start
+- **THEN** the destination SHALL NOT contain an incomplete file under the name of a photo
+
+#### Scenario: Photo removed
+- **WHEN** a queued photo is not in the library any more
+- **THEN** it SHALL NOT be in the queue
+
+### Requirement: Close during an Export
+
+The system SHALL ask what to do when the user closes the application during an export.
+
+#### Scenario: Stop
+- **WHEN** the user chooses to stop
+- **THEN** the current photo SHALL be finished, the application SHALL close, and the other photos
+  SHALL stay in the queue
+
+#### Scenario: Finish first
+- **WHEN** the user chooses to finish the export
+- **THEN** the system SHALL show the progress and close the application after the last photo
+
+### Requirement: Unsuitable Export Profiles
+
+The system SHALL refuse ICC files that are damaged, neither for RGB nor for CMYK, or without a
+conversion to their colors when the user chooses them. If the file cannot be read when an export
+starts, the system SHALL name it and SHALL NOT export any photo.
+
+#### Scenario: Profile for gray
+- **WHEN** a user chooses a profile for gray
+- **THEN** the system SHALL explain that only RGB and CMYK profiles are supported
+- **AND** the previous color space SHALL stay selected
+
+#### Scenario: Profile was deleted
+- **WHEN** a user starts an export and the chosen ICC file does not exist anymore
+- **THEN** the system SHALL show an error with the path of the file
+
+#### Scenario: Format without CMYK
+- **WHEN** a user starts an export with a CMYK profile as PNG, WebP, or AVIF
+- **THEN** the system SHALL tell to choose JPEG or TIFF, and SHALL NOT export any photo
+
+### Requirement: Black Point Compensation
+
+Exports with an ICC profile of the user SHALL have a switch for black point compensation, which is on
+at first. With it, black SHALL become the darkest color of the printer, and white SHALL stay the same.
+
+#### Scenario: Shadows on matte paper
+- **WHEN** a user exports a photo with details in very dark shadows, and the switch is on
+- **THEN** the details SHALL have different colors in the file
+
+### Requirement: Files with a High Dynamic Range
+
+JPEG and AVIF exports SHALL be able to contain highlights that are brighter than white. This SHALL
+be part of export presets, and off by default. Resizing, sharpening, and watermarks SHALL work as in
+other exports.
+
+#### Scenario: JPEG
+- **WHEN** the user exports a JPEG file with HDR
+- **THEN** apps without HDR SHALL show the same photo as in an export without HDR
+- **THEN** apps with HDR SHALL show the brighter highlights
+
+#### Scenario: AVIF
+- **WHEN** the user exports an AVIF file with HDR
+- **THEN** it SHALL contain HDR10 with 10 bits per channel in Rec. 2020
+
+#### Scenario: Format without HDR
+- **WHEN** the user chooses another format, or an own ICC profile for JPEG
+- **THEN** the file SHALL be written without HDR
+
+### Requirement: Colors of Resized Exports
+
+Resizing SHALL NOT change colors that are outside of sRGB.
+
+#### Scenario: Small file in Display P3
+- **WHEN** a photo with saturated colors is exported in Display P3 with a smaller size
+- **THEN** its colors SHALL be the same as in the full size
+
+### Requirement: Capture Time Export Preservation
+
+When capture metadata is included, export SHALL write the effective local capture time and its
+known numeric offset without inventing zone information. Lumenark XMP output SHALL preserve
+additional details needed for a lossless Lumenark round-trip.
+
+#### Scenario: Known offset
+- **WHEN** a photo with an effective local time and numeric offset is exported with capture metadata
+- **THEN** existing supported EXIF offset fields and XMP fields SHALL contain that same local reading and offset
+- **THEN** the instant represented by the export SHALL match the catalog value
+
+#### Scenario: Missing EXIF offset field
+- **WHEN** the source EXIF has no offset field to replace safely in place
+- **THEN** the export SHALL NOT move manufacturer-note data to add one
+- **THEN** XMP SHALL still contain the numeric offset and Lumenark details
+
+#### Scenario: Unknown offset
+- **WHEN** a photo with an unknown offset is exported
+- **THEN** the export SHALL leave the offset unknown or omit it as the format permits
+- **THEN** it SHALL NOT write UTC or the host machine's offset as a substitute
+
+#### Scenario: Lumenark details round-trip
+- **WHEN** a Lumenark XMP sidecar or export contains zone, provenance, or original-value details
+- **THEN** a versioned Lumenark extension SHALL preserve those details alongside standard date fields
+- **THEN** stale or malformed extension details SHALL NOT override a disagreeing standard date
+
+#### Scenario: Edited value
+- **WHEN** a user moves, aligns, or changes the offset of a capture time and exports the photo
+- **THEN** the export SHALL contain the edited effective value
+- **THEN** the original file SHALL remain byte-identical
+
+#### Scenario: Estimated value
+- **WHEN** an estimated or file-modification value, including a user-edited offset, is exported
+- **THEN** XMP SHALL carry the value, details, and an explicit estimated flag
+- **THEN** EXIF capture-date fields SHALL NOT present the value as camera-known
+- **THEN** reimport SHALL preserve the estimated state
+
+#### Scenario: DNG copy
+- **WHEN** a DNG export is a copy of the original
+- **THEN** its capture metadata and content SHALL remain byte-identical to the source
