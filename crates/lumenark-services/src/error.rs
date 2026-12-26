@@ -28,6 +28,9 @@ pub enum ServiceError {
     #[error("The file is missing, or its drive is not connected: {0}")]
     FileMissing(PathBuf),
 
+    #[error("The file was changed by another program after its import: {0}")]
+    FileChanged(PathBuf),
+
     #[error("No program could open the video {0}. Choose one for this kind of file in the system")]
     NoPlayer(PathBuf),
 

@@ -42,12 +42,53 @@ Up to 72 different bits count as similar, and up to 40 if one photo was turned o
   the user which of both is likely, but not decide it
 - A very different development of a RAW photo can look too different from the JPEG of the camera
 
-## For the next parts
+## Hashes in the catalog
 
-- The catalog stores the 32 bytes and the version for each content hash (BLAKE3), so virtual copies
-  share it, and changed files get a new one. Hashes of another version count as missing. That a photo
-  has no perceptual hash is stored as well, so that it is not calculated again
-- Similarity is not transitive: A can be similar to B, and B to C, but not A to C. Groups must not
-  become long chains of photos
-- Decoding takes much longer than the hash, so it should be calculated together with thumbnails if
-  possible. The hash describes the photo without edits, though
+- The table `perceptual_hashes` (catalog version 19) has one row for each content (BLAKE3) with the version
+  of the algorithm. Virtual copies and identical files share it, and replaced files need a new one
+- A photo that shows too little has a row without a hash, so that it is not decoded again
+- Triggers delete a row with the last photo that has the content. If the deletion is undone, the hash is
+  calculated again
+- Rows of another version or with damaged content count as missing
+
+## Calculating them
+
+`calculate_perceptual_hashes` gets the photos that the user wants to compare, and only decodes those whose
+content has no hash.
+
+- Up to three photos are decoded at the same time, because each needs memory for a complete photo. One
+  processor core is left for the application
+- Every hash is stored at once. After cancelling or a crash, the next call continues with the rest
+- The content of each file is compared with the catalog first. A file that another program changed gets no
+  hash, because it would belong to another photo
+- Missing, changed, and unreadable files are reported and tried again the next time: a drive may be
+  connected, or a decoder for HEIC installed until then
+- It does not start by itself. Decoding a large library takes long, so the user decides when that happens
+
+## Groups
+
+`find_similar_photos` compares all given photos. Files with the same content belong together even without a
+perceptual hash, which also applies to videos.
+
+- Similarity is not transitive: A can be similar to B, and B to C, but not A to C. Each group needs one
+  member that is similar to all others, so that a series cannot connect photos that have nothing in common
+- The most similar photos are combined first, so that two copies are never separated by a third photo that is
+  only a bit similar
+- A photo between two groups is only in one of them. In rare cases, a photo stays alone although it is
+  similar to a member of a group. Searching again after deciding about the group finds it
+- Each photo remembers its 32 nearest partners. A time lapse has millions of pairs otherwise
+- RAW photos come first in a group, then those with the most pixels. This is only an order, not a
+  recommendation to delete the others
+
+Measured with generated hashes on four cores, in a release build:
+
+| Photos | Time |
+|---|---:|
+| 10,000 without similar ones | 0.5 s |
+| 20,000 that are all similar | 7 s, with 76 MB of memory in total |
+| 100,000 without similar ones | 38 s |
+
+## For the next part
+
+- The application calls a group "similar", not "duplicates", and shows the capture times
+- The import view compares new files with the hashes of the library
