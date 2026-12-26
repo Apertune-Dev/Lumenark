@@ -2,27 +2,30 @@
 //!
 //! This module only handles widgets, dialogs, and status messages. Workflows
 //! live in `lumenark-services` so other frontends can share them.
+//!
+//! [`LumenarkApp`] and what the window shows around the modules is here. [`opening`] opens and closes
+//! photos, [`keyboard`] handles shortcuts, and [`paths`] says where files are. The modules are in
+//! [`crate::library::view`], [`crate::develop::editor`], and [`crate::export`].
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::{egui, egui_wgpu};
-use egui_dock::{DockArea, TabViewer};
 use lumenark_catalog::Catalog;
-use lumenark_core::{Adjustments, ImageFormat, ImageId, ImageRef, LayerId, LayerType};
+use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
-    AddOns, AppFiles, History, ImageSession, ImportReport, LoadedPhoto, Place, Renderer,
-    ServiceError, Shown, Thumbnails, open_loaded, photo_path, use_starting_detail,
-    use_starting_lens,
+    ImageSession, Place, Renderer, ServiceError, Thumbnails, use_starting_detail, use_starting_lens,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
 
+use crate::app::paths::{
+    export_presets_path, import_presets_path, lens_profiles_path, looks_path, plugins_path,
+    presets_path, settings_path, settings_profiles_path, themes_path, thumbnail_path,
+};
 use crate::backup_window::BackupWindow;
 use crate::develop::adjustments_panel::AdjustmentTools;
 use crate::develop::canvas::ImageCanvas;
 use crate::develop::crop_tool::CropTool;
-use crate::develop::filmstrip;
 use crate::develop::focus_mode::{FocusMode, show_panel};
 use crate::develop::focus_points::FocusPoints;
 use crate::develop::histogram::HistogramView;
@@ -31,12 +34,11 @@ use crate::develop::layers_panel::LayerSelection;
 use crate::develop::lens_panel::LensPanel;
 use crate::develop::look_panel::LookPanel;
 use crate::develop::loupe::Loupe;
-use crate::develop::mask_tools::{CanvasTool, MaskTools, picked_position};
+use crate::develop::mask_tools::{CanvasTool, MaskTools};
 use crate::develop::people_tool::PeopleTool;
 use crate::develop::preview::PreviewTexture;
 use crate::develop::repair_search::RepairSharing;
 use crate::develop::repair_tool::RepairTool;
-use crate::develop::tabs::DevelopTab;
 use crate::import::Import;
 use crate::import::watch::Watch;
 use crate::library::description_editor::DescriptionReader;
@@ -44,24 +46,31 @@ use crate::library::missing_files::MissingFiles;
 use crate::library::sidecar_writer::SidecarWriter;
 use crate::library::similar_photos::SimilarPhotos;
 use crate::library::view::LibraryView;
-use crate::pen::is_finger;
 use crate::pen::tablet_keys::TabletInput;
 use crate::plugin_window::PluginWindow;
 use crate::screens::colors::WindowScreen;
 use crate::screens::hdr::WindowHdr;
-use crate::screens::map::ScreenMap;
 use crate::screens::second_screen::SecondScreens;
 use crate::screens::second_window::SecondWindow;
 use crate::settings::ai_settings::AiCheck;
 use crate::settings::profiles::SettingsProfiles;
 use crate::settings::theme_settings::ThemeSettings;
 use crate::settings::window::{SettingsPage, centered};
-use crate::settings::{Settings, SettingsFile, Tab, default_dock};
-use crate::shortcuts::{ShortcutAction, take_pressed};
-use crate::tasks::{TaskError, TaskResult, Tasks};
+use crate::settings::{Settings, SettingsFile};
+use crate::shortcuts::ShortcutAction;
+use crate::tasks::{TaskResult, Tasks};
 use crate::tether::Tether;
 use crate::theme;
 use crate::thumbnail_textures::ThumbnailTextures;
+
+mod keyboard;
+mod opening;
+mod paths;
+
+pub(crate) use opening::OpenRequest;
+pub(crate) use paths::{
+    backup_files, default_catalog, export_queue_path, layer_templates_path, previous_catalog,
+};
 
 /// Seconds until edits that could not be saved are saved again.
 const SAVE_RETRY_SECONDS: f64 = 5.0;
@@ -72,48 +81,6 @@ pub enum Module {
     Library,
     Develop,
     Export,
-}
-
-/// Tab viewer that renders dockable panels.
-///
-/// Holds a mutable reference to the app. The dock state is taken out of
-/// the app before creating the viewer, so there is no borrow conflict.
-struct AppTabViewer<'a> {
-    app: &'a mut LumenarkApp,
-}
-
-impl TabViewer for AppTabViewer<'_> {
-    type Tab = Tab;
-
-    fn id(&mut self, tab: &mut Tab) -> egui::Id {
-        #[allow(deprecated)] // Id::new(hash) is the pattern recommended by egui_dock docs
-        egui::Id::new(tab)
-    }
-
-    fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
-        match tab {
-            Tab::Tools => self.app.develop_tab().name().into(),
-            Tab::Layers => "Layers".into(),
-        }
-    }
-
-    /// Nothing could bring a closed panel back.
-    fn is_closeable(&self, _tab: &Tab) -> bool {
-        false
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
-        match tab {
-            Tab::Tools => {
-                ui.add_space(8.0);
-                ui.set_min_width(ui.available_width());
-                self.app.ui_adjustments(ui);
-            }
-            Tab::Layers => {
-                self.app.ui_layers_panel(ui);
-            }
-        }
-    }
 }
 
 /// Main application state.
@@ -137,7 +104,7 @@ pub struct LumenarkApp {
     /// When to try again after saving failed, in seconds since the start.
     save_retry_at: Option<f64>,
     /// The open photo and its virtual copies. Empty without a catalog.
-    variants: Vec<ImageRef>,
+    pub(crate) variants: Vec<ImageRef>,
     /// Number of images in the catalog.
     image_count: usize,
     /// The active module.
@@ -153,13 +120,13 @@ pub struct LumenarkApp {
     /// A part of the photo at 100%.
     pub(crate) loupe: Loupe,
     /// Histogram of the session.
-    histogram: HistogramView,
+    pub(crate) histogram: HistogramView,
     /// Zoom and pan of the canvas.
     pub(crate) canvas: ImageCanvas,
     /// Status message shown in the status bar.
-    status_message: String,
+    pub(crate) status_message: String,
     /// Whether a status message is an error.
-    status_is_error: bool,
+    pub(crate) status_is_error: bool,
     pub(crate) settings: Settings,
     settings_file: SettingsFile,
     pub(crate) step_names: crate::develop::tabs::StepNames,
@@ -252,12 +219,6 @@ pub struct LumenarkApp {
     pub(crate) settings_profiles: SettingsProfiles,
     pub(crate) theme_settings: ThemeSettings,
     pub(crate) plugin_window: PluginWindow,
-}
-
-/// A photo that the user wants to open.
-pub(crate) struct OpenRequest {
-    pub path: PathBuf,
-    pub variant: Option<ImageId>,
 }
 
 impl LumenarkApp {
@@ -413,105 +374,6 @@ impl LumenarkApp {
         self.status_is_error.then_some(&self.status_message)
     }
 
-    /// Ask for an image file and open it, for when there is no library.
-    pub(crate) fn open_with_dialog(&mut self, ctx: &egui::Context) {
-        // Some systems tell upper and lower case apart. Cameras use upper case.
-        let lower = ImageFormat::SUPPORTED_EXTENSIONS.map(String::from);
-        let upper = lower.clone().map(|extension| extension.to_uppercase());
-        let extensions = [lower, upper].concat();
-        let file = rfd::FileDialog::new()
-            .add_filter("Photos", &extensions)
-            .pick_file();
-
-        if let Some(path) = file {
-            self.open(ctx, path, None);
-        }
-    }
-
-    /// Load an image in the background and show it when it is ready. Until then,
-    /// and if it fails, the current image stays open. `variant` chooses one of its
-    /// virtual copies.
-    pub(crate) fn open(&mut self, ctx: &egui::Context, path: PathBuf, variant: Option<ImageId>) {
-        self.second_window.stop_following();
-        self.load(ctx, path, variant);
-    }
-
-    /// Like [`open`](Self::open). If only the second window shows the photo, the Library stays
-    /// open.
-    pub(crate) fn load(&mut self, ctx: &egui::Context, path: PathBuf, variant: Option<ImageId>) {
-        self.waiting = None;
-        let path = match &self.catalog {
-            Some(catalog) if variant.is_none() => match photo_path(catalog, path) {
-                Ok(path) => path,
-                Err(e) => return self.show_error("Failed to open the photo", &e),
-            },
-            _ => path,
-        };
-        if let Some(open) = self.session.as_ref().map(ImageSession::image_ref)
-            && open.path == path
-            && variant == Some(open.id)
-        {
-            // Forget another photo that is still loading.
-            self.opening = None;
-            self.is_outdated_load = self.is_loading;
-            if !self.loupe_active && !self.compare_active {
-                self.set_module(Module::Develop);
-            }
-            return;
-        }
-        self.opening = variant;
-        if self.is_loading {
-            if variant.is_some() && variant == self.requested_variant {
-                self.is_outdated_load = false;
-                return;
-            }
-            self.waiting = Some(OpenRequest { path, variant });
-            return;
-        }
-        self.is_loading = true;
-        self.is_outdated_load = false;
-        self.requested_variant = variant;
-        self.next_photos.start_waiting(ctx);
-        self.show_status(format!("Opening {}…", path.display()));
-
-        self.start_loading(ctx, path);
-    }
-
-    /// Forget a photo that is still loading.
-    pub(crate) fn cancel_opening(&mut self) {
-        self.waiting = None;
-        self.opening = None;
-        self.requested_variant = None;
-        self.is_outdated_load = self.is_loading;
-        self.second_window.stop_following();
-    }
-
-    /// Invalidate queued load results after their catalog entries were removed.
-    pub(crate) fn invalidate_pending_loads(&mut self) {
-        self.cancel_opening();
-        self.is_outdated_load = true;
-        self.next_photos.cancel();
-    }
-
-    /// Load a photo into the compare view's right side (the candidate).
-    ///
-    /// Unlike [`open`](Self::open), this does not touch the main session
-    /// and never switches modules.
-    pub(crate) fn compare_open(&mut self, ctx: &egui::Context, id: ImageId) {
-        let Some(image) = self.library.library.image(id) else {
-            return;
-        };
-        let path = image.path.clone();
-        self.compare_photo_id = Some(id);
-        self.compare_session = None;
-        self.compare_loading = true;
-        self.compare_preview.invalidate();
-
-        let work = self.loading_work(path);
-        let to_result = move |result| TaskResult::CompareLoaded { id, result };
-        self.tasks.run(ctx, work, to_result);
-    }
-
     /// Show results of background tasks.
     fn handle_finished_tasks(&mut self, ctx: &egui::Context) {
         while let Some(result) = self.tasks.next_result() {
@@ -576,66 +438,6 @@ impl LumenarkApp {
         }
     }
 
-    /// Show a photo that was loaded, or load the one that the user chose meanwhile.
-    fn finish_loading(&mut self, ctx: &egui::Context, result: Result<Box<LoadedPhoto>, TaskError>) {
-        self.is_loading = false;
-        if let Some(OpenRequest { path, variant }) = self.waiting.take() {
-            self.load(ctx, path, variant);
-            return;
-        }
-        if std::mem::take(&mut self.is_outdated_load) {
-            self.show_status("Ready");
-            return;
-        }
-        self.opening = None;
-        let photo = match result {
-            Ok(photo) => photo,
-            Err(e) => return self.show_error("Failed to open image", e.as_ref()),
-        };
-        self.keep_for_later(&photo);
-        // Saves edits first, in case it is the same photo.
-        if !self.may_close_session() {
-            self.show_status("Ready");
-            return;
-        }
-        let foreign = self.catalog.as_ref().map(|c| photo.foreign_edits(c));
-        let note = match foreign {
-            Some(names) if !names.is_empty() => {
-                format!(
-                    ". Foreign edits found: {}. Supported global fields are imported when compatible",
-                    names.join(", ")
-                )
-            }
-            _ => String::new(),
-        };
-        match open_loaded(self.catalog.as_ref(), *photo, self.requested_variant) {
-            Ok(session) => {
-                let info = session.image_ref();
-                if let Some(report) = session.develop_report() {
-                    let applied = report.applicable && report.has_mapped_fields();
-                    let summary = report.summary(info.id, applied);
-                    self.import.show_report(
-                        format!("Develop compatibility for {}", info.filename),
-                        ImportReport {
-                            develop: vec![summary],
-                            ..Default::default()
-                        },
-                    );
-                }
-                self.show_status(format!(
-                    "Loaded: {} ({}x{}){note}",
-                    info.filename, info.width, info.height
-                ));
-                self.show_session(session);
-                self.apply_project_develop_preset();
-                if self.shows_in_develop(self.requested_variant) {
-                    self.set_module(Module::Develop);
-                }
-            }
-            Err(e) => self.show_error("Failed to open image", &e),
-        }
-    }
-
     /// The settings of the project that contains the currently selected
     /// library place, if any.
     pub(crate) fn current_project_settings(&self) -> Option<lumenark_core::ProjectSettings> {
@@ -670,99 +472,6 @@ impl LumenarkApp {
         crate::settings::resolve_watermark(project, &self.settings.watermark)
     }
 
-    /// Apply the current project's default develop preset to a photo that has
-    /// no edits yet. Does nothing outside a project, without a configured
-    /// preset, when the preset name is unknown, or when the photo already
-    /// has edits — existing edits always win.
-    fn apply_project_develop_preset(&mut self) {
-        let Some(preset_name) = self
-            .current_project_settings()
-            .and_then(|s| s.default_develop_preset)
-        else {
-            return;
-        };
-        let Some(preset) = self.preset_store.find(&preset_name).cloned() else {
-            return;
-        };
-        let Some(session) = &mut self.session else {
-            return;
-        };
-        let graph = session.graph();
-        if !graph.edited_categories().is_empty() || graph.look.is_some() {
-            return;
-        }
-        preset.apply_to_graph(session.graph_mut());
-        session.finish_step();
-        self.mark_edits_dirty();
-        self.show_status(format!("Applied project preset \"{preset_name}\""));
-    }
-
-    /// Show a photo loaded for the compare view's right side.
-    fn finish_compare_loading(
-        &mut self,
-        _ctx: &egui::Context,
-        id: ImageId,
-        result: Result<Box<LoadedPhoto>, TaskError>,
-    ) {
-        // Ignore results for a photo that is no longer the candidate.
-        if self.compare_photo_id != Some(id) {
-            return;
-        }
-        self.compare_loading = false;
-        let photo = match result {
-            Ok(photo) => photo,
-            Err(e) => return self.show_error("Failed to open compare photo", e.as_ref()),
-        };
-        match open_loaded(self.catalog.as_ref(), *photo, Some(id)) {
-            Ok(session) => {
-                self.compare_canvas.reset_view();
-                self.compare_session = Some(session);
-            }
-            Err(e) => self.show_error("Failed to open compare photo", &e),
-        }
-    }
-
-    /// Replace the open image.
-    fn show_session(&mut self, session: ImageSession) {
-        self.canvas.reset_view();
-        self.second_window.canvas.reset_view();
-        self.histogram.reset();
-        self.layer_thumbnails.clear();
-        self.session = Some(session);
-        self.show_other_edits();
-    }
-
-    /// Close the open photo if it was removed from the library. Its edits are gone.
-    pub(crate) fn close_removed_photo(&mut self, removed: &[ImageId]) {
-        self.export_state.remove(removed);
-        let is_removed = |s: &ImageSession| removed.contains(&s.image_ref().id);
-        if self.session.as_ref().is_some_and(is_removed) {
-            self.session = None;
-            self.unsaved_edits = false;
-            self.histogram.reset();
-            self.show_other_edits();
-        }
-    }
-
-    /// Close all photos without saving, before the catalog is replaced.
-    pub(crate) fn close_everything(&mut self) {
-        self.export_state.clear();
-        self.session = None;
-        self.unsaved_edits = false;
-        self.cancel_opening();
-        self.next_photos.clear();
-        self.compare_session = None;
-        self.compare_photo_id = None;
-        self.compare_loading = false;
-        self.compare_active = false;
-        self.loupe_active = false;
-        self.variants.clear();
-        self.similar.close();
-        self.histogram.reset();
-        self.show_other_edits();
-        self.set_module(Module::Library);
-    }
-
     /// Render everything that shows the photo again.
     pub(crate) fn invalidate_previews(&mut self) {
         self.preview.invalidate();
@@ -780,7 +489,7 @@ impl LumenarkApp {
     }
 
     /// Update everything that depends on the edits of the previous image or variant.
-    fn show_other_edits(&mut self) {
+    pub(crate) fn show_other_edits(&mut self) {
         self.invalidate_previews();
         self.histogram.invalidate();
         self.show_before = false;
@@ -855,26 +564,6 @@ impl LumenarkApp {
                 }
             }
         }
-    }
-
-    /// Save edits before other ones are shown. If that fails, ask the user whether
-    /// to lose them. Returns `false` if they must stay open.
-    pub(crate) fn may_close_session(&mut self) -> bool {
-        let Err(e) = self.save_edits() else {
-            return true;
-        };
-        error!(error = %e, "Failed to save edits");
-        let answer = rfd::MessageDialog::new()
-            .set_level(rfd::MessageLevel::Warning)
-            .set_title("Lumenark")
-            .set_description(format!(
-                "Your latest edits could not be saved: {e}\n\nContinue and lose them?"
-            ))
-            .set_buttons(rfd::MessageButtons::YesNo)
-            .show();
-        let may_close = answer == rfd::MessageDialogResult::Yes;
-        self.unsaved_edits = !may_close;
-        may_close
     }
 
     /// Save edits, tell the user, and exit, because the window cannot be drawn.
@@ -1074,155 +763,6 @@ impl LumenarkApp {
         self.about_open = open;
     }
 
-    /// Render the variant (virtual copy) selector.
-    ///
-    /// Shows a dropdown when the current image has several, and a button to create another.
-    fn ui_variant_selector(&mut self, ui: &mut egui::Ui) {
-        let Some(session) = &self.session else {
-            return;
-        };
-        if self.catalog.is_none() {
-            return;
-        }
-        let current_id = session.image_ref().id;
-        let variants = self.variants.clone();
-
-        let name = |image: &ImageRef| copy_name(image.variant);
-        ui.horizontal(|ui| {
-            if variants.len() > 1 {
-                let current = variants.iter().find(|variant| variant.id == current_id);
-                egui::ComboBox::from_id_salt("variant_selector")
-                    .selected_text(current.map(name).unwrap_or_default())
-                    .show_ui(ui, |ui| {
-                        for variant in &variants {
-                            let is_current = variant.id == current_id;
-                            if ui.selectable_label(is_current, name(variant)).clicked()
-                                && !is_current
-                            {
-                                self.switch_variant(variant.id);
-                            }
-                        }
-                    });
-            }
-            let hint = "Edit the same photo in another way. The file is not copied";
-            if ui.button("New virtual copy").on_hover_text(hint).clicked() {
-                self.create_variant();
-            }
-        });
-        ui.separator();
-    }
-
-    /// Create a new virtual copy of the current image.
-    fn create_variant(&mut self) {
-        if !self.may_close_session() {
-            return;
-        }
-        let (Some(session), Some(catalog)) = (&self.session, &self.catalog) else {
-            return;
-        };
-
-        match catalog.create_variant(session.image_ref().id) {
-            Ok(new_ref) => {
-                self.show_status(format!("Created virtual copy {}", new_ref.variant));
-                self.switch_variant(new_ref.id);
-            }
-            Err(e) => self.show_error("Failed to create a virtual copy", &e),
-        }
-    }
-
-    /// Switch to a different variant of the current image.
-    fn switch_variant(&mut self, id: lumenark_core::ImageId) {
-        if !self.may_close_session() {
-            return;
-        }
-        let (Some(session), Some(catalog)) = (&mut self.session, &self.catalog) else {
-            return;
-        };
-
-        let result =
-            catalog
-                .get_image(id)
-                .map_err(ServiceError::from)
-                .and_then(|(image_ref, graph)| {
-                    History::load_from(catalog, id, &graph)
-                        .map(|history| (image_ref, graph, history))
-                });
-        match result {
-            Ok((image_ref, graph, history)) => {
-                let variant = image_ref.variant;
-                session.replace_graph(image_ref, graph, history);
-                self.status_message = format!("Shown: {}", copy_name(variant));
-                self.status_is_error = false;
-                // The photo is the same, so there is no need to load it again.
-                self.show_other_edits();
-            }
-            Err(e) => self.show_error("Failed to open the copy", &e),
-        }
-    }
-
-    /// Render the histogram with a separator below.
-    fn ui_histogram(&mut self, ui: &mut egui::Ui) {
-        if let Some(session) = &self.session
-            && let Err(e) = self.histogram.update(ui.ctx(), &self.renderer, session)
-        {
-            self.show_error("Failed to calculate histogram", &*e);
-        }
-        self.histogram.ui(ui, &mut self.settings.histogram_style);
-        ui.separator();
-    }
-
-    /// Render the settings of the selected layer, or of the background.
-    fn ui_adjustments(&mut self, ui: &mut egui::Ui) {
-        let Some(session) = &self.session else {
-            ui.weak("No photo is open");
-            return;
-        };
-        if self.selection.primary().is_some() {
-            self.ui_layer_settings(ui);
-            return;
-        }
-        let kinds = self.develop_tab().adjustments();
-        let mut adjustments = session.graph().base.clone();
-        let start = session.graph().start.adjustments();
-        let repair_count = session.graph().repairs.len();
-        let is_detail = self.develop_tab() == DevelopTab::Detail;
-        ui.strong("Background");
-        ui.weak("Changes the whole photo. Add a layer to change a part of it.");
-        if self.develop_tab() == DevelopTab::Mask {
-            self.ui_background_mask(ui);
-            return;
-        }
-        ui.add_space(4.0);
-        let tool = &mut self.mask_tools.tool;
-        if self
-            .adjustment_tools
-            .ui(ui, None, kinds, (&mut adjustments, &start), tool)
-            && let Some(session) = &mut self.session
-        {
-            session.set_adjustments(adjustments);
-            self.mark_edits_dirty();
-        }
-
-        // Dust removal, only in the Detail tab.
-        if is_detail {
-            self.ui_dust_removal(ui, repair_count);
-        }
-    }
-
-    /// Render the dust removal section of the Detail tab.
-    fn ui_dust_removal(&mut self, ui: &mut egui::Ui, repair_count: usize) {
-        ui.add_space(12.0);
-        ui.separator();
-        ui.add_space(8.0);
-        self.ui_dust(ui);
-        if repair_count > 0 {
-            ui.weak(format!(
-                "{repair_count} repair{}",
-                if repair_count == 1 { "" } else { "s" }
-            ));
-        }
-    }
-
     /// Undo or redo. `step` returns whether it changed anything.
     pub(crate) fn travel(&mut self, step: impl FnOnce(&mut ImageSession) -> bool) {
         if let Some(session) = &mut self.session
@@ -1247,458 +787,6 @@ impl LumenarkApp {
         self.show_before = false;
         self.invalidate_previews();
         self.histogram.invalidate();
-    }
-
-    pub(crate) fn are_shortcuts_blocked(&self, ctx: &egui::Context) -> bool {
-        // Letters belong to a text field while the user types in it.
-        ctx.text_edit_focused()
-            // Keys must not change photos behind a dialog.
-            || ctx.memory(|memory| memory.top_modal_layer().is_some())
-            // Don't trigger shortcuts while rebinding in settings.
-            || self.settings_window.shortcuts.is_listening()
-    }
-
-    /// Handle global keyboard shortcuts.
-    pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.are_shortcuts_blocked(ctx) {
-            return;
-        }
-        let shortcuts = &self.settings.shortcuts;
-        let has_window = self.settings_window.is_open() || self.about_open;
-        if has_window
-            && !egui::Popup::is_any_open(ctx)
-            && shortcuts.consume(ShortcutAction::Cancel, ctx)
-        {
-            self.settings_window.close();
-            self.about_open = false;
-        }
-        if shortcuts.consume(ShortcutAction::Settings, ctx) {
-            self.settings_window.open(None);
-        } else if shortcuts.consume(ShortcutAction::Export, ctx) {
-            if self.can_export() {
-                self.open_export();
-            }
-        } else if shortcuts.consume(ShortcutAction::Import, ctx) && self.catalog.is_some() {
-            self.set_module(Module::Library);
-            self.open_import_view(ctx, self.library.folder_for_import());
-        }
-        self.handle_capture_shortcut(ctx);
-        self.handle_focus_points_shortcut(ctx);
-        let shortcuts = &self.settings.shortcuts;
-        if shortcuts.consume(ShortcutAction::ToggleSecondWindow, ctx) {
-            self.toggle_second_window();
-        }
-        if self.handle_focus_mode_shortcuts(ctx) {
-            return;
-        }
-        if self.module == Module::Library {
-            self.handle_library_shortcuts(ctx);
-            return;
-        }
-
-        if self.shown_opening().is_some() {
-            // The others would change the photo before it.
-            self.handle_neighbor_shortcuts(ctx);
-            return;
-        }
-
-        let shortcuts = self.settings.shortcuts.clone();
-
-        // Extra modifiers are ignored, so the ones with Shift come first.
-        if shortcuts.consume(ShortcutAction::Redo, ctx) {
-            self.travel(ImageSession::redo);
-        } else if shortcuts.consume(ShortcutAction::Undo, ctx) {
-            self.travel(ImageSession::undo);
-        } else if shortcuts.consume(ShortcutAction::NewLayer, ctx) {
-            self.set_module(Module::Develop);
-            self.add_whole_layer();
-        }
-
-        // Elsewhere, the tools and the selected layers are not visible.
-        if self.module == Module::Develop {
-            self.handle_develop_shortcuts(ctx);
-        }
-    }
-
-    fn handle_neighbor_shortcuts(&mut self, ctx: &egui::Context) {
-        // On the keyboard, they change a slider that has the focus.
-        let has_focus = ctx.memory(|memory| memory.focused().is_some());
-        let shortcuts = &self.settings.shortcuts;
-        let is_pressed =
-            |action| take_pressed(action, ctx) || (!has_focus && shortcuts.consume(action, ctx));
-        if is_pressed(ShortcutAction::PreviousPhoto) {
-            self.open_neighbor(ctx, -1);
-        } else if is_pressed(ShortcutAction::NextPhoto) {
-            self.open_neighbor(ctx, 1);
-        }
-    }
-
-    fn handle_develop_shortcuts(&mut self, ctx: &egui::Context) {
-        self.handle_neighbor_shortcuts(ctx);
-        let shortcuts = self.settings.shortcuts.clone();
-        if let Some(id) = self.session.as_ref().map(|s| s.image_ref().id)
-            && self.library.library.image(id).is_some()
-        {
-            self.handle_mark_shortcuts(ctx, &[id]);
-        }
-        if shortcuts.consume(ShortcutAction::UngroupLayers, ctx) {
-            self.ungroup_selected_layers();
-        } else if shortcuts.consume(ShortcutAction::GroupLayers, ctx) {
-            self.group_selected_layers();
-        } else if shortcuts.consume(ShortcutAction::DuplicateLayer, ctx) {
-            self.duplicate_selected_layers();
-        } else if shortcuts.consume(ShortcutAction::ToggleLayer, ctx) {
-            self.toggle_selected_layers();
-        } else if shortcuts.consume(ShortcutAction::Delete, ctx) {
-            if self.mask_tools.tool == CanvasTool::Repair {
-                self.remove_selected_repair();
-            } else {
-                self.delete_selected_layers();
-            }
-        } else if shortcuts.consume(ShortcutAction::CopyAdjustments, ctx) {
-            self.copy_adjustments(ctx);
-        } else if shortcuts.consume(ShortcutAction::PasteAdjustments, ctx) {
-            self.paste_adjustments(ctx);
-        } else if shortcuts.consume(ShortcutAction::BrushSizeDown, ctx) {
-            self.change_brush_size(false);
-        } else if shortcuts.consume(ShortcutAction::BrushSizeUp, ctx) {
-            self.change_brush_size(true);
-        } else if shortcuts.consume(ShortcutAction::ShowBefore, ctx) && self.session.is_some() {
-            self.toggle_before();
-        } else if shortcuts.consume(ShortcutAction::ToggleCompare, ctx) && self.session.is_some() {
-            self.toggle_compare();
-        } else if shortcuts.consume(ShortcutAction::ToggleMaskOverlay, ctx) {
-            self.mask_tools.show_mask = !self.mask_tools.show_mask;
-        } else if shortcuts.consume(ShortcutAction::ToggleFilmstrip, ctx) {
-            self.settings.show_filmstrip = !self.settings.show_filmstrip;
-            self.save_settings();
-        } else if shortcuts.consume(ShortcutAction::ToolCrop, ctx) {
-            self.choose_tool(CanvasTool::Crop);
-        } else if shortcuts.consume(ShortcutAction::ToolBrush, ctx) {
-            self.choose_tool(CanvasTool::Brush);
-        } else if shortcuts.consume(ShortcutAction::ToolRepair, ctx) {
-            self.choose_tool(CanvasTool::Repair);
-        } else if shortcuts.consume(ShortcutAction::ToolCursor, ctx)
-            || shortcuts.consume(ShortcutAction::Cancel, ctx)
-            || (self.mask_tools.tool.is_crop() && shortcuts.consume(ShortcutAction::OpenPhoto, ctx))
-        {
-            self.choose_tool(CanvasTool::None);
-        }
-    }
-
-    /// Change the size of the tool that is used.
-    fn change_brush_size(&mut self, is_larger: bool) {
-        if self.mask_tools.tool == CanvasTool::Repair {
-            self.change_repair_size(is_larger);
-        } else {
-            let step = if is_larger { 0.01 } else { -0.01 };
-            self.mask_tools.brush.change_size(step);
-        }
-    }
-
-    /// Toggle the before/after comparison slider on the canvas.
-    pub(crate) fn toggle_compare(&mut self) {
-        self.canvas.compare_position = match self.canvas.compare_position {
-            Some(_) => None,
-            None => Some(0.5),
-        };
-        self.show_before = false;
-        self.show_status(if self.canvas.compare_position.is_some() {
-            "Before/after compare on — drag the divider"
-        } else {
-            "Before/after compare off"
-        });
-    }
-
-    /// The layer whose mask is edited on the photo.
-    fn edited_layer(&self) -> Option<LayerId> {
-        let is_editing = self.module == Module::Develop && !self.show_before && !self.is_focused();
-        self.selection.primary().filter(|_| is_editing)
-    }
-
-    /// The layer whose mask is colored red. This includes layers without any changes,
-    /// because nobody could see where they are.
-    fn shown_mask(&self) -> Option<LayerId> {
-        self.shown_mask_of(self.edited_layer()?)
-    }
-
-    /// The same for a layer in one of the windows.
-    pub(crate) fn shown_mask_of(&self, layer: LayerId) -> Option<LayerId> {
-        let layer = self.session.as_ref()?.graph().layer(layer)?;
-        let is_neutral =
-            layer.layer_type == LayerType::Adjustments(Adjustments::default()) && layer.enabled;
-        let is_shown = self.mask_tools.show_mask || is_neutral;
-        (layer.mask.is_some() && is_shown && !self.mask_tools.tool.is_crop()).then_some(layer.id)
-    }
-
-    /// Render the canvas with the visible part of the image, and the tools on top.
-    pub(crate) fn ui_canvas(&mut self, ui: &mut egui::Ui) {
-        if self.ui_opening_photo(ui, ui.available_rect_before_wrap()) {
-            return;
-        }
-        let (geometry, is_cropping) = self.shown_geometry();
-        let comparing = self.canvas.compare_position.is_some()
-            && !is_cropping
-            && (self.module == Module::Develop || self.is_focused())
-            && !self.show_before;
-        let shown = Shown {
-            geometry,
-            mask: self.shown_mask(),
-            is_unedited: self.show_before,
-        };
-        let shown_before = Shown {
-            is_unedited: true,
-            ..shown
-        };
-        let Some(session) = &self.session else {
-            if ImageCanvas::ui_empty(ui) {
-                self.set_module(Module::Library);
-            }
-            return;
-        };
-
-        let area = ui.available_rect_before_wrap();
-        let fingers_move = self.settings.second_window.fingers_move;
-        self.canvas.fingers_move = fingers_move && self.mask_tools.tool.paints();
-        let photo_size = session.photo_size();
-        let image_size = geometry.output_size(photo_size);
-        let ctx = ui.ctx().clone();
-        let mut result = Ok(());
-        let mut result_before = Ok(());
-        let mut has_preview = true;
-
-        let clicked = if comparing {
-            self.canvas.ui_compare(
-                ui,
-                image_size,
-                |view| {
-                    let frame;
-                    (frame, result) =
-                        self.preview
-                            .update(&ctx, &self.renderer, session, view, shown);
-                    frame
-                },
-                |view| {
-                    let frame;
-                    (frame, result_before) = self.preview_before.update(
-                        &ctx,
-                        &self.renderer,
-                        session,
-                        view,
-                        shown_before,
-                    );
-                    frame
-                },
-            )
-        } else {
-            self.canvas.ui(ui, image_size, |view| {
-                let frame;
-                (frame, result) = self
-                    .preview
-                    .update(&ctx, &self.renderer, session, view, shown);
-                has_preview = frame.is_some() || result.is_err();
-                frame
-            })
-        };
-        if let Err(e) = result {
-            self.show_error("Failed to update preview", &*e);
-        }
-        if let Err(e) = result_before {
-            self.show_error("Failed to update before preview", &*e);
-        }
-
-        let drawn = self.canvas.image_rect(area, image_size);
-        if !has_preview && !is_cropping {
-            self.paint_until_preview(ui, area, drawn);
-        }
-        let map = ScreenMap::new(drawn, &geometry, photo_size);
-        self.paint_focus_points(ui, area, &map);
-        self.show_pen_of_second_window(ui, area, &map);
-        if self.is_focused() {
-            return;
-        }
-        if is_cropping {
-            self.ui_crop(ui, area, drawn, &map);
-        } else if self.module == Module::Develop && !self.show_before && !comparing {
-            self.ui_canvas_tools(ui, area, &map);
-        }
-        self.ui_loupe_on_canvas(ui, area, drawn, clicked);
-        self.ui_canvas_note(ui, area);
-        self.canvas.ui_zoom(ui, area, image_size);
-    }
-
-    /// Render and use the tools for the selected layer's mask, or for picking a color.
-    pub(crate) fn ui_canvas_tools(&mut self, ui: &mut egui::Ui, area: egui::Rect, map: &ScreenMap) {
-        let tool = self.mask_tools.tool;
-        if tool.paints() && self.settings.second_window.fingers_move && is_finger(ui.ctx()) {
-            // They move the photo.
-            return;
-        }
-        if tool == CanvasTool::Brush {
-            self.prepare_brush(ui, area);
-        }
-        if self.mask_tools.tool == CanvasTool::Repair {
-            self.ui_repair(ui, area, map);
-        } else if self.mask_tools.tool.draws_area() {
-            self.ui_draw_area(ui, area, map);
-        } else if self.mask_tools.tool == CanvasTool::PickRangeColor {
-            if let Some(position) = picked_position(ui, area, map) {
-                self.pick_range_color(position, ui.input(|i| i.modifiers.shift));
-                ui.ctx().request_repaint();
-            }
-        } else if self.mask_tools.tool.is_for_color() {
-            if let Some(position) = picked_position(ui, area, map) {
-                if self.mask_tools.tool == CanvasTool::PickGrey {
-                    self.pick_white_balance(position);
-                } else {
-                    self.pick_mixer_color(position);
-                }
-                ui.ctx().request_repaint();
-            }
-        } else if let Some((session, layer)) = self.session.as_mut().zip(self.selection.primary()) {
-            match self
-                .mask_tools
-                .ui(ui, area, map, session, layer, &self.settings.pen)
-            {
-                Ok(outcome) => {
-                    if outcome.changed {
-                        self.mark_edits_dirty();
-                        // The photo was drawn before the change.
-                        ui.ctx().request_repaint();
-                    }
-                }
-                Err(e) => self.show_error("Failed to edit mask", &e),
-            }
-        }
-    }
-
-    fn pick_white_balance(&mut self, position: [f32; 2]) {
-        let layer = self.selection.primary();
-        let Some(session) = &mut self.session else {
-            return;
-        };
-        match session.pick_white_balance(position, layer) {
-            Ok(true) => {
-                self.mask_tools.tool = CanvasTool::None;
-                self.mark_edits_dirty();
-                self.show_status("White balance set");
-            }
-            Ok(false) => {
-                self.show_status("Too dark to see a color there. Click on a brighter gray");
-            }
-            Err(e) => self.show_error("Failed to pick white balance", &e),
-        }
-    }
-
-    /// Choose the color at a position in the color mixer.
-    fn pick_mixer_color(&mut self, position: [f32; 2]) {
-        let Some(session) = &self.session else { return };
-        let color = match session.mixer_color_at(position, self.selection.primary()) {
-            Ok(Some(color)) => color,
-            Ok(None) => {
-                self.show_status("There is no color to change. Click on something less gray");
-                return;
-            }
-            Err(e) => {
-                self.show_error("Failed to pick a mixer color", &e);
-                return;
-            }
-        };
-        self.adjustment_tools.color.mixer_color = color;
-        self.mask_tools.tool = CanvasTool::None;
-        self.show_status(format!("{} chosen in the color mixer", color.name()));
-    }
-
-    /// Render the photo with the panels for editing it.
-    fn ui_editor(&mut self, ui: &mut egui::Ui) {
-        let is_shown = !self.is_focused();
-        // The panels still belong to the photo before it.
-        let is_opening = self.shown_opening().is_some();
-        let panel = egui::Panel::right("side_dock")
-            .default_size(300.0)
-            .size_range(240.0..=500.0)
-            .resizable(true);
-        show_panel(ui, panel, is_shown, |ui| {
-            if is_opening {
-                ui.disable();
-            }
-            ui.add_space(6.0);
-            self.ui_develop_tabs(ui);
-            self.ui_variant_selector(ui);
-            self.ui_look_section(ui);
-            self.ui_presets(ui);
-            if self.develop_tab() == DevelopTab::Detail
-                && self.mask_tools.tool != CanvasTool::Repair
-                && self.session.is_some()
-            {
-                self.ui_loupe(ui);
-            } else {
-                self.ui_histogram(ui);
-            }
-            self.ui_develop_tab(ui);
-        });
-        show_panel(ui, egui::Panel::top("tool_bar"), is_shown, |ui| {
-            if is_opening {
-                ui.disable();
-            }
-            ui.add_space(3.0);
-            self.ui_tool_bar(ui);
-            ui.add_space(3.0);
-        });
-        let panel = egui::Panel::bottom("filmstrip")
-            .resizable(false)
-            .exact_size(filmstrip::height(ui.ctx()));
-        show_panel(ui, panel, is_shown && self.settings.show_filmstrip, |ui| {
-            ui.add_space(4.0);
-            self.ui_filmstrip(ui);
-            ui.add_space(4.0);
-        });
-
-        // The image canvas. It must be added last, after all other panels.
-        if self.is_focused() {
-            self.ui_focus_mode(ui);
-            return;
-        }
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.ui_canvas(ui);
-        });
-    }
-
-    /// Render the tools of the chosen tab.
-    fn ui_develop_tab(&mut self, ui: &mut egui::Ui) {
-        if self.mask_tools.tool == CanvasTool::Repair {
-            self.ui_repair_settings(ui);
-            return;
-        }
-        let tab = self.develop_tab();
-        if tab.is_for_layers() {
-            self.ui_dock(ui);
-            return;
-        }
-        if self.session.is_none() {
-            ui.weak("No photo is open");
-            return;
-        }
-        egui::ScrollArea::vertical()
-            .id_salt(tab.name())
-            .auto_shrink(false)
-            .show(ui, |ui| match tab {
-                DevelopTab::Lens => self.ui_lens(ui),
-                DevelopTab::Crop => self.ui_crop_settings(ui),
-                DevelopTab::History => self.ui_history(ui),
-                _ => self.ui_info(ui),
-            });
-    }
-
-    /// Render the panels that the user can arrange.
-    fn ui_dock(&mut self, ui: &mut egui::Ui) {
-        let mut dock_state = std::mem::replace(&mut self.settings.dock, default_dock());
-        let mut viewer = AppTabViewer { app: self };
-        DockArea::new(&mut dock_state)
-            .show_close_buttons(false)
-            .show_leaf_close_all_buttons(false)
-            .show_inside(ui, &mut viewer);
-        self.settings.dock = dock_state;
     }
 
     /// Render the status bar.
@@ -1755,109 +843,6 @@ fn create_renderer(ctx: &egui::Context, state: Option<&egui_wgpu::RenderState>) 
         // Run `ui` soon, which handles the loss.
         move || ctx.request_repaint(),
     )
-}
-
-/// Files that backups contain in addition to the catalog.
-pub(crate) fn backup_files() -> AppFiles {
-    AppFiles {
-        settings: settings_path(),
-        presets: presets_path(),
-        export_presets: export_presets_path(),
-        import_presets: import_presets_path(),
-        layer_templates: layer_templates_path(),
-        settings_profiles: settings_profiles_path(),
-        themes: themes_path(),
-        add_ons: AddOns {
-            looks: looks_path(),
-            lens_profiles: lens_profiles_path(),
-            plugins: plugins_path(),
-        },
-        color_profiles: default_catalog().with_file_name("color-profiles"),
-    }
-}
-
-/// Location of the catalog.
-pub(crate) fn default_catalog() -> PathBuf {
-    catalog_path("lumenark", "lumcat")
-}
-
-/// Location of the photos that are not exported yet.
-pub(crate) fn export_queue_path() -> PathBuf {
-    default_catalog().with_file_name("export-queue.json")
-}
-
-/// The app was called Apertune before. Edits saved under that name are copied on the first
-/// start.
-pub(crate) fn previous_catalog() -> PathBuf {
-    catalog_path("apertune", "apcat")
-}
-
-/// Location of an app's default catalog in the user's data directory.
-fn catalog_path(app: &str, extension: &str) -> PathBuf {
-    directories::ProjectDirs::from("dev", app, app)
-        .map(|dirs| dirs.data_dir().join(format!("default.{extension}")))
-        .unwrap_or_else(|| PathBuf::from(format!("{app}.{extension}")))
-}
-
-/// Folder with imported looks and camera profiles, next to the catalog.
-fn looks_path() -> PathBuf {
-    default_catalog().with_file_name("looks")
-}
-
-/// Folder with imported lens profiles, next to the catalog.
-fn lens_profiles_path() -> PathBuf {
-    default_catalog().with_file_name("lens-profiles")
-}
-
-/// Folder with the user's plugins, next to the catalog.
-fn plugins_path() -> PathBuf {
-    default_catalog().with_file_name("plugins")
-}
-
-/// Location of thumbnails in the user's cache directory.
-fn thumbnail_path() -> PathBuf {
-    directories::ProjectDirs::from("dev", "lumenark", "lumenark")
-        .map(|dirs| dirs.cache_dir().join("thumbnails"))
-        .unwrap_or_else(|| std::env::temp_dir().join("lumenark-thumbnails"))
-}
-
-/// Location of the settings in the user's configuration directory.
-fn settings_path() -> PathBuf {
-    directories::ProjectDirs::from("dev", "lumenark", "lumenark")
-        .map(|dirs| dirs.config_dir().join("settings.json"))
-        .unwrap_or_else(|| PathBuf::from("lumenark-settings.json"))
-}
-
-/// Location of develop presets in the user's configuration directory.
-fn presets_path() -> PathBuf {
-    directories::ProjectDirs::from("dev", "lumenark", "lumenark")
-        .map(|dirs| dirs.config_dir().join("presets.json"))
-        .unwrap_or_else(|| PathBuf::from("lumenark-presets.json"))
-}
-
-/// Location of the user's export presets, next to the develop presets.
-fn export_presets_path() -> PathBuf {
-    presets_path().with_file_name("export-presets.json")
-}
-
-/// Location of the user's import presets.
-fn import_presets_path() -> PathBuf {
-    presets_path().with_file_name("import-presets.json")
-}
-
-/// Location of the user's settings profiles.
-fn settings_profiles_path() -> PathBuf {
-    presets_path().with_file_name("settings-profiles.json")
-}
-
-/// Location of the user's themes.
-fn themes_path() -> PathBuf {
-    presets_path().with_file_name("themes.json")
-}
-
-/// Location of the user's layer templates.
-pub(crate) fn layer_templates_path() -> PathBuf {
-    presets_path().with_file_name("layer-templates.json")
 }
 
 impl eframe::App for LumenarkApp {
@@ -1989,13 +974,5 @@ impl Drop for LumenarkApp {
         if let Err(e) = self.save_edits() {
             error!(error = %e, "Failed to save edits");
         }
-    }
-}
-
-/// What the user sees for a virtual copy.
-fn copy_name(variant: u32) -> String {
-    match variant {
-        0 => "Original".to_string(),
-        number => format!("Copy {number}"),
     }
 }

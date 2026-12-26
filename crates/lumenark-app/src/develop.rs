@@ -1,6 +1,6 @@
 //! The Develop module: editing the open photo.
 //!
-//! [`canvas`] shows the photo, and [`preview`] keeps it up to date. Tools that work directly on it are
+//! [`editor`] arranges it. [`canvas`] shows the photo, and [`preview`] keeps it up to date. Tools that work directly on it are
 //! [`mask_tools`], [`crop_tool`], [`repair_tool`], and [`people_tool`], which are chosen in the
 //! [`tool_bar`]. The panels beside it are in [`tabs`]: [`adjustments_panel`], [`layers_panel`],
 //! [`lens_panel`], and [`look_panel`]. Below it is the [`filmstrip`].
@@ -11,6 +11,7 @@ pub mod canvas;
 pub mod color_tools;
 pub mod crop_tool;
 pub mod edit_presets;
+pub mod editor;
 pub mod filmstrip;
 pub mod focus_mode;
 pub mod focus_points;
