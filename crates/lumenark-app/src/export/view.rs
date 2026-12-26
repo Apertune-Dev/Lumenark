@@ -3,7 +3,7 @@
 //! Photos arrive through a queue: an export action in Develop queues the
 //! open photo, and one in the Library queues the selection. The module
 //! shows the queue, the export settings, and the builtin presets.
-//! [`crate::export_run`] runs the export.
+//! [`crate::export::run`] runs the export.
 
 use std::path::PathBuf;
 
@@ -15,7 +15,7 @@ use lumenark_core::{
 use lumenark_services::{OutputColor, OverwritePolicy};
 
 use crate::app::{LumenarkApp, Module};
-use crate::export_run::{QueuedPhoto, describe};
+use crate::export::run::{QueuedPhoto, describe};
 use crate::library::view::{
     FOOTER, GridLayout, paint_badge, paint_no_preview, paint_texture, photo_count,
 };

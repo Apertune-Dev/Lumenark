@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::{LumenarkApp, Module};
 use crate::develop::mask_tools::CanvasTool;
 use crate::pen;
-use crate::settings_window::SettingsPage;
+use crate::settings::window::SettingsPage;
 use crate::shortcuts::{ShortcutAction, press};
 
 /// How much one step of a dial changes sizes and the zoom.
@@ -483,7 +483,7 @@ mod tests {
             ..TabletInput::default()
         };
         let later = start + REPEAT_DELAY;
-        let other = crate::second_window::viewport_id();
+        let other = crate::screens::second_window::viewport_id();
         assert_eq!(input.repeat(ViewportId::ROOT, start), None);
         assert_eq!(input.repeat(other, later), None);
         let up = Some(ShortcutAction::BrushSizeUp);

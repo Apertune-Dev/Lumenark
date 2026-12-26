@@ -104,6 +104,23 @@ directly into `src/` only what several areas use.
 | `ai` | Local models and their downloads |
 | `tethering` | Taking photos with a connected camera |
 
+## Structure of `lumenark-app`
+
+The app has areas with a file and a folder as well. `app.rs` has the state of the app and arranges the panels.
+
+| Area | Contents |
+|---|---|
+| `import` | Choosing and comparing new photos, the history of imports, watching a folder |
+| `library` | Grid, sidebar, filter, details, similar and missing photos |
+| `develop` | Canvas, tools, and panels for editing the open photo |
+| `export` | The Export module |
+| `settings` | Settings, the window for them, and profiles |
+| `screens` | Colors and dynamic range of screens, and the second window |
+| `pen` | Pens and keys of drawing tablets |
+
+What all areas use is directly in `src/`, such as `tasks.rs` and `background.rs` for work on other threads,
+`shortcuts.rs`, and `theme.rs`.
+
 ## Key Architectural Decisions
 
 ### 1. Non-destructive editing model

@@ -12,7 +12,7 @@ use lumenark_services::{
 use crate::app::LumenarkApp;
 use crate::develop::adjustments_panel::slider;
 use crate::develop::mask_tools::{CanvasTool, draw_line_with_shadow};
-use crate::screen_map::ScreenMap;
+use crate::screens::map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
 
 /// Smallest radius around a repair that reacts to the pointer, in points.

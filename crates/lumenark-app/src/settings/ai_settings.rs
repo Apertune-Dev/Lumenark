@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::app::LumenarkApp;
-use crate::settings_window::SettingsPage;
+use crate::settings::window::SettingsPage;
 use crate::tasks::{TaskError, TaskResult};
 
 /// The capabilities that the app uses, and what the settings call them.

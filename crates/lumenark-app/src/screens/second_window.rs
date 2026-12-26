@@ -13,9 +13,9 @@ use crate::develop::preview::PreviewTexture;
 use crate::develop::tool_bar::{Icon, tool_button};
 use crate::icon;
 use crate::pen::is_finger;
-use crate::screen_colors::WindowScreen;
-use crate::screen_hdr::WindowHdr;
-use crate::screen_map::ScreenMap;
+use crate::screens::colors::WindowScreen;
+use crate::screens::hdr::WindowHdr;
+use crate::screens::map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
 

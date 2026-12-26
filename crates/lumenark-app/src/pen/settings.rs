@@ -5,7 +5,7 @@ use lumenark_services::{PenSettings, PressureUse};
 
 use crate::app::LumenarkApp;
 use crate::pen;
-use crate::settings_window::{next_title, title};
+use crate::settings::window::{next_title, title};
 
 const TRY_HEIGHT: f32 = 120.0;
 /// Radius of the brush in the field to try the pen.

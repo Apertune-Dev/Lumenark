@@ -18,7 +18,6 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
 
-use crate::ai_settings::AiCheck;
 use crate::backup_window::BackupWindow;
 use crate::develop::adjustments_panel::AdjustmentTools;
 use crate::develop::canvas::ImageCanvas;
@@ -48,19 +47,20 @@ use crate::library::view::LibraryView;
 use crate::pen::is_finger;
 use crate::pen::tablet_keys::TabletInput;
 use crate::plugin_window::PluginWindow;
-use crate::screen_colors::WindowScreen;
-use crate::screen_hdr::WindowHdr;
-use crate::screen_map::ScreenMap;
-use crate::second_screen::SecondScreens;
-use crate::second_window::SecondWindow;
+use crate::screens::colors::WindowScreen;
+use crate::screens::hdr::WindowHdr;
+use crate::screens::map::ScreenMap;
+use crate::screens::second_screen::SecondScreens;
+use crate::screens::second_window::SecondWindow;
+use crate::settings::ai_settings::AiCheck;
+use crate::settings::profiles::SettingsProfiles;
+use crate::settings::theme_settings::ThemeSettings;
+use crate::settings::window::{SettingsPage, centered};
 use crate::settings::{Settings, SettingsFile, Tab, default_dock};
-use crate::settings_profiles::SettingsProfiles;
-use crate::settings_window::{SettingsPage, centered};
 use crate::shortcuts::{ShortcutAction, take_pressed};
 use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::tether::Tether;
 use crate::theme;
-use crate::theme_settings::ThemeSettings;
 use crate::thumbnail_textures::ThumbnailTextures;
 
 /// Seconds until edits that could not be saved are saved again.
@@ -163,7 +163,7 @@ pub struct LumenarkApp {
     pub(crate) settings: Settings,
     settings_file: SettingsFile,
     pub(crate) step_names: crate::develop::tabs::StepNames,
-    pub(crate) settings_window: crate::settings_window::SettingsWindow,
+    pub(crate) settings_window: crate::settings::window::SettingsWindow,
     pub(crate) ai_check: AiCheck,
     /// AI providers get one photo at a time.
     pub(crate) ai_queue: std::sync::Arc<tokio::sync::Semaphore>,
@@ -207,7 +207,7 @@ pub struct LumenarkApp {
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
     /// State of the Export module: the queue and the destination.
-    pub(crate) export_state: crate::export_run::ExportState,
+    pub(crate) export_state: crate::export::run::ExportState,
     /// Adjustments copied from a photo, ready to paste.
     pub(crate) copied_adjustments: Option<lumenark_services::CopiedEdits>,
     /// Saved develop presets.
@@ -326,7 +326,7 @@ impl LumenarkApp {
             repair_tool: RepairTool::default(),
             repair_sharing: RepairSharing::default(),
             lens_panel: LensPanel::load(lens_profiles_path()),
-            export_state: crate::export_run::ExportState::default(),
+            export_state: crate::export::run::ExportState::default(),
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),
             export_presets: lumenark_services::PresetStore::load(export_presets_path()),

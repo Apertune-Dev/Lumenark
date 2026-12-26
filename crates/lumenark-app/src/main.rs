@@ -3,38 +3,26 @@
 // Otherwise, Windows opens a console next to the window. Debug builds keep it for the log.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod ai_settings;
 mod ai_tasks;
 mod app;
 mod background;
 mod backup_window;
 mod credits;
 mod develop;
-mod export_presets;
-mod export_run;
-mod export_view;
+mod export;
 mod icon;
 mod import;
 mod library;
 mod pen;
 mod plugin_window;
-mod screen_colors;
-mod screen_hdr;
-mod screen_map;
-mod screen_settings;
-mod second_screen;
-mod second_window;
+mod screens;
 mod settings;
-mod settings_profiles;
-mod settings_window;
-mod shortcut_settings;
 mod shortcuts;
 mod tasks;
 // Tethering is not available on Windows (ADR-030).
 #[cfg_attr(windows, path = "no_tether.rs")]
 mod tether;
 mod theme;
-mod theme_settings;
 mod thumbnail_textures;
 
 use std::sync::Arc;

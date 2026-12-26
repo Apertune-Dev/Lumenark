@@ -16,7 +16,7 @@ use crate::library::description_editor::DescriptionEditor;
 use crate::library::details::KeywordEditor;
 use crate::library::pairs::PairQuestion;
 use crate::library::sidebar::{Node, NodeTree, ui_confirm, ui_confirm_with, ui_drag_label};
-use crate::screen_map::ScreenMap;
+use crate::screens::map::ScreenMap;
 use crate::tasks::TaskResult;
 use crate::theme;
 use crate::thumbnail_textures::ThumbnailTextures;

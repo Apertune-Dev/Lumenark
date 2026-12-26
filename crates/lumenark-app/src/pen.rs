@@ -157,7 +157,7 @@ fn eraser_id() -> egui::Id {
 fn viewport_of(window: PenWindow) -> ViewportId {
     match window {
         PenWindow::Main => ViewportId::ROOT,
-        PenWindow::Second => crate::second_window::viewport_id(),
+        PenWindow::Second => crate::screens::second_window::viewport_id(),
     }
 }
 

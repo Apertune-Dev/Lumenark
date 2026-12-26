@@ -7,7 +7,7 @@ use lumenark_core::{FocusArea, FocusInfo, ImageId};
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::tool_bar::{Icon, tool_button};
-use crate::screen_map::ScreenMap;
+use crate::screens::map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
 
 const NOT_AVAILABLE: &str = "The camera stored no focus points in this photo";

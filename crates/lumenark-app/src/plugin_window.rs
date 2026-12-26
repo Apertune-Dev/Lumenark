@@ -11,7 +11,7 @@ use lumenark_services::{
 
 use crate::app::LumenarkApp;
 use crate::develop::adjustments_panel::slider;
-use crate::settings_window::SettingsPage;
+use crate::settings::window::SettingsPage;
 use crate::tasks::{TaskError, TaskResult};
 
 const HINT: &str = "Plugins add effects, which you use as layers. They cannot read your files or \
