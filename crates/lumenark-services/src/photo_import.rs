@@ -25,9 +25,9 @@ use tracing::{info, warn};
 
 use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
-use crate::import::{capture_time_with_details, library_format};
 use crate::import_jobs::{ActiveJob, ImportOutcome, ImportStep, StoringStep};
 use crate::look_library::starting_profile;
+use crate::open_photo::{capture_time_with_details, library_format};
 use crate::pairs::{fill_missing, pair_files};
 use crate::photo_metadata::{FoundMetadata, camera_info, find_metadata, map_develop};
 use crate::sidecar::{self, metadata_of};

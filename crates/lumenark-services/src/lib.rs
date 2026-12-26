@@ -19,7 +19,6 @@ mod export_batch;
 mod export_preset;
 mod export_queue;
 mod history;
-mod import;
 mod import_jobs;
 mod import_preset;
 mod import_scan;
@@ -32,6 +31,7 @@ mod library_steps;
 mod look_library;
 mod mask_moves;
 mod missing_files;
+mod open_photo;
 mod pairs;
 mod pen_pressure;
 mod people;
@@ -99,7 +99,6 @@ pub use export_batch::{
 pub use export_preset::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
 pub use export_queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 pub use history::History;
-pub use import::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, read_photo};
 pub use import_jobs::{
     CameraFileIdentity, ImportFileResult, ImportFileState, ImportJobState, ImportJobStore,
     ImportOutcome, ImportStep, LoadedImportJobs, RemovingStep, StoredCamera, StoredDestination,
@@ -142,6 +141,7 @@ pub use lumenark_tether::{
     CameraInfo, FoundCamera, Setting, SettingKind, TetherError, check_library,
 };
 pub use missing_files::{FileSearch, FileSearchReport, find_missing_files, missing_photos};
+pub use open_photo::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, read_photo};
 pub use pairs::{
     Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
 };

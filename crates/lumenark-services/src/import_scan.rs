@@ -19,7 +19,7 @@ use lumenark_image::{LinearImage, Renderer, perceptual_hash, photo_info};
 use tracing::warn;
 
 use crate::error::ServiceError;
-use crate::import::{capture_time, library_format};
+use crate::open_photo::{capture_time, library_format};
 use crate::pairs::{pair_files, stem};
 use crate::photo_import::{FailedFile, ImportProgress, ImportSource, find_at_source, is_video};
 use crate::similar_photos::{NewPhoto, SimilarNewPhoto, group_new_photos};
