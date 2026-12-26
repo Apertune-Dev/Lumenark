@@ -23,13 +23,13 @@ use crate::app::Module;
 use crate::develop_tabs::DevelopTab;
 use crate::histogram::HistogramStyle;
 use crate::import::ImportSettings;
+use crate::import::watch::WatchSettings;
 use crate::screen_hdr::HdrSettings;
 use crate::screen_settings::ScreenColors;
 use crate::second_screen::SecondScreen;
 use crate::tablet_bar::SecondWindowSettings;
 use crate::tablet_keys::TabletKeys;
 use crate::tether::TetherSettings;
-use crate::watch::WatchSettings;
 
 /// Dockable panel tabs. Canvas is NOT a dock tab — it is a fixed central panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

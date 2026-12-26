@@ -1,5 +1,5 @@
 //! Deciding about new photos that look similar to each other, before they are imported. It replaces the
-//! grid of the import view while it is open. [`crate::import_duplicates`] compares new photos with those
+//! grid of the import view while it is open. [`crate::import::duplicates`] compares new photos with those
 //! of the library.
 
 use std::collections::{HashMap, HashSet};
@@ -10,11 +10,11 @@ use lumenark_services::SimilarNewPhoto;
 
 use crate::app::LumenarkApp;
 use crate::background::Background;
-use crate::import_duplicates::{
+use crate::import::duplicates::{
     Choice, FACTS_SPACING, Facts, GAP, Placeholder, Side, StripCell, facts_row, file_size,
     ui_choice, ui_compared_side, ui_strip,
 };
-use crate::import_view::{ImportView, Item, PhotoList};
+use crate::import::view::{ImportView, Item, PhotoList};
 use crate::library_view::photo_count;
 
 const UNDECIDED: Color32 = Color32::from_gray(190);

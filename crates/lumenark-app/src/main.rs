@@ -28,11 +28,6 @@ mod focus_points;
 mod histogram;
 mod icon;
 mod import;
-mod import_duplicates;
-mod import_history;
-mod import_presets;
-mod import_similar;
-mod import_view;
 mod layer_templates;
 mod layer_thumbnails;
 mod layers_panel;
@@ -81,7 +76,6 @@ mod theme;
 mod theme_settings;
 mod thumbnail_textures;
 mod tool_bar;
-mod watch;
 
 use std::sync::Arc;
 

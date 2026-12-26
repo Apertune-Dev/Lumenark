@@ -12,11 +12,11 @@ use lumenark_services::{
 
 use crate::app::LumenarkApp;
 use crate::background::Background;
-use crate::import::ui_files;
-use crate::import_duplicates::{
+use crate::import::duplicates::{
     Choice, FACTS_SPACING, Facts, GAP, Placeholder, STRIP_CELL, Side, edits_text, facts_row,
     file_size, paint_cell, ui_choice, ui_compared_side,
 };
+use crate::import::ui_files;
 use crate::library_sidebar::{ui_confirm, ui_confirm_with};
 use crate::library_view::{paint_badge, photo_count};
 use crate::similar_photos::SimilarSearch;
