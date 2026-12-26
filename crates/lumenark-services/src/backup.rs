@@ -18,7 +18,7 @@ use tracing::{info, warn};
 use crate::add_ons::{AddOns, RestoredAddOns};
 use crate::color_profiles::{self, RestoredProfiles};
 use crate::error::ServiceError;
-use crate::import_jobs::ImportJobStore;
+use crate::import::jobs::ImportJobStore;
 
 const EXTENSION: &str = "lumcat";
 const PREFIX: &str = "catalog-";

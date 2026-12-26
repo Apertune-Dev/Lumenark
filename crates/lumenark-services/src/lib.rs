@@ -19,9 +19,7 @@ mod export_batch;
 mod export_preset;
 mod export_queue;
 mod history;
-mod import_jobs;
-mod import_preset;
-mod import_scan;
+mod import;
 mod layer_template;
 mod layers;
 mod lens_profiles;
@@ -36,8 +34,6 @@ mod pairs;
 mod pen_pressure;
 mod people;
 mod perceptual_hashes;
-mod photo_import;
-mod photo_metadata;
 mod plugins;
 mod preset_store;
 mod preview;
@@ -59,10 +55,8 @@ pub mod theme;
 mod thumbnails;
 mod trash;
 mod upright;
-mod usb_camera;
 mod validation;
 mod video_player;
-mod watched_folder;
 mod xmp;
 
 pub use add_ons::{AddOnKind, AddOns, MissingAddOn, RestoredAddOns};
@@ -99,15 +93,16 @@ pub use export_batch::{
 pub use export_preset::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
 pub use export_queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 pub use history::History;
-pub use import_jobs::{
-    CameraFileIdentity, ImportFileResult, ImportFileState, ImportJobState, ImportJobStore,
-    ImportOutcome, ImportStep, LoadedImportJobs, RemovingStep, StoredCamera, StoredDestination,
-    StoredDuplicate, StoredImportFile, StoredImportJob, StoredImportOptions, StoredImportSource,
-    StoredPath, StoredProblem, StoringStep,
-};
-pub use import_preset::{ImportPreset, StartingEdits, parse_keywords};
-pub use import_scan::{
-    ImportCandidate, ImportScan, LibraryMatch, MatchKind, PhotoLook, ScanOptions, ScanUpdate,
+pub use import::{
+    CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
+    ImportComparison, ImportFileResult, ImportFileState, ImportJob, ImportJobRun, ImportJobState,
+    ImportJobStore, ImportOptions, ImportOutcome, ImportPreset, ImportProgress, ImportReport,
+    ImportScan, ImportSource, ImportStep, ImportedPhoto, LibraryMatch, LoadedImportJobs, MatchKind,
+    NewPhotoOptions, PhotoLook, RemovingStep, ScanOptions, ScanUpdate, StartingEdits, StoredCamera,
+    StoredDestination, StoredDuplicate, StoredImportFile, StoredImportJob, StoredImportOptions,
+    StoredImportSource, StoredPath, StoredProblem, StoringStep, UsbCamera, WatchOptions,
+    WatchUpdate, WatchedFolder, find_devices, is_on_camera, parse_keywords,
+    read_missing_descriptions,
 };
 pub use layer_template::{
     LAYER_TEMPLATE_EXTENSION, LayerTemplate, MaskDoubt, PlacedLayers, TemplateImportReport,
@@ -148,12 +143,6 @@ pub use pairs::{
 pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
 pub use people::{FoundPeople, PeopleSearch};
 pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
-pub use photo_import::{
-    Destination, DuplicateAction, FailedFile, ImportComparison, ImportJob, ImportJobRun,
-    ImportOptions, ImportProgress, ImportReport, ImportSource, ImportedPhoto, find_devices,
-    is_on_camera,
-};
-pub use photo_metadata::read_missing_descriptions;
 pub use plugins::{InstalledPlugin, Plugins, UnusableFile, new_effect};
 pub use preset_store::{Preset, PresetStore, PresetStoreError};
 pub use preview::{
@@ -194,7 +183,5 @@ pub use tethering::{
 pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails};
 pub use trash::{SystemTrash, TrashFailure, TrashMover, TrashReport};
 pub use upright::UprightSearch;
-pub use usb_camera::UsbCamera;
 pub use validation::validate_develop_preset;
 pub use video_player::play_video;
-pub use watched_folder::{NewPhotoOptions, WatchOptions, WatchUpdate, WatchedFolder};

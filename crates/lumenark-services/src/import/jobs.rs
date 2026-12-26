@@ -17,11 +17,11 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
-use crate::photo_import::{
+use crate::import::photo_import::{
     Destination, DuplicateAction, FailedFile, ImportComparison, ImportOptions, ImportReport,
     ImportSource, ImportedPhoto,
 };
-use crate::usb_camera::{CameraFile, UsbCamera};
+use crate::import::usb_camera::{CameraFile, UsbCamera};
 
 pub(crate) use store::ActiveJob;
 #[cfg(test)]

@@ -13,11 +13,11 @@ use tracing::warn;
 
 use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
-use crate::pairs::pair_files;
-use crate::photo_import::{
+use crate::import::photo_import::{
     FailedFile, ImportJob, ImportOptions, ImportProgress, ImportReport, ImportSource, find_photos,
     is_video,
 };
+use crate::pairs::pair_files;
 
 /// A JPEG waits this long for a RAW file that is still being written.
 const PAIR_WAIT: Duration = Duration::from_secs(30);
@@ -567,7 +567,7 @@ mod tests {
     use lumenark_core::{DescriptionTemplate, ImageRef};
 
     use super::*;
-    use crate::photo_import::Destination;
+    use crate::import::photo_import::Destination;
 
     struct Setup {
         dir: tempfile::TempDir,

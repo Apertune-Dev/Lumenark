@@ -8,7 +8,7 @@ use lumenark_core::ImportJobId;
 
 use super::camera::OpenCamera;
 use super::*;
-use crate::import_jobs::{
+use crate::import::jobs::{
     ImportFileResult, ImportFileState, ImportJobState, ImportJobStore, RemovingStep,
     StoredImportJob, StoredPath, StoredProblem,
 };

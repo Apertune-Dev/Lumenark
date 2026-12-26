@@ -20,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::error::ServiceError;
-use crate::photo_import::{ImportProgress, find_photos};
-use crate::usb_camera::safe_file_name;
+use crate::import::photo_import::{ImportProgress, find_photos};
+use crate::import::usb_camera::safe_file_name;
 
 /// How often to look for cameras. They must appear within three seconds.
 const FIND_INTERVAL: Duration = Duration::from_millis(1500);

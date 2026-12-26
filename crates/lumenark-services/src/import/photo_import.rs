@@ -25,15 +25,15 @@ use tracing::{info, warn};
 
 use crate::develop_preset::CopiedAdjustments;
 use crate::error::ServiceError;
-use crate::import_jobs::{ActiveJob, ImportOutcome, ImportStep, StoringStep};
+use crate::import::jobs::{ActiveJob, ImportOutcome, ImportStep, StoringStep};
+use crate::import::photo_metadata::{FoundMetadata, camera_info, find_metadata, map_develop};
+use crate::import::usb_camera::{UsbCamera, find_usb_cameras};
 use crate::look_library::starting_profile;
 use crate::open_photo::{capture_time_with_details, library_format};
 use crate::pairs::{fill_missing, pair_files};
-use crate::photo_metadata::{FoundMetadata, camera_info, find_metadata, map_develop};
 use crate::sidecar::{self, metadata_of};
 use crate::starting_detail::starting_detail;
 use crate::starting_lens::starting_lens;
-use crate::usb_camera::{UsbCamera, find_usb_cameras};
 
 pub(crate) use crash::{Reached, reached};
 pub use recorded::ImportJobRun;
@@ -1347,7 +1347,7 @@ mod tests {
 
         fn import(&self, options: ImportOptions) -> ImportReport {
             if matches!(options.source, ImportSource::Camera(_)) {
-                let job = crate::import_jobs::run_new(&self.catalog, &options);
+                let job = crate::import::jobs::run_new(&self.catalog, &options);
                 return job.unwrap().report();
             }
             let job = ImportJob::new(&self.catalog, options).unwrap();
@@ -1608,7 +1608,7 @@ mod tests {
         let raw = setup.raw("card/a.dng", 1);
         // Like Apple ProRAW.
         let processed = setup.path("card/b.dng");
-        let content = include_bytes!("../../lumenark-image/src/test_files/linear_jpeg_xl.dng");
+        let content = include_bytes!("../../../lumenark-image/src/test_files/linear_jpeg_xl.dng");
         std::fs::write(&processed, content).unwrap();
         assert_eq!(setup.import(setup.options("card")).added, 2);
         let sharpening = |path: &Path| {
@@ -1832,7 +1832,7 @@ mod tests {
         let setup = Setup::new();
         let photo = setup.photo("in/a.png", 1);
         let sidecar = setup.path("in/a.png.xmp");
-        let text = include_str!("../tests/fixtures/lightroom-global.xmp");
+        let text = include_str!("../../tests/fixtures/lightroom-global.xmp");
         std::fs::write(&sidecar, text).unwrap();
         let original_photo = std::fs::read(&photo).unwrap();
         let original_sidecar = std::fs::read(&sidecar).unwrap();
@@ -2140,7 +2140,7 @@ mod tests {
 
     /// Connect a simulated camera whose storage is a folder of the setup.
     fn connect_camera(setup: &Setup, folder: &str) -> UsbCamera {
-        crate::usb_camera::simulate_camera(setup.path(folder))
+        crate::import::usb_camera::simulate_camera(setup.path(folder))
     }
 
     #[test]
@@ -2205,8 +2205,8 @@ mod tests {
         // Without a DCIM folder, everything is imported.
         assert_eq!(setup.import(options.clone()).added, 1);
 
-        crate::usb_camera::disconnect(&camera);
-        let result = crate::import_jobs::run_new(&setup.catalog, &options);
+        crate::import::usb_camera::disconnect(&camera);
+        let result = crate::import::jobs::run_new(&setup.catalog, &options);
         assert!(matches!(result, Err(ServiceError::CameraMissing(name)) if name == camera.name));
     }
 
@@ -2317,7 +2317,7 @@ mod tests {
         let future = id_of("44444444-4444-4444-8444-444444444444");
         std::fs::write(
             &sidecar,
-            include_str!("../tests/fixtures/custom-metadata.xmp"),
+            include_str!("../../tests/fixtures/custom-metadata.xmp"),
         )
         .unwrap();
         let original_sidecar = std::fs::read(&sidecar).unwrap();

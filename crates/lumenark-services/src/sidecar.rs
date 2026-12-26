@@ -22,7 +22,7 @@ use tracing::{debug, info, warn};
 
 use crate::custom_metadata::custom_metadata_projection;
 use crate::error::ServiceError;
-use crate::photo_import::FailedFile;
+use crate::import::photo_import::FailedFile;
 use crate::xmp::{Sidecar, contains_description, read, update_with_custom};
 
 pub use reimport::{

@@ -13,11 +13,11 @@ use pollster::block_on;
 use tracing::warn;
 
 use crate::error::ServiceError;
-use crate::import_jobs::{CameraFileIdentity, StoredCamera};
-use crate::photo_import::{
+use crate::import::jobs::{CameraFileIdentity, StoredCamera};
+use crate::import::photo_import::{
     CAMERA_FOLDER, FailedFile, ImportProgress, VIDEO_FOLDER, is_camera_data, is_video,
 };
-use crate::photo_import::{Reached, reached};
+use crate::import::photo_import::{Reached, reached};
 
 /// How long to wait for a camera to stop sending a file.
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(2);
