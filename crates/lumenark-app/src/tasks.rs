@@ -22,6 +22,7 @@ use tokio::sync::mpsc;
 
 use crate::area_tools::SubjectTarget;
 use crate::edit_presets::PendingEdits;
+use crate::similar_photos::SimilarSearch;
 use crate::thumbnail_textures::LoadedThumbnail;
 
 /// Why a task has no result: it failed, or it ended because of a bug.
@@ -52,6 +53,8 @@ pub enum TaskResult {
     FilesChecked(Result<HashSet<ImageId>, TaskError>),
     /// Missing files that were found again.
     FilesFound(Result<FileSearchReport, TaskError>),
+    /// Similar photos of the library.
+    SimilarFound(Result<SimilarSearch, TaskError>),
     /// A new backup of the catalog.
     BackedUp(Result<BackupFile, TaskError>),
     BackupList(Result<Vec<BackupFile>, TaskError>),

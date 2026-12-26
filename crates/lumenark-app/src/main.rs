@@ -68,6 +68,8 @@ mod settings_window;
 mod shortcut_settings;
 mod shortcuts;
 mod sidecar_writer;
+mod similar_photos;
+mod similar_review;
 mod tablet_bar;
 mod tablet_keys;
 mod tasks;

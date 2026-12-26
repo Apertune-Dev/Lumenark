@@ -53,6 +53,7 @@ use crate::settings_profiles::SettingsProfiles;
 use crate::settings_window::{SettingsPage, centered};
 use crate::shortcuts::{ShortcutAction, take_pressed};
 use crate::sidecar_writer::SidecarWriter;
+use crate::similar_photos::SimilarPhotos;
 use crate::tablet_keys::TabletInput;
 use crate::tasks::{TaskError, TaskResult, Tasks};
 use crate::tether::Tether;
@@ -126,6 +127,7 @@ pub struct LumenarkApp {
     pub(crate) backup_window: BackupWindow,
     pub(crate) sidecars: SidecarWriter,
     pub(crate) missing_files: MissingFiles,
+    pub(crate) similar: SimilarPhotos,
     pub(crate) description_reader: DescriptionReader,
     /// The image being edited.
     pub(crate) session: Option<ImageSession>,
@@ -276,6 +278,7 @@ impl LumenarkApp {
             backup_window: BackupWindow::default(),
             sidecars: SidecarWriter::default(),
             missing_files: MissingFiles::default(),
+            similar: SimilarPhotos::default(),
             description_reader: DescriptionReader::default(),
             session: None,
             unsaved_edits: false,
@@ -529,6 +532,7 @@ impl LumenarkApp {
                 TaskResult::ImportStopped(result) => self.finish_import_job(ctx, result),
                 TaskResult::ImportJobs(result) => self.show_import_jobs(result),
                 TaskResult::FilesChecked(result) => self.finish_checking_files(result),
+                TaskResult::SimilarFound(result) => self.finish_finding_similar(result),
                 TaskResult::FilesFound(result) => self.finish_finding_files(ctx, result),
                 TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
                 TaskResult::BackupList(result) => self.show_backup_list(result),
@@ -738,6 +742,7 @@ impl LumenarkApp {
         self.compare_active = false;
         self.loupe_active = false;
         self.variants.clear();
+        self.similar.close();
         self.histogram.reset();
         self.show_other_edits();
         self.set_module(Module::Library);
@@ -1699,6 +1704,7 @@ impl LumenarkApp {
                 self.ui_interrupted_import(ui);
                 self.ui_watch_status(ui);
                 self.ui_search_progress(ui);
+                self.ui_similar_status(ui);
                 self.ui_export_status(ui);
                 if self.catalog.is_some() {
                     let count = self
@@ -1944,6 +1950,7 @@ impl eframe::App for LumenarkApp {
             self.watch.stop();
         }
         self.missing_files.cancel();
+        self.similar.cancel();
         self.description_reader.cancel();
         self.finish_descriptions(&[]);
         self.save_settings();

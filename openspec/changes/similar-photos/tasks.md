@@ -18,5 +18,8 @@
 
 ## 3. User workflows
 
-- [ ] Similar photos in the import view, with the existing choices
-- [ ] "Find similar photos" in the Library
+- [x] Similar photos in the import view, with the existing choices
+- [x] "Find similar photos…" in the Library, with progress and stopping
+- [x] Decide about each photo side by side, and apply the decisions after a confirmation
+- [x] Undo for replaced and removed photos
+- [ ] Check it by hand on Windows and macOS

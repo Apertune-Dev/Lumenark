@@ -1,6 +1,6 @@
 //! What the user can undo in the library.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use lumenark_catalog::{Catalog, LibraryChange, PhotoValue};
 use lumenark_core::{Description, DescriptionText, ImageId};
@@ -143,13 +143,13 @@ impl Steps {
 
 /// Those of the changed photos that the step removed.
 fn removed_photos(step: &Step, changed: &[ImageId]) -> Vec<ImageId> {
-    let is_removal = |change: &LibraryChange| matches!(change, LibraryChange::Removed(_));
-    // No step contains both removed photos and other changes.
-    if step.changes.iter().any(is_removal) {
-        changed.to_vec()
-    } else {
-        Vec::new()
-    }
+    let removals = step.changes.iter().filter_map(|change| match change {
+        LibraryChange::Removed(ids) => Some(ids),
+        _ => None,
+    });
+    let removed: HashSet<_> = removals.flatten().collect();
+    let changed = changed.iter().filter(|id| removed.contains(id));
+    changed.copied().collect()
 }
 
 /// The values that are different.

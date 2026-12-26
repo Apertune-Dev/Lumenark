@@ -9,6 +9,7 @@ mod companions;
 mod custom_metadata;
 mod descriptions;
 mod error;
+mod file_change;
 mod focus;
 mod history;
 mod library;
@@ -30,6 +31,7 @@ pub use backup::{
 pub use companions::Companion;
 pub use descriptions::CaptureTimeUpdate;
 pub use error::CatalogError;
+pub use file_change::FileChange;
 pub use history::{HistoryEntry, HistorySave};
 pub use library::NewPhoto;
 pub use schema::{CatalogSchema, SchemaObject};

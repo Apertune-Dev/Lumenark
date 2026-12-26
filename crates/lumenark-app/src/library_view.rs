@@ -73,7 +73,7 @@ pub(crate) struct LibraryView {
     /// Photos whose files the user is asked to move to the OS trash.
     photos_to_trash: Vec<ImageId>,
     /// Detailed failures from the last confirmed trash action.
-    trash_failures: Vec<TrashFailure>,
+    pub(crate) trash_failures: Vec<TrashFailure>,
     /// A library refresh failure after files were moved.
     trash_refresh_error: Option<String>,
     /// Removed IDs to keep hidden while a failed reload is retried.
@@ -502,6 +502,12 @@ impl LumenarkApp {
         self.reload_library();
         if self.import.is_choosing() {
             return self.ui_import_view(ui);
+        }
+
+        if self.similar.review.is_some() {
+            self.ui_similar_review(ui);
+            self.ui_trash_report(ui.ctx());
+            return;
         }
 
         let is_shown = !self.is_focused();
@@ -979,6 +985,11 @@ impl LumenarkApp {
             return;
         }
 
+        if self.similar.review.is_some() {
+            self.handle_similar_shortcuts(ctx);
+            return;
+        }
+
         self.handle_undo_shortcuts(ctx);
 
         for (mode, action) in [
@@ -1211,22 +1222,8 @@ impl LumenarkApp {
         if !is_confirmed {
             return;
         }
-        let photo_work = self.is_loading
-            || self.next_photos.is_running()
-            || self.compare_loading
-            || self.library.thumbnails.is_running();
-        if self.import.is_running()
-            || self.watch.is_running()
-            || self.export_state.is_running()
-            || self.sidecars.is_running()
-            || photo_work
-        {
-            return self.show_error(
-                "Files were not moved",
-                &std::io::Error::other(
-                    "Wait for imports, watched folders, exports, sidecar writing, and photo loads to finish, then try again",
-                ),
-            );
+        if !self.may_trash_files() {
+            return;
         }
         if let Err(e) = self.save_edits() {
             return self.show_error("Files were not moved because saving the edits failed", &e);
@@ -1239,8 +1236,31 @@ impl LumenarkApp {
         }
     }
 
+    /// Whether nothing else uses files of photos. Tells the user if something does.
+    pub(crate) fn may_trash_files(&mut self) -> bool {
+        let photo_work = self.is_loading
+            || self.next_photos.is_running()
+            || self.compare_loading
+            || self.similar.is_running()
+            || self.library.thumbnails.is_running();
+        let is_busy = self.import.is_running()
+            || self.watch.is_running()
+            || self.export_state.is_running()
+            || self.sidecars.is_running()
+            || photo_work;
+        if is_busy {
+            self.show_error(
+                "Files were not moved",
+                &std::io::Error::other(
+                    "Wait for imports, watched folders, exports, sidecar writing, and photo loads to finish, then try again",
+                ),
+            );
+        }
+        !is_busy
+    }
+
     /// Apply the app-side cleanup and present the result of a trash action.
-    fn finish_trash(&mut self, mut report: TrashReport) {
+    pub(crate) fn finish_trash(&mut self, mut report: TrashReport) {
         let removed = std::mem::take(&mut report.removed);
         let moved_files = report.moved_files;
         let failed = report.failed.len();
@@ -1306,6 +1326,19 @@ impl LumenarkApp {
         }
         self.library.trash_failures = failures;
         self.library.trash_refresh_error = refresh_error;
+    }
+
+    /// Forget what is shown of photos that use another file now.
+    pub(crate) fn reload_changed_files(&mut self, ids: &[ImageId]) {
+        if ids.is_empty() {
+            return;
+        }
+        self.invalidate_pending_loads();
+        self.close_removed_photo(ids);
+        for id in ids {
+            self.library.thumbnails.invalidate(*id);
+        }
+        self.missing_files.check();
     }
 
     /// Close photos that are not in the library any more.

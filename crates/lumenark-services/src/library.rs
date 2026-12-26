@@ -341,6 +341,48 @@ impl Library {
         self.reload(catalog)
     }
 
+    /// Do what the user decided about similar photos, as one step that can be undone. The files stay
+    /// on disk.
+    ///
+    /// Each of `replaced` has the photo that stays, and the one whose file it uses from now on. That
+    /// one is removed. `removed` are photos that are removed without replacing another one. Virtual
+    /// copies share the file, so they are included. Returns all removed entries.
+    pub fn resolve_similar(
+        &mut self,
+        catalog: &Catalog,
+        replaced: &[(ImageId, ImageId)],
+        removed: &[ImageId],
+    ) -> Result<Vec<ImageId>, ServiceError> {
+        let mut files = Vec::new();
+        for (photo, other) in replaced {
+            let [photo, other] = [catalog.image(*photo)?, catalog.image(*other)?];
+            if !can_use_file_of(&photo, &other) {
+                return Err(ServiceError::DifferentKind(photo.path));
+            }
+            files.push((photo.path, other.path));
+        }
+        let removed = self.with_copies(removed);
+        let changes = catalog.resolve_similar(&files, &removed)?;
+        let gone = changes.iter().filter_map(|change| match change {
+            LibraryChange::Removed(ids) => Some(ids),
+            _ => None,
+        });
+        let gone = gone.flatten().copied().collect();
+        self.steps
+            .record(catalog, "Deciding about similar photos", changes, false);
+        self.reload(catalog)?;
+        Ok(gone)
+    }
+
+    /// These photos and all others with the same files.
+    pub fn with_copies(&self, ids: &[ImageId]) -> Vec<ImageId> {
+        let images = ids.iter().filter_map(|id| self.image(*id));
+        let paths: HashSet<_> = images.map(|image| &image.path).collect();
+        let images = self.images.iter();
+        let copies = images.filter(|image| paths.contains(&image.path));
+        copies.map(|image| image.id).collect()
+    }
+
     pub fn set_rating(
         &mut self,
         catalog: &Catalog,
@@ -1173,8 +1215,21 @@ fn remove<Id: Eq + Hash>(
     }
 }
 
+/// Whether a photo can use the file of a similar one, with the edits that it has.
+///
+/// The same edits look completely different for RAW files. The JPEG of a RAW photo belongs to its
+/// file, so it would not fit any more.
+pub fn can_use_file_of(photo: &ImageRef, other: &ImageRef) -> bool {
+    photo.format.is_same_kind(other.format)
+        && photo.path != other.path
+        && photo.companion.is_none()
+        && other.companion.is_none()
+}
+
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use lumenark_core::{CameraInfo, ImageFormat};
 
     use super::*;
@@ -1743,6 +1798,63 @@ mod tests {
         let state = read(library);
         assert_eq!(read(&Library::load(catalog).unwrap()), state);
         state
+    }
+
+    #[test]
+    fn test_decide_about_similar_photos() {
+        let catalog = Catalog::in_memory().unwrap();
+        let mut insert = |name: &str| {
+            let format = ImageFormat::from_extension(name.rsplit_once('.').unwrap().1).unwrap();
+            let image = ImageRef::new(name.into(), 60, 40, format, name.into());
+            catalog.insert_image(&image).unwrap();
+            image.id
+        };
+        let [small, large, sent, raw, other] = [
+            "/small.jpg",
+            "/large.png",
+            "/sent.jpg",
+            "/raw.nef",
+            "/other.jpg",
+        ]
+        .map(&mut insert);
+        let copy = catalog.create_variant(sent).unwrap().id;
+        let mut library = Library::load(&catalog).unwrap();
+        library.set_rating(&catalog, &[small], 5).unwrap();
+
+        // A RAW file needs other edits, and nothing else happens then.
+        let result = library.resolve_similar(&catalog, &[(small, raw)], &[sent]);
+        assert!(matches!(result, Err(ServiceError::DifferentKind(_))));
+        assert_eq!(library.images().len(), 6);
+
+        let removed = library
+            .resolve_similar(&catalog, &[(small, large)], &[sent])
+            .unwrap();
+        assert_eq!(
+            HashSet::from_iter(removed),
+            HashSet::from([large, sent, copy])
+        );
+        let image = library.image(small).unwrap();
+        assert_eq!(
+            (image.path.as_path(), image.rating),
+            (Path::new("/large.png"), 5)
+        );
+        let ids: HashSet<_> = library.images().iter().map(|image| image.id).collect();
+        assert_eq!(ids, HashSet::from([small, raw, other]));
+
+        let step = library.undo(&catalog).unwrap().unwrap();
+        assert_eq!(
+            HashSet::from_iter(step.restored),
+            HashSet::from([large, sent, copy])
+        );
+        assert_eq!(library.image(small).unwrap().path, Path::new("/small.jpg"));
+        assert_eq!(library.images().len(), 6);
+        let step = library.redo(&catalog).unwrap().unwrap();
+        assert_eq!((step.removed.len(), step.changed.len()), (3, 4));
+        assert_eq!(library.image(small).unwrap().path, Path::new("/large.png"));
+        assert_eq!(
+            library.name_of_undo(),
+            Some("Deciding about similar photos")
+        );
     }
 
     #[test]
