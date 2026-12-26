@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: "Contributing guide"
+    url: "https://github.com/Apertune-Dev/Lumenark/blob/main/.github/CONTRIBUTING.md"
+    about: "Learn how to report issues, join discussions, and contribute"
   - name: "Documentation & Roadmap"
     url: "https://github.com/Apertune-Dev/Lumenark/blob/main/docs/roadmap.md"
     about: "Check what's already planned or implemented before opening an issue"
