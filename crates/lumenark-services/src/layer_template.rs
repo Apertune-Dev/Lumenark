@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{
-    EditGraph, Geometry, ImageId, Layer, LayerId, LayerType, MaskImage, MaskShape,
+    EditGraph, Geometry, ImageId, Layer, LayerId, LayerType, MaskImage, MaskShape, PersonPart,
 };
 use lumenark_image::{Photo, Renderer, decode_image};
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,7 @@ use tracing::warn;
 use crate::error::ServiceError;
 use crate::history::History;
 use crate::mask_moves::for_each_mask;
+use crate::people::{FoundPeople, PeopleSearch};
 use crate::preset_store::{Preset, PresetStore};
 use crate::session::{ImageSession, SubjectSearch};
 use crate::validation::validate_template_edit_graph;
@@ -90,7 +91,8 @@ impl LayerTemplate {
         for_each_mask(&mut layers, &mut |mask| {
             for component in &mut mask.components {
                 map.apply(&mut component.shape);
-                if let MaskShape::Subject { image, .. } = &mut component.shape
+                if let MaskShape::Subject { image, .. } | MaskShape::People { image, .. } =
+                    &mut component.shape
                     && let Some(nothing) = no_subject()
                 {
                     *image = nothing;
@@ -381,7 +383,8 @@ fn validate_mask_images(
 ) -> Result<(), String> {
     match value {
         serde_json::Value::Object(object) => {
-            if object.get("type").and_then(serde_json::Value::as_str) == Some("subject") {
+            let kind = object.get("type").and_then(serde_json::Value::as_str);
+            if matches!(kind, Some("subject" | "people")) {
                 let image = object
                     .get("image")
                     .ok_or_else(|| "a subject mask has no image".to_string())?;
@@ -455,11 +458,14 @@ fn mask_u64(object: &serde_json::Map<String, serde_json::Value>, key: &str) -> R
         .ok_or_else(|| format!("a subject mask has no valid {key}"))
 }
 
+fn is_found(shape: &MaskShape) -> bool {
+    matches!(shape, MaskShape::Subject { .. } | MaskShape::People { .. })
+}
+
 fn has_subject(layers: &[Layer]) -> bool {
     layers.iter().any(|layer| {
         let mut shapes = layer.mask.iter().flat_map(|mask| &mask.components);
-        shapes.any(|component| matches!(component.shape, MaskShape::Subject { .. }))
-            || has_subject(layer.children())
+        shapes.any(|component| is_found(&component.shape)) || has_subject(layer.children())
     })
 }
 
@@ -467,10 +473,7 @@ fn needs_mask_check(layers: &[Layer]) -> bool {
     layers.iter().any(|layer| {
         let mut shapes = layer.mask.iter().flat_map(|mask| &mask.components);
         shapes.any(|component| {
-            matches!(
-                component.shape,
-                MaskShape::Brush { .. } | MaskShape::Subject { .. }
-            )
+            matches!(component.shape, MaskShape::Brush { .. }) || is_found(&component.shape)
         }) || needs_mask_check(layer.children())
     })
 }
@@ -577,6 +580,11 @@ impl MaskMap {
                     [a[0].max(b[0]), a[1].max(b[1])],
                 ];
             }
+            MaskShape::People { people, .. } => {
+                for face in people {
+                    *face = self.point(*face);
+                }
+            }
             MaskShape::LuminanceRange { .. }
             | MaskShape::ColorRange { .. }
             | MaskShape::AiSubject { .. }
@@ -590,9 +598,9 @@ impl MaskMap {
 pub enum MaskDoubt {
     /// It was painted by hand for another photo.
     Painted,
-    /// The subject was searched for at the same place.
+    /// The subject was searched for at the same place, or the people in the whole photo.
     FoundSubject,
-    /// There is no subject at that place. The layer is hidden, because it would change
+    /// There is no subject at that place, or no such people. The layer is hidden, because it would change
     /// the wrong part of the photo.
     MissingSubject,
 }
@@ -642,6 +650,7 @@ fn find_masks(
         photo,
         graph,
         found: Vec::new(),
+        people: None,
         doubts: Vec::new(),
     };
     finder.visit(&mut layers)?;
@@ -654,6 +663,7 @@ struct SubjectFinder<'a> {
     graph: &'a EditGraph,
     /// Several layers often have the same subject.
     found: Vec<([[f32; 2]; 2], Option<MaskShape>)>,
+    people: Option<FoundPeople>,
     doubts: Vec<(LayerId, MaskDoubt)>,
 }
 
@@ -664,15 +674,18 @@ impl SubjectFinder<'_> {
             if let Some(mask) = &mut layer.mask {
                 let mut failure = None;
                 mask.components.retain_mut(|component| {
-                    let area = match &component.shape {
+                    let found = match &component.shape {
                         MaskShape::Brush { .. } => {
                             doubt.get_or_insert(MaskDoubt::Painted);
                             return true;
                         }
-                        MaskShape::Subject { area, .. } => *area,
+                        MaskShape::Subject { area, .. } => self.subject(*area),
+                        MaskShape::People { parts, people, .. } => {
+                            self.people(parts.clone(), people.clone())
+                        }
                         _ => return true,
                     };
-                    match self.subject(area) {
+                    match found {
                         Ok(Some(shape)) => {
                             component.shape = shape;
                             if doubt != Some(MaskDoubt::MissingSubject) {
@@ -703,6 +716,26 @@ impl SubjectFinder<'_> {
             }
         }
         Ok(())
+    }
+
+    fn people(
+        &mut self,
+        parts: Vec<PersonPart>,
+        people: Vec<[f32; 2]>,
+    ) -> Result<Option<MaskShape>, ServiceError> {
+        let Some(photo) = self.photo else {
+            return Ok(None);
+        };
+        let found = match self.people.take() {
+            Some(found) => found,
+            None => PeopleSearch::new(Arc::clone(photo), self.graph).run()?,
+        };
+        let shape = self.people.insert(found).mask(parts, people);
+        match shape {
+            Ok(shape) => Ok(Some(shape)),
+            Err(ServiceError::NoPeople) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     fn subject(&mut self, area: [[f32; 2]; 2]) -> Result<Option<MaskShape>, ServiceError> {

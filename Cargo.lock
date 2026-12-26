@@ -3428,6 +3428,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lumenark-people"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "lumenark-core",
+ "lumenark-image",
+ "thiserror 2.0.21",
+ "tract-onnx",
+]
+
+[[package]]
 name = "lumenark-plugin"
 version = "0.1.0"
 dependencies = [
@@ -3468,6 +3479,7 @@ dependencies = [
  "lumenark-catalog",
  "lumenark-core",
  "lumenark-image",
+ "lumenark-people",
  "lumenark-plugin",
  "lumenark-tether",
  "mtp-rs",

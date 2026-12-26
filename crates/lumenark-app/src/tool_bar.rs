@@ -51,6 +51,7 @@ pub enum Icon {
     Brightness,
     Dropper,
     Subject,
+    People,
     Before,
     Compare,
     Grid,
@@ -176,6 +177,15 @@ impl LumenarkApp {
                 self.choose_tool(next);
             }
         }
+
+        let help = format!(
+            "Find people, and select their hair, skin, eyes, or other parts.\nAdds to the mask of \
+             the selected layer. If the background is selected, it creates a layer ({command}+Z \
+             removes it)."
+        );
+        let button = tool_button(ui, (Icon::People, "People"), false, has_names);
+        egui::Popup::menu(&button).show(|ui| self.ui_people_menu(ui));
+        button.on_hover_text(help);
 
         // Undo and redo, separated from the tools.
         ui.separator();
@@ -391,6 +401,7 @@ impl Icon {
                 painter.add(Shape::convex_polygon(bulb, color, Stroke::NONE));
             }
             Self::Subject => paint_subject(painter, rect, stroke),
+            Self::People => paint_people(painter, rect, stroke),
             Self::Before => {
                 let frame = Rect::from_min_max(at(1.5, 3.0), at(16.5, 15.0));
                 let left = Rect::from_min_max(frame.min, at(9.0, 15.0));
@@ -544,6 +555,25 @@ fn paint_subject(painter: &Painter, rect: Rect, stroke: Stroke) {
         let inward = |side: f32| if side < 9.0 { 3.5 } else { -3.5 };
         line(&[(x + inward(x), y), (x, y), (x, y + inward(y))]);
     }
+}
+
+/// Two people next to each other.
+fn paint_people(painter: &Painter, rect: Rect, stroke: Stroke) {
+    let at = |(x, y): (f32, f32)| rect.min + vec2(x, y) * (rect.width() / 18.0);
+    let line = |points: &[(f32, f32)]| {
+        let points = points.iter().copied().map(at).collect();
+        painter.add(Shape::line(points, stroke));
+    };
+    painter.circle_stroke(at((6.5, 5.5)), 3.0, stroke);
+    line(&[(1.0, 15.5), (2.5, 11.5), (10.5, 11.5), (12.0, 15.5)]);
+    line(&[
+        (11.5, 3.0),
+        (13.5, 3.5),
+        (14.0, 5.5),
+        (13.0, 7.5),
+        (11.5, 8.0),
+    ]);
+    line(&[(13.5, 11.0), (15.5, 11.5), (17.0, 15.5)]);
 }
 
 /// The corners of a photo with an area in the middle.

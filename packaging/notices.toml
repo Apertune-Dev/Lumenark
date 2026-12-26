@@ -26,6 +26,18 @@ files = [
     "assets/lensfun/README.md",
 ]
 
+[[assets]]
+name = "MediaPipe models that find people"
+path = "assets/people/parts.onnx"
+license = "Apache-2.0"
+source = "https://ai.google.dev/edge/mediapipe"
+attribution = "BlazeFace, Face Mesh V2, and Multiclass Segmentation are by Google."
+notes = "Also applies to assets/people/faces.onnx and assets/people/landmarks.onnx. Converted from TensorFlow Lite to ONNX with half precision, see assets/people/README.md."
+files = [
+    "assets/people/LICENSE-MediaPipe.txt",
+    "assets/people/README.md",
+]
+
 # These notices need explicit paths or a reviewed legacy encoding. Keep exact crate
 # versions and paths explicit. Other harvested source paths are validated and
 # emitted automatically with crate-relative provenance.
@@ -139,6 +151,7 @@ crates = [
     "lumenark-image 0.1.0",
     "lumenark-mcp 0.1.0",
     "lumenark-pen 0.1.0",
+    "lumenark-people 0.1.0",
     "lumenark-plugin 0.1.0",
     "lumenark-screen 0.1.0",
     "lumenark-services 0.1.0",

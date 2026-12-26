@@ -118,6 +118,12 @@ pub enum ServiceError {
     #[error("No subject stands out there. Draw the box closer around it, or use the brush")]
     NoSubject,
 
+    #[error("This was not found in the photo. People have to be big enough and visible")]
+    NoPeople,
+
+    #[error(transparent)]
+    People(#[from] lumenark_people::PeopleError),
+
     #[error("The template cannot be used: {0}")]
     Template(lumenark_core::CoreError),
 

@@ -93,6 +93,7 @@ safe Rust wrappers but are flagged below.
 | Local ONNX inference | `tract-onnx` 0.23.12 | MIT OR Apache-2.0 | Pure-Rust ONNX runtime. Source: https://github.com/sonos/tract. License does not restrict commercial use of user output |
 | GPU backend for tract | `tract-wgpu` 0.23.12 | MIT OR Apache-2.0 | Alpha wgpu 31 backend for Vulkan/Metal/DX12, independent of the app's wgpu 30 renderer. Source: https://github.com/sonos/tract. License does not restrict commercial use of user output |
 | ONNX Runtime | `ort` | MIT (bindings) | Broader model zoo, C++ runtime ⚠️ |
+| Models that find people | MediaPipe BlazeFace (Full Range), Face Mesh V2, and Multiclass Segmentation in `assets/people/` | Apache-2.0 | 11.7 MB, built into the app (ADR-045). By Google, converted to ONNX. Sources, model cards, and hashes: `assets/people/README.md`. The license does not restrict commercial use of user output |
 | ONNX test fixtures (dev only) | `prost` 0.14 | Apache-2.0 | Generates tiny identity and ×2 ONNX models in tests; no model weights. Source: https://github.com/tokio-rs/prost. License does not restrict commercial use of user output |
 | LLM client (Ollama) | `ollama-rs` | MIT | Local LLM server client |
 | HTTP client (hosted APIs and explicit model downloads) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible, Ollama (localhost), and curated user-initiated model downloads. rustls-tls, no OpenSSL; chunked `Response::chunk` without the optional `stream` feature |

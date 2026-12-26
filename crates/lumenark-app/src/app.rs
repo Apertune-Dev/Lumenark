@@ -38,6 +38,7 @@ use crate::loupe::Loupe;
 use crate::mask_tools::{CanvasTool, MaskTools, picked_position};
 use crate::missing_files::MissingFiles;
 use crate::pen::is_finger;
+use crate::people_tool::PeopleTool;
 use crate::plugin_window::PluginWindow;
 use crate::preview::PreviewTexture;
 use crate::repair_search::RepairSharing;
@@ -194,6 +195,7 @@ pub struct LumenarkApp {
     pub(crate) adjustment_tools: AdjustmentTools,
     /// Tools for editing masks on the canvas.
     pub(crate) mask_tools: MaskTools,
+    pub(crate) people: PeopleTool,
     pub(crate) pen_trial: crate::pen_settings::PenTrial,
     /// Crop and rotation of the photo.
     pub(crate) crop_tool: CropTool,
@@ -314,6 +316,7 @@ impl LumenarkApp {
             layer_thumbnails: crate::layer_thumbnails::LayerThumbnailCache::new(),
             adjustment_tools: AdjustmentTools::default(),
             mask_tools: MaskTools::default(),
+            people: PeopleTool::default(),
             pen_trial: Default::default(),
             crop_tool: CropTool::default(),
             repair_tool: RepairTool::default(),
@@ -534,6 +537,7 @@ impl LumenarkApp {
                 TaskResult::SidecarsSaved(result) => self.finish_saving_sidecars(result),
                 TaskResult::Devices(result) => self.show_devices(result),
                 TaskResult::Subject { target, result } => self.finish_subject(target, result),
+                TaskResult::People { image, result } => self.finish_people(ctx, image, result),
                 TaskResult::Upright { id, result } => self.finish_upright(id, result),
                 TaskResult::Repairs { id, result } => self.finish_repair_search(id, result),
                 TaskResult::RepairsCopied(result) => self.finish_repair_copies(result),
