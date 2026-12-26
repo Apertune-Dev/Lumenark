@@ -110,6 +110,9 @@ pub struct StoredImportOptions {
     /// What new photos look like. Only a shortcut, so that nobody misses unusable ones.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub perceptual_hashes: Vec<StoredPerceptualHash>,
+    /// New photos that the user keeps next to each other.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_together: Vec<Vec<StoredPath>>,
 }
 
 /// What the content of a file looks like.
@@ -498,6 +501,11 @@ impl StoredImportOptions {
             keywords: options.keywords.clone(),
             duplicates,
             perceptual_hashes,
+            kept_together: comparison
+                .kept_together
+                .iter()
+                .map(|group| group.iter().map(|path| path.as_path().into()).collect())
+                .collect(),
         }
     }
 
@@ -528,6 +536,9 @@ impl StoredImportOptions {
                 .filter_map(|stored| Some((stored.file_hash.clone(), stored.read()?)))
                 .collect(),
             kept_with: kept_with.collect(),
+            kept_together: (self.kept_together.iter())
+                .map(|group| group.iter().map(|path| path.0.clone()).collect())
+                .collect(),
         };
         ImportOptions {
             source,

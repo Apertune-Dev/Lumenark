@@ -18,6 +18,7 @@ use crate::app::LumenarkApp;
 use crate::import::{ImportSettings, ui_files};
 use crate::import_duplicates::{Choice, Review};
 use crate::import_presets::NewPhotoChoice;
+use crate::import_similar::{NewGroup, NewReview};
 use crate::library_sidebar::{Node, NodeTree};
 use crate::library_view::{
     FOOTER, GridLayout, file_count, paint_badge, paint_no_preview, paint_pair_badge, paint_texture,
@@ -40,6 +41,8 @@ pub(crate) struct Item {
     has_failed: bool,
     /// Whether the scan still looks for similar photos.
     is_comparing: bool,
+    /// Number of the group with similar new photos.
+    pub group: Option<usize>,
     /// When it was last shown.
     last_use: u64,
 }
@@ -48,6 +51,8 @@ pub(crate) struct Item {
 #[derive(Default)]
 pub(crate) struct PhotoList {
     pub items: Vec<Item>,
+    /// Photos that look similar to each other.
+    pub groups: Vec<NewGroup>,
     /// Positions of photos that match the filter.
     visible: Vec<usize>,
     only_new: bool,
@@ -74,6 +79,7 @@ impl PhotoList {
             texture: None,
             has_failed: false,
             is_comparing: false,
+            group: None,
             last_use: 0,
         });
         let mut list = Self {
@@ -90,15 +96,23 @@ impl PhotoList {
         self.format.is_none_or(|f| f == item.candidate.format)
     }
 
+    /// Whether the photo matches the filter.
+    pub fn is_visible(&self, item: &Item) -> bool {
+        // The user wants to import a duplicate after choosing what to do with it.
+        let is_new = item.candidate.is_imported != Some(true) || item.resolution.is_some();
+        (is_new || !self.only_new) && self.has_format(item)
+    }
+
     pub fn apply_filter(&mut self) {
-        let is_visible = |item: &Item| {
-            // The user wants to import a duplicate after choosing what to do with it.
-            let is_new = item.candidate.is_imported != Some(true) || item.resolution.is_some();
-            (is_new || !self.only_new) && self.has_format(item)
-        };
         let items = self.items.iter().enumerate();
-        let visible = items.filter(|(_, item)| is_visible(item));
+        let visible = items.filter(|(_, item)| self.is_visible(item));
         self.visible = visible.map(|(index, _)| index).collect();
+    }
+
+    #[cfg(test)]
+    pub fn show_format(&mut self, format: Option<ImageFormat>) {
+        self.format = format;
+        self.apply_filter();
     }
 
     /// Select or deselect everything that the user sees.
@@ -272,6 +286,8 @@ pub(crate) struct ImportView {
     pub photos: PhotoList,
     /// Open while the user compares photos with those of the library.
     pub review: Option<Review>,
+    /// Open while the user compares new photos with each other.
+    pub new_review: Option<NewReview>,
     unsupported: usize,
     failed: Vec<FailedFile>,
     /// Photos of the library that similar ones cannot be found for yet.
@@ -329,6 +345,7 @@ impl ImportView {
                     item.candidate.matches = matches;
                     item.is_comparing = false;
                 }
+                ScanUpdate::Grouped { groups } => self.photos.set_groups(groups),
                 ScanUpdate::Thumbnail { index, image } => {
                     let item = &mut self.photos.items[index];
                     item.has_failed = image.is_none();
@@ -462,7 +479,7 @@ impl ImportView {
         ui: &mut egui::Ui,
         settings: &mut ImportSettings,
         width: &mut f32,
-    ) -> Option<usize> {
+    ) -> Option<Comparison> {
         let mut compared = None;
         let photos = &mut self.photos;
         ui.horizontal_wrapped(|ui| {
@@ -511,7 +528,18 @@ impl ImportView {
                      replace the photo in the library, or to keep both",
                 );
                 if button.clicked() {
-                    compared = Some(*first);
+                    compared = Some(Comparison::Library(*first));
+                }
+            }
+            if let Some((count, first)) = photos.similar_new() {
+                let count = photo_count(count);
+                let text = egui::RichText::new(format!("Compare {count} with each other…"));
+                let button = ui.button(text.strong()).on_hover_text(
+                    "These new photos look similar, like copies or photos of a burst. Choose which \
+                     ones to import",
+                );
+                if button.clicked() {
+                    compared = Some(Comparison::New(first));
                 }
             }
             let (shown, all) = (photos.visible.len(), photos.items.len());
@@ -552,7 +580,7 @@ impl ImportView {
     }
 
     /// Render the photos. Returns the one to compare if the user wants that.
-    fn ui_grid(&mut self, ui: &mut egui::Ui, cell_width: f32) -> Option<usize> {
+    fn ui_grid(&mut self, ui: &mut egui::Ui, cell_width: f32) -> Option<Comparison> {
         if self.photos.visible.is_empty() {
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() * 0.35);
@@ -587,19 +615,32 @@ impl ImportView {
                     shown.push(index);
                     let rect = layout.rect(origin, position);
                     let item = &photos.items[index];
-                    let (response, badge) = ui_photo(ui, item, index, rect);
+                    let new_badge = photos.new_badge(index);
+                    let (response, badge) = ui_photo(ui, item, index, rect, new_badge);
                     if response.clicked() {
                         clicked = Some(index);
                     }
-                    if !item.is_duplicate() {
+                    if !item.is_duplicate() && new_badge.is_none() {
                         continue;
                     }
-                    if badge.is_some_and(|badge| ui_badge_button(ui, badge, index)) {
-                        compared = Some(index);
+                    let (comparison, hint) = if item.is_duplicate() {
+                        (Comparison::Library(index), "Compare with the library")
+                    } else {
+                        (Comparison::New(index), "Compare with similar new photos")
+                    };
+                    if badge.is_some_and(|badge| ui_badge_button(ui, badge, index, hint)) {
+                        compared = Some(comparison);
                     }
                     response.context_menu(|ui| {
+                        let button = egui::Button::new("Compare with similar new photos…");
+                        if new_badge.is_some() && ui.add(button).clicked() {
+                            compared = Some(Comparison::New(index));
+                        }
+                        if !item.is_duplicate() {
+                            return;
+                        }
                         if ui.button("Compare with the library…").clicked() {
-                            compared = Some(index);
+                            compared = Some(Comparison::Library(index));
                         }
                         ui.separator();
                         for choice in Choice::ALL {
@@ -626,8 +667,16 @@ impl ImportView {
     }
 }
 
-/// Let the user click the badge of a duplicate, which is on top of the photo.
-fn ui_badge_button(ui: &egui::Ui, badge: Rect, index: usize) -> bool {
+/// What the user wants to compare a photo with.
+#[derive(Clone, Copy)]
+enum Comparison {
+    Library(usize),
+    /// Similar new photos.
+    New(usize),
+}
+
+/// Let the user click the badge of a photo to compare, which is on top of the photo.
+fn ui_badge_button(ui: &egui::Ui, badge: Rect, index: usize, hint: &str) -> bool {
     let id = ui.scope_id().with((index, "badge"));
     let response = ui.interact(badge, id, Sense::click());
     if response.hovered() {
@@ -636,15 +685,17 @@ fn ui_badge_button(ui: &egui::Ui, badge: Rect, index: usize) -> bool {
         painter.rect_stroke(badge, 3.0, stroke, egui::StrokeKind::Outside);
     }
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.on_hover_text("Compare with the library").clicked()
+    response.on_hover_text(hint).clicked()
 }
 
-/// Render one photo of the grid. Also returns where it says that the library may have it.
+/// Render one photo of the grid. Also returns where it says that the library may have it, or
+/// `new_badge`.
 fn ui_photo(
     ui: &egui::Ui,
     item: &Item,
     index: usize,
     rect: Rect,
+    new_badge: Option<(&'static str, Color32)>,
 ) -> (egui::Response, Option<Rect>) {
     let name = item.candidate.name();
     let response = ui.interact(rect, ui.scope_id().with(index), Sense::click());
@@ -696,7 +747,8 @@ fn ui_photo(
         Some(item.duplicate_badge())
     } else {
         let is_imported = item.candidate.is_imported == Some(true);
-        is_imported.then_some(("In library", Color32::WHITE))
+        let in_library = is_imported.then_some(("In library", Color32::WHITE));
+        in_library.or(new_badge)
     };
     let badge = badge.map(|(text, color)| {
         let (corner, align) = (area.right_top(), Align2::RIGHT_TOP);
@@ -911,6 +963,8 @@ impl LumenarkApp {
             });
         if view.review.is_some() {
             self.ui_import_review(ui);
+        } else if view.new_review.is_some() {
+            self.ui_new_review(ui);
         } else {
             let cell_width = &mut self.library.cell_width;
             let mut compared = None;
@@ -921,10 +975,15 @@ impl LumenarkApp {
             });
             let central = egui::CentralPanel::default();
             let clicked = central.show(ui, |ui| view.ui_grid(ui, *cell_width));
-            if let Some(index) = compared.or(clicked.inner)
-                && let Some(catalog) = &self.catalog
-            {
-                view.review = Some(Review::new(catalog, &view.photos, index));
+            match compared.or(clicked.inner) {
+                Some(Comparison::Library(index)) => {
+                    let catalog = self.catalog.as_ref();
+                    view.review = catalog.map(|catalog| Review::new(catalog, &view.photos, index));
+                }
+                Some(Comparison::New(index)) => {
+                    view.new_review = NewReview::new(&mut view.photos, index);
+                }
+                None => {}
             }
         }
         let Some(view) = &mut self.import.view else {
@@ -958,7 +1017,7 @@ impl LumenarkApp {
         }
         view.scanned.clone_from(&source);
         view.photos = PhotoList::default();
-        view.review = None;
+        (view.review, view.new_review) = (None, None);
         (view.error, view.is_searching) = (None, false);
         (view.unsupported, view.failed) = (0, Vec::new());
         (view.without_hash, view.looks) = (0, HashMap::new());
@@ -1011,11 +1070,15 @@ impl LumenarkApp {
             let action = item.resolution.clone().filter(|_| item.is_selected)?;
             Some((item.candidate.path.clone(), action))
         });
-        let duplicates: HashMap<_, _> = duplicates.collect();
+        let mut duplicates: HashMap<_, _> = duplicates.collect();
         let comparison = ImportComparison {
             perceptual_hashes: view.looks.clone(),
             kept_with: view.photos.kept_with(&duplicates),
+            kept_together: view.photos.kept_together(),
         };
+        for path in view.photos.kept_identical() {
+            duplicates.entry(path).or_insert(DuplicateAction::KeepBoth);
+        }
         let copies_files = settings.copies_files || view.is_on_camera();
         let destination = Destination {
             path: settings.destination.trim().into(),

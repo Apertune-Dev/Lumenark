@@ -29,3 +29,9 @@
 - [x] Remember which similar photos the user keeps, with undo, and show them again on request
 - [x] Tell undecided photos from kept ones, and keep a whole group at once
 - [x] Store what new photos look like with the import
+
+## 5. Compare new photos with each other
+
+- [x] Groups of similar and identical new photos in the scan, without another decoding
+- [x] Decide about each one side by side before the import
+- [x] Remember photos that are kept together, also if the import continues later

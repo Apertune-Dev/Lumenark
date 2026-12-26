@@ -58,6 +58,7 @@ impl Setup {
                     ("black".into(), None),
                 ]),
                 kept_with: HashMap::from([(path("card/a.png"), vec![path("old.png")])]),
+                kept_together: vec![vec![path("card/a.png"), path("card/b.png")]],
             },
         }
     }
@@ -108,6 +109,7 @@ fn test_missing_or_unusable_comparison() {
     let mut json = serde_json::to_value(&stored).unwrap();
     let options = json.as_object_mut().unwrap();
     options.remove("perceptual_hashes").unwrap();
+    options.remove("kept_together").unwrap();
     for duplicate in options["duplicates"].as_array_mut().unwrap() {
         duplicate.as_object_mut().unwrap().remove("kept_with");
     }
