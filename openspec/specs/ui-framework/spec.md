@@ -386,6 +386,11 @@ direction from the center SHALL be the hue, and the distance the saturation.
 The Color tab SHALL show a swatch for each range of the color mixer, and sliders for the selected
 one. Changed ranges SHALL be marked.
 
+#### Scenario: Another range
+- **WHEN** a user changes the saturation of one color and then clicks the swatch of another
+- **THEN** the sliders SHALL show the values of the other color
+- **THEN** the swatch of the first color SHALL be marked as changed
+
 ### Requirement: Repair Tool
 
 The tool bar SHALL have a tool for repairs (Q). While it is active, all repairs SHALL be shown as

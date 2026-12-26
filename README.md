@@ -91,6 +91,7 @@ All normative requirements live in [`openspec/specs/`](openspec/specs/):
 | MCP server | [`mcp-server`](openspec/specs/mcp-server/spec.md) |
 | Export | [`export`](openspec/specs/export/spec.md) |
 | Presets | [`presets`](openspec/specs/presets/spec.md) |
+| Plugins | [`plugins`](openspec/specs/plugins/spec.md) |
 
 For the headless `rmcp` server, its tools, safety model, and current phase
 boundaries, see the [MCP server guide](docs/mcp-server.md).

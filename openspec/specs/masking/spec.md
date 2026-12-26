@@ -116,6 +116,11 @@ sky regions in landscape photos.
 The system SHALL provide AI-powered background detection that generates a mask
 covering everything except the main subject.
 
+#### Scenario: Select the background
+- **WHEN** a user selects the background of a photo with a clear subject
+- **THEN** the mask SHALL cover the photo without the subject
+- **THEN** the mask SHALL be editable like any manual mask
+
 ### Requirement: Mask as Layer Attachment
 
 Masks SHALL NOT exist independently — every mask SHALL be attached to exactly

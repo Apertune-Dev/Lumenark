@@ -122,10 +122,23 @@ graph, not as destructive pixel operations.
 AI capabilities SHALL be exposed as MCP tools, respecting the same per-capability
 provider routing as the desktop UI. See `mcp-server` spec.
 
+#### Scenario: Same provider as in the application
+- **WHEN** an MCP client uses an AI capability for which the user chose a provider
+- **THEN** that provider SHALL process the request
+
+#### Scenario: No provider chosen
+- **WHEN** an MCP client uses an AI capability without a provider
+- **THEN** the tool SHALL return an error
+- **THEN** no other provider SHALL be used instead
+
 ### Requirement: No Telemetry
 
 AI operations SHALL NOT transmit usage data, image data, or metadata to any
 party other than the explicitly configured provider for that operation.
+
+#### Scenario: Local provider
+- **WHEN** a provider that runs on the computer processes a photo
+- **THEN** nothing about the photo or the operation SHALL be sent to another computer
 
 ### Requirement: Cancellation
 

@@ -174,6 +174,19 @@ progress reporting, cancellation, and retry-on-failure.
 The system SHALL support exporting to: a chosen folder, a subfolder hierarchy
 mirroring the catalog structure, or the same folder as the original.
 
+#### Scenario: Chosen folder
+- **WHEN** a user chooses a folder and starts the export
+- **THEN** all exported files SHALL be written to this folder
+
+#### Scenario: Structure of the catalog
+- **WHEN** a user exports photos of several virtual folders and chooses to keep the structure
+- **THEN** each file SHALL be written to a subfolder named like the virtual folder of its photo
+
+#### Scenario: Folder of the original
+- **WHEN** a user exports photos to the folders of their originals
+- **THEN** each file SHALL be written next to its original
+- **THEN** no original SHALL be overwritten
+
 ### Requirement: Non-Destructive Export
 
 Export SHALL NEVER overwrite original files. If an export path collides with

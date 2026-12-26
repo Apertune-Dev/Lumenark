@@ -763,10 +763,19 @@ and to selected photos on request.
 The system SHALL read descriptions of photos that were added by versions without them, without
 blocking the window and without changing anything that the user entered.
 
+#### Scenario: Title of the user
+- **WHEN** a photo without a read description has a title that the user entered, and its file has another title and a creator
+- **THEN** the title of the user SHALL stay
+- **THEN** the creator SHALL be read from the file
+
 ### Requirement: Search in Descriptions
 
 The search of the Library and rules of smart folders SHALL find words in titles, captions, creators,
 and copyright, in addition to file names and keywords.
+
+#### Scenario: Word in a caption
+- **WHEN** a user searches for a word that only the caption of a photo contains
+- **THEN** the photo SHALL be found
 
 ### Requirement: Combine RAW and JPEG Photos
 

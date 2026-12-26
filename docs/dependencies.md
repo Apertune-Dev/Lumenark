@@ -16,11 +16,9 @@ safe Rust wrappers but are flagged below.
 |---|---|---|---|
 | UI framework | `egui` / `eframe` | MIT OR Apache-2.0 | **CONFIRMED** — see `ui-framework-decision.md` |
 | Dockable panels | `egui_dock` (`serde`) | MIT | Panel layout system. The feature stores the layout |
-| Extra widgets | `egui_extras` | MIT OR Apache-2.0 | Tables, spinners, date picker |
 | Windows with a high dynamic range | `egui-wgpu` with changes, in `vendor/egui-wgpu/` | MIT OR Apache-2.0 | A copy, because `egui` only has windows with 8 bits (ADR-037). Update it together with `egui` |
 | Dynamic range of screens on Wayland | `wayland-client`, `wayland-protocols` | MIT | Already used by `winit`. Pure Rust |
 | Native file dialogs | `rfd` | MIT | Async, cross-platform |
-| Global hotkeys | `global-hotkey` | Apache-2.0 | System-wide shortcuts (optional) |
 
 ## Image Processing & Rendering
 
@@ -30,21 +28,18 @@ safe Rust wrappers but are flagged below.
 | Shader parameters | `bytemuck` | Zlib OR Apache-2.0 OR MIT | Typed data to GPU buffers |
 | Waiting for GPU setup | `pollster` | Apache-2.0 OR MIT | Runs `wgpu` async calls without a runtime |
 | Image types & basic ops | `image` | MIT OR Apache-2.0 | Decode/encode JPEG, PNG, WebP, TIFF, AVIF, etc. |
-| AVIF encoding (via `image`) | `ravif` + `rav1e` | BSD-3-Clause / BSD-2-Clause | Pure-Rust AVIF encoder. Pulled in by the `avif` feature of `image`. 8-bit encode only. Lumenark adds the ICC profile, and uses `rav1e` with `avif-serialize` (BSD-3-Clause) directly for 10 bits and HDR (ADR-037) |
+| AVIF encoding (via `image`) | `ravif` + `rav1e` + `avif-serialize` | BSD-3-Clause / BSD-2-Clause / BSD-3-Clause | Pure-Rust AVIF encoder. Pulled in by the `avif` feature of `image`. 8-bit encode only. Lumenark adds the ICC profile, and uses `rav1e` with `avif-serialize` (BSD-3-Clause) directly for 10 bits and HDR (ADR-037) |
 | 16-bit floating point | `half` | MIT OR Apache-2.0 | Pixels of photos (ADR-018). Also used by `wgpu` |
 | RAW decoding | `flashraw` (`jpegxl`, `rayon`, `simd`) | MIT OR Apache-2.0 | Decodes and develops RAW files. Pure Rust (ADR-016). `jpegxl` adds `jxl-oxide` (MIT OR Apache-2.0) for newer Apple ProRAW files |
 | AVIF decoding | `rav1d` (no assembler code) | BSD-2-Clause | Port of `dav1d` to Rust (ADR-040). The assembler code is twice as fast, but every computer that builds the app would need `nasm` |
 | HEIC decoding on Linux | libheif 1.13 or newer, loaded with `libloading` | LGPLv3 (libheif) ⚠️, ISC (`libloading`) | Not linked and not shipped. Users install it, with a decoder for HEVC (ADR-040) |
 | HEIC decoding on macOS and Windows | `objc2-image-io`, `objc2-core-foundation`; `windows` | Zlib OR Apache-2.0 OR MIT; MIT OR Apache-2.0 | Decoders of the system: ImageIO, and the Windows Imaging Component. Same versions as in `wgpu` |
-| Color science | `palette` | MIT OR Apache-2.0 | Color spaces, conversions, LAB/LCH |
 | ICC profiles | `moxcms` | BSD-3-Clause OR Apache-2.0 | Color management in pure Rust (ADR-019). Also used by `image` |
 | TIFF export | `tiff` (no features) | MIT | `image` cannot write EXIF data to TIFF files |
 | CMYK JPEG export | `jpeg-encoder` | (MIT OR Apache-2.0) AND IJG | `image` cannot write CMYK. Pure Rust. This software is based in part on the work of the Independent JPEG Group, see `NOTICE` |
 | WebP export | `image-webp` | MIT OR Apache-2.0 | `image` cannot write XMP to WebP files. Already used by `image` |
 | Lens database | Data of Lensfun in `assets/lensfun/` | CC BY-SA 3.0 | Distortion, color fringes, vignetting. The library (LGPL) is not used (ADR-021) |
 | Reading the lens database, and compressing files in backups (`flate2`) | `roxmltree`, `flate2` | MIT OR Apache-2.0 | XML and gzip, pure Rust. Already used by other dependencies |
-| Fast resize | `fast_image_resize` | MIT OR Apache-2.0 | SIMD-optimized resizing |
-| Blur / convolution | `imgproc` / custom wgpu | MIT OR Apache-2.0 | GPU-accelerated preferred |
 | Font rasterization (watermarks) | `ab_glyph` | Apache-2.0 | Pure-Rust glyph rasterization for text watermarks on export |
 | Watermark font | Roboto Regular in `assets/fonts/` | Apache-2.0 | Bundled via `include_bytes!` so rendering is identical on every platform. (c) Google; see `assets/fonts/LICENSE-Roboto.txt` |
 
@@ -53,8 +48,6 @@ safe Rust wrappers but are flagged below.
 | Need | Crate | License | Notes |
 |---|---|---|---|
 | Catalog database | `rusqlite` (bundled) | MIT | SQLite — self-contained catalog file |
-| Async DB alternative | `sqlx` | MIT OR Apache-2.0 | If async DB access is preferred |
-| DB migrations | `refinery` or `sqlx migrate` | MIT OR Apache-2.0 | Schema versioning |
 | Serialization | `serde` + `serde_json` | MIT OR Apache-2.0 | Edit graphs, settings, presets |
 | XMP sidecars | `roxmltree` + custom | MIT OR Apache-2.0 | Finds properties. Only their text is replaced, so content of other applications stays |
 | EXIF | `kamadak-exif` | BSD-2-Clause | Reads the capture time. Pure Rust |
@@ -81,7 +74,7 @@ safe Rust wrappers but are flagged below.
 | Freeing memory of libgphoto2 | `libc` | MIT OR Apache-2.0 | Not on Windows. Already used by other dependencies |
 | Colors of screens on Windows | `windows-sys` | MIT OR Apache-2.0 | ADR-034, ADR-035. Already used by other dependencies |
 | Colors of screens on X11 | `x11rb` | MIT OR Apache-2.0 | ADR-035. Already used by `winit` |
-| Pens of drawing tablets on Wayland | `wayland-client`, `wayland-protocols`, `smithay-client-toolkit`, `raw-window-handle`, `rustix` | MIT, Apache-2.0, Zlib | ADR-043. All already used by `winit`. `wayland-server` (MIT) is used in tests only |
+| Pens of drawing tablets on Wayland | `wayland-client`, `wayland-protocols`, `smithay-client-toolkit`, `raw-window-handle`, `rustix`; `wayland-server` (tests only) | MIT, Apache-2.0, Zlib | ADR-043. All already used by `winit`. `wayland-server` (MIT) is used in tests only |
 | Display P3 on macOS | `objc2`, `objc2-app-kit`, `objc2-core-graphics`, `objc2-foundation`, `objc2-quartz-core` | MIT, or Zlib OR Apache-2.0 OR MIT | ADR-035. Already used by `wgpu` and others |
 | Async runtime | `tokio` | MIT | All async I/O |
 
@@ -89,18 +82,13 @@ safe Rust wrappers but are flagged below.
 
 | Need | Crate | License | Notes |
 |---|---|---|---|
-| Local inference (pure Rust) | `candle` | MIT OR Apache-2.0 | Hugging Face's Rust ML framework — local models |
 | Local ONNX inference | `tract-onnx` 0.23.12 | MIT OR Apache-2.0 | Pure-Rust ONNX runtime. Source: https://github.com/sonos/tract. License does not restrict commercial use of user output |
 | GPU backend for tract | `tract-wgpu` 0.23.12 | MIT OR Apache-2.0 | Alpha wgpu 31 backend for Vulkan/Metal/DX12, independent of the app's wgpu 30 renderer. Source: https://github.com/sonos/tract. License does not restrict commercial use of user output |
-| ONNX Runtime | `ort` | MIT (bindings) | Broader model zoo, C++ runtime ⚠️ |
 | Models that find people | MediaPipe BlazeFace (Full Range), Face Mesh V2, and Multiclass Segmentation in `assets/people/` | Apache-2.0 | 11.7 MB, built into the app (ADR-045). By Google, converted to ONNX. Sources, model cards, and hashes: `assets/people/README.md`. The license does not restrict commercial use of user output |
 | ONNX test fixtures (dev only) | `prost` 0.14 | Apache-2.0 | Generates tiny identity and ×2 ONNX models in tests; no model weights. Source: https://github.com/tokio-rs/prost. License does not restrict commercial use of user output |
-| LLM client (Ollama) | `ollama-rs` | MIT | Local LLM server client |
 | HTTP client (hosted APIs and explicit model downloads) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible, Ollama (localhost), and curated user-initiated model downloads. rustls-tls, no OpenSSL; chunked `Response::chunk` without the optional `stream` feature |
 | Base64 encoding | `base64` | MIT OR Apache-2.0 | Image encoding for vision model requests; MCP image/resource usage is listed below |
 | Async trait macros | `async-trait` | MIT OR Apache-2.0 | Provider trait objects |
-| Tokenizers | `tokenizers` | Apache-2.0 | For local LLM providers |
-| OS keychain | `keyring` | MIT OR Apache-2.0 | Secure API key storage |
 | Cancellation tokens | `tokio-util` | MIT | CancellationToken for AI operation cancellation |
 
 ## MCP Server
@@ -128,15 +116,25 @@ safe Rust wrappers but are flagged below.
 |---|---|---|---|
 | Logging | `tracing` + `tracing-subscriber` | MIT | Structured, async-aware logging |
 | Error handling (lib) | `thiserror` | MIT OR Apache-2.0 | Typed errors in libraries |
-| Error handling (app) | `anyhow` | MIT OR Apache-2.0 | Application-level error propagation |
-| CLI parsing | `clap` | MIT OR Apache-2.0 | CLI frontend + developer tools |
-| Config | `config` or `figment` | MIT OR Apache-2.0 | Layered configuration (file + env + defaults) |
 | Directories | `directories` | MIT OR Apache-2.0 | Platform-correct config/cache paths |
 | UUID | `uuid` | MIT OR Apache-2.0 | Image IDs, job IDs |
 | Date/time | `chrono` | MIT OR Apache-2.0 | EXIF dates, catalog timestamps |
 | Same file under another path | `same-file` | Unlicense OR MIT | Export protection, model-download identity checks, and MCP lock identities: detects links, hard-link aliases, and replacements on all platforms without unsafe code |
 | Windows executable icon (build only) | `winresource` | MIT | Build dependency. Embeds `assets/icons/windows/lumenark.ico`; does nothing on other targets |
 | Cancellation | `tokio-util` | MIT | CancellationToken for async ops |
+
+## Reviewed for planned features
+
+The code does not use these. Their licenses fit, so a change that needs one can choose it. Move its row to a table above
+when it is added.
+
+| Need | Crate | License | Notes |
+|---|---|---|---|
+| Extra widgets | `egui_extras` | MIT OR Apache-2.0 | Tables, spinners, date picker |
+| Local inference (pure Rust) | `candle` | MIT OR Apache-2.0 | Hugging Face's Rust ML framework. `tract` runs local models today |
+| ONNX Runtime | `ort` | MIT (bindings) | Broader model zoo, C++ runtime ⚠️. `tract` runs local models today |
+| OS keychain | `keyring` | MIT OR Apache-2.0 | API keys of hosted AI providers |
+| CLI parsing | `clap` | MIT OR Apache-2.0 | For `lumenark-cli` |
 
 ## Licensing Notes
 

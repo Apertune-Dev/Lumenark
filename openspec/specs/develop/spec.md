@@ -248,6 +248,11 @@ photography. Color grading SHALL still be available for toning.
 The system SHALL provide separate hue/saturation controls for highlights and
 shadows with a balance slider.
 
+#### Scenario: Two tones
+- **WHEN** a user chooses one color for the shadows and another for the highlights
+- **THEN** dark and bright areas SHALL be tinted with their own color
+- **THEN** the balance SHALL decide which tones count as shadows and which as highlights
+
 ### Requirement: Presets and Profiles
 
 The system SHALL support saving any combination of develop settings as a
