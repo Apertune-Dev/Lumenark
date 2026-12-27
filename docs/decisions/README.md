@@ -82,6 +82,7 @@ change something that it covers, because it also has the reasons and what was tr
 | ADR | Rule |
 |---|---|
 | [010](010-ai-provider-trait-abstraction.md) | All AI features go through the `AiProvider` trait |
+| [054](054-hosted-ai-keys-stay-in-the-keychain.md) | API keys are only in the keychain of the system. A key and the permission to send photos belong to one server |
 | [045](045-small-models-find-people-and-are-part-of-the-app.md) | Three small models that find people are part of the app. This needs no provider |
 | [050](050-an-own-small-model-finds-the-sky.md) | An own small model finds the sky. It may only be trained with photos that allow commercial use and changes |
 | [051](051-skin-is-retouched-without-a-model.md) | Skin is retouched without a model of its own: a filter that keeps pores, repairs that are found by contrast, and normal layers |

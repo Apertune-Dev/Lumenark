@@ -80,7 +80,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-people` | Finds people in photos, and their hair, skin, eyes, and other parts, blemishes of skin, red eyes, and also the sky, with small neural networks that are built in (ADR-045, 050) | Exists |
 | `lumenark-pen` | Reads the pens and keys of drawing tablets on Wayland, where pens do not work like a mouse by themselves (ADR-043) | Exists |
 | `lumenark-heif` | Reads HEIC and AVIF files. AVIF pixels, and HEIC on Linux, come from the system libheif (ADR-048) | Exists |
-| `lumenark-ai` | AI provider trait, registry, Ollama, and the list of models that can be downloaded. Local ONNX models run in `lumenark-services` | Exists |
+| `lumenark-ai` | AI provider trait, registry, Ollama, hosted providers, and the list of models that can be downloaded. Local ONNX models run in `lumenark-services` | Exists |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets. In `lumenark-image` and `lumenark-services` until then | Planned |
 | `lumenark-mcp` | MCP server (rmcp) over stdio. Part of the app as `lumenark mcp`, and a program of its own | Exists |
 | `lumenark-cli` | Headless CLI frontend | Planned |
@@ -203,8 +203,8 @@ pub trait AiProvider: Send + Sync {
 }
 ```
 
-Providers are a simple built-in denoise, local ONNX models (`tract`), and Ollama (local LLM
-server). Hosted providers (Mistral, Anthropic, OpenAI-compatible) are planned. Users configure routing per capability in settings.
+Providers are a simple built-in denoise, local ONNX models (`tract`), Ollama (local LLM
+server), and hosted providers (Mistral, Anthropic, OpenAI-compatible) with keys in the keychain of the system (ADR-054). Users configure routing per capability in settings.
 
 ### 5. MCP server
 

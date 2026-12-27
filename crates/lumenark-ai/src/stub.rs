@@ -92,7 +92,7 @@ impl AiProvider for StubProvider {
             | AiCapability::ContentAwareRemove => {
                 // Return the input image unchanged, or empty if no input.
                 match request.image {
-                    Some(img) => AiResult::Image(img.png_bytes),
+                    Some(img) => AiResult::Image(img.bytes),
                     None => AiResult::Image(Vec::new()),
                 }
             }
@@ -145,7 +145,8 @@ mod tests {
         let request = AiRequest {
             capability: AiCapability::Denoise,
             image: Some(crate::ImagePayload {
-                png_bytes: vec![1, 2, 3],
+                bytes: vec![1, 2, 3],
+                media_type: "image/png",
                 width: 1,
                 height: 1,
             }),

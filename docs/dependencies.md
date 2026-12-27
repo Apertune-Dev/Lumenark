@@ -90,6 +90,7 @@ safe Rust wrappers but are flagged below.
 | ONNX test fixtures (dev only) | `prost` 0.14 | Apache-2.0 | Generates tiny identity and ×2 ONNX models in tests; no model weights. Source: https://github.com/tokio-rs/prost. License does not restrict commercial use of user output |
 | HTTP client (hosted APIs and explicit model downloads) | `reqwest` | MIT OR Apache-2.0 | Mistral, Anthropic, OpenAI-compatible, Ollama (localhost), and curated user-initiated model downloads. rustls-tls, no OpenSSL; chunked `Response::chunk` without the optional `stream` feature |
 | Base64 encoding | `base64` | MIT OR Apache-2.0 | Image encoding for vision model requests; MCP image/resource usage is listed below |
+| Keychain of the system | `keyring-core` 1.1, with `apple-native-keyring-store` 1.0 (macOS), `windows-native-keyring-store` 1.1 (Windows), and `zbus-secret-service-keyring-store` 2.0 (Linux) | MIT OR Apache-2.0 | API keys of hosted AI providers (ADR-054). The parts of `keyring`, used directly to get `zbus` 6.9 instead of 5 on Linux. Source: https://github.com/open-source-cooperative/keyring-rs |
 | Async trait macros | `async-trait` | MIT OR Apache-2.0 | Provider trait objects |
 | Cancellation tokens | `tokio-util` | MIT | CancellationToken for AI operation cancellation |
 
@@ -137,7 +138,6 @@ when it is added.
 | Extra widgets | `egui_extras` | MIT OR Apache-2.0 | Tables, spinners, date picker |
 | Local inference (pure Rust) | `candle` | MIT OR Apache-2.0 | Hugging Face's Rust ML framework. `tract` runs local models today |
 | ONNX Runtime | `ort` | MIT (bindings) | Broader model zoo, C++ runtime ⚠️. `tract` runs local models today |
-| OS keychain | `keyring` | MIT OR Apache-2.0 | API keys of hosted AI providers |
 | CLI parsing | `clap` | MIT OR Apache-2.0 | For `lumenark-cli` |
 
 ## Licensing Notes

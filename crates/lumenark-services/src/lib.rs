@@ -32,7 +32,7 @@ pub use add_ons::{
     MAX_INPUT_BYTES, MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES, MissingAddOn,
     Plugins, ProfileCheck, RestoredAddOns, UnusableFile, new_effect,
 };
-pub use ai::{BuiltinDenoiseProvider, OnnxProvider};
+pub use ai::{ApiKeyStore, BuiltinDenoiseProvider, OnnxProvider, SavedKey};
 pub use assistants::{AssistantChange, AssistantWatch};
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,

@@ -17,7 +17,7 @@ ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained and has no safe upgrade; migrating the direct dependencies to jiff is tracked as a known gap in docs/roadmap.md" },
     # Tried with the app on 2026-12-27: the app keeps running, but a screen reader loses contact until it is
     # started again. Remove this once accesskit_unix and atspi use zbus 6.9 or newer.
-    { id = "RUSTSEC-2026-0724", reason = "zbus is only used on Linux for screen readers, through accesskit_unix, which has no version with the fixed zbus 6.9; the effect and the update are tracked as a known gap in docs/roadmap.md" },
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5 is only used on Linux for screen readers, through accesskit_unix, which has no version with the fixed zbus 6.9 (the keychain uses that one); the effect and the update are tracked as a known gap in docs/roadmap.md" },
 ]
 
 [bans]

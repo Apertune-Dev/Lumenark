@@ -48,9 +48,9 @@ impl ProviderRegistry {
         let provider_id = routing
             .get(capability.key())
             .ok_or(AiError::NoProvider(capability))?;
-        let provider = self
-            .get(provider_id)
-            .ok_or_else(|| AiError::NotConfigured(provider_id.clone()))?;
+        let provider = self.get(provider_id).ok_or_else(|| {
+            AiError::NotConfigured(format!("The provider {provider_id} is not set up"))
+        })?;
         if !provider.capabilities().contains(&capability) {
             return Err(AiError::UnsupportedCapability(
                 provider_id.clone(),

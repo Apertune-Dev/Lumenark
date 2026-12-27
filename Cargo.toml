@@ -138,6 +138,11 @@ tokio-util = "0.7"
 async-trait = "0.1"
 
 # HTTP client (for hosted AI providers and Ollama)
+# API keys of hosted AI providers, in the store of the operating system (ADR-054).
+keyring-core = "1.1"
+apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
+windows-native-keyring-store = { version = "1.1", default-features = false }
+zbus-secret-service-keyring-store = { version = "2.0", features = ["crypto-rust"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 base64 = "0.22"
 

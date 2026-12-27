@@ -58,7 +58,7 @@ use crate::screens::hdr::WindowHdr;
 use crate::screens::second_screen::SecondScreens;
 use crate::screens::second_window::SecondWindow;
 use crate::screens::start_size::StartSize;
-use crate::settings::ai_settings::AiCheck;
+use crate::settings::ai_settings::{AiCheck, KeyEntry};
 use crate::settings::profiles::SettingsProfiles;
 use crate::settings::theme_settings::ThemeSettings;
 use crate::settings::window::{SettingsPage, centered};
@@ -119,7 +119,8 @@ pub struct LumenarkApp {
     /// Renders previews and exports.
     pub(crate) renderer: Arc<Renderer>,
     /// Registry of AI providers for routing capabilities.
-    pub(crate) ai_registry: lumenark_ai::ProviderRegistry,
+    pub(crate) api_keys: std::sync::Arc<lumenark_services::ApiKeyStore>,
+    pub(crate) keyword_search: Option<crate::ai_tasks::KeywordSearch>,
     /// The rendered preview of the session.
     pub(crate) preview: PreviewTexture,
     /// The unedited preview, for before/after comparison.
@@ -140,6 +141,7 @@ pub struct LumenarkApp {
     pub(crate) step_names: crate::develop::tabs::StepNames,
     pub(crate) settings_window: crate::settings::window::SettingsWindow,
     pub(crate) ai_check: AiCheck,
+    pub(crate) key_entry: KeyEntry,
     /// AI providers get one photo at a time.
     pub(crate) ai_queue: std::sync::Arc<tokio::sync::Semaphore>,
     /// Whether the About dialog is open.
@@ -266,7 +268,8 @@ impl LumenarkApp {
                 module => module,
             },
             renderer: Arc::new(create_renderer(&cc.egui_ctx, cc.wgpu_render_state.as_ref())),
-            ai_registry: settings.ai.registry(),
+            api_keys: Default::default(),
+            keyword_search: None,
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
             preview_before: PreviewTexture::new(cc.wgpu_render_state.clone()),
             camera_jpeg: CameraJpeg::new(cc.wgpu_render_state.clone()),
@@ -280,6 +283,7 @@ impl LumenarkApp {
             step_names: Default::default(),
             settings_window: Default::default(),
             ai_check: AiCheck::default(),
+            key_entry: KeyEntry::default(),
             ai_queue: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             about_open: false,
             menu_icon: None,
@@ -450,8 +454,12 @@ impl LumenarkApp {
                 TaskResult::ProfileChecked { pending, fitting } => {
                     self.finish_profile_check(&pending, fitting);
                 }
-                TaskResult::AiChecked { config, result } => {
-                    self.finish_ai_check(&config, result);
+                TaskResult::ApiKeySaved { kind, result } => {
+                    self.finish_saving_api_key(kind, result)
+                }
+                TaskResult::ApiKeyRemoved(result) => self.finish_removing_api_key(result),
+                TaskResult::AiChecked { id, config, result } => {
+                    self.finish_ai_check(&id, &config, result);
                 }
             }
         }
@@ -745,8 +753,8 @@ impl LumenarkApp {
         let previous = std::mem::replace(&mut self.settings, settings);
         self.settings_window.shortcuts.cancel();
         self.settings_window.collaboration.cancel();
-        self.ai_registry = self.settings.ai.registry();
         self.ai_check = AiCheck::default();
+        self.key_entry = KeyEntry::default();
         theme::apply(ctx, &self.settings.theme);
         let before = std::mem::take(&mut self.status_message);
         let was_error = std::mem::replace(&mut self.status_is_error, false);
@@ -853,6 +861,7 @@ impl LumenarkApp {
                 self.ui_watch_status(ui);
                 self.ui_search_progress(ui);
                 self.ui_similar_status(ui);
+                self.ui_keyword_progress(ui);
                 self.ui_export_status(ui);
                 if self.catalog.is_some() {
                     let count = self
@@ -998,6 +1007,9 @@ impl eframe::App for LumenarkApp {
         }
         self.missing_files.cancel();
         self.similar.cancel();
+        if let Some(search) = &self.keyword_search {
+            search.cancel();
+        }
         self.description_reader.cancel();
         self.finish_descriptions(&[]);
         self.save_settings();
