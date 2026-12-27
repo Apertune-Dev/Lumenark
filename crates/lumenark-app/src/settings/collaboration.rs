@@ -85,8 +85,8 @@ impl CollaborationEditor {
 impl LumenarkApp {
     pub(crate) fn ui_collaboration_page(&mut self, ui: &mut egui::Ui) {
         ui.weak(
-            "The display name that new comments are signed with. Changing it does not change \\
-             existing comments. The name is local to this user and computer; settings profiles \\
+            "The display name that new comments are signed with. Changing it does not change \
+             existing comments. The name is local to this user and computer; settings profiles \
              and exported profile files do not contain it.",
         );
         ui.add_space(8.0);

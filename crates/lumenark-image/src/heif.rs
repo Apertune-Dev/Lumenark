@@ -254,11 +254,27 @@ mod tests {
         }
     }
 
+    /// Whether this computer cannot decode AVIF photos, so there is nothing to test.
+    fn is_missing_av1_decoder() -> bool {
+        let result = check_avif_decoder();
+        let is_needed = std::env::var_os("LUMENARK_REQUIRE_AVIF").is_some();
+        assert!(!is_needed || result.is_ok(), "{result:?}");
+        result.is_err()
+    }
+
     #[test]
     fn test_own_avif_files() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.avif");
         let metadata = Metadata::default();
+        if is_missing_av1_decoder() {
+            // Exporting works anyway, and the message says what opening needs.
+            let options = options(ColorSpace::Srgb, false);
+            encode_image(&bright(), &metadata, &path, options).unwrap();
+            let message = photo_info(&path).unwrap_err().to_string();
+            assert!(message.contains("AVIF photos"), "{message}");
+            return;
+        }
         for color_space in [ColorSpace::Srgb, ColorSpace::DisplayP3] {
             encode_image(&bright(), &metadata, &path, options(color_space, false)).unwrap();
             assert_eq!(photo_info(&path).unwrap().size, (96, 64));

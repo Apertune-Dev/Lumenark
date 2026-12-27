@@ -41,14 +41,14 @@ const MUX_NAMES: &[&str] = &[];
 pub(crate) const DECODE_MISSING: &str = "WebP photos need libwebp. On Fedora, install libwebp; \
     on Ubuntu and Debian, libwebp7. Then restart the app";
 #[cfg(not(target_os = "linux"))]
-pub(crate) const DECODE_MISSING: &str = "WebP photos need libwebp. Install the WebP library for \\
+pub(crate) const DECODE_MISSING: &str = "WebP photos need libwebp. Install the WebP library for \
     your operating system, for example with Homebrew on macOS. Then restart the app";
 #[cfg(target_os = "linux")]
-pub(crate) const EXPORT_MISSING: &str = "WebP export needs libwebp and libwebpmux. On Fedora, \\
+pub(crate) const EXPORT_MISSING: &str = "WebP export needs libwebp and libwebpmux. On Fedora, \
     install libwebp; on Ubuntu and Debian, libwebp7 and libwebpmux3. Then restart the app";
 #[cfg(not(target_os = "linux"))]
-pub(crate) const EXPORT_MISSING: &str = "WebP export needs libwebp and libwebpmux. Install both \\
-    WebP libraries for your operating system, for example with Homebrew on macOS. Then restart \\
+pub(crate) const EXPORT_MISSING: &str = "WebP export needs libwebp and libwebpmux. Install both \
+    WebP libraries for your operating system, for example with Homebrew on macOS. Then restart \
     the app";
 
 #[derive(Debug)]

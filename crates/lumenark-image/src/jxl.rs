@@ -385,6 +385,10 @@ mod tests {
     #[test]
     fn test_unsupported_variants_are_rejected() {
         let (_dir, path) = photo("anim.jxl", ANIM);
+        if is_missing_decoder() {
+            assert!(decode_image(&path).is_err());
+            return;
+        }
         // Animation is rejected even when the decoder is installed.
         let error = photo_info(&path).unwrap_err().to_string();
         assert!(error.contains("animated"), "{error}");
