@@ -1,10 +1,12 @@
-//! Keeps the API keys of hosted AI providers in the keychain of the operating system (ADR-054).
+//! Keeps the keys of hosted AI providers (ADR-054) and of a Lumenark Hub (ADR-056) in the keychain
+//! of the operating system.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use keyring_core::{CredentialStore, Entry, Error};
-use lumenark_ai::{ApiKey, ApiKeySource};
+use lumenark_ai::ApiKeySource;
+use lumenark_core::ApiKey;
 use tracing::warn;
 
 use crate::app_folders::IS_DEVELOPMENT;
@@ -44,7 +46,7 @@ impl ApiKeyStore {
         Self::with_keychain(open_keychain)
     }
 
-    fn with_keychain(open: OpenKeychain) -> Self {
+    pub(crate) fn with_keychain(open: OpenKeychain) -> Self {
         Self {
             open,
             known: Mutex::default(),
@@ -76,6 +78,46 @@ impl ApiKeyStore {
             reference: format!("{start}{name}"),
             problem,
         }
+    }
+
+    /// Store a key under this name, or fail without keeping it, not even in memory. For keys that
+    /// users cannot enter again.
+    pub fn save_permanently(&self, name: &str, key: &ApiKey) -> Result<(), String> {
+        let entry = self.entry(name);
+        entry
+            .and_then(|entry| entry.set_password(key.expose()))
+            .map_err(|e| {
+                warn!(error = %e, "The key cannot be stored in the keychain");
+                explain(&e)
+            })?;
+        self.known().insert(name.to_string(), key.clone());
+        Ok(())
+    }
+
+    /// The key that was stored with [`save_permanently`](Self::save_permanently), if there is one.
+    pub fn find(&self, name: &str) -> Result<Option<ApiKey>, String> {
+        if let Some(key) = self.known().get(name) {
+            return Ok(Some(key.clone()));
+        }
+        match self.entry(name).and_then(|entry| entry.get_password()) {
+            Ok(text) => {
+                let key = ApiKey::new(&text);
+                if let Some(key) = &key {
+                    self.known().insert(name.to_string(), key.clone());
+                }
+                Ok(key)
+            }
+            Err(Error::NoEntry) => Ok(None),
+            Err(e) => {
+                warn!(error = %e, "The key cannot be read from the keychain");
+                Err(explain(&e))
+            }
+        }
+    }
+
+    /// Delete a key that was stored under this name.
+    pub fn forget(&self, name: &str) -> Result<(), String> {
+        self.remove(&format!("{KEYCHAIN}{name}"))
     }
 
     /// Delete the key that `reference` refers to.

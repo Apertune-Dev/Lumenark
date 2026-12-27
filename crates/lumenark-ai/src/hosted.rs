@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use base64::Engine;
+use lumenark_core::ApiKey;
 use reqwest::StatusCode;
 use reqwest::header::{HeaderValue, RETRY_AFTER};
 use serde_json::{Value, json};
@@ -16,8 +17,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::address::{is_on_this_computer, origin};
 use crate::{
-    AiCapability, AiError, AiProvider, AiRequest, AiResponse, AiResult, ApiKey, ApiKeySource,
-    ImagePayload, ProviderConfig, ProviderHealth, keywords,
+    AiCapability, AiError, AiProvider, AiRequest, AiResponse, AiResult, ApiKeySource, ImagePayload,
+    ProviderConfig, ProviderHealth, keywords,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -164,6 +165,8 @@ impl HostedProvider {
             // The user allowed this server, and the key is for it. Others must get neither.
             let mut client = reqwest::Client::builder()
                 .timeout(TIMEOUT)
+                // Only the certificates that come with the app, so reading those of the system is not needed.
+                .tls_built_in_native_certs(false)
                 .redirect(reqwest::redirect::Policy::none());
             if !self.is_remote() {
                 client = client.no_proxy();

@@ -59,6 +59,7 @@ use crate::screens::second_screen::SecondScreens;
 use crate::screens::second_window::SecondWindow;
 use crate::screens::start_size::StartSize;
 use crate::settings::ai_settings::{AiCheck, KeyEntry};
+use crate::settings::hub_settings::HubPage;
 use crate::settings::profiles::SettingsProfiles;
 use crate::settings::theme_settings::ThemeSettings;
 use crate::settings::window::{SettingsPage, centered};
@@ -142,6 +143,7 @@ pub struct LumenarkApp {
     pub(crate) settings_window: crate::settings::window::SettingsWindow,
     pub(crate) ai_check: AiCheck,
     pub(crate) key_entry: KeyEntry,
+    pub(crate) hub: HubPage,
     /// AI providers get one photo at a time.
     pub(crate) ai_queue: std::sync::Arc<tokio::sync::Semaphore>,
     /// Whether the About dialog is open.
@@ -284,6 +286,7 @@ impl LumenarkApp {
             settings_window: Default::default(),
             ai_check: AiCheck::default(),
             key_entry: KeyEntry::default(),
+            hub: HubPage::default(),
             ai_queue: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             about_open: false,
             menu_icon: None,
@@ -460,6 +463,7 @@ impl LumenarkApp {
                 TaskResult::ApiKeySaved { kind, result } => {
                     self.finish_saving_api_key(kind, result)
                 }
+                TaskResult::Hub(result) => self.finish_hub_request(result),
                 TaskResult::ApiKeyRemoved(result) => self.finish_removing_api_key(result),
                 TaskResult::AiChecked { id, config, result } => {
                     self.finish_ai_check(&id, &config, result);
@@ -739,7 +743,9 @@ impl LumenarkApp {
         self.settings_file = file;
         // The folder can be on another computer, and the user would not find the backups that
         // were created since.
-        let settings = Settings { backup, ..settings };
+        let mut settings = Settings { backup, ..settings };
+        // The key in the keychain is not in the backup, and belongs to the current connection.
+        settings.collaboration.hub = self.settings.collaboration.hub.clone();
         self.settings_profiles = SettingsProfiles::load(settings_profiles_path());
         self.theme_settings = ThemeSettings::load(themes_path());
         self.preset_store = lumenark_services::PresetStore::load(presets_path());
@@ -977,6 +983,7 @@ impl eframe::App for LumenarkApp {
 
         // Settings overlay window
         self.ui_settings(ctx);
+        self.ui_recovery_code(ctx);
         self.ui_about(ctx);
         self.ui_second_window(ctx);
 

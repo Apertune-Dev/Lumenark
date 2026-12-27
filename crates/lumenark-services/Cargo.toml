@@ -13,6 +13,7 @@ workspace = true
 lumenark-ai = { version = "0.1.0", path = "../lumenark-ai" }
 lumenark-core = { version = "0.1.0", path = "../lumenark-core" }
 lumenark-catalog = { version = "0.1.0", path = "../lumenark-catalog" }
+lumenark-hub = { version = "0.1.0", path = "../lumenark-hub" }
 lumenark-image = { version = "0.1.0", path = "../lumenark-image" }
 lumenark-people = { version = "0.1.0", path = "../lumenark-people" }
 lumenark-plugin = { version = "0.1.0", path = "../lumenark-plugin" }
@@ -20,6 +21,7 @@ async-trait = { workspace = true }
 blake3 = { workspace = true }
 chrono = { workspace = true }
 flate2 = { workspace = true }
+getrandom = { workspace = true }
 directories = { workspace = true }
 image = { workspace = true }
 keyring-core = { workspace = true }
@@ -39,6 +41,7 @@ tracing = { workspace = true }
 trash = { workspace = true }
 tract-onnx = { workspace = true }
 tract-wgpu = { workspace = true }
+uuid = { workspace = true }
 
 # Tethering is not available on Windows (ADR-030).
 [target.'cfg(unix)'.dependencies]

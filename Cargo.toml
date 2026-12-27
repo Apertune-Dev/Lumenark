@@ -11,6 +11,7 @@ members = [
     "crates/lumenark-people",
     "crates/lumenark-screen",
     "crates/lumenark-heif",
+    "crates/lumenark-hub",
     "crates/lumenark-services",
     "crates/lumenark-app",
     "crates/lumenark-mcp",
@@ -137,13 +138,18 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync",
 tokio-util = "0.7"
 async-trait = "0.1"
 
-# HTTP client (for hosted AI providers and Ollama)
-# API keys of hosted AI providers, in the store of the operating system (ADR-054).
+# Keys of hosted AI providers (ADR-054) and of a Lumenark Hub (ADR-056), in the store of the operating
+# system. The Hub gets a random key from the generator of the system.
+getrandom = "0.4"
 keyring-core = "1.1"
 apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
 windows-native-keyring-store = { version = "1.1", default-features = false }
 zbus-secret-service-keyring-store = { version = "2.0", features = ["crypto-rust"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+# HTTP client for hosted AI providers, Ollama, and a Lumenark Hub. Also trusts the certificates that are
+# installed in the system, because servers in the own network often use their own (ADR-056).
+reqwest = { version = "0.12", default-features = false, features = [
+    "json", "rustls-tls", "rustls-tls-native-roots",
+] }
 base64 = "0.22"
 
 # Local ONNX inference (MIT OR Apache-2.0). The wgpu backend is alpha and

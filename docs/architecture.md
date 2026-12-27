@@ -80,6 +80,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-people` | Finds people in photos, and their hair, skin, eyes, and other parts, blemishes of skin, red eyes, and also the sky, with small neural networks that are built in (ADR-045, 050) | Exists |
 | `lumenark-pen` | Reads the pens and keys of drawing tablets on Wayland, where pens do not work like a mouse by themselves (ADR-043) | Exists |
 | `lumenark-heif` | Reads HEIC and AVIF files. AVIF pixels, and HEIC on Linux, come from the system libheif (ADR-048) | Exists |
+| `lumenark-hub` | Client for a Lumenark Hub: address, requests, and errors (ADR-056) | Exists |
 | `lumenark-ai` | AI provider trait, registry, Ollama, hosted providers, and the list of models that can be downloaded. Local ONNX models run in `lumenark-services` | Exists |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets. In `lumenark-image` and `lumenark-services` until then | Planned |
 | `lumenark-mcp` | MCP server (rmcp) over stdio. Part of the app as `lumenark mcp`, and a program of its own | Exists |
@@ -103,6 +104,7 @@ directly into `src/` only what several areas use.
 | `add_ons` | Looks, profiles, and plugins that users install |
 | `export` | Exporting one photo or many, presets, and the queue |
 | `ai` | Local models and their downloads |
+| `hub` | Working with a Lumenark Hub: connecting this computer, with its key in the keychain |
 | `tethering` | Taking photos with a connected camera |
 
 ## Structure of `lumenark-app`
@@ -116,7 +118,7 @@ the app and the window around the modules. Each module is shown by the view of i
 | `library` | Grid, sidebar, filter, details and comment editor, similar and missing photos |
 | `develop` | Canvas, tools, and panels for editing the open photo |
 | `export` | The Export module |
-| `settings` | Settings, the window for them, profiles, and the local Collaboration identity |
+| `settings` | Settings, the window for them, profiles, the local Collaboration identity, and the connection to a Lumenark Hub |
 | `screens` | Colors and dynamic range of screens, and the second window |
 | `pen` | Pens and keys of drawing tablets |
 

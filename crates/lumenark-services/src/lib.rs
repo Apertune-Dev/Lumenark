@@ -6,12 +6,14 @@
 
 mod add_ons;
 mod ai;
+mod api_keys;
 mod app_folders;
 mod assistants;
 mod backup;
 mod develop;
 mod error;
 mod export;
+mod hub;
 mod import;
 mod library;
 mod metadata;
@@ -33,7 +35,8 @@ pub use add_ons::{
     MAX_INPUT_BYTES, MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES, MissingAddOn,
     Plugins, ProfileCheck, RestoredAddOns, UnusableFile, new_effect,
 };
-pub use ai::{ApiKeyStore, BuiltinDenoiseProvider, OnnxProvider, SavedKey};
+pub use ai::{BuiltinDenoiseProvider, OnnxProvider};
+pub use api_keys::{ApiKeyStore, SavedKey};
 pub use app_folders::{IS_DEVELOPMENT, app_folders};
 pub use assistants::{AssistantChange, AssistantWatch};
 pub use backup::{
@@ -67,6 +70,7 @@ pub use export::{
     PhotoExport, StoredPhoto, StoredQueue, builtin_presets, export_image, export_image_with_policy,
     find_export_preset, rename_export_preset, was_lossless,
 };
+pub use hub::{HubCheck, HubConnection, HubSetup, HubStatus, NewConnection, find_own_key};
 pub use import::{
     CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
     ImportComparison, ImportFileResult, ImportFileState, ImportJob, ImportJobRun, ImportJobState,
@@ -90,6 +94,9 @@ pub use library::{
 };
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
+pub use lumenark_hub::{
+    Computer as HubComputer, HubAddress, HubError, HubVersion, PairingCode, split_port,
+};
 pub use lumenark_image::{
     BitDepth, EncodeOptions, OutputColor, Renderer, effect_problem, look_file_problem,
 };

@@ -2542,6 +2542,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rustls",
+ "rustls-native-certs",
  "tokio",
  "tokio-rustls",
  "tower-service",
@@ -3352,6 +3353,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "blake3",
+ "lumenark-core",
  "reqwest",
  "serde",
  "serde_json",
@@ -3386,6 +3388,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "uuid",
  "wgpu 30.0.2",
  "whoami",
  "winresource",
@@ -3430,6 +3433,20 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "lumenark-hub"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "lumenark-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -3550,11 +3567,13 @@ dependencies = [
  "chrono",
  "directories",
  "flate2",
+ "getrandom 0.4.4",
  "image",
  "keyring-core",
  "lumenark-ai",
  "lumenark-catalog",
  "lumenark-core",
+ "lumenark-hub",
  "lumenark-image",
  "lumenark-people",
  "lumenark-plugin",
@@ -3578,6 +3597,7 @@ dependencies = [
  "tract-onnx",
  "tract-wgpu",
  "trash",
+ "uuid",
  "wat",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
@@ -4501,6 +4521,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "openssl-probe"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
+
+[[package]]
 name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5343,6 +5369,7 @@ dependencies = [
  "pin-project-lite",
  "quinn",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "serde",
  "serde_json",
@@ -5564,6 +5591,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustls-native-certs"
+version = "0.8.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4"
+dependencies = [
+ "openssl-probe",
+ "rustls-pki-types",
+ "schannel",
+ "security-framework",
+]
+
+[[package]]
 name = "rustls-pki-types"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5604,6 +5643,12 @@ checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
 ]
+
+[[package]]
+name = "schannel"
+version = "0.1.31"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
 
 [[package]]
 name = "schemars"

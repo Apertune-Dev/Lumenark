@@ -90,6 +90,7 @@ project decisions are made.
 | [`docs/dependencies.md`](docs/dependencies.md) | Open-source libraries and license analysis |
 | [`docs/licensing.md`](docs/licensing.md) | License rules, and how notices get into every download |
 | [`docs/ai-integration.md`](docs/ai-integration.md) | AI provider system design |
+| [`docs/hub.md`](docs/hub.md) | Connecting computers with a Lumenark Hub |
 | [`docs/plugins.md`](docs/plugins.md) | How to write plugins |
 | [`AGENTS.md`](AGENTS.md) | **Start here for AI agents** — rules, and what to read for each task |
 | [`mockups/`](mockups/) | HTML UI mockups — open `index.html` in browser |

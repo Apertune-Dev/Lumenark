@@ -32,8 +32,8 @@ While working, test one crate with `cargo test -p <crate>`. Run the app with `ca
 - **Never change the contents of original photos.** Edits are stored in the catalog and in XMP sidecars.
 - **Never move or delete originals**, except through the explicit, confirmed action for the trash of the system
   (ADR-036). It never erases files permanently and is not available through MCP.
-- **Never send photos anywhere** unless the user configured a hosted AI provider. AI features must also work with local
-  models.
+- **Never send photos anywhere** except to a hosted AI provider that the user configured, or, for photos that the user
+  published or shared, to their Lumenark Hub (ADR-056). AI features must also work with local models.
 - **Never commit** API keys, tokens, or other secrets. Users enter them at runtime.
 - **Never commit to `main`.** Every change is a pull request from its own branch.
 - **Never add a crate to the workspace** outside of an approved change.
@@ -78,6 +78,7 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | Export | `export` | ADR-019, 037 | services: `export.rs`, `export/batch.rs`; app: `export.rs`, `export/view.rs` |
 | Presets, looks, and camera profiles | `presets` | ADR-032, 053 | image: `camera_profile.rs`, `color_chart.rs`; services: `develop/preset.rs`, `develop/layer_template.rs`, `develop/color_chart.rs`, `add_ons/look_library.rs` |
 | AI features | `ai-integration` | ADR-010, 045; `docs/ai-integration.md` | `lumenark-ai`; services: `ai.rs`, `ai/onnx/provider.rs`, `ai/model_download.rs`; app: `ai_tasks.rs` |
+| Lumenark Hub | `platform`, `ui-framework` | ADR-049, 056; `docs/hub.md`; `openspec/changes/lumenark-hub/` | `lumenark-hub`; services: `hub.rs`, `hub/connection.rs`, `api_keys.rs`; app: `settings/hub_settings.rs` |
 | MCP server | `mcp-server` | ADR-009, 055; `docs/mcp-server.md` | mcp: `tools.rs`, `server.rs`, `refresh.rs`; app: `assistants.rs`; services: `assistants.rs`, `develop/commands.rs`, `library/query.rs`, `preview.rs` |
 | Plugins | `plugins` | ADR-031; `docs/plugins.md` | `lumenark-plugin`; services: `add_ons/plugins.rs` |
 | Windows, shortcuts, settings, pens | `ui-framework` | ADR-003, 006, 043; `mockups/v2/README.md` | app: `app.rs`, `tasks.rs`, `settings.rs`, `settings/window.rs`, `shortcuts.rs`, `theme.rs`, `pen.rs` |

@@ -33,7 +33,8 @@ compromise on image quality, workflow speed, or user freedom.
 - Professional photographers seeking an open-source Capture One alternative
 - Enthusiast photographers invested in the open-source ecosystem
 - Linux users who currently lack a polished, commercial-grade RAW editor
-- Privacy-conscious users who want AI features without cloud uploads
+- Privacy-conscious users who want AI features without cloud uploads, and to share
+  photos through a server of their own
 - Developers who want to automate photo workflows via MCP
 
 ## Competitive Positioning

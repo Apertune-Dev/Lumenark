@@ -1,0 +1,13 @@
+//! Client for a [Lumenark Hub](https://github.com/Apertune-Dev/Lumenark-Hub), a server that users
+//! run themselves (ADR-056).
+//!
+//! This crate knows addresses, requests, and errors. What they are used for is in
+//! `lumenark-services`, which also keeps the key in the keychain.
+
+mod address;
+mod client;
+mod error;
+
+pub use address::{HubAddress, split_port};
+pub use client::{Computer, Enrolled, HubClient, HubVersion, PairingCode};
+pub use error::HubError;

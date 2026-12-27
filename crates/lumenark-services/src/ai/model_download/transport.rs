@@ -22,6 +22,7 @@ impl ReqwestModelTransport {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(CONNECT_TIMEOUT)
+            .tls_built_in_native_certs(false)
             .build()
             .map_err(|error| ModelDownloadError::Transport(error.to_string()))?;
         Ok(Self { client })

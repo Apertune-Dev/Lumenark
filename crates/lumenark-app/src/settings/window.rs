@@ -178,6 +178,7 @@ impl LumenarkApp {
         if !is_open {
             self.settings_window.shortcuts.cancel();
             self.settings_window.collaboration.cancel();
+            self.hub.cancel();
             self.plugin_window.forget();
         }
     }
@@ -191,6 +192,7 @@ impl LumenarkApp {
                 window.reset = ResetQuestion::None;
                 window.shortcuts.cancel();
                 window.collaboration.cancel();
+                self.hub.cancel();
             }
         }
     }

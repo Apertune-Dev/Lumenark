@@ -1,0 +1,325 @@
+//! Requests to a Hub. The interface is described in its `docs/api.md`.
+
+use std::error::Error;
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use lumenark_core::ApiKey;
+use reqwest::header::{HeaderValue, RETRY_AFTER};
+use reqwest::{Method, StatusCode};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::{HubAddress, HubError};
+
+/// The version of the interface that this file was written for.
+const API_VERSION: u32 = 1;
+const TIMEOUT: Duration = Duration::from_secs(20);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Answers without photos are much smaller.
+const MAX_ANSWER_BYTES: usize = 1024 * 1024;
+/// If the Hub does not say how long to wait. It counts requests for each minute.
+const BUSY_DELAY: Duration = Duration::from_secs(60);
+/// Longest name of a user that the Hub accepts, in characters.
+const MAX_NAME: usize = 100;
+
+/// The version of a Hub that this app can use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubVersion(pub String);
+
+/// The first computer of a new Hub.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub struct Enrolled {
+    pub key_id: Uuid,
+    /// The only way back if all computers are lost. The Hub never shows it again.
+    pub recovery_code: String,
+}
+
+/// A computer that has access.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Computer {
+    /// Of its key.
+    pub id: Uuid,
+    #[serde(default)]
+    pub label: String,
+    pub created_at: DateTime<Utc>,
+    #[serde(default)]
+    pub revoked: bool,
+}
+
+/// Adds another computer of the same person.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub struct PairingCode {
+    pub code: String,
+    pub expires_in_seconds: u32,
+}
+
+#[derive(Deserialize)]
+struct KeyId {
+    key_id: Uuid,
+}
+
+/// Sends requests to one Hub, with the key of this computer if there is one.
+#[derive(Clone)]
+pub struct HubClient {
+    address: HubAddress,
+    key: Option<ApiKey>,
+    http: reqwest::Client,
+}
+
+impl HubClient {
+    pub fn new(address: HubAddress) -> Result<Self, HubError> {
+        // The key is only for this server, so others must not get it by a redirect.
+        let mut http = reqwest::Client::builder()
+            .timeout(TIMEOUT)
+            .connect_timeout(CONNECT_TIMEOUT)
+            // The user decides in the operating system which certificates are trusted.
+            .tls_built_in_webpki_certs(false)
+            .redirect(reqwest::redirect::Policy::none());
+        if address.is_local() {
+            http = http.no_proxy();
+        }
+        // The default client would follow redirects, so it is no replacement.
+        let http = http.build().map_err(|e| {
+            HubError::Local(format!("This computer cannot make secure connections: {e}"))
+        })?;
+        Ok(Self {
+            address,
+            key: None,
+            http,
+        })
+    }
+
+    #[must_use]
+    pub fn with_key(mut self, key: ApiKey) -> Self {
+        self.key = Some(key);
+        self
+    }
+
+    /// Ask for the version, and fail if this app cannot use it. Never sends the key.
+    pub async fn version(&self) -> Result<HubVersion, HubError> {
+        let not_a_hub = || HubError::NotAHub(self.address.origin().to_string());
+        let answer = self.send(self.request(Method::GET, "version")).await?;
+        match answer.status {
+            StatusCode::UPGRADE_REQUIRED | StatusCode::TOO_MANY_REQUESTS => {
+                return Err(self.error(&answer));
+            }
+            status if status.is_server_error() => return Err(self.error(&answer)),
+            status if !status.is_success() => return Err(not_a_hub()),
+            _ => {}
+        }
+        let version: Value = serde_json::from_slice(&answer.body).map_err(|_| not_a_hub())?;
+        let text = |name: &str| version[name].as_str();
+        let api = text("api_version").ok_or_else(not_a_hub)?;
+        let hub = text("hub_version").ok_or_else(not_a_hub)?;
+        let hub = shorten(hub, 40);
+        match api.parse::<u32>() {
+            Ok(API_VERSION) => Ok(HubVersion(hub)),
+            Ok(older) if older < API_VERSION => Err(HubError::HubIsOlder(hub)),
+            _ => Err(HubError::HubIsNewer(hub)),
+        }
+    }
+
+    /// Set up a new Hub, with the key of this computer as the first one.
+    pub async fn enroll(&self, computer: &str) -> Result<Enrolled, HubError> {
+        let body = json!({"api_key": self.key()?.expose(), "label": computer});
+        self.ask(self.request(Method::POST, "enroll").json(&body))
+            .await
+    }
+
+    /// Add this computer with a code of another one. Returns the ID of the key.
+    pub async fn pair(&self, computer: &str, code: &str) -> Result<Uuid, HubError> {
+        self.redeem("pair", computer, code).await
+    }
+
+    /// Get access again with the recovery code. All other computers lose theirs.
+    pub async fn recover(&self, computer: &str, code: &str) -> Result<Uuid, HubError> {
+        self.redeem("recover", computer, code).await
+    }
+
+    async fn redeem(&self, path: &str, computer: &str, code: &str) -> Result<Uuid, HubError> {
+        let code = normalize_code(code);
+        let body = json!({"api_key": self.key()?.expose(), "label": computer, "code": code});
+        let request = self.request(Method::POST, path).json(&body);
+        self.ask::<KeyId>(request).await.map(|key| key.key_id)
+    }
+
+    /// The computers with access. Fails with [`HubError::KeyRefused`] if this one has none.
+    pub async fn computers(&self) -> Result<Vec<Computer>, HubError> {
+        let mut computers: Vec<Computer> = self.ask(self.with_auth(Method::GET, "keys")?).await?;
+        computers.retain(|computer| !computer.revoked);
+        Ok(computers)
+    }
+
+    /// Take the access from a computer, immediately.
+    pub async fn revoke(&self, computer: Uuid) -> Result<(), HubError> {
+        let request = self.with_auth(Method::DELETE, &format!("keys/{computer}"))?;
+        self.check(request).await
+    }
+
+    pub async fn create_pairing_code(&self) -> Result<PairingCode, HubError> {
+        self.ask(self.with_auth(Method::POST, "pairing-codes")?)
+            .await
+    }
+
+    /// Change the name that others see for this person.
+    pub async fn set_name(&self, name: &str) -> Result<(), HubError> {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let body = json!({"display_name": shorten(&name, MAX_NAME)});
+        let request = self.with_auth(Method::PATCH, "identity/display-name")?;
+        self.check(request.json(&body)).await
+    }
+
+    fn key(&self) -> Result<&ApiKey, HubError> {
+        self.key.as_ref().ok_or(HubError::KeyRefused)
+    }
+
+    fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
+        let url = format!("{}/api/v{API_VERSION}/{path}", self.address.origin());
+        self.http.request(method, url)
+    }
+
+    fn with_auth(&self, method: Method, path: &str) -> Result<reqwest::RequestBuilder, HubError> {
+        let mut value = HeaderValue::from_str(&format!("Bearer {}", self.key()?.expose()))
+            .map_err(|_| HubError::KeyRefused)?;
+        // Not shown when a request is logged.
+        value.set_sensitive(true);
+        Ok(self.request(method, path).header("authorization", value))
+    }
+
+    async fn check(&self, request: reqwest::RequestBuilder) -> Result<(), HubError> {
+        let answer = self.send(request).await?;
+        if answer.status.is_success() {
+            Ok(())
+        } else {
+            Err(self.error(&answer))
+        }
+    }
+
+    async fn ask<T: DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<T, HubError> {
+        let answer = self.send(request).await?;
+        if !answer.status.is_success() {
+            return Err(self.error(&answer));
+        }
+        serde_json::from_slice(&answer.body)
+            .map_err(|_| HubError::Hub("Its answer cannot be read".into()))
+    }
+
+    async fn send(&self, request: reqwest::RequestBuilder) -> Result<Answer, HubError> {
+        let mut response = request
+            .send()
+            .await
+            .map_err(|e| self.connection_error(&e))?;
+        let retry_after = response.headers().get(RETRY_AFTER);
+        let retry_after = retry_after
+            .and_then(|value| value.to_str().ok()?.trim().parse().ok())
+            .map(Duration::from_secs);
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| self.connection_error(&e))?
+        {
+            if body.len() + chunk.len() > MAX_ANSWER_BYTES {
+                return Err(HubError::Hub("It sent too much data".into()));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(Answer {
+            status: response.status(),
+            retry_after,
+            body,
+        })
+    }
+
+    fn connection_error(&self, e: &reqwest::Error) -> HubError {
+        let server = self.address.origin();
+        let message = if is_certificate_error(e) {
+            format!(
+                "This computer does not trust the certificate of {server}. Install the \
+                 certificate in the operating system, or check the address"
+            )
+        } else if e.is_timeout() {
+            format!("{server} did not answer in time")
+        } else {
+            format!("{server} cannot be reached. Check the address and the connection")
+        };
+        HubError::Connection {
+            message,
+            may_have_arrived: !e.is_connect(),
+        }
+    }
+
+    fn error(&self, answer: &Answer) -> HubError {
+        let body: Value = serde_json::from_slice(&answer.body).unwrap_or_default();
+        let code = body["error"]["code"].as_str().unwrap_or_default();
+        let message = body["error"]["message"].as_str().unwrap_or_default();
+        match (answer.status, code) {
+            (StatusCode::UNAUTHORIZED, _) => HubError::KeyRefused,
+            (StatusCode::UPGRADE_REQUIRED, _) => HubError::NeedsHttps,
+            (StatusCode::TOO_MANY_REQUESTS, _) => {
+                HubError::Busy(answer.retry_after.unwrap_or(BUSY_DELAY))
+            }
+            (_, "already_enrolled") => HubError::AlreadySetUp,
+            (_, "invalid_code") => HubError::InvalidCode,
+            (status, _) => {
+                let mut text = message.to_string();
+                if let Some(key) = &self.key {
+                    text = text.replace(key.expose(), "…");
+                }
+                text = shorten(&text, 200);
+                if text.is_empty() {
+                    text = format!("Error {}", status.as_u16());
+                }
+                if status.is_client_error() {
+                    HubError::Refused(text)
+                } else {
+                    HubError::Hub(text)
+                }
+            }
+        }
+    }
+}
+
+struct Answer {
+    status: StatusCode,
+    retry_after: Option<Duration>,
+    body: Vec<u8>,
+}
+
+fn is_certificate_error(e: &reqwest::Error) -> bool {
+    let mut source = e.source();
+    while let Some(e) = source {
+        if e.to_string().contains("certificate") {
+            return true;
+        }
+        source = e.source();
+    }
+    false
+}
+
+/// The Hub compares codes as they are. People write them with spaces, in lower case, and with
+/// letters that look like digits (Crockford's Base32 has no I, L, or O).
+fn normalize_code(code: &str) -> String {
+    let letters = code.chars().filter(char::is_ascii_alphanumeric);
+    letters
+        .map(|c| match c.to_ascii_uppercase() {
+            'I' | 'L' => '1',
+            'O' => '0',
+            c => c,
+        })
+        .collect()
+}
+
+/// The first characters, without control characters that could confuse messages.
+fn shorten(text: &str, max: usize) -> String {
+    text.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+#[cfg(test)]
+mod tests;
