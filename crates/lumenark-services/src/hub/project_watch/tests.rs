@@ -2,7 +2,10 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use lumenark_core::{ApiKey, EditGraph, FolderId, ImageFormat, ImageRef, MemberRights};
+use lumenark_core::{
+    ApiKey, BrushStroke, EditGraph, FolderId, ImageFormat, ImageRef, Layer, Mask, MaskCombine,
+    MaskComponent, MaskShape, MemberRights,
+};
 use lumenark_hub::HubAddress;
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -17,6 +20,7 @@ const LONG: Duration = Duration::from_secs(30);
 const FAST: Times = Times {
     tick: Duration::from_millis(20),
     longest_wait: Duration::from_millis(200),
+    longest_break: Duration::from_millis(200),
     without_events: Duration::from_secs(600),
     thorough: Duration::from_secs(600),
     retry: [Duration::from_millis(20), Duration::from_millis(100)],
@@ -34,9 +38,14 @@ struct FakeHub {
     refuses_key: AtomicBool,
     has_ended: AtomicBool,
     pushes: Mutex<usize>,
+    /// How long a push takes, and when each one started and ended.
+    push_time: Mutex<Duration>,
+    push_times: Mutex<Vec<[Instant; 2]>>,
     has_originals: AtomicBool,
     deletes_files: AtomicBool,
     files: Mutex<Vec<FakeFile>>,
+    /// Galleries with something new that nobody was told about.
+    feedback: Mutex<Vec<Uuid>>,
     /// Damage the next original.
     damages: AtomicBool,
 }
@@ -80,6 +89,12 @@ impl FakeHub {
         }
         assert!(line.starts_with("POST"), "{line}");
         *self.pushes.lock().unwrap() += 1;
+        let start = Instant::now();
+        std::thread::sleep(*self.push_time.lock().unwrap());
+        self.push_times
+            .lock()
+            .unwrap()
+            .push([start, Instant::now()]);
         let mut results = Vec::new();
         for change in body["changes"].as_array().unwrap() {
             let mut change = change.clone();
@@ -152,6 +167,10 @@ impl FakeHub {
                 if write!(stream, "event: changes\ndata: {data}\n\n").is_err() {
                     return;
                 }
+            }
+            for share in self.feedback.lock().unwrap().drain(..) {
+                let data = json!({"share_id": share});
+                let _ = write!(stream, "event: feedback\ndata: {data}\n\n");
             }
             let files = self.files.lock().unwrap();
             let ready = files.iter().filter(|file| file.bytes.is_some());
@@ -229,9 +248,12 @@ impl Setup {
             refuses_key: AtomicBool::new(false),
             has_ended: AtomicBool::new(false),
             pushes: Mutex::default(),
+            push_time: Mutex::default(),
+            push_times: Mutex::default(),
             has_originals: AtomicBool::new(false),
             deletes_files: AtomicBool::new(false),
             files: Mutex::default(),
+            feedback: Mutex::default(),
             damages: AtomicBool::new(false),
         });
         let shared = Arc::clone(&hub);
@@ -710,4 +732,102 @@ fn test_received_photos_stay_if_their_file_cannot_be_deleted() {
     assert_eq!((deleted.photos, deleted.failed), (vec![received.id], 0));
     assert!(b.catalog.folders().unwrap().is_empty());
     assert!(!files.join(project.to_string()).exists());
+}
+
+/// A mask with this many points.
+fn painted(count: usize) -> Mask {
+    let point = |index: usize| {
+        let [x, y] = [index as f32 * 0.618_034, index as f32 * 0.414_214];
+        [x.fract(), y.fract()]
+    };
+    let points: Vec<_> = (0..count).map(point).collect();
+    let strokes = points.chunks(500).map(|points| BrushStroke {
+        points: points.to_vec(),
+        radius: 0.02,
+        hardness: 0.5,
+        strength: 1.0,
+        erase: false,
+        sizes: Vec::new(),
+        strengths: Vec::new(),
+    });
+    Mask {
+        components: vec![MaskComponent {
+            combine: MaskCombine::Add,
+            shape: MaskShape::Brush {
+                strokes: strokes.collect(),
+            },
+        }],
+        inverted: false,
+        feather: 0.0,
+        edge_smoothness: 0.0,
+        density: 1.0,
+    }
+}
+
+#[test]
+fn test_large_painted_mask_arrives() {
+    let setup = Setup::new();
+    let a = Computer::new(&setup, true);
+    let b = Computer::new(&setup, false);
+    let photo = a.add_photo("photo");
+    a.add_photo("other");
+    let mut graph = EditGraph::new(photo);
+    let mut layer = Layer::exposure(1.0);
+    layer.mask = Some(painted(450_000));
+    graph.layers.push(layer);
+    let size = graph.to_json().unwrap().len();
+    assert!(size > lumenark_hub::MAX_CHANGE_BYTES, "{size}");
+    a.catalog.update_edit_graph(photo, &graph).unwrap();
+    wait_for("the mask", || {
+        let images = b.catalog.list_images().unwrap();
+        let mut layers = images
+            .iter()
+            .flat_map(|image| b.catalog.get_image(image.id).unwrap().1.layers);
+        layers.next().is_some_and(|layer| layer == graph.layers[0])
+    });
+}
+
+#[test]
+fn test_slow_changes_are_sent_less_often() {
+    let setup = Setup::new();
+    let a = Computer::new(&setup, true);
+    let photo = a.add_photo("photo");
+    wait_for("the photo", || !setup.hub.log.lock().unwrap().is_empty());
+    *setup.hub.push_time.lock().unwrap() = FAST.longest_break / 2;
+    setup.hub.push_times.lock().unwrap().clear();
+    let mut rating = 0;
+    wait_for("changes", || {
+        rating = rating % 5 + 1;
+        a.catalog.set_rating(&[photo], rating).unwrap();
+        std::thread::sleep(FAST.tick * 3);
+        setup.hub.push_times.lock().unwrap().len() >= 4
+    });
+    let times = setup.hub.push_times.lock().unwrap().clone();
+    for pair in times.windows(2) {
+        let pause = pair[1][0] - pair[0][1];
+        assert!(pause >= FAST.longest_break.mul_f32(0.9), "{pause:?}");
+    }
+    // The last one is not forgotten.
+    wait_for("the end", || {
+        let log = setup.hub.log.lock().unwrap();
+        log.last().unwrap()["payload"]["value"] == rating
+    });
+}
+
+#[test]
+fn test_feedback_of_visitors_is_told() {
+    let setup = Setup::new();
+    let a = Computer::new(&setup, true);
+    // Something could have happened before.
+    wait_for("the connection", || a.watch.take_feedback_news().is_unknown);
+    let share = Uuid::new_v4();
+    setup.hub.feedback.lock().unwrap().push(share);
+    let mut news = FeedbackNews::default();
+    wait_for("the feedback", || {
+        news = a.watch.take_feedback_news();
+        news != FeedbackNews::default()
+    });
+    assert!(!news.is_unknown);
+    assert_eq!(news.shares, HashSet::from([share]));
+    assert_eq!(a.watch.take_feedback_news(), FeedbackNews::default());
 }

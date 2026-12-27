@@ -119,6 +119,9 @@ impl Catalog {
     /// draw a window, which would freeze.
     pub fn set_patient(&self) -> Result<(), CatalogError> {
         self.conn.busy_timeout(Duration::from_secs(30))?;
+        // Otherwise, nothing else can even read during a transaction with much data, such as
+        // painted masks. It then only waits while the data is written to the disk.
+        self.conn.pragma_update(None, "cache_spill", false)?;
         Ok(())
     }
 

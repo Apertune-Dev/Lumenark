@@ -4,8 +4,9 @@ A [Lumenark Hub](https://github.com/Apertune-Dev/Lumenark-Hub) is a server that 
 works fully without one. While the Hub is turned off, Lumenark does not connect to it
 ([ADR-056](decisions/056-sharing-through-a-lumenark-hub.md)).
 
-Today, you can connect computers, publish photos to galleries, see what visitors say about them, and
-share projects between your computers and with other people. The [roadmap](roadmap.md) says what is planned.
+Today, you can connect computers, publish photos to galleries, see what visitors say about them, and share projects
+between your computers and with other people. Everything here needs Hub 0.1.1 or later, including its pre-release
+0.1.1-alpha1. **Settings → Collaboration** shows the version of your Hub. The [roadmap](roadmap.md) says what is planned.
 
 ## Connect your first computer
 
@@ -57,16 +58,17 @@ The photos are sent in the background. If the Hub is busy or cannot be reached, 
 close Lumenark: the rest is sent after the next start. The link appears when all photos were sent. A photo that fails does
 not stop the others.
 
-A Hub accepts 10 requests per minute unless it is configured differently, and each photo needs two. So 100 photos take
-about 20 minutes. Who runs the Hub can raise this with `HUB_RATE_LIMIT_PER_MIN`.
+A Hub accepts 600 requests per minute from each computer unless it is configured differently, and each photo needs two.
+Who runs the Hub can change this with `HUB_KEY_RATE_LIMIT_PER_MIN`.
 
-Publishing a photo again in the same gallery replaces its picture and keeps the comments. Browsers of visitors can show the
-old picture for some time. Titles and other metadata stay as they were published.
+Publishing a photo again in the same gallery replaces its picture and keeps the comments. Titles and other metadata
+stay as they were published.
 
 ### Feedback of visitors
 
-Lumenark asks for new feedback every 10 minutes while it is in front, and when you open **Menu → Galleries**. Photos with
-something new have a badge in the Library until you have seen it. **Show only these** above the photos finds them.
+New feedback appears within seconds, also while Lumenark is behind other windows. Without that connection, Lumenark asks
+every 10 minutes while it is in front, and when you open **Menu → Galleries**. Photos with something new have a badge in
+the Library until you have seen it. **Show only these** above the photos finds them.
 
 Select a photo to see its feedback on the right:
 
@@ -106,6 +108,11 @@ photo says who made each step, and you can go back to your own.
 | With arrows | Changes are sent or received |
 | Crossed out | No connection. You can go on working, and the changes are sent later |
 | With an exclamation mark | Something needs you. Click it |
+
+Photos with large painted masks take longer, because all edits of a photo are sent together. While you go on painting,
+they are sent less often. A Hub accepts up to 32 MiB of edits for a photo, which is more than a million painted points. If
+there is another server in front of the Hub, such as nginx, it needs to accept that as well (`client_max_body_size`). If
+something is too large, the project shows an exclamation mark, and the photo stays as it is on the other computers.
 
 ### Invite other people
 

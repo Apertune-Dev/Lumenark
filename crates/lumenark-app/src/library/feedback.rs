@@ -12,7 +12,7 @@ use lumenark_core::{
     ColorLabel, Feedback, FeedbackValue, Gallery, GalleryState, ImageId, MAX_RATING, PhotoFilter,
     Place,
 };
-use lumenark_services::{HubError, ReceivedFeedback};
+use lumenark_services::{FeedbackNews, HubError, ReceivedFeedback};
 use uuid::Uuid;
 
 use crate::app::LumenarkApp;
@@ -20,8 +20,10 @@ use crate::library::view::{LibraryView, label_color, photo_count};
 use crate::settings::hub_settings::to_hub_error;
 use crate::tasks::{TaskError, TaskResult};
 
-/// The Hub does not tell when there is something new.
+/// How often to ask without a reason. Older Hubs do not tell when there is something new.
 const INTERVAL: Duration = Duration::from_secs(10 * 60);
+/// Between two requests about the same gallery. Visitors often do several things in a row.
+const PAUSE: Duration = Duration::from_secs(10);
 /// After the Hub could not be reached.
 const RETRY: Duration = Duration::from_secs(5 * 60);
 
@@ -68,6 +70,8 @@ pub(crate) struct GalleryFeedback {
     filter: Option<HashSet<ImageId>>,
     /// When the Hub was asked about each gallery.
     asked: HashMap<Uuid, Instant>,
+    /// Galleries of which the Hub said that there is something new.
+    told: HashSet<Uuid>,
     wait_until: Option<Instant>,
     /// A request runs. All have a time limit.
     is_busy: bool,
@@ -80,6 +84,23 @@ impl GalleryFeedback {
         self.wait_until = None;
     }
 
+    /// Ask about the galleries that have something new. Returns whether there are any.
+    pub fn tell<'a>(
+        &mut self,
+        news: &FeedbackNews,
+        galleries: impl Iterator<Item = &'a Gallery>,
+    ) -> bool {
+        let now = Utc::now();
+        let has_news = |gallery: &&Gallery| {
+            let share = gallery.share.as_ref();
+            gallery.can_have_feedback(now)
+                && share.is_some_and(|share| news.is_unknown || news.shares.contains(share))
+        };
+        self.told
+            .extend(galleries.filter(has_news).map(|gallery| gallery.id));
+        !self.told.is_empty()
+    }
+
     pub fn new_count(&self, photo: ImageId) -> usize {
         self.new.get(&photo).copied().unwrap_or_default()
     }
@@ -89,6 +110,12 @@ impl GalleryFeedback {
             photos.retain(|id| filter.contains(id));
         }
     }
+}
+
+/// Whether to ask the Hub about a gallery. `asked` is how long ago that was done.
+fn is_due(is_told: bool, asked: Option<Duration>, is_in_front: bool) -> bool {
+    let interval = if is_told { PAUSE } else { INTERVAL };
+    (is_told || is_in_front) && asked.is_none_or(|asked| asked >= interval)
 }
 
 impl LibraryView {
@@ -121,7 +148,8 @@ impl LibraryView {
 }
 
 impl LumenarkApp {
-    /// Ask the Hub from time to time while the app is in front. Called for every frame.
+    /// Ask the Hub if it said that there is something new, and from time to time while the app is in
+    /// front. Called for every frame.
     pub(crate) fn update_feedback(&mut self, ctx: &egui::Context) {
         if !self.library.feedback.is_loaded {
             self.library.feedback.is_loaded = true;
@@ -143,14 +171,16 @@ impl LumenarkApp {
         // Without this, nothing would happen until the user moves the pointer.
         ctx.request_repaint_after(Duration::from_secs(60));
         let state = &self.library.feedback;
-        if state.wait_until.is_some_and(|until| until > Instant::now())
-            || !ctx.input(|input| input.focused)
-        {
+        if state.wait_until.is_some_and(|until| until > Instant::now()) {
             return;
         }
+        let is_in_front = ctx.input(|input| input.focused);
+        if !state.told.is_empty() {
+            ctx.request_repaint_after(PAUSE);
+        }
         galleries.retain(|gallery| {
-            let asked = state.asked.get(&gallery.id);
-            asked.is_none_or(|asked| asked.elapsed() >= INTERVAL)
+            let asked = state.asked.get(&gallery.id).map(Instant::elapsed);
+            is_due(state.told.contains(&gallery.id), asked, is_in_front)
         });
         if galleries.is_empty() {
             return;
@@ -164,7 +194,14 @@ impl LumenarkApp {
         if galleries.is_empty() {
             return;
         }
-        self.library.feedback.is_busy = true;
+        let state = &mut self.library.feedback;
+        for gallery in &galleries {
+            // The Hub can say it again during the request.
+            state.told.remove(&gallery.id);
+            // Without an answer, it is asked again.
+            state.asked.remove(&gallery.id);
+        }
+        state.is_busy = true;
         self.tasks.run_async(
             ctx,
             async move { Ok::<_, TaskError>(hub.feedback(galleries).await) },
@@ -585,5 +622,16 @@ mod tests {
         feedback.retain_filtered(&mut photos);
         assert_eq!(photos, [a]);
         assert_eq!(feedback.new_count(a), 0);
+    }
+
+    #[test]
+    fn test_when_to_ask_for_feedback() {
+        let [short, long] = [PAUSE / 2, PAUSE].map(Some);
+        // The Hub said it: also behind other windows, but not for each star.
+        assert!(is_due(true, None, false) && is_due(true, long, false));
+        assert!(!is_due(true, short, true));
+        // Without a reason.
+        assert!(is_due(false, None, true) && is_due(false, Some(INTERVAL), true));
+        assert!(!is_due(false, long, true) && !is_due(false, None, false));
     }
 }

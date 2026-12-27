@@ -80,12 +80,14 @@ struct Agreed {
 
 impl Catalog {
     /// The changes to send next, in their order. They stay in the outbox until
-    /// [`Self::finish_sending`]. The Hub needs the cursor of the project with them.
+    /// [`Self::finish_sending`]. The Hub needs the cursor of the project with them. Those of the
+    /// records and fields in `except` wait.
     pub fn next_changes(
         &self,
         project: Uuid,
         max_count: usize,
         max_bytes: usize,
+        except: &HashSet<(Uuid, String)>,
     ) -> Result<Vec<NewSharedChange>, CatalogError> {
         let tx = self.write_transaction()?;
         self.collect(project)?;
@@ -104,6 +106,13 @@ impl Catalog {
             let mut bytes = 0;
             while let Some(row) = rows.next()? {
                 let value: Option<String> = row.get(5)?;
+                let record = parse_id(&row.get::<_, String>(1)?)?;
+                let field = row.get(3)?;
+                let key = (record, field);
+                if except.contains(&key) {
+                    continue;
+                }
+                let (record, field) = key;
                 bytes += value.as_ref().map_or(0, String::len) + 500;
                 if bytes > max_bytes && !changes.is_empty() {
                     break;
@@ -111,9 +120,9 @@ impl Catalog {
                 let kind: String = row.get(2)?;
                 changes.push(NewSharedChange {
                     id: parse_id(&row.get::<_, String>(0)?)?,
-                    record: parse_id(&row.get::<_, String>(1)?)?,
+                    record,
                     kind: serde_json::from_str(&kind)?,
-                    field: row.get(3)?,
+                    field,
                     revision: row.get(4)?,
                     value: value.as_deref().map(serde_json::from_str).transpose()?,
                     time: parse_time(&row.get::<_, String>(6)?)?,

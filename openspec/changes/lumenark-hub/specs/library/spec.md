@@ -22,8 +22,9 @@ taken over SHALL NOT be written into sidecars or exports.
 - **AND** the user SHALL be able to hide it for all visitors
 
 #### Scenario: New feedback
-- **WHEN** new feedback was received
-- **THEN** the photos SHALL be marked until the user has seen it
+- **WHEN** a visitor adds something while the application is connected to the Hub
+- **THEN** it SHALL appear without an action of the user
+- **AND** the photos SHALL be marked until the user has seen it
 
 ### Requirement: Share a Project
 

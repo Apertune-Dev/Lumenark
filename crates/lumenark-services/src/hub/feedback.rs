@@ -45,8 +45,8 @@ impl ReceivedFeedback {
 }
 
 impl HubConnection {
-    /// Ask for the feedback of these galleries, until there is a problem. There are no events for
-    /// it, so this is needed from time to time.
+    /// Ask for the feedback of these galleries, until there is a problem. The Hub only says
+    /// that there is something new, and not what.
     pub async fn feedback(&self, galleries: Vec<Gallery>) -> ReceivedFeedback {
         let mut received = ReceivedFeedback::default();
         let client = match self.client().await {

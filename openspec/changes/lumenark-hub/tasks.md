@@ -150,8 +150,24 @@ Decisions:
 ## 6. Faster files (needs H4 and H5)
 
 - [x] Events for requested and ready files
-- [ ] Events for feedback
-- [ ] Larger changes for painted masks
+- [x] Events for feedback
+- [x] Larger changes for painted masks
+
+Decisions:
+
+- One connection tells about projects and feedback. It is also open without a shared project if a gallery can have feedback
+- After an event, the app asks at once, also behind other windows, but only every 10 seconds for the same gallery. Asking every
+  10 minutes stays, for Hubs without these events
+- Sending and receiving changes has no fixed time limit. It depends on the size, or only breaks count
+- If a request is too large for the Hub or a server in front of it, it is halved until it fits, and only a single change that
+  is too large is refused. Changes above 32 MiB are never sent, because other computers could not receive them
+- A page of changes that is too large is not received at all, and the app asks for fewer
+- After sending, the next changes of the user wait four times as long as that took, up to 30 seconds. All strokes of a mask are
+  one value, so each version of it would be sent and stored completely
+- Transactions of background work stay in memory until they are finished. Otherwise, the library could not even be read
+  while large edits are stored
+- The Hub has a limit for each key now, so publishing 100 photos takes no 20 minutes any more. The estimate and the note about
+  old pictures in browsers (H6) are updated
 
 ## 7. Finish
 

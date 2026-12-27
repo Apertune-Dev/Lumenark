@@ -71,10 +71,10 @@ pub use export::{
     find_export_preset, rename_export_preset, was_lossless,
 };
 pub use hub::{
-    DeletedPhotos, Exchange, HubCheck, HubConnection, HubExchange, HubSetup, HubStatus,
-    NewConnection, ProjectState, ProjectWatch, PublishProgress, PublishStatus, PublishWait,
-    ReceivedFeedback, SyncError, SyncReport, WatchStatus, delete_received_photos, find_own_key,
-    load_preview, preview_path, publish_estimate, shared_settings, sync_project,
+    DeletedPhotos, Exchange, FeedbackNews, HubCheck, HubConnection, HubExchange, HubSetup,
+    HubStatus, NewConnection, ProjectState, ProjectWatch, PublishProgress, PublishStatus,
+    PublishWait, ReceivedFeedback, SyncError, SyncReport, WatchStatus, delete_received_photos,
+    find_own_key, load_preview, preview_path, publish_estimate, shared_settings, sync_project,
 };
 pub use import::{
     CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,

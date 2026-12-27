@@ -20,5 +20,5 @@ pub use gallery::{
     CreatedShare, MAX_PICTURE_BYTES, NewPhoto, NewShare, PictureFormat, Share, SharePicture,
 };
 pub use project::{
-    ChangePage, HubEvent, HubEvents, HubMember, HubProject, MAX_CHANGE_BYTES, MAX_CHANGES,
+    ChangePage, HubEvent, HubEvents, HubMember, HubProject, MAX_CHANGE_BYTES, MAX_CHANGES, MAX_PAGE,
 };

@@ -26,6 +26,8 @@ const BUSY_DELAY: Duration = Duration::from_secs(60);
 pub(crate) const TOO_MUCH: &str = "It sent too much data";
 /// The Hub sends something at least every 20 seconds while a connection for events is open.
 const EVENT_TIMEOUT: Duration = Duration::from_secs(60);
+/// With a slower connection, larger things cannot be sent.
+const SLOWEST_BYTES_PER_SECOND: u64 = 50_000;
 /// Longest name of a user that the Hub accepts, in characters.
 const MAX_NAME: usize = 100;
 
@@ -249,8 +251,22 @@ impl HubClient {
         max_bytes: usize,
     ) -> Result<T, HubError> {
         let answer = self.send_much(request, max_bytes).await?;
+        self.parse(&answer)
+    }
+
+    /// For answers that can take long. There is no limit for all of it, only for breaks.
+    pub(crate) async fn ask_long<T: DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+        max_bytes: usize,
+    ) -> Result<T, HubError> {
+        let response = self.stream(request).await?;
+        self.parse(&self.read(response, max_bytes).await?)
+    }
+
+    fn parse<T: DeserializeOwned>(&self, answer: &Answer) -> Result<T, HubError> {
         if !answer.status.is_success() {
-            return Err(self.error(&answer));
+            return Err(self.error(answer));
         }
         serde_json::from_slice(&answer.body)
             .map_err(|_| HubError::Hub("Its answer cannot be read".into()))
@@ -265,10 +281,21 @@ impl HubClient {
         request: reqwest::RequestBuilder,
         max_bytes: usize,
     ) -> Result<Answer, HubError> {
-        let mut response = request
-            .send()
-            .await
-            .map_err(|e| self.connection_error(&e))?;
+        let response = request.send().await;
+        let response = response.map_err(|e| self.connection_error(&e))?;
+        self.read(response, max_bytes).await
+    }
+
+    async fn read(
+        &self,
+        mut response: reqwest::Response,
+        max_bytes: usize,
+    ) -> Result<Answer, HubError> {
+        let length = response.content_length();
+        if length.is_some_and(|length| length > max_bytes as u64) {
+            // Not even received.
+            return Err(HubError::Hub(TOO_MUCH.into()));
+        }
         let retry_after = retry_after(&response);
         let mut body = Vec::new();
         while let Some(chunk) = response
@@ -377,6 +404,11 @@ impl HubClient {
             }
         }
     }
+}
+
+/// The longest time to send this much, also with a slow connection.
+pub(crate) fn time_to_send(bytes: usize) -> Duration {
+    Duration::from_secs(120 + bytes as u64 / SLOWEST_BYTES_PER_SECOND)
 }
 
 struct Answer {

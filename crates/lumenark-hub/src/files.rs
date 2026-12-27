@@ -1,7 +1,6 @@
 //! Files of shared projects. The Hub passes them on from one computer to another.
 
 use std::io::Write;
-use std::time::Duration;
 
 use lumenark_core::SharedFileKind;
 use reqwest::Method;
@@ -10,16 +9,14 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::client::TOO_MUCH;
-use crate::project::{MAX_PAGE_BYTES, TIMEOUT};
+use crate::client::{TOO_MUCH, time_to_send};
+use crate::project::MAX_PAGE_BYTES;
 use crate::{HubClient, HubError};
 
 /// Largest file that the Hub accepts, unless its owner chose another limit.
 pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 /// Larger than any preview.
 pub const MAX_PREVIEW_BYTES: u64 = 32 * 1024 * 1024;
-/// Slower connections cannot send files.
-const SLOWEST_BYTES_PER_SECOND: u64 = 50_000;
 
 /// A file that somebody needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,9 +75,9 @@ impl HubClient {
         cursor: i64,
     ) -> Result<FileRequests, HubError> {
         let path = format!("projects/{project}/changes?since={cursor}&limit=1");
-        let request = self.with_auth(Method::GET, &path)?.timeout(TIMEOUT);
+        let request = self.with_auth(Method::GET, &path)?;
         // One change can be large.
-        let page: Page = self.ask_much(request, MAX_PAGE_BYTES).await?;
+        let page: Page = self.ask_long(request, MAX_PAGE_BYTES).await?;
         let open = page.pending_file_requests.into_iter().filter_map(|found| {
             Some(OpenFileRequest {
                 id: found.id,
@@ -96,11 +93,10 @@ impl HubClient {
 
     /// Send a file that somebody asked for. [`HubError::NotFound`] if nobody needs it any more.
     pub async fn send_file(&self, request: Uuid, bytes: Vec<u8>) -> Result<(), HubError> {
-        let seconds = bytes.len() as u64 / SLOWEST_BYTES_PER_SECOND;
         let request = self
             .with_auth(Method::PUT, &format!("file-requests/{request}/file"))?
             .header(CONTENT_TYPE, "application/octet-stream")
-            .timeout(TIMEOUT + Duration::from_secs(seconds))
+            .timeout(time_to_send(bytes.len()))
             .body(bytes);
         self.check(request).await
     }

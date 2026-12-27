@@ -34,8 +34,8 @@ const MAX_HUB_PROBLEMS: u32 = 5;
 const RETRY_DELAYS: [u64; 4] = [5, 15, 60, 300];
 /// A Hub could ask for any time.
 const MAX_BUSY: Duration = Duration::from_secs(15 * 60);
-/// Requests that a new Hub accepts in a minute.
-const REQUESTS_PER_MINUTE: usize = 10;
+/// Requests of one computer that a new Hub accepts in a minute.
+const REQUESTS_PER_MINUTE: usize = 600;
 
 /// Names of metadata that visitors see below a photo.
 const TAKEN: &str = "Taken";

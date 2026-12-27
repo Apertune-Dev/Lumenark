@@ -589,5 +589,5 @@ fn test_problems_with_feedback_keep_what_is_here() {
 #[test]
 fn test_estimate() {
     let minutes = |photos| publish_estimate(photos).as_secs() / 60;
-    assert_eq!([minutes(1), minutes(10), minutes(100)], [0, 2, 20]);
+    assert_eq!([minutes(1), minutes(100), minutes(1000)], [0, 0, 3]);
 }
