@@ -10,7 +10,7 @@ use lumenark_core::{
 };
 use tracing::{info, warn};
 
-use crate::adjust::{self, Adjust};
+use crate::adjust::Adjust;
 use crate::color::{encode, luminance};
 use crate::cpu;
 use crate::display::Display;
@@ -958,19 +958,13 @@ impl Photo {
         self.look.as_deref()
     }
 
+    pub(crate) fn shared_look(&self) -> Option<&Arc<Look>> {
+        self.look.as_ref()
+    }
+
     /// Width and height of the whole photo in pixels.
     pub fn size(&self) -> [u32; 2] {
         self.source.image().dimensions().into()
-    }
-
-    /// Temperature and tint that make the photo without adjustments grey at a position given
-    /// as fractions of its size. `None` if it is too dark there.
-    pub fn neutral_white_balance(
-        &self,
-        position: [f32; 2],
-        graph: &EditGraph,
-    ) -> Result<Option<[f32; 2]>, ImageError> {
-        Ok(adjust::neutralize(self.average_color(position, graph)?))
     }
 
     /// The range of colors that the mixer in `adjustments` changes at a position given as
@@ -1009,7 +1003,11 @@ impl Photo {
 
     /// The color of the photo with repairs, but without other edits, around a position in the
     /// photo with a corrected lens. In linear light.
-    fn average_color(&self, position: [f32; 2], graph: &EditGraph) -> Result<[f32; 3], ImageError> {
+    pub(crate) fn average_color(
+        &self,
+        position: [f32; 2],
+        graph: &EditGraph,
+    ) -> Result<[f32; 3], ImageError> {
         /// Averages the noise of single pixels.
         const RADIUS: u32 = 2;
 

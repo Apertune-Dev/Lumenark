@@ -138,6 +138,8 @@ impl LumenarkApp {
             self.choose_tool(CanvasTool::Brush);
         } else if shortcuts.consume(ShortcutAction::ToolRepair, ctx) {
             self.choose_tool(CanvasTool::Repair);
+        } else if shortcuts.consume(ShortcutAction::ToolGrey, ctx) {
+            self.toggle_grey_picker();
         } else if shortcuts.consume(ShortcutAction::ToolCursor, ctx)
             || shortcuts.consume(ShortcutAction::Cancel, ctx)
             || (self.mask_tools.tool.is_crop() && shortcuts.consume(ShortcutAction::OpenPhoto, ctx))

@@ -72,6 +72,9 @@ impl LumenarkApp {
         if matches!(tool, CanvasTool::Brush | CanvasTool::PickHue) {
             // They have settings there.
             self.settings.develop_tab = DevelopTab::Mask;
+        } else if tool == CanvasTool::PickGrey {
+            // The sliders for the white balance are there.
+            self.settings.develop_tab = DevelopTab::Color;
         } else if tool.is_for_masks() && !self.settings.develop_tab.is_for_layers() {
             self.settings.develop_tab = DevelopTab::Light;
         }

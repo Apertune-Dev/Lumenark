@@ -50,6 +50,23 @@ white balance from a clicked pixel.
 - **THEN** the white balance SHALL NOT change
 - **THEN** the user SHALL be asked to choose a brighter area
 
+#### Scenario: Eyedropper on a burned out area
+- **WHEN** a user clicks an area that is so bright that its color is lost
+- **THEN** the white balance SHALL NOT change
+- **THEN** the user SHALL be asked to choose a darker area
+
+#### Scenario: Eyedropper with a camera profile
+- **WHEN** a RAW photo uses a camera profile and a user clicks a neutral gray area
+- **THEN** this area SHALL be gray in the photo as it is shown and exported
+
+#### Scenario: Color at the pointer
+- **WHEN** the eyedropper is active and the pointer is over the photo
+- **THEN** the app SHALL show the color there with its red, green, and blue values, and whether it can be used
+
+#### Scenario: Color that is not gray
+- **WHEN** a user clicks a color that is too strong for the range of the sliders
+- **THEN** the app SHALL say that the white balance is at its limit
+
 ### Requirement: Vibrance and Saturation
 
 The system SHALL provide global vibrance and saturation controls. Vibrance SHALL
@@ -538,6 +555,10 @@ Picking a grey for a layer SHALL set what is missing after the white balance of 
 #### Scenario: Second light source
 - **WHEN** a user picks a grey in the area of a layer
 - **THEN** that spot SHALL become neutral if the background and this layer are the only changes
+
+#### Scenario: Layer without a white balance
+- **WHEN** a group or an effect is selected and a user picks a grey
+- **THEN** the white balance of the background SHALL change
 
 ### Requirement: Lens Database
 

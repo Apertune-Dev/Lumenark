@@ -9,7 +9,8 @@ use lumenark_core::{
     MaskShape, MixerColor, Repair, WhiteBalance,
 };
 use lumenark_image::{
-    Histogram, HistogramTask, LensDatabase, LinearImage, Look, Metadata, Photo, Renderer, Shot,
+    GreySample, Histogram, HistogramTask, LensDatabase, LinearImage, Look, Metadata, Photo,
+    Renderer, Shot,
 };
 
 use crate::develop::history::History;
@@ -328,36 +329,51 @@ impl ImageSession {
         self.graph.base = adjustments;
     }
 
-    /// Set the white balance of the whole image so that the color at a position,
-    /// given as fractions of its size, becomes grey.
+    /// The color at a position, given as fractions of the size, with the white balance of a layer
+    /// or only that of the background, and what would make it grey.
+    pub fn grey_sample(
+        &self,
+        position: [f32; 2],
+        layer: Option<LayerId>,
+    ) -> Result<GreySample, ServiceError> {
+        let mut shown = self.graph.base.white_balance;
+        let layer = layer.and_then(|id| self.graph.layer(id));
+        if let Some(LayerType::Adjustments(adjustments)) = layer.map(|layer| &layer.layer_type) {
+            shown.temperature += adjustments.white_balance.temperature;
+            shown.tint += adjustments.white_balance.tint;
+        }
+        Ok(self.photo.grey_sample(position, &self.graph, shown)?)
+    }
+
+    /// Set the white balance so that the color at a position, given as fractions of the size,
+    /// becomes grey. Nothing changes if that place says nothing about the light.
     ///
-    /// Returns `false` if the photo is too dark there.
-    ///
-    /// `layer` gets what is missing after the white balance of the background.
+    /// A layer with adjustments gets what is missing after the white balance of the background.
+    /// Otherwise, the background changes.
     pub fn pick_white_balance(
         &mut self,
         position: [f32; 2],
         layer: Option<LayerId>,
-    ) -> Result<bool, ServiceError> {
-        let white_balance = self.photo.neutral_white_balance(position, &self.graph)?;
-        let Some([temperature, tint]) = white_balance else {
-            return Ok(false);
+    ) -> Result<GreySample, ServiceError> {
+        let sample = self.grey_sample(position, layer)?;
+        let Ok(wanted) = sample.white_balance else {
+            return Ok(sample);
         };
         let base = self.graph.base.white_balance;
         let layer = layer.and_then(|id| self.graph.layer_mut(id));
-        if let Some(layer) = layer {
-            let LayerType::Adjustments(adjustments) = &mut layer.layer_type else {
-                return Ok(false);
-            };
+        if let Some(LayerType::Adjustments(adjustments)) = layer.map(|layer| &mut layer.layer_type)
+        {
             let rest = |wanted: f32, base: f32| {
                 (wanted - base).clamp(*ADJUSTMENT_RANGE.start(), *ADJUSTMENT_RANGE.end())
             };
-            adjustments.white_balance.temperature = rest(temperature, base.temperature);
-            adjustments.white_balance.tint = rest(tint, base.tint);
+            adjustments.white_balance = WhiteBalance {
+                temperature: rest(wanted.temperature, base.temperature),
+                tint: rest(wanted.tint, base.tint),
+            };
         } else {
-            self.graph.base.white_balance = WhiteBalance { temperature, tint };
+            self.graph.base.white_balance = wanted;
         }
-        Ok(true)
+        Ok(sample)
     }
 
     /// The color to choose in the mixer of a layer, or of the background, to change what is

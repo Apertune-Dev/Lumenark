@@ -505,7 +505,11 @@ fn picked_white_balance_is_saved_and_exported_as_grey() {
     let renderer = Renderer::cpu();
 
     let mut session = open_image(Some(&catalog), &renderer, &source).unwrap();
-    assert!(session.pick_white_balance([0.5, 0.5], None).unwrap());
+    // A group has no white balance, so the background gets it.
+    let group = add_layer(&mut session, Layer::group("Group", Vec::new()));
+    let sample = session.pick_white_balance([0.5, 0.5], Some(group)).unwrap();
+    assert!(sample.white_balance.is_ok() && !sample.is_grey());
+    assert!(session.grey_sample([0.5, 0.5], None).unwrap().is_grey());
     session.save(&catalog).unwrap();
 
     let reopened = open_image(Some(&catalog), &renderer, &source).unwrap();
