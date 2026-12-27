@@ -17,7 +17,7 @@ mod ollama;
 mod registry;
 mod stub;
 
-pub use api_key::{ApiKey, ApiKeySource};
+pub use api_key::ApiKeySource;
 pub use hosted::{HostedKind, HostedProvider};
 pub use linear::{
     ChannelOrder, ColorEncoding, ColorPrimaries, InferenceRuntime, LinearAiRequest,

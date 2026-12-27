@@ -283,6 +283,11 @@ impl LumenarkApp {
         if !ctx.input(|i| i.viewport().close_requested()) {
             return;
         }
+        if self.hub.needs_the_app() {
+            self.show_status("Save the recovery code of the Hub before you close Lumenark");
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            return;
+        }
         match self.backup_window.closing {
             Closing::Ready => return,
             Closing::No if self.export_state.is_running() => {

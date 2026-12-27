@@ -107,6 +107,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] An assistant, such as Claude Desktop, with the settings from **Settings > AI > Assistants** on Windows, macOS, and Linux: it finds, rates, and edits photos while the app is open and closed, no console window appears, and changes show up in the app
 - [ ] Suggesting keywords with real accounts at Mistral AI, Anthropic, and OpenAI: the suggested models still exist, **Check connection** works, a wrong key and an account without credit are explained, and stopping works
 - [ ] API keys on Windows, macOS, GNOME, and KDE: the key is in the keychain, still works after a restart, and is gone after **Remove key**
+- [ ] A Lumenark Hub on Windows, macOS, GNOME, and KDE ([guide](hub.md)): setting it up, adding a second computer, still connected after a restart, and disconnecting. A Hub with its own certificate authority works after that is installed in the system, and is refused before
 
 **Develop**
 

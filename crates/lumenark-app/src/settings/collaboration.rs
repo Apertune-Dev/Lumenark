@@ -1,4 +1,5 @@
-//! The Collaboration page: the display name that new comments are signed with (ADR-049).
+//! The Collaboration page: the display name that new comments are signed with (ADR-049), and the
+//! Lumenark Hub, which is in [`hub_settings`](super::hub_settings).
 //!
 //! The name is attribution, not an authenticated identity. It belongs to this user and
 //! computer, so it is excluded from settings profiles and exported profile files.
@@ -9,21 +10,26 @@ use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
 use crate::app::LumenarkApp;
+use crate::settings::hub_settings::{HubSettings, hub_or_default};
 use crate::settings::window::title;
 
-/// The display name for new comments. Changing it does not change existing comments.
+/// The display name for new comments, and the Lumenark Hub. Changing the name does not change
+/// existing comments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CollaborationSettings {
     /// The author name of new comments.
     #[serde(deserialize_with = "name_or_default")]
     pub user_name: String,
+    #[serde(deserialize_with = "hub_or_default")]
+    pub hub: HubSettings,
 }
 
 impl Default for CollaborationSettings {
     fn default() -> Self {
         Self {
             user_name: os_default_name(),
+            hub: HubSettings::default(),
         }
     }
 }
@@ -87,7 +93,8 @@ impl LumenarkApp {
         ui.weak(
             "The display name that new comments are signed with. Changing it does not change \
              existing comments. The name is local to this user and computer; settings profiles \
-             and exported profile files do not contain it.",
+             and exported profile files do not contain it. If you connect a Lumenark Hub, others \
+             see this name there.",
         );
         ui.add_space(8.0);
         title(ui, "Name for new comments");
@@ -126,6 +133,7 @@ impl LumenarkApp {
             self.settings_window.collaboration.cancel();
             self.save_settings();
             self.show_status("The name is the OS account name again");
+            self.send_name_to_hub(ui.ctx());
         } else if save {
             match validate_name(&text) {
                 Ok(name) => {
@@ -133,6 +141,7 @@ impl LumenarkApp {
                     self.settings_window.collaboration.cancel();
                     self.save_settings();
                     self.show_status("The collaboration name is saved");
+                    self.send_name_to_hub(ui.ctx());
                 }
                 Err(error) => {
                     // The previous valid name stays active; the draft keeps the input.
@@ -142,6 +151,7 @@ impl LumenarkApp {
                 }
             }
         }
+        self.ui_hub_settings(ui);
     }
 }
 
@@ -228,6 +238,11 @@ mod tests {
         // \u0000 is a JSON escape for NUL, which is a control character.
         assert_eq!(load(r#"{"user_name": "A\u0000B"}"#), default);
         assert_eq!(load(r#"{"user_name": 42}"#), default);
+        // Damaged settings of the Hub do not change it.
+        assert_eq!(
+            load(r#"{"user_name": "Alice", "hub": {"port": -1}}"#),
+            "Alice"
+        );
         // A valid stored name is kept, trimmed.
         assert_eq!(load(r#"{"user_name": "  Alice  "}"#), "Alice");
     }

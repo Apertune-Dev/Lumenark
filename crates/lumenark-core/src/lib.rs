@@ -5,6 +5,7 @@
 //! It has zero I/O dependencies — pure types only.
 
 mod adjustments;
+mod api_key;
 mod capture_time;
 mod codec;
 mod color_grade;
@@ -47,6 +48,7 @@ pub use adjustments::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, NoiseReduction,
     STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, WhiteBalance,
 };
+pub use api_key::ApiKey;
 pub use capture_time::{
     CAPTURE_TIME_DETAILS_VERSION, CaptureTimeDetails, CaptureTimeOriginal, CaptureTimeProvenance,
     format_utc_offset, parse_utc_offset,

@@ -1,0 +1,22 @@
+[package]
+name = "lumenark-hub"
+description = "Client for a Lumenark Hub: address, requests, and errors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lumenark-core = { version = "0.1.0", path = "../lumenark-core" }
+chrono = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

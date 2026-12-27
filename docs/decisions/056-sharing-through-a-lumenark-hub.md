@@ -1,6 +1,6 @@
 # ADR-056: Photos Can Be Shared Through a Lumenark Hub That the User Chose
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12
 
 ## Context

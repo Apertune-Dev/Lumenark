@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use eframe::egui;
 use lumenark_ai::{
-    AiCapability, AiProvider, ApiKey, DEFAULT_ENDPOINT, DEFAULT_MODEL, HostedKind, HostedProvider,
+    AiCapability, AiProvider, DEFAULT_ENDPOINT, DEFAULT_MODEL, HostedKind, HostedProvider,
     OllamaProvider, ProviderConfig,
 };
+use lumenark_core::ApiKey;
 use lumenark_services::{ApiKeyStore, SavedKey};
 use serde::{Deserialize, Serialize};
 

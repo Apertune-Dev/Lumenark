@@ -438,6 +438,7 @@ mod tests {
     fn test_collaboration_is_not_a_profile_setting() {
         let mut settings = Settings::default();
         settings.collaboration.user_name = "Alice".into();
+        settings.collaboration.hub.server = "hub.example.com".into();
         let profile = SettingsProfile::new("A".into(), &settings, &WITHOUT).unwrap();
         assert!(!profile.settings.contains_key("collaboration"));
 
@@ -449,6 +450,7 @@ mod tests {
         let (applied, rejected) = profile.apply(&other).unwrap();
         assert!(rejected.is_empty());
         assert_eq!(applied.collaboration.user_name, "Bob");
+        assert_eq!(applied.collaboration.hub.server, "");
     }
 
     /// Exporting relies on the names of settings.

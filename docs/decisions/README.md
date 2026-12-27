@@ -89,7 +89,7 @@ change something that it covers, because it also has the reasons and what was tr
 | [052](052-red-eyes-are-a-kind-of-repair.md) | Red eyes are a kind of repair that only changes red pixels, by hand or found on faces |
 | [055](055-the-app-and-the-mcp-server-share-the-catalog.md) | The app and the MCP server (`lumenark mcp`) use the catalog at the same time. Edits are saved with `History::save`, which never replaces unknown ones |
 | [009](009-rmcp-for-mcp-server.md) | `rmcp` for the MCP server |
-| [056](056-sharing-through-a-lumenark-hub.md) | **Proposed, not binding yet:** Photos can be shared through a Lumenark Hub that the user chose. Off by default, only what the user shared, and conflicts are decided by the user |
+| [056](056-sharing-through-a-lumenark-hub.md) | Photos can be shared through a Lumenark Hub that the user chose. Off by default, only what the user shared, and conflicts are decided by the user |
 
 ## New decisions
 

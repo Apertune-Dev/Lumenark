@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use crate::develop::area_tools::SubjectTarget;
 use crate::develop::edit_presets::PendingEdits;
 use crate::library::similar_photos::SimilarSearch;
+use crate::settings::hub_settings::HubResult;
 use crate::thumbnail_textures::LoadedThumbnail;
 
 /// Why a task has no result: it failed, or it ended because of a bug.
@@ -138,6 +139,8 @@ pub enum TaskResult {
     },
     /// The inner result is why the keychain still has it.
     ApiKeyRemoved(Result<Result<(), String>, TaskError>),
+    /// The answer of a Lumenark Hub.
+    Hub(HubResult),
     /// AI auto-tagging result for one photo.
     AiTagged {
         id: ImageId,

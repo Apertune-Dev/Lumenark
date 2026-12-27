@@ -1,0 +1,247 @@
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc::{Receiver, channel};
+
+use super::*;
+
+const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const ID: &str = "11111111-2222-4333-8444-555555555555";
+const VERSION: &str = r#"{"api_version": "1", "hub_version": "0.1.0", "new": true}"#;
+
+/// The first line, the headers in lower case, and the content of a request.
+fn receive(stream: &TcpStream) -> (String, String, Value) {
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    let (mut headers, mut length) = (String::new(), 0);
+    loop {
+        let mut header = String::new();
+        reader.read_line(&mut header).unwrap();
+        let header = header.to_lowercase();
+        if header.trim().is_empty() {
+            break;
+        }
+        if let Some(value) = header.strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap();
+        }
+        headers += &header;
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    let line = line.trim().trim_end_matches(" HTTP/1.1").to_string();
+    (
+        line,
+        headers,
+        serde_json::from_slice(&body).unwrap_or_default(),
+    )
+}
+
+/// A Hub that sends these answers one after another: status, further headers, and content. An
+/// answer with the status 0 only closes the connection.
+fn serve(
+    answers: Vec<(u16, &'static str, String)>,
+) -> (HubClient, Receiver<(String, String, Value)>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sender, receiver) = channel();
+    std::thread::spawn(move || {
+        for (status, headers, body) in answers {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = sender.send(receive(&stream));
+            if status == 0 {
+                continue;
+            }
+            let length = body.len();
+            let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {length}\r\n{headers}");
+            // The client may have hung up, for example because there was too much.
+            let _ = write!(stream, "{head}Connection: close\r\n\r\n{body}");
+        }
+    });
+    let address = HubAddress::parse("127.0.0.1", Some(port)).unwrap();
+    (HubClient::new(address).unwrap(), receiver)
+}
+
+fn with_key(client: HubClient) -> HubClient {
+    client.with_key(ApiKey::new(KEY).unwrap())
+}
+
+fn error(code: &str, message: &str) -> String {
+    json!({"error": {"code": code, "message": message}}).to_string()
+}
+
+fn block_on<T>(work: impl Future<Output = T>) -> T {
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    runtime.enable_all().build().unwrap().block_on(work)
+}
+
+#[test]
+fn test_version_is_checked_without_the_key() {
+    let (client, received) = serve(vec![(200, "", VERSION.into())]);
+    let version = block_on(with_key(client).version());
+    assert_eq!(version, Ok(HubVersion("0.1.0".into())));
+    let (line, headers, _) = received.recv().unwrap();
+    assert_eq!(line, "GET /api/v1/version");
+    assert!(!headers.contains("authorization") && !headers.contains(KEY));
+
+    let version = |api: &str| json!({"api_version": api, "hub_version": "9.0"}).to_string();
+    let check = |status, body| block_on(serve(vec![(status, "", body)]).0.version());
+    assert_eq!(
+        check(200, version("2")),
+        Err(HubError::HubIsNewer("9.0".into()))
+    );
+    assert_eq!(
+        check(200, version("0")),
+        Err(HubError::HubIsOlder("9.0".into()))
+    );
+    for (status, body) in [(200, "<html>"), (200, "{}"), (404, ""), (301, "")] {
+        assert!(matches!(
+            check(status, body.into()),
+            Err(HubError::NotAHub(_))
+        ));
+    }
+    assert!(matches!(check(502, String::new()), Err(HubError::Hub(_))));
+}
+
+#[test]
+fn test_setup_requests() {
+    let enrolled = json!({"user_id": ID, "key_id": ID, "recovery_code": "ABC", "warning": "Keep"});
+    let paired = json!({"key_id": ID}).to_string();
+    let (client, received) = serve(vec![
+        (200, "", enrolled.to_string()),
+        (200, "", paired.clone()),
+        (200, "", paired),
+    ]);
+    let client = with_key(client);
+    block_on(async {
+        let enrolled = client.enroll("Studio").await.unwrap();
+        assert_eq!(enrolled.recovery_code, "ABC");
+        let id = client.pair("Laptop", " abcde-o1il ").await.unwrap();
+        assert_eq!(id.to_string(), ID);
+        client.recover("Laptop", "ABCDE FGHJK").await.unwrap();
+    });
+    let (line, _, body) = received.recv().unwrap();
+    assert_eq!(line, "POST /api/v1/enroll");
+    assert_eq!(body, json!({"api_key": KEY, "label": "Studio"}));
+    let (line, _, body) = received.recv().unwrap();
+    assert_eq!(line, "POST /api/v1/pair");
+    assert_eq!(body["code"], "ABCDE0111");
+    let (line, _, body) = received.recv().unwrap();
+    assert_eq!(line, "POST /api/v1/recover");
+    assert_eq!(body["code"], "ABCDEFGHJK");
+}
+
+#[test]
+fn test_requests_with_the_key() {
+    let computer = |label: &str, revoked: bool| {
+        json!({"id": ID, "label": label, "algorithm": "bearer-v1",
+               "created_at": "2026-12-27T10:00:00.5Z", "revoked": revoked})
+    };
+    let (client, received) = serve(vec![
+        (
+            200,
+            "",
+            json!([computer("Studio", false), computer("Old", true)]).to_string(),
+        ),
+        (204, "", String::new()),
+        (
+            200,
+            "",
+            json!({"code": "ABC", "expires_in_seconds": 600}).to_string(),
+        ),
+        (200, "", "{}".into()),
+    ]);
+    let client = with_key(client);
+    block_on(async {
+        let computers = client.computers().await.unwrap();
+        assert_eq!(computers.len(), 1);
+        assert_eq!(computers[0].label, "Studio");
+        client.revoke(computers[0].id).await.unwrap();
+        assert_eq!(client.create_pairing_code().await.unwrap().code, "ABC");
+        let name = format!("Anna\nMaria {}", "é".repeat(200));
+        client.set_name(&name).await.unwrap();
+    });
+    let lines = [
+        "GET /api/v1/keys".to_string(),
+        format!("DELETE /api/v1/keys/{ID}"),
+        "POST /api/v1/pairing-codes".into(),
+        "PATCH /api/v1/identity/display-name".into(),
+    ];
+    let mut last = Value::Null;
+    for expected in lines {
+        let (line, headers, body) = received.recv().unwrap();
+        assert_eq!(line, expected);
+        assert!(headers.contains(&format!("authorization: bearer {KEY}")));
+        last = body;
+    }
+    let name = last["display_name"].as_str().unwrap();
+    assert!(name.starts_with("Anna Maria é"));
+    assert_eq!(name.chars().count(), MAX_NAME);
+}
+
+#[test]
+fn test_errors_are_explained() {
+    let ask = |status, headers, body| {
+        block_on(with_key(serve(vec![(status, headers, body)]).0).computers()).unwrap_err()
+    };
+    let unauthorized = error("unauthorized", "invalid or revoked API key");
+    assert_eq!(ask(401, "", unauthorized), HubError::KeyRefused);
+    assert_eq!(
+        ask(426, "", error("tls_required", "")),
+        HubError::NeedsHttps
+    );
+    let enrolled = error("already_enrolled", "the Hub is enrolled");
+    assert_eq!(ask(403, "", enrolled), HubError::AlreadySetUp);
+    assert_eq!(
+        ask(403, "", error("invalid_code", "")),
+        HubError::InvalidCode
+    );
+    let busy = |seconds| HubError::Busy(Duration::from_secs(seconds));
+    assert_eq!(ask(429, "", error("rate_limited", "")), busy(60));
+    assert_eq!(ask(429, "Retry-After: 7\r\n", String::new()), busy(7));
+    // An answer must not bring the key into a message, also not a part of it.
+    let e = ask(
+        400,
+        "",
+        error("bad_request", &format!("{}{KEY}", "x".repeat(180))),
+    );
+    assert!(matches!(e, HubError::Refused(_)) && !e.is_uncertain());
+    assert!(!format!("{e} {e:?}").contains(&KEY[..8]));
+    let e = ask(500, "", error("internal_error", "database error"));
+    assert_eq!(e, HubError::Hub("database error".into()));
+    assert!(e.is_uncertain());
+    assert!(ask(200, "", "[{}]".into()).is_uncertain());
+    let e = ask(200, "", " ".repeat(MAX_ANSWER_BYTES + 1));
+    assert!(e.to_string().contains("too much"), "{e}");
+}
+
+#[test]
+fn test_redirects_are_not_followed() {
+    let (other, received) = serve(vec![(200, "", "[]".into())]);
+    let location = format!("Location: {}/api/v1/keys\r\n", other.address.origin());
+    let (client, _) = serve(vec![(307, location.leak(), String::new())]);
+    assert!(block_on(with_key(client).computers()).is_err());
+    assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
+#[test]
+fn test_lost_answers_are_uncertain() {
+    let (client, _received) = serve(vec![(0, "", String::new())]);
+    let e = block_on(with_key(client).enroll("Studio")).err().unwrap();
+    assert!(e.is_uncertain(), "{e:?}");
+
+    // Nobody listens there.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let address = HubAddress::parse("127.0.0.1", Some(port)).unwrap();
+    let client = with_key(HubClient::new(address).unwrap());
+    let e = block_on(client.enroll("Studio")).err().unwrap();
+    assert!(!e.is_uncertain() && e.to_string().contains("cannot be reached"));
+}
+
+#[test]
+fn test_without_a_key_nothing_is_sent() {
+    let (client, received) = serve(vec![]);
+    assert_eq!(block_on(client.computers()), Err(HubError::KeyRefused));
+    assert!(received.recv_timeout(Duration::from_millis(50)).is_err());
+}

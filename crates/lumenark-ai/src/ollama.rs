@@ -82,6 +82,8 @@ impl OllamaProvider {
             // The user allowed this server, but not another one that it could redirect to.
             let mut client = reqwest::Client::builder()
                 .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
+                // Only the certificates that come with the app, so reading those of the system is not needed.
+                .tls_built_in_native_certs(false)
                 .redirect(reqwest::redirect::Policy::none());
             if !self.is_remote() {
                 // Photos must not leave this computer.

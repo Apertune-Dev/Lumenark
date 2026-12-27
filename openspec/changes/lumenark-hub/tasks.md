@@ -5,18 +5,30 @@ Each part is one pull request. Parts 1 to 4 work with the Hub as it is. Parts 5 
 ## 0. Before starting
 
 - [x] Decide permissions, files, encryption, and who prepares the changes in the Hub
-- [ ] Accept ADR-056
+- [x] Accept ADR-056
 - [x] Write the proposal for H1 to H8
 - [ ] Add it to the repository of the Hub
 
 ## 1. Connection
 
-- [ ] Crate `lumenark-hub`: address, version, errors, limits, setup requests, and tests with a local server
-- [ ] Certificates of the operating system, with `docs/dependencies.md` and `NOTICE` if a crate is added
-- [ ] Key in the keychain, sharing the code for AI keys
-- [ ] Settings → Collaboration: switch, server, port, test, setup, recovery code, computers, pairing code, disconnect
-- [ ] Leave the Hub out of settings profiles, and test that the key is in no file
-- [ ] Update "Never send photos anywhere" in AGENTS.md and `docs/vision.md`, and add `docs/hub.md`
+- [x] Crate `lumenark-hub`: address, version, errors, limits, setup requests, and tests with a local server
+- [x] Certificates of the operating system, with `docs/dependencies.md` and `NOTICE` if a crate is added
+- [x] Key in the keychain, sharing the code for AI keys
+- [x] Settings → Collaboration: switch, server, port, test, setup, recovery code, computers, pairing code, disconnect
+- [x] Leave the Hub out of settings profiles, and test that the key is in no file
+- [x] Update "Never send photos anywhere" in AGENTS.md and `docs/vision.md`, and add `docs/hub.md`
+
+Decisions:
+
+- `ApiKey` moved to `lumenark-core`, and the store for keys to `api_keys.rs` in the services, because AI and the Hub use both
+- The key is stored in the keychain **before** the Hub gets it. If the answer of the Hub is lost, the key stays and is tried
+  first the next time. Otherwise a lost answer to `/enroll` would lock the user out of a new Hub. The recovery code is then
+  lost, and the page recommends connecting a second computer
+- The app cannot be closed while it sets up a Hub or shows a recovery code that was not confirmed
+- Only the client for the Hub trusts the certificates of the system. AI providers and downloads keep the built-in list
+- Codes are cleaned before they are sent (spaces, lower case, O for 0, I and L for 1), because the Hub compares them exactly
+- Restoring a backup keeps the current connection, because the key is not in the backup
+- Requests have a time limit of 20 seconds instead of a button to cancel them. Transfers in part 2 need one
 
 ## 2. Publish to a gallery
 
