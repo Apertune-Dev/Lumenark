@@ -1,6 +1,6 @@
 # Proposal: Lumenark Hub
 
-**Status: proposed.** Implementation starts after the [open decisions](#open-decisions) are answered.
+**Status: proposed.** The questions about permissions, files, and encryption are decided (see [Decisions](#decisions)).
 
 ## Summary
 
@@ -34,8 +34,12 @@ and usable offline.
 
 ## Decisions
 
-- **Permissions (D2, decided by the user).** Members of projects: *View*, *Comment and rate*, or *Edit*, as soon as the Hub
+- **Permissions (decided by the user).** Members of projects: *View*, *Comment and rate*, or *Edit*, as soon as the Hub
   supports it (H3). Visitors of galleries: *View*, *Comment*, or *Comment and rate*, and never *Edit*
+- **Files (decided by the user).** Shared projects send the original files by default. Whoever shares sees this in the dialog
+  and can choose previews instead. Galleries only get reduced pictures, with the watermark if one is set
+- **Encryption (decided by the user).** HTTPS only, except for a Hub on the same computer
+- **Changes in the Hub (decided by the user).** They are written as a proposal for the Hub's repository
 - **Off means off.** While the switch is off, Lumenark makes no connection to the Hub and shows no Hub functions
   outside of the settings. Turning it off keeps the shared projects and everything in them on this computer
 - **A new ADR** ([ADR-056](../../../docs/decisions/056-sharing-through-a-lumenark-hub.md)) allows sending photos to a
@@ -51,7 +55,7 @@ and usable offline.
 
 ## What the Hub must change first
 
-The Hub was checked at version `873ca32`. These points cannot be solved in Lumenark. Details and proposals are in the
+The Hub was checked at version `4d38b7a`. These points cannot be solved in Lumenark. Details and proposals are in the
 [design](design.md#changes-needed-in-the-hub).
 
 | # | Problem | Blocks |
@@ -63,18 +67,9 @@ The Hub was checked at version `873ca32`. These points cannot be solved in Lumen
 | H5 | Members are not told when a file was requested or is ready | Fast delivery of photos |
 | H6 | A replaced gallery photo keeps its address, which browsers store for a year | Updating published photos |
 | H7 | The recovery code works once, and there is no way to get another | Losing all computers a second time |
+| H8 | Received files must be deleted after 30 days at most, and after 1 day by default | Editing with originals for longer, and offline |
 
 Without them, galleries work (slowly for many photos), and so do projects on several computers of **one** person.
-
-## Open Decisions
-
-| # | Question | Recommendation |
-|---|---|---|
-| D1 | What do others get of a shared project: the original files, or only previews? | The user chooses when sharing. Previews are the default, as in the Hub |
-| D3 | May the app connect without encryption inside a home network? | No. A Hub at home needs a certificate, which can be an own one |
-| D4 | Who makes the changes in the Hub? | They become changes in the Hub's own repository before parts 5 and 6 |
-
-The specs are written with the recommendations. A different answer changes the requirements named in the design.
 
 ## Scope Boundary
 

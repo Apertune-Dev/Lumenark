@@ -4,10 +4,10 @@ Each part is one pull request. Parts 1 to 4 work with the Hub as it is. Parts 5 
 
 ## 0. Before starting
 
-- [x] Answer D2 (permissions of members and visitors)
-- [ ] Answer D1, D3, and D4 in the proposal and update the specs
+- [x] Decide permissions, files, encryption, and who prepares the changes in the Hub
 - [ ] Accept ADR-056
-- [ ] Propose H1 to H7 in the repository of the Hub
+- [x] Write the proposal for H1 to H8
+- [ ] Add it to the repository of the Hub
 
 ## 1. Connection
 
@@ -44,7 +44,7 @@ Each part is one pull request. Parts 1 to 4 work with the Hub as it is. Parts 5 
 - [ ] Icons in the sidebar
 - [ ] Test random edits of two catalogs against a simulated Hub
 
-## 5. Other people (needs H1, H2, and H3)
+## 5. Other people (needs H1, H2, H3, and H8)
 
 - [ ] Invitation codes, and setup with an invitation
 - [ ] Permissions of members, also for functions that are not available with them

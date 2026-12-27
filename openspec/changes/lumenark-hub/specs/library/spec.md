@@ -29,12 +29,16 @@ taken over SHALL NOT be written into sidecars or exports.
 
 The user SHALL be able to share any project through the connected Hub. Before, the application SHALL show how many photos
 are shared, whether others get the originals or only previews, and that whoever runs the Hub can read everything.
-Previews SHALL be the default. Smart folders, watermarks, and presets of the project SHALL NOT be shared.
+Originals SHALL be the default, and the dialog SHALL name this before anything is sent. Smart folders, watermarks, and presets of the project SHALL NOT be shared.
 
 #### Scenario: Share an existing project
 - **WHEN** a user shares a project with 200 photos
 - **THEN** its photos, virtual folders, edits, ratings, labels, flags, keywords, descriptions, custom values, and comments
   SHALL be synced in the background
+
+#### Scenario: Previews instead of originals
+- **WHEN** a user chooses previews in the dialog
+- **THEN** no original of the project SHALL be sent
 
 #### Scenario: Stop sharing
 - **WHEN** the owner stops sharing a project
@@ -93,8 +97,12 @@ Photos that are added to a shared project SHALL be shared, no matter how they we
 
 #### Scenario: Remove a photo
 - **WHEN** a member removes a photo from the shared project
-- **THEN** it SHALL disappear from the project for all members
-- **AND** no original of another member SHALL be deleted
+- **THEN** the other members SHALL keep the photo and its file, and be told who removed it
+- **AND** its shared edits and metadata SHALL be reset as a step in the history, which they SHALL be able to take back
+
+#### Scenario: Remove a photo that somebody else removed
+- **WHEN** a photo was removed by another member
+- **THEN** the application SHALL offer to remove it here as well
 
 ### Requirement: Originals and Previews
 

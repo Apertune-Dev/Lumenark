@@ -1,6 +1,6 @@
 # Design: Lumenark Hub
 
-Facts about the Hub are from its repository at `873ca32` (`docs/api.md`, specs, and the code of the routes).
+Facts about the Hub are from its repository at `4d38b7a` (`docs/api.md`, specs, and the code of the routes).
 
 ## Structure
 
@@ -110,7 +110,8 @@ another computer is listed with its share (`GET /shares`), but its feedback cann
 gallery is opened, on request, and every 10 minutes while the app is in front, for galleries that have not ended.
 
 Feedback is **not** written into `photo_comments`, ratings, or labels. That would send words of visitors into sidecars and
-exports. The Library shows comments in the same thread with "Gallery" and the name, and stars and colors as a list
+exports. The Hub's specification calls this merging into the thread, with a mark that it came through the Hub. For the user it
+is the same thread. Only the storage differs. The Library shows comments there with "Gallery" and the name, and stars and colors as a list
 with an average. *Use this* copies one of them as the user's own change, with undo. Lumenark also has magenta, which the
 Hub does not have, but only the other direction would need it.
 
@@ -123,7 +124,7 @@ The Hub stores changes as `(record_id, field)` with a payload that it does not r
 | `record_type` | `record_id` | `field` | Payload |
 |---|---|---|---|
 | `project` | Project | `name`, `folders` | Name. Tree of virtual folders with stable IDs |
-| `photo` | Photo | empty | File name, content hash, size, format, and camera data. Deleting it removes the photo from the project |
+| `photo` | Photo | empty | File name, content hash, size, format, and camera data. A tombstone says that a member removed it |
 | `photo` | Photo | `folders`, `flag`, `title`, `caption`, … | One value for each field that can be edited |
 | `edit_graph` | Photo | empty | The whole edit graph, with its version |
 | `rating`, `color_tag` | Photo | empty | Value |
@@ -173,6 +174,12 @@ If the user is changing it at that moment, theirs is not replaced, and it become
 A payload of a newer version than this app knows is stored but not applied. The photo then says that Lumenark must be
 updated, and its edits cannot be changed until then, so that newer work is never replaced.
 
+### Removed photos
+
+The Hub's specification says what happens when a member deletes a photo: the others keep the photo in the project, no file
+is deleted, and its shared edits and metadata are reset. The app does the reset as a step in the history with the name of
+the member, so that nobody loses their own work, and offers to remove the photo here as well.
+
 ### Conflicts
 
 `hub_conflicts` has both values until the user decides. The photo keeps the local one. The dialog shows both as
@@ -189,11 +196,13 @@ Comments do not get conflicts. They are merged by revision, as ADR-049 defines, 
 ### Files
 
 Every member has the records. Files come from another member through the Hub, which deletes its copy after the download.
+The default is originals. The Hub's own default is previews, and it asks for an explicit choice of the owner. So the share
+dialog names it, and the app sets `original_sync_enabled` when the owner confirms.
 
-- **Previews (default).** The app requests a `rendition` for each new photo and after each edit of a photo without its
+- **Previews.** The app requests a `rendition` for each new photo and after each edit of a photo without its
   original. A member with the original answers with a rendered JPEG (long edge 2560). These photos can be rated,
   commented, and described, but not edited, because edits need the data of the original
-- **Originals.** Every new photo is also requested as `original`. After the download the hash must match the record.
+- **Originals (default).** Every new photo is also requested as `original`. After the download the hash must match the record.
   From then on the photo is rendered here, so edits of others are visible without another file
 
 Edits appear right away with originals. With previews, they need a member with the original who is online, and the
@@ -204,8 +213,9 @@ but the Hub does not assign one. The app waits for a random time up to 5 seconds
 
 Files from others are in a folder of their own (`shared/<project>` in the data folder), and never next to the user's
 photos. They are copies, so ADR-036 does not apply. They are removed when the project is left, or after the time that
-the project sets when a photo was removed (1 to 30 days). Before that, the user can keep a copy as an own file, except
-where only previews are shared. Photos that the user added are never deleted.
+the project sets (ADR-011 of the Hub), and requested again when they are needed. With originals the app sets the longest
+time, 30 days, and `null` (as long as somebody is a member) as soon as the Hub allows it (H8). A file is not removed while its
+photo has changes that were not sent. Photos that the user added are never deleted.
 
 ### Joining
 
@@ -236,6 +246,8 @@ Each has a different shape, so color is not needed. The name for screen readers 
 
 ## Changes needed in the Hub
 
+The complete proposal is the change `desktop-client-support`, written for the repository of the Hub.
+
 | # | Today | Proposal |
 |---|---|---|
 | H1 | `POST /projects/invitations/redeem` requires an active key. `/pair` adds a key of the owner | A public request that redeems an invitation *with a new key* and creates a user that can only see this project. Also a request to leave |
@@ -245,19 +257,13 @@ Each has a different shape, so color is not needed. The name for screen readers 
 | H5 | Requested files are only listed in a pull, and only the requester sees when one is ready, by asking | Events `file_requested` and `file_ready`. Also one for new feedback in galleries |
 | H6 | `/s/{token}/renditions/{id}.jpeg` with `immutable` for a year | Part of the hash in the address |
 | H7 | `POST /recover` uses the code up and only returns the ID of the key | Return a new recovery code, and let a connected computer create one |
+| H8 | `file_cache_ttl_seconds` is between 60 seconds and 30 days, 1 day by default | Allow keeping files as long as somebody is a member |
 
 Smaller ones that can wait: list and rename collections, change the metadata of a photo, an ID from the client for
 photos so that creating them can be repeated, and compacting the log.
 
 Until H2, the app cannot promise "right away". One edit needs about four requests (three here, and one on the other
 computer), so two computers behind one address reach the limit with three edits per minute. Until then, users can raise `HUB_RATE_LIMIT_PER_MIN`, and the guide says so.
-
-## What the decisions change
-
-| Decision | If answered differently |
-|---|---|
-| D1 previews or originals | Only the default in "Share a Project", or remove "Originals and Previews" if there is one kind |
-| D3 without encryption | "Encrypted Connection", and ADR-056 with a warning that the key can be read in the network |
 
 ## Risks
 
