@@ -18,11 +18,12 @@ use lumenark_services::{
     RepairCopyReport, RestoreReport, SavedKey, SavedSidecars, ServiceError, SidecarReport,
     StoredImportJob, TemplateReport,
 };
-use tokio::runtime::Runtime;
+use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
 
 use crate::develop::area_tools::SubjectTarget;
 use crate::develop::edit_presets::PendingEdits;
+use crate::export::gallery_window::GalleryResult;
 use crate::library::similar_photos::SimilarSearch;
 use crate::settings::hub_settings::HubResult;
 use crate::thumbnail_textures::LoadedThumbnail;
@@ -47,6 +48,10 @@ pub enum TaskResult {
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
     Exported(Result<BatchExportReport, TaskError>),
+    /// Nothing waits for the Hub any more, or publishing was stopped.
+    Published(Result<(), TaskError>),
+    /// The answer of a Hub about a gallery.
+    Gallery(GalleryResult),
     /// An import that is recorded has ended, for any reason.
     ImportStopped(Result<Box<StoredImportJob>, TaskError>),
     /// The recorded imports.
@@ -173,6 +178,11 @@ impl Tasks {
             receiver,
             running: 0,
         })
+    }
+
+    /// For blocking work that also sends requests.
+    pub fn runtime(&self) -> Handle {
+        self.runtime.handle().clone()
     }
 
     /// Run `work` on another thread. `ctx` shows a new frame when it is done.

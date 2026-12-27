@@ -188,6 +188,16 @@ impl ExportState {
         self.queue.iter().filter(|photo| !photo.is_finished())
     }
 
+    /// The photos that the next export contains, with their names for the user.
+    pub fn next_photos(&self) -> Vec<(ImageId, String)> {
+        let has_added = self.queue.iter().any(|photo| photo.state.is_none());
+        let photos = self.queue.iter();
+        let photos = photos.filter(|photo| !has_added || !photo.is_finished());
+        photos
+            .map(|photo| (photo.id, photo.label.clone()))
+            .collect()
+    }
+
     /// Whether nothing waits, and the user knows the result of the last export.
     pub fn is_done(&self) -> bool {
         !self.is_running() && !self.has_new_result && self.unfinished().next().is_none()

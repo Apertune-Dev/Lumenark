@@ -13,7 +13,7 @@ use lumenark_services::{
     HubAddress, HubCheck, HubComputer, HubConnection, HubError, HubSetup, HubStatus, HubVersion,
     NewConnection, PairingCode, find_own_key, split_port,
 };
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app::LumenarkApp;
@@ -44,12 +44,12 @@ pub struct HubSettings {
 }
 
 impl HubSettings {
-    fn address(&self) -> Result<HubAddress, HubError> {
+    pub(crate) fn address(&self) -> Result<HubAddress, HubError> {
         HubAddress::parse(&self.server, self.port)
     }
 
     /// Whether requests may be sent without a click.
-    fn is_active(&self) -> bool {
+    pub(crate) fn is_active(&self) -> bool {
         self.is_on && self.is_connected
     }
 
@@ -71,14 +71,6 @@ impl HubSettings {
         self.is_connected = false;
         self.key_id = None;
     }
-}
-
-/// Damaged settings of the Hub must not damage the name of the user.
-pub(crate) fn hub_or_default<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<HubSettings, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// How the user wants to connect this computer.
@@ -203,6 +195,7 @@ impl LumenarkApp {
                 self.hub.forget_connection();
                 self.hub.problem = None;
                 self.hub.was_asked = false;
+                self.galleries.check();
                 self.save_settings();
             }
         });
@@ -633,6 +626,7 @@ impl LumenarkApp {
                 let hub = &mut self.settings.collaboration.hub;
                 let own = find_own_key(&status.computers, &computer_name(), hub.key_id);
                 hub.connect(own);
+                self.galleries.check();
                 self.hub.setup = None;
                 self.hub.show_status(status);
                 self.save_settings();
@@ -715,6 +709,7 @@ impl LumenarkApp {
             }
         };
         self.settings.collaboration.hub.connect(connection.key_id);
+        self.galleries.check();
         self.hub.setup = None;
         self.hub.has_lost_code |= connection.lost_recovery_code;
         self.hub.status = Some(connection.status);
@@ -739,7 +734,7 @@ impl LumenarkApp {
     }
 
     /// The key was revoked. Nothing on this computer is deleted.
-    fn lose_hub_access(&mut self) {
+    pub(crate) fn lose_hub_access(&mut self) {
         self.settings.collaboration.hub.disconnect();
         self.hub.forget_connection();
         self.hub.problem = Some(format!(
@@ -751,7 +746,7 @@ impl LumenarkApp {
 }
 
 /// Tasks also fail because of bugs, which have no type of their own.
-fn to_hub_error(e: TaskError) -> HubError {
+pub(crate) fn to_hub_error(e: TaskError) -> HubError {
     match e.downcast::<HubError>() {
         Ok(e) => *e,
         Err(e) => HubError::Local(e.to_string()),

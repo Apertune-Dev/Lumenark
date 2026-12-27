@@ -16,6 +16,7 @@ use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy};
 
 use crate::app::{LumenarkApp, Module};
 use crate::controls::choice_row;
+use crate::export::gallery::ExportTo;
 use crate::export::run::{QueuedPhoto, describe};
 use crate::library::view::{
     FOOTER, GridLayout, paint_badge, paint_missing_codec, paint_no_preview, paint_texture,
@@ -193,9 +194,12 @@ impl LumenarkApp {
     /// Render the Export module: presets left, photos center, settings right.
     pub(crate) fn ui_export(&mut self, ui: &mut egui::Ui) {
         self.export_state.show();
-        egui::Panel::left("export_presets")
-            .default_size(190.0)
-            .show(ui, |ui| self.ui_export_presets(ui));
+        // They are about files.
+        if self.export_to() != ExportTo::Gallery {
+            egui::Panel::left("export_presets")
+                .default_size(190.0)
+                .show(ui, |ui| self.ui_export_presets(ui));
+        }
         egui::Panel::right("export_settings")
             .default_size(300.0)
             .size_range(240.0..=500.0)
@@ -311,7 +315,17 @@ impl LumenarkApp {
     fn ui_export_settings(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.add_space(8.0);
-            self.ui_export_choices(ui);
+            self.ui_export_to(ui);
+            let export_to = self.export_to();
+            match export_to {
+                ExportTo::Files => self.ui_export_choices(ui),
+                ExportTo::Gallery => self.ui_gallery_choices(ui),
+                ExportTo::Both => {
+                    self.ui_export_choices(ui);
+                    ui_between_sections(ui);
+                    self.ui_gallery_pictures(ui);
+                }
+            }
             ui.add_space(12.0);
             ui.separator();
             ui.add_space(4.0);
@@ -319,8 +333,26 @@ impl LumenarkApp {
                 self.ui_running_export(ui);
                 return;
             }
-            let ready =
-                !self.export_state.queue().is_empty() && self.settings.has_export_destination();
+            let has_destination =
+                export_to == ExportTo::Gallery || self.settings.has_export_destination();
+            let ready = !self.export_state.queue().is_empty() && has_destination;
+            if export_to != ExportTo::Files {
+                let text = match export_to {
+                    ExportTo::Gallery => "Publish…",
+                    _ => "Export and publish…",
+                };
+                let button = ui
+                    .add_enabled(ready, egui::Button::new(text))
+                    .on_hover_text("Asks for the gallery and what visitors may do first")
+                    .on_disabled_hover_text("Queue photos and choose where to save them first");
+                if button.clicked() {
+                    self.open_publish_dialog();
+                }
+                if export_to == ExportTo::Both {
+                    self.ui_export_problems(ui, self.settings.has_export_destination());
+                }
+                return;
+            }
             let button = ui.add_enabled(ready, egui::Button::new("Export"));
             let button = if ready {
                 button.on_hover_text("Export the queued photos")
@@ -345,13 +377,25 @@ impl LumenarkApp {
         ];
         for (index, ui_section) in sections.into_iter().enumerate() {
             if index > 0 {
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(4.0);
+                ui_between_sections(ui);
             }
             // The settings can be open at the same time.
             ui.push_id(index, |ui| ui_section(self, ui));
         }
+    }
+
+    /// Without the choices for files, which are not used.
+    fn ui_gallery_choices(&mut self, ui: &mut egui::Ui) {
+        self.ui_gallery_pictures(ui);
+        ui.toggle(
+            &mut self.settings.export_camera_jpeg,
+            "Camera JPEG of RAW+JPEG pairs",
+        )
+        .on_hover_text("Publishes the JPEG that the camera made, without your edits");
+        self.ui_export_sharpening(ui);
+        ui_between_sections(ui);
+        ui.strong("Watermark");
+        self.ui_watermark_choice(ui);
     }
 
     fn ui_export_file_section(&mut self, ui: &mut egui::Ui) {
@@ -511,6 +555,10 @@ impl LumenarkApp {
             ui.label("Resize");
             ui_resize(ui, &mut self.settings.export_resize);
         });
+        self.ui_export_sharpening(ui);
+    }
+
+    fn ui_export_sharpening(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label("Sharpen for");
             egui::ComboBox::from_id_salt("export sharpening")
@@ -626,7 +674,13 @@ impl LumenarkApp {
         ui.strong("Watermark");
         if self.settings.export_format == ImageFormat::Dng {
             ui.weak("A copy of the original has no watermark.");
-        } else if self.export_project_watermark().is_some() {
+        } else {
+            self.ui_watermark_choice(ui);
+        }
+    }
+
+    fn ui_watermark_choice(&mut self, ui: &mut egui::Ui) {
+        if self.export_project_watermark().is_some() {
             ui.weak("The project of these photos has its own watermark, which is used instead.");
         } else {
             self.settings.ui_watermark(ui);
@@ -723,6 +777,18 @@ fn ui_export_format_choices(ui: &mut egui::Ui, chosen: &mut ImageFormat) {
             }
         }
     }
+}
+
+fn ui_between_sections(ui: &mut egui::Ui) {
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(4.0);
+}
+
+/// How to install the encoder of a format. `None` if there is one.
+pub(crate) fn missing_encoder(format: ImageFormat) -> Option<String> {
+    let registry = lumenark_image::codec_registry();
+    export_encoder_missing(&registry, format).map(ToString::to_string)
 }
 
 /// The guidance for a format whose encoder is missing. Formats without a row, and formats whose

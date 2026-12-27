@@ -104,7 +104,7 @@ directly into `src/` only what several areas use.
 | `add_ons` | Looks, profiles, and plugins that users install |
 | `export` | Exporting one photo or many, presets, and the queue |
 | `ai` | Local models and their downloads |
-| `hub` | Working with a Lumenark Hub: connecting this computer, with its key in the keychain |
+| `hub` | Working with a Lumenark Hub: connecting this computer, with its key in the keychain, and publishing photos to galleries |
 | `tethering` | Taking photos with a connected camera |
 
 ## Structure of `lumenark-app`
@@ -117,7 +117,7 @@ the app and the window around the modules. Each module is shown by the view of i
 | `import` | Choosing and comparing new photos, the history of imports, watching a folder |
 | `library` | Grid, sidebar, filter, details and comment editor, similar and missing photos |
 | `develop` | Canvas, tools, and panels for editing the open photo |
-| `export` | The Export module |
+| `export` | The Export module, and the galleries of a Lumenark Hub |
 | `settings` | Settings, the window for them, profiles, the local Collaboration identity, and the connection to a Lumenark Hub |
 | `screens` | Colors and dynamic range of screens, and the second window |
 | `pen` | Pens and keys of drawing tablets |

@@ -12,6 +12,18 @@ pub use moved::LensMove;
 pub(crate) use warp::Warp;
 pub use warp::validate_lens_correction;
 
+/// Shutter speed as cameras display it: a reciprocal below one second,
+/// plain seconds at and above one second.
+pub fn format_shutter_speed(seconds: f32) -> String {
+    if seconds < 1.0 {
+        format!("1/{} s", (1.0 / seconds).round() as u32)
+    } else if seconds.fract() == 0.0 {
+        format!("{} s", seconds as u32)
+    } else {
+        format!("{seconds:.1} s")
+    }
+}
+
 /// What a camera stored about itself and its lens.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Shot {
@@ -28,4 +40,19 @@ pub struct Shot {
     pub shutter_speed: Option<f32>,
     /// How much smaller the sensor is than 36 x 24 mm, according to the camera.
     pub crop_factor: Option<f32>,
+}
+
+#[cfg(test)]
+mod shot_tests {
+    use super::*;
+
+    #[test]
+    fn test_format_shutter_speed() {
+        assert_eq!(format_shutter_speed(1.0 / 250.0), "1/250 s");
+        assert_eq!(format_shutter_speed(0.5), "1/2 s");
+        assert_eq!(format_shutter_speed(1.0), "1 s");
+        assert_eq!(format_shutter_speed(2.0), "2 s");
+        assert_eq!(format_shutter_speed(2.5), "2.5 s");
+        assert_eq!(format_shutter_speed(30.0), "30 s");
+    }
 }

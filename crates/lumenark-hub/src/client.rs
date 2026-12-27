@@ -64,7 +64,7 @@ struct KeyId {
 /// Sends requests to one Hub, with the key of this computer if there is one.
 #[derive(Clone)]
 pub struct HubClient {
-    address: HubAddress,
+    pub(crate) address: HubAddress,
     key: Option<ApiKey>,
     http: reqwest::Client,
 }
@@ -181,7 +181,11 @@ impl HubClient {
         self.http.request(method, url)
     }
 
-    fn with_auth(&self, method: Method, path: &str) -> Result<reqwest::RequestBuilder, HubError> {
+    pub(crate) fn with_auth(
+        &self,
+        method: Method,
+        path: &str,
+    ) -> Result<reqwest::RequestBuilder, HubError> {
         let mut value = HeaderValue::from_str(&format!("Bearer {}", self.key()?.expose()))
             .map_err(|_| HubError::KeyRefused)?;
         // Not shown when a request is logged.
@@ -189,7 +193,7 @@ impl HubClient {
         Ok(self.request(method, path).header("authorization", value))
     }
 
-    async fn check(&self, request: reqwest::RequestBuilder) -> Result<(), HubError> {
+    pub(crate) async fn check(&self, request: reqwest::RequestBuilder) -> Result<(), HubError> {
         let answer = self.send(request).await?;
         if answer.status.is_success() {
             Ok(())
@@ -198,7 +202,7 @@ impl HubClient {
         }
     }
 
-    async fn ask<T: DeserializeOwned>(
+    pub(crate) async fn ask<T: DeserializeOwned>(
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<T, HubError> {
@@ -265,6 +269,8 @@ impl HubClient {
             (StatusCode::TOO_MANY_REQUESTS, _) => {
                 HubError::Busy(answer.retry_after.unwrap_or(BUSY_DELAY))
             }
+            (StatusCode::NOT_FOUND, "not_found") => HubError::NotFound,
+            (StatusCode::PAYLOAD_TOO_LARGE, _) => HubError::TooLarge,
             (_, "already_enrolled") => HubError::AlreadySetUp,
             (_, "invalid_code") => HubError::InvalidCode,
             (status, _) => {
@@ -317,7 +323,7 @@ fn normalize_code(code: &str) -> String {
 }
 
 /// The first characters, without control characters that could confuse messages.
-fn shorten(text: &str, max: usize) -> String {
+pub(crate) fn shorten(text: &str, max: usize) -> String {
     text.chars().filter(|c| !c.is_control()).take(max).collect()
 }
 

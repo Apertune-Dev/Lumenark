@@ -7,7 +7,11 @@
 mod address;
 mod client;
 mod error;
+mod gallery;
 
 pub use address::{HubAddress, split_port};
 pub use client::{Computer, Enrolled, HubClient, HubVersion, PairingCode};
 pub use error::HubError;
+pub use gallery::{
+    CreatedShare, MAX_PICTURE_BYTES, NewPhoto, NewShare, PictureFormat, Share, SharePicture,
+};

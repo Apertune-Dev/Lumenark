@@ -4,7 +4,7 @@ use eframe::egui::{self, Align2, FontId, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_core::{
     AdjustmentKind, Adjustments, ImageId, Layer, LayerType, MaskShape, PersonPart,
 };
-use lumenark_services::{HistoryEntry, step_names};
+use lumenark_services::{HistoryEntry, format_shutter_speed, step_names};
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
@@ -453,31 +453,4 @@ fn tab_button(
         color,
     );
     response
-}
-
-/// Shutter speed as cameras display it: a reciprocal below one second,
-/// plain seconds at and above one second.
-fn format_shutter_speed(seconds: f32) -> String {
-    if seconds < 1.0 {
-        format!("1/{} s", (1.0 / seconds).round() as u32)
-    } else if seconds.fract() == 0.0 {
-        format!("{} s", seconds as u32)
-    } else {
-        format!("{seconds:.1} s")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_format_shutter_speed() {
-        assert_eq!(format_shutter_speed(1.0 / 250.0), "1/250 s");
-        assert_eq!(format_shutter_speed(0.5), "1/2 s");
-        assert_eq!(format_shutter_speed(1.0), "1 s");
-        assert_eq!(format_shutter_speed(2.0), "2 s");
-        assert_eq!(format_shutter_speed(2.5), "2.5 s");
-        assert_eq!(format_shutter_speed(30.0), "30 s");
-    }
 }

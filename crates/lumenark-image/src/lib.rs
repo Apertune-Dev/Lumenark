@@ -88,7 +88,7 @@ pub use grade::{hue_color, wheel_place};
 pub use grey::{GreyProblem, GreySample};
 pub use histogram::Histogram;
 pub use lens::{
-    Lens, LensDatabase, LensImportReport, LensMove, MAX_IMPORT_NODES, Shot,
+    Lens, LensDatabase, LensImportReport, LensMove, MAX_IMPORT_NODES, Shot, format_shutter_speed,
     validate_lens_correction,
 };
 pub use linear_image::{LinearImage, Rgba16Image};

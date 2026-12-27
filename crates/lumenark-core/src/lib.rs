@@ -29,6 +29,7 @@ mod effects;
 mod error;
 mod export_metadata;
 mod focus;
+mod gallery;
 mod geometry;
 mod image_ref;
 mod import_job_id;
@@ -83,6 +84,10 @@ pub use effects::{Grain, Vignette};
 pub use error::CoreError;
 pub use export_metadata::{CustomMetadataSelection, ExportMetadata, MetadataChoice, MetadataParts};
 pub use focus::{FocusArea, FocusInfo};
+pub use gallery::{
+    FeedbackChoice, Gallery, GalleryMetadata, GalleryPhoto, GalleryPhotoState, GalleryPictures,
+    GalleryState, VisitorRights,
+};
 pub use geometry::{Frame, Geometry};
 pub use image_ref::{
     CameraInfo, ImageFormat, ImageId, ImageRef, OutputSharpening, ResizeTarget, SharpenPreset,
