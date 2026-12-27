@@ -69,6 +69,7 @@ duplicates.
 
 | What you need | Where to go |
 |---|---|
+| Report a suspected security vulnerability | [GitHub private vulnerability reporting](https://github.com/Apertune-Dev/Lumenark/security/advisories/new), following the [security policy](../SECURITY.md) |
 | Report a crash, incorrect behavior, or data-safety problem | [New bug report](https://github.com/Apertune-Dev/Lumenark/issues/new?template=bug_report.md) |
 | Propose a feature or improvement | [New feature request](https://github.com/Apertune-Dev/Lumenark/issues/new?template=feature_request.md) |
 | Ask for help using Lumenark | [Discussions Q&A](https://github.com/Apertune-Dev/Lumenark/discussions/categories/q-a) |

@@ -76,6 +76,7 @@ project decisions are made.
 | Document | Description |
 |---|---|
 | [`docs/roadmap.md`](docs/roadmap.md) | **Current status**, milestones, known gaps |
+| [`SECURITY.md`](SECURITY.md) | Supported versions, private vulnerability reporting, and disclosure process |
 | [`docs/release-checklist.md`](docs/release-checklist.md) | Trying a build by hand before a release |
 | [`docs/vision.md`](docs/vision.md) | Project vision, principles, success criteria |
 | [`docs/feature-comparison.md`](docs/feature-comparison.md) | Feature analysis of Capture One, Lightroom, darktable, RawTherapee |
