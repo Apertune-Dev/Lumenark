@@ -53,12 +53,17 @@ impl<T: Send + 'static> Background<T> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::panic::resume_unwind;
+    use std::time::{Duration, Instant};
 
     use super::*;
 
     fn wait<T: Send + 'static>(work: Background<T>) -> Result<T, TaskError> {
-        for _ in 0..500 {
+        /// Only reached if something is broken. Busy computers can take several seconds.
+        const LIMIT: Duration = Duration::from_secs(60);
+
+        let start = Instant::now();
+        while start.elapsed() < LIMIT {
             if let Some(result) = work.result() {
                 return result;
             }
@@ -73,6 +78,7 @@ mod tests {
         let start = |work: fn() -> Result<u8, TaskError>| wait(Background::start(&ctx, work));
         assert_eq!(start(|| Ok(7)).unwrap(), 7);
         assert_eq!(start(|| Err("no".into())).unwrap_err().to_string(), "no");
-        assert!(start(|| panic!("bug")).is_err());
+        // Like a panic, but without a backtrace, which can take longer than everything else.
+        assert!(start(|| resume_unwind(Box::new("bug"))).is_err());
     }
 }
