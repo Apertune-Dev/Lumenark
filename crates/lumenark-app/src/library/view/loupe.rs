@@ -6,6 +6,7 @@ use eframe::egui;
 use lumenark_core::ImageId;
 
 use crate::app::LumenarkApp;
+use crate::library::shared_projects::NEEDS_ORIGINAL;
 use crate::library::view::LibraryMode;
 use crate::screens::map::ScreenMap;
 use crate::theme;
@@ -219,6 +220,11 @@ impl LumenarkApp {
     pub(super) fn ui_library_loupe(&mut self, ui: &mut egui::Ui) {
         use lumenark_services::Shown;
 
+        let whole = ui.available_rect_before_wrap();
+        if self.ui_awaited_photo(ui, whole.with_max_y(whole.bottom() - BAR_HEIGHT)) {
+            return self.ui_loupe_bar(ui, whole, None);
+        }
+
         // Load the selected photo if none is loaded.
         if self.session.is_none()
             && let Some(id) = self.library.selection.current
@@ -245,7 +251,6 @@ impl LumenarkApp {
             is_unedited: false,
         };
 
-        let whole = ui.available_rect_before_wrap();
         // The zoom buttons would cover the bar below otherwise.
         let area = whole.with_max_y(whole.bottom() - BAR_HEIGHT);
         if self.ui_opening_photo(ui, area) {
@@ -366,6 +371,12 @@ impl LumenarkApp {
         }
         if mode != LibraryMode::Grid && current.is_some_and(|id| self.library.is_video(id)) {
             self.show_status(NOT_FOR_VIDEOS);
+            return;
+        }
+        if mode == LibraryMode::Compare
+            && current.is_some_and(|id| self.library.shared.is_awaited(id))
+        {
+            self.show_status(NEEDS_ORIGINAL);
             return;
         }
         self.loupe_active = false;

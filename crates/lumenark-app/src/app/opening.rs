@@ -8,6 +8,7 @@ use lumenark_services::{ImageSession, ImportReport, LoadedPhoto, open_loaded, ph
 use tracing::error;
 
 use crate::app::{LumenarkApp, Module};
+use crate::library::shared_projects::NEEDS_ORIGINAL;
 use crate::tasks::{TaskError, TaskResult};
 
 /// A photo that the user wants to open.
@@ -105,6 +106,9 @@ impl LumenarkApp {
         let Some(image) = self.library.library.image(id) else {
             return;
         };
+        if self.library.shared.is_awaited(id) {
+            return self.show_status(NEEDS_ORIGINAL);
+        }
         let path = image.path.clone();
         self.compare_photo_id = Some(id);
         self.compare_session = None;

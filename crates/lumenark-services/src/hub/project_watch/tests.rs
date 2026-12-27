@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use lumenark_core::{ApiKey, FolderId, ImageFormat, ImageRef, MemberRights};
+use lumenark_core::{ApiKey, EditGraph, FolderId, ImageFormat, ImageRef, MemberRights};
 use lumenark_hub::HubAddress;
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -19,6 +19,10 @@ const FAST: Times = Times {
     without_events: Duration::from_secs(600),
     thorough: Duration::from_secs(600),
     retry: [Duration::from_millis(20), Duration::from_millis(100)],
+    files: Duration::from_millis(50),
+    files_after_sync: Duration::from_millis(20),
+    upload_wait: Duration::from_millis(10),
+    ask_again: Duration::from_millis(20),
 };
 
 /// The part of a Hub that shared projects need. The conflicts are tested with `sync`.
@@ -29,6 +33,18 @@ struct FakeHub {
     refuses_key: AtomicBool,
     has_ended: AtomicBool,
     pushes: Mutex<usize>,
+    has_originals: AtomicBool,
+    files: Mutex<Vec<FakeFile>>,
+    /// Damage the next original.
+    damages: AtomicBool,
+}
+
+struct FakeFile {
+    id: Uuid,
+    record: Value,
+    kind: String,
+    bytes: Option<Vec<u8>>,
+    was_sent: bool,
 }
 
 impl FakeHub {
@@ -41,7 +57,7 @@ impl FakeHub {
         let last = log.len();
         if line == "GET /api/v1/projects" {
             let project = json!({"id": self.project, "name": "Trip", "role": "edit",
-                                 "original_sync_enabled": false});
+                                 "original_sync_enabled": self.has_originals.load(Ordering::SeqCst)});
             return (200, json!([project]));
         }
         if self.has_ended.load(Ordering::SeqCst) {
@@ -50,7 +66,15 @@ impl FakeHub {
         if let Some((_, query)) = line.split_once("changes?since=") {
             let since = query.split('&').next().unwrap().parse::<usize>().unwrap();
             let new = &log[since.min(last)..];
-            return (200, json!({"changes": new, "cursor": last}));
+            let files = self.files.lock().unwrap();
+            let open = files.iter().filter(|f| f.bytes.is_none() && !f.was_sent);
+            let open =
+                open.map(|f| json!({"id": f.id, "record_id": f.record, "file_kind": f.kind}));
+            let open: Vec<_> = open.collect();
+            return (
+                200,
+                json!({"changes": new, "cursor": last, "pending_file_requests": open}),
+            );
         }
         assert!(line.starts_with("POST"), "{line}");
         *self.pushes.lock().unwrap() += 1;
@@ -65,9 +89,58 @@ impl FakeHub {
         (200, json!({"results": results, "cursor": log.len()}))
     }
 
+    /// Requests about files, whose content is not JSON.
+    fn answer_file(&self, line: &str, body: &[u8]) -> Option<(u16, Vec<u8>)> {
+        let error = |status, code: &str| {
+            let text = json!({"error": {"code": code}}).to_string();
+            Some((status, text.into_bytes()))
+        };
+        let mut files = self.files.lock().unwrap();
+        if line.starts_with("POST") && line.ends_with("/file-requests") {
+            let request: Value = serde_json::from_slice(body).unwrap();
+            let id = Uuid::new_v4();
+            files.push(FakeFile {
+                id,
+                record: request["record_id"].clone(),
+                kind: request["file_kind"].as_str().unwrap().into(),
+                bytes: None,
+                was_sent: false,
+            });
+            return Some((201, json!({"id": id}).to_string().into_bytes()));
+        }
+        let (method, rest) = line.split_once(" /api/v1/file-requests/")?;
+        let id: Uuid = rest.trim_end_matches("/file").parse().unwrap();
+        let Some(file) = files.iter_mut().find(|file| file.id == id) else {
+            return error(404, "not_found");
+        };
+        match method {
+            "PUT" if file.bytes.is_some() || file.was_sent => error(409, "not_pending"),
+            "PUT" => {
+                file.bytes = Some(body.to_vec());
+                Some((200, b"{}".to_vec()))
+            }
+            "GET" if file.was_sent => error(404, "not_found"),
+            "GET" => {
+                let Some(mut bytes) = file.bytes.take() else {
+                    return error(409, "not_ready");
+                };
+                file.was_sent = true;
+                if file.kind == "original" && self.damages.swap(false, Ordering::SeqCst) {
+                    bytes[100] ^= 1;
+                }
+                Some((200, bytes))
+            }
+            _ => {
+                files.retain(|file| file.id != id);
+                Some((204, Vec::new()))
+            }
+        }
+    }
+
     fn send_events(&self, mut stream: TcpStream) {
         let head = "HTTP/1.1 200 X\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
         let mut sent = None;
+        let mut told = HashSet::new();
         let _ = stream.write_all(head.as_bytes());
         while !self.is_down.load(Ordering::SeqCst) {
             let last = self.log.lock().unwrap().len();
@@ -76,6 +149,14 @@ impl FakeHub {
                 if write!(stream, "event: changes\ndata: {data}\n\n").is_err() {
                     return;
                 }
+            }
+            let files = self.files.lock().unwrap();
+            let ready = files.iter().filter(|file| file.bytes.is_some());
+            let ready: Vec<_> = ready.map(|file| file.id).collect();
+            drop(files);
+            for request in ready.into_iter().filter(|id| told.insert(*id)) {
+                let data = json!({"project_id": self.project, "request_id": request});
+                let _ = write!(stream, "event: file_ready\ndata: {data}\n\n");
             }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -105,12 +186,15 @@ impl FakeHub {
         if line == "GET /api/v1/events" && !self.refuses_key.load(Ordering::SeqCst) {
             return self.send_events(stream);
         }
-        let body = serde_json::from_slice(&body).unwrap_or_default();
-        let (status, answer) = self.answer(line, &body);
-        let answer = answer.to_string();
+        let (status, answer) = self.answer_file(line, &body).unwrap_or_else(|| {
+            let body = serde_json::from_slice(&body).unwrap_or_default();
+            let (status, answer) = self.answer(line, &body);
+            (status, answer.to_string().into_bytes())
+        });
         let length = answer.len();
         let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {length}");
-        let _ = write!(stream, "{head}\r\nConnection: close\r\n\r\n{answer}");
+        let _ = write!(stream, "{head}\r\nConnection: close\r\n\r\n");
+        let _ = stream.write_all(&answer);
     }
 }
 
@@ -131,6 +215,9 @@ impl Setup {
             refuses_key: AtomicBool::new(false),
             has_ended: AtomicBool::new(false),
             pushes: Mutex::default(),
+            has_originals: AtomicBool::new(false),
+            files: Mutex::default(),
+            damages: AtomicBool::new(false),
         });
         let shared = Arc::clone(&hub);
         std::thread::spawn(move || {
@@ -155,7 +242,7 @@ impl Setup {
 }
 
 struct Computer {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     catalog: Catalog,
     folder: FolderId,
     watch: ProjectWatch,
@@ -180,12 +267,13 @@ impl Computer {
             &catalog,
             setup.connection.clone(),
             dir.path().join("shared"),
+            Arc::new(Renderer::cpu()),
             setup.runtime.handle().clone(),
             || {},
             FAST,
         );
         Self {
-            _dir: dir,
+            dir,
             catalog,
             folder,
             watch: watch.unwrap(),
@@ -200,6 +288,28 @@ impl Computer {
             .add_to_folder(self.folder, &[image.id])
             .unwrap();
         image.id
+    }
+
+    /// A photo with a file.
+    fn add_real_photo(&self) -> ImageRef {
+        let path = self.dir.path().join("real.jpg");
+        let pixels = image::RgbImage::from_fn(90, 60, |x, y| image::Rgb([x as u8, y as u8, 90]));
+        pixels.save(&path).unwrap();
+        let hash = lumenark_core::compute_file_hash(&path).unwrap();
+        let image = ImageRef::new(path, 90, 60, ImageFormat::Jpeg, hash);
+        self.catalog.insert_image(&image).unwrap();
+        self.catalog
+            .add_to_folder(self.folder, &[image.id])
+            .unwrap();
+        image
+    }
+
+    fn only_photo(&self) -> Option<ImageRef> {
+        self.catalog.list_images().unwrap().pop()
+    }
+
+    fn has_no_open_requests(&self, project: Uuid) -> bool {
+        self.catalog.sent_file_requests(project).unwrap().is_empty()
     }
 
     fn ratings(&self) -> Vec<u8> {
@@ -303,4 +413,162 @@ fn test_end_of_the_access() {
     let start = Instant::now();
     drop((a, b));
     assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn test_files_arrive() {
+    let setup = Setup::new();
+    let project = setup.hub.project;
+    setup.hub.has_originals.store(true, Ordering::SeqCst);
+    setup.hub.damages.store(true, Ordering::SeqCst);
+    let a = Computer::new(&setup, true);
+    let own = a.add_real_photo();
+    let copy = a.catalog.create_variant(own.id).unwrap();
+    a.catalog.add_to_folder(a.folder, &[copy.id]).unwrap();
+    let b = Computer::new(&setup, false);
+    let is_here = || {
+        let photos = b.catalog.list_images().unwrap();
+        photos.len() == 2 && b.catalog.awaited_photos().unwrap().is_empty()
+    };
+    wait_for("the originals", is_here);
+
+    // The first one was damaged, so it was sent again. Both photos use it.
+    let files = setup.hub.files.lock().unwrap();
+    let originals = files.iter().filter(|file| file.kind == "original").count();
+    assert_eq!(originals, 2);
+    drop(files);
+    let photos = b.catalog.list_images().unwrap();
+    assert_eq!(photos[0].path, photos[1].path);
+    assert!(photos[0].path.starts_with(b.dir.path().join("shared")));
+    let read = |path: &PathBuf| std::fs::read(path).unwrap();
+    assert_eq!(read(&photos[0].path), read(&own.path));
+    let mut has_told = false;
+    wait_for("the report", || {
+        while let Some(report) = b.watch.next_report() {
+            has_told |= report.is_files && report.changes.images.len() == 2;
+        }
+        has_told
+    });
+    wait_for("the end", || b.has_no_open_requests(project));
+    let previews = b.dir.path().join(format!("shared/{project}/previews"));
+    wait_for("no leftovers", || {
+        std::fs::read_dir(&previews).unwrap().count() < 2
+    });
+
+    // Now it can be edited there as well.
+    let set = |graph: &mut EditGraph| {
+        graph.base.light.exposure = 1.0;
+        Ok(())
+    };
+    assert!(crate::change_edit_graph(&b.catalog, photos[0].id, set).unwrap());
+}
+
+#[test]
+fn test_previews_instead_of_originals() {
+    let setup = Setup::new();
+    let project = setup.hub.project;
+    let a = Computer::new(&setup, true);
+    let own = a.add_real_photo();
+    let b = Computer::new(&setup, false);
+    let state = || {
+        let photo = b.only_photo()?;
+        b.catalog.awaited_photos().unwrap().remove(&photo.id)
+    };
+    wait_for("the preview", || state().is_some_and(|s| s.has_preview));
+    let photo = b.only_photo().unwrap();
+    let awaited = state().unwrap();
+    assert!(!awaited.is_waiting() && !photo.path.exists());
+    let path = crate::preview_path(&b.dir.path().join("shared"), project, awaited.record);
+    let brightness = || image::open(&path).unwrap().to_rgb8().get_pixel(45, 30).0[1];
+    let before = brightness();
+
+    // Edits need the original.
+    let set = |graph: &mut EditGraph| {
+        graph.base.light.exposure = 1.0;
+        Ok(())
+    };
+    let result = crate::change_edit_graph(&b.catalog, photo.id, set);
+    let is_refused = |e| matches!(e, ServiceError::Catalog(CatalogError::NoOriginal));
+    assert!(result.is_err_and(is_refused));
+    b.catalog.set_rating(&[photo.id], 3).unwrap();
+    wait_for("the rating", || a.ratings() == [3]);
+
+    // Those of others come with a new preview.
+    assert!(crate::change_edit_graph(&a.catalog, own.id, set).unwrap());
+    wait_for("the new preview", || brightness() > before + 6);
+    wait_for("the end", || !state().unwrap().is_waiting());
+
+    // Nobody gets an original by asking for it.
+    let files = &setup.hub.files;
+    assert!(files.lock().unwrap().iter().all(|f| f.kind == "rendition"));
+    files.lock().unwrap().push(FakeFile {
+        id: Uuid::new_v4(),
+        record: json!(awaited.record),
+        kind: "original".into(),
+        bytes: None,
+        was_sent: false,
+    });
+    std::thread::sleep(FAST.files * 6);
+    assert!(files.lock().unwrap().last().unwrap().bytes.is_none());
+
+    // The photo stays with its preview if somebody removes it.
+    a.catalog
+        .remove_from_folders(&[a.folder], &[own.id])
+        .unwrap();
+    wait_for("the removal", || {
+        !b.catalog.removed_by_others().unwrap().is_empty()
+    });
+    assert!(b.only_photo().is_some() && path.exists());
+}
+
+#[test]
+fn test_changed_file_is_not_sent() {
+    let setup = Setup::new();
+    setup.hub.has_originals.store(true, Ordering::SeqCst);
+    let a = Computer::new(&setup, true);
+    let own = a.add_real_photo();
+    std::fs::write(&own.path, "something else").unwrap();
+    let b = Computer::new(&setup, false);
+    wait_for("the requests", || {
+        setup.hub.files.lock().unwrap().len() == 2
+    });
+    std::thread::sleep(FAST.files * 6);
+    let files = setup.hub.files.lock().unwrap();
+    assert!(
+        files
+            .iter()
+            .all(|file| file.bytes.is_none() && !file.was_sent)
+    );
+    assert_eq!(b.catalog.awaited_photos().unwrap().len(), 1);
+}
+
+#[test]
+fn test_files_arrive_after_joining_again() {
+    let setup = Setup::new();
+    let project = setup.hub.project;
+    let a = Computer::new(&setup, true);
+    a.add_real_photo();
+    let b = Computer::new(&setup, false);
+    let has_preview = || {
+        let photos = b.catalog.awaited_photos().unwrap();
+        photos.into_values().any(|photo| photo.has_preview)
+    };
+    wait_for("the preview", has_preview);
+    b.catalog.stop_sharing(project).unwrap();
+    assert!(b.catalog.awaited_photos().unwrap().is_empty());
+
+    setup.hub.has_originals.store(true, Ordering::SeqCst);
+    let rights = MemberRights::Edit;
+    a.catalog
+        .update_shared_project(project, rights, true)
+        .unwrap();
+    let server = setup.connection.server();
+    b.catalog
+        .join_project("Again", project, server, rights, true)
+        .unwrap();
+    wait_for("the original", || {
+        let photos = b.catalog.list_images().unwrap();
+        photos.len() == 2 && photos.iter().all(|photo| photo.path.exists())
+    });
+    wait_for("the end", || b.catalog.awaited_photos().unwrap().is_empty());
 }

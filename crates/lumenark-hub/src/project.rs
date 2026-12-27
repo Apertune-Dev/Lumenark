@@ -23,8 +23,8 @@ pub const MAX_CHANGE_BYTES: usize = 8 * 1024 * 1024;
 /// Changes to ask for at once. Less if they are too large.
 const PAGE: usize = 200;
 /// One change can have 32 MiB.
-const MAX_PAGE_BYTES: usize = 64 * 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const MAX_PAGE_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(120);
 /// Longest name of a project that the Hub accepts, in characters.
 const MAX_NAME: usize = 200;
 

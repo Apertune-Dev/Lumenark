@@ -5,6 +5,8 @@ use eframe::egui::{self, Color32, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use lumenark_catalog::{SharedCounts, SharedProject};
 use lumenark_services::{ProjectState, WatchStatus};
 
+use crate::library::view::photo_count;
+
 pub(crate) const SIGN_SIZE: Vec2 = vec2(20.0, 14.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,8 +83,16 @@ pub(super) fn sign_of(
         };
         return (sign, format!("{problem}{waiting}"));
     }
+    if let Some(problem) = &status.file_problem {
+        return (Sign::Attention, format!("{problem}{waiting}"));
+    }
     match status.projects.get(&project.id) {
         Some(ProjectState::Failed(problem)) => (Sign::Attention, format!("{problem}{waiting}")),
+        Some(ProjectState::Synced) if counts.waiting == 0 && counts.files > 0 => {
+            let photos = photo_count(counts.files);
+            let text = format!("Shared. Waiting for the files of {photos} from another computer");
+            (Sign::Busy, text)
+        }
         Some(ProjectState::Synced) if counts.waiting == 0 => {
             let time = project
                 .synced_at
@@ -171,6 +181,12 @@ mod tests {
                 .1
                 .contains("2 photos or folders")
         );
+
+        let files = SharedCounts { files: 1, ..none };
+        assert_eq!(sign(files, Some(&status)), Sign::Busy);
+        status.file_problem = Some("The disk is full".into());
+        assert_eq!(sign(none, Some(&status)), Sign::Attention);
+        status.file_problem = None;
 
         // A decision is possible without the Hub.
         let conflict = SharedCounts {

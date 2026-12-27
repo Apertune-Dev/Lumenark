@@ -266,7 +266,15 @@ impl Computer {
         names.join("/")
     }
 
+    /// Files are not tested here, so they are treated as if they had arrived.
+    fn receive_files(&self) -> usize {
+        let connection = Connection::open(self.catalog.path()).unwrap();
+        let sql = "UPDATE hub_items SET file = 'received' WHERE file = 'missing'";
+        connection.execute(sql, []).unwrap()
+    }
+
     fn set_exposure(&self, id: ImageId, exposure: f32) {
+        self.receive_files();
         let (_, mut graph) = self.catalog.get_image(id).unwrap();
         graph.base.light.exposure = exposure;
         let position = self.catalog.history_state(id).unwrap().newest + 1;
@@ -299,7 +307,10 @@ impl Computer {
 
     fn counts(&self) -> SharedCounts {
         let counts = self.catalog.shared_counts().unwrap();
-        counts.get(&self.project).copied().unwrap_or_default()
+        SharedCounts {
+            files: 0,
+            ..counts.get(&self.project).copied().unwrap_or_default()
+        }
     }
 
     /// Everything that all computers should agree on.
@@ -623,9 +634,7 @@ fn test_edits_of_a_newer_version_are_kept() {
 fn test_removed_photo_stays_on_other_computers() {
     let (mut hub, a, b) = pair();
     // Its file is here, so there is something to keep.
-    let connection = Connection::open(b.catalog.path()).unwrap();
-    let sql = "UPDATE hub_items SET file = 'received' WHERE file = 'missing'";
-    assert_eq!(connection.execute(sql, []).unwrap(), 1);
+    assert_eq!(b.receive_files(), 1);
     let (photo_a, photo_b) = (a.only_photo(), b.only_photo());
     a.set_exposure(photo_a, 1.0);
     a.catalog.set_rating(&[photo_a], 3).unwrap();
@@ -684,6 +693,29 @@ fn test_deleting_a_project_here_removes_nothing_from_others() {
         .unwrap();
     b.sync(&mut hub);
     assert_eq!(b.photos().len(), 1);
+}
+
+#[test]
+fn test_taken_project_name_gets_one_number() {
+    let mut hub = SimulatedHub::default();
+    let a = Computer::sharing("a");
+    a.sync(&mut hub);
+    let b = Computer::new("b", a.project);
+    b.catalog.create_project("Trip").unwrap();
+    let rights = MemberRights::Owner;
+    b.catalog
+        .join_project("Trip", b.project, SERVER, rights, true)
+        .unwrap();
+    let name = |computer: &Computer| {
+        let folders = computer.catalog.folders().unwrap();
+        let root = folders.into_iter().find(|f| f.id == computer.root());
+        root.unwrap().name
+    };
+    assert_eq!(name(&b), "Trip 2");
+    b.sync(&mut hub);
+    assert_eq!(name(&b), "Trip 2");
+    a.sync(&mut hub);
+    assert_eq!(name(&a), "Trip");
 }
 
 /// Numbers that look random, but are the same each time.

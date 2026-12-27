@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use lumenark_core::{
     ColorLabel, FeedbackKind, FeedbackValue, MemberRights, NewSharedChange, SharedField,
-    SharedKind, SharedOutcome, SharedValue, VisitorRights,
+    SharedFileKind, SharedKind, SharedOutcome, SharedValue, VisitorRights,
 };
 
 use super::*;
@@ -517,4 +517,47 @@ fn test_events() {
         }
         assert!(events.next().await.is_err(), "the connection has ended");
     });
+}
+
+#[test]
+fn test_files_of_shared_projects() {
+    let id: Uuid = ID.parse().unwrap();
+    let open = json!({"changes": [{"any": 1}], "cursor": 9, "pending_file_requests": [
+        {"id": ID, "record_id": ID, "file_kind": "rendition"},
+        {"id": ID, "record_id": ID, "file_kind": "of a later Hub"},
+    ]});
+    let (client, received) = serve(vec![
+        (201, "", json!({"id": ID}).to_string()),
+        (200, "", open.to_string()),
+        (200, "", json!({"id": ID}).to_string()),
+        (409, "", error("not_pending", "")),
+        (409, "", error("not_ready", "")),
+        (200, "", "content".into()),
+        (200, "", "too much".into()),
+        (404, "", error("not_found", "")),
+    ]);
+    let client = with_key(client);
+    let kind = SharedFileKind::Original;
+    assert_eq!(block_on(client.request_file(id, id, kind)), Ok(id));
+    let (line, _, body) = received.recv().unwrap();
+    assert_eq!(line, format!("POST /api/v1/projects/{ID}/file-requests"));
+    assert_eq!(body, json!({"record_id": ID, "file_kind": "original"}));
+
+    let requests = block_on(client.file_requests(id, 8)).unwrap();
+    assert!(requests.has_changes);
+    assert_eq!(requests.open.len(), 1);
+    assert_eq!(requests.open[0].kind, SharedFileKind::Preview);
+
+    assert_eq!(block_on(client.send_file(id, vec![1, 2, 3])), Ok(()));
+    let late = block_on(client.send_file(id, vec![1, 2, 3]));
+    assert_eq!(late, Err(HubError::NotFound));
+
+    let mut file = Vec::new();
+    let result = block_on(client.receive_file(id, 7, &mut file));
+    assert_eq!((result, file.len()), (Err(HubError::NotReady), 0));
+    assert_eq!(block_on(client.receive_file(id, 7, &mut file)), Ok(()));
+    assert_eq!(file, b"content");
+    let result = block_on(client.receive_file(id, 7, &mut Vec::new()));
+    assert!(matches!(result, Err(HubError::Hub(_))));
+    assert_eq!(block_on(client.cancel_file_request(id)), Ok(()));
 }

@@ -73,7 +73,7 @@ impl LumenarkApp {
     ///
     /// `preset` names a preset to apply, e.g. the project's default.
     pub(crate) fn queue_export(&mut self, ids: Vec<ImageId>, preset: Option<&str>) {
-        let ids = self.library.without_videos(ids);
+        let ids = self.library.with_originals(ids);
         if self.export_state.is_running() {
             self.show_status("Wait until the current export is finished, or stop it");
             self.set_module(Module::Export);
@@ -150,8 +150,8 @@ impl LumenarkApp {
             return true;
         }
         if self.module == Module::Library {
-            let mut selected = self.library.selection.ids.iter();
-            return selected.any(|id| !self.library.is_missing(*id) && !self.library.is_video(*id));
+            let selected = self.library.with_originals(self.library.selected());
+            return selected.iter().any(|id| !self.library.is_missing(*id));
         }
         self.session.is_some()
     }
@@ -164,8 +164,8 @@ impl LumenarkApp {
         }
         if self.export_state.is_done() {
             if self.module == Module::Library {
-                let mut ids = self.library.selected();
-                ids.retain(|id| !self.library.is_missing(*id) && !self.library.is_video(*id));
+                let mut ids = self.library.with_originals(self.library.selected());
+                ids.retain(|id| !self.library.is_missing(*id));
                 if !ids.is_empty() {
                     return self.export_from_library(ids);
                 }

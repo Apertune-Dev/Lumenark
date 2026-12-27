@@ -7,7 +7,7 @@ use eframe::egui;
 use image::RgbaImage;
 use lumenark_core::{ImageId, MissingCodec};
 use lumenark_image::ImageError;
-use lumenark_services::{ServiceError, Thumbnails};
+use lumenark_services::{ServiceError, THUMBNAIL_SIZE, Thumbnails, load_preview};
 
 use crate::app::LumenarkApp;
 use crate::tasks::{TaskError, TaskResult};
@@ -39,6 +39,8 @@ struct Entry {
     texture: Option<egui::TextureHandle>,
     /// Whether the thumbnail was requested since the last change of the photo.
     is_current: bool,
+    /// Whether it is being loaded. Only one at a time, so that an older one never replaces a newer one.
+    is_loading: bool,
     /// Why there is no thumbnail, if creating it failed.
     failure: Option<ThumbnailFailure>,
     /// When it was last shown.
@@ -114,6 +116,7 @@ impl ThumbnailTextures {
         let Some(entry) = self.entries.get_mut(&id) else {
             return Ok(());
         };
+        entry.is_loading = false;
         let loaded = match result {
             Ok(loaded) => loaded,
             Err(e) => {
@@ -163,7 +166,7 @@ impl LumenarkApp {
         for &id in visible {
             let entry = thumbnails.entries.entry(id).or_default();
             entry.last_use = thumbnails.frame;
-            if entry.is_current || thumbnails.running >= MAX_RUNNING {
+            if entry.is_current || entry.is_loading || thumbnails.running >= MAX_RUNNING {
                 continue;
             }
             entry.is_current = true;
@@ -172,9 +175,19 @@ impl LumenarkApp {
                 continue;
             };
             thumbnails.running += 1;
+            entry.is_loading = true;
             let storage = thumbnails.storage.clone();
             let renderer = Arc::clone(&self.renderer);
+            let preview = self.library.shared.preview_of(id);
             let work = move || {
+                if let Some(path) = preview {
+                    let picture = load_preview(&path, Some(THUMBNAIL_SIZE));
+                    let picture = picture.map(|p| renderer.display().convert_srgb(p));
+                    return Ok(LoadedThumbnail {
+                        result: picture.map_err(|_| ThumbnailFailure::Failed),
+                        is_missing: false,
+                    });
+                }
                 if image.format.is_video() {
                     return Ok(LoadedThumbnail {
                         result: Err(ThumbnailFailure::Failed),
@@ -308,6 +321,30 @@ mod tests {
             Some(&ThumbnailFailure::MissingCodec(missing))
         );
         assert!(textures.has_failed(id));
+    }
+
+    #[test]
+    fn a_change_while_loading_is_loaded_afterwards() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut textures = textures(&dir);
+        let id = ImageId::new();
+        let entry = Entry {
+            is_current: true,
+            is_loading: true,
+            ..Entry::default()
+        };
+        textures.entries.insert(id, entry);
+        textures.running = 1;
+        textures.invalidate(id);
+        let loaded = LoadedThumbnail {
+            result: Err(ThumbnailFailure::Failed),
+            is_missing: false,
+        };
+        textures
+            .finish(&egui::Context::default(), id, Ok(loaded))
+            .unwrap();
+        let entry = &textures.entries[&id];
+        assert!(!entry.is_current && !entry.is_loading);
     }
 
     #[test]

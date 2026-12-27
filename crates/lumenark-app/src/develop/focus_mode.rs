@@ -57,7 +57,7 @@ impl LumenarkApp {
         match self.module {
             Module::Library => {
                 let current = self.library.selection.current;
-                current.is_some_and(|id| !self.library.is_video(id))
+                current.is_some_and(|id| !self.library.with_originals(vec![id]).is_empty())
                     && !self.compare_active
                     && !self.import.is_choosing()
                     && !self.tether.is_live()

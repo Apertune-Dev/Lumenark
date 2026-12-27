@@ -112,6 +112,6 @@ pub use plugin_effect::PluginEffect;
 pub use repair::{Repair, RepairKind};
 pub use shared_project::{
     MemberRights, NewSharedChange, SHARED_VALUE_VERSION, SharedChange, SharedField, SharedFile,
-    SharedKind, SharedOutcome, SharedValue,
+    SharedFileKind, SharedKind, SharedOutcome, SharedValue,
 };
 pub use watermark::{WatermarkColor, WatermarkConfig, WatermarkPosition, WatermarkSettings};

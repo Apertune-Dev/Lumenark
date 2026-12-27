@@ -16,9 +16,9 @@ use crate::import::photo_import::{FailedFile, ImportProgress, find_photos};
 /// slow for network drives.
 pub fn missing_photos(catalog: &Catalog) -> Result<HashSet<ImageId>, ServiceError> {
     let mut files = FileCheck::default();
-    let awaited = catalog.photos_without_received_file()?;
+    let awaited = catalog.awaited_photos()?;
     let images = catalog.list_images()?.into_iter();
-    let images = images.filter(|image| !awaited.contains(&image.id));
+    let images = images.filter(|image| !awaited.contains_key(&image.id));
     let missing = images.filter(|image| files.is_missing(&image.path));
     Ok(missing.map(|image| image.id).collect())
 }

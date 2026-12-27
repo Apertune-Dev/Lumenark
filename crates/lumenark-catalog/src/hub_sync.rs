@@ -63,6 +63,7 @@ struct Item {
     /// Who removed it, if it was not this computer.
     removed_by: Option<String>,
     is_missing: bool,
+    has_preview: bool,
 }
 
 /// A row of `hub_records`.
@@ -784,8 +785,8 @@ impl Catalog {
             self.conn.execute(&sql, params_from_iter(&ids))?;
         }
         let author = if author.is_empty() { "?" } else { author };
-        if item.is_missing {
-            // There is nothing to keep without its file.
+        if item.is_missing && !item.has_preview {
+            // There is nothing to keep without any picture.
             let sql = "DELETE FROM images WHERE id = ?1";
             self.conn.execute(sql, [image.to_string()])?;
             return self.detach(project, item.record);
@@ -963,7 +964,7 @@ impl Catalog {
             if let Some(name) = name
                 && FOLDERS.name(self, root)? != name
             {
-                let name = FOLDERS.free_name(self, None, name)?;
+                let name = FOLDERS.free_name_for(self, Some(root), None, name)?;
                 let sql = "UPDATE folders SET name = ?1 WHERE id = ?2";
                 self.conn.execute(sql, params![name, root])?;
             }
@@ -1056,7 +1057,8 @@ impl Catalog {
 
     fn items(&self, project: Uuid) -> Result<Vec<Item>, CatalogError> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT record_id, image_id, folder_id, is_removed, removed_by, file = 'missing'
+            "SELECT record_id, image_id, folder_id, is_removed, removed_by, file = 'missing',
+                 preview_seq IS NOT NULL
              FROM hub_items WHERE project_id = ?1",
         )?;
         let rows = statement.query_map([project.to_string()], Item::read)?;
@@ -1065,7 +1067,8 @@ impl Catalog {
 
     fn item(&self, project: Uuid, record: Uuid) -> Result<Option<Item>, CatalogError> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT record_id, image_id, folder_id, is_removed, removed_by, file = 'missing'
+            "SELECT record_id, image_id, folder_id, is_removed, removed_by, file = 'missing',
+                 preview_seq IS NOT NULL
              FROM hub_items WHERE project_id = ?1 AND record_id = ?2",
         )?;
         let ids = [project.to_string(), record.to_string()];
@@ -1199,6 +1202,7 @@ impl Item {
             is_removed: row.get(3)?,
             removed_by: row.get(4)?,
             is_missing: row.get(5)?,
+            has_preview: row.get(6)?,
         };
         Ok(parse_id(&record).map(|record| Self { record, ..item }))
     }

@@ -141,8 +141,8 @@ impl LumenarkApp {
                 ui.colored_label(ui.visuals().error_fg_color, "The file is missing");
             }
             ui.weak("File");
-            if self.library.shared.is_awaited(first.id) {
-                ui.label("It is on another computer and not here yet");
+            if let Some((_, note)) = self.library.shared.file_note(first.id) {
+                ui.label(note);
             } else {
                 ui.label(first.path.display().to_string());
             }

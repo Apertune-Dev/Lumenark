@@ -88,9 +88,24 @@ impl Tree {
         parent: Option<i64>,
         name: &str,
     ) -> Result<String, CatalogError> {
+        self.free_name_for(catalog, None, parent, name)
+    }
+
+    /// Like [`Self::free_name`], for a node that can keep the name that it has.
+    pub fn free_name_for(
+        &self,
+        catalog: &Catalog,
+        id: Option<i64>,
+        parent: Option<i64>,
+        name: &str,
+    ) -> Result<String, CatalogError> {
         let mut free_name = name.to_string();
         let mut number = 2;
-        while self.find(catalog, parent, &free_name)?.is_some() {
+        let is_taken = |name: &str| {
+            let other = self.find(catalog, parent, name)?;
+            Ok::<_, CatalogError>(other.is_some() && other != id)
+        };
+        while is_taken(&free_name)? {
             free_name = format!("{name} {number}");
             number += 1;
         }

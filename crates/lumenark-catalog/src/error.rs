@@ -49,6 +49,9 @@ pub enum CatalogError {
     #[error("The photo was edited somewhere else at the same time")]
     EditedElsewhere,
 
+    #[error("The original of this photo is on another computer. Edits need it")]
+    NoOriginal,
+
     #[error("The catalog is in use")]
     InUse,
 

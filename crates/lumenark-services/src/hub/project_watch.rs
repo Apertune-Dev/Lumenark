@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use lumenark_catalog::{Catalog, CatalogError, ReceiveOptions, ReceivedChanges, SharedProject};
 use lumenark_core::ImageId;
 use lumenark_hub::{HubClient, HubError, HubEvent};
+use lumenark_image::Renderer;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
@@ -21,23 +22,32 @@ use tracing::{debug, warn};
 use uuid::Uuid;
 
 use super::connection::HubConnection;
+use super::shared_files::{FileMessage, FileState, FileWorker};
 use super::sync::{HubExchange, SyncError, sync_project};
 use crate::error::ServiceError;
 
 /// How the thread waits. Tests are faster.
 #[derive(Clone, Copy)]
-struct Times {
+pub(super) struct Times {
     /// How often to look for changes in the catalog. They are sent when there was no other one for
     /// this long.
-    tick: Duration,
+    pub tick: Duration,
     /// Send changes after this time even if there are always new ones.
     longest_wait: Duration,
     /// How often to ask while the Hub does not say when there is something new.
     without_events: Duration,
     /// How often to ask anyway, and also for changes that could have been missed.
-    thorough: Duration,
+    pub thorough: Duration,
     /// Between tries after a problem. The first one, and the longest.
     retry: [Duration; 2],
+    /// How often to ask what files others need.
+    pub files: Duration,
+    /// How long after a sync others probably need files, for example because of new edits.
+    pub files_after_sync: Duration,
+    /// Longest time before sending a file that other computers could send as well.
+    pub upload_wait: Duration,
+    /// Before asking for a file again that was lost or damaged.
+    pub ask_again: Duration,
 }
 
 const TIMES: Times = Times {
@@ -46,6 +56,10 @@ const TIMES: Times = Times {
     without_events: Duration::from_secs(60),
     thorough: Duration::from_secs(10 * 60),
     retry: [Duration::from_secs(2), Duration::from_secs(60)],
+    files: Duration::from_secs(10),
+    files_after_sync: Duration::from_secs(3),
+    upload_wait: Duration::from_secs(3),
+    ask_again: Duration::from_secs(60),
 };
 
 /// What happens with a project.
@@ -69,6 +83,10 @@ pub struct WatchStatus {
     pub problem: Option<HubError>,
     /// Whether the user has to do something about the problem. Nothing is tried again then.
     pub has_stopped: bool,
+    /// Why files that others sent cannot be stored.
+    pub file_problem: Option<String>,
+    /// Photos by project whose files the Hub does not take.
+    pub too_large: HashMap<Uuid, HashSet<ImageId>>,
 }
 
 /// What others changed in a project.
@@ -78,6 +96,8 @@ pub struct SyncReport {
     pub changes: ReceivedChanges,
     /// Whether the user has no access any more.
     pub has_ended: bool,
+    /// Whether files of the photos arrived, and not changes.
+    pub is_files: bool,
 }
 
 #[derive(Default)]
@@ -91,6 +111,36 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Where both threads tell what is new.
+#[derive(Clone)]
+pub(super) struct Output {
+    shared: Arc<Shared>,
+    reports: mpsc::Sender<SyncReport>,
+    on_change: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Output {
+    pub fn change_status(&self, change: impl FnOnce(&mut WatchStatus)) {
+        let mut status = lock(&self.shared.status);
+        let before = status.clone();
+        change(&mut status);
+        let has_changed = *status != before;
+        if has_changed {
+            status.revision += 1;
+        }
+        drop(status);
+        if has_changed {
+            (self.on_change)();
+        }
+    }
+
+    pub fn report(&self, report: SyncReport) {
+        // Fails only if the app is closing.
+        let _ = self.reports.send(report);
+        (self.on_change)();
+    }
+}
+
 /// Syncs the shared projects of one catalog with one Hub until it is dropped.
 pub struct ProjectWatch {
     shared: Arc<Shared>,
@@ -100,39 +150,48 @@ pub struct ProjectWatch {
 }
 
 impl ProjectWatch {
-    /// `files` is for photos of others. Calls `on_change` from another thread when there is a new
-    /// status or report.
+    /// `files` is for photos of others, and `renderer` for previews of the user's own. Calls
+    /// `on_change` from other threads when there is a new status or report.
     pub fn start(
         catalog: &Catalog,
         connection: HubConnection,
         files: PathBuf,
+        renderer: Arc<Renderer>,
         runtime: Handle,
-        on_change: impl Fn() + Send + 'static,
+        on_change: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, ServiceError> {
-        Self::start_with(catalog, connection, files, runtime, on_change, TIMES)
+        Self::start_with(
+            catalog, connection, files, renderer, runtime, on_change, TIMES,
+        )
     }
 
     fn start_with(
         catalog: &Catalog,
         connection: HubConnection,
         files: PathBuf,
+        renderer: Arc<Renderer>,
         runtime: Handle,
-        on_change: impl Fn() + Send + 'static,
+        on_change: impl Fn() + Send + Sync + 'static,
         times: Times,
     ) -> Result<Self, ServiceError> {
         let path = catalog.path().to_path_buf();
         let shared = Arc::new(Shared::default());
         let cancel = CancellationToken::new();
         let (sender, reports) = mpsc::channel();
+        let output = Output {
+            shared: Arc::clone(&shared),
+            reports: sender,
+            on_change: Arc::new(on_change),
+        };
         let worker = Worker {
             server: connection.server().to_string(),
             files,
             runtime,
             cancel: cancel.clone(),
             times,
-            shared: Arc::clone(&shared),
-            reports: sender,
-            on_change: Box::new(on_change),
+            output,
+            renderer,
+            file_messages: None,
             syncs: HashMap::new(),
             is_online: false,
             pause: Pause::default(),
@@ -193,13 +252,13 @@ enum Message {
 
 /// Waiting after problems of the connection.
 #[derive(Default)]
-struct Pause {
+pub(super) struct Pause {
     until: Option<Instant>,
     failures: u32,
 }
 
 impl Pause {
-    fn extend(&mut self, times: &Times, e: &HubError) {
+    pub fn extend(&mut self, times: &Times, e: &HubError) {
         let wait = longer_wait(times, self.failures);
         let wait = match e {
             HubError::Busy(asked) => wait.max(*asked),
@@ -209,7 +268,7 @@ impl Pause {
         self.until = Some(Instant::now() + wait);
     }
 
-    fn is_active(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         self.until.is_some_and(|until| Instant::now() < until)
     }
 }
@@ -238,9 +297,10 @@ struct Worker {
     runtime: Handle,
     cancel: CancellationToken,
     times: Times,
-    shared: Arc<Shared>,
-    reports: mpsc::Sender<SyncReport>,
-    on_change: Box<dyn Fn() + Send>,
+    output: Output,
+    renderer: Arc<Renderer>,
+    /// To the thread for files.
+    file_messages: Option<UnboundedSender<FileMessage>>,
     syncs: HashMap<Uuid, ProjectSync>,
     /// Whether the Hub says when there is something new.
     is_online: bool,
@@ -253,9 +313,19 @@ impl Worker {
             Ok(client) => client,
             Err(e) => return self.stop_with(e),
         };
+        let files = self.start_files(catalog, &client);
+        self.follow_all(catalog, client);
+        // It uses the catalog as well.
+        if let Some(files) = files {
+            let _ = files.join();
+        }
+    }
+
+    /// Sync until the end, and then stop the other thread, too.
+    fn follow_all(&mut self, catalog: &Catalog, client: HubClient) {
         let (sender, mut messages) = unbounded_channel();
         let (cancel, times) = (self.cancel.clone(), self.times);
-        // Ends the listener as well when this returns.
+        // Ends the others as well when this returns.
         let _guard = self.cancel.clone().drop_guard();
         let listener = client.clone();
         self.runtime.spawn(async move {
@@ -279,6 +349,49 @@ impl Worker {
                 // Probably something else is using the catalog.
                 Err(SyncError::Catalog(e)) => debug!(error = %e, "Cannot read shared projects"),
             }
+        }
+    }
+
+    /// Send and receive files on another thread, which ends with this one.
+    fn start_files(&mut self, catalog: &Catalog, client: &HubClient) -> Option<JoinHandle<()>> {
+        let path = catalog.path().to_path_buf();
+        let (sender, messages) = unbounded_channel();
+        let worker = FileWorker {
+            server: self.server.clone(),
+            files: self.files.clone(),
+            renderer: Arc::clone(&self.renderer),
+            runtime: self.runtime.clone(),
+            cancel: self.cancel.clone(),
+            times: self.times,
+            output: self.output.clone(),
+            client: client.clone(),
+            state: FileState::default(),
+        };
+        let work = move || {
+            let opened = Catalog::open(&path).and_then(|catalog| {
+                catalog.set_patient()?;
+                Ok(catalog)
+            });
+            match opened {
+                Ok(catalog) => worker.run(&catalog, messages),
+                Err(e) => warn!(error = %e, "Files of shared projects are not transferred"),
+            }
+        };
+        self.file_messages = Some(sender);
+        let thread = std::thread::Builder::new().name("shared files".into());
+        match thread.spawn(work) {
+            Ok(thread) => Some(thread),
+            Err(e) => {
+                warn!(error = %e, "Files of shared projects are not transferred");
+                None
+            }
+        }
+    }
+
+    fn tell_files(&self, message: FileMessage) {
+        if let Some(sender) = &self.file_messages {
+            // It has ended if the key does not work any more.
+            let _ = sender.send(message);
         }
     }
 
@@ -338,6 +451,7 @@ impl Worker {
         match message {
             Message::Online => {
                 self.is_online = true;
+                self.tell_files(FileMessage::Online);
                 self.pause = Pause::default();
                 self.set_problem(None, false);
                 for project in projects {
@@ -372,7 +486,15 @@ impl Worker {
                 }
                 Ok(is_known)
             }
-            Message::Event(_) => Ok(false),
+            Message::Event(HubEvent::FileRequested { .. }) => {
+                self.tell_files(FileMessage::Look);
+                Ok(false)
+            }
+            Message::Event(HubEvent::FileReady { request, .. }) => {
+                self.tell_files(FileMessage::Ready(request));
+                Ok(false)
+            }
+            Message::Event(HubEvent::Feedback { .. }) => Ok(false),
         }
     }
 
@@ -440,7 +562,7 @@ impl Worker {
         };
         let options = ReceiveOptions {
             files: &self.files.join(id.to_string()),
-            editing: *lock(&self.shared.editing),
+            editing: *lock(&self.output.shared.editing),
         };
         let mut changes = ReceivedChanges::default();
         let result = sync_project(
@@ -457,9 +579,10 @@ impl Worker {
                 project: id,
                 changes,
                 has_ended,
+                is_files: false,
             };
-            // Fails only if the app is closing.
-            let _ = self.reports.send(report);
+            self.output.report(report);
+            self.tell_files(FileMessage::Look);
         }
         let now = Instant::now();
         let sync = self.syncs.entry(id).or_default();
@@ -473,6 +596,7 @@ impl Worker {
                     sync.thorough = Some(now);
                 }
                 self.pause = Pause::default();
+                self.tell_files(FileMessage::Synced);
                 self.set_state(id, ProjectState::Synced);
                 // Without events, this is the only sign that the Hub is there again.
                 self.set_problem(None, false);
@@ -501,28 +625,14 @@ impl Worker {
         Ok(())
     }
 
-    fn change_status(&self, change: impl FnOnce(&mut WatchStatus)) {
-        let mut status = lock(&self.shared.status);
-        let before = status.clone();
-        change(&mut status);
-        let has_changed = *status != before;
-        if has_changed {
-            status.revision += 1;
-        }
-        drop(status);
-        if has_changed {
-            (self.on_change)();
-        }
-    }
-
     fn set_state(&self, id: Uuid, state: ProjectState) {
-        self.change_status(|status| {
+        self.output.change_status(|status| {
             status.projects.insert(id, state);
         });
     }
 
     fn set_problem(&self, problem: Option<HubError>, has_stopped: bool) {
-        self.change_status(|status| {
+        self.output.change_status(|status| {
             status.problem = problem;
             status.has_stopped = has_stopped;
         });
