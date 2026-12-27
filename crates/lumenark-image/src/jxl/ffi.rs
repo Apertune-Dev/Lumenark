@@ -456,15 +456,14 @@ mod tests {
         // No libwebp on this host; nothing to test.
     }
 
+    /// Other tests can load the library again at any time, so this does not look at the cache.
     #[test]
     fn rescan_forgets_the_loaded_library() {
-        let _ = loaded();
+        let old = loaded();
         rescan();
-        assert!(
-            cache()
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_none()
-        );
+        // The old one still exists here, so a new one has another address.
+        if let Some((old, new)) = old.zip(loaded()) {
+            assert!(!Arc::ptr_eq(&old, &new));
+        }
     }
 }

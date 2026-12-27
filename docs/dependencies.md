@@ -110,6 +110,7 @@ safe Rust wrappers but are flagged below.
 | Need | Tool | License | Notes |
 |---|---|---|---|
 | Third-party license inventory | `cargo-about` 0.9.3 | MIT OR Apache-2.0 | Pinned build/CI tool; not bundled in the application. Install with `cargo install cargo-about --version 0.9.3 --locked --features cli` |
+| Dependency policy in CI (advisories, licenses, bans) | `cargo-deny` 0.22.3 | MIT OR Apache-2.0 | Pinned CI tool; not bundled in the application. Policy config: `deny.toml`; version pinned as `cargo-deny-version` in `Cargo.toml` |
 | NOTICE generation and package checks | Python 3.11+ | PSF-2.0 | Build/release tooling only; uses the standard library, including `tomllib` |
 
 ## Logging, Errors & Utilities
@@ -166,6 +167,9 @@ Items marked **⚠️** require license review before inclusion:
   remain with their providers, and users must ensure that their intended use is allowed.
 - **Slint**: GPLv3/commercial dual license — **incompatible** with Apache-2.0.
   Was evaluated and rejected during UI framework selection.
+- **option-ext**: MPL-2.0, coming in through `directories` → `dirs-sys`. Used unmodified;
+  the copyleft is file-level and does not affect works made with it. Reviewed 2026-12;
+  the reviewed exception is recorded in `deny.toml`.
 
 ## Dependency Policy
 

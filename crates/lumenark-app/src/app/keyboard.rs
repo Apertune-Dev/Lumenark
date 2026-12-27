@@ -43,6 +43,7 @@ impl LumenarkApp {
         }
         self.handle_capture_shortcut(ctx);
         self.handle_focus_points_shortcut(ctx);
+        self.handle_camera_jpeg_shortcut(ctx);
         let shortcuts = &self.settings.shortcuts;
         if shortcuts.consume(ShortcutAction::ToggleSecondWindow, ctx) {
             self.toggle_second_window();
@@ -162,6 +163,7 @@ impl LumenarkApp {
             None => Some(0.5),
         };
         self.show_before = false;
+        self.camera_jpeg.close();
         self.show_status(if self.canvas.compare_position.is_some() {
             "Before/after compare on — drag the divider"
         } else {

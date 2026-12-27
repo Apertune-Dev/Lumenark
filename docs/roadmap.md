@@ -149,6 +149,7 @@ fallback. There is no release yet.
 | Red eyes | Makes pupils dark that are red from a flash, with a click or automatically for all faces | 🔍 Implemented and tried on Linux with freely licensed photos. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-red-eyes/)) |
 | WebP quality and export destinations | WebP files with a quality or lossless. Exports go to one folder, to folders like in the Library, or next to the originals, where nothing is replaced | 🔍 Implemented and tried on Linux. Needs checking by hand on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-export-gaps/)) |
 | Reset the interface | A button in the settings puts the theme, the text size, and the panels back to how they were at first | 🔍 Implemented and tried on Linux ([change](../openspec/changes/archive/2026-12-27-reset-interface/)) |
+| JPEG of RAW and JPEG pairs | The JPEG of the camera can be shown instead of the edited RAW photo, in the Library, in Develop, and in the focus mode, and exported without edits | 🔍 Implemented and tried on Linux. Needs checking by hand with photos of real cameras ([change](../openspec/changes/archive/2026-12-27-show-camera-jpeg/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -211,7 +212,6 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Importing by USB was tested with a simulated camera only | Before the first release (needs hardware) |
 | macOS claims USB cameras for itself, which can block the import. The memory card works | Unassigned |
 | Photos on a USB camera are recognized by name, size, and time only. Those that are imported again are downloaded to find duplicates. Their previews can be sideways, and some cameras have none | Unassigned |
-| The JPEG of a RAW and JPEG pair cannot be shown or exported without separating the photos | Unassigned |
 | Tethering is missing on Windows, because there is no official libgphoto2 for it (ADR-030). A watched folder works there, together with the software of the manufacturer | Needs somebody who builds libgphoto2 for Windows, and a solution for its USB driver |
 | Tethering was tested with simulated cameras only. Live view, white balance, and the focus mode have never been used with a real camera | Before the first release (needs hardware) |
 | macOS claims USB cameras for itself, which can block tethering as well | Unassigned |
@@ -243,3 +243,4 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The example plugins are not a part of releases | Unassigned |
 | Themes change colors and sizes, but not fonts. Text in graphs and on photos keeps its size when the spacing is compact | Unassigned |
 | The next layer cannot be selected with the keyboard | Unassigned |
+| Six crates in the dependency tree are unmaintained with no safe upgrade: chrono (a direct dependency, to be replaced with jiff), paste, ttf-parser, zvariant, zbus_names, and zvariant_derive. `deny.toml` blocks new unmaintained advisories on direct dependencies | Unassigned |

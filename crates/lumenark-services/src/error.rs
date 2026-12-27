@@ -46,6 +46,8 @@ pub enum ServiceError {
     #[error("This file is the catalog itself. Choose a backup")]
     RestoreFromItself,
 
+    #[error("This photo has no JPEG of the camera")]
+    NoCameraJpeg,
     #[error("Refusing to overwrite an original image: {0}")]
     WouldOverwriteOriginal(PathBuf),
 
