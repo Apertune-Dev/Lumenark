@@ -3,10 +3,13 @@
 use eframe::egui;
 use lumenark_catalog::SharedProject;
 use lumenark_core::{FolderId, ImageId, MemberRights};
-use lumenark_services::{HubConnection, HubError, HubProject};
+use lumenark_services::{
+    DeletedPhotos, HubConnection, HubError, HubMember, HubProject, PairingCode, SystemTrash,
+    delete_received_photos, shared_settings,
+};
 use uuid::Uuid;
 
-use crate::app::LumenarkApp;
+use crate::app::{LumenarkApp, shared_files_path};
 use crate::library::sidebar::{Node, ui_confirm, ui_confirm_with};
 use crate::library::view::photo_count;
 use crate::settings::hub_settings::to_hub_error;
@@ -30,6 +33,32 @@ pub enum SharedResult {
     },
     /// A project was deleted that could not be shared after all.
     Discarded(Result<(), TaskError>),
+    /// The user joined a project with a code.
+    Joined(Result<HubProject, TaskError>),
+    /// Who is in a project.
+    Members {
+        project: Uuid,
+        result: Result<(HubProject, Vec<HubMember>), TaskError>,
+    },
+    Invited {
+        project: Uuid,
+        rights: MemberRights,
+        result: Result<PairingCode, TaskError>,
+    },
+    MemberChanged {
+        project: Uuid,
+        result: Result<(), TaskError>,
+    },
+    Left {
+        project: Uuid,
+        deletes: bool,
+        result: Result<(), TaskError>,
+    },
+    /// Received files are in the trash.
+    PhotosDeleted {
+        project: Uuid,
+        result: Result<DeletedPhotos, TaskError>,
+    },
     /// A preview that is shown large.
     Preview {
         photo: ImageId,
@@ -52,6 +81,13 @@ enum Question {
         for_everybody: bool,
     },
     Keep(Uuid),
+    /// Not be a member of a project of somebody else any more.
+    Leave {
+        project: Uuid,
+        deletes: bool,
+    },
+    /// Delete what others sent, after the access has ended.
+    Delete(Uuid),
 }
 
 #[derive(Default)]
@@ -59,6 +95,8 @@ pub(super) struct ProjectWindow {
     is_open: bool,
     /// What the Hub has.
     projects: Vec<HubProject>,
+    /// A code for joining a project.
+    code: String,
     question: Option<Question>,
     /// A request runs, so nothing can be changed. All have a time limit.
     is_busy: bool,
@@ -71,6 +109,21 @@ enum Action {
     Retry(Uuid),
     Ask(Question),
     Join(HubProject),
+    JoinWith(String),
+    Members(Uuid),
+    Sync(Uuid),
+    KeepRefused(Uuid),
+}
+
+impl ProjectWindow {
+    /// For another window that made the request.
+    pub fn take_problem(&mut self) -> Option<String> {
+        self.problem.take()
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.is_busy
+    }
 }
 
 fn rights_name(rights: MemberRights) -> &'static str {
@@ -91,14 +144,14 @@ impl LumenarkApp {
     }
 
     fn list_hub_projects(&mut self, ctx: &egui::Context) {
-        if self.library.shared.can_share && !self.library.shared.window.is_busy {
+        if self.library.shared.is_connected && !self.library.shared.window.is_busy {
             self.run_shared_request(ctx, SharedResult::Listed, |hub| async move {
                 hub.projects().await
             });
         }
     }
 
-    fn run_shared_request<T, F>(
+    pub(super) fn run_shared_request<T, F>(
         &mut self,
         ctx: &egui::Context,
         to_result: impl FnOnce(Result<T, TaskError>) -> SharedResult + Send + 'static,
@@ -139,6 +192,32 @@ impl LumenarkApp {
         }
         self.library.shared.window.is_busy = false;
         let e = match result {
+            SharedResult::Members { project, result } => {
+                return self.show_members(project, result);
+            }
+            SharedResult::Invited {
+                project,
+                rights,
+                result,
+            } => return self.show_invitation(project, rights, result),
+            SharedResult::MemberChanged { project, result } => {
+                return self.finish_member_change(ctx, project, result);
+            }
+            SharedResult::Joined(Ok(project)) => {
+                let window = &mut self.library.shared.window;
+                window.code.clear();
+                window.projects.retain(|other| other.id != project.id);
+                window.projects.push(project.clone());
+                return self.join_shared_project(&project);
+            }
+            SharedResult::Left {
+                project,
+                deletes,
+                result: Ok(()),
+            } => return self.finish_leaving(ctx, project, deletes),
+            SharedResult::PhotosDeleted { project, result } => {
+                return self.finish_deleting(project, result);
+            }
             SharedResult::Listed(Ok(projects)) => {
                 self.library.shared.window.projects = projects;
                 return;
@@ -161,6 +240,8 @@ impl LumenarkApp {
             | SharedResult::Preview { .. } => return,
             SharedResult::Listed(Err(e))
             | SharedResult::Discarded(Err(e))
+            | SharedResult::Joined(Err(e))
+            | SharedResult::Left { result: Err(e), .. }
             | SharedResult::Created { result: Err(e), .. }
             | SharedResult::Deleted { result: Err(e), .. } => e,
         };
@@ -208,19 +289,142 @@ impl LumenarkApp {
         self.refresh_catalog_info();
     }
 
-    fn join_shared_project(&mut self, project: &HubProject) {
+    pub(crate) fn join_shared_project(&mut self, project: &HubProject) {
+        let mut here = self.library.shared.list.iter();
+        if here.any(|other| other.id == project.id && !other.has_ended) {
+            return self.show_status("This project is on this computer already");
+        }
         let (Some(server), Some(catalog)) = (self.hub_server(), &self.catalog) else {
             return;
         };
         let name = project.name.trim();
         let name = if name.is_empty() { "Shared" } else { name };
-        let (rights, has_originals) = (project.rights, project.has_originals);
-        match catalog.join_project(name, project.id, &server, rights, has_originals) {
+        let settings = shared_settings(project);
+        match catalog.join_project(name, project.id, &server, settings) {
             Ok(_) => self.show_status(format!("Receiving “{name}”")),
             Err(e) => self.show_error("Failed to add the project", &e),
         }
         self.library.shared.check();
         self.refresh_catalog_info();
+    }
+
+    fn finish_leaving(&mut self, ctx: &egui::Context, project: Uuid, deletes: bool) {
+        let window = &mut self.library.shared.window;
+        window.projects.retain(|other| other.id != project);
+        if !deletes {
+            return self.stop_sharing_here(project);
+        }
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+        // If deleting fails, the project still offers it.
+        let result = catalog.end_shared_project(project);
+        self.library.shared.check();
+        match result {
+            Ok(()) => self.delete_received(ctx, project),
+            Err(e) => self.show_error("Failed to leave the project", &e),
+        }
+    }
+
+    /// Move the files that others sent to the trash in the background, and end the project.
+    fn delete_received(&mut self, ctx: &egui::Context, project: Uuid) {
+        if !self.may_trash_files() {
+            return;
+        }
+        if let Err(e) = self.save_edits() {
+            return self.show_error("Files were not moved because saving the edits failed", &e);
+        }
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+        let path = catalog.path().to_path_buf();
+        self.library.shared.window.is_busy = true;
+        self.show_status("Moving received files to the trash…");
+        self.tasks.run(
+            ctx,
+            move || delete_received_photos(&path, &shared_files_path(), project, &SystemTrash),
+            move |result| {
+                TaskResult::SharedProjects(SharedResult::PhotosDeleted { project, result })
+            },
+        );
+    }
+
+    fn finish_deleting(&mut self, project: Uuid, result: Result<DeletedPhotos, TaskError>) {
+        self.library.shared.check();
+        let deleted = match result {
+            Ok(deleted) => deleted,
+            Err(e) => {
+                self.refresh_catalog_info();
+                return self.show_error("Failed to delete the received files", &*e);
+            }
+        };
+        self.forget_deleted_photos(&deleted.photos);
+        if let Some(problem) = deleted.problem {
+            let text = format!(
+                "{} could not be deleted and stay in the library",
+                photo_count(deleted.failed)
+            );
+            return self.show_error(&text, &std::io::Error::other(problem));
+        }
+        let mut projects = self.library.shared.list.iter();
+        let is_known = projects.any(|other| other.id == project);
+        if is_known || !deleted.photos.is_empty() {
+            self.show_status(format!(
+                "Removed {} of others from this computer",
+                photo_count(deleted.photos.len())
+            ));
+        }
+    }
+
+    /// Photos were deleted by something else than the library, together with their files.
+    pub(super) fn forget_deleted_photos(&mut self, photos: &[ImageId]) {
+        if let Some(catalog) = &self.catalog {
+            // They cannot come back by undoing something.
+            self.library.library.clear_undo(catalog);
+        }
+        self.invalidate_pending_loads();
+        self.forget_removed_photos(photos);
+        self.missing_files.check();
+    }
+
+    /// Exchange everything now, and try again what did not work.
+    pub(crate) fn sync_project_now(&mut self, id: Uuid) {
+        if self.has_sync_problem(id) {
+            return self.retry_sync(id);
+        }
+        let running = self.library.shared.watch.as_ref();
+        if let Some(watch) = running.and_then(|running| running.watch.as_ref()) {
+            watch.sync_now();
+        } else {
+            self.show_status("Connect to the Hub first, in Settings on the page Collaboration");
+        }
+    }
+
+    fn keep_refused_here(&mut self, id: Uuid) {
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+        match catalog.keep_refused_here(id) {
+            Ok(()) => self.show_status("These changes stay on this computer only"),
+            Err(e) => self.show_error("Failed to keep the changes", &e),
+        }
+        self.library.shared.check();
+    }
+
+    /// Ask before a project of somebody else is left.
+    pub(crate) fn ask_to_leave(&mut self, project: Uuid) {
+        self.library.shared.window.question = Some(Question::Leave {
+            project,
+            deletes: false,
+        });
+    }
+
+    /// Ask before a project is not synced any more.
+    pub(crate) fn ask_to_stop_sharing(&mut self, project: Uuid) {
+        self.library.shared.window.question = Some(Question::Stop {
+            project,
+            for_everybody: false,
+        });
     }
 
     /// Ask what others get of a project before sharing it.
@@ -234,6 +438,7 @@ impl LumenarkApp {
     pub(crate) fn ui_shared_projects(&mut self, ctx: &egui::Context) {
         self.ui_shared_question(ctx);
         self.ui_conflicts(ctx);
+        self.ui_members(ctx);
         if !self.library.shared.window.is_open {
             return;
         }
@@ -252,13 +457,19 @@ impl LumenarkApp {
                 .show(ui, |ui| {
                     ui.strong("On this computer");
                     if self.library.shared.list.is_empty() {
-                        ui.weak("None. To share a project, choose “Share…” in its menu.");
+                        ui.weak(if self.library.shared.can_share() {
+                            "None. To share a project, choose “Share…” in its menu."
+                        } else {
+                            "None. To take part in a project, enter the code of an invitation."
+                        });
                     }
                     for project in &self.library.shared.list {
                         let clicked = ui.push_id(project.id, |ui| self.ui_project(ui, project));
                         action = action.take().or(clicked.inner);
                     }
                     let clicked = self.ui_other_projects(ui);
+                    action = action.take().or(clicked);
+                    let clicked = self.ui_join_with_code(ui);
                     action = action.take().or(clicked);
                 });
             if self.library.shared.window.is_busy {
@@ -279,6 +490,14 @@ impl LumenarkApp {
             Some(Action::Retry(id)) => self.retry_sync(id),
             Some(Action::Ask(question)) => self.library.shared.window.question = Some(question),
             Some(Action::Join(project)) => self.join_shared_project(&project),
+            Some(Action::JoinWith(code)) => {
+                self.run_shared_request(ctx, SharedResult::Joined, move |hub| async move {
+                    hub.accept_invitation(&code).await
+                });
+            }
+            Some(Action::Members(id)) => self.open_members(ctx, id),
+            Some(Action::Sync(id)) => self.sync_project_now(id),
+            Some(Action::KeepRefused(id)) => self.keep_refused_here(id),
             None => {}
         }
     }
@@ -304,7 +523,7 @@ impl LumenarkApp {
             );
             ui.colored_label(ui.visuals().warn_fg_color, text);
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.button("Show photos").clicked() {
                 action = Some(Action::Show(project.folder));
             }
@@ -312,7 +531,12 @@ impl LumenarkApp {
             if conflicts > 0 && ui.button("Decide…").clicked() {
                 action = Some(Action::Decide(project.id));
             }
+            let can_ask = !shared.window.is_busy;
             if project.has_ended {
+                let delete = egui::Button::new("Delete received files…");
+                if ui.add_enabled(can_ask, delete).clicked() {
+                    action = Some(Action::Ask(Question::Delete(project.id)));
+                }
                 if ui.button("Keep as a normal project…").clicked() {
                     action = Some(Action::Ask(Question::Keep(project.id)));
                 }
@@ -321,7 +545,31 @@ impl LumenarkApp {
             if self.has_sync_problem(project.id) && ui.button("Try again").clicked() {
                 action = Some(Action::Retry(project.id));
             }
-            let can_ask = !shared.window.is_busy;
+            let refused = shared.counts.get(&project.id).map_or(0, |c| c.refused);
+            let hint =
+                "Do not send the changes that the Hub did not accept. Others do not see them";
+            if refused > 0 && ui.button("Keep only here").on_hover_text(hint).clicked() {
+                action = Some(Action::KeepRefused(project.id));
+            }
+            let is_owner = project.rights == MemberRights::Owner;
+            let people = if is_owner {
+                "Invite and members…"
+            } else {
+                "Members…"
+            };
+            if ui.add_enabled(can_ask, egui::Button::new(people)).clicked() {
+                action = Some(Action::Members(project.id));
+            }
+            if ui.button("Sync now").clicked() {
+                action = Some(Action::Sync(project.id));
+            }
+            let leave = egui::Button::new("Leave…");
+            if !is_owner && ui.add_enabled(can_ask, leave).clicked() {
+                action = Some(Action::Ask(Question::Leave {
+                    project: project.id,
+                    deletes: false,
+                }));
+            }
             let stop = ui.add_enabled(can_ask, egui::Button::new("Stop sharing…"));
             if stop.clicked() {
                 action = Some(Action::Ask(Question::Stop {
@@ -338,7 +586,7 @@ impl LumenarkApp {
         let shared = &self.library.shared;
         ui.add_space(8.0);
         ui.strong("Only in the Hub");
-        if !shared.can_share {
+        if !shared.is_connected {
             ui.weak("Connect to the Hub first, in Settings on the page Collaboration.");
             return None;
         }
@@ -346,7 +594,7 @@ impl LumenarkApp {
         let others = shared.window.projects.iter();
         let others: Vec<_> = others.filter(|project| !is_here(project.id)).collect();
         if others.is_empty() && !shared.window.is_busy {
-            ui.weak("None. Projects that you share on another computer appear here.");
+            ui.weak("None. Projects that you share or join on another computer appear here.");
         }
         let mut action = None;
         for project in others {
@@ -360,6 +608,30 @@ impl LumenarkApp {
                 });
             });
         }
+        action
+    }
+
+    fn ui_join_with_code(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        if !self.library.shared.is_connected {
+            return None;
+        }
+        ui.add_space(8.0);
+        let name = ui.strong("Join with a code");
+        let window = &mut self.library.shared.window;
+        let mut action = None;
+        ui.horizontal(|ui| {
+            let field = egui::TextEdit::singleline(&mut window.code);
+            let field = field
+                .desired_width(180.0)
+                .hint_text("Code of an invitation");
+            let field = ui.add(field).labelled_by(name.id);
+            let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let can_join = !window.is_busy && !window.code.trim().is_empty();
+            let join = ui.add_enabled(can_join, egui::Button::new("Join"));
+            if can_join && (join.clicked() || is_entered) {
+                action = Some(Action::JoinWith(window.code.clone()));
+            }
+        });
         action
     }
 
@@ -421,6 +693,35 @@ impl LumenarkApp {
                     }
                 })
             }
+            Question::Leave { deletes, .. } => ui_confirm_with(
+                ctx,
+                "Leave the project?",
+                "You get no more changes, on none of your computers. The owner can invite you \
+                 again. Your changes that were not sent yet stay here only.",
+                "Leave",
+                |ui| {
+                    ui.add_space(4.0);
+                    ui.toggle(deletes, "Delete what I received");
+                    ui.weak(if *deletes {
+                        "The files of others go to the trash, and their photos and your edits of \
+                         them are removed from the library. You cannot undo that in Lumenark. \
+                         Photos that you added stay."
+                    } else {
+                        "It becomes a normal project on this computer, with all photos and edits."
+                    });
+                },
+            ),
+            Question::Delete(id) => {
+                let photos = self.catalog.as_ref().map(|c| c.received_photos(*id));
+                let count = photos.and_then(Result::ok).map_or(0, |photos| photos.len());
+                let text = format!(
+                    "The files of {} from others go to the trash. The photos and your edits of \
+                     them are removed from the library. You cannot undo that in Lumenark. Photos \
+                     that you added stay.",
+                    photo_count(count)
+                );
+                ui_confirm(ctx, "Delete received files?", &text, "Delete")
+            }
             Question::Keep(_) => ui_confirm(
                 ctx,
                 "Keep it as a normal project?",
@@ -466,6 +767,17 @@ impl LumenarkApp {
                     hub.delete_project(project).await
                 });
             }
+            Question::Leave { project, deletes } => {
+                let to_result = move |result| SharedResult::Left {
+                    project,
+                    deletes,
+                    result,
+                };
+                self.run_shared_request(ctx, to_result, move |hub| async move {
+                    hub.leave_project(project).await
+                });
+            }
+            Question::Delete(project) => self.delete_received(ctx, project),
             Question::Stop { project, .. } | Question::Keep(project) => {
                 self.stop_sharing_here(project);
             }

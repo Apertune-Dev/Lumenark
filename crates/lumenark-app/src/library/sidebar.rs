@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
-use lumenark_core::{FolderId, ImageId, KeywordId, Place};
+use lumenark_core::{FolderId, ImageId, KeywordId, MemberRights, Place};
 use lumenark_services::Library;
 use uuid::Uuid;
 
@@ -178,6 +178,10 @@ enum Action {
     Share(FolderId),
     /// Show what a shared project needs.
     OpenShared(Uuid),
+    Members(Uuid),
+    SyncNow(Uuid),
+    StopSharing(Uuid),
+    Leave(Uuid),
     Toggle(Node),
     AddPhotos(Node, Vec<ImageId>),
     Move(Node, Option<Node>),
@@ -307,6 +311,10 @@ impl LumenarkApp {
             Action::ProjectSettings(id) => self.start_editing_project_settings(id),
             Action::Share(id) => self.ask_to_share(id),
             Action::OpenShared(id) => self.open_shared_project(ctx, id),
+            Action::Members(id) => self.open_members(ctx, id),
+            Action::SyncNow(id) => self.sync_project_now(id),
+            Action::StopSharing(id) => self.ask_to_stop_sharing(id),
+            Action::Leave(id) => self.ask_to_leave(id),
             Action::Toggle(node) => {
                 if !view.closed_nodes.remove(&node) {
                     view.closed_nodes.insert(node);
@@ -533,9 +541,27 @@ impl LibraryView {
     /// The selected folder, if photos can be put into it.
     pub(crate) fn folder_for_import(&self) -> Option<FolderId> {
         match self.place {
-            Place::Folder(id) if self.library.rule_of(self.place).is_none() => Some(id),
+            Place::Folder(id) if self.library.rule_of(self.place).is_none() => {
+                self.may_add_to(id).then_some(id)
+            }
             _ => None,
         }
+    }
+
+    /// Whether photos and folders can be added to a folder. Not in projects of others that the
+    /// user cannot edit.
+    fn may_add_to(&self, folder: FolderId) -> bool {
+        let mut node = Some(Node::Folder(folder));
+        while let Some(Node::Folder(id)) = node {
+            if let Some(project) = self.shared.of_folder(id) {
+                return project.has_ended || project.rights.may_change_all();
+            }
+            let parents = &self.tree_of(Node::Folder(id)).parents;
+            node = parents
+                .get(&Node::Folder(id))
+                .and_then(|(parent, _)| *parent);
+        }
+        true
     }
 
     /// Show the text field for the name of a folder or keyword.
@@ -575,7 +601,7 @@ impl LibraryView {
                 ui.add_enabled_ui(entry.is_some(), |ui| {
                     ui.menu_button("…", |ui| {
                         if let Some(entry) = entry {
-                            ui_node_menu(ui, tree, entry, action);
+                            self.ui_entry_menu(ui, tree, entry, action);
                         }
                     })
                     .response
@@ -710,12 +736,32 @@ impl LibraryView {
             }
         }
         response.context_menu(|ui| {
-            self.ui_share(ui, entry, action);
-            ui_node_menu(ui, tree, entry, action);
+            self.ui_entry_menu(ui, tree, entry, action);
         });
     }
 
-    /// Render the button for sharing a project, if that is possible.
+    /// Render everything that can be done with a folder or a keyword.
+    fn ui_entry_menu(
+        &self,
+        ui: &mut egui::Ui,
+        tree: &NodeTree,
+        entry: &Entry,
+        action: &mut Option<Action>,
+    ) {
+        self.ui_share(ui, entry, action);
+        let mut is_locked = false;
+        if let Node::Folder(id) = entry.node {
+            is_locked = !self.may_add_to(id);
+            // The user can still call the project itself something else, or delete it here.
+            if is_locked && self.shared.of_folder(id).is_none() {
+                ui.weak("You may not change this shared project");
+                return;
+            }
+        }
+        ui_node_menu(ui, tree, entry, is_locked, action);
+    }
+
+    /// Render what can be done to share a project.
     fn ui_share(&self, ui: &mut egui::Ui, entry: &Entry, action: &mut Option<Action>) {
         let Node::Folder(id) = entry.node else {
             return;
@@ -724,6 +770,29 @@ impl LibraryView {
             if ui.button("Shared project…").clicked() {
                 *action = Some(Action::OpenShared(project.id));
             }
+            if project.has_ended {
+                return;
+            }
+            let is_owner = project.rights == MemberRights::Owner;
+            let people = if is_owner {
+                "Invite and members…"
+            } else {
+                "Members…"
+            };
+            if ui.button(people).clicked() {
+                *action = Some(Action::Members(project.id));
+            }
+            if ui.button("Sync now").clicked() {
+                *action = Some(Action::SyncNow(project.id));
+            }
+            if is_owner {
+                if ui.button("Stop sharing…").clicked() {
+                    *action = Some(Action::StopSharing(project.id));
+                }
+            } else if ui.button("Leave…").clicked() {
+                *action = Some(Action::Leave(project.id));
+            }
+            ui.separator();
         } else if entry.is_project && self.shared.can_share() && ui.button("Share…").clicked() {
             *action = Some(Action::Share(id));
         }
@@ -833,7 +902,14 @@ fn ui_optional_choice(
         .response
 }
 
-fn ui_node_menu(ui: &mut egui::Ui, tree: &NodeTree, entry: &Entry, action: &mut Option<Action>) {
+/// `is_locked` for a folder that nothing can be added to.
+fn ui_node_menu(
+    ui: &mut egui::Ui,
+    tree: &NodeTree,
+    entry: &Entry,
+    is_locked: bool,
+    action: &mut Option<Action>,
+) {
     let node = entry.node;
     match node {
         Node::Folder(id) if entry.is_smart => {
@@ -845,10 +921,10 @@ fn ui_node_menu(ui: &mut egui::Ui, tree: &NodeTree, entry: &Entry, action: &mut 
             if entry.is_project && ui.button("Project settings…").clicked() {
                 *action = Some(Action::ProjectSettings(id));
             }
-            if ui.button("Import into folder…").clicked() {
+            if !is_locked && ui.button("Import into folder…").clicked() {
                 *action = Some(Action::Import(Some(id)));
             }
-            if ui.button("New subfolder").clicked() {
+            if !is_locked && ui.button("New subfolder").clicked() {
                 *action = Some(Action::CreateFolder(Some(id)));
             }
         }

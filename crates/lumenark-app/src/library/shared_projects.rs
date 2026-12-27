@@ -10,7 +10,7 @@ use eframe::egui;
 use lumenark_catalog::{
     AwaitedPhoto, Catalog, CatalogError, RemovedPhoto, SharedCounts, SharedProject,
 };
-use lumenark_core::{FolderId, ImageId, PhotoFilter, Place};
+use lumenark_core::{FolderId, ImageId, MemberRights, PhotoFilter, Place};
 use lumenark_services::{HubError, ProjectState, ProjectWatch, SyncReport, WatchStatus};
 use uuid::Uuid;
 
@@ -19,11 +19,13 @@ use crate::library::sidebar::Node;
 use crate::library::view::{PhotoAction, photo_count};
 
 mod conflicts;
+mod members;
 mod preview;
 mod sign;
 mod window;
 
 use conflicts::ConflictWindow;
+use members::MemberWindow;
 use preview::LargePreview;
 pub(crate) use preview::NEEDS_ORIGINAL;
 pub(crate) use sign::{SIGN_SIZE, Sign, ui_sign};
@@ -41,15 +43,20 @@ pub(crate) struct SharedProjects {
     large: Option<LargePreview>,
     /// Photos with edits of a newer version.
     newer: HashSet<ImageId>,
+    /// Photos that the user may not change completely.
+    limited: HashMap<ImageId, MemberRights>,
     is_loaded: bool,
     /// Runs while the Hub is on and has one of the projects.
     watch: Option<RunningWatch>,
     /// Of the watch, as of this frame.
     status: Option<WatchStatus>,
-    /// Whether projects can be shared.
+    /// Whether there is a Hub to ask.
+    is_connected: bool,
+    /// Whether the user can share own projects, because the Hub is theirs.
     can_share: bool,
     window: ProjectWindow,
     conflicts: ConflictWindow,
+    members: MemberWindow,
 }
 
 struct RunningWatch {
@@ -78,6 +85,27 @@ impl SharedProjects {
         self.list.iter().find(|project| project.folder == folder)
     }
 
+    /// What the user may do with a photo.
+    pub fn rights_for(&self, photo: ImageId) -> MemberRights {
+        self.limited
+            .get(&photo)
+            .copied()
+            .unwrap_or(MemberRights::Owner)
+    }
+
+    /// The least that the user may do with all of these photos.
+    pub fn rights_for_all(&self, photos: &[ImageId]) -> MemberRights {
+        let mut rights = MemberRights::Owner;
+        for photo in photos.iter().filter(|_| !self.limited.is_empty()) {
+            match self.rights_for(*photo) {
+                MemberRights::View => return MemberRights::View,
+                MemberRights::CommentAndRate => rights = MemberRights::CommentAndRate,
+                MemberRights::Edit | MemberRights::Owner => {}
+            }
+        }
+        rights
+    }
+
     /// The state of a project, and what the user should know about it.
     pub fn sign_of(&self, project: &SharedProject) -> (Sign, String) {
         let counts = self.counts.get(&project.id).copied().unwrap_or_default();
@@ -95,12 +123,14 @@ impl SharedProjects {
             self.removed.clear();
             self.awaited.clear();
             self.newer.clear();
+            self.limited.clear();
             return Ok(());
         }
         self.counts = catalog.shared_counts()?;
         self.removed = catalog.removed_by_others()?;
         self.awaited = catalog.awaited_photos()?;
         self.newer = catalog.photos_with_newer_edits()?;
+        self.limited = catalog.limited_photos()?;
         Ok(())
     }
 }
@@ -154,7 +184,8 @@ impl LumenarkApp {
     fn run_project_watch(&mut self, ctx: &egui::Context) {
         let hub = self.hub_connection().and_then(Result::ok);
         let shared = &mut self.library.shared;
-        shared.can_share = hub.is_some();
+        shared.is_connected = hub.is_some();
+        shared.can_share = hub.is_some() && !self.settings.collaboration.hub.is_guest;
         let hub = hub.filter(|hub| {
             let mut projects = shared.list.iter();
             projects.any(|project| project.server == hub.server() && !project.has_ended)
@@ -194,6 +225,9 @@ impl LumenarkApp {
 
     fn show_sync_report(&mut self, ctx: &egui::Context, report: &SyncReport) {
         let photos: Vec<_> = report.changes.images.iter().copied().map(ImageId).collect();
+        if !report.deleted.is_empty() {
+            return self.show_deleted_photos(report);
+        }
         if report.is_files {
             return self.show_received_files(ctx, &photos);
         }
@@ -207,11 +241,24 @@ impl LumenarkApp {
         }
         if report.has_ended {
             self.show_status(format!(
-                "You have no access to “{name}” any more. It stays on this computer"
+                "You have no access to “{name}” any more. It stays on this computer until you \
+                 delete it"
             ));
         } else if !photos.is_empty() {
             let count = photo_count(photos.len());
             self.show_status(format!("Received changes of {count} in “{name}”"));
+        }
+    }
+
+    /// The files of photos went to the trash, because somebody removed them for everyone.
+    fn show_deleted_photos(&mut self, report: &SyncReport) {
+        self.library.shared.check();
+        self.forget_deleted_photos(&report.deleted);
+        if self.shown_error().is_none() {
+            self.show_status(format!(
+                "Somebody removed {} for everyone. The files are in the trash",
+                photo_count(report.deleted.len())
+            ));
         }
     }
 
@@ -232,6 +279,7 @@ impl LumenarkApp {
     /// Render what the user should know about a photo of a shared project.
     pub(crate) fn ui_shared_photo(&mut self, ui: &mut egui::Ui, photo: ImageId) {
         self.ui_newer_edits(ui, photo);
+        self.ui_limits(ui, photo);
         let Some(removed) = self.library.shared.removed.get(&photo).cloned() else {
             return;
         };
@@ -262,6 +310,19 @@ impl LumenarkApp {
         }
     }
 
+    /// Say why most things cannot be changed, if that is so.
+    pub(crate) fn ui_limits(&self, ui: &mut egui::Ui, photo: ImageId) {
+        if let Some(text) = limits_text(self.library.shared.rights_for(photo)) {
+            ui.weak(text);
+        }
+    }
+
+    /// Whether the edits of the open photo cannot be changed.
+    pub(crate) fn is_open_photo_locked(&self) -> bool {
+        let photo = self.session.as_ref().map(|s| s.image_ref().id);
+        photo.is_some_and(|id| !self.library.shared.rights_for(id).may_change_all())
+    }
+
     fn restore_shared_values(&mut self, photo: ImageId) {
         if let Err(e) = self.save_edits() {
             return self.show_error("Failed to save the edits", &e);
@@ -276,15 +337,27 @@ impl LumenarkApp {
         self.show_status("The edits are back. You can undo them in the history");
     }
 
-    /// Whether others are told if these photos are removed.
-    pub(crate) fn has_shared_photo(&self, photos: &[ImageId]) -> bool {
+    /// What happens for others if these photos are removed. Nothing if they are not shared.
+    pub(crate) fn note_for_others(&self, photos: &[ImageId]) -> Option<&'static str> {
         let shared = &self.library.shared;
-        let mut projects = shared.list.iter().filter(|project| !project.has_ended);
-        projects.any(|project| {
+        // The Hub does not let others remove photos.
+        let projects = shared.list.iter();
+        let projects = projects.filter(|p| !p.has_ended && p.rights.may_change_all());
+        let affected = projects.filter(|project| {
             let folder = Place::Folder(project.folder);
             let inside = self.library.library.photos(folder, &PhotoFilter::default());
             let mut inside = inside.iter().filter(|id| !shared.removed.contains_key(id));
             inside.any(|id| photos.contains(id))
+        });
+        // Whether one of them deletes files.
+        let deletes = affected.map(|project| project.deletes_files);
+        deletes.reduce(|a, b| a || b).map(|deletes| {
+            if deletes {
+                " Others with the shared project are told, and the files that they received go to \
+                 their trash."
+            } else {
+                " Others with a shared project are told, and their files stay as well."
+            }
         })
     }
 
@@ -327,5 +400,21 @@ impl LumenarkApp {
         // A new one starts with everything.
         self.library.shared.stop();
         self.library.shared.check();
+    }
+}
+
+/// What the user should know about their rights for a photo. Nothing if they can edit.
+fn limits_text(rights: MemberRights) -> Option<&'static str> {
+    match rights {
+        MemberRights::View => Some(
+            "You can only view this photo of a shared project. To edit it, create a virtual copy, \
+             which others do not see, or ask the owner of the project for the permission.",
+        ),
+        MemberRights::CommentAndRate => Some(
+            "You can comment on this photo of a shared project, and rate it. To edit it, create a \
+             virtual copy, which others do not see, or ask the owner of the project for the \
+             permission.",
+        ),
+        MemberRights::Edit | MemberRights::Owner => None,
     }
 }

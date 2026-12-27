@@ -12,8 +12,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::client::{TOO_MUCH, shorten};
-use crate::{HubClient, HubError};
+use crate::client::{TOO_MUCH, normalize_code, shorten};
+use crate::{HubClient, HubError, PairingCode};
 
 /// Most changes that the Hub accepts at once.
 pub const MAX_CHANGES: usize = 500;
@@ -35,6 +35,22 @@ pub struct HubProject {
     pub name: String,
     pub rights: MemberRights,
     pub has_originals: bool,
+    /// Whether a photo that somebody removes takes the files with it that others received.
+    pub deletes_files: bool,
+    /// Whether the Hub knows what each member may do. Otherwise, all of them can edit.
+    pub has_member_rights: bool,
+}
+
+/// Somebody else who can use a project, with all of their computers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubMember {
+    /// The user.
+    pub id: Uuid,
+    /// The key that they joined with, which stands for all of them in requests.
+    pub key: Uuid,
+    pub name: String,
+    pub rights: MemberRights,
+    pub since: DateTime<Utc>,
 }
 
 /// Changes in the order of the Hub.
@@ -53,6 +69,26 @@ struct Project {
     /// Early Hubs have none. All members can edit there.
     role: Option<String>,
     original_sync_enabled: bool,
+    #[serde(default)]
+    propagate_file_deletion: bool,
+}
+
+#[derive(Deserialize)]
+struct Member {
+    key_id: Uuid,
+    /// Early Hubs have none, and each computer is a member.
+    user_id: Option<Uuid>,
+    #[serde(default)]
+    key_label: String,
+    #[serde(default)]
+    display_name: String,
+    role: Option<String>,
+    added_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+struct ProjectId {
+    project_id: Uuid,
 }
 
 #[derive(Deserialize)]
@@ -109,14 +145,46 @@ impl Project {
         HubProject {
             id: self.id,
             name: self.name,
-            rights: match self.role.as_deref() {
-                Some("owner") => MemberRights::Owner,
-                Some("edit") | None => MemberRights::Edit,
-                Some("comment+rate") => MemberRights::CommentAndRate,
-                // Also those of later versions. The Hub checks them anyway.
-                _ => MemberRights::View,
-            },
+            rights: rights_of(self.role.as_deref()),
             has_originals: self.original_sync_enabled,
+            deletes_files: self.propagate_file_deletion,
+            has_member_rights: self.role.is_some(),
+        }
+    }
+}
+
+fn rights_of(role: Option<&str>) -> MemberRights {
+    match role {
+        Some("owner") => MemberRights::Owner,
+        Some("edit") | None => MemberRights::Edit,
+        Some("comment+rate") => MemberRights::CommentAndRate,
+        // Also those of later versions. The Hub checks them anyway.
+        _ => MemberRights::View,
+    }
+}
+
+/// The Hub has no owner to choose, because there is one already.
+fn role_of(rights: MemberRights) -> &'static str {
+    match rights {
+        MemberRights::View => "view",
+        MemberRights::CommentAndRate => "comment+rate",
+        MemberRights::Edit | MemberRights::Owner => "edit",
+    }
+}
+
+impl Member {
+    fn read(self) -> HubMember {
+        let name = if self.display_name.trim().is_empty() {
+            &self.key_label
+        } else {
+            &self.display_name
+        };
+        HubMember {
+            id: self.user_id.unwrap_or(self.key_id),
+            key: self.key_id,
+            name: shorten(name, MAX_NAME),
+            rights: rights_of(self.role.as_deref()),
+            since: self.added_at,
         }
     }
 }
@@ -196,6 +264,72 @@ impl HubClient {
     /// Stop sharing for everybody. Nothing is deleted on any computer.
     pub async fn delete_project(&self, id: Uuid) -> Result<(), HubError> {
         let request = self.with_auth(Method::DELETE, &format!("projects/{id}"))?;
+        self.check(request).await
+    }
+
+    pub async fn project(&self, id: Uuid) -> Result<HubProject, HubError> {
+        let request = self.with_auth(Method::GET, &format!("projects/{id}"))?;
+        self.ask::<Project>(request).await.map(Project::read)
+    }
+
+    /// Whether removed photos take the files with them that others received. Counts for photos
+    /// that are removed from now on. Only the owner can change it.
+    pub async fn set_deletes_files(&self, id: Uuid, deletes_files: bool) -> Result<(), HubError> {
+        let request = self.with_auth(Method::PATCH, &format!("projects/{id}"))?;
+        let body = json!({"propagate_file_deletion": deletes_files});
+        self.check(request.json(&body)).await
+    }
+
+    /// A code that one other person can join a project with.
+    pub async fn invite(&self, id: Uuid, rights: MemberRights) -> Result<PairingCode, HubError> {
+        let request = self.with_auth(Method::POST, &format!("projects/{id}/invite-codes"))?;
+        self.ask(request.json(&json!({"role": role_of(rights)})))
+            .await
+    }
+
+    /// Join a project as somebody who the Hub knows already. Returns its ID.
+    pub async fn accept_invitation(&self, code: &str) -> Result<Uuid, HubError> {
+        let request = self.with_auth(Method::POST, "projects/invitations/redeem")?;
+        let request = request.json(&json!({"code": normalize_code(code)}));
+        let joined = self.ask::<ProjectId>(request).await?;
+        Ok(joined.project_id)
+    }
+
+    /// Everybody who was invited to a project and joined it. The owner is not one of them.
+    pub async fn members(&self, id: Uuid) -> Result<Vec<HubMember>, HubError> {
+        let request = self.with_auth(Method::GET, &format!("projects/{id}/collaborators"))?;
+        let members: Vec<Member> = self.ask(request).await?;
+        let mut found: Vec<HubMember> = Vec::new();
+        for member in members.into_iter().map(Member::read) {
+            // There can be one for each of their computers.
+            if found.iter().all(|other| other.id != member.id) {
+                found.push(member);
+            }
+        }
+        Ok(found)
+    }
+
+    pub async fn set_member_rights(
+        &self,
+        id: Uuid,
+        member: &HubMember,
+        rights: MemberRights,
+    ) -> Result<(), HubError> {
+        let path = format!("projects/{id}/collaborators/{}", member.key);
+        let request = self.with_auth(Method::PATCH, &path)?;
+        self.check(request.json(&json!({"role": role_of(rights)})))
+            .await
+    }
+
+    /// Take the access to a project from a member, immediately.
+    pub async fn remove_member(&self, id: Uuid, member: &HubMember) -> Result<(), HubError> {
+        let path = format!("projects/{id}/collaborators/{}", member.key);
+        self.check(self.with_auth(Method::DELETE, &path)?).await
+    }
+
+    /// Stop being a member of a project, with all computers of the user.
+    pub async fn leave_project(&self, id: Uuid) -> Result<(), HubError> {
+        let request = self.with_auth(Method::DELETE, &format!("projects/{id}/membership"))?;
         self.check(request).await
     }
 

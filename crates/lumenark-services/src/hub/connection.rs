@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use lumenark_core::ApiKey;
+use lumenark_core::{ApiKey, MemberRights};
 use lumenark_hub::{
-    Computer, HubAddress, HubClient, HubError, HubProject, HubVersion, PairingCode,
+    Computer, HubAddress, HubClient, HubError, HubMember, HubProject, HubVersion, PairingCode,
 };
 use tracing::warn;
 use uuid::Uuid;
@@ -24,6 +24,8 @@ pub enum HubSetup {
     First,
     /// With a code of a connected computer of the same person.
     Add { code: String },
+    /// As another person, with an invitation to a project of somebody.
+    Join { code: String },
     /// With the recovery code. All other computers lose their access.
     Recover { code: String },
 }
@@ -33,6 +35,8 @@ pub enum HubSetup {
 pub struct HubStatus {
     pub version: HubVersion,
     pub computers: Vec<Computer>,
+    /// Others cannot create projects and galleries.
+    pub is_hub_owner: bool,
 }
 
 /// Whether this computer has access already.
@@ -44,7 +48,7 @@ pub enum HubCheck {
 }
 
 /// A computer that was just connected.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct NewConnection {
     pub status: HubStatus,
     /// Of the key of this computer. `None` if nobody knows, because an answer was lost.
@@ -53,6 +57,9 @@ pub struct NewConnection {
     pub recovery_code: Option<String>,
     /// Whether there should be a recovery code, but the answer with it was lost.
     pub lost_recovery_code: bool,
+    /// What the user can use now after an invitation. Empty if nobody knows, because an answer was
+    /// lost.
+    pub projects: Vec<HubProject>,
 }
 
 /// One Hub, and the key of this computer for it.
@@ -108,11 +115,18 @@ impl HubConnection {
     pub async fn check(&self) -> Result<HubCheck, HubError> {
         let version = self.open().await?.version().await?;
         let computers = match self.client().await {
-            Ok(client) => client.computers().await,
+            Ok(client) => client
+                .computers()
+                .await
+                .map(|computers| (client, computers)),
             Err(e) => Err(e),
         };
         match computers {
-            Ok(computers) => Ok(HubCheck::Connected(HubStatus { version, computers })),
+            Ok((client, computers)) => Ok(HubCheck::Connected(HubStatus {
+                version,
+                computers,
+                is_hub_owner: is_hub_owner(&client).await,
+            })),
             Err(HubError::KeyRefused) => Ok(HubCheck::NeedsSetup(version)),
             Err(e) => Err(e),
         }
@@ -131,11 +145,16 @@ impl HubConnection {
             HubCheck::Connected(status) => {
                 let key_id = find_own_key(&status.computers, computer, None);
                 let lost_recovery_code = setup == HubSetup::First;
+                let projects = match setup {
+                    HubSetup::Join { .. } => self.projects().await.unwrap_or_default(),
+                    _ => Vec::new(),
+                };
                 return Ok(NewConnection {
                     status,
                     key_id,
                     recovery_code: None,
                     lost_recovery_code,
+                    projects,
                 });
             }
             HubCheck::NeedsSetup(version) => version,
@@ -155,6 +174,7 @@ impl HubConnection {
                 (enrolled.key_id, code)
             }),
             HubSetup::Add { code } => client.pair(computer, code).await.map(|id| (id, None)),
+            HubSetup::Join { code } => client.join(computer, code, name).await.map(|id| (id, None)),
             HubSetup::Recover { code } => client.recover(computer, code).await.map(|id| (id, None)),
         };
         let (key_id, recovery_code) = match result {
@@ -169,19 +189,13 @@ impl HubConnection {
                 return Err(e);
             }
         };
-        // The computer is connected now. Whatever fails after this must not hide the recovery code.
-        if let Err(e) = client.set_name(name).await {
-            warn!(error = %e, "The Hub did not get the name of the user");
-        }
-        let computers = client.computers().await.unwrap_or_else(|e| {
-            warn!(error = %e, "The Hub did not list the connected computers");
-            Vec::new()
-        });
+        let (status, projects) = finish_setup(&client, version, &setup, name).await;
         Ok(NewConnection {
-            status: HubStatus { version, computers },
+            status,
             key_id: Some(key_id),
             recovery_code,
             lost_recovery_code: false,
+            projects,
         })
     }
 
@@ -208,6 +222,56 @@ impl HubConnection {
     pub async fn delete_project(&self, id: Uuid) -> Result<(), HubError> {
         match self.client().await?.delete_project(id).await {
             // Somebody else did it.
+            Err(HubError::NotFound | HubError::AccessEnded) => Ok(()),
+            result => result,
+        }
+    }
+
+    /// A code that one other person can join a project with.
+    pub async fn invite(&self, id: Uuid, rights: MemberRights) -> Result<PairingCode, HubError> {
+        self.client().await?.invite(id, rights).await
+    }
+
+    /// Join a project of somebody else.
+    pub async fn accept_invitation(&self, code: &str) -> Result<HubProject, HubError> {
+        let client = self.client().await?;
+        let id = client.accept_invitation(code).await?;
+        client.project(id).await
+    }
+
+    /// A project as the Hub knows it now, with the other people in it.
+    pub async fn members(&self, id: Uuid) -> Result<(HubProject, Vec<HubMember>), HubError> {
+        let client = self.client().await?;
+        Ok((client.project(id).await?, client.members(id).await?))
+    }
+
+    pub async fn set_member_rights(
+        &self,
+        id: Uuid,
+        member: &HubMember,
+        rights: MemberRights,
+    ) -> Result<(), HubError> {
+        let client = self.client().await?;
+        client.set_member_rights(id, member, rights).await
+    }
+
+    pub async fn remove_member(&self, id: Uuid, member: &HubMember) -> Result<(), HubError> {
+        match self.client().await?.remove_member(id, member).await {
+            // They left in the meantime.
+            Err(HubError::NotFound) => Ok(()),
+            result => result,
+        }
+    }
+
+    pub async fn set_deletes_files(&self, id: Uuid, deletes_files: bool) -> Result<(), HubError> {
+        let client = self.client().await?;
+        client.set_deletes_files(id, deletes_files).await
+    }
+
+    /// Stop being a member of a project, with all computers of the user.
+    pub async fn leave_project(&self, id: Uuid) -> Result<(), HubError> {
+        match self.client().await?.leave_project(id).await {
+            // The user is no member any more.
             Err(HubError::NotFound | HubError::AccessEnded) => Ok(()),
             result => result,
         }
@@ -242,6 +306,49 @@ impl HubConnection {
     pub async fn forget(&self) -> Result<(), HubError> {
         self.with_keys(ApiKeyStore::forget).await
     }
+}
+
+/// Tell the Hub the name of the user, and ask what a new computer can use. The computer is connected
+/// now. Whatever fails here must not hide the recovery code.
+async fn finish_setup(
+    client: &HubClient,
+    version: HubVersion,
+    setup: &HubSetup,
+    name: &str,
+) -> (HubStatus, Vec<HubProject>) {
+    if let Err(e) = client.set_name(name).await {
+        warn!(error = %e, "The Hub did not get the name of the user");
+    }
+    let computers = client.computers().await.unwrap_or_else(|e| {
+        warn!(error = %e, "The Hub did not list the connected computers");
+        Vec::new()
+    });
+    let mut projects = Vec::new();
+    let is_hub_owner = match setup {
+        HubSetup::First | HubSetup::Recover { .. } => true,
+        HubSetup::Add { .. } => is_hub_owner(client).await,
+        HubSetup::Join { .. } => {
+            projects = client.projects().await.unwrap_or_else(|e| {
+                warn!(error = %e, "The Hub did not list the project of an invitation");
+                Vec::new()
+            });
+            false
+        }
+    };
+    let status = HubStatus {
+        version,
+        computers,
+        is_hub_owner,
+    };
+    (status, projects)
+}
+
+/// Assumes that they are if the Hub does not say. It refuses what the user cannot do anyway.
+async fn is_hub_owner(client: &HubClient) -> bool {
+    client.is_hub_owner().await.unwrap_or_else(|e| {
+        warn!(error = %e, "Cannot ask who owns the Hub");
+        true
+    })
 }
 
 /// The key of this computer in the list of the Hub: the known one, or the only one with its name.

@@ -41,6 +41,9 @@ pub struct HubSettings {
     pub is_connected: bool,
     /// The Hub's name for the key of this computer. It is no secret.
     pub key_id: Option<Uuid>,
+    /// Whether the Hub belongs to somebody else, who invited the user. Only owners can share
+    /// projects and publish galleries.
+    pub is_guest: bool,
 }
 
 impl HubSettings {
@@ -51,6 +54,11 @@ impl HubSettings {
     /// Whether requests may be sent without a click.
     pub(crate) fn is_active(&self) -> bool {
         self.is_on && self.is_connected
+    }
+
+    /// Whether photos can be published there.
+    pub(crate) fn has_galleries(&self) -> bool {
+        self.is_active() && !self.is_guest
     }
 
     /// Move the port of a pasted address to its own field.
@@ -70,6 +78,7 @@ impl HubSettings {
     fn disconnect(&mut self) {
         self.is_connected = false;
         self.key_id = None;
+        self.is_guest = false;
     }
 }
 
@@ -78,6 +87,7 @@ impl HubSettings {
 enum SetupKind {
     First,
     Add,
+    Join,
     Recover,
 }
 
@@ -87,6 +97,8 @@ struct SetupForm {
     kind: SetupKind,
     code: String,
     computer: String,
+    /// Of the user, for the other people in a project.
+    name: String,
 }
 
 /// A code for another computer.
@@ -120,11 +132,13 @@ pub enum HubResult {
     Named(Result<(), TaskError>),
 }
 
-/// Whether a setup should have returned a recovery code.
+/// What a setup should have returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupResultKind {
     WithRecoveryCode,
     WithoutRecoveryCode,
+    /// There is a project instead.
+    Joined,
 }
 
 /// The state of the page. Everything that must survive is in the settings.
@@ -287,7 +301,8 @@ impl LumenarkApp {
         ));
         let kinds = [
             (SetupKind::First, "The Hub is new"),
-            (SetupKind::Add, "I have a code"),
+            (SetupKind::Add, "I have another computer"),
+            (SetupKind::Join, "I was invited"),
             (SetupKind::Recover, "I lost my computers"),
         ];
         segmented(ui, &mut form.kind, &kinds);
@@ -300,6 +315,10 @@ impl LumenarkApp {
                 "Open this page on a computer that is connected already, choose “Add a \
                  computer”, and enter the code here. This computer then gets all of your rights."
             }
+            SetupKind::Join => {
+                "Enter the code that somebody gave you for their project. Codes work once, and for \
+                 15 minutes."
+            }
             SetupKind::Recover => {
                 "Enter your recovery code. All your other computers lose their access. The code \
                  only works once, and you do not get a new one."
@@ -307,10 +326,10 @@ impl LumenarkApp {
         });
         egui::Grid::new("hub setup").num_columns(2).show(ui, |ui| {
             if form.kind != SetupKind::First {
-                let name = ui.label(if form.kind == SetupKind::Add {
-                    "Code"
-                } else {
+                let name = ui.label(if form.kind == SetupKind::Recover {
                     "Recovery code"
+                } else {
+                    "Code"
                 });
                 let field = egui::TextEdit::singleline(&mut form.code).desired_width(FIELD_WIDTH);
                 ui.add(field).labelled_by(name.id);
@@ -323,12 +342,24 @@ impl LumenarkApp {
                 .char_limit(MAX_COMPUTER_NAME);
             ui.add(field).labelled_by(name.id);
             ui.end_row();
+            if form.kind == SetupKind::Join {
+                let name = ui.label("Your name");
+                let field = egui::TextEdit::singleline(&mut form.name);
+                let field = field
+                    .desired_width(FIELD_WIDTH)
+                    .char_limit(MAX_COMPUTER_NAME)
+                    .hint_text("Others see it");
+                ui.add(field).labelled_by(name.id);
+                ui.end_row();
+            }
         });
+        let has_name = form.kind != SetupKind::Join || !form.name.trim().is_empty();
         let has_code = form.kind == SetupKind::First || !form.code.trim().is_empty();
-        let is_complete = has_code && !form.computer.trim().is_empty();
+        let is_complete = has_code && has_name && !form.computer.trim().is_empty();
         let text = match form.kind {
             SetupKind::First => "Set up the Hub",
             SetupKind::Add => "Connect this computer",
+            SetupKind::Join => "Join the project",
             SetupKind::Recover => "Recover access",
         };
         let mut starts = false;
@@ -363,8 +394,18 @@ impl LumenarkApp {
             if self.hub.problem.is_none() {
                 ui.label(format!("✔ Connected, version {}", status.version.0));
             }
+            if hub.is_guest {
+                ui.weak(
+                    "This Hub belongs to somebody else. You can take part in their projects, but \
+                     not share your own or publish galleries.",
+                );
+            }
             ui.add_space(4.0);
-            ui.label("Computers with access:");
+            ui.label(if hub.is_guest {
+                "Your computers with access:"
+            } else {
+                "Computers with access:"
+            });
             egui::Grid::new("hub computers")
                 .num_columns(3)
                 .striped(true)
@@ -391,7 +432,8 @@ impl LumenarkApp {
         }
         self.ui_pairing_code(ui);
         ui.horizontal(|ui| {
-            if ui.button("Add a computer").clicked() {
+            let hint = "For another person, share a project and invite them there";
+            if ui.button("Add a computer").on_hover_text(hint).clicked() {
                 self.create_pairing_code(ui.ctx());
             }
             if ui.button("Refresh").clicked() {
@@ -574,9 +616,13 @@ impl LumenarkApp {
             return;
         };
         let (code, computer) = (form.code.clone(), form.computer.trim().to_string());
+        if form.kind == SetupKind::Join {
+            self.settings.collaboration.user_name = form.name.trim().to_string();
+        }
         let (setup, kind) = match form.kind {
             SetupKind::First => (HubSetup::First, SetupResultKind::WithRecoveryCode),
             SetupKind::Add => (HubSetup::Add { code }, SetupResultKind::WithoutRecoveryCode),
+            SetupKind::Join => (HubSetup::Join { code }, SetupResultKind::Joined),
             SetupKind::Recover => {
                 let setup = HubSetup::Recover { code };
                 (setup, SetupResultKind::WithoutRecoveryCode)
@@ -621,13 +667,14 @@ impl LumenarkApp {
         });
     }
 
-    pub(crate) fn finish_hub_request(&mut self, result: HubResult) {
+    pub(crate) fn finish_hub_request(&mut self, ctx: &egui::Context, result: HubResult) {
         self.hub.is_busy = false;
         match result {
             HubResult::Checked(Ok(HubCheck::Connected(status))) => {
                 let hub = &mut self.settings.collaboration.hub;
                 let own = find_own_key(&status.computers, &computer_name(), hub.key_id);
                 hub.connect(own);
+                hub.is_guest = !status.is_hub_owner;
                 self.galleries.check();
                 self.library.feedback.check();
                 self.library.shared.check();
@@ -647,9 +694,10 @@ impl LumenarkApp {
                     kind,
                     code: String::new(),
                     computer: computer_name(),
+                    name: self.settings.collaboration.user_name.clone(),
                 });
             }
-            HubResult::SetUp { kind, result } => self.finish_hub_setup(kind, result),
+            HubResult::SetUp { kind, result } => self.finish_hub_setup(ctx, kind, result),
             HubResult::CodeCreated(Ok(code)) => {
                 let duration = Duration::from_secs(code.expires_in_seconds.into());
                 self.hub.code = Some(ShownCode {
@@ -694,6 +742,7 @@ impl LumenarkApp {
 
     fn finish_hub_setup(
         &mut self,
+        ctx: &egui::Context,
         kind: SetupResultKind,
         result: Result<Box<NewConnection>, TaskError>,
     ) {
@@ -712,7 +761,9 @@ impl LumenarkApp {
                 return;
             }
         };
-        self.settings.collaboration.hub.connect(connection.key_id);
+        let hub = &mut self.settings.collaboration.hub;
+        hub.connect(connection.key_id);
+        hub.is_guest = !connection.status.is_hub_owner;
         self.galleries.check();
         self.library.feedback.check();
         self.library.shared.check();
@@ -728,6 +779,13 @@ impl LumenarkApp {
         }
         self.save_settings();
         self.show_status("This computer is connected to the Hub");
+        for project in &connection.projects {
+            self.join_shared_project(project);
+        }
+        if kind == SetupResultKind::Joined && connection.projects.is_empty() {
+            // The user can add it there as soon as the Hub answers.
+            self.open_shared_projects(ctx);
+        }
     }
 
     fn show_hub_problem(&mut self, e: TaskError) {
@@ -770,7 +828,7 @@ fn computer_name() -> String {
 }
 
 /// Easier to read and to write down. Lumenark ignores the spaces when a code is entered.
-fn grouped(code: &str) -> String {
+pub(crate) fn grouped(code: &str) -> String {
     let characters: Vec<char> = code.chars().collect();
     let groups = characters.chunks(5).map(|group| group.iter().collect());
     groups.collect::<Vec<String>>().join(" ")
@@ -823,7 +881,15 @@ mod tests {
     fn test_settings_contain_no_secret() {
         let json = serde_json::to_value(HubSettings::default()).unwrap();
         let names: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
-        assert_eq!(names, ["is_connected", "is_on", "key_id", "port", "server"]);
+        let expected = [
+            "is_connected",
+            "is_guest",
+            "is_on",
+            "key_id",
+            "port",
+            "server",
+        ];
+        assert_eq!(names, expected);
     }
 
     #[test]

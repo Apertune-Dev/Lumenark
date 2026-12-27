@@ -968,6 +968,7 @@ fn catalog_client_error(error: &CatalogError) -> bool {
             | CatalogError::InsideItself
             | CatalogError::SmartFolder
             | CatalogError::NoOriginal
+            | CatalogError::NotAllowed
             | CatalogError::ProjectNesting
     )
 }

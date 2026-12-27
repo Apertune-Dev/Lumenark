@@ -488,7 +488,7 @@ impl Catalog {
         &self,
         value: &SharedValue,
         folder: &std::path::Path,
-    ) -> Result<Option<(ImageId, bool)>, CatalogError> {
+    ) -> Result<Option<(ImageId, &'static str)>, CatalogError> {
         let file = value.details.as_ref();
         let file = file.and_then(|json| SharedFile::deserialize(json).ok());
         let Some(file) = file else {
@@ -525,7 +525,15 @@ impl Catalog {
             .parent()
             .is_some_and(|all| image.path.starts_with(all));
         let is_missing = is_missing || (is_received && !image.path.exists());
-        Ok(Some((image.id, same.is_some() && !is_missing)))
+        Ok(Some((
+            image.id,
+            match same {
+                None => "missing",
+                Some(_) if is_missing => "missing",
+                Some(_) if is_received => "received",
+                Some(_) => "own",
+            },
+        )))
     }
 
     /// A path for a file with a name that somebody else has chosen.

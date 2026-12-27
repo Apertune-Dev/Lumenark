@@ -52,6 +52,9 @@ pub enum CatalogError {
     #[error("The original of this photo is on another computer. Edits need it")]
     NoOriginal,
 
+    #[error("You do not have the permission to change this in a shared project")]
+    NotAllowed,
+
     #[error("The catalog is in use")]
     InUse,
 

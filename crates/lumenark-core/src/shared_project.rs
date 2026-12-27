@@ -303,6 +303,25 @@ pub enum MemberRights {
     Owner,
 }
 
+impl MemberRights {
+    /// Whether the Hub accepts changes of this kind.
+    pub fn may_change(self, kind: SharedKind) -> bool {
+        match self {
+            Self::Owner | Self::Edit => true,
+            Self::CommentAndRate => matches!(
+                kind,
+                SharedKind::Comment | SharedKind::Rating | SharedKind::ColorTag
+            ),
+            Self::View => false,
+        }
+    }
+
+    /// Whether there is nothing in the project that the user cannot change.
+    pub fn may_change_all(self) -> bool {
+        matches!(self, Self::Owner | Self::Edit)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

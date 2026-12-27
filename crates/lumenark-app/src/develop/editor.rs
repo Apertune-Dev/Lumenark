@@ -24,6 +24,8 @@ struct AppTabViewer<'a> {
     app: &'a mut LumenarkApp,
     /// The panel whose title was clicked.
     clicked: Option<Tab>,
+    /// The dock does not tell its panels that they are disabled.
+    is_enabled: bool,
     /// The first tab of each panel, and whether it is collapsed.
     first: Vec<(Tab, bool)>,
 }
@@ -65,6 +67,9 @@ impl TabViewer for AppTabViewer<'_> {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
+        if !self.is_enabled {
+            ui.disable();
+        }
         match tab {
             Tab::Tools => {
                 ui.add_space(8.0);
@@ -345,6 +350,9 @@ impl LumenarkApp {
 
     /// Render and use the tools for the selected layer's mask, or for picking a color.
     pub(crate) fn ui_canvas_tools(&mut self, ui: &mut egui::Ui, area: egui::Rect, map: &ScreenMap) {
+        if self.is_open_photo_locked() {
+            return;
+        }
         let tool = self.mask_tools.tool;
         if tool.paints() && self.settings.second_window.fingers_move && is_finger(ui.ctx()) {
             // They move the photo.
@@ -417,6 +425,10 @@ impl LumenarkApp {
         let is_shown = !self.is_focused();
         // The panels still belong to the photo before it.
         let is_opening = self.shown_opening().is_some();
+        let is_locked = self.is_open_photo_locked();
+        if is_locked {
+            self.mask_tools.tool = CanvasTool::None;
+        }
         let panel = egui::Panel::right("side_dock")
             .default_size(300.0)
             .size_range(240.0..=500.0)
@@ -446,7 +458,13 @@ impl LumenarkApp {
                     ui.colored_label(ui.visuals().warn_fg_color, text);
                 }
             }
+            if let Some(session) = &self.session {
+                self.ui_limits(ui, session.image_ref().id);
+            }
             self.ui_variant_selector(ui);
+            if is_locked && self.develop_tab() != DevelopTab::Info {
+                ui.disable();
+            }
             self.ui_look_section(ui);
             self.ui_presets(ui);
             self.ui_develop_tab(ui);
@@ -513,6 +531,7 @@ impl LumenarkApp {
         let mut viewer = AppTabViewer {
             app: self,
             clicked: None,
+            is_enabled: ui.is_enabled(),
             first,
         };
         DockArea::new(&mut dock_state)

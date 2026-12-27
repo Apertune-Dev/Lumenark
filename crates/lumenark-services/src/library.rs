@@ -53,6 +53,7 @@ pub use similar_photos::{
     FoundSimilar, SimilarGroup, SimilarNewPhoto, SimilarPhoto, find_similar_photos,
 };
 pub use steps::UndoneStep;
+pub(crate) use trash::move_units_to_trash;
 pub use trash::{SystemTrash, TrashFailure, TrashMover, TrashReport};
 
 /// Everything in the catalog except for edits, kept in memory to show it quickly.
@@ -144,7 +145,7 @@ impl Library {
 
     /// Clear undo and redo after a filesystem operation that bypasses the catalog's
     /// removal journal.
-    pub(crate) fn clear_undo(&mut self, catalog: &Catalog) {
+    pub fn clear_undo(&mut self, catalog: &Catalog) {
         self.steps.clear(catalog);
     }
 

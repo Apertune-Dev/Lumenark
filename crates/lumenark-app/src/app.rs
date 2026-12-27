@@ -10,10 +10,11 @@
 use std::sync::Arc;
 
 use eframe::{egui, egui_wgpu};
-use lumenark_catalog::Catalog;
+use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{ImageId, ImageRef};
 use lumenark_services::{
-    ImageSession, Place, Renderer, ServiceError, Thumbnails, use_starting_detail, use_starting_lens,
+    ImageSession, Place, Renderer, ServiceError, Thumbnails, read_edits, use_starting_detail,
+    use_starting_lens,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -473,7 +474,7 @@ impl LumenarkApp {
                 TaskResult::Gallery(result) => self.finish_gallery_request(result),
                 TaskResult::SharedProjects(result) => self.finish_shared_request(ctx, result),
                 TaskResult::Feedback(result) => self.finish_feedback_request(result),
-                TaskResult::Hub(result) => self.finish_hub_request(result),
+                TaskResult::Hub(result) => self.finish_hub_request(ctx, result),
                 TaskResult::ApiKeyRemoved(result) => self.finish_removing_api_key(result),
                 TaskResult::AiChecked { id, config, result } => {
                     self.finish_ai_check(&id, &config, result);
@@ -586,6 +587,11 @@ impl LumenarkApp {
             && let (Some(catalog), Some(session)) = (&self.catalog, &mut self.session)
         {
             let result = session.save(catalog);
+            if let Err(ServiceError::Catalog(CatalogError::NotAllowed)) = result {
+                // The rights changed since the edit, and nothing can store it any more.
+                self.undo_locked_edit();
+                return Ok(());
+            }
             let has_others = result.as_ref().is_err_and(is_edited_elsewhere);
             if has_others {
                 session.save_after_others(catalog)?;
@@ -686,8 +692,9 @@ impl LumenarkApp {
                     if ui.button("Plugins…").clicked() {
                         self.settings_window.open(Some(SettingsPage::Plugins));
                     }
-                    let has_galleries = self.settings.collaboration.hub.is_on
-                        || self.galleries.list().next().is_some();
+                    let hub = &self.settings.collaboration.hub;
+                    let has_galleries =
+                        (hub.is_on && !hub.is_guest) || self.galleries.list().next().is_some();
                     if has_galleries && ui.button("Galleries…").clicked() {
                         self.open_galleries(ui.ctx());
                     }
@@ -869,11 +876,30 @@ impl LumenarkApp {
     }
 
     pub(crate) fn mark_edits_dirty(&mut self) {
+        if self.is_open_photo_locked() {
+            return self.undo_locked_edit();
+        }
         self.unsaved_edits = true;
         self.show_before = false;
         self.camera_jpeg.close();
         self.invalidate_previews();
         self.histogram.invalidate();
+    }
+
+    /// Show a photo of others as it is in the catalog, because the user cannot change it.
+    fn undo_locked_edit(&mut self) {
+        let (Some(catalog), Some(session)) = (&self.catalog, &mut self.session) else {
+            return;
+        };
+        self.unsaved_edits = false;
+        match read_edits(catalog, session.image_ref().id) {
+            Ok((image, graph, history)) => session.replace_graph(image, graph, history),
+            Err(e) => return self.show_error("Failed to read the edits", &e),
+        }
+        self.show_other_edits();
+        self.show_status(
+            "You may not edit this photo of a shared project. Create a virtual copy to edit it",
+        );
     }
 
     /// Render the status bar.

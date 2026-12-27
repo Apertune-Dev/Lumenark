@@ -6,7 +6,7 @@ use lumenark_core::{
     CustomFieldDefinition, CustomFieldId, CustomFieldScope, CustomFieldType,
     CustomFieldValueChange, CustomFieldValueUpdate, CustomFieldValues, CustomMetadataField,
     CustomMetadataImportReport, CustomMetadataIssue, CustomMetadataIssueKind,
-    CustomMetadataTemplate, CustomTemplateId, CustomTemplateValue, FolderId, ImageId,
+    CustomMetadataTemplate, CustomTemplateId, CustomTemplateValue, FolderId, ImageId, SharedKind,
     normalize_custom_field_value,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -145,6 +145,7 @@ impl Catalog {
         fields: &[CustomMetadataField],
     ) -> Result<CustomMetadataImportReport, CatalogError> {
         let tx = self.write_transaction()?;
+        self.check_may_change(&[image_id], SharedKind::MetadataField)?;
         let mut report = CustomMetadataImportReport::default();
         self.import_custom_metadata(image_id, fields, &mut report)?;
         tx.commit()?;
@@ -277,6 +278,7 @@ impl Catalog {
                     update.field_id.to_string(),
                 ));
             }
+            self.check_may_change(&[update.image_id], SharedKind::MetadataField)?;
             let before = custom_value_in_connection(&tx, update.image_id, update.field_id)?;
             if before.is_some() || update.value.is_some() {
                 mark_custom_field_referenced(&tx, update.field_id)?;

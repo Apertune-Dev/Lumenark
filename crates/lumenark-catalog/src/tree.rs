@@ -267,6 +267,17 @@ impl Tree {
         Ok(())
     }
 
+    /// The nodes that a photo is directly in.
+    pub fn nodes_of(&self, catalog: &Catalog, image: ImageId) -> Result<Vec<i64>, CatalogError> {
+        let sql = format!(
+            "SELECT {} FROM {} WHERE image_id = ?1",
+            self.node_column, self.links
+        );
+        let mut statement = catalog.conn.prepare_cached(&sql)?;
+        let nodes = statement.query_map([image.to_string()], |row| row.get(0))?;
+        Ok(nodes.collect::<Result<_, _>>()?)
+    }
+
     /// Give a virtual copy the same nodes as the photo it was made from.
     pub fn copy_links(
         &self,

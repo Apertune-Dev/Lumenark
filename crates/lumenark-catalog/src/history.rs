@@ -6,7 +6,7 @@
 //! position.
 
 use chrono::{DateTime, Utc};
-use lumenark_core::{EditGraph, ImageId};
+use lumenark_core::{EditGraph, ImageId, SharedKind};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::CatalogError;
@@ -126,6 +126,7 @@ impl Catalog {
     ) -> Result<Vec<i64>, CatalogError> {
         let tx = self.write_transaction()?;
         self.check_has_original(image_id)?;
+        self.check_may_change(&[image_id], SharedKind::EditGraph)?;
         let pruned = self.write_history(image_id, save)?;
         tx.commit()?;
         Ok(pruned)

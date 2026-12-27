@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use lumenark_core::{CaptureTimeDetails, CaptureTimeProvenance, Description, ImageId, ImageRef};
+use lumenark_core::{
+    CaptureTimeDetails, CaptureTimeProvenance, Description, ImageId, ImageRef, SharedKind,
+};
 use rusqlite::{OptionalExtension, params};
 
 use crate::error::CatalogError;
@@ -31,6 +33,7 @@ impl Catalog {
             let mut description = image.description.clone();
             change(&image, &mut description);
             if description != image.description {
+                self.check_may_change(&[id], SharedKind::MetadataField)?;
                 self.write_description(id, &description)?;
                 self.mark_description_as_own(id)?;
                 changed.push((id, description));
@@ -57,6 +60,7 @@ impl Catalog {
     ) -> Result<(), CatalogError> {
         let tx = self.write_transaction()?;
         for (id, update) in times {
+            self.check_may_change(&[*id], SharedKind::MetadataField)?;
             self.write_capture_time(*id, update)?;
         }
         tx.commit()?;

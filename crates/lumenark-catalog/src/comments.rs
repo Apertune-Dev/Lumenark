@@ -8,7 +8,7 @@
 use std::cmp::Ordering;
 
 use chrono::{DateTime, Utc};
-use lumenark_core::{CommentId, ImageId, PhotoComment};
+use lumenark_core::{CommentId, ImageId, PhotoComment, SharedKind};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
@@ -77,6 +77,7 @@ impl Catalog {
         incoming: &[PhotoComment],
     ) -> Result<CommentMergeReport, CatalogError> {
         let tx = self.write_transaction()?;
+        self.check_may_change(&[id], SharedKind::Comment)?;
         let report = self.merge_comments_in_transaction(id, incoming)?;
         tx.commit()?;
         Ok(report)
@@ -100,6 +101,7 @@ impl Catalog {
         }
         let tx = self.write_transaction()?;
         ensure_image(&self.conn, id)?;
+        self.check_may_change(&[id], SharedKind::Comment)?;
         if comment_in_connection(&self.conn, id, expected.id)?.as_ref() != Some(expected) {
             return Ok(false);
         }

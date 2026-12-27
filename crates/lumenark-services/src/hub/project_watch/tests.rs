@@ -9,6 +9,7 @@ use tokio::runtime::Runtime;
 
 use super::*;
 use crate::ApiKeyStore;
+use crate::hub::delete_received_photos;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const LONG: Duration = Duration::from_secs(30);
@@ -34,6 +35,7 @@ struct FakeHub {
     has_ended: AtomicBool,
     pushes: Mutex<usize>,
     has_originals: AtomicBool,
+    deletes_files: AtomicBool,
     files: Mutex<Vec<FakeFile>>,
     /// Damage the next original.
     damages: AtomicBool,
@@ -83,6 +85,7 @@ impl FakeHub {
             let mut change = change.clone();
             change["seq"] = json!(log.len() + 1);
             change["author_display_name"] = "Anna".into();
+            change["delete_files"] = self.deletes_files.load(Ordering::SeqCst).into();
             results.push(json!({"id": change["id"], "status": "accepted", "seq": change["seq"]}));
             log.push(change);
         }
@@ -198,6 +201,17 @@ impl FakeHub {
     }
 }
 
+/// Moves files to a folder.
+struct TestTrash(PathBuf);
+
+impl TrashMover for TestTrash {
+    fn move_to_trash(&self, path: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.0)?;
+        let target = self.0.join(path.file_name().unwrap());
+        std::fs::rename(path, target)
+    }
+}
+
 struct Setup {
     hub: Arc<FakeHub>,
     runtime: Runtime,
@@ -216,6 +230,7 @@ impl Setup {
             has_ended: AtomicBool::new(false),
             pushes: Mutex::default(),
             has_originals: AtomicBool::new(false),
+            deletes_files: AtomicBool::new(false),
             files: Mutex::default(),
             damages: AtomicBool::new(false),
         });
@@ -258,10 +273,12 @@ impl Computer {
             catalog.share_project(folder, id, server, true).unwrap();
             folder
         } else {
-            let rights = MemberRights::Edit;
-            catalog
-                .join_project("Trip", id, server, rights, false)
-                .unwrap()
+            let settings = SharedSettings {
+                rights: MemberRights::Edit,
+                has_originals: false,
+                deletes_files: false,
+            };
+            catalog.join_project("Trip", id, server, settings).unwrap()
         };
         let watch = ProjectWatch::start_with(
             &catalog,
@@ -270,7 +287,7 @@ impl Computer {
             Arc::new(Renderer::cpu()),
             setup.runtime.handle().clone(),
             || {},
-            FAST,
+            (FAST, Box::new(TestTrash(dir.path().join("trash")))),
         );
         Self {
             dir,
@@ -558,17 +575,139 @@ fn test_files_arrive_after_joining_again() {
     assert!(b.catalog.awaited_photos().unwrap().is_empty());
 
     setup.hub.has_originals.store(true, Ordering::SeqCst);
-    let rights = MemberRights::Edit;
-    a.catalog
-        .update_shared_project(project, rights, true)
-        .unwrap();
+    let settings = SharedSettings {
+        rights: MemberRights::Edit,
+        has_originals: true,
+        deletes_files: false,
+    };
+    a.catalog.update_shared_project(project, settings).unwrap();
     let server = setup.connection.server();
     b.catalog
-        .join_project("Again", project, server, rights, true)
+        .join_project("Again", project, server, settings)
         .unwrap();
     wait_for("the original", || {
         let photos = b.catalog.list_images().unwrap();
         photos.len() == 2 && photos.iter().all(|photo| photo.path.exists())
     });
     wait_for("the end", || b.catalog.awaited_photos().unwrap().is_empty());
+}
+
+#[test]
+fn test_files_removed_for_everyone_go_to_the_trash() {
+    let setup = Setup::new();
+    setup.hub.has_originals.store(true, Ordering::SeqCst);
+    let a = Computer::new(&setup, true);
+    let photo = a.add_real_photo();
+    let b = Computer::new(&setup, false);
+    wait_for("the original", || {
+        b.only_photo().is_some_and(|photo| photo.path.exists())
+    });
+    let received = b.only_photo().unwrap().path;
+
+    setup.hub.deletes_files.store(true, Ordering::SeqCst);
+    a.catalog.remove_images(&[photo.id]).unwrap();
+    wait_for("the photo to go", || b.only_photo().is_none());
+    assert!(!received.exists());
+    let trash = b.dir.path().join("trash");
+    assert!(trash.join(received.file_name().unwrap()).exists());
+    assert!(photo.path.exists(), "the file of the owner is their own");
+    wait_for("the report", || {
+        let report = b.watch.next_report();
+        report.is_some_and(|report| report.deleted.len() == 1)
+    });
+}
+
+#[test]
+fn test_deleting_received_files_after_the_access_has_ended() {
+    let setup = Setup::new();
+    setup.hub.has_originals.store(true, Ordering::SeqCst);
+    let project = setup.hub.project;
+    let a = Computer::new(&setup, true);
+    a.add_real_photo();
+    let b = Computer::new(&setup, false);
+    wait_for("the original", || {
+        b.only_photo().is_some_and(|photo| photo.path.exists())
+    });
+    let received = b.only_photo().unwrap();
+    let own = b.add_photo("own");
+    let copy = b.catalog.create_variant(received.id).unwrap();
+    let (path, files) = (
+        b.dir.path().join("test.lumcat"),
+        b.dir.path().join("shared"),
+    );
+    let trash = TestTrash(b.dir.path().join("trash"));
+    let delete = |mover: &dyn TrashMover| delete_received_photos(&path, &files, project, mover);
+    assert!(matches!(delete(&trash), Err(ServiceError::StillShared)));
+
+    setup.hub.has_ended.store(true, Ordering::SeqCst);
+    b.watch.sync_now();
+    let has_ended = || {
+        b.catalog
+            .shared_project(project)
+            .unwrap()
+            .unwrap()
+            .has_ended
+    };
+    wait_for("the end", has_ended);
+    // The user has an own version of it, so the file stays.
+    let deleted = delete(&trash).unwrap();
+    assert_eq!(deleted.failed, 0);
+    assert!(deleted.photos.contains(&received.id));
+    assert!(!deleted.photos.contains(&own) && !deleted.photos.contains(&copy.id));
+    assert!(received.path.exists());
+    assert_eq!(b.catalog.image(copy.id).unwrap().path, received.path);
+    assert_eq!(b.catalog.shared_project(project).unwrap(), None);
+    let folders = b.catalog.folders().unwrap();
+    assert_eq!(folders.len(), 1, "there are photos of the user in it");
+}
+
+/// A trash that does not work, for example on a network drive.
+struct NoTrash;
+
+impl TrashMover for NoTrash {
+    fn move_to_trash(&self, _: &std::path::Path) -> std::io::Result<()> {
+        Err(std::io::Error::other("No trash"))
+    }
+}
+
+#[test]
+fn test_received_photos_stay_if_their_file_cannot_be_deleted() {
+    let setup = Setup::new();
+    setup.hub.has_originals.store(true, Ordering::SeqCst);
+    let project = setup.hub.project;
+    let a = Computer::new(&setup, true);
+    a.add_real_photo();
+    let b = Computer::new(&setup, false);
+    wait_for("the original", || {
+        b.only_photo().is_some_and(|photo| photo.path.exists())
+    });
+    wait_for("the synchronization", || {
+        b.catalog.awaited_photos().unwrap().is_empty()
+    });
+    let received = b.only_photo().unwrap();
+    setup.hub.has_ended.store(true, Ordering::SeqCst);
+    b.watch.sync_now();
+    let has_ended = || {
+        b.catalog
+            .shared_project(project)
+            .unwrap()
+            .unwrap()
+            .has_ended
+    };
+    wait_for("the end", has_ended);
+
+    let (path, files) = (
+        b.dir.path().join("test.lumcat"),
+        b.dir.path().join("shared"),
+    );
+    let deleted = delete_received_photos(&path, &files, project, &NoTrash).unwrap();
+    assert_eq!((deleted.photos.len(), deleted.failed), (0, 1));
+    assert!(deleted.problem.unwrap().contains("No trash"));
+    assert!(received.path.exists() && b.only_photo().is_some());
+
+    let trash = TestTrash(b.dir.path().join("trash"));
+    let deleted = delete_received_photos(&path, &files, project, &trash).unwrap();
+    assert_eq!((deleted.photos, deleted.failed), (vec![received.id], 0));
+    assert!(b.catalog.folders().unwrap().is_empty());
+    assert!(!files.join(project.to_string()).exists());
 }

@@ -13,6 +13,10 @@ pub enum ServiceError {
     #[error(transparent)]
     Image(#[from] ImageError),
 
+    /// Received photos are only deleted after the access has ended.
+    #[error("The project is still shared")]
+    StillShared,
+
     #[error(transparent)]
     Catalog(#[from] CatalogError),
 

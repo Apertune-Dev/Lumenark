@@ -27,8 +27,11 @@ pub enum HubError {
     KeyRefused,
     #[error("This Hub is already set up. Add this computer with a code from a connected one")]
     AlreadySetUp,
-    #[error("The code is wrong, was used, or has expired")]
+    #[error("The code is wrong, was used, or has expired. Ask for a new one")]
     InvalidCode,
+    /// Something for the owner of the Hub, or for members with more rights.
+    #[error("You do not have the permission to do this. Ask the owner of the Hub")]
+    NotAllowed,
     #[error("The Hub does not accept connections without HTTPS")]
     NeedsHttps,
     #[error("The Hub got too many requests. Try again in {} seconds", .0.as_secs())]

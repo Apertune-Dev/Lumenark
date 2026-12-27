@@ -100,7 +100,7 @@ impl Library {
         ids: &[ImageId],
         mover: &impl TrashMover,
     ) -> Result<TrashReport, ServiceError> {
-        let mut report = execute(catalog, ids, mover)?;
+        let mut report = move_units_to_trash(catalog, ids, mover)?;
         if report.moved_files > 0 {
             // No older step may restore a catalog row whose file is now gone.
             self.clear_undo(catalog);
@@ -114,10 +114,11 @@ impl Library {
     }
 }
 
-fn execute(
+/// Like [`Library::move_photos_to_trash`], for callers that have no library in memory.
+pub(crate) fn move_units_to_trash(
     catalog: &Catalog,
     ids: &[ImageId],
-    mover: &impl TrashMover,
+    mover: &(impl TrashMover + ?Sized),
 ) -> Result<TrashReport, ServiceError> {
     // Planning the whole batch first ensures a shared-reference or preflight
     // problem never leaves a later unit unexamined after earlier moves.

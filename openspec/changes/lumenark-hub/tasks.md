@@ -124,11 +124,28 @@ Decisions:
 
 ## 5. Other people (needs H1, H2, H3, and H8)
 
-- [ ] Invitation codes, and setup with an invitation
-- [ ] Permissions of members, also for functions that are not available with them
-- [ ] List and remove members, and leave a project
-- [ ] The setting *Delete files for everyone*, and the offer to delete received files after the access has ended. Until then, no
+- [x] Invitation codes, and setup with an invitation
+- [x] Permissions of members, also for functions that are not available with them
+- [x] List and remove members, and leave a project
+- [x] The setting *Delete files for everyone*, and the offer to delete received files after the access has ended. Until then, no
   received file is ever deleted
+
+Decisions:
+
+- The catalog refuses changes that a member may not make, and not only the user interface. So assistants, pasted edits, and
+  undo are covered as well. Values that only change here for another reason, such as a renamed keyword, are not sent
+- What was changed with earlier rights is still sent after a downgrade. The Hub refuses it and the user sees that, instead of
+  losing it silently. *Keep only here* ends it
+- A virtual copy of a locked photo is not added to the folders of the project
+- Removing a photo from the library is always possible. Without the right to edit, it is only removed here
+- Only the owner of a Hub can create projects and galleries there. Others do not see *Share…* and the destination *Gallery*
+- *Delete files for everyone* is a mark on the change, set by the Hub when somebody removes the photo. Turning the setting on
+  later deletes nothing. Before a file goes to the trash, the photo must be as the others know it, and not be open for editing
+- A received file stays if something else in the library uses it, such as a virtual copy of the user
+- If the trash does not work, the photo stays in the library, and it is tried again. A file is never erased directly
+- After leaving, the received files are only deleted once the project has ended in the catalog. Otherwise, the others could be
+  told that the user removed the photos
+- A Hub without permissions of members says so before somebody is invited, because everybody could change everything there
 
 ## 6. Faster files (needs H4 and H5)
 
