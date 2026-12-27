@@ -336,8 +336,8 @@ On startup, rows left `started` by a previous process are finished once as
 same 4,096-character bound is applied when beginning, finishing, and recovering
 records; recovery puts its warning first so truncation cannot remove it. The
 server never infers success or failure automatically. Edit history is a photo
-undo log, not a security audit trail. An application-visible audit viewer is a
-follow-up.
+undo log, not a security audit trail. The app shows the last 500
+records in **Changes by assistants…** in its menu.
 
 ## Resources and prompts
 
@@ -374,6 +374,6 @@ or exposes arbitrary filesystem deletion. `develop_export_render` returns image
 pixels only; it does not write to an export destination. Export/import background
 jobs that a client starts and AI tools are not registered as placeholders. More than one
 server for a catalog, Streamable HTTP, authentication, remote-write confirmation,
-secret storage, the app-visible audit viewer, and automatic legacy
+secret storage, and automatic legacy
 camera/lens metadata backfill remain follow-up work. See the Phase 2 through
 Phase 4 proposals and [`docs/roadmap.md`](roadmap.md) for the current boundaries.
