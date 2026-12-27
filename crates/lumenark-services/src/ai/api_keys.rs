@@ -7,8 +7,15 @@ use keyring_core::{CredentialStore, Entry, Error};
 use lumenark_ai::{ApiKey, ApiKeySource};
 use tracing::warn;
 
-/// What the keychain shows as the owner of the keys.
-const SERVICE: &str = "Lumenark";
+use crate::app_folders::IS_DEVELOPMENT;
+
+/// What the keychain shows as the owner of the keys. Development builds must not remove those of
+/// the installed app.
+const SERVICE: &str = if IS_DEVELOPMENT {
+    "Lumenark (development)"
+} else {
+    "Lumenark"
+};
 /// Start of references to keys in the keychain, and to those that are only in memory.
 const KEYCHAIN: &str = "keychain:";
 const SESSION: &str = "session:";

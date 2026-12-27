@@ -142,7 +142,7 @@ impl McpOptions {
     /// Defaults matching the desktop's configuration directory, with a
     /// separate file for headless MCP safety settings.
     pub fn for_catalog(_catalog: &Path) -> Self {
-        let config = directories::ProjectDirs::from("dev", "lumenark", "lumenark")
+        let config = lumenark_services::app_folders()
             .map(|dirs| dirs.config_dir().to_path_buf())
             .unwrap_or_else(|| PathBuf::from("."));
         Self {

@@ -153,7 +153,11 @@ impl LumenarkApp {
     /// Open the catalog. If that fails, show the backups.
     pub(crate) fn open_catalog(&mut self, ctx: &egui::Context) {
         let path = crate::app::default_catalog();
-        match Catalog::open_or_copy(&path, &crate::app::previous_catalog()) {
+        let result = match crate::app::previous_catalog() {
+            Some(previous) => Catalog::open_or_copy(&path, &previous),
+            None => Catalog::open_or_create(&path),
+        };
+        match result {
             Ok(catalog) => {
                 self.catalog = Some(catalog);
                 // What could be undone belongs to the previous catalog.
