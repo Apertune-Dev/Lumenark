@@ -148,6 +148,7 @@ fallback. There is no release yet.
 | Portrait retouching | Finds blemishes on faces and repairs them, makes skin more even and keeps its pores, brightens eyes, and whitens teeth | 🔍 Implemented and tried on Linux with freely licensed portraits. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-skin-retouching/)) |
 | Red eyes | Makes pupils dark that are red from a flash, with a click or automatically for all faces | 🔍 Implemented and tried on Linux with freely licensed photos. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-red-eyes/)) |
 | WebP quality and export destinations | WebP files with a quality or lossless. Exports go to one folder, to folders like in the Library, or next to the originals, where nothing is replaced | 🔍 Implemented and tried on Linux. Needs checking by hand on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-export-gaps/)) |
+| Reset the interface | A button in the settings puts the theme, the text size, and the panels back to how they were at first | 🔍 Implemented and tried on Linux ([change](../openspec/changes/archive/2026-12-27-reset-interface/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in

@@ -65,10 +65,20 @@ impl SettingsPage {
     }
 }
 
+/// Whether the interface is reset.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum ResetQuestion {
+    #[default]
+    None,
+    Asked,
+    Confirmed,
+}
+
 #[derive(Default)]
 pub(crate) struct SettingsWindow {
     is_open: bool,
     page: SettingsPage,
+    reset: ResetQuestion,
     pub shortcuts: ShortcutEditor,
     pub collaboration: CollaborationEditor,
 }
@@ -91,6 +101,7 @@ impl SettingsWindow {
     pub fn open(&mut self, page: Option<SettingsPage>) {
         self.is_open = true;
         self.page = page.unwrap_or(self.page);
+        self.reset = ResetQuestion::None;
         self.shortcuts.cancel();
         self.collaboration.cancel();
     }
@@ -155,6 +166,10 @@ impl LumenarkApp {
                 });
         });
         self.settings_window.is_open = is_open;
+        if self.settings_window.reset == ResetQuestion::Confirmed {
+            // The window stores its place after it was drawn.
+            self.reset_interface(ctx);
+        }
         if !is_open {
             self.settings_window.shortcuts.cancel();
             self.settings_window.collaboration.cancel();
@@ -168,6 +183,7 @@ impl LumenarkApp {
             let button = egui::Button::selectable(window.page == page, page.name());
             if ui.add(button.min_size(egui::vec2(0.0, 26.0))).clicked() {
                 window.page = page;
+                window.reset = ResetQuestion::None;
                 window.shortcuts.cancel();
                 window.collaboration.cancel();
             }
@@ -254,6 +270,54 @@ impl LumenarkApp {
             self.settings.dock = default_dock();
             self.show_status("The panels are back at their first places");
         }
+
+        next_title(ui, "Interface");
+        self.ui_reset_interface(ui);
+    }
+
+    /// Render the button that resets the interface, or the question before it.
+    fn ui_reset_interface(&mut self, ui: &mut egui::Ui) {
+        let reset = &mut self.settings_window.reset;
+        if *reset == ResetQuestion::None {
+            let hint = "Go back to how Lumenark looked when you started it for the first time";
+            if ui.button("Reset interface…").on_hover_text(hint).clicked() {
+                *reset = ResetQuestion::Asked;
+            }
+            return;
+        }
+        ui.label(
+            "This resets the theme, the text size, the panels and their sizes, the filmstrip, the \
+             histogram, the size of thumbnails, and what Lumenark starts with. Changes of the \
+             theme that you did not save are lost.",
+        );
+        ui.weak(
+            "Photos, edits, saved themes, settings profiles, shortcuts, and all other settings \
+             stay.",
+        );
+        ui.horizontal(|ui| {
+            if ui.button("Reset").clicked() {
+                *reset = ResetQuestion::Confirmed;
+            }
+            if ui.button("Cancel").clicked() {
+                *reset = ResetQuestion::None;
+            }
+        });
+    }
+
+    fn reset_interface(&mut self, ctx: &egui::Context) {
+        self.settings_window.reset = ResetQuestion::None;
+        self.settings.reset_interface();
+        self.library.reset_layout();
+        self.node_view_open = false;
+        // The sizes of panels, open sections, and the places of windows.
+        ctx.memory_mut(|memory| {
+            memory.data.clear();
+            memory.reset_areas();
+        });
+        // This is stored there as well.
+        self.use_theme(ctx, self.settings.theme.clone());
+        self.save_settings();
+        self.show_status("The interface looks as it did at first");
     }
 
     fn ui_import_page(&mut self, ui: &mut egui::Ui) {
