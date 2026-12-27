@@ -151,6 +151,8 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 
 ## Closing
 
+- [ ] The first start with a library from the previous release creates a backup "Before an update", and the previous
+      release can open that backup
 - [ ] **Catalog backup…** creates a backup, and restoring it brings back the library
 - [ ] Shortcuts work as shown in **Settings…**, with Cmd in place of Ctrl on macOS
 

@@ -10,7 +10,8 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
 use lumenark_catalog::{
-    ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, replace_catalog,
+    ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, needs_update,
+    replace_catalog,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -20,6 +21,8 @@ use crate::add_ons::{AddOns, RestoredAddOns};
 use crate::error::ServiceError;
 use crate::import::jobs::ImportJobStore;
 
+/// How many backups from before an update to keep, so that the user can go back to an older version.
+const KEPT_BEFORE_UPDATE: usize = 3;
 const EXTENSION: &str = "lumcat";
 const PREFIX: &str = "catalog-";
 /// In UTC, so that names stay in order when the clocks change.
@@ -90,16 +93,25 @@ pub enum BackupKind {
     /// Created in the window for backups. Never deleted by the app.
     Manual,
     BeforeRestore,
+    /// A newer version of the app changes the format of the catalog. Not deleted because of newer
+    /// backups of other kinds, which older versions cannot open.
+    BeforeUpdate,
 }
 
 impl BackupKind {
-    const ALL: [Self; 3] = [Self::OnExit, Self::Manual, Self::BeforeRestore];
+    const ALL: [Self; 4] = [
+        Self::OnExit,
+        Self::Manual,
+        Self::BeforeRestore,
+        Self::BeforeUpdate,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::OnExit => "When closing",
             Self::Manual => "Manual",
             Self::BeforeRestore => "Before restoring",
+            Self::BeforeUpdate => "Before an update",
         }
     }
 
@@ -109,6 +121,7 @@ impl BackupKind {
             Self::OnExit => "automatic",
             Self::Manual => "manual",
             Self::BeforeRestore => "before-restore",
+            Self::BeforeUpdate => "before-update",
         }
     }
 }
@@ -265,7 +278,7 @@ pub struct Backups {
 impl Backups {
     pub fn new(catalog: PathBuf, files: AppFiles, settings: &BackupSettings) -> Self {
         let folder = settings.folder.clone();
-        let folder = folder.unwrap_or_else(|| catalog.with_file_name("backups"));
+        let folder = folder.unwrap_or_else(|| default_folder(&catalog));
         Self {
             catalog,
             files,
@@ -279,17 +292,7 @@ impl Backups {
 
     /// All backups, starting with the latest one.
     pub fn list(&self) -> Result<Vec<BackupFile>, ServiceError> {
-        let entries = match std::fs::read_dir(&self.folder) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(e.into()),
-        };
-        let mut backups = Vec::new();
-        for entry in entries {
-            backups.extend(BackupFile::read(entry?.path()));
-        }
-        backups.sort_by(|a, b| b.path.file_name().cmp(&a.path.file_name()));
-        Ok(backups)
+        list(&self.folder)
     }
 
     /// Create a backup and make sure that it can be read.
@@ -297,32 +300,19 @@ impl Backups {
         self.create_at(kind, Utc::now())
     }
 
-    fn create_at(
-        &self,
-        kind: BackupKind,
-        mut time: DateTime<Utc>,
-    ) -> Result<BackupFile, ServiceError> {
-        let path_at = |kind: BackupKind, time: DateTime<Utc>| {
-            let (time, kind) = (time.format(TIME), kind.in_file_name());
-            self.folder
-                .join(format!("{PREFIX}{time}-{kind}.{EXTENSION}"))
-        };
-        // Different times keep them in order.
-        while BackupKind::ALL
-            .iter()
-            .any(|kind| path_at(*kind, time).exists())
-        {
-            time += TimeDelta::seconds(1);
+    fn create_at(&self, kind: BackupKind, time: DateTime<Utc>) -> Result<BackupFile, ServiceError> {
+        create(&self.catalog, &self.folder, &self.files.read()?, kind, time)
+    }
+
+    /// Create a backup if opening the catalog changes its format, and delete the oldest ones of
+    /// this kind. Returns `None` if it does not.
+    pub fn create_before_update(&self) -> Result<Option<BackupFile>, ServiceError> {
+        if !needs_update(&self.catalog)? {
+            return Ok(None);
         }
-        let path = path_at(kind, time);
-        copy_catalog(&self.catalog, &path, &self.files.read()?)?;
-        if !is_intact(&path)? {
-            // It would look like a good one.
-            let _ = std::fs::remove_file(&path);
-            return Err(ServiceError::DamagedCopy);
-        }
-        info!(path = %path.display(), "Backed up catalog");
-        BackupFile::read(path.clone()).ok_or(ServiceError::BackupMissing(path))
+        let backup = self.create(BackupKind::BeforeUpdate)?;
+        delete_old_before_update(&self.folder);
+        Ok(Some(backup))
     }
 
     /// Create a backup because the app closes, and then delete old ones.
@@ -381,12 +371,13 @@ impl Backups {
         Ok(is_changed && now - last.created >= interval)
     }
 
-    /// Delete the oldest backups, except for manual ones.
+    /// Delete the oldest backups, except for manual ones and those from before an update.
     fn delete_old(&self, keep: usize) -> Result<(), ServiceError> {
         let range = BackupSettings::KEEP_RANGE;
         let keep = keep.clamp(*range.start(), *range.end());
         let backups = self.list()?.into_iter();
-        let own = backups.filter(|backup| backup.kind != BackupKind::Manual);
+        let own = backups
+            .filter(|backup| !matches!(backup.kind, BackupKind::Manual | BackupKind::BeforeUpdate));
         for backup in own.skip(keep) {
             std::fs::remove_file(&backup.path)?;
             info!(path = %backup.path.display(), "Deleted old backup");
@@ -437,6 +428,83 @@ impl Backups {
             settings,
             add_ons,
         })
+    }
+}
+
+/// Back up a catalog before opening it changes its format. This is for programs without the
+/// settings of the app, so the backup contains only the catalog and is next to it.
+///
+/// Returns `None` if this version of the app does not change the format, or there is no catalog.
+pub fn back_up_before_update(catalog: &Path) -> Result<Option<BackupFile>, ServiceError> {
+    if !catalog.exists() || !needs_update(catalog)? {
+        return Ok(None);
+    }
+    let folder = default_folder(catalog);
+    let backup = create(catalog, &folder, &[], BackupKind::BeforeUpdate, Utc::now())?;
+    delete_old_before_update(&folder);
+    Ok(Some(backup))
+}
+
+fn default_folder(catalog: &Path) -> PathBuf {
+    catalog.with_file_name("backups")
+}
+
+fn list(folder: &Path) -> Result<Vec<BackupFile>, ServiceError> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut backups = Vec::new();
+    for entry in entries {
+        backups.extend(BackupFile::read(entry?.path()));
+    }
+    backups.sort_by(|a, b| b.path.file_name().cmp(&a.path.file_name()));
+    Ok(backups)
+}
+
+fn create(
+    catalog: &Path,
+    folder: &Path,
+    files: &[ExtraFile],
+    kind: BackupKind,
+    mut time: DateTime<Utc>,
+) -> Result<BackupFile, ServiceError> {
+    let path_at = |kind: BackupKind, time: DateTime<Utc>| {
+        let (time, kind) = (time.format(TIME), kind.in_file_name());
+        folder.join(format!("{PREFIX}{time}-{kind}.{EXTENSION}"))
+    };
+    // Different times keep them in order.
+    while BackupKind::ALL
+        .iter()
+        .any(|kind| path_at(*kind, time).exists())
+    {
+        time += TimeDelta::seconds(1);
+    }
+    let path = path_at(kind, time);
+    copy_catalog(catalog, &path, files)?;
+    if !is_intact(&path)? {
+        // It would look like a good one.
+        let _ = std::fs::remove_file(&path);
+        return Err(ServiceError::DamagedCopy);
+    }
+    info!(path = %path.display(), "Backed up catalog");
+    BackupFile::read(path.clone()).ok_or(ServiceError::BackupMissing(path))
+}
+
+/// The new backup is good, so a failure is not a reason to stop.
+fn delete_old_before_update(folder: &Path) {
+    let result = list(folder).and_then(|backups| {
+        let before_update = |backup: &BackupFile| backup.kind == BackupKind::BeforeUpdate;
+        let old = backups.into_iter().filter(before_update);
+        for backup in old.skip(KEPT_BEFORE_UPDATE) {
+            std::fs::remove_file(&backup.path)?;
+            info!(path = %backup.path.display(), "Deleted old backup");
+        }
+        Ok(())
+    });
+    if let Err(e) = result {
+        warn!(error = %e, "Failed to delete old backups");
     }
 }
 
@@ -496,6 +564,13 @@ mod tests {
 
         fn count(&self) -> usize {
             self.open().count().unwrap()
+        }
+
+        /// Make it look like a catalog of the previous version of the app.
+        fn make_older(&self) {
+            let catalog = rusqlite::Connection::open(&self.backups.catalog).unwrap();
+            let version = "UPDATE schema_version SET version = version - 1";
+            catalog.execute(version, []).unwrap();
         }
 
         /// Create a backup if one is due at a time. Returns whether it was.
@@ -748,6 +823,50 @@ mod tests {
             setup.kinds(),
             [BackupKind::BeforeRestore, BackupKind::Manual]
         );
+    }
+
+    #[test]
+    fn test_backups_before_an_update_are_kept_longer() {
+        let mut setup = Setup::new();
+        setup.settings.interval = BackupInterval::Always;
+        setup.add_photo("a");
+        assert_eq!(setup.backups.create_before_update().unwrap(), None);
+        setup.make_older();
+        for _ in 0..KEPT_BEFORE_UPDATE + 2 {
+            assert!(setup.backups.create_before_update().unwrap().is_some());
+        }
+        let old = setup.backups.list().unwrap();
+        assert_eq!(old.len(), KEPT_BEFORE_UPDATE);
+        assert!(
+            old.iter()
+                .all(|backup| backup.kind == BackupKind::BeforeUpdate)
+        );
+        for day in 1..=5 {
+            let time = Utc::now() + TimeDelta::days(day);
+            setup
+                .backups
+                .create_on_exit_at(&setup.settings, time)
+                .unwrap();
+        }
+        let all = setup.backups.list().unwrap();
+        assert!(old.iter().all(|backup| all.contains(backup)));
+        assert_eq!(all.len(), old.len() + setup.settings.keep);
+    }
+
+    #[test]
+    fn test_only_older_catalogs_are_backed_up_before_opening() {
+        let setup = Setup::new();
+        let catalog = &setup.backups.catalog;
+        assert_eq!(back_up_before_update(catalog).unwrap(), None);
+        setup.add_photo("a");
+        assert_eq!(back_up_before_update(catalog).unwrap(), None);
+
+        setup.make_older();
+        let backup = back_up_before_update(catalog).unwrap().unwrap();
+        assert_eq!(setup.backups.list().unwrap(), std::slice::from_ref(&backup));
+        // It still has the old format.
+        assert!(needs_update(&backup.path).unwrap());
+        assert_eq!(check_catalog(&backup.path).unwrap(), 1);
     }
 
     #[test]

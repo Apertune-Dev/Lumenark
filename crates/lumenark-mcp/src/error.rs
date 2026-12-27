@@ -7,6 +7,8 @@ pub enum McpError {
     Catalog(#[from] lumenark_catalog::CatalogError),
     #[error("cannot load library: {0}")]
     Library(#[from] lumenark_services::ServiceError),
+    #[error("cannot back up the catalog, which this version has to update first: {0}")]
+    Backup(#[source] lumenark_services::ServiceError),
     #[error("cannot access headless settings: {0}")]
     Io(#[from] std::io::Error),
     #[error("cannot parse headless settings: {0}")]

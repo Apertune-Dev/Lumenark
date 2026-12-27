@@ -333,7 +333,7 @@ SHALL contain the settings and presets of the application.
 - **THEN** the application SHALL ask whether to create a backup
 - **THEN** it SHALL close after the backup is created, or without one if the user chooses that
 - **THEN** old backups SHALL be pruned according to the retention policy after a new one is created,
-  except for manual ones
+  except for manual ones and those from before a change of the format
 
 #### Scenario: No reason to ask
 - **WHEN** neither the catalog nor the presets changed since the last backup, contains no photos, or the user turned
@@ -348,9 +348,20 @@ SHALL contain the settings and presets of the application.
 - **WHEN** the user chooses to back up in the window for backups
 - **THEN** a backup SHALL be created, and never deleted automatically
 
+#### Scenario: Update of the catalog format
+- **WHEN** the application or the MCP server opens a catalog from an older version, whose format it has to change
+- **THEN** the catalog SHALL be backed up in its old format before anything in it changes
+- **THEN** the latest three of these backups SHALL be kept, no matter how many other backups there are
+
+#### Scenario: Backup before an update fails
+- **WHEN** the backup before a change of the format cannot be created
+- **THEN** the application SHALL NOT change the catalog until the user chooses to try again or to continue without a
+  backup
+- **THEN** the MCP server SHALL stop with the reason
+
 #### Scenario: No backup without consent
 - **WHEN** the user did not ask for a backup or agree to one
-- **THEN** none SHALL be created, except for the one before restoring
+- **THEN** none SHALL be created, except for the ones before restoring and before a change of the format
 
 #### Scenario: Restore a backup
 - **WHEN** a user restores a backup
