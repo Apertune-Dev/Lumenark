@@ -47,7 +47,7 @@ pub use layers::{
     set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, ungroup_layers,
 };
 pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
-pub use people::{FoundPeople, PeopleSearch};
+pub use people::{FoundPeople, PeopleSearch, Retouch};
 pub use preset::{CopiedAdjustments, DevelopPreset, rename_develop_preset};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,

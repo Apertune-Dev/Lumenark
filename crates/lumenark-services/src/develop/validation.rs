@@ -4,7 +4,8 @@ use std::ops::RangeInclusive;
 
 use lumenark_core::{
     ADJUSTMENT_RANGE, Adjustments, CreativeLook, EditGraph, Layer, LayerType, LookStyle, Mask,
-    MaskComponent, MaskShape, MixerColor, STRENGTH_RANGE, Sharpening, ToneCurve, ToneTint,
+    MaskComponent, MaskShape, MixerColor, STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve,
+    ToneTint,
 };
 
 use crate::develop::preset::DevelopPreset;
@@ -90,6 +91,15 @@ pub(crate) fn validate_adjustments(adjustments: &Adjustments) -> Result<(), Serv
     ] {
         check(value, STRENGTH_RANGE, &format!("noise_reduction.{name}"))?;
     }
+    let skin = adjustments.skin;
+    for (name, value) in [
+        ("amount", skin.amount),
+        ("color", skin.color),
+        ("texture", skin.texture),
+    ] {
+        check(value, STRENGTH_RANGE, &format!("skin.{name}"))?;
+    }
+    check(skin.size, SkinSmoothing::SIZE_RANGE, "skin.size")?;
     check(
         adjustments.white_balance.temperature,
         ADJUSTMENT_RANGE,

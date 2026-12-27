@@ -5,7 +5,7 @@ use bytemuck::{Pod, Zeroable};
 use super::Frame;
 use super::params::{LensParams, SampleParams};
 use super::pipelines::Pipelines;
-use crate::detail::{Defringe, Denoise, Filter, MAX_BLUR, Sharpen};
+use crate::detail::{Defringe, Filter, Level, MAX_BLUR, Sharpen};
 
 /// `Params` in `defringe.wgsl`.
 #[repr(C)]
@@ -49,7 +49,8 @@ impl Frame<'_> {
         let step = x.min(y);
         match filter {
             Filter::Defringe(filter) => self.defringe(input, filter, step),
-            Filter::Denoise(filter) => self.denoise(input, filter, step),
+            Filter::Denoise(filter) => self.weaken(input, &filter.levels(step)),
+            Filter::Skin(filter) => self.weaken(input, &filter.levels(step)),
             Filter::Sharpen(filter) => self.sharpen(input, filter, step),
         }
     }
@@ -79,13 +80,8 @@ impl Frame<'_> {
         Some(result)
     }
 
-    fn denoise(
-        &mut self,
-        input: &wgpu::Texture,
-        filter: &Denoise,
-        step: f32,
-    ) -> Option<wgpu::Texture> {
-        let levels = filter.levels(step);
+    /// Reduce noise or unevenness.
+    fn weaken(&mut self, input: &wgpu::Texture, levels: &[Level]) -> Option<wgpu::Texture> {
         if levels.is_empty() {
             return None;
         }

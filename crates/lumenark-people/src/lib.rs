@@ -9,6 +9,7 @@
 //! Positions are fractions of the photo (0.0 to 1.0, origin top left), as in masks.
 
 mod areas;
+mod blemishes;
 mod crop;
 mod faces;
 mod models;
@@ -25,6 +26,7 @@ use crate::faces::Face;
 use crate::owners::Owners;
 use crate::shapes::Canvas;
 
+pub use crate::blemishes::Blemish;
 pub use crate::sky::find_sky;
 
 /// Longer side of the masks.
@@ -92,6 +94,18 @@ impl People {
             side: faces::PORTRAIT_SIDE,
             pixels: face.portrait.clone(),
         })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.faces.is_empty()
+    }
+
+    /// The size of the usual face as a part of the photo's width. `None` without faces.
+    pub fn face_size(&self) -> Option<f32> {
+        let mut sizes: Vec<_> = self.faces.iter().map(|face| face.size).collect();
+        sizes.sort_by(f32::total_cmp);
+        let middle = sizes.get(sizes.len() / 2)?;
+        Some(middle / self.size[0] as f32)
     }
 
     /// The number of the face that is closest to a position.

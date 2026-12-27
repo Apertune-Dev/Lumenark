@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Color32, ColorImage, Stroke, StrokeKind, TextureHandle, vec2};
 use lumenark_core::{ImageId, LayerId, MaskShape, PersonPart};
-use lumenark_services::{FoundPeople, set_mask_component_shape};
+use lumenark_services::{FoundPeople, Retouch, set_mask_component_shape};
 
 use crate::app::{LumenarkApp, Module};
+use crate::develop::mask_tools::CanvasTool;
 use crate::develop::tabs::DevelopTab;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -58,9 +59,16 @@ const PARTS: [&[(PersonPart, &str, &str)]; 3] = [
     ],
 ];
 
-/// A mask that the user wants, once the people in the photo are known.
+/// What the user wants, once the people in the photo are known.
 #[derive(Debug, Clone)]
-struct Wish {
+enum Wish {
+    Mask(MaskWish),
+    /// A new layer.
+    Retouch(Retouch),
+}
+
+#[derive(Debug, Clone)]
+struct MaskWish {
     /// `None` creates a layer.
     layer: Option<LayerId>,
     /// `None` adds another component to the mask.
@@ -108,15 +116,51 @@ impl LumenarkApp {
                 self.set_module(Module::Develop);
             }
             self.show_before = false;
-            let wish = Wish {
+            let wish = MaskWish {
                 layer: self.selection.primary(),
                 component: None,
                 parts: vec![part],
                 people: Vec::new(),
             };
-            self.select_people(ui.ctx(), wish);
+            self.select_people(ui.ctx(), Wish::Mask(wish));
             ui.close();
         }
+    }
+
+    /// Let the user improve portraits with one click, in a menu.
+    pub(crate) fn ui_retouch_menu(&mut self, ui: &mut egui::Ui) {
+        ui.weak("Retouch");
+        let find = ui.button("Remove blemishes").on_hover_text(
+            "Repair pimples and small spots on faces. Then you can change each repair",
+        );
+        let mut chosen = None;
+        for retouch in Retouch::ALL {
+            let help = match retouch {
+                Retouch::SmoothSkin => {
+                    "Add a layer that makes skin more even and keeps its pores. Change it in the \
+                     Detail tab"
+                }
+                Retouch::BrightenEyes => "Add a layer that makes all eyes brighter and clearer",
+                Retouch::WhitenTeeth => "Add a layer that makes teeth brighter and less yellow",
+            };
+            if ui.button(retouch.name()).on_hover_text(help).clicked() {
+                chosen = Some(retouch);
+            }
+        }
+        if !find.clicked() && chosen.is_none() {
+            return;
+        }
+        if self.module != Module::Develop {
+            self.set_module(Module::Develop);
+        }
+        self.show_before = false;
+        if let Some(retouch) = chosen {
+            self.select_people(ui.ctx(), Wish::Retouch(retouch));
+        } else {
+            self.choose_tool(CanvasTool::Repair);
+            self.find_blemishes(ui.ctx());
+        }
+        ui.close();
     }
 
     /// The people in the open photo, if they are known and nothing changed.
@@ -193,6 +237,27 @@ impl LumenarkApp {
     }
 
     fn apply_people(&mut self, found: &FoundPeople, wish: Wish) {
+        match wish {
+            Wish::Mask(wish) => self.mask_people(found, wish),
+            Wish::Retouch(retouch) => self.retouch_people(found, retouch),
+        }
+    }
+
+    fn retouch_people(&mut self, found: &FoundPeople, retouch: Retouch) {
+        let Some(session) = &self.session else { return };
+        match found.retouch(retouch, session.photo_size()[0]) {
+            Ok(layer) => {
+                self.add_new_layer(layer);
+                self.settings.develop_tab = match retouch {
+                    Retouch::SmoothSkin => DevelopTab::Detail,
+                    Retouch::BrightenEyes | Retouch::WhitenTeeth => DevelopTab::Light,
+                };
+            }
+            Err(e) => self.show_error("Nothing changed", &e),
+        }
+    }
+
+    fn mask_people(&mut self, found: &FoundPeople, wish: MaskWish) {
         let Some(session) = &self.session else { return };
         let is_gone = |id| session.graph().layer(id).is_none();
         if wish.layer.is_some_and(is_gone) {
@@ -263,13 +328,13 @@ impl LumenarkApp {
         });
         ui.weak("If something is missing or too much, add a brush.");
         if new_parts != parts || new_people.is_some() {
-            let wish = Wish {
+            let wish = MaskWish {
                 layer: Some(layer),
                 component: Some(self.mask_tools.component),
                 parts: new_parts,
                 people: new_people.unwrap_or_else(|| people.to_vec()),
             };
-            self.select_people(ui.ctx(), wish);
+            self.select_people(ui.ctx(), Wish::Mask(wish));
         }
     }
 

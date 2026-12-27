@@ -1337,6 +1337,21 @@ fn muted_photo(width: u32, height: u32) -> RgbaImage {
     photo
 }
 
+/// A layer that smooths skin.
+fn smooth_skin() -> EditGraph {
+    let skin = lumenark_core::SkinSmoothing {
+        amount: 80.0,
+        color: 60.0,
+        texture: 30.0,
+        size: 11.0,
+    };
+    let adjustments = Adjustments {
+        skin,
+        ..Adjustments::default()
+    };
+    graph(vec![Layer::adjustments("skin", adjustments)])
+}
+
 #[test]
 fn test_filters() {
     let filtered = filtered_graph();
@@ -1379,6 +1394,7 @@ fn test_filters() {
             full_detail: false,
         };
         compare("view with filters", &image, &filtered, view);
+        compare_within(1, "view with smooth skin", &image, &smooth_skin(), view);
         let mut straightened = filtered.clone();
         straightened.geometry.angle = 3.0;
         compare("straightened with filters", &image, &straightened, view);
@@ -1461,12 +1477,14 @@ fn test_smoothed_ranges() {
 #[test]
 fn test_filters_have_no_seams_between_tiles() {
     let image: LinearImage = photo(300, 200).into();
-    let plan = plan(&filtered_graph());
-    for (name, renderer) in RENDERERS.iter() {
-        let source = renderer.upload(&image).unwrap();
-        let whole = renderer.render_tiles(&source, &plan, 512).unwrap();
-        let tiles = renderer.render_tiles(&source, &plan, 64).unwrap();
-        assert_close(name, "tiles", &tiles, &whole.to_rgba8(), 1);
+    for graph in [filtered_graph(), smooth_skin()] {
+        let plan = plan(&graph);
+        for (name, renderer) in RENDERERS.iter() {
+            let source = renderer.upload(&image).unwrap();
+            let whole = renderer.render_tiles(&source, &plan, 512).unwrap();
+            let tiles = renderer.render_tiles(&source, &plan, 64).unwrap();
+            assert_close(name, "tiles", &tiles, &whole.to_rgba8(), 1);
+        }
     }
 }
 

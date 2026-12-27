@@ -15,7 +15,7 @@ use crate::brush::{self, Prepared};
 use crate::camera_profile::Development;
 use crate::color::Rgb;
 use crate::color_table::ColorTable;
-use crate::detail::{Defringe, Denoise, Filter, Sharpen};
+use crate::detail::{Defringe, Denoise, Filter, Sharpen, Skin};
 use crate::effects::Effects;
 use crate::error::ImageError;
 use crate::glow::Glow;
@@ -77,6 +77,7 @@ impl From<&Adjustments> for Operation {
     fn from(adjustments: &Adjustments) -> Self {
         let adjustments = &Adjustments {
             noise_reduction: Default::default(),
+            skin: Default::default(),
             sharpening: Default::default(),
             vignette: Default::default(),
             grain: Default::default(),
@@ -307,14 +308,16 @@ impl Plan {
     }
 }
 
-/// Noise is reduced before the other adjustments, which could make it stronger. Sharpening
+/// Noise is reduced before the other adjustments, which could make it stronger, and so is
+/// unevenness of skin. Sharpening
 /// comes after them, since they could change its strength. Grain must not be sharpened.
 fn add_adjustments(steps: &mut Vec<Step>, adjustments: &Adjustments, combine: Combine) {
     let denoise = Denoise::new(&adjustments.noise_reduction).map(Filter::Denoise);
+    let skin = Skin::new(&adjustments.skin).map(Filter::Skin);
     let sharpen = Sharpen::new(&adjustments.sharpening).map(Filter::Sharpen);
     let effects = Effects::new(adjustments).map(Operation::Effects);
     let operation = Operation::from(adjustments);
-    if denoise.is_none() && sharpen.is_none() {
+    if denoise.is_none() && skin.is_none() && sharpen.is_none() {
         // A single operation needs no group.
         let single = match effects {
             None => Some(operation.clone()),
@@ -331,7 +334,7 @@ fn add_adjustments(steps: &mut Vec<Step>, adjustments: &Adjustments, combine: Co
     if is_group {
         steps.push(Step::BeginGroup);
     }
-    steps.extend(denoise.map(Step::Filter));
+    steps.extend(denoise.into_iter().chain(skin).map(Step::Filter));
     if operation != Operation::Gain(1.0) {
         steps.push(Step::Apply(operation, Combine::REPLACE));
     }

@@ -1,4 +1,5 @@
-//! Repairs that the app places by itself: copied from another photo, or on dust.
+//! Repairs that the app places by itself: copied from another photo, on dust, or on blemishes of
+//! skin.
 //!
 //! Dust is on the sensor, so it is at the same place in many photos, however the camera was
 //! held. What replaces it is chosen for each photo again. That takes a while, so all of it can
@@ -8,8 +9,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use lumenark_catalog::{Catalog, HistorySave};
-use lumenark_core::{ImageId, LensCorrection, Repair};
+use lumenark_core::{ImageId, LensCorrection, Repair, RepairKind};
 use lumenark_image::{Orientation, Photo, Renderer, decode_image, validate_lens_correction};
+use lumenark_people::{MASK_SIDE, People};
 use tracing::warn;
 
 use crate::develop::history::History;
@@ -112,6 +114,8 @@ enum Wanted {
     Copied(Vec<Repair>),
     /// With this sensitivity, from 0 to 1.
     Dust(f32),
+    /// The same, and how the photo is turned.
+    Blemishes(f32, u8),
 }
 
 /// Finds repairs for the open photo, which can run on another thread.
@@ -134,7 +138,33 @@ impl RepairSearch {
                 repairs: self.photo.find_dust(&self.existing, sensitivity)?,
                 without_source: 0,
             },
+            Wanted::Blemishes(sensitivity, quarter_turns) => {
+                let wanted = self.blemishes(sensitivity, quarter_turns)?;
+                FoundRepairs::new(&self.photo, &wanted, &self.existing)
+            }
         })
+    }
+
+    /// Repairs for the spots on all faces, without a source.
+    fn blemishes(&self, sensitivity: f32, turns: u8) -> Result<Vec<Repair>, ServiceError> {
+        let Self { photo, lens, .. } = self;
+        let people = People::find(&photo.corrected(lens, &self.existing, MASK_SIDE)?, turns)?;
+        if people.is_empty() {
+            return Err(ServiceError::NoFaces);
+        }
+        let image = photo.corrected(lens, &self.existing, people.blemish_side())?;
+        let range = Repair::RADIUS_RANGE;
+        let spots = people.blemishes(&image, sensitivity).into_iter();
+        let repairs = spots.map(|spot| {
+            Ok(Repair {
+                kind: RepairKind::Heal,
+                points: vec![photo.original_position(spot.center, lens)?],
+                radius: spot.radius.clamp(*range.start(), *range.end()),
+                softness: Repair::DEFAULT_SOFTNESS,
+                offset: [0.0, 0.0],
+            })
+        });
+        repairs.collect()
     }
 }
 
@@ -150,6 +180,13 @@ impl ImageSession {
     /// Prepare to find dust. A higher sensitivity, from 0 to 1, also finds weaker spots.
     pub fn dust_search(&self, sensitivity: f32) -> RepairSearch {
         self.repair_search(Wanted::Dust(sensitivity))
+    }
+
+    /// Prepare to find spots on the skin of faces. A higher sensitivity, from 0 to 1, also finds
+    /// weaker ones.
+    pub fn blemish_search(&self, sensitivity: f32) -> RepairSearch {
+        let turns = self.graph.geometry.quarter_turns;
+        self.repair_search(Wanted::Blemishes(sensitivity, turns))
     }
 
     fn repair_search(&self, wanted: Wanted) -> RepairSearch {

@@ -24,6 +24,8 @@ const MOUTH: &[usize] = &[
 const INSIDE_MOUTH: &[usize] = &[
     78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191,
 ];
+/// Points around both nostrils.
+const NOSTRILS: [&[usize]; 2] = [&[79, 166, 59, 238, 20], &[309, 392, 289, 458, 250]];
 /// Something that shapes are drawn on, from 0.0 to 1.0.
 pub struct Canvas {
     size: [usize; 2],
@@ -129,6 +131,22 @@ impl Face {
 
     pub fn teeth(&self, canvas: &mut Canvas) {
         canvas.add(&self.outline(INSIDE_MOUTH));
+    }
+
+    /// Both nostrils with some space around them, and the shadow below the nose.
+    pub fn nostrils(&self, canvas: &mut Canvas) {
+        /// Compared with the face.
+        const RADIUS: f32 = 0.045;
+
+        for nostril in NOSTRILS {
+            let points = self.outline(nostril);
+            let sum = |axis: usize| points.iter().map(|point| point[axis]).sum::<f32>();
+            let [x, y] = [0, 1].map(|axis| sum(axis) / points.len() as f32);
+            let radius = RADIUS * self.size;
+            let box_around = [[x - radius, y - radius], [x + radius, y + radius]];
+            let is_inside = |place: [f32; 2]| (place[0] - x).hypot(place[1] - y) <= radius;
+            canvas.draw(&box_around, is_inside, f32::max);
+        }
     }
 
     /// Everything that is not skin.

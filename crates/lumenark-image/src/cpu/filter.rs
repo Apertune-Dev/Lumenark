@@ -1,10 +1,10 @@
-//! Noise reduction, sharpening, and removal of fringes. Must match `denoise.wgsl`,
+//! Noise reduction, smoothing of skin, sharpening, and removal of fringes. Must match `denoise.wgsl`,
 //! `sharpen.wgsl`, and `defringe.wgsl`.
 
 use half::f16;
 
 use crate::color::{Rgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode, encode, luminance, multiply};
-use crate::detail::{Defringe, Denoise, Filter, Sharpen};
+use crate::detail::{Defringe, Filter, Level, Sharpen};
 use crate::linear_image::LinearImage;
 use crate::parallel::for_each_row;
 
@@ -31,7 +31,8 @@ const CONTRAST: [f32; 2] = [0.15, 0.35];
 pub fn apply(image: &mut LinearImage, filter: &Filter, step: f32) {
     match filter {
         Filter::Defringe(filter) => defringe(image, filter, step),
-        Filter::Denoise(filter) => denoise(image, filter, step),
+        Filter::Denoise(filter) => weaken(image, &filter.levels(step)),
+        Filter::Skin(filter) => weaken(image, &filter.levels(step)),
         Filter::Sharpen(filter) => sharpen(image, filter, step),
     }
 }
@@ -213,8 +214,7 @@ fn hue_of([r, g, b]: Rgb) -> f32 {
 
 /// Splits a photo into structures of different sizes, and makes those weaker that are not
 /// stronger than noise (wavelet shrinkage).
-fn denoise(image: &mut LinearImage, filter: &Denoise, step: f32) {
-    let levels = filter.levels(step);
+fn weaken(image: &mut LinearImage, levels: &[Level]) {
     if levels.is_empty() {
         return;
     }

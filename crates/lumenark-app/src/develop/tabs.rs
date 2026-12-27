@@ -1,7 +1,9 @@
 //! The tabs with tools beside the photo in the Develop module.
 
 use eframe::egui::{self, Align2, FontId, Rect, Sense, Vec2, pos2, vec2};
-use lumenark_core::{AdjustmentKind, Adjustments, ImageId, LayerType};
+use lumenark_core::{
+    AdjustmentKind, Adjustments, ImageId, Layer, LayerType, MaskShape, PersonPart,
+};
 use lumenark_services::{HistoryEntry, step_names};
 use serde::{Deserialize, Serialize};
 
@@ -73,7 +75,7 @@ impl DevelopTab {
             Self::Color => {
                 "White balance, saturation, black and white, single colors, and color grading"
             }
-            Self::Detail => "Sharpening, noise reduction, vignette, and grain",
+            Self::Detail => "Sharpening, noise reduction, smooth skin, vignette, and grain",
             Self::Mask => "Opacity, blend mode, and area of the selected layer",
             Self::Lens => "Correct distortion, color fringes, and dark corners",
             Self::Crop => "Crop, straighten, correct perspective, turn, or flip the photo",
@@ -101,11 +103,30 @@ impl DevelopTab {
             Self::Detail => &[
                 AdjustmentKind::Sharpening,
                 AdjustmentKind::NoiseReduction,
+                AdjustmentKind::Skin,
                 AdjustmentKind::Vignette,
                 AdjustmentKind::Grain,
             ],
             Self::Mask | Self::Lens | Self::Crop | Self::Info | Self::History => &[],
         }
+    }
+
+    /// The same for a layer. What fits its area best comes first.
+    pub fn layer_adjustments(self, layer: &Layer) -> Vec<AdjustmentKind> {
+        let mut kinds = self.adjustments().to_vec();
+        let components = layer.mask.iter().flat_map(|mask| &mask.components);
+        let is_skin = components
+            .into_iter()
+            .any(|component| match &component.shape {
+                MaskShape::People { parts, .. } => parts
+                    .iter()
+                    .any(|part| matches!(part, PersonPart::FaceSkin | PersonPart::BodySkin)),
+                _ => false,
+            });
+        if is_skin {
+            kinds.sort_by_key(|kind| *kind != AdjustmentKind::Skin);
+        }
+        kinds
     }
 }
 
@@ -194,6 +215,7 @@ impl LumenarkApp {
             DevelopTab::Detail => {
                 !adjustments.sharpening.is_neutral()
                     || !adjustments.noise_reduction.is_neutral()
+                    || !adjustments.skin.is_neutral()
                     || !adjustments.vignette.is_neutral()
                     || !adjustments.grain.is_neutral()
             }

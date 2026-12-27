@@ -1,10 +1,10 @@
 //! Filters that need the pixels around each pixel: noise reduction and sharpening (ADR-022),
-//! and the removal of fringes (ADR-033).
+//! the removal of fringes (ADR-033), and smoothing of skin (ADR-051).
 //!
 //! All work on encoded values, where noise is about equally strong in all tones. Lengths
 //! are given in photo pixels, and converted to the pixels of a view here.
 
-use lumenark_core::{NoiseReduction, OutputSharpening, Sharpening};
+use lumenark_core::{NoiseReduction, OutputSharpening, Sharpening, SkinSmoothing};
 
 use crate::cpu;
 use crate::linear_image::LinearImage;
@@ -21,6 +21,10 @@ const NOISE_AT_LEVEL: [f32; LEVELS] = [0.8, 0.35, 0.18, 0.1, 0.06];
 /// Noise at the end of the slider, as standard deviation of encoded values.
 const MOST_LUMINANCE_NOISE: f32 = 0.12;
 const MOST_COLOR_NOISE: f32 = 0.2;
+/// Unevenness of skin that disappears at the end of the slider, as standard deviation of encoded
+/// values.
+const MOST_UNEVENNESS: f32 = 0.014;
+const MOST_UNEVEN_COLOR: f32 = 0.01;
 /// Contrast that still counts as smooth at the end of the slider.
 const HIGHEST_THRESHOLD: f32 = 0.1;
 
@@ -60,6 +64,7 @@ pub fn apply_denoise(image: &mut LinearImage, settings: &NoiseReduction) {
 pub enum Filter {
     Defringe(Defringe),
     Denoise(Denoise),
+    Skin(Skin),
     Sharpen(Sharpen),
 }
 
@@ -68,17 +73,19 @@ impl Filter {
     pub fn reach(&self, step: f32) -> u32 {
         match self {
             Self::Defringe(defringe) => defringe.reach(step),
-            Self::Denoise(denoise) => {
-                let levels = denoise.levels(step);
-                // Averages reach over two steps on each side, and comparisons over one.
-                let averages: u32 = levels.iter().map(|level| 2 * level.spacing).sum();
-                averages + levels.last().map_or(0, |level| level.spacing)
-            }
+            Self::Denoise(denoise) => reach_of(&denoise.levels(step)),
+            Self::Skin(skin) => reach_of(&skin.levels(step)),
             Self::Sharpen(sharpen) => sharpen
                 .weights(step)
                 .map_or(0, |weights| (weights.len() as u32 - 1).max(ACTIVITY_REACH)),
         }
     }
+}
+
+fn reach_of(levels: &[Level]) -> u32 {
+    // Averages reach over two steps on each side, and comparisons over one.
+    let averages: u32 = levels.iter().map(|level| 2 * level.spacing).sum();
+    averages + levels.last().map_or(0, |level| level.spacing)
 }
 
 /// Prepared removal of purple and green fringes.
@@ -124,12 +131,13 @@ pub struct Denoise {
     caution: f32,
 }
 
-/// Noise reduction for structures of one size.
+/// How to weaken structures of one size.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Level {
     /// Distance between the pixels to read.
     pub spacing: u32,
-    /// Squared differences that count as noise, for brightness and color.
+    /// Squared differences that disappear, for brightness and color. Stronger ones become weaker
+    /// by this.
     pub noise: [f32; 2],
 }
 
@@ -169,6 +177,66 @@ impl Denoise {
                 }
             })
             .collect()
+    }
+}
+
+/// Prepared smoothing of skin.
+///
+/// Works like noise reduction, but on structures between pores and the shape of a face. Strong
+/// ones stay, such as the border of an eye.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Skin {
+    /// Standard deviation of the unevenness.
+    luminance: f32,
+    color: f32,
+    /// The part of the finest structures that stays, from 0 to 1.
+    texture: f32,
+    /// Of the largest structures, in photo pixels.
+    size: f32,
+}
+
+impl Skin {
+    /// `None` if nothing changes.
+    pub fn new(settings: &SkinSmoothing) -> Option<Self> {
+        let part = |value: f32| (value / 100.0).clamp(0.0, 1.0);
+        let sizes = SkinSmoothing::SIZE_RANGE;
+        (!settings.is_neutral()).then(|| Self {
+            luminance: MOST_UNEVENNESS * part(settings.amount),
+            color: MOST_UNEVEN_COLOR * part(settings.color),
+            texture: part(settings.texture),
+            size: settings.size.clamp(*sizes.start(), *sizes.end()),
+        })
+    }
+
+    /// What to do for a view with `step` photo pixels per pixel, which is at least 1. Changes
+    /// gradually with the step, so that zooming does not change how the skin looks.
+    pub fn levels(&self, step: f32) -> Vec<Level> {
+        /// Red areas are larger than pimples.
+        const COLOR_SIZE: f32 = 2.0;
+        /// Structures up to this part of the size are texture.
+        const FINE: f32 = 0.25;
+        /// Enough for the largest size.
+        const MOST: u32 = 9;
+
+        // 1 for structures that are not larger than the limit, and 0 from twice as much.
+        let up_to = |size: f32, limit: f32| (1.0 - (size / limit).log2()).clamp(0.0, 1.0);
+        let level = |index: u32| {
+            let spacing = 1 << index;
+            let size = 2.0 * spacing as f32 * step.max(1.0);
+            let less = 1.0 - self.texture * up_to(size, FINE * self.size);
+            let deviation = [
+                self.luminance * less * up_to(size, self.size),
+                self.color * up_to(size, COLOR_SIZE * self.size),
+            ];
+            Level {
+                spacing,
+                noise: deviation.map(|value| value * value),
+            }
+        };
+        let mut levels: Vec<_> = (0..MOST).map(level).collect();
+        let used = levels.iter().rposition(|level| level.noise != [0.0; 2]);
+        levels.truncate(used.map_or(0, |last| last + 1));
+        levels
     }
 }
 
@@ -248,6 +316,29 @@ mod tests {
         let weights = sharpen.weights(1.0).unwrap();
         let sum = weights[0] + 2.0 * weights[1..].iter().sum::<f32>();
         assert!((sum - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn test_skin_levels_change_gradually() {
+        assert_eq!(Skin::new(&SkinSmoothing::default()), None);
+        let skin = Skin::new(&SkinSmoothing {
+            amount: 50.0,
+            color: 50.0,
+            texture: 100.0,
+            size: 32.0,
+        });
+        let skin = skin.unwrap();
+        let levels = skin.levels(1.0);
+        // Pores stay, and what is larger than the size as well, apart from its color.
+        assert_eq!(levels[0].noise[0], 0.0);
+        assert!(levels[3].noise[0] > 0.0);
+        assert_eq!(levels.last().unwrap().noise[0], 0.0);
+        // The same structures in a reduced view.
+        assert_eq!(skin.levels(4.0)[1].noise, levels[3].noise);
+        assert_eq!(skin.levels(500.0), []);
+        assert_eq!(Filter::Skin(skin).reach(500.0), 0);
+        let near = [2.0, 2.001].map(|step| skin.levels(step)[2].noise[0]);
+        assert!((near[0] - near[1]).abs() < 1e-5);
     }
 
     use lumenark_core::SharpenPreset;

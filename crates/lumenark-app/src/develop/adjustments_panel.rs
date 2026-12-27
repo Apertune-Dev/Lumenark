@@ -5,7 +5,8 @@ use std::ops::RangeInclusive;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use lumenark_core::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Grain, LayerId, Light,
-    NoiseReduction, STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, Vignette, WhiteBalance,
+    NoiseReduction, STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, Vignette,
+    WhiteBalance,
 };
 
 use crate::develop::color_tools::{ColorTools, black_white};
@@ -89,6 +90,7 @@ impl AdjustmentTools {
                         &mut adjustments.noise_reduction,
                         &start.noise_reduction,
                     ),
+                    AdjustmentKind::Skin => skin(ui, &mut adjustments.skin),
                     AdjustmentKind::Sharpening => {
                         sharpening(ui, &mut adjustments.sharpening, &start.sharpening)
                     }
@@ -285,6 +287,26 @@ fn noise_reduction(
         changed |= strength(ui, "Keep detail", &mut values.detail, default.detail);
     });
     changed | strength(ui, "Color", &mut values.color, default.color)
+}
+
+fn skin(ui: &mut egui::Ui, values: &mut SkinSmoothing) -> bool {
+    let default = SkinSmoothing::default();
+    let response = ui.vertical(|ui| {
+        let mut changed = strength(ui, "Smoothness", &mut values.amount, default.amount);
+        changed |= strength(ui, "Even color", &mut values.color, default.color);
+        ui.add_enabled_ui(!values.is_neutral(), |ui| {
+            changed |= strength(ui, "Keep pores", &mut values.texture, default.texture);
+            let sizes = (SkinSmoothing::SIZE_RANGE, default.size);
+            let pixels = |value: f64| format!("{value:.0} px");
+            changed |= slider(ui, "Size", &mut values.size, sizes, 1.0, pixels);
+        });
+        changed
+    });
+    response.response.on_hover_text(
+        "For a layer that selects skin. Even color: weakens red areas. Size: of the largest \
+         unevenness in the photo, about the width of a pimple.",
+    );
+    response.inner
 }
 
 fn vignette(ui: &mut egui::Ui, values: &mut Vignette) -> bool {
