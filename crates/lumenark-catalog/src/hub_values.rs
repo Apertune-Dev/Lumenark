@@ -44,6 +44,15 @@ pub(crate) enum Applied {
     NotYet,
 }
 
+/// The edits in a value of a shared project, for a photo of this catalog.
+pub fn shared_edits(image: ImageId, value: &SharedValue) -> Result<EditGraph, CatalogError> {
+    let mut json = value.value.clone();
+    if let Some(graph) = json.as_object_mut() {
+        graph.insert("image_id".into(), serde_json::to_value(image)?);
+    }
+    Ok(EditGraph::from_json(&json.to_string())?)
+}
+
 impl Catalog {
     /// The fields of a photo that have a value.
     pub(crate) fn photo_fields(
@@ -298,19 +307,13 @@ impl Catalog {
             Some(value) if value.version > EditGraph::CURRENT_VERSION => {
                 return Ok(Applied::NotYet);
             }
-            Some(value) => {
-                let mut json = value.value.clone();
-                if let Some(graph) = json.as_object_mut() {
-                    graph.insert("image_id".into(), serde_json::to_value(image)?);
+            Some(value) => match shared_edits(image, value) {
+                Ok(graph) => graph,
+                Err(e) => {
+                    tracing::warn!(%image, "Cannot read edits from the Hub: {e}");
+                    return Ok(Applied::NotYet);
                 }
-                match EditGraph::from_json(&json.to_string()) {
-                    Ok(graph) => graph,
-                    Err(e) => {
-                        tracing::warn!(%image, "Cannot read edits from the Hub: {e}");
-                        return Ok(Applied::NotYet);
-                    }
-                }
-            }
+            },
         };
         if graph != current {
             self.add_step_of(image, &graph, author)?;

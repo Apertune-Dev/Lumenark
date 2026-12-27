@@ -5,11 +5,13 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use eframe::egui::{self, Align2, FontId, Rect, Sense, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
 use lumenark_core::{FolderId, ImageId, KeywordId, Place};
 use lumenark_services::Library;
+use uuid::Uuid;
 
 use crate::app::LumenarkApp;
+use crate::library::shared_projects::{SIGN_SIZE, ui_sign};
 use crate::library::view::{DraggedPhotos, LibraryView, ProjectSettingsDialog, photo_count};
 use crate::theme;
 use crate::toggle::ToggleUi;
@@ -172,6 +174,10 @@ enum Action {
     FindSimilar,
     EditRule(FolderId),
     ProjectSettings(FolderId),
+    /// Share a project with other computers.
+    Share(FolderId),
+    /// Show what a shared project needs.
+    OpenShared(Uuid),
     Toggle(Node),
     AddPhotos(Node, Vec<ImageId>),
     Move(Node, Option<Node>),
@@ -218,7 +224,7 @@ impl LumenarkApp {
             (Place::Unsorted, "In no folder", view.counts.unsorted),
         ] {
             let row = Row::new(ui, 0, view.place == place, Sense::click());
-            if row.paint(ui, name, count).clicked() {
+            if row.paint(ui, name, count, false).0.clicked() {
                 action = Some(Action::Show(place));
             }
         }
@@ -299,6 +305,8 @@ impl LumenarkApp {
             Action::Watch => self.open_watch_dialog(),
             Action::EditRule(id) => view.start_editing_rule(id),
             Action::ProjectSettings(id) => self.start_editing_project_settings(id),
+            Action::Share(id) => self.ask_to_share(id),
+            Action::OpenShared(id) => self.open_shared_project(ctx, id),
             Action::Toggle(node) => {
                 if !view.closed_nodes.remove(&node) {
                     view.closed_nodes.insert(node);
@@ -494,7 +502,13 @@ impl LumenarkApp {
                  The photos stay in the library.",
             ),
         };
-        let text = format!("{text} You can undo this until you close Lumenark.");
+        let is_shared = self.is_shared_node(node);
+        let shared = if is_shared {
+            " It is not synced here any more, but stays in the Hub and on other computers."
+        } else {
+            ""
+        };
+        let text = format!("{text}{shared} You can undo this until you close Lumenark.");
         if let Some(is_confirmed) = ui_confirm(ctx, &title, &text, "Delete") {
             self.library.node_to_delete = None;
             if is_confirmed {
@@ -643,13 +657,24 @@ impl LibraryView {
         let row = Row::new(ui, depth, is_selected, Sense::click_and_drag());
         let count = self.counts.nodes.get(&node).copied().unwrap_or_default();
         let arrow = row.arrow;
-        let response = if entry.is_project {
-            row.paint(ui, &format!("★ {}", entry.name), count)
-        } else if entry.is_smart {
-            row.paint(ui, &format!("⚡ {}", entry.name), count)
-        } else {
-            row.paint(ui, &entry.name, count)
+        let shared = match node {
+            Node::Folder(id) => self.shared.of_folder(id),
+            Node::Keyword(_) => None,
         };
+        let mark = match entry {
+            entry if entry.is_project => "★ ",
+            entry if entry.is_smart => "⚡ ",
+            _ => "",
+        };
+        let name = format!("{mark}{}", entry.name);
+        let (response, sign) = row.paint(ui, &name, count, shared.is_some());
+        if let (Some(project), Some((rect, colors))) = (shared, sign) {
+            let (sign, text) = self.shared.sign_of(project);
+            let id = ui.scope_id().with(("shared", node));
+            if ui_sign(ui, rect, id, (sign, &text), colors).clicked() {
+                *action = Some(Action::OpenShared(project.id));
+            }
+        }
         if !tree.children(Some(node)).is_empty() {
             let is_open = !self.closed_nodes.contains(&node);
             let arrow_id = ui.scope_id().with(("node arrow", node));
@@ -684,7 +709,24 @@ impl LibraryView {
                 *action = Some(Action::Move(dragged.0, Some(node)));
             }
         }
-        response.context_menu(|ui| ui_node_menu(ui, tree, entry, action));
+        response.context_menu(|ui| {
+            self.ui_share(ui, entry, action);
+            ui_node_menu(ui, tree, entry, action);
+        });
+    }
+
+    /// Render the button for sharing a project, if that is possible.
+    fn ui_share(&self, ui: &mut egui::Ui, entry: &Entry, action: &mut Option<Action>) {
+        let Node::Folder(id) = entry.node else {
+            return;
+        };
+        if let Some(project) = self.shared.of_folder(id) {
+            if ui.button("Shared project…").clicked() {
+                *action = Some(Action::OpenShared(project.id));
+            }
+        } else if entry.is_project && self.shared.can_share() && ui.button("Share…").clicked() {
+            *action = Some(Action::Share(id));
+        }
     }
 }
 
@@ -712,10 +754,19 @@ impl Row {
         }
     }
 
-    fn paint(self, ui: &egui::Ui, name: &str, count: usize) -> egui::Response {
+    /// Returns also the place and the colors of a sign next to the number, if there is one.
+    fn paint(
+        self,
+        ui: &egui::Ui,
+        name: &str,
+        count: usize,
+        has_sign: bool,
+    ) -> (egui::Response, Option<(Rect, [Color32; 2])>) {
         let rect = self.response.rect;
         let visuals = ui.visuals();
+        let mut background = visuals.panel_fill;
         let color = if self.is_selected {
+            background = visuals.selection.bg_fill;
             ui.painter()
                 .rect_filled(rect, 3.0, visuals.selection.bg_fill);
             visuals.selection.stroke.color
@@ -723,6 +774,7 @@ impl Row {
             if self.response.hovered() {
                 let hovered = visuals.widgets.inactive.weak_bg_fill;
                 ui.painter().rect_filled(rect, 3.0, hovered);
+                background = background.blend(hovered);
             }
             visuals.text_color()
         };
@@ -731,10 +783,14 @@ impl Row {
         let align = Align2::RIGHT_CENTER;
         let count = ui.painter().text(end, align, count, font, color);
         let start = pos2(self.arrow.right() + 2.0, rect.center().y);
-        let space = Rect::from_min_max(
-            pos2(start.x, rect.top()),
-            pos2(count.left() - 6.0, rect.bottom()),
-        );
+        let mut end = count.left() - 6.0;
+        let sign = has_sign.then(|| {
+            end -= SIGN_SIZE.x + 4.0;
+            let center = pos2(end + 2.0 + SIGN_SIZE.x / 2.0, rect.center().y);
+            let place = Rect::from_center_size(center, SIGN_SIZE);
+            (place, [color, background])
+        });
+        let space = Rect::from_min_max(pos2(start.x, rect.top()), pos2(end, rect.bottom()));
         let font = egui::TextStyle::Body.resolve(ui.style());
         ui.painter_at(space.intersect(ui.clip_rect())).text(
             start,
@@ -743,7 +799,7 @@ impl Row {
             font,
             color,
         );
-        self.response
+        (self.response, sign)
     }
 }
 

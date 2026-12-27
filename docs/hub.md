@@ -4,7 +4,7 @@ A [Lumenark Hub](https://github.com/Apertune-Dev/Lumenark-Hub) is a server that 
 works fully without one. While the Hub is turned off, Lumenark does not connect to it
 ([ADR-056](decisions/056-sharing-through-a-lumenark-hub.md)).
 
-Today, you can connect computers, publish photos to galleries, and see what visitors say about them. The [roadmap](roadmap.md) says what is planned.
+Today, you can connect computers, publish photos to galleries, see what visitors say about them, and share projects between your computers. The [roadmap](roadmap.md) says what is planned.
 
 ## Connect your first computer
 
@@ -88,10 +88,50 @@ Photos that you remove from the library stay in their galleries until you take t
 Taking a photo out or ending a link means that visitors cannot open it any more. The Hub 0.1 still keeps the picture files on
 its disk. Only the person who runs the Hub can delete them.
 
+## Share a project between your computers
+
+Edits, ratings, keywords, descriptions, and comments of a shared project are the same on all computers that have it.
+
+**The files of the photos are not sent yet.** On the other computer, the photos have the note **File not here yet** and no
+picture.
+
+1. Choose **Share…** in the menu of the project (right click). The project is sent in the background.
+2. On the other computer, choose **Menu → Shared projects** and then **Add to this computer**.
+
+After that, changes appear on the other computers within seconds, also in the photo that is open there. The history of a
+photo says who made each step, and you can go back to your own.
+
+| Cloud next to the project | Meaning |
+|---|---|
+| With a check | Everything is synced |
+| With arrows | Changes are sent or received |
+| Crossed out | No connection. You can go on working, and the changes are sent later |
+| With an exclamation mark | Something needs you. Click it |
+
+### If two people change the same
+
+Different values never get in the way of each other: one can rate a photo while another one edits it. If two change the
+same value without knowing of each other, for example without a network, Lumenark asks. You see both edits next to each
+other and choose **Keep mine** or **Use theirs**, for one or for all. Until then, each computer keeps its own.
+Edits that are not used stay in the history of the photo. Other values do not.
+
+### Remove photos, or stop sharing
+
+- A photo that you remove from the project stays on the other computers, with a note about who removed it. There, you can
+  bring its edits back, or remove it as well.
+- **Stop sharing** makes it a normal project on this computer. If you also turn on **For everybody**, no computer gets
+  changes any more. All of them keep what they have.
+- Deleting the project in the sidebar only ends it on this computer.
+
+Looks, camera profiles, and plugins are not shared. If one is not on the other computer, the photo looks different there,
+and Develop says which one it needs.
+
 ## What is sent and stored
 
 - After setup, the Hub knows the name of the computer and your name from **Settings → Collaboration**. Photos are only sent
   when you publish them.
+- For a shared project, the Hub gets the names, edits, ratings, keywords, descriptions, locations, and comments of its photos.
+  Whoever runs the Hub can read them.
 - For a gallery, the Hub gets the pictures, the name, and the metadata that you turned on. The creator and copyright are only
   inside of the pictures. A picture can also contain the title and caption, and the camera and capture time, but only if you
   turned on both of a pair.

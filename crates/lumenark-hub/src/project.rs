@@ -50,8 +50,8 @@ pub struct ChangePage {
 struct Project {
     id: Uuid,
     name: String,
-    #[serde(default)]
-    role: String,
+    /// Early Hubs have none. All members can edit there.
+    role: Option<String>,
     original_sync_enabled: bool,
 }
 
@@ -109,10 +109,10 @@ impl Project {
         HubProject {
             id: self.id,
             name: self.name,
-            rights: match self.role.as_str() {
-                "owner" => MemberRights::Owner,
-                "edit" => MemberRights::Edit,
-                "comment+rate" => MemberRights::CommentAndRate,
+            rights: match self.role.as_deref() {
+                Some("owner") => MemberRights::Owner,
+                Some("edit") | None => MemberRights::Edit,
+                Some("comment+rate") => MemberRights::CommentAndRate,
                 // Also those of later versions. The Hub checks them anyway.
                 _ => MemberRights::View,
             },

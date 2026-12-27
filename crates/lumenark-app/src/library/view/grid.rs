@@ -124,6 +124,9 @@ impl LibraryView {
         }
         if self.is_missing(id) {
             badge(corner, Align2::RIGHT_BOTTOM, "Missing", REJECT_COLOR);
+        } else if self.shared.is_awaited(id) {
+            let align = Align2::RIGHT_BOTTOM;
+            badge(corner, align, "File not here yet", Color32::WHITE);
         }
 
         // The line below the photo.

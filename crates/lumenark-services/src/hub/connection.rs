@@ -7,7 +7,9 @@
 use std::sync::Arc;
 
 use lumenark_core::ApiKey;
-use lumenark_hub::{Computer, HubAddress, HubClient, HubError, HubVersion, PairingCode};
+use lumenark_hub::{
+    Computer, HubAddress, HubClient, HubError, HubProject, HubVersion, PairingCode,
+};
 use tracing::warn;
 use uuid::Uuid;
 
@@ -186,6 +188,29 @@ impl HubConnection {
     /// A code for another computer of the same person. It gives all of their rights.
     pub async fn create_pairing_code(&self) -> Result<PairingCode, HubError> {
         self.client().await?.create_pairing_code().await
+    }
+
+    /// The projects in the Hub that the user has access to.
+    pub async fn projects(&self) -> Result<Vec<HubProject>, HubError> {
+        self.client().await?.projects().await
+    }
+
+    pub async fn create_project(
+        &self,
+        name: &str,
+        has_originals: bool,
+    ) -> Result<HubProject, HubError> {
+        let client = self.client().await?;
+        client.create_project(name, has_originals).await
+    }
+
+    /// Stop sharing a project for everybody. They keep what they have.
+    pub async fn delete_project(&self, id: Uuid) -> Result<(), HubError> {
+        match self.client().await?.delete_project(id).await {
+            // Somebody else did it.
+            Err(HubError::NotFound | HubError::AccessEnded) => Ok(()),
+            result => result,
+        }
     }
 
     pub async fn set_name(&self, name: &str) -> Result<(), HubError> {

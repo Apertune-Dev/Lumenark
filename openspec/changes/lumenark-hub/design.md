@@ -182,8 +182,12 @@ to their own. The app already reloads the open photo when another process change
 If the user is changing it at that moment, theirs is not replaced, and it becomes a conflict.
 
 A payload of a newer version than this app knows is stored but not applied. The photo then says that Lumenark must be
-updated, and its edits cannot be changed until then, so that newer work is never replaced. Values of a kind that this
+updated. Edits of the user stay on this computer until then and are never sent. After the update, the user chooses
+between both, so nothing is lost. Values of a kind that this
 version does not know, or for something that has not arrived yet, are kept and tried again.
+
+Looks, camera profiles, and plugins are not sent. The photo says which of them are not on this computer, because it looks
+different without them.
 
 Folders with the same name get a number, on all computers the same one. If two people move folders into each other, the
 folder goes to the top of the project. Photos of a folder that was deleted stay in the project.
@@ -272,7 +276,8 @@ Each has a different shape, so color is not needed. The name for screen readers 
 ## Changes needed in the Hub
 
 The complete proposal is the change `desktop-client-support`, written for the repository of the Hub. H1 to H8 are
-done there. H9 came up while building the sync.
+done there. H9 and H10 came up while building the sync. H9 is accepted and planned there. The complete question every
+10 minutes stays, for Hubs without it.
 
 | # | Today | Proposal |
 |---|---|---|
@@ -285,6 +290,7 @@ done there. H9 came up while building the sync.
 | H7 | `POST /recover` uses the code up and only returns the ID of the key | Return a new recovery code, and let a connected computer create one |
 | H8 | `file_cache_ttl_seconds` is between 60 seconds and 30 days, 1 day by default | No expiration, a setting `propagate_file_deletion` (off by default), `delete_files` in changes, and `membership_ended` for former members |
 | H9 | A change gets its number before it is stored, and conflicts are checked before the transaction. Two computers that send at the same moment can hide a change from a third one, or replace each other's value without a conflict | Lock the project in the transaction of a push, before the check |
+| H10 | A Hub that is told to stop waits for open event streams, which never end. Until it is killed, connected clients hear nothing of its successor | End the streams when the Hub stops |
 
 Smaller ones that can wait: list and rename collections, change the metadata of a photo, an ID from the client for
 photos so that creating them can be repeated, and compacting the log.

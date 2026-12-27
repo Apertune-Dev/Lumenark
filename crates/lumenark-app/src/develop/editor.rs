@@ -3,7 +3,7 @@
 use eframe::egui::{self, Color32};
 use egui_dock::{DockArea, DockState, TabViewer};
 use lumenark_core::{Adjustments, ImageRef, LayerId, LayerType};
-use lumenark_services::{Shown, read_edits};
+use lumenark_services::{Shown, missing_add_ons, read_edits};
 
 use crate::app::{LumenarkApp, Module};
 use crate::controls::paint_arrow;
@@ -434,6 +434,17 @@ impl LumenarkApp {
                 self.ui_loupe(ui);
             } else {
                 self.ui_histogram(ui);
+            }
+            if let Some(session) = &self.session {
+                self.ui_newer_edits(ui, session.image_ref().id);
+                let missing = missing_add_ons(session.graph());
+                if !missing.is_empty() {
+                    let text = format!(
+                        "This photo looks different where it was edited. Not on this computer: {}",
+                        missing.join(", ")
+                    );
+                    ui.colored_label(ui.visuals().warn_fg_color, text);
+                }
             }
             self.ui_variant_selector(ui);
             self.ui_look_section(ui);

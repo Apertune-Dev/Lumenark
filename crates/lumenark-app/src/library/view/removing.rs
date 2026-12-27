@@ -36,10 +36,14 @@ impl LumenarkApp {
             return;
         }
         let title = format!("Remove {} from the library?", photo_count(count));
-        let text = "Their edits, ratings, and keywords are deleted. You can undo this until you \
-                    close Lumenark. The files stay on disk. To hide photos only here, remove them from the \
-                    folder instead.";
-        let Some(is_confirmed) = ui_confirm(ctx, &title, text, "Remove from the library") else {
+        let mut text = "Their edits, ratings, and keywords are deleted. You can undo this until \
+                        you close Lumenark. The files stay on disk. To hide photos only here, \
+                        remove them from the folder instead."
+            .to_string();
+        if self.has_shared_photo(&self.library.photos_to_remove) {
+            text += " Others with a shared project are told, and their files stay as well.";
+        }
+        let Some(is_confirmed) = ui_confirm(ctx, &title, &text, "Remove from the library") else {
             return;
         };
         let ids = std::mem::take(&mut self.library.photos_to_remove);

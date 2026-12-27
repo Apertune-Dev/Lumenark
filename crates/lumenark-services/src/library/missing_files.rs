@@ -12,10 +12,13 @@ use tracing::info;
 use crate::error::ServiceError;
 use crate::import::photo_import::{FailedFile, ImportProgress, find_photos};
 
-/// Find all photos without a file. Can be slow for network drives.
+/// Find all photos without a file, except for those of others that have not arrived yet. Can be
+/// slow for network drives.
 pub fn missing_photos(catalog: &Catalog) -> Result<HashSet<ImageId>, ServiceError> {
     let mut files = FileCheck::default();
+    let awaited = catalog.photos_without_received_file()?;
     let images = catalog.list_images()?.into_iter();
+    let images = images.filter(|image| !awaited.contains(&image.id));
     let missing = images.filter(|image| files.is_missing(&image.path));
     Ok(missing.map(|image| image.id).collect())
 }

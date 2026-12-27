@@ -86,13 +86,13 @@ Decisions:
 - [x] Record types, `hub_records`, marks with triggers, `hub_outbox`, and `hub_conflicts`
 - [x] Requests for projects, changes, and events
 - [x] Sync in the order of the design, offline, and restart
-- [ ] Run it in the background, with events
+- [x] Run it in the background, with events
 - [x] Apply edits through the history
-- [ ] Reload the open photo, and show who has edited it
-- [ ] Dialog for conflicts, one or all
-- [ ] Share a project, join it from a list, stop sharing
+- [x] Reload the open photo, and show who has edited it
+- [x] Dialog for conflicts, one or all
+- [x] Share a project, join it from a list, stop sharing
 - [ ] Previews and originals through file requests, with the folder for files of others
-- [ ] Icons in the sidebar
+- [x] Icons in the sidebar
 - [x] Test random edits of several catalogs against a simulated Hub
 
 Decisions:
@@ -105,6 +105,13 @@ Decisions:
   are cleaned up like others
 - The random test checks after each sync that an edit or a title of the user is still here, or that the Hub has it. More of
   them can be run with `FIRST_SEED` and `SEEDS`
+- One window lists the shared projects of this computer and those that are only in the Hub. Sharing is in the menu of a
+  project, because it is about that one
+- A project that the Hub does not know any more is not ended by itself. The Hub can also have been set up again, so the user
+  decides. Only `membership_ended` ends it
+- Files of others that have not arrived are not counted as missing files
+- Tried with two copies of the app and a real Hub: sharing, joining, edits in both directions, conflicts after working
+  offline, a removed photo, and stopping for everybody
 
 ## 5. Other people (needs H1, H2, H3, and H8)
 

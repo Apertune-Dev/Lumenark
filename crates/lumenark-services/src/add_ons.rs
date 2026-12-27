@@ -14,7 +14,7 @@ use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
 use lumenark_catalog::{Catalog, ExtraFile};
 use lumenark_core::{EditGraph, Layer, LayerType};
-use lumenark_image::look_file_problem;
+use lumenark_image::{effect_problem, look_file_problem};
 use tracing::warn;
 
 use crate::error::ServiceError;
@@ -203,6 +203,18 @@ impl AddOns {
     }
 }
 
+/// Names of the looks, camera profiles, and plugins that these edits need, but this computer does
+/// not have. The photo looks different without them.
+pub fn missing_add_ons(graph: &EditGraph) -> Vec<String> {
+    let is_missing = |kind: AddOnKind, id: &str| match kind {
+        AddOnKind::Plugin => effect_problem(id).is_some(),
+        AddOnKind::Look | AddOnKind::CameraProfile => look_file_problem(id).is_some(),
+    };
+    let used = used_by(graph).into_iter();
+    let missing = used.filter(|(kind, id, _)| is_missing(*kind, id));
+    missing.map(|(_, _, name)| name).collect()
+}
+
 /// The kinds, IDs, and names of everything that the edits of a photo need. Each of them once.
 fn used_by(graph: &EditGraph) -> BTreeSet<(AddOnKind, String, String)> {
     fn add_plugins(layers: &[Layer], used: &mut BTreeSet<(AddOnKind, String, String)>) {
@@ -341,6 +353,19 @@ mod tests {
                 content: pack(b"1234").unwrap(),
             })
             .collect()
+    }
+
+    #[test]
+    fn test_missing_add_ons() {
+        let mut graph = EditGraph::new(lumenark_core::ImageId::new());
+        assert!(missing_add_ons(&graph).is_empty());
+        graph.look = Some(lumenark_core::CreativeLook::new(
+            "Old film",
+            lumenark_core::LookStyle::Table {
+                file: "a file that is on no computer".into(),
+            },
+        ));
+        assert_eq!(missing_add_ons(&graph), ["Old film"]);
     }
 
     #[test]

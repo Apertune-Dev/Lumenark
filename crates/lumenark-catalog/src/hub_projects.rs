@@ -2,7 +2,7 @@
 //!
 //! `hub_sync` has how changes are found, sent, and received.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use lumenark_core::{FolderId, ImageId, MemberRights, SharedChange, SharedField, SharedValue};
@@ -41,6 +41,15 @@ pub struct SharedCounts {
     pub refused: usize,
     /// Photos whose edits need a newer version of the app.
     pub too_new: usize,
+}
+
+/// A photo that somebody else removed from a shared project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedPhoto {
+    /// Name of the other person.
+    pub by: String,
+    /// Whether it can get the edits and metadata again that it had before.
+    pub can_restore: bool,
 }
 
 /// A value that was changed here and by somebody else, without knowing of each other.
@@ -214,25 +223,41 @@ impl Catalog {
         Ok(counts)
     }
 
-    /// Whether somebody edited a photo with a version that this one cannot read. Its edits must
-    /// not be changed then.
-    pub fn has_newer_edits(&self, image: ImageId) -> Result<bool, CatalogError> {
-        let sql = "SELECT EXISTS (SELECT 1 FROM hub_items JOIN hub_records
-                       USING (project_id, record_id)
-                   WHERE image_id = ?1 AND field = 'edits' AND waiting IS NOT NULL)";
-        let mut statement = self.conn.prepare_cached(sql)?;
-        Ok(statement.query_row([image.to_string()], |row| row.get(0))?)
+    /// Photos that somebody edited with a version that this one cannot read. Edits of the user stay
+    /// on this computer, and the user decides after an update.
+    pub fn photos_with_newer_edits(&self) -> Result<HashSet<ImageId>, CatalogError> {
+        self.shared_photos(
+            "SELECT image_id FROM hub_items JOIN hub_records USING (project_id, record_id)
+             WHERE field = 'edits' AND waiting IS NOT NULL AND image_id IS NOT NULL",
+        )
     }
 
-    /// Photos of shared projects that somebody else removed, with their name. They stay here until
-    /// the user removes them as well.
-    pub fn removed_by_others(&self) -> Result<HashMap<ImageId, String>, CatalogError> {
+    /// Photos of others whose file is not on this computer yet.
+    pub fn photos_without_received_file(&self) -> Result<HashSet<ImageId>, CatalogError> {
+        self.shared_photos(
+            "SELECT image_id FROM hub_items WHERE file = 'missing' AND image_id IS NOT NULL",
+        )
+    }
+
+    fn shared_photos(&self, sql: &str) -> Result<HashSet<ImageId>, CatalogError> {
+        let mut statement = self.conn.prepare_cached(sql)?;
+        let rows = statement.query_map([], |row| image_id(&row.get::<_, String>(0)?))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Photos of shared projects that somebody else removed. They stay here until the user removes
+    /// them as well.
+    pub fn removed_by_others(&self) -> Result<HashMap<ImageId, RemovedPhoto>, CatalogError> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT image_id, removed_by FROM hub_items
+            "SELECT image_id, removed_by, values_before IS NOT NULL FROM hub_items
              WHERE removed_by IS NOT NULL AND image_id IN (SELECT id FROM images)",
         )?;
         let rows = statement.query_map([], |row| {
-            Ok((image_id(&row.get::<_, String>(0)?)?, row.get(1)?))
+            let removed = RemovedPhoto {
+                by: row.get(1)?,
+                can_restore: row.get(2)?,
+            };
+            Ok((image_id(&row.get::<_, String>(0)?)?, removed))
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }

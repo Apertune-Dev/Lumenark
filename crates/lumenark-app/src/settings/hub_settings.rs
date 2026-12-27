@@ -197,6 +197,7 @@ impl LumenarkApp {
                 self.hub.was_asked = false;
                 self.galleries.check();
                 self.library.feedback.check();
+                self.library.shared.check();
                 self.save_settings();
             }
         });
@@ -629,6 +630,7 @@ impl LumenarkApp {
                 hub.connect(own);
                 self.galleries.check();
                 self.library.feedback.check();
+                self.library.shared.check();
                 self.hub.setup = None;
                 self.hub.show_status(status);
                 self.save_settings();
@@ -713,6 +715,7 @@ impl LumenarkApp {
         self.settings.collaboration.hub.connect(connection.key_id);
         self.galleries.check();
         self.library.feedback.check();
+        self.library.shared.check();
         self.hub.setup = None;
         self.hub.has_lost_code |= connection.lost_recovery_code;
         self.hub.status = Some(connection.status);

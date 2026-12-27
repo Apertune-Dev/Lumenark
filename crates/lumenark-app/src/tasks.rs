@@ -25,6 +25,7 @@ use crate::develop::area_tools::SubjectTarget;
 use crate::develop::edit_presets::PendingEdits;
 use crate::export::gallery_window::GalleryResult;
 use crate::library::feedback::FeedbackResult;
+use crate::library::shared_projects::SharedResult;
 use crate::library::similar_photos::SimilarSearch;
 use crate::settings::hub_settings::HubResult;
 use crate::thumbnail_textures::LoadedThumbnail;
@@ -55,6 +56,8 @@ pub enum TaskResult {
     Gallery(GalleryResult),
     /// The answer of a Hub about what visitors said.
     Feedback(FeedbackResult),
+    /// The answer of a Hub about shared projects.
+    SharedProjects(SharedResult),
     /// An import that is recorded has ended, for any reason.
     ImportStopped(Result<Box<StoredImportJob>, TaskError>),
     /// The recorded imports.
