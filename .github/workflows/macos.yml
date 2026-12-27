@@ -1,9 +1,11 @@
 # Tests and builds on macOS after merging.
 #
-# GitHub has few macOS runners, and cancels jobs that wait too long for one. So this is a single
-# job, and it does not run for pull requests. It uses an Intel Mac, because those with Apple
-# Silicon (macos-latest) were often not available at all. The release builds for both. To check a branch before merging, start this
-# workflow by hand on the Actions page and choose the branch.
+# GitHub has few macOS runners, and cancels jobs that wait too long for one. The Intel job runs
+# after merging, but not for pull requests. The Apple Silicon job runs only when this workflow is
+# started by hand, so routine merges do not wait for a second scarce runner. GitHub documents
+# macos-15 as ARM64; if it is unavailable, the release still cross-builds that package on Intel.
+# The release builds for both. To check a branch before merging, start this workflow by hand on
+# the Actions page and choose the branch.
 #
 # If GitHub cancelled the job before it started, "Re-run jobs" tries again.
 name: macOS
@@ -50,4 +52,58 @@ jobs:
         with:
           name: lumenark-macos-intel
           path: target/release/lumenark
+          if-no-files-found: warn
+
+  # Optional native coverage. The release workflow still cross-builds Apple Silicon on Intel.
+  macos-silicon:
+    name: Test and build (macOS, Apple Silicon)
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Confirm Apple Silicon runner
+        run: |
+          test "$(uname -m)" = "arm64"
+          echo "Native architecture: $(uname -m)"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --workspace --all-targets --no-fail-fast
+
+      # Use cargo-dist's profile and output directory for a release-like package.
+      - name: Build release
+        run: cargo build --profile dist --workspace --target aarch64-apple-darwin
+
+      - name: Package and smoke test
+        run: |
+          archive="$RUNNER_TEMP/Lumenark-aarch64-apple-darwin.app.zip"
+          packaging/macos/bundle.sh \
+            target/aarch64-apple-darwin/dist/lumenark \
+            0.0.0 \
+            "$archive"
+          package="$RUNNER_TEMP/package"
+          rm -rf "$package"
+          mkdir "$package"
+          ditto -x -k "$archive" "$package"
+          codesign --verify --strict --verbose "$package/Lumenark.app"
+          program="$package/Lumenark.app/Contents/MacOS/lumenark"
+          lipo "$program" -verify_arch arm64
+          packaging/smoke-test.sh "$program"
+
+      - name: Upload validation files
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lumenark-macos-silicon
+          path: |
+            target/aarch64-apple-darwin/dist/lumenark
+            ${{ runner.temp }}/Lumenark-aarch64-apple-darwin.app.zip
           if-no-files-found: warn

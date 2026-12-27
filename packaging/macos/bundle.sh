@@ -20,7 +20,10 @@ sed "s/@VERSION@/${version%%-*}/" "$here/Info.plist" > "$app/Contents/Info.plist
 cp "$here/../../LICENSE" "$app/Contents/Resources/LICENSE"
 cp "$here/../../NOTICE" "$app/Contents/Resources/NOTICE"
 
-# Apple Silicon runs only signed programs. "-" signs without a developer
-# certificate, so users must still confirm the first start in System Settings.
+# Apple Silicon requires signed programs. "-" creates an ad-hoc signature without an
+# Apple account or developer certificate. This is not Developer ID signing or notarization,
+# so Gatekeeper can still ask users to confirm the first start. The current bundle has no
+# nested frameworks or helpers, so "--deep" is not needed. If nested code is added, sign each
+# nested bundle before signing the enclosing app.
 codesign --force --sign - "$app"
 ditto -c -k --keepParent "$app" "$output"
