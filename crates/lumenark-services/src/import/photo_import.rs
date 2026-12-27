@@ -26,8 +26,8 @@ use std::sync::atomic::Ordering;
 use chrono::{Datelike, NaiveDateTime};
 use lumenark_catalog::{Catalog, Companion, KeptGroup, NewFile, NewPhoto};
 use lumenark_core::{
-    DescriptionTemplate, DevelopImportSummary, EditGraph, FolderId, ImageId, ImageRef,
-    PerceptualHash, compute_file_hash,
+    CustomFieldId, CustomTemplateId, DescriptionTemplate, DevelopImportSummary, EditGraph,
+    FolderId, ImageId, ImageRef, PerceptualHash, compute_file_hash,
 };
 use lumenark_image::photo_info;
 use tracing::{info, warn};
@@ -86,6 +86,8 @@ pub struct ImportOptions {
     pub recreate_folders: bool,
     /// Creator and copyright for photos that have none.
     pub template: DescriptionTemplate,
+    /// Fills in custom fields that a new photo has no value for. Ignored if it was deleted.
+    pub custom_template: Option<CustomTemplateId>,
     /// Make JPEG files a part of the RAW photo with the same name.
     pub combines_pairs: bool,
     /// Edits for new photos that have none.
@@ -572,6 +574,7 @@ impl ImportJob {
             let description = &mut found.metadata.description;
             found.has_own_description = self.options.template.apply(description, year);
             found.added_keywords.clone_from(&self.options.keywords);
+            found.added_custom_values = self.custom_values(year)?;
             self.prepare_new_graph(&mut found, image.id, format, &info, [width, height], report);
             let added = self.add_to_library(image, folders, found, report);
             // Nobody misses a photo only because this is not known.
@@ -732,6 +735,7 @@ impl ImportJob {
             has_sidecar: found.has_sidecar,
             has_own_description: found.has_own_description,
             added_keywords: found.added_keywords,
+            added_custom_values: found.added_custom_values,
             added_edits: found.added_edits,
             start: found.start,
             start_lens: found.start_lens,
@@ -742,6 +746,19 @@ impl ImportJob {
             .add_photos_with_custom_metadata(&[photo], self.options.folder)?;
         report.custom_metadata_issues.extend(imported.issues);
         Ok(())
+    }
+
+    /// What the chosen template has for a photo that was taken in `year`.
+    fn custom_values(
+        &self,
+        year: Option<i32>,
+    ) -> Result<Vec<(CustomFieldId, String)>, ServiceError> {
+        let Some(id) = self.options.custom_template else {
+            return Ok(Vec::new());
+        };
+        // Read every time, because a folder can be watched for days.
+        let template = self.catalog.custom_template(id)?;
+        Ok(template.map_or_else(Vec::new, |template| template.render(year).collect()))
     }
 
     /// Bring a file to where it will stay. `stem` is its name there, without the extension.

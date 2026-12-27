@@ -5,7 +5,7 @@
 ### Requirement: Custom Field Definitions
 
 The system SHALL define custom metadata fields with stable UUID identities, mutable Unicode names,
-namespaces, explicit types, and explicit catalog/project scope. Phase 1 SHALL accept only
+namespaces, explicit types, and explicit catalog/project scope. The system SHALL accept only
 catalog-scoped text fields and SHALL reject unsupported scopes and types rather than silently
 converting them.
 
@@ -108,10 +108,24 @@ photos.
 - **WHEN** the user empties a field
 - **THEN** photos with a value SHALL remember that it was removed, and photos without one SHALL NOT change
 
+### Requirement: Templates in the Application
+
+The settings SHALL have a list of the templates, where the user can create, change, and delete them. The user SHALL be
+able to apply one to the selected photos.
+
+#### Scenario: Apply to several photos
+- **WHEN** the user applies a template to the selected photos
+- **THEN** only fields without a value SHALL be filled in, as one step that can be undone
+- **THEN** the application SHALL tell how many photos changed
+
+#### Scenario: Change or delete a template
+- **WHEN** the user changes or deletes a template
+- **THEN** photos SHALL keep the values that they got from it
+
 ### Requirement: Custom Field Search
 
-The application-workflows phase SHALL include custom values in Unicode-aware case-insensitive
-search, filters, and smart-folder rules using stable field IDs for field-specific conditions.
+The text search of the Library, of smart folders, and of the MCP server SHALL include custom values without regard to
+the case of Unicode letters.
 
 #### Scenario: Unicode search
 - **WHEN** a user searches for a Unicode value or field name with different letter casing

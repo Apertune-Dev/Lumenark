@@ -54,6 +54,7 @@ impl Setup {
             folder: None,
             new_folder: None,
             recreate_folders: false,
+            custom_template: None,
             template: DescriptionTemplate::default(),
             combines_pairs: true,
             adjustments: None,
@@ -1054,6 +1055,7 @@ fn test_creator_and_copyright_are_filled_in() {
         </rdf:Description></rdf:RDF>"#;
     std::fs::write(setup.path("card/b.png.xmp"), sidecar).unwrap();
     let options = ImportOptions {
+        custom_template: None,
         template: DescriptionTemplate {
             creator: "Me".into(),
             copyright: "© {year} Me".into(),
@@ -1197,4 +1199,63 @@ fn custom_xmp_imports_atomically_and_preserves_source_files() {
             && issue.field_id == Some(future)
     }));
     assert_eq!(std::fs::read(&photo).unwrap(), original_photo);
+}
+
+#[test]
+fn custom_template_fills_in_new_photos_only() {
+    let setup = Setup::new();
+    let id_of = |id| lumenark_core::CustomFieldId::parse(id).unwrap();
+    let valid = id_of("11111111-1111-4111-8111-111111111111");
+    let cleared = id_of("22222222-2222-4222-8222-222222222222");
+    let known = setup.photo("in/known.png", 1);
+    // It defines the two fields.
+    let xmp = include_str!("../../../tests/fixtures/custom-metadata.xmp");
+    std::fs::write(setup.path("in/known.png.xmp"), xmp).unwrap();
+    setup.import(setup.options("in"));
+    let definition = CustomFieldDefinition::new("Rights", "user");
+    let rights = setup.catalog.create_custom_field(&definition).unwrap().id;
+    let mut template = lumenark_core::CustomMetadataTemplate::new("Studio");
+    let value = |field_id, value: &str| lumenark_core::CustomTemplateValue {
+        field_id,
+        value: value.into(),
+    };
+    template.values = vec![
+        value(valid, "Studio"),
+        value(cleared, "Studio"),
+        value(rights, "Studio {year}"),
+    ];
+    setup.catalog.create_custom_template(&template).unwrap();
+
+    let described = setup.photo("in/described.png", 2);
+    std::fs::write(setup.path("in/described.png.xmp"), xmp).unwrap();
+    let plain = setup.photo("in/plain.png", 3);
+    let options = ImportOptions {
+        custom_template: Some(template.id),
+        ..setup.options("in")
+    };
+    assert_eq!(setup.import(options.clone()).added, 2);
+    let values = |path: &Path| {
+        let image = setup.catalog.find_by_path(path).unwrap().unwrap();
+        (
+            image.id,
+            setup.catalog.custom_field_values(image.id).unwrap(),
+        )
+    };
+    assert!(!values(&known).1.contains_key(&rights));
+    let (id, described) = values(&described);
+    // What the sidecar says wins, also that a value was removed.
+    assert_eq!(described[&valid], "Acme");
+    assert_eq!(described[&cleared], "");
+    assert!(described[&rights].starts_with("Studio"));
+    assert!(!described[&rights].contains('{'));
+    assert_eq!(values(&plain).1[&valid], "Studio");
+    // The sidecar does not have the new values yet.
+    let pending = setup.catalog.pending_sidecars(10).unwrap();
+    assert!(pending.iter().any(|state| state.image == id), "{pending:?}");
+
+    // An import continues without a template that was deleted.
+    setup.catalog.delete_custom_template(template.id).unwrap();
+    let last = setup.photo("in/last.png", 4);
+    assert_eq!(setup.import(options).added, 1);
+    assert!(values(&last).1.is_empty());
 }

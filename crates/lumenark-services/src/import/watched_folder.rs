@@ -8,6 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 use lumenark_catalog::Catalog;
+use lumenark_core::CustomTemplateId;
 use lumenark_core::ImageId;
 use tracing::warn;
 
@@ -43,6 +44,7 @@ pub struct NewPhotoOptions {
     pub adjustments: Option<CopiedAdjustments>,
     /// Each one starts with the names of the keywords that contain it.
     pub keywords: Vec<Vec<String>>,
+    pub custom_template: Option<CustomTemplateId>,
     /// See `WatchOptions`.
     pub copies_previous: bool,
 }
@@ -284,6 +286,7 @@ impl Watcher {
                 Ok(Request::Change(new)) => {
                     self.options.adjustments = new.adjustments;
                     self.options.keywords = new.keywords;
+                    self.options.custom_template = new.custom_template;
                     self.copies_previous = new.copies_previous;
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -608,6 +611,7 @@ mod tests {
                 folder: None,
                 new_folder: None,
                 recreate_folders: false,
+                custom_template: None,
                 template: DescriptionTemplate::default(),
                 combines_pairs: true,
                 adjustments: None,
@@ -879,7 +883,16 @@ mod tests {
         changes.recv_timeout(Duration::from_secs(20)).unwrap();
         assert_eq!(watched.next_update().unwrap().added, 1);
 
+        let definition = lumenark_core::CustomFieldDefinition::new("Client", "user");
+        let field = setup.catalog.create_custom_field(&definition).unwrap().id;
+        let mut template = lumenark_core::CustomMetadataTemplate::new("Client");
+        template.values = vec![lumenark_core::CustomTemplateValue {
+            field_id: field,
+            value: "Acme".into(),
+        }];
+        setup.catalog.create_custom_template(&template).unwrap();
         watched.change_new_photos(NewPhotoOptions {
+            custom_template: Some(template.id),
             keywords: vec![vec!["Client".into()]],
             ..NewPhotoOptions::default()
         });
@@ -889,6 +902,9 @@ mod tests {
         assert_eq!(setup.photos().len(), 2);
         let keywords = setup.catalog.keywords().unwrap();
         assert_eq!(keywords.len(), 1);
+        let values = setup.catalog.all_custom_field_values().unwrap();
+        assert_eq!(values.len(), 1);
+        assert!(values.values().all(|values| values[&field] == "Acme"));
         waker();
     }
 

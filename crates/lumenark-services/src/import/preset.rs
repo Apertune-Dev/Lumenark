@@ -1,5 +1,6 @@
 //! Edits and keywords that photos get while they are imported.
 
+use lumenark_core::CustomTemplateId;
 use serde::{Deserialize, Serialize};
 
 use crate::develop::preset::{CopiedAdjustments, DevelopPreset};
@@ -40,6 +41,9 @@ pub struct ImportPreset {
     pub edits: StartingEdits,
     /// As the user typed them, see [`parse_keywords`].
     pub keywords: String,
+    /// Fills in custom fields. Another library does not have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_template: Option<CustomTemplateId>,
 }
 
 impl Preset for ImportPreset {
@@ -109,10 +113,19 @@ mod tests {
                 name: format!("{edits:?}"),
                 edits,
                 keywords: "a, b/c".into(),
+                custom_template: Some(CustomTemplateId::new()),
             });
         }
         store.save().unwrap();
         let loaded = PresetStore::<ImportPreset>::load(path);
         assert_eq!(loaded.presets(), store.presets());
+    }
+
+    #[test]
+    fn test_presets_of_older_versions_have_no_template() {
+        let old = r#"{"name":"A","edits":"none","keywords":"a"}"#;
+        let preset: ImportPreset = serde_json::from_str(old).unwrap();
+        assert_eq!(preset.custom_template, None);
+        assert_eq!(serde_json::to_string(&preset).unwrap(), old);
     }
 }

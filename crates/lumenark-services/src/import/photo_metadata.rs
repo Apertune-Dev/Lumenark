@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumenark_catalog::{Catalog, CatalogError, PhotoMetadata};
 use lumenark_core::{
-    CameraInfo, CustomMetadataField, CustomMetadataIssue, Description, DevelopMappingOutcome,
-    DevelopPropertyBag, EditGraph, LensProfile, StartingDetail, compute_file_hash,
-    map_lightroom_global,
+    CameraInfo, CustomFieldId, CustomMetadataField, CustomMetadataIssue, Description,
+    DevelopMappingOutcome, DevelopPropertyBag, EditGraph, LensProfile, StartingDetail,
+    compute_file_hash, map_lightroom_global,
 };
 use lumenark_image::{PhotoInfo, Shot, photo_info};
 use tracing::warn;
@@ -25,6 +25,7 @@ pub(crate) struct FoundMetadata {
     pub has_own_description: bool,
     /// What the user chose for the photos of an import.
     pub added_keywords: Vec<Vec<String>>,
+    pub added_custom_values: Vec<(CustomFieldId, String)>,
     pub added_edits: Option<EditGraph>,
     pub start: StartingDetail,
     pub start_lens: Option<LensProfile>,

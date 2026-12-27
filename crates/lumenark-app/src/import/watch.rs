@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use eframe::egui;
+use lumenark_core::CustomMetadataTemplate;
 use lumenark_core::ImageId;
 use lumenark_services::{
     Destination, DevelopPreset, FailedFile, ImportOptions, ImportPreset, ImportSource, Place,
@@ -154,6 +155,7 @@ impl Watch {
 pub(crate) type Presets<'a> = (
     &'a PresetStore<DevelopPreset>,
     &'a mut PresetStore<ImportPreset>,
+    &'a [CustomMetadataTemplate],
 );
 
 impl WatchDialog {
@@ -174,7 +176,7 @@ impl WatchDialog {
         ui: &mut egui::Ui,
         settings: &mut WatchSettings,
         folders: &NodeTree,
-        (develop_presets, import_presets): Presets,
+        (develop_presets, import_presets, templates): Presets,
     ) {
         ui.label(
             "New photos in this folder are imported at once. Choose the folder where the \
@@ -194,7 +196,7 @@ impl WatchDialog {
         self.library_folder.ui(ui, folders);
         ui.separator();
         self.new_photos
-            .ui(ui, develop_presets, import_presets, true);
+            .ui(ui, develop_presets, import_presets, templates, true);
         ui.separator();
         settings.ui_shows_photos(ui);
     }
@@ -250,7 +252,8 @@ impl LumenarkApp {
             return;
         };
         let folders = Rc::clone(&self.library.folders);
-        let presets = (&self.preset_store, &mut self.import_presets);
+        let templates = self.library.library.custom_templates();
+        let presets = (&self.preset_store, &mut self.import_presets, templates);
         match dialog.ui(ctx, &mut self.settings.watch, &folders, presets) {
             Some(Answer::Start) => self.start_watching(ctx),
             Some(Answer::Cancel) => self.watch.dialog = None,
@@ -294,6 +297,7 @@ impl LumenarkApp {
             combines_pairs: settings.combines_pairs,
             adjustments,
             keywords: dialog.new_photos.keywords(),
+            custom_template: dialog.new_photos.custom_template,
             duplicates: Default::default(),
             comparison: Default::default(),
         };

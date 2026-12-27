@@ -63,6 +63,7 @@ impl Setup {
             folder: None,
             new_folder: Some("Trip".into()),
             recreate_folders: false,
+            custom_template: None,
             template: DescriptionTemplate::default(),
             combines_pairs: true,
             adjustments: None,

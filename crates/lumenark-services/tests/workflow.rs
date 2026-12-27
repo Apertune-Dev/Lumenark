@@ -126,6 +126,7 @@ fn new_photos_start_with_the_profile_of_their_camera() {
         folder: None,
         new_folder: None,
         recreate_folders: false,
+        custom_template: None,
         template: DescriptionTemplate::default(),
         combines_pairs: false,
         adjustments: None,

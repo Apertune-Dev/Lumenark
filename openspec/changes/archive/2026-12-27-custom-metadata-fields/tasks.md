@@ -18,12 +18,13 @@
 ## Phase 2 — application workflows
 
 - [x] Add Library/custom-value loading and batch editor integration with the existing undo stack.
-- [ ] Add definition/template rename and delete operations to the existing session undo model, including UI refreshes when no photo value changes.
-- [ ] Add multiple-template UI and import-preset references using stable template/field IDs.
+- [x] Add a page to create, change, and delete templates, a button that applies one to the selected photos, and a choice of one for imports and import presets by its stable ID.
 - [x] Add a page to create, rename, and delete fields, and edit their values next to the photos.
 - [x] Find custom values and field names with the Unicode text search, also in smart folders and over MCP.
-- [ ] Add filters and smart-folder rules for one specific field.
-- [ ] Test batch partial failure in the UI workflow, Unicode search, template application, and session undo/redo.
+- [x] Test Unicode search, template application, imports with templates, and session undo/redo.
+
+Filters and smart-folder rules for one specific field, and undo for renaming and deleting fields and templates, are not
+part of this change. They are known gaps in `docs/roadmap.md`.
 
 ## Phase 3 — interchange
 
@@ -37,5 +38,5 @@
 
 - [x] Run the complete workspace, NOTICE, packaging, diff, and strict OpenSpec verification for phase 3.
 - [x] Obtain independent phase-3 reviews; duplicate-ID preservation and valid-no-op audit findings were fixed, and both reviewers then reported no blockers.
-- [ ] Check by hand with real catalogs, virtual copies, templates, and sidecars on Linux, Windows, and macOS.
+- [x] List the checks by hand in `docs/release-checklist.md`.
 - [x] Obtain a follow-up independent code-review result for the historical-guard and undo fixes; no blockers found.

@@ -383,31 +383,62 @@ impl Catalog {
         if template_name_exists(&tx, &template.name_key(), None)? {
             return Err(CatalogError::CustomMetadataNameExists(template.name));
         }
-        for value in &template.values {
-            if custom_field_in_connection(&tx, value.field_id)?.is_none() {
-                return Err(CatalogError::CustomFieldNotFound(
-                    value.field_id.to_string(),
-                ));
-            }
-            mark_custom_field_referenced(&tx, value.field_id)?;
-        }
         tx.execute(
             "INSERT INTO custom_metadata_templates (id, name, name_key) VALUES (?1, ?2, ?3)",
             params![template.id.to_string(), template.name, template.name_key()],
         )?;
-        for value in &template.values {
-            tx.execute(
-                "INSERT INTO custom_metadata_template_values (template_id, field_id, value)
-                 VALUES (?1, ?2, ?3)",
-                params![
-                    template.id.to_string(),
-                    value.field_id.to_string(),
-                    value.value
-                ],
-            )?;
-        }
+        insert_template_values(&tx, &template)?;
         tx.commit()?;
         Ok(template)
+    }
+
+    /// Replace the name and the values of a template with the same ID. Photos do not change.
+    pub fn replace_custom_template(
+        &self,
+        template: &CustomMetadataTemplate,
+    ) -> Result<CustomMetadataTemplate, CatalogError> {
+        let template = template.normalized().map_err(invalid_custom)?;
+        let id = template.id.to_string();
+        let tx = self.write_transaction()?;
+        if template_name_exists(&tx, &template.name_key(), Some(template.id))? {
+            return Err(CatalogError::CustomMetadataNameExists(template.name));
+        }
+        let changed = tx.execute(
+            "UPDATE custom_metadata_templates SET name = ?2, name_key = ?3 WHERE id = ?1",
+            params![id, template.name, template.name_key()],
+        )?;
+        if changed == 0 {
+            return Err(CatalogError::CustomTemplateNotFound(id));
+        }
+        tx.execute(
+            "DELETE FROM custom_metadata_template_values WHERE template_id = ?1",
+            [id],
+        )?;
+        insert_template_values(&tx, &template)?;
+        tx.commit()?;
+        Ok(template)
+    }
+
+    /// Fill in values of a new photo that its metadata does not have. Fields that were deleted
+    /// since the import started are left out. Needs a transaction.
+    pub(crate) fn fill_new_photo(
+        &self,
+        id: ImageId,
+        values: &[(CustomFieldId, String)],
+    ) -> Result<(), CatalogError> {
+        for (field, value) in values {
+            if custom_field_in_connection(&self.conn, *field)?.is_none() {
+                continue;
+            }
+            let value = normalize_custom_field_value(value).map_err(invalid_custom)?;
+            mark_custom_field_referenced(&self.conn, *field)?;
+            self.conn.execute(
+                "INSERT INTO custom_field_values (image_id, field_id, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (image_id, field_id) DO NOTHING",
+                params![id.to_string(), field.to_string(), value],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn custom_template(
@@ -569,6 +600,25 @@ fn insert_custom_field(
             definition.name_key(),
         ],
     )?;
+    Ok(())
+}
+
+fn insert_template_values(
+    connection: &Connection,
+    template: &CustomMetadataTemplate,
+) -> Result<(), CatalogError> {
+    for value in &template.values {
+        let field = value.field_id;
+        if custom_field_in_connection(connection, field)?.is_none() {
+            return Err(CatalogError::CustomFieldNotFound(field.to_string()));
+        }
+        mark_custom_field_referenced(connection, field)?;
+        connection.execute(
+            "INSERT INTO custom_metadata_template_values (template_id, field_id, value)
+             VALUES (?1, ?2, ?3)",
+            params![template.id.to_string(), field.to_string(), value.value],
+        )?;
+    }
     Ok(())
 }
 
@@ -1250,6 +1300,7 @@ mod tests {
             metadata: crate::PhotoMetadata::default(),
             has_sidecar: true,
             has_own_description: false,
+            added_custom_values: Vec::new(),
             added_keywords: Vec::new(),
             added_edits: None,
             start: lumenark_core::StartingDetail::default(),

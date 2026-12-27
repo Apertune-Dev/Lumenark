@@ -22,6 +22,7 @@ use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::loupe::NOT_FOR_VIDEOS;
 use crate::library::view::removing::retain_pending_removals;
 use crate::settings::custom_fields::CustomFieldEditor;
+use crate::settings::custom_templates::CustomTemplateEditor;
 use crate::tasks::TaskResult;
 use crate::thumbnail_textures::ThumbnailTextures;
 
@@ -107,6 +108,7 @@ pub(crate) struct LibraryView {
     pub(crate) missing_count: usize,
     pub(crate) descriptions: DescriptionEditor,
     pub(crate) custom_field_editor: CustomFieldEditor,
+    pub(crate) custom_template_editor: CustomTemplateEditor,
     /// The comment thread of one selected photo.
     pub(crate) comments: CommentEditor,
     /// The smart folder whose rule is shown in the filter bar.
@@ -297,6 +299,7 @@ impl LibraryView {
             missing_count: 0,
             descriptions: DescriptionEditor::default(),
             custom_field_editor: CustomFieldEditor::default(),
+            custom_template_editor: CustomTemplateEditor::default(),
             comments: CommentEditor::default(),
             edited_rule: None,
             project_settings_dialog: None,
