@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, Utc};
 use eframe::egui;
-use lumenark_catalog::Catalog;
+use lumenark_catalog::{Catalog, needs_update};
 use lumenark_services::{
     BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport, RestoredAddOns,
     RestoredSettings,
@@ -28,6 +28,7 @@ pub(crate) struct BackupWindow {
     question: Option<Question>,
     is_backing_up: bool,
     is_restoring: bool,
+    updating: Updating,
     closing: Closing,
     /// Why there is no catalog.
     problem: Option<String>,
@@ -104,9 +105,20 @@ impl BackupWindow {
         self.is_open
             || self.question.is_some()
             || self.is_restoring
+            || !matches!(self.updating, Updating::No)
             || self.add_ons.is_some()
             || is_closing
     }
+}
+
+/// What happens before this version of the app changes the format of the catalog.
+#[derive(Default)]
+enum Updating {
+    #[default]
+    No,
+    BackingUp,
+    /// The backup failed for this reason, so the user decides.
+    Failed(String),
 }
 
 /// What happens before the app closes.
@@ -148,6 +160,89 @@ impl LumenarkApp {
             crate::app::backup_files(),
             &self.settings.backup,
         )
+    }
+
+    /// Open the catalog when the app starts. If this version changes its format, back it up first,
+    /// because older versions cannot open it afterwards.
+    pub(crate) fn start_catalog(&mut self, ctx: &egui::Context) {
+        let path = crate::app::default_catalog();
+        // If something else uses it, the backup waits longer. Opening it reports other problems.
+        let is_outdated = needs_update(&path).unwrap_or_else(|e| e.is_no_access());
+        if path.exists() && is_outdated {
+            self.backup_window.updating = Updating::BackingUp;
+            let backups = self.backups();
+            let work = move || backups.create_before_update();
+            let to_result = TaskResult::BackedUpBeforeUpdate;
+            self.tasks.run(ctx, work, to_result);
+        } else {
+            self.backup_window.updating = Updating::No;
+            self.open_catalog(ctx);
+        }
+    }
+
+    pub(crate) fn finish_backup_before_update(
+        &mut self,
+        ctx: &egui::Context,
+        result: Result<Option<BackupFile>, TaskError>,
+    ) {
+        match result {
+            Ok(backup) => {
+                self.open_updated_catalog(ctx);
+                if let Some(backup) = backup.filter(|_| self.catalog.is_some()) {
+                    let path = backup.path.display();
+                    self.show_status(format!(
+                        "The library was updated for this version. A backup is in {path}"
+                    ));
+                }
+            }
+            Err(e) => self.backup_window.updating = Updating::Failed(e.to_string()),
+        }
+    }
+
+    fn open_updated_catalog(&mut self, ctx: &egui::Context) {
+        self.backup_window.updating = Updating::No;
+        self.backup_window.files = None;
+        self.open_catalog(ctx);
+        // There was no catalog when the app started.
+        self.import.history.reload();
+        self.missing_files.check();
+    }
+
+    /// Render the progress of the backup before an update, or what to do if it failed. Returns
+    /// whether it is shown.
+    fn ui_updating(&mut self, ctx: &egui::Context) -> bool {
+        let reason = match &self.backup_window.updating {
+            Updating::No => return false,
+            Updating::BackingUp => {
+                ui_progress(ctx, "Backing up the library before it is updated…");
+                return true;
+            }
+            Updating::Failed(reason) => reason,
+        };
+        let (mut tries_again, mut continues, mut closes) = (false, false, false);
+        egui::Modal::new(egui::Id::unique("updating")).show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.heading("The library was not backed up");
+            ui.colored_label(ui.visuals().error_fg_color, reason);
+            ui.label(
+                "This version of Lumenark has to update your library. Older versions cannot open \
+                 it afterwards, and without a backup you cannot go back.",
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                tries_again = ui.button("Try again").clicked();
+                continues = ui.button("Update without backup").clicked();
+                closes = ui.button("Close Lumenark").clicked();
+            });
+        });
+        if tries_again {
+            self.start_catalog(ctx);
+        } else if continues {
+            self.open_updated_catalog(ctx);
+        } else if closes {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        true
     }
 
     /// Open the catalog. If that fails, show the backups.
@@ -441,7 +536,7 @@ impl LumenarkApp {
             ui_progress(ctx, "Restoring the catalog…");
             return;
         }
-        if self.ui_closing(ctx) {
+        if self.ui_updating(ctx) || self.ui_closing(ctx) {
             return;
         }
         if let Some(add_ons) = &self.backup_window.add_ons {

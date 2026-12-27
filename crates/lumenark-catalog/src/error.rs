@@ -79,7 +79,7 @@ pub enum CatalogError {
 
 impl CatalogError {
     /// Whether the catalog could not be reached, so that nothing is known about its content.
-    pub(crate) fn is_no_access(&self) -> bool {
+    pub fn is_no_access(&self) -> bool {
         use rusqlite::ErrorCode::{CannotOpen, DatabaseBusy, DatabaseLocked, PermissionDenied};
 
         match self {

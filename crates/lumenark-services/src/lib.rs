@@ -38,7 +38,7 @@ pub use app_folders::{IS_DEVELOPMENT, app_folders};
 pub use assistants::{AssistantChange, AssistantWatch};
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
-    RestoredSettings,
+    RestoredSettings, back_up_before_update,
 };
 pub use develop::{
     ChartSearch, ChartUse, CopiedAdjustments, CopiedEdits, CopiedRepairs, DevelopCommand,

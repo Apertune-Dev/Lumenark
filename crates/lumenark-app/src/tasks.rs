@@ -58,6 +58,7 @@ pub enum TaskResult {
     SimilarFound(Result<SimilarSearch, TaskError>),
     /// A new backup of the catalog.
     BackedUp(Result<BackupFile, TaskError>),
+    BackedUpBeforeUpdate(Result<Option<BackupFile>, TaskError>),
     BackupList(Result<Vec<BackupFile>, TaskError>),
     /// The catalog was replaced with a backup.
     Restored(Result<RestoreReport, TaskError>),

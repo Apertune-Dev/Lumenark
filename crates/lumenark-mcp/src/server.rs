@@ -10,7 +10,7 @@ use lumenark_catalog::{
 };
 use lumenark_core::{Flag, Folder, ImageId, Keyword, LayerId, Place};
 use lumenark_image::Renderer;
-use lumenark_services::{Library, ServiceError, builtin_presets};
+use lumenark_services::{Library, ServiceError, back_up_before_update, builtin_presets};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
@@ -467,6 +467,11 @@ impl LumenarkMcp {
         let path = normalize_path(path, false)?;
         normalize_options(&mut options)?;
         let locks = acquire_locks(&path, &options)?;
+        // The user can only go back to an older version of the app with a backup.
+        let backup = back_up_before_update(&path).map_err(McpError::Backup)?;
+        if let Some(backup) = backup {
+            tracing::info!(path = %backup.path.display(), "backed up the catalog before its update");
+        }
         let catalog = Catalog::open(&path)?;
         Self::build(catalog, options, locks)
     }

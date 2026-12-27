@@ -45,7 +45,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails. Layer templates can be imported and exported as versioned `.lumtemplate` files, with validation and automatic conflict renaming
 - **Masks:** gradients, brush, brightness range, color range, color wheel, subject by color, people, and the sky, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
-- **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings, presets, looks, camera and lens profiles, ICC files, and plugins, and restoring them
+- **Catalog:** edits are saved automatically, with virtual copies. Backups when closing, by hand, and before an update changes the catalog, with settings, presets, looks, camera and lens profiles, ICC files, and plugins, and restoring them
 - **Metadata editing:** title, caption, creator, copyright, location, and capture time of one or many photos.
   Creator and copyright can be filled in when importing, and new photos can get a preset and keywords
 - **Photo comments:** authored discussion threads of one variant in the Library, with add, edit, and
@@ -91,7 +91,7 @@ fallback. There is no release yet.
 | Perspective correction | Vertical and horizontal, automatic or by drawn lines, in the Crop tab | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-23-perspective/)) |
 | Black and white, vignette, and grain | In the Color and Detail tabs, for the whole photo or in layers | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-23-black-white-effects/)) |
 | Color range masks | Select colors with an eyedropper, and ignore noise in brightness and color ranges | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-23-color-range-mask/)) |
-| Catalog backups | Backups when closing and by hand, restoring, and help if the catalog is damaged | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-23-catalog-backup/)) |
+| Catalog backups | Backups when closing, by hand, and before a new version changes the format, restoring, and help if the catalog is damaged | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-23-catalog-backup/)) |
 | XMP metadata | Sidecars and XMP inside of photos are read when importing. Sidecars are written after changes if turned on, and saved or re-imported for selected photos on request. Exports contain all, none, or chosen metadata | 🔍 Implemented, needs checking by hand ([change](../openspec/changes/archive/2026-12-24-xmp-sidecars/)) |
 | Photo comments and Collaboration | Variant-scoped discussion threads with stable IDs, revisions, tombstones, deterministic catalog/XMP merges, fail-closed sidecar writes, active-comment exports, and a local OS-default identity excluded from profiles | 🔍 Implemented and covered by automated tests on Linux. Needs interactive hand testing on Linux, Windows, and macOS ([change](../openspec/changes/photo-comments-collaboration/)) |
 | Third-party develop import | Versioned Process-2012 global Lightroom/Camera Raw mappings with per-field reports, catalog-wins, confirmed re-import previews, and foreign-XMP preservation | 🔍 Implemented with synthetic fixtures; needs real-application and cross-platform hand testing ([change](../openspec/changes/third-party-develop-import/)) |

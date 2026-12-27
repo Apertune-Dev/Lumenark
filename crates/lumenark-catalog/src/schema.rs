@@ -602,6 +602,12 @@ pub fn check_supported(conn: &Connection) -> Result<(), CatalogError> {
     Ok(())
 }
 
+/// Whether an existing database is from an older version of the app, so that [`migrate`] would
+/// change it.
+pub fn is_outdated(conn: &Connection) -> Result<bool, CatalogError> {
+    Ok(check_version(conn)? < MIGRATIONS.len() as i64)
+}
+
 /// Read the schema version of an existing database.
 fn check_version(conn: &Connection) -> Result<i64, CatalogError> {
     let version = conn.query_row("SELECT version FROM schema_version", [], |row| row.get(0))?;
@@ -663,6 +669,14 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         apply(&conn, &[SCHEMA_V1], 0).unwrap();
         conn
+    }
+
+    #[test]
+    fn test_only_older_catalogs_are_outdated() {
+        let conn = v1_catalog();
+        assert!(is_outdated(&conn).unwrap());
+        migrate(&conn).unwrap();
+        assert!(!is_outdated(&conn).unwrap());
     }
 
     #[test]

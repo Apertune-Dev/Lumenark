@@ -22,6 +22,12 @@ pub fn check_catalog(path: &Path) -> Result<usize, CatalogError> {
     count_images(&conn)
 }
 
+/// Whether opening a catalog changes its format, so that older versions of the app cannot open it
+/// any more. This does not change it.
+pub fn needs_update(path: &Path) -> Result<bool, CatalogError> {
+    schema::is_outdated(&open_existing(path)?)
+}
+
 /// The number of images in a catalog file. This is fast, and finds hardly any damage.
 pub fn image_count(path: &Path) -> Result<usize, CatalogError> {
     count_images(&open_existing(path)?)

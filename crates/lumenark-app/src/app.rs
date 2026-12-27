@@ -345,7 +345,7 @@ impl LumenarkApp {
         };
 
         app.library.layer_templates = app.layer_templates.names();
-        app.open_catalog(&cc.egui_ctx);
+        app.start_catalog(&cc.egui_ctx);
         app.apply_screen();
         app.apply_soft_proof();
         use_starting_detail(app.settings.sharpens_new_raw);
@@ -419,6 +419,9 @@ impl LumenarkApp {
                 TaskResult::SimilarFound(result) => self.finish_finding_similar(result),
                 TaskResult::FilesFound(result) => self.finish_finding_files(ctx, result),
                 TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
+                TaskResult::BackedUpBeforeUpdate(result) => {
+                    self.finish_backup_before_update(ctx, result);
+                }
                 TaskResult::BackupList(result) => self.show_backup_list(result),
                 TaskResult::Restored(result) => self.finish_restore(ctx, result),
                 TaskResult::DescriptionsRead(result) => self.finish_reading_descriptions(result),
