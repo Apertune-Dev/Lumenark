@@ -356,13 +356,11 @@ impl LumenarkApp {
                 self.pick_hue(position);
                 ui.ctx().request_repaint();
             }
-        } else if self.mask_tools.tool.is_for_color() {
+        } else if self.mask_tools.tool == CanvasTool::PickGrey {
+            self.ui_pick_grey(ui, area, map);
+        } else if self.mask_tools.tool == CanvasTool::PickMixerColor {
             if let Some(position) = picked_position(ui, area, map) {
-                if self.mask_tools.tool == CanvasTool::PickGrey {
-                    self.pick_white_balance(position);
-                } else {
-                    self.pick_mixer_color(position);
-                }
+                self.pick_mixer_color(position);
                 ui.ctx().request_repaint();
             }
         } else if let Some((session, layer)) = self.session.as_mut().zip(self.selection.primary()) {
@@ -379,24 +377,6 @@ impl LumenarkApp {
                 }
                 Err(e) => self.show_error("Failed to edit mask", &e),
             }
-        }
-    }
-
-    fn pick_white_balance(&mut self, position: [f32; 2]) {
-        let layer = self.selection.primary();
-        let Some(session) = &mut self.session else {
-            return;
-        };
-        match session.pick_white_balance(position, layer) {
-            Ok(true) => {
-                self.mask_tools.tool = CanvasTool::None;
-                self.mark_edits_dirty();
-                self.show_status("White balance set");
-            }
-            Ok(false) => {
-                self.show_status("Too dark to see a color there. Click on a brighter gray");
-            }
-            Err(e) => self.show_error("Failed to pick white balance", &e),
         }
     }
 

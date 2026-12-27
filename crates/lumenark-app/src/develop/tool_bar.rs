@@ -12,7 +12,7 @@ use lumenark_services::ImageSession;
 
 const ICON: f32 = 18.0;
 /// The bar shows names next to the icons if it is at least this wide.
-const WIDTH_WITH_NAMES: f32 = 1705.0;
+const WIDTH_WITH_NAMES: f32 = 1770.0;
 
 /// The edge of a plaster from the bottom left to the top right.
 const PLASTER: [(f32, f32); 9] = [
@@ -44,6 +44,7 @@ pub enum Icon {
     Move,
     Crop,
     Repair,
+    Grey,
     Brush,
     Eraser,
     Linear,
@@ -97,7 +98,7 @@ impl LumenarkApp {
 
         let shortcuts = self.settings.shortcuts.clone();
         // (tool, icon, name, help, optional shortcut action)
-        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 9] = [
+        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 10] = [
             (
                 CanvasTool::None,
                 Icon::Move,
@@ -111,6 +112,13 @@ impl LumenarkApp {
                 "Repair",
                 "Remove dust, blemishes, and thin lines",
                 Some(ShortcutAction::ToolRepair),
+            ),
+            (
+                CanvasTool::PickGrey,
+                Icon::Grey,
+                "Gray",
+                "Click on something that should be neutral gray to set the white balance",
+                Some(ShortcutAction::ToolGrey),
             ),
             (
                 CanvasTool::Brush,
@@ -164,14 +172,14 @@ impl LumenarkApp {
         ];
         for (index, (tool, icon, name, help, action)) in tools.into_iter().enumerate() {
             // Tools for the whole photo, then those for layers.
-            if index == 2 {
+            if index == 3 {
                 ui.separator();
             }
             let mut help = help.to_string();
             if let Some(action) = action {
                 help = shortcuts.hint(&help, action);
             }
-            if index >= 2 {
+            if index >= 3 {
                 help += &format!(
                     ".\nAdds to the mask of the selected layer. If the background is \
                      selected, it creates a layer ({command}+Z removes it)."
@@ -394,6 +402,7 @@ impl Icon {
                 let tip = tip.map(|(x, y)| at(x, y)).to_vec();
                 painter.add(Shape::convex_polygon(tip, color, Stroke::NONE));
             }
+            Self::Grey => paint_grey(painter, rect, color),
             Self::Eraser => paint_eraser(painter, rect, stroke),
             Self::Linear => {
                 for (y, alpha) in [(3.0, 1.0), (7.0, 0.7), (11.0, 0.4), (15.0, 0.2)] {
@@ -576,6 +585,24 @@ impl Icon {
             _ => {}
         }
     }
+}
+
+/// A gray card: one half is filled, and the frame belongs to both.
+fn paint_grey(painter: &Painter, rect: Rect, color: Color32) {
+    let scale = rect.width() / 18.0;
+    let at = |x: f32, y: f32| rect.min + vec2(x, y) * scale;
+    painter.circle_stroke(at(9.0, 9.0), 7.0 * scale, Stroke::new(1.5_f32, color));
+    let half = (0..=16).map(|step| {
+        let angle = std::f32::consts::PI * (0.5 + step as f32 / 16.0);
+        at(9.0, 9.0) + Vec2::angled(angle) * 7.0 * scale
+    });
+    let half = half.collect();
+    painter.add(Shape::convex_polygon(
+        half,
+        color.gamma_multiply(0.6),
+        Stroke::NONE,
+    ));
+    painter.circle_filled(at(9.0, 9.0), 2.2 * scale, color);
 }
 
 /// A person with a frame around it.

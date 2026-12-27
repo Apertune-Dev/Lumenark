@@ -2,12 +2,14 @@ use std::sync::Arc;
 
 use flashraw::CameraProfile as ProfileData;
 use half::f16;
+use lumenark_core::{CameraProfile, EditGraph, ImageId, WhiteBalance};
 
 use super::*;
 use crate::camera_profile::CameraResponse;
 use crate::color::inverse;
 use crate::linear_image::LinearImage;
 use crate::look::Look;
+use crate::renderer::Renderer;
 
 const SIZE: [u32; 2] = [1200, 800];
 
@@ -192,6 +194,48 @@ fn test_profile_from_chart() {
     let exposure = made.exposure.unwrap();
     assert!((exposure - 1.0).abs() < 0.25, "{exposure}");
     assert!(made.white_balance.is_some() && !made.has_cast);
+}
+
+/// Picking a grey sees what the profile does to it.
+#[test]
+fn test_pick_grey_with_a_profile() {
+    let photo = photo_of(&tilted(), 0.5);
+    let reading = photo.read_color_chart(&tilted(), &LensCorrection::default());
+    let made = photo.chart_profile(&reading.unwrap().unwrap(), "Studio", None);
+    let mut profile = ProfileData::from_dcp(&made.unwrap().file).unwrap();
+    // A profile for another light, which gives greys a color.
+    let matrix = &mut profile.color_matrices[0].values;
+    matrix[..3].iter_mut().for_each(|value| *value *= 1.3);
+    profile.forward_matrices.clear();
+
+    let mut response = response();
+    response.embedded = Some(Arc::new(profile));
+    let mut look = Look::new(&[[0.0, 0.0], [1.0, 1.0]]).unwrap();
+    look.camera = Some(Arc::new(response));
+    let photo = Photo::new(photo.image().clone(), Some(look));
+    let mut graph = EditGraph::new(ImageId::new());
+    let [start, _, end, _] = tilted().outlines(true).unwrap()[MIDDLE_GREYS.start];
+    let place = [0, 1].map(|axis| (start[axis] + end[axis]) / 2.0);
+    let standard = photo.grey_sample(place, &graph, WhiteBalance::default());
+    graph.profile = CameraProfile::Embedded;
+    let before = photo.grey_sample(place, &graph, WhiteBalance::default());
+    let found = before.unwrap().white_balance.unwrap();
+    assert_ne!(Ok(found), standard.unwrap().white_balance);
+
+    graph.base.white_balance = found;
+    let rendered = Renderer::cpu()
+        .render_full(&photo, &graph)
+        .unwrap()
+        .to_rgba8();
+    let [x, y] = [0, 1].map(|axis| (place[axis] * SIZE[axis] as f32) as u32);
+    let mut sums = [0_u32; 3];
+    for (dx, dy) in (0..5).flat_map(|dy| (0..5).map(move |dx| (dx, dy))) {
+        let pixel = rendered.get_pixel(x + dx - 2, y + dy - 2).0;
+        sums = std::array::from_fn(|i| sums[i] + u32::from(pixel[i]));
+    }
+    let [red, green, blue] = sums.map(|sum| sum / 25);
+    let is_grey = red.abs_diff(green) <= 1 && green.abs_diff(blue) <= 1;
+    assert!(is_grey, "{red} {green} {blue}");
 }
 
 /// The profile stays as good, but the photo is less exact.

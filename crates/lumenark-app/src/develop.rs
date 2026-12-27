@@ -1,7 +1,7 @@
 //! The Develop module: editing the open photo.
 //!
 //! [`editor`] arranges it. [`canvas`] shows the photo, and [`preview`] keeps it up to date. Tools that work directly on it are
-//! [`mask_tools`] (with [`hue_wheel`] in the panel), [`crop_tool`], [`repair_tool`], and [`people_tool`], which are chosen in the
+//! [`mask_tools`] (with [`hue_wheel`] in the panel), [`crop_tool`], [`repair_tool`], [`grey_picker`], and [`people_tool`], which are chosen in the
 //! [`tool_bar`]. The panels beside it are in [`tabs`]: [`adjustments_panel`], [`layers_panel`],
 //! [`lens_panel`], and [`look_panel`] (with [`color_chart`]). Below it is the [`filmstrip`].
 
@@ -17,6 +17,7 @@ pub mod editor;
 pub mod filmstrip;
 pub mod focus_mode;
 pub mod focus_points;
+pub mod grey_picker;
 pub mod histogram;
 pub mod hue_wheel;
 pub mod layer_templates;

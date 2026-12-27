@@ -27,6 +27,7 @@ mod gain_map;
 mod glow;
 mod gpu;
 mod grade;
+mod grey;
 mod hdr;
 mod hdr_file;
 mod heif;
@@ -84,6 +85,7 @@ pub use error::ImageError;
 pub use gain_map::GainMap;
 pub use gpu::GpuRenderer;
 pub use grade::{hue_color, wheel_place};
+pub use grey::{GreyProblem, GreySample};
 pub use histogram::Histogram;
 pub use lens::{
     Lens, LensDatabase, LensImportReport, LensMove, MAX_IMPORT_NODES, Shot,

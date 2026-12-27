@@ -42,6 +42,7 @@ pub enum ShortcutAction {
     ToolCrop,
     ToolBrush,
     ToolRepair,
+    ToolGrey,
     // Library
     ShowGrid,
     ShowLoupe,
@@ -117,6 +118,7 @@ impl ShortcutAction {
         Self::ToolCrop,
         Self::ToolBrush,
         Self::ToolRepair,
+        Self::ToolGrey,
         Self::ShowGrid,
         Self::ShowLoupe,
         Self::ComparePhotos,
@@ -177,6 +179,7 @@ impl ShortcutAction {
             Self::ToolCrop => "Crop tool",
             Self::ToolBrush => "Brush tool",
             Self::ToolRepair => "Repair tool",
+            Self::ToolGrey => "Pick neutral gray",
             Self::ShowGrid => "Grid",
             Self::ShowLoupe => "Loupe",
             Self::ComparePhotos => "Compare two photos",
@@ -220,7 +223,8 @@ impl ShortcutAction {
             | Self::ToolCursor
             | Self::ToolCrop
             | Self::ToolBrush
-            | Self::ToolRepair => "Tools",
+            | Self::ToolRepair
+            | Self::ToolGrey => "Tools",
             Self::ShowBefore
             | Self::ToggleCompare
             | Self::ToggleFilmstrip
@@ -290,6 +294,7 @@ impl ShortcutAction {
             | Self::ToolCrop
             | Self::ToolBrush
             | Self::ToolRepair
+            | Self::ToolGrey
             | Self::ShowBefore
             | Self::ToggleCompare
             | Self::ToggleFilmstrip
@@ -570,6 +575,7 @@ fn default_binding(action: ShortcutAction) -> Option<KeyBinding> {
         ShortcutAction::ToolCrop => KeyBinding::new(Key::C),
         ShortcutAction::ToolBrush => KeyBinding::new(Key::B),
         ShortcutAction::ToolRepair => KeyBinding::new(Key::Q),
+        ShortcutAction::ToolGrey => KeyBinding::new(Key::W),
         ShortcutAction::SelectAll => KeyBinding::primary(Key::A),
         ShortcutAction::OpenPhoto => KeyBinding::new(Key::Enter),
         ShortcutAction::Rating0 => KeyBinding::new(Key::Num0),
