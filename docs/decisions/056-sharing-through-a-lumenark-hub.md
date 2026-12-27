@@ -16,8 +16,9 @@ that users run themselves, with galleries and a log of changes for projects.
    to this computer. This is the rule of ADR-054
 4. **Published photos are normal exports**, with the watermark and the choice of metadata
 5. **Feedback of visitors is separate from the user's data** until they take over a value
-6. **The sync never decides about conflicts, and never deletes originals.** Edits of others are steps in the history. Files from
-   others are copies in a folder of their own, which the app may remove
+6. **The sync never decides about conflicts, and never deletes photos that the user added.** Edits of others are steps in the
+   history. Files from others are copies in a folder of their own and are kept. Another member can only delete them if the
+   owner of the project turned on *Delete files for everyone*
 7. **An edit graph is synced as a whole**, with its version. Edits of a newer version are kept and not replaced
 
 ## Rationale
