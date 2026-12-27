@@ -21,7 +21,7 @@ pub struct Description {
 }
 
 /// A text of a [`Description`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DescriptionText {
     Title,
     Caption,

@@ -10,6 +10,7 @@ use lumenark_core::{
 };
 
 use super::Library;
+use super::custom_fields::CustomFields;
 
 impl Library {
     /// The models of all cameras in the library, by name.
@@ -153,7 +154,9 @@ struct Condition<'a> {
     /// Whether to show only photos that are not in `members`.
     is_inverted: bool,
     filter: &'a PhotoFilter,
-    /// Each word in lower case, and the photos with a keyword that contains it.
+    custom_fields: &'a CustomFields,
+    /// Each word in lower case, and the photos with a keyword or a custom field whose name contains
+    /// it.
     words: Vec<(String, HashSet<ImageId>)>,
     camera: String,
     lens: String,
@@ -161,7 +164,7 @@ struct Condition<'a> {
 }
 
 impl<'a> Condition<'a> {
-    fn new(library: &Library, today: NaiveDate, place: Place, filter: &'a PhotoFilter) -> Self {
+    fn new(library: &'a Library, today: NaiveDate, place: Place, filter: &'a PhotoFilter) -> Self {
         let words = filter.text.split_whitespace().map(|word| {
             let word = word.to_lowercase();
             let keywords = library.keywords.iter();
@@ -169,7 +172,9 @@ impl<'a> Condition<'a> {
                 .filter(|keyword| keyword.name.to_lowercase().contains(&word))
                 .map(|keyword| keyword.id)
                 .collect();
-            (word, library.with_keyword(&found))
+            let mut photos = library.with_keyword(&found);
+            photos.extend(library.custom_fields.photos_with_name(&word));
+            (word, photos)
         });
         let last_days = filter
             .last_days
@@ -183,6 +188,7 @@ impl<'a> Condition<'a> {
             },
             is_inverted: place == Place::Unsorted,
             filter,
+            custom_fields: &library.custom_fields,
             words: words.collect(),
             camera: filter.camera.trim().to_lowercase(),
             lens: filter.lens.trim().to_lowercase(),
@@ -231,7 +237,8 @@ impl<'a> Condition<'a> {
                 return true;
             }
             let texts = DescriptionText::ALL.map(|text| image.description.text(text));
-            let texts = [&[&*image.filename], &texts[..]].concat();
+            let mut texts = [&[&*image.filename], &texts[..]].concat();
+            texts.extend(self.custom_fields.texts(image.id));
             // On its own line, so that no word is found in two of them.
             let texts = texts.join("\n").to_lowercase();
             self.words

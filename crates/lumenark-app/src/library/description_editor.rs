@@ -1,4 +1,5 @@
-//! Fields for the title, caption, creator, copyright, and location of the selected photos.
+//! Fields for the title, caption, creator, copyright, location, and custom metadata of the selected
+//! photos.
 //!
 //! A change is stored when the user leaves the field, for the photos it was made for.
 
@@ -7,22 +8,25 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui;
 use lumenark_catalog::Catalog;
-use lumenark_core::{DescriptionText, ImageId, format_location, parse_location};
+use lumenark_core::{CustomFieldId, DescriptionText, ImageId, format_location, parse_location};
 use lumenark_services::{Library, read_missing_descriptions};
 
 use crate::app::LumenarkApp;
 use crate::library::sidebar::ui_confirm;
 use crate::library::view::photo_count;
+use crate::settings::window::SettingsPage;
 use crate::tasks::{TaskError, TaskResult};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Field {
     Text(DescriptionText),
     Location,
+    Custom(CustomFieldId),
 }
 
 impl Field {
-    const ALL: [Self; 5] = [
+    /// Those that all libraries have.
+    const FIXED: [Self; 5] = [
         Self::Text(DescriptionText::Title),
         Self::Text(DescriptionText::Caption),
         Self::Text(DescriptionText::Creator),
@@ -30,16 +34,31 @@ impl Field {
         Self::Location,
     ];
 
-    fn name(self) -> &'static str {
+    fn name(self, library: &Library) -> String {
         match self {
-            Self::Text(text) => text.name(),
-            Self::Location => "GPS",
+            Self::Text(text) => text.name().into(),
+            Self::Location => "GPS".into(),
+            Self::Custom(id) => {
+                let field = library.custom_fields().iter().find(|field| field.id == id);
+                field.map_or_else(|| "Custom field".into(), |field| field.label())
+            }
+        }
+    }
+
+    /// The name inside of a sentence.
+    fn name_in_text(self, library: &Library) -> String {
+        match self {
+            Self::Text(text) => text.name().to_lowercase(),
+            Self::Location => "GPS location".into(),
+            Self::Custom(_) => format!("“{}”", self.name(library)),
         }
     }
 }
 
 struct Entry {
     field: Field,
+    name: String,
+    name_in_text: String,
     /// What the user sees and types.
     text: String,
     /// What the photos have. Empty if they differ.
@@ -76,14 +95,18 @@ impl DescriptionEditor {
             return;
         }
         let old = std::mem::take(&mut self.entries);
-        self.entries = Field::ALL
+        let custom = library.custom_fields().iter();
+        self.entries = Field::FIXED
             .into_iter()
+            .chain(custom.map(|field| Field::Custom(field.id)))
             .map(|field| {
                 let (stored, is_mixed) = stored_value(library, ids, field);
                 let typed = old.iter().find(|entry| is_same && entry.field == field);
                 let typed = typed.filter(|entry| entry.text != entry.stored);
                 Entry {
                     field,
+                    name: field.name(library),
+                    name_in_text: field.name_in_text(library),
                     text: typed.map_or_else(|| stored.clone(), |entry| entry.text.clone()),
                     stored,
                     is_mixed,
@@ -112,13 +135,13 @@ impl DescriptionEditor {
     fn ui(&mut self, ui: &mut egui::Ui) -> Option<Change> {
         let mut change = None;
         for entry in &mut self.entries {
-            let name = entry.field.name();
+            let name = entry.name.as_str();
             ui.horizontal(|ui| {
                 ui.weak(name);
                 if (entry.is_mixed || !entry.stored.is_empty())
                     && ui
                         .small_button("✖")
-                        .on_hover_text(format!("Remove the {}", lower(name)))
+                        .on_hover_text(format!("Remove the {}", entry.name_in_text))
                         .clicked()
                 {
                     entry.text.clone_from(&entry.stored);
@@ -129,7 +152,9 @@ impl DescriptionEditor {
                     });
                 }
             });
-            let field = if entry.field == Field::Text(DescriptionText::Caption) {
+            let is_caption = entry.field == Field::Text(DescriptionText::Caption);
+            // Other programs can write more than one line into custom fields.
+            let field = if is_caption || entry.stored.contains('\n') {
                 egui::TextEdit::multiline(&mut entry.text).desired_rows(2)
             } else {
                 egui::TextEdit::singleline(&mut entry.text)
@@ -137,10 +162,10 @@ impl DescriptionEditor {
             let hint = match (entry.is_mixed, entry.field) {
                 (true, _) => "Different values",
                 (false, Field::Location) => "Like 48.505, 2.26",
-                (false, Field::Text(_)) => "",
+                (false, Field::Text(_) | Field::Custom(_)) => "",
             };
             let field = field
-                .id_salt(name)
+                .id_salt(entry.field)
                 .hint_text(hint)
                 .desired_width(f32::INFINITY);
             let response = ui.add(field);
@@ -160,20 +185,12 @@ impl DescriptionEditor {
     }
 }
 
-/// Like in a sentence, except for abbreviations.
-fn lower(name: &str) -> String {
-    if name == "GPS" {
-        "GPS location".into()
-    } else {
-        name.to_lowercase()
-    }
-}
-
 /// The value of all photos, and whether they have different ones.
 fn stored_value(library: &Library, ids: &[ImageId], field: Field) -> (String, bool) {
     let mut values = ids.iter().filter_map(|id| {
         let description = &library.image(*id)?.description;
         Some(match field {
+            Field::Custom(field) => library.custom_value(*id, field).to_string(),
             Field::Text(text) => description.text(text).to_string(),
             Field::Location => description
                 .location
@@ -196,6 +213,11 @@ impl LumenarkApp {
         library.descriptions.load(&library.library, ids);
         if let Some(change) = library.descriptions.ui(ui) {
             self.ask_or_change_description(change);
+        }
+        let hint = "Add fields for other information, such as a client or a job number";
+        let button = ui.small_button("Custom fields…").on_hover_text(hint);
+        if button.clicked() {
+            self.settings_window.open(Some(SettingsPage::Metadata));
         }
 
         let template = &self.settings.description_template;
@@ -256,6 +278,9 @@ impl LumenarkApp {
                 let location = parse_location(value);
                 self.change_library(|library, catalog| library.set_location(catalog, ids, location))
             }
+            Field::Custom(field) => self.change_library(|library, catalog| {
+                library.set_custom_value(catalog, ids, *field, value)
+            }),
         };
         if result.is_some() {
             for entry in &mut self.library.descriptions.entries {
@@ -265,7 +290,7 @@ impl LumenarkApp {
                     entry.stored.clone_from(value);
                 }
             }
-            let name = field.name();
+            let name = field.name(&self.library.library);
             self.show_status(format!("{name} changed: {}", photo_count(ids.len())));
         }
     }
@@ -275,7 +300,8 @@ impl LumenarkApp {
         let Some(change) = &self.library.descriptions.question else {
             return;
         };
-        let (name, count) = (lower(change.field.name()), photo_count(change.ids.len()));
+        let name = change.field.name_in_text(&self.library.library);
+        let count = photo_count(change.ids.len());
         let (verb, title) = if change.value.trim().is_empty() {
             ("Remove", format!("Remove the {name} of {count}?"))
         } else {

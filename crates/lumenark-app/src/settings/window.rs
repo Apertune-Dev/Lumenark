@@ -133,6 +133,9 @@ pub(crate) fn next_title(ui: &mut egui::Ui, text: &str) {
 impl LumenarkApp {
     /// Render the settings if they are open.
     pub(crate) fn ui_settings(&mut self, ctx: &egui::Context) {
+        if !self.settings_window.shows(SettingsPage::Metadata) {
+            self.finish_custom_fields();
+        }
         if !self.settings_window.is_open {
             return;
         }
@@ -200,6 +203,8 @@ impl LumenarkApp {
             SettingsPage::Metadata => {
                 title(ui, "Creator and copyright");
                 self.ui_template_settings(ui);
+                next_title(ui, "Custom fields");
+                self.ui_custom_fields(ui);
                 next_title(ui, "XMP sidecars");
                 self.ui_sidecar_settings(ui);
             }

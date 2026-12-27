@@ -10,6 +10,8 @@ use crate::error::CoreError;
 use crate::image_ref::ImageId;
 use crate::library::FolderId;
 
+/// The namespace of fields that the user creates in the application.
+pub const USER_NAMESPACE: &str = "user";
 pub const MAX_CUSTOM_FIELD_NAME_CHARS: usize = 128;
 pub const MAX_CUSTOM_FIELD_NAMESPACE_CHARS: usize = 64;
 pub const MAX_CUSTOM_FIELD_VALUE_CHARS: usize = 4096;
@@ -155,6 +157,16 @@ impl CustomFieldDefinition {
             return Err(invalid("only text custom fields are supported yet"));
         }
         Ok(normalized)
+    }
+
+    /// The name as it is shown. Fields from elsewhere can have the same name as one of the user, so
+    /// it contains their namespace.
+    pub fn label(&self) -> String {
+        if self.namespace_key() == USER_NAMESPACE {
+            self.name.clone()
+        } else {
+            format!("{} ({})", self.name, self.namespace)
+        }
     }
 
     pub fn name_key(&self) -> String {

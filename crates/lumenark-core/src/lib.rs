@@ -63,8 +63,8 @@ pub use custom_metadata::{
     CustomFieldValueChange, CustomFieldValueUpdate, CustomFieldValues, CustomMetadataField,
     CustomMetadataImportReport, CustomMetadataIssue, CustomMetadataIssueKind,
     CustomMetadataTemplate, CustomTemplateId, CustomTemplateValue, MAX_CUSTOM_FIELD_NAME_CHARS,
-    MAX_CUSTOM_FIELD_NAMESPACE_CHARS, MAX_CUSTOM_FIELD_VALUE_CHARS, normalize_custom_field_value,
-    render_custom_template_value,
+    MAX_CUSTOM_FIELD_NAMESPACE_CHARS, MAX_CUSTOM_FIELD_VALUE_CHARS, USER_NAMESPACE,
+    normalize_custom_field_value, render_custom_template_value,
 };
 pub use description::{
     Description, DescriptionTemplate, DescriptionText, format_location, is_same_location,
