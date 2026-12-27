@@ -301,13 +301,11 @@ impl LumenarkApp {
 
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             if ui
-                .button("Export…")
-                .on_hover_text("Queue the open photo for export")
+                .button("Export")
+                .on_hover_text("Add the open photo to the export queue")
                 .clicked()
-                && let Some(session) = &self.session
             {
-                let id = session.image_ref().id;
-                self.queue_export(vec![id], None);
+                self.add_open_photo_to_export();
             }
         });
     }

@@ -1,6 +1,6 @@
 //! The Export module: one place for exporting one photo or many.
 //!
-//! Photos arrive through a queue: an export action in Develop queues the
+//! Photos arrive through a queue: an export action in Develop adds the
 //! open photo, and one in the Library queues the selection. The module
 //! shows the queue, the export settings, and the builtin presets.
 //! [`crate::export::run`] runs the export.
@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, pos2, vec2};
 use lumenark_core::{
-    ColorSpace, ExportColor, ImageFormat, ImageId, MetadataChoice, Place, PrinterProfile,
+    ColorSpace, ExportColor, FolderId, ImageFormat, ImageId, MetadataChoice, Place, PrinterProfile,
     RenderingIntent, ResizeTarget, SharpenPreset,
 };
 use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy};
@@ -73,30 +73,15 @@ impl LumenarkApp {
             self.set_module(Module::Export);
             return;
         }
-        let session = self.session.as_ref().map(|session| session.image_ref());
-        let queued = |id: ImageId| {
-            let catalog = self.catalog.as_ref();
-            let stored = catalog.and_then(|catalog| catalog.get_image(id).ok());
-            match (&stored, session) {
-                (Some((image, _)), _) => QueuedPhoto::new(image),
-                (None, Some(image)) if image.id == id => QueuedPhoto::new(image),
-                _ => QueuedPhoto::unknown(id),
-            }
-        };
-        let queue = ids.into_iter().map(queued).collect();
-        let library = &self.library;
-        let project = library.library.project_for_place(&library.place);
-        let project = project.map(|project| project.id);
-        let replaced = self.export_state.left_over();
-        let place = match library.place {
-            Place::Folder(id) => Some(id),
-            _ => None,
-        };
+        let is_dropped = |photo: &&QueuedPhoto| !ids.contains(&photo.id);
+        let dropped = self.export_state.unfinished().filter(is_dropped).count();
+        let queue = ids.iter().map(|id| self.queued_photo(*id)).collect();
+        let (project, place) = self.export_place();
         self.export_state.set_queue(queue, project, place);
-        if replaced > 0 {
-            let count = photo_count(replaced);
+        if dropped > 0 {
+            let count = photo_count(dropped);
             self.show_status(format!(
-                "{count} left from the last export: not queued any more"
+                "{count} from before, without a file yet: not queued any more"
             ));
         }
         self.set_module(Module::Export);
@@ -107,6 +92,50 @@ impl LumenarkApp {
                 "The export preset \"{name}\" of the project does not exist any more"
             ));
         }
+    }
+
+    fn queued_photo(&self, id: ImageId) -> QueuedPhoto {
+        let catalog = self.catalog.as_ref();
+        let stored = catalog.and_then(|catalog| catalog.get_image(id).ok());
+        let session = self.session.as_ref().map(|session| session.image_ref());
+        match (&stored, session) {
+            (Some((image, _)), _) => QueuedPhoto::new(image),
+            (None, Some(image)) if image.id == id => QueuedPhoto::new(image),
+            _ => QueuedPhoto::unknown(id),
+        }
+    }
+
+    /// The project and the virtual folder that photos are queued from.
+    fn export_place(&self) -> (Option<FolderId>, Option<FolderId>) {
+        let library = &self.library;
+        let project = library.library.project_for_place(&library.place);
+        let place = match library.place {
+            Place::Folder(id) => Some(id),
+            _ => None,
+        };
+        (project.map(|project| project.id), place)
+    }
+
+    /// Add the photo that is open in Develop to the queue, and stay there.
+    pub(crate) fn add_open_photo_to_export(&mut self) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let photo = self.queued_photo(session.image_ref().id);
+        let label = photo.label.clone();
+        let (project, place) = self.export_place();
+        let text = if self.export_state.add(photo, project, place) {
+            let count = photo_count(self.export_state.unfinished().count());
+            let note = if self.export_state.project == project {
+                ""
+            } else {
+                ". The project of the first photo decides the watermark"
+            };
+            format!("{label} added to the export queue: {count}{note}")
+        } else {
+            format!("{label} is in the export queue already")
+        };
+        self.show_status(text);
     }
 
     /// Whether there is anything to export: queued photos, or those that would be queued.
@@ -121,29 +150,32 @@ impl LumenarkApp {
         self.session.is_some()
     }
 
-    /// Switch to the Export module. If the queue is empty, it gets the photos that are selected
-    /// in the Library, or the one that is open in Develop.
+    /// Switch to the Export module. If no photo waits in the queue, it gets the photos that are
+    /// selected in the Library, or the one that is open in Develop.
     pub(crate) fn open_export(&mut self) {
         if self.module == Module::Export {
             return;
         }
-        if !self.export_state.queue().is_empty() {
-            let left_over = self.export_state.left_over();
-            if left_over > 0 {
-                // The user may expect the selected photos instead.
-                self.show_status(format!(
-                    "{} left from the last export. Clear the queue to export others",
-                    photo_count(left_over)
-                ));
+        if self.export_state.is_done() {
+            if self.module == Module::Library {
+                let mut ids = self.library.selected();
+                ids.retain(|id| !self.library.is_missing(*id) && !self.library.is_video(*id));
+                if !ids.is_empty() {
+                    return self.export_from_library(ids);
+                }
+            } else if let Some(session) = &self.session {
+                return self.queue_export(vec![session.image_ref().id], None);
             }
-            self.set_module(Module::Export);
-        } else if self.module == Module::Library {
-            let mut ids = self.library.selected();
-            ids.retain(|id| !self.library.is_missing(*id) && !self.library.is_video(*id));
-            self.export_from_library(ids);
-        } else if let Some(session) = &self.session {
-            self.queue_export(vec![session.image_ref().id], None);
         }
+        let left_over = self.export_state.left_over();
+        if left_over > 0 {
+            // The user may expect the selected photos instead.
+            self.show_status(format!(
+                "{} left from the last export. Clear the queue to export others",
+                photo_count(left_over)
+            ));
+        }
+        self.set_module(Module::Export);
     }
 
     /// Queue photos with the export preset of the current project.
