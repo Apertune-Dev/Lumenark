@@ -1071,6 +1071,7 @@ mod tests {
         current.geometry.quarter_turns = 1;
         setup.catalog.update_edit_graph(id, &current).unwrap();
         let save = HistorySave {
+            based_on: None,
             graph: &current,
             position: 1,
             new_entries: &[(1, None, current.clone())],

@@ -46,6 +46,9 @@ pub enum CatalogError {
     #[error("The catalog is damaged: {0}")]
     Damaged(String),
 
+    #[error("The photo was edited somewhere else at the same time")]
+    EditedElsewhere,
+
     #[error("The catalog is in use")]
     InUse,
 

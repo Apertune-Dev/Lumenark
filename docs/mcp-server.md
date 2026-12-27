@@ -10,30 +10,47 @@ Their exact scope and follow-up phases are recorded in
 [`openspec/changes/archive/2026-12-25-mcp-server-phase4/`](../openspec/changes/archive/2026-12-25-mcp-server-phase4/);
 the current project status is in [`docs/roadmap.md`](roadmap.md).
 
-## Run the headless server
+## Connect an assistant
+
+**Settings > AI > Assistants** in the app shows what to add to the settings of an assistant, with the right path:
+
+```json
+{ "mcpServers": { "lumenark": { "command": "/path/to/lumenark", "args": ["mcp"] } } }
+```
+
+`lumenark mcp` is the server. It opens no window and uses the catalog of the app, which must have been started once.
+`lumenark-mcp --catalog <path>` is the same server without a user interface, for computers without a screen:
 
 ```bash
+cargo run -p lumenark-app -- mcp
 cargo run -p lumenark-mcp -- --catalog /path/to/catalog.lumcat
 ```
 
-Stdout carries MCP messages; logs go to stderr. Set `RUST_LOG=debug` for more
-logs. Before opening or migrating the catalog, the process canonicalizes
+Stdout carries MCP messages; logs go to stderr. Set `RUST_LOG=debug` for more logs.
+
+## Use the app at the same time
+
+The app and one server can use a catalog at the same time, and either can start or end first
+([ADR-055](decisions/055-the-app-and-the-mcp-server-share-the-catalog.md)):
+
+- The server sees ratings, edits, new photos, and presets of the app with the next request
+- The app shows changes by an assistant after about a second, also for the open photo, where they can be undone
+- If both edit a photo at the same time, the edits of the user are the current ones, and those of the assistant stay in the history. If
+  the user was faster, the assistant gets the error "The photo was edited somewhere else at the same time" and can try again
+- After a restored backup, the server uses the restored catalog
+
+Before opening or migrating the catalog, the process canonicalizes
 existing paths (or canonical parents plus filenames for new files) and acquires
 advisory locks for the catalog and configured settings/preset files. Existing
 files use platform-identity lock files in Lumenark's user cache, so both symlink
 and hard-link aliases converge on one lock. New files use normalized `.lock`
 path sidecars. The same normalized paths are used for I/O. Locks are held until
-shutdown, and a second headless server using those files is refused.
-**Use one writer for a catalog at a time.** The locks coordinate headless MCP
-processes only; they do not control the desktop or arbitrary other programs.
-Close the desktop and every non-cooperating writer before starting this server.
-The headless server intentionally owns its in-memory library and does not watch
-for external changes. Desktop participation or optimistic concurrency/reload is
-a follow-up.
+shutdown, and a second MCP server using those files is refused. The locks only
+coordinate MCP servers, not the app.
 
 | Option | Meaning |
 |---|---|
-| `--catalog <path>` | Catalog to open; required |
+| `--catalog <path>` | Catalog to open; defaults to the one of the app for `lumenark mcp`, required for `lumenark-mcp` |
 | `--settings <path>` | Headless MCP settings JSON; defaults to `mcp-settings.json` in Lumenark's user configuration directory |
 | `--develop-presets <path>` | Develop preset JSON; defaults to the desktop's `presets.json` |
 | `--export-presets <path>` | Export preset JSON; defaults to the desktop's `export-presets.json` |
@@ -350,9 +367,8 @@ evidence that an AI analysis or background export actually ran.
 No tool deletes an original, overwrites an original, removes an import source,
 or exposes arbitrary filesystem deletion. `develop_export_render` returns image
 pixels only; it does not write to an export destination. Export/import background
-jobs that a client starts and AI tools are not registered as placeholders. Desktop embedding, shared
-desktop/MCP state, Streamable HTTP, authentication, remote-write confirmation,
-secret storage, desktop participation in file ownership (or optimistic
-concurrency/reload), the app-visible audit viewer, and automatic legacy
+jobs that a client starts and AI tools are not registered as placeholders. More than one
+server for a catalog, Streamable HTTP, authentication, remote-write confirmation,
+secret storage, the app-visible audit viewer, and automatic legacy
 camera/lens metadata backfill remain follow-up work. See the Phase 2 through
 Phase 4 proposals and [`docs/roadmap.md`](roadmap.md) for the current boundaries.

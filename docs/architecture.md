@@ -82,7 +82,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-heif` | Reads HEIC and AVIF files. AVIF pixels, and HEIC on Linux, come from the system libheif (ADR-048) | Exists |
 | `lumenark-ai` | AI provider trait, registry, Ollama, hosted providers, and the list of models that can be downloaded. Local ONNX models run in `lumenark-services` | Exists |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets. In `lumenark-image` and `lumenark-services` until then | Planned |
-| `lumenark-mcp` | Reusable MCP server frontend (rmcp), currently headless stdio | Exists |
+| `lumenark-mcp` | MCP server (rmcp) over stdio. Part of the app as `lumenark mcp`, and a program of its own | Exists |
 | `lumenark-cli` | Headless CLI frontend | Planned |
 
 **Dependency rule:** frontends → services → capability crates → core. A crate
@@ -241,9 +241,10 @@ typed and raw custom render requests, measures exact JSON-RPC response frames,
 and closes ambiguous or unechoable sessions instead of emitting an oversized or
 invalid frame.
 
-Desktop embedding must share the desktop's state owner rather than opening an
-independent catalog/library, and non-cooperating writers must stay closed until
-ownership or optimistic concurrency is shared. Export/import/AI tools, HTTP
+The app and the server are separate processes with the same catalog (ADR-055), and `lumenark mcp`
+starts the server from the program of the app. `History::save` fails instead of replacing edits that
+another process saved, the server reloads the library when SQLite reports other changes, and the app
+follows the audit log with `AssistantWatch`. Export/import/AI tools, HTTP
 authentication, remote confirmation, and the app-visible audit viewer are
 follow-up phases. See `docs/mcp-server.md`, `docs/roadmap.md`, and
 `openspec/specs/mcp-server/spec.md`.

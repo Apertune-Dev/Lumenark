@@ -22,6 +22,7 @@ use crate::app::paths::{
     export_presets_path, import_presets_path, lens_profiles_path, looks_path, plugins_path,
     presets_path, settings_path, settings_profiles_path, themes_path, thumbnail_path,
 };
+use crate::assistants::{Assistants, is_edited_elsewhere};
 use crate::backup_window::BackupWindow;
 use crate::controls::{Segment, segments};
 use crate::develop::adjustments_panel::AdjustmentTools;
@@ -99,6 +100,7 @@ pub struct LumenarkApp {
     pub(crate) tether: Tether,
     pub(crate) backup_window: BackupWindow,
     pub(crate) sidecars: SidecarWriter,
+    pub(crate) assistants: Assistants,
     pub(crate) missing_files: MissingFiles,
     pub(crate) similar: SimilarPhotos,
     pub(crate) description_reader: DescriptionReader,
@@ -251,6 +253,7 @@ impl LumenarkApp {
             tether: Tether::default(),
             backup_window: BackupWindow::default(),
             sidecars: SidecarWriter::default(),
+            assistants: Assistants::default(),
             missing_files: MissingFiles::default(),
             similar: SimilarPhotos::default(),
             description_reader: DescriptionReader::default(),
@@ -342,7 +345,7 @@ impl LumenarkApp {
         };
 
         app.library.layer_templates = app.layer_templates.names();
-        app.open_catalog();
+        app.open_catalog(&cc.egui_ctx);
         app.apply_screen();
         app.apply_soft_proof();
         use_starting_detail(app.settings.sharpens_new_raw);
@@ -565,11 +568,26 @@ impl LumenarkApp {
         if self.unsaved_edits
             && let (Some(catalog), Some(session)) = (&self.catalog, &mut self.session)
         {
-            session.save(catalog)?;
+            let result = session.save(catalog);
+            let has_others = result.as_ref().is_err_and(is_edited_elsewhere);
+            if has_others {
+                session.save_after_others(catalog)?;
+            } else {
+                result?;
+            }
             self.library.thumbnails.invalidate(session.image_ref().id);
             self.unsaved_edits = false;
+            if has_others {
+                self.show_status(
+                    "An assistant edited this photo as well. Its edits are in the history",
+                );
+            }
         }
         Ok(())
+    }
+
+    pub(crate) fn has_unsaved_edits(&self) -> bool {
+        self.unsaved_edits
     }
 
     /// Save after an edit. If that fails, tell the user and try again later.
@@ -892,6 +910,7 @@ impl eframe::App for LumenarkApp {
 
         self.follow_keyboard_zoom(ctx);
         self.handle_finished_tasks(ctx);
+        self.handle_assistants(ctx);
         self.handle_tethering(ctx);
         self.handle_watched_photos(ctx);
 

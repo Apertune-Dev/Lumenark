@@ -235,7 +235,11 @@ impl LumenarkApp {
             }
             SettingsPage::Backup => self.ui_backup_page(ui),
             SettingsPage::Codecs => self.ui_codecs_page(ui),
-            SettingsPage::Ai => self.ui_ai_settings(ui),
+            SettingsPage::Ai => {
+                self.ui_ai_settings(ui);
+                ui.separator();
+                self.ui_assistant_settings(ui);
+            }
             SettingsPage::Plugins => self.ui_plugins(ui),
             SettingsPage::Shortcuts => self.ui_shortcuts(ui),
         }

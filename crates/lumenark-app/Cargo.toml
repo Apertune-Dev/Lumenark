@@ -18,6 +18,7 @@ lumenark-ai = { version = "0.1.0", path = "../lumenark-ai" }
 lumenark-catalog = { version = "0.1.0", path = "../lumenark-catalog" }
 lumenark-core = { version = "0.1.0", path = "../lumenark-core" }
 lumenark-image = { version = "0.1.0", path = "../lumenark-image" }
+lumenark-mcp = { version = "0.1.0", path = "../lumenark-mcp" }
 lumenark-pen = { version = "0.1.0", path = "../lumenark-pen" }
 lumenark-services = { version = "0.1.0", path = "../lumenark-services" }
 lumenark-screen = { version = "0.1.0", path = "../lumenark-screen" }

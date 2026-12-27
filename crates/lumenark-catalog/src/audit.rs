@@ -187,6 +187,23 @@ impl Catalog {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// The ID of the latest finished audit record, or 0.
+    pub fn latest_finished_audit(&self) -> Result<i64, CatalogError> {
+        let sql = "SELECT COALESCE(MAX(id), 0) FROM audit_log WHERE finished_at IS NOT NULL";
+        Ok(self.conn.query_row(sql, [], |row| row.get(0))?)
+    }
+
+    /// Finished audit records after `id`, the oldest first.
+    pub fn finished_audits_after(&self, id: i64) -> Result<Vec<AuditEntry>, CatalogError> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, created_at, finished_at, transport, actor, tool, target_ids,
+                    outcome, detail
+             FROM audit_log WHERE id > ?1 AND finished_at IS NOT NULL ORDER BY id",
+        )?;
+        let rows = statement.query_map([id], audit_from_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// Find one audit record directly, including records outside the latest page.
     pub fn get_audit(&self, id: i64) -> Result<Option<AuditEntry>, CatalogError> {
         Ok(self

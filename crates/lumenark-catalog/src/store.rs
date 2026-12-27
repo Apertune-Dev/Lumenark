@@ -122,6 +122,19 @@ impl Catalog {
         Ok(())
     }
 
+    /// A number that is different after another connection changed the catalog, also in another
+    /// program. It says nothing about changes by this one.
+    pub fn version_of_others(&self) -> Result<i64, CatalogError> {
+        let version = "PRAGMA data_version";
+        Ok(self.conn.query_row(version, [], |row| row.get(0))?)
+    }
+
+    /// Fail if a newer version of the app has changed the structure of the catalog since it was
+    /// opened.
+    pub fn check_supported(&self) -> Result<(), CatalogError> {
+        schema::check_supported(&self.conn)
+    }
+
     /// Read several things that belong together. Changes by other connections in
     /// the meantime are not visible to `read`.
     pub fn read_consistently<T, E: From<CatalogError>>(

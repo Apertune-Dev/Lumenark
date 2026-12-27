@@ -59,7 +59,8 @@ impl LumenarkMcp {
             }
             Self::ensure_images(state, &ids)?;
             let preset = state
-                .develop_presets
+                .presets
+                .develop
                 .find(&preset_name)
                 .cloned()
                 .ok_or_else(|| invalid(format!("develop preset not found: {preset_name}")))?;

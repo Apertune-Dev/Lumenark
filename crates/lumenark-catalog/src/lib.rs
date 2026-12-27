@@ -35,7 +35,7 @@ pub use companions::Companion;
 pub use descriptions::CaptureTimeUpdate;
 pub use error::CatalogError;
 pub use file_change::FileChange;
-pub use history::{HistoryEntry, HistorySave};
+pub use history::{HistoryEntry, HistorySave, HistoryState};
 pub use kept_photos::{KeptContent, KeptDecision, KeptGroup, KeptPhotos};
 pub use library::NewPhoto;
 pub use schema::{CatalogSchema, SchemaObject};
