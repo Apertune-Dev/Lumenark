@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use lumenark_catalog::{Catalog, HistorySave};
+use lumenark_catalog::Catalog;
 use lumenark_core::{
     ADJUSTMENT_RANGE, Adjustments, CameraProfile, CreativeLook, DevelopCompatibilityReport,
     EditGraph, FocusInfo, Geometry, ImageRef, LayerId, LayerType, LensCorrection, LensProfile,
@@ -13,7 +13,7 @@ use lumenark_image::{
     Renderer, Shot,
 };
 
-use crate::develop::history::History;
+use crate::develop::history::{History, read_edits};
 use crate::develop::mask_moves::MasksBefore;
 use crate::error::ServiceError;
 
@@ -455,16 +455,30 @@ impl ImageSession {
 
     /// Save the edits and the history to the catalog, in one transaction.
     pub fn save(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
-        let (new_entries, renamed) = self.history.pending_save();
-        let save = HistorySave {
-            graph: &self.graph,
-            position: self.history.current_position(),
-            new_entries: &new_entries,
-            renamed: &renamed,
-        };
-        let pruned = catalog.save_history(self.image_ref.id, &save)?;
-        self.history.mark_saved(&pruned);
-        Ok(())
+        self.history.save(catalog, self.image_ref.id, &self.graph)
+    }
+
+    /// Save after another program edited the photo. The user goes on with their own edits, and
+    /// the others stay in the history.
+    pub fn save_after_others(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
+        let id = self.image_ref.id;
+        self.history
+            .continue_after_others(catalog, id, &self.graph)?;
+        self.save(catalog)
+    }
+
+    /// Show edits that another program made. Returns whether there are any. Edits that are not
+    /// saved yet must be saved first.
+    pub fn read_others(&mut self, catalog: &Catalog) -> Result<bool, ServiceError> {
+        let id = self.image_ref.id;
+        let (image, graph, history) = read_edits(catalog, id)?;
+        let is_same = graph == self.graph && self.history.is_up_to_date(catalog, id)?;
+        self.image_ref = image;
+        if !is_same {
+            self.graph = graph;
+            self.history = history;
+        }
+        Ok(!is_same)
     }
 
     /// Replace the edit graph, used when switching between virtual copies.

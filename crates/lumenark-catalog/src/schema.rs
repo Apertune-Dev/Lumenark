@@ -1,6 +1,6 @@
 //! Database schema definitions and migrations.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use crate::error::CatalogError;
 use crate::store::Catalog;
@@ -624,7 +624,16 @@ fn apply(conn: &Connection, migrations: &[&str], current: i64) -> Result<(), Cat
     // Replacing a table would delete the rows that refer to it. This has no effect inside of a
     // transaction. See `enforce_references`.
     conn.pragma_update(None, "foreign_keys", false)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    // The app and the MCP server can start at the same time after an update. The first one does it.
+    let current = if current > 0 {
+        check_version(conn)?
+    } else {
+        current
+    };
+    if current >= supported {
+        return Ok(());
+    }
     for step in migrations.iter().skip(current as usize) {
         tx.execute_batch(step)?;
     }

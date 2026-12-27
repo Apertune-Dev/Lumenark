@@ -50,7 +50,7 @@ impl FileLock {
             // Windows has its own code for this, which is not `WouldBlock`.
             if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() {
                 McpError::Lock(format!(
-                    "{} is already in use by another headless MCP server",
+                    "{} is already in use by another MCP server",
                     path.display()
                 ))
             } else {

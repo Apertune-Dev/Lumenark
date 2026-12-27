@@ -1,6 +1,6 @@
 //! Using the same edits for several photos of the library.
 
-use lumenark_catalog::{Catalog, HistorySave};
+use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{CameraProfile, EditGraph, ImageId};
 
 use crate::develop::history::History;
@@ -156,9 +156,9 @@ pub fn apply_develop_preset_detailed(
 
 /// Apply a validated change to a closed catalog graph and save it through history.
 ///
-/// The closure runs before the history transaction. Callers must enforce exclusive
-/// catalog ownership or add an optimistic concurrency check before using this for
-/// concurrent writers. It returns `false` when the graph did not change.
+/// The closure runs before the history transaction. If another program edits the photo
+/// meanwhile, nothing is saved and it fails with [`CatalogError::EditedElsewhere`]. It
+/// returns `false` when the graph did not change.
 pub fn change_edit_graph(
     catalog: &Catalog,
     id: ImageId,
@@ -186,6 +186,10 @@ pub(crate) fn change_edit_graph_with_outcome<R>(
     let outcome = change(&mut graph)?;
     let history_was_missing = catalog.list_history(id)?.is_empty();
     let mut history = History::load_from(catalog, id, &original)?;
+    if catalog.get_image(id)?.1 != original {
+        // The change is based on the earlier edits, but the history can belong to the later ones.
+        return Err(CatalogError::EditedElsewhere.into());
+    }
     let graph_changed = history.finish_step(&graph);
     if !graph_changed {
         return Ok((
@@ -196,16 +200,7 @@ pub(crate) fn change_edit_graph_with_outcome<R>(
             outcome,
         ));
     }
-    let (new_entries, renamed) = history.pending_save();
-    catalog.save_history(
-        id,
-        &HistorySave {
-            graph: &graph,
-            position: history.current_position(),
-            new_entries: &new_entries,
-            renamed: &renamed,
-        },
-    )?;
+    history.save(catalog, id, &graph)?;
     Ok((
         EditCommit {
             graph_changed,

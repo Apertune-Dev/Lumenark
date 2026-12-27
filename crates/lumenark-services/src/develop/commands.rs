@@ -68,8 +68,9 @@ pub struct DevelopCommandOutcome {
 /// Apply one command and save it as at most one history step.
 ///
 /// Returns `false` when the resulting graph is identical to the current one.
-/// The catalog is the only owner in this headless workflow; an embedded
-/// frontend must instead apply the command to its open `ImageSession`.
+/// A photo that is open in the app notices this, see [`ImageSession::read_others`].
+///
+/// [`ImageSession::read_others`]: crate::ImageSession::read_others
 pub fn apply_develop_command(
     catalog: &Catalog,
     image_id: ImageId,

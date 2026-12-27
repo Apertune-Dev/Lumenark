@@ -501,6 +501,7 @@ impl Catalog {
             let mut edits = edits.clone();
             edits.image_id = id;
             let save = HistorySave {
+                based_on: None,
                 graph: &edits,
                 position: 1,
                 // The first entry is how the photo was before.

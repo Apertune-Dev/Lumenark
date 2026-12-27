@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use lumenark_catalog::{Catalog, HistorySave, PhotoMetadata};
+use lumenark_catalog::{Catalog, PhotoMetadata};
 use lumenark_core::{DescriptionText, Flag, ImageFormat, ImageId, ImageRef};
 use lumenark_image::photo_info;
 use tracing::warn;
@@ -222,14 +222,11 @@ pub fn combine_pairs(
         let edits = edits.moved_to(&graph);
         let mut history = History::load_from(catalog, pair.raw, &graph)?;
         history.finish_step(&edits);
-        let (new_entries, renamed) = history.pending_save();
-        let save = HistorySave {
-            graph: &edits,
-            position: history.current_position(),
-            new_entries: &new_entries,
-            renamed: &renamed,
-        };
-        catalog.combine_photos(pair.raw, pair.jpeg, &metadata, Some(&save))?;
+        history.save_with(&edits, |save| {
+            catalog.combine_photos(pair.raw, pair.jpeg, &metadata, Some(save))?;
+            // The history is not used any more.
+            Ok(Vec::new())
+        })?;
     }
     Ok(())
 }

@@ -102,6 +102,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] Focus points of Nikon and other cameras
 - [ ] Similar photos with photos of other cameras and of people: the limits fit, and different photos are rarely suggested
 - [ ] Suggesting keywords with a real Ollama server
+- [ ] An assistant, such as Claude Desktop, with the settings from **Settings > AI > Assistants** on Windows, macOS, and Linux: it finds, rates, and edits photos while the app is open and closed, no console window appears, and changes show up in the app
 
 **Develop**
 

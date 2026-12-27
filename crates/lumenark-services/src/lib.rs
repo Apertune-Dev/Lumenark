@@ -6,6 +6,7 @@
 
 mod add_ons;
 mod ai;
+mod assistants;
 mod backup;
 mod develop;
 mod error;
@@ -32,6 +33,7 @@ pub use add_ons::{
     Plugins, ProfileCheck, RestoredAddOns, UnusableFile, new_effect,
 };
 pub use ai::{BuiltinDenoiseProvider, OnnxProvider};
+pub use assistants::{AssistantChange, AssistantWatch};
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,
     RestoredSettings,
@@ -49,10 +51,10 @@ pub use develop::{
     change_edit_graph, change_edits, clear_brush_strokes, clear_repairs, copy_edits,
     duplicate_layer, export_templates, extend_brush_stroke, find_other_source, finish_repair_copy,
     finish_template, group_layers, import_templates, middle_of, move_layer_to, move_mask,
-    move_repair, move_repair_source, remove_layer, remove_mask_component, remove_repair,
-    rename_develop_preset, rename_layer, reorder_layer, set_effect_value, set_layer_adjustments,
-    set_layer_blend_mode, set_layer_color_tag, set_layer_enabled, set_layer_opacity,
-    set_mask_component_combine, set_mask_component_shape, set_mask_density,
+    move_repair, move_repair_source, read_edits, remove_layer, remove_mask_component,
+    remove_repair, rename_develop_preset, rename_layer, reorder_layer, set_effect_value,
+    set_layer_adjustments, set_layer_blend_mode, set_layer_color_tag, set_layer_enabled,
+    set_layer_opacity, set_mask_component_combine, set_mask_component_shape, set_mask_density,
     set_mask_edge_smoothness, set_mask_feather, set_mask_inverted, set_repair_settings, step_names,
     ungroup_layers, use_starting_detail, use_starting_lens, validate_develop_preset,
 };

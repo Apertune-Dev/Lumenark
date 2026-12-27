@@ -34,7 +34,7 @@ pub use edit_copy::{
     CopiedEdits, DevelopPresetOutcome, EditChange, apply_develop_preset,
     apply_develop_preset_detailed, change_edit_graph, change_edits, copy_edits,
 };
-pub use history::History;
+pub use history::{History, read_edits};
 pub use layer_template::{
     LAYER_TEMPLATE_EXTENSION, LayerTemplate, MaskDoubt, PlacedLayers, TemplateImportReport,
     TemplateJob, TemplateReport, TemplateSearch, add_placed_layers, export_templates,

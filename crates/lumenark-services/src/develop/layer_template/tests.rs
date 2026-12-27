@@ -5,6 +5,7 @@ use lumenark_core::{BrushStroke, ImageFormat, ImageRef, LensProfile, MaskCombine
 use lumenark_image::{ImageError, Metadata};
 
 use super::*;
+use crate::develop::history::History;
 use crate::develop::layers::{add_brush_stroke, add_layer, add_mask_component, group_layers};
 use crate::preset_store::PresetStore;
 

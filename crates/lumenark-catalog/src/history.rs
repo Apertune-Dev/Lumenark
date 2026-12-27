@@ -42,8 +42,20 @@ impl HistoryEntry {
     }
 }
 
+/// Where the history of an image was when it was read. Every step, undo, and redo changes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryState {
+    /// The current position.
+    pub position: i64,
+    /// The highest position in the log.
+    pub newest: i64,
+}
+
 /// What a save writes to the history, all in one transaction.
 pub struct HistorySave<'a> {
+    /// What the save is based on. If the catalog is different by now, because another program
+    /// edited the image, nothing is saved. `None` for images that nobody else can know yet.
+    pub based_on: Option<HistoryState>,
     /// The current edits of the image.
     pub graph: &'a EditGraph,
     /// The position that matches them.
@@ -102,7 +114,8 @@ impl Catalog {
     }
 
     /// Save edits and history in one transaction. Returns the positions that
-    /// pruning removed, so the caller can drop them from its own copy.
+    /// pruning removed, so the caller can drop them from its own copy. Fails with
+    /// [`CatalogError::EditedElsewhere`] if it would replace unknown edits.
     pub fn save_history(
         &self,
         image_id: ImageId,
@@ -114,6 +127,24 @@ impl Catalog {
         Ok(pruned)
     }
 
+    /// Where the history of an image is now.
+    pub fn history_state(&self, image_id: ImageId) -> Result<HistoryState, CatalogError> {
+        let state = self.conn.query_row(
+            "SELECT history_position,
+                    (SELECT COALESCE(MAX(position), 0) FROM history_entries WHERE image_id = ?1)
+             FROM images WHERE id = ?1",
+            params![image_id.to_string()],
+            |row| {
+                Ok(HistoryState {
+                    position: row.get(0)?,
+                    newest: row.get(1)?,
+                })
+            },
+        );
+        let state = state.optional()?;
+        state.ok_or_else(|| CatalogError::ImageNotFound(image_id.to_string()))
+    }
+
     /// Like [`Self::save_history`], as a part of another change.
     pub(crate) fn write_history(
         &self,
@@ -121,6 +152,11 @@ impl Catalog {
         save: &HistorySave,
     ) -> Result<Vec<i64>, CatalogError> {
         let tx = &self.conn;
+        if let Some(based_on) = save.based_on
+            && self.history_state(image_id)? != based_on
+        {
+            return Err(CatalogError::EditedElsewhere);
+        }
         let updated = tx.execute(
             "UPDATE images SET edit_graph = ?1, history_position = ?2 WHERE id = ?3",
             params![save.graph.to_json()?, save.position, image_id.to_string()],
@@ -254,6 +290,7 @@ mod tests {
             .save_history(
                 id,
                 &HistorySave {
+                    based_on: None,
                     graph,
                     position,
                     new_entries,
@@ -311,6 +348,7 @@ mod tests {
         let result = catalog.save_history(
             ImageId::new(),
             &HistorySave {
+                based_on: None,
                 graph: &graph,
                 position: 0,
                 new_entries: &[],
@@ -328,6 +366,7 @@ mod tests {
             .save_history(
                 id,
                 &HistorySave {
+                    based_on: None,
                     graph: &graph,
                     position: 0,
                     new_entries: &[],
@@ -470,5 +509,30 @@ mod tests {
         let (log, position) = catalog.ensure_history(id, &graph).unwrap();
         assert_eq!(position, 1);
         assert_eq!(log.len(), 2);
+    }
+
+    #[test]
+    fn test_unknown_edits_are_not_replaced() {
+        let (catalog, id) = catalog_with_image();
+        catalog.ensure_history(id, &EditGraph::new(id)).unwrap();
+        let known = catalog.history_state(id).unwrap();
+        let [first, second] = [1.0, 2.0].map(|ev| graph_with_exposure(id, ev));
+        let entries = [(1, None, first.clone())];
+        save(&catalog, id, &first, 1, &entries);
+        let entries = [(1, None, second.clone())];
+        let late = HistorySave {
+            based_on: Some(known),
+            graph: &second,
+            position: 1,
+            new_entries: &entries,
+            renamed: &[],
+        };
+        let result = catalog.save_history(id, &late);
+        assert!(matches!(result, Err(CatalogError::EditedElsewhere)));
+        assert_eq!(catalog.get_image(id).unwrap().1, first);
+        // Undoing is a change as well, although it adds nothing to the log.
+        let known = catalog.history_state(id).unwrap();
+        save(&catalog, id, &EditGraph::new(id), 0, &[]);
+        assert_ne!(catalog.history_state(id).unwrap(), known);
     }
 }
