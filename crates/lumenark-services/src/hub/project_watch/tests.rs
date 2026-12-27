@@ -16,7 +16,8 @@ use crate::hub::shared_files::MAX_REQUESTS;
 use crate::{ApiKeyStore, Library};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const LONG: Duration = Duration::from_secs(30);
+/// Only for noticing that something never happens. Computers with much else to do are slow.
+const LONG: Duration = Duration::from_secs(180);
 
 const FAST: Times = Times {
     tick: Duration::from_millis(20),

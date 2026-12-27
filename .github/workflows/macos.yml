@@ -1,25 +1,26 @@
-# Tests and builds on macOS after merging.
+# Tests on macOS for every pull request and after every merge.
 #
-# GitHub has few macOS runners, and cancels jobs that wait too long for one. The Intel job runs
-# after merging, but not for pull requests. The Apple Silicon job runs only when this workflow is
-# started by hand, so routine merges do not wait for a second scarce runner. GitHub documents
-# macos-15 as ARM64; if it is unavailable, the release still cross-builds that package on Intel.
-# The release builds for both. To check a branch before merging, start this workflow by hand on
-# the Actions page and choose the branch.
+# This is not a part of ci.yml, because GitHub has few macOS runners and cancels jobs that wait too
+# long for one. That must not make the other checks fail. If it cancelled a job before it started,
+# "Re-run jobs" tries again.
 #
-# If GitHub cancelled the job before it started, "Re-run jobs" tries again.
+# Pull requests only run the tests, on Intel and Apple Silicon. After a merge, or if this workflow is
+# started by hand, both also make a release build, and the one for Apple Silicon is packaged and
+# started. The release still cross-builds that package on Intel.
 name: macOS
 
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
-# A run that has started is finished. Of those that wait, only the newest stays, because there are
-# few runners. So GitHub shows some runs as cancelled if several merges follow each other quickly.
+# The same as in ci.yml: only the newest state of a pull request matters, and every commit on main
+# has a group of its own. In a shared one, GitHub cancels runs that wait when another merge follows.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -43,21 +44,19 @@ jobs:
 
       # Also after failed tests, because both results are needed.
       - name: Build release
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         run: cargo build --release --workspace
 
       - name: Upload binary
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@v7
         with:
           name: lumenark-macos-intel
           path: target/release/lumenark
           if-no-files-found: warn
 
-  # Optional native coverage. The release workflow still cross-builds Apple Silicon on Intel.
   macos-silicon:
     name: Test and build (macOS, Apple Silicon)
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -80,9 +79,11 @@ jobs:
 
       # Use cargo-dist's profile and output directory for a release-like package.
       - name: Build release
+        if: ${{ github.event_name != 'pull_request' }}
         run: cargo build --profile dist --workspace --target aarch64-apple-darwin
 
       - name: Package and smoke test
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
           archive="$RUNNER_TEMP/Lumenark-aarch64-apple-darwin.app.zip"
           packaging/macos/bundle.sh \
@@ -99,7 +100,7 @@ jobs:
           packaging/smoke-test.sh "$program"
 
       - name: Upload validation files
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@v7
         with:
           name: lumenark-macos-silicon

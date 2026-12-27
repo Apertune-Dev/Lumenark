@@ -171,7 +171,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Gap | Resolve in |
 |---|---|
 | The GPU renderer, layers, masks, and window resizing have not been checked by hand on Windows, macOS, and common graphics cards | Before the first release (needs hardware) |
-| The release workflow cross-builds the Apple Silicon package on an Intel runner and cannot start it there. The manually dispatched macOS workflow adds native tests, signature verification, and a smoke test on `macos-15` when that runner is available | Try it by hand before every release until the release workflow runs it natively |
+| The release workflow cross-builds the Apple Silicon package on an Intel runner and cannot start it there. The macOS workflow runs native tests for every pull request, and after merging also makes a package of its own there, checks its signature, and starts it | Try it by hand before every release until the release workflow runs it natively |
 | Windows downloads are not signed with a trusted developer identity; macOS downloads have an ad-hoc signature but no Developer ID signature or notarization, so both systems can warn before the first start | Before the first release |
 | 10 layers at 3840×2560 took about 76 ms on an integrated GPU, above the 50 ms target. Since M3, plain exposure layers are combined into one step. Layers with a mask, a blend mode, or in groups are as slow as before | Unassigned |
 | Without a graphics card, the photo is coarse while the user moves a slider, and gets sharp a moment later. A calculation that is running cannot be stopped, so a very slow one delays the next | Unassigned |
