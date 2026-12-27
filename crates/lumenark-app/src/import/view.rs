@@ -26,6 +26,7 @@ use crate::library::view::{
 };
 use crate::tasks::{TaskError, TaskResult};
 use crate::thumbnail_textures::ThumbnailFailure;
+use crate::toggle::ToggleUi;
 
 /// How many thumbnails are kept, which is more than fit on a screen.
 const MAX_KEPT: usize = 600;
@@ -250,7 +251,7 @@ impl FolderChoice {
         } else {
             "Create a new folder"
         };
-        if ui.checkbox(&mut creates_folder, text).changed() {
+        if ui.toggle(&mut creates_folder, text).changed() {
             self.new_folder = creates_folder.then(String::new);
         }
         if let Some(name) = &mut self.new_folder {
@@ -458,7 +459,7 @@ impl ImportView {
             self.searches = ui.small_button("Search again").clicked();
         });
         ui.add_enabled_ui(self.camera.is_none(), |ui| {
-            ui.checkbox(&mut settings.include_subfolders, "Include subfolders");
+            ui.toggle(&mut settings.include_subfolders, "Include subfolders");
         });
         settings.ui_pairs(ui);
         settings.ui_videos(ui);
@@ -473,7 +474,7 @@ impl ImportView {
 
     fn ui_library_folder(&mut self, ui: &mut egui::Ui, folders: &NodeTree) {
         self.library_folder.ui(ui, folders);
-        ui.checkbox(
+        ui.toggle(
             &mut self.recreates_folders,
             "Create the folders of the source",
         );
@@ -498,7 +499,7 @@ impl ImportView {
         let photos = &mut self.photos;
         ui.horizontal_wrapped(|ui| {
             let mut has_changed = ui
-                .checkbox(&mut settings.only_new, "Only new photos")
+                .toggle(&mut settings.only_new, "Only new photos")
                 .changed();
             if !photos.formats.is_empty() {
                 let name = |format: Option<ImageFormat>| {
@@ -822,8 +823,8 @@ pub(crate) fn ui_folder_field(ui: &mut egui::Ui, path: &mut String, hint: &str) 
 impl ImportSettings {
     /// Render all choices, for the settings.
     pub(crate) fn ui(&mut self, ui: &mut egui::Ui) {
-        ui.checkbox(&mut self.include_subfolders, "Include subfolders");
-        ui.checkbox(&mut self.only_new, "Only show new photos");
+        ui.toggle(&mut self.include_subfolders, "Include subfolders");
+        ui.toggle(&mut self.only_new, "Only show new photos");
         self.ui_pairs(ui);
         self.ui_videos(ui);
         self.ui_similar(ui);
@@ -835,14 +836,14 @@ impl ImportSettings {
     fn ui_pairs(&mut self, ui: &mut egui::Ui) {
         let hint = "A RAW and a JPEG or HEIC file with the same name in the same folder become one photo. \
                     Lumenark edits the RAW file and keeps the other one with it";
-        ui.checkbox(&mut self.combines_pairs, "Combine RAW and JPEG")
+        ui.toggle(&mut self.combines_pairs, "Combine RAW and JPEG")
             .on_hover_text(hint);
     }
 
     fn ui_videos(&mut self, ui: &mut egui::Ui) {
         let hint = "Videos get ratings, keywords, and folders like photos. They open in the default \
                     player of the system";
-        ui.checkbox(&mut self.includes_videos, "Include videos")
+        ui.toggle(&mut self.includes_videos, "Include videos")
             .on_hover_text(hint);
     }
 
@@ -850,7 +851,7 @@ impl ImportSettings {
         let hint = "Compares how new photos look with those of the library, for example to find \
                     smaller copies. This reads each photo completely, so it takes longer. Similar \
                     photos are imported unless you decide otherwise";
-        ui.checkbox(&mut self.finds_similar, "Look for similar photos")
+        ui.toggle(&mut self.finds_similar, "Look for similar photos")
             .on_hover_text(hint)
             .on_disabled_hover_text("Not for cameras, because their previews are too small");
     }
@@ -885,7 +886,7 @@ impl ImportSettings {
         }
         ui.add_enabled_ui(copies_files, |ui| {
             ui_folder_field(ui, &mut settings.destination, "Folder for the photos");
-            ui.checkbox(
+            ui.toggle(
                 &mut settings.by_date,
                 "Use subfolders for year, month, and day",
             );

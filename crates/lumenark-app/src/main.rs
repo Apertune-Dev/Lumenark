@@ -24,6 +24,7 @@ mod tasks;
 mod tether;
 mod theme;
 mod thumbnail_textures;
+mod toggle;
 
 use std::sync::Arc;
 

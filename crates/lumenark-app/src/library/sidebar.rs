@@ -12,6 +12,7 @@ use lumenark_services::Library;
 use crate::app::LumenarkApp;
 use crate::library::view::{DraggedPhotos, LibraryView, ProjectSettingsDialog, photo_count};
 use crate::theme;
+use crate::toggle::ToggleUi;
 
 /// A folder or a keyword.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -405,7 +406,7 @@ impl LumenarkApp {
                     .on_hover_text("Applied when photos of this project are exported");
 
                     ui.separator();
-                    ui.checkbox(&mut dialog.watermark_enabled, "Watermark on export");
+                    ui.toggle(&mut dialog.watermark_enabled, "Watermark on export");
                     if dialog.watermark_enabled {
                         crate::settings::ui_watermark_fields(
                             ui,

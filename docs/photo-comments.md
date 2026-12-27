@@ -59,7 +59,7 @@ write can then preserve the merged result. Unknown XML and foreign namespaces ar
 
 - **All** includes active comments.
 - **None** excludes them.
-- **Custom** has a separate **Comments** checkbox. Older saved custom selections leave this
+- **Custom** has a separate **Comments** switch. Older saved custom selections leave this
   new opt-in off.
 
 Exports contain active comments only, never deletion tombstones. Comments alone are enough

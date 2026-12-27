@@ -19,6 +19,7 @@ use crate::develop::mask_tools::{BrushSettings, CanvasTool};
 use crate::develop::people_tool::parts_name;
 use crate::develop::tabs::DevelopTab;
 use crate::shortcuts::ShortcutAction;
+use crate::toggle::ToggleUi;
 
 const BLEND_MODES: [BlendMode; 13] = [
     BlendMode::Normal,
@@ -859,7 +860,7 @@ impl LumenarkApp {
             });
         }
         let mut inverted = mask.inverted;
-        if ui.checkbox(&mut inverted, "Invert").changed() {
+        if ui.toggle(&mut inverted, "Invert").changed() {
             self.edit("Failed to invert mask", |session| {
                 set_mask_inverted(session, layer, inverted)
             });

@@ -13,6 +13,7 @@ use crate::app::LumenarkApp;
 use crate::develop::adjustments_panel::slider;
 use crate::settings::window::SettingsPage;
 use crate::tasks::{TaskError, TaskResult};
+use crate::toggle::ToggleUi;
 
 const HINT: &str = "Plugins add effects, which you use as layers. They cannot read your files or \
                     use the network.";
@@ -235,7 +236,7 @@ fn ui_plugin(
         let mut is_enabled = plugin.is_enabled();
         let name = egui::RichText::new(&manifest.name).strong();
         if ui
-            .checkbox(&mut is_enabled, name)
+            .toggle(&mut is_enabled, name)
             .on_hover_text("Whether the plugin can be used")
             .changed()
         {
@@ -294,7 +295,7 @@ fn ui_parameter(ui: &mut egui::Ui, parameter: &Parameter, mut value: f32) -> Opt
         }
         ParameterKind::Switch { .. } => {
             let mut is_on = value != 0.0;
-            ui.checkbox(&mut is_on, &parameter.name)
+            ui.toggle(&mut is_on, &parameter.name)
                 .changed()
                 .then_some(f32::from(u8::from(is_on)))
         }

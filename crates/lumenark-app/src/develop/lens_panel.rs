@@ -11,6 +11,7 @@ use lumenark_services::{
 use crate::app::LumenarkApp;
 use crate::develop::adjustments_panel::{percentage, slider, strength};
 use crate::tasks::{TaskError, TaskResult};
+use crate::toggle::{Toggle, ToggleUi};
 
 /// Longest list of lenses to show.
 const MAX_RESULTS: usize = 200;
@@ -71,7 +72,7 @@ impl LensPanel {
     fn ui(&mut self, ui: &mut egui::Ui, session: &ImageSession) -> Option<Change> {
         let lens = &session.graph().lens;
         let mut settings = lens.clone();
-        ui.checkbox(&mut settings.is_enabled, "Correct the lens")
+        ui.toggle(&mut settings.is_enabled, "Correct the lens")
             .on_hover_text("Turn off to compare. The settings are kept.");
         ui.add_space(4.0);
 
@@ -114,10 +115,10 @@ impl LensPanel {
 
         let mut is_used = profile.is_some();
         ui.horizontal_wrapped(|ui| {
-            let checkbox = ui
-                .checkbox(&mut is_used, "Use lens profile")
+            let toggle = ui
+                .toggle(&mut is_used, "Use lens profile")
                 .on_hover_text("From Lensfun, an imported XML profile, or the photo itself");
-            if checkbox.changed() {
+            if toggle.changed() {
                 match detected {
                     _ if !is_used => change = Some(Change::Profile(None, None, None)),
                     Some(lens) => change = Some(Change::Profile(Some(lens.into()), None, None)),
@@ -312,8 +313,8 @@ fn profile_amounts(ui: &mut egui::Ui, profile: &LensProfile, settings: &mut Lens
         &mut settings.vignetting_amount,
         profile.vignetting.is_some(),
     );
-    let checkbox = egui::Checkbox::new(&mut settings.corrects_fringes, "Remove color fringes");
-    ui.add_enabled(profile.fringes.is_some(), checkbox)
+    let toggle = Toggle::new(&mut settings.corrects_fringes, "Remove color fringes");
+    ui.add_enabled(profile.fringes.is_some(), toggle)
         .on_disabled_hover_text(missing);
 }
 

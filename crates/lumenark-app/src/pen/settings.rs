@@ -6,6 +6,7 @@ use lumenark_services::{PenSettings, PressureUse};
 use crate::app::LumenarkApp;
 use crate::pen;
 use crate::settings::window::{next_title, title};
+use crate::toggle::ToggleUi;
 
 const TRY_HEIGHT: f32 = 120.0;
 /// Radius of the brush in the field to try the pen.
@@ -111,7 +112,7 @@ impl LumenarkApp {
 
         next_title(ui, "Touch");
         let fingers_move = &mut self.settings.second_window.fingers_move;
-        ui.checkbox(fingers_move, "Fingers move and zoom the photo")
+        ui.toggle(fingers_move, "Fingers move and zoom the photo")
             .on_hover_text("Otherwise, they paint. The palm is ignored while a pen is used.");
 
         next_title(ui, "Keys and dial of the tablet");

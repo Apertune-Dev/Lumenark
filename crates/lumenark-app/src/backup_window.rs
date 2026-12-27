@@ -17,6 +17,7 @@ use crate::library::sidebar::ui_confirm_with;
 use crate::library::view::photo_count;
 use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
+use crate::toggle::ToggleUi;
 
 #[derive(Default)]
 pub(crate) struct BackupWindow {
@@ -451,7 +452,7 @@ impl LumenarkApp {
             let title = format!("Restore {}?", question.name);
             let answer = ui_confirm_with(ctx, &title, text, "Restore", |ui| {
                 ui.add_space(4.0);
-                ui.checkbox(
+                ui.toggle(
                     &mut question.with_settings,
                     "Also restore settings and presets",
                 )

@@ -6,6 +6,7 @@ use lumenark_image::hue_color;
 
 use crate::develop::adjustments_panel::{percentage, slider, strength};
 use crate::develop::mask_tools::CanvasTool;
+use crate::toggle::ToggleUi;
 
 const SWATCH: f32 = 20.0;
 /// Largest diameter of a color wheel, in points.
@@ -162,7 +163,7 @@ pub fn black_white(ui: &mut egui::Ui, values: &mut BlackWhite) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         changed |= ui
-            .checkbox(&mut values.enabled, "Remove color")
+            .toggle(&mut values.enabled, "Remove color")
             .on_hover_text("Color grading still works, for example for sepia")
             .changed();
         if values.enabled {

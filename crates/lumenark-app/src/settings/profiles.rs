@@ -11,6 +11,7 @@ use tracing::warn;
 use crate::app::LumenarkApp;
 use crate::settings::Settings;
 use crate::settings::window::SettingsPage;
+use crate::toggle::ToggleUi;
 
 /// Not a part of profiles.
 const WITHOUT: [&str; 4] = [
@@ -164,7 +165,7 @@ impl LumenarkApp {
             let text = "Always start with this profile";
             let hint = "Changes of the settings are then only kept if you update the profile";
             if ui
-                .checkbox(&mut is_default, text)
+                .toggle(&mut is_default, text)
                 .on_hover_text(hint)
                 .changed()
             {

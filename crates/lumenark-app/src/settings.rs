@@ -35,6 +35,7 @@ use crate::screens::settings::ScreenColors;
 use crate::settings::ai_settings::AiSettings;
 use crate::settings::collaboration::CollaborationSettings;
 use crate::tether::TetherSettings;
+use crate::toggle::ToggleUi;
 
 pub mod ai_settings;
 pub mod codecs;
@@ -167,12 +168,11 @@ impl SoftProofSettings {
 
 /// The switch for black point compensation, which exports and soft proofs have.
 pub(crate) fn ui_black_point(ui: &mut egui::Ui, is_on: &mut bool) {
-    ui.checkbox(is_on, "Black point compensation")
-        .on_hover_text(
-            "Makes shadows a little lighter, because no print is as dark as a screen. Without it, \
+    ui.toggle(is_on, "Black point compensation").on_hover_text(
+        "Makes shadows a little lighter, because no print is as dark as a screen. Without it, \
          details in very dark shadows are lost. Perceptual tables of newer profiles (version 4) \
          always do this.",
-        );
+    );
 }
 
 /// Resolve which watermark applies on export: the project's when it has one,
@@ -292,7 +292,7 @@ impl Settings {
         let before = self.soft_proof.clone();
 
         ui.horizontal(|ui| {
-            ui.checkbox(
+            ui.toggle(
                 &mut self.soft_proof.enabled,
                 "Show the photo as it would look printed",
             );
@@ -329,7 +329,7 @@ impl Settings {
                             ui.selectable_value(&mut self.soft_proof.intent, intent, intent.name());
                         }
                     });
-                ui.checkbox(&mut self.soft_proof.gamut_warning, "Gamut warning")
+                ui.toggle(&mut self.soft_proof.gamut_warning, "Gamut warning")
                     .on_hover_text("Highlight colors the printer cannot reproduce.");
             });
             ui_black_point(ui, &mut self.soft_proof.black_point_compensation);
@@ -341,7 +341,7 @@ impl Settings {
     /// Controls for the global watermark. Returns whether the user changed them.
     pub fn ui_watermark(&mut self, ui: &mut egui::Ui) -> bool {
         let before = self.watermark.clone();
-        ui.checkbox(&mut self.watermark.enabled, "Watermark on export")
+        ui.toggle(&mut self.watermark.enabled, "Watermark on export")
             .on_hover_text("Applied to every export. A project watermark overrides this.");
         if self.watermark.enabled {
             ui_watermark_fields(ui, "global_watermark", &mut self.watermark.config);
