@@ -7,6 +7,7 @@ use lumenark_core::{
 use lumenark_services::{add_layer, add_mask_component, set_mask_component_shape};
 
 use crate::app::{LumenarkApp, Module};
+use crate::develop::hue_wheel::HueRange;
 use crate::develop::layers_panel::{shape_name, slider};
 use crate::develop::mask_tools::{CanvasTool, DragLine, MIN_RADIUS};
 use crate::develop::tabs::DevelopTab;
@@ -57,6 +58,7 @@ impl LumenarkApp {
                 max: 1.0,
                 smoothness: 0.1,
             }),
+            CanvasTool::PickHue => self.choose_component(HueRange::DEFAULT.shape()),
             // Nothing is selected before the user picks a color.
             CanvasTool::PickRangeColor => {
                 if let Some(index) = self.existing_component(&color_range(Vec::new())) {
@@ -66,8 +68,8 @@ impl LumenarkApp {
             _ => {}
         }
         self.mask_tools.tool = tool;
-        if tool == CanvasTool::Brush {
-            // It has settings there.
+        if matches!(tool, CanvasTool::Brush | CanvasTool::PickHue) {
+            // They have settings there.
             self.settings.develop_tab = DevelopTab::Mask;
         } else if tool.is_for_masks() && !self.settings.develop_tab.is_for_layers() {
             self.settings.develop_tab = DevelopTab::Light;
@@ -158,7 +160,7 @@ impl LumenarkApp {
         };
     }
 
-    fn change_component(&mut self, layer: LayerId, shape: MaskShape) {
+    pub(super) fn change_component(&mut self, layer: LayerId, shape: MaskShape) {
         let index = self.mask_tools.component;
         self.edit("Failed to change mask", |session| {
             set_mask_component_shape(session, layer, index, shape)
@@ -432,6 +434,7 @@ impl LumenarkApp {
                 CanvasTool::PickRangeColor => {
                     "Click on the color to select. Shift+click adds another color"
                 }
+                CanvasTool::PickHue => "Click on a color, or choose it in the color wheel",
                 CanvasTool::DrawSubject => "Drag a box around the whole subject",
                 CanvasTool::PickMixerColor => "Click on the color to change",
                 CanvasTool::PickGrey => "Click on something that should be gray",

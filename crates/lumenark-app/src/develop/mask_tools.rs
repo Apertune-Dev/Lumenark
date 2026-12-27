@@ -44,6 +44,8 @@ pub enum CanvasTool {
     PickLuminance,
     /// Choose the color of a color range mask.
     PickRangeColor,
+    /// Choose the color of a range in the color wheel.
+    PickHue,
     /// Draw a linear gradient.
     DrawLinear,
     /// Draw a radial gradient.
@@ -74,6 +76,7 @@ impl CanvasTool {
             Self::Brush
                 | Self::PickLuminance
                 | Self::PickRangeColor
+                | Self::PickHue
                 | Self::DrawLinear
                 | Self::DrawRadial
                 | Self::DrawSubject

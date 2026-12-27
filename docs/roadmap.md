@@ -42,7 +42,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Lens:** correct distortion, color fringes, and dark corners with a profile or by hand, and remove purple
   and green fringes at bright edges
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails. Layer templates can be imported and exported as versioned `.lumtemplate` files, with validation and automatic conflict renaming
-- **Masks:** gradients, brush, brightness range, color range, subject by color, people, and the sky, edited on the photo
+- **Masks:** gradients, brush, brightness range, color range, color wheel, subject by color, people, and the sky, edited on the photo
 - **Filmstrip:** go through the photos of the library while editing
 - **Catalog:** edits are saved automatically, with virtual copies. Backups when closing or by hand, with settings, presets, looks, camera and lens profiles, ICC files, and plugins, and restoring them
 - **Metadata editing:** title, caption, creator, copyright, location, and capture time of one or many photos.
@@ -143,6 +143,7 @@ fallback. There is no release yet.
 | Pens of drawing tablets | Pressure changes the size or strength of the brush on Wayland and Windows, with settings and a field to try it. Pens work like a mouse on Wayland, with the eraser and both buttons. The lower button moves the photo, and so does the middle mouse button | 🔍 Implemented and tried on Linux with a simulated tablet. Needs checking by hand with a real one on GNOME, KDE, and Windows ([change](../openspec/changes/drawing-tablets/)) |
 | People masks | Finds people on this computer, and selects their hair, head, face and body skin, clothes, eyes, irises, eyebrows, lips, or teeth, for everyone or for chosen people. Layer templates find them again in other photos | 🔍 Implemented and tried on Linux with ten photos. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-26-people-masks/)) |
 | Sky masks | Selects the sky above the horizon with one click, without its reflections. Layer templates find it again in other photos | 🔍 Implemented and tried on Linux. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-26-sky-masks/)) |
+| Color wheel masks | Selects a range of hues and saturation in a color wheel, by dragging or with a click on the photo | 🔍 Implemented and tried on Linux. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-26-color-wheel-masks/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -230,7 +231,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Camera profiles were tested with made-up files only. Lumenark comes with none for certain cameras, and profiles for three kinds of light use only the first two | Before the first release (needs photos and profiles of real cameras) |
 | Develop presets do not contain the camera profile | Unassigned |
 | Only one look can be used at a time, and only for the whole photo. Imported color tables must have three dimensions (3D LUT) and be made for sRGB | Unassigned |
-| The color mixer picker and masks for color ranges see the photo without its camera profile | Unassigned |
+| The color mixer picker and masks for color ranges and the color wheel see the photo without its camera profile | Unassigned |
 | Plugins only add effects. Export formats, AI providers, and tools on the photo are missing | Unassigned |
 | Photos with effects of plugins are rendered on the CPU, so previews are slower | Unassigned |
 | The example plugins are not a part of releases | Unassigned |

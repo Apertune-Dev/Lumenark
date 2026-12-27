@@ -592,6 +592,7 @@ impl MaskMap {
             }
             MaskShape::LuminanceRange { .. }
             | MaskShape::ColorRange { .. }
+            | MaskShape::HueRange { .. }
             | MaskShape::Sky { .. }
             | MaskShape::AiSubject { .. }
             | MaskShape::AiSky { .. } => {}

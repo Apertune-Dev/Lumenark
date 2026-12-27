@@ -122,6 +122,7 @@ fn move_shape(shape: &mut MaskShape, lens: &LensMove, photo: [u32; 2]) {
         // These go by color, or have no place yet.
         MaskShape::LuminanceRange { .. }
         | MaskShape::ColorRange { .. }
+        | MaskShape::HueRange { .. }
         | MaskShape::AiSubject { .. }
         | MaskShape::AiSky { .. } => {}
     }

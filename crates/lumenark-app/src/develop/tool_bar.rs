@@ -12,7 +12,7 @@ use lumenark_services::ImageSession;
 
 const ICON: f32 = 18.0;
 /// The bar shows names next to the icons if it is at least this wide.
-const WIDTH_WITH_NAMES: f32 = 1630.0;
+const WIDTH_WITH_NAMES: f32 = 1705.0;
 
 /// The edge of a plaster from the bottom left to the top right.
 const PLASTER: [(f32, f32); 9] = [
@@ -50,6 +50,7 @@ pub enum Icon {
     Radial,
     Brightness,
     Dropper,
+    Wheel,
     Subject,
     People,
     Sky,
@@ -95,7 +96,7 @@ impl LumenarkApp {
 
         let shortcuts = self.settings.shortcuts.clone();
         // (tool, icon, name, help, optional shortcut action)
-        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 8] = [
+        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 9] = [
             (
                 CanvasTool::None,
                 Icon::Move,
@@ -143,6 +144,13 @@ impl LumenarkApp {
                 Icon::Dropper,
                 "Color",
                 "Click on the photo to select everything with that color",
+                None,
+            ),
+            (
+                CanvasTool::PickHue,
+                Icon::Wheel,
+                "Wheel",
+                "Select a range of colors in a color wheel",
                 None,
             ),
             (
@@ -412,6 +420,7 @@ impl Icon {
                 let bulb = bulb.map(|(x, y)| at(x, y)).to_vec();
                 painter.add(Shape::convex_polygon(bulb, color, Stroke::NONE));
             }
+            Self::Wheel => paint_wheel(painter, rect, stroke),
             Self::Subject => paint_subject(painter, rect, stroke),
             Self::People => paint_people(painter, rect, stroke),
             Self::Sky => paint_sky(painter, rect, stroke),
@@ -590,6 +599,18 @@ fn paint_people(painter: &Painter, rect: Rect, stroke: Stroke) {
 }
 
 /// A cloud above the horizon.
+fn paint_wheel(painter: &Painter, rect: Rect, stroke: Stroke) {
+    let radius = rect.width() * 7.0 / 18.0;
+    let at = |degrees: f32| {
+        let (sine, cosine) = degrees.to_radians().sin_cos();
+        rect.center() + vec2(cosine, -sine) * radius
+    };
+    let mut sector = vec![rect.center()];
+    sector.extend((0..=6).map(|i| at(30.0 + 10.0 * i as f32)));
+    painter.add(Shape::convex_polygon(sector, stroke.color, stroke));
+    painter.circle_stroke(rect.center(), radius, stroke);
+}
+
 fn paint_sky(painter: &Painter, rect: Rect, stroke: Stroke) {
     let at = |(x, y): (f32, f32)| rect.min + vec2(x, y) * (rect.width() / 18.0);
     let line = |points: &[(f32, f32)]| {

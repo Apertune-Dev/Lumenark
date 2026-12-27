@@ -22,6 +22,21 @@ fn range_position(light: vec3f) -> vec3f {
     return vec3f(lab.x * 0.25, lab.yz / (lab.x + 0.1)) / 0.3;
 }
 
+const SOFT_HUE = 60.0;
+const SOFT_SATURATION = 0.5;
+const GREY_SATURATION = 0.02;
+
+// Hue in degrees and saturation of a color of the photo in the color wheel.
+fn wheel_place(light: vec3f) -> vec2f {
+    let color = range_position(light).yz;
+    let chroma = length(color);
+    if chroma <= 1e-6 {
+        return vec2f(0.0);
+    }
+    let edge = 0.17 / (0.7 + 0.1) / 0.3;
+    return vec2f(turn(atan2(color.y, color.x) / RADIANS), min(chroma / edge, 1.0));
+}
+
 fn mix_colors(wide: vec3f) -> vec3f {
     let before = to_lab(wide);
     let lightness = before.x;

@@ -4,7 +4,7 @@ use lumenark_core::{Mask, MaskCombine, MaskShape};
 
 use crate::brush::{Piece, Prepared};
 use crate::color::{Rgb, encode, luminance};
-use crate::grade::range_position;
+use crate::grade::{GREY_SATURATION, SOFT_HUE, SOFT_SATURATION, range_position, wheel_place};
 
 /// The pixel a mask is evaluated for.
 #[derive(Clone, Copy)]
@@ -92,6 +92,23 @@ fn shape_strength(shape: &MaskShape, feather: f32, input: MaskInput) -> f32 {
             let luminance = encode(luminance(visible(input.original)));
             let soft = smoothness + feather;
             fade(-min, soft - min, -luminance) * fade(*max, max + soft, luminance)
+        }
+        MaskShape::HueRange {
+            hue,
+            width,
+            saturation: [least, most],
+            smoothness,
+        } => {
+            let [place, saturation] = wheel_place(input.original);
+            let away = (place - hue + 180.0).rem_euclid(360.0) - 180.0;
+            let soft = smoothness + feather;
+            let half = width / 2.0;
+            let by_hue = fade(half, half + soft * SOFT_HUE, away.abs());
+            // Grey is in the middle, which belongs to every hue.
+            let colored = (saturation / GREY_SATURATION).min(1.0);
+            let by_hue = 1.0 + (by_hue - 1.0) * colored;
+            let soft = soft * SOFT_SATURATION;
+            by_hue * fade(-least, soft - least, -saturation) * fade(*most, most + soft, saturation)
         }
         // Brushes, colors, and what the app found are prepared. AI masks have a storage format, but
         // nothing creates them yet.
@@ -335,6 +352,53 @@ mod tests {
         for other in [[0.0, 0.0, 1.0], [0.3; 3], [0.9, 0.5, 0.0], [0.0; 3]] {
             assert_close(of(other), 0.0);
         }
+    }
+
+    #[test]
+    fn test_hue_range() {
+        let range = |hue, width, saturation, smoothness| {
+            let shape = MaskShape::HueRange {
+                hue,
+                width,
+                saturation,
+                smoothness,
+            };
+            mask(vec![(MaskCombine::Add, shape)])
+        };
+        // The same color as in the wheel, brighter or darker.
+        let wheel = |hue: f32, strength: f32, light: f32| {
+            let color = crate::grade::hue_color(hue, strength);
+            color.map(|value| crate::color::decode(f32::from(value) / 255.0) * light)
+        };
+        let of = |mask: &Mask, color| with_color(mask, 0.5, 0.5, color);
+
+        let blue = range(250.0, 40.0, [0.2, 1.0], 0.0);
+        for light in [1.0, 0.5, 0.2] {
+            assert_close(of(&blue, wheel(250.0, 0.6, light)), 1.0);
+            assert_close(of(&blue, wheel(235.0, 0.6, light)), 1.0);
+            assert_close(of(&blue, wheel(220.0, 0.6, light)), 0.0);
+        }
+        assert_close(of(&blue, [0.4; 3]), 0.0);
+        assert_close(of(&blue, wheel(250.0, 0.1, 1.0)), 0.0);
+        // More saturated than the wheel, so it is at its edge.
+        assert_close(of(&blue, [0.0, 0.0, 1.0]), 1.0);
+        assert_close(of(&blue, [0.0, 1.0, 0.0]), 0.0);
+
+        // Red is on both sides of 0 degrees.
+        let red = range(5.0, 40.0, [0.2, 1.0], 0.0);
+        assert_close(of(&red, wheel(350.0, 0.6, 1.0)), 1.0);
+        assert_close(of(&red, wheel(20.0, 0.6, 1.0)), 1.0);
+        assert_close(of(&red, wheel(330.0, 0.6, 1.0)), 0.0);
+
+        // Only what is almost grey.
+        let pale = range(100.0, 360.0, [0.0, 0.3], 0.0);
+        assert_close(of(&pale, [0.4; 3]), 1.0);
+        assert_close(of(&pale, wheel(250.0, 0.2, 1.0)), 1.0);
+        assert_close(of(&pale, wheel(250.0, 0.6, 1.0)), 0.0);
+
+        let soft = range(250.0, 40.0, [0.2, 1.0], 0.5);
+        let half = of(&soft, wheel(215.0, 0.6, 1.0));
+        assert!((0.3..0.7).contains(&half), "{half}");
     }
 
     fn stroke(points: Vec<[f32; 2]>, erase: bool) -> BrushStroke {

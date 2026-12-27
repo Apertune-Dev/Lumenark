@@ -80,7 +80,7 @@ pub use encode::{
 pub use error::ImageError;
 pub use gain_map::GainMap;
 pub use gpu::GpuRenderer;
-pub use grade::hue_color;
+pub use grade::{hue_color, wheel_place};
 pub use histogram::Histogram;
 pub use lens::{
     Lens, LensDatabase, LensImportReport, LensMove, MAX_IMPORT_NODES, Shot,

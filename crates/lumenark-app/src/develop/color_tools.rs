@@ -286,7 +286,8 @@ fn tint_color(hue: f32, strength: f32) -> Color32 {
     Color32::from_rgb(red, green, blue)
 }
 
-fn wheel_mesh(center: Pos2, radius: f32) -> Shape {
+/// The colors of a wheel.
+pub(super) fn wheel_mesh(center: Pos2, radius: f32) -> Shape {
     let mut mesh = Mesh::default();
     mesh.colored_vertex(center, tint_color(0.0, 0.0));
     for index in 0..SEGMENTS {

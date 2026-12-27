@@ -411,6 +411,18 @@ fn shape_strength(component: Component, position: vec2f, original: vec3f) -> f32
         case 5u: { // picture: a = width, height
             return picture_strength(component, position / params.image_size);
         }
+        case 6u: { // hue range: a = hue, half of the width, saturation; b = smoothness
+            let place = wheel_place(original);
+            let away = abs(turn(place.x - a.x + 180.0) - 180.0);
+            let soft = component.b.x + feather;
+            let by_hue = fade(a.y, a.y + soft * SOFT_HUE, away);
+            // Grey is in the middle, which belongs to every hue.
+            let colored = min(place.y / GREY_SATURATION, 1.0);
+            let soft_saturation = soft * SOFT_SATURATION;
+            return mix(1.0, by_hue, colored)
+                * fade(-a.z, soft_saturation - a.z, -place.y)
+                * fade(a.w, a.w + soft_saturation, place.y);
+        }
         default: { // AI masks (255): nothing creates them yet
             return 0.0;
         }

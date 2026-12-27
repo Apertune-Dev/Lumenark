@@ -31,7 +31,9 @@ impl Mask {
         self.components.iter().any(|component| {
             matches!(
                 component.shape,
-                MaskShape::LuminanceRange { .. } | MaskShape::ColorRange { .. }
+                MaskShape::LuminanceRange { .. }
+                    | MaskShape::ColorRange { .. }
+                    | MaskShape::HueRange { .. }
             )
         })
     }
@@ -83,6 +85,18 @@ pub enum MaskShape {
         colors: Vec<[f32; 3]>,
         /// How different a selected color can be (0.0 to 1.0).
         tolerance: f32,
+        /// How gradually the selection ends (0.0 to 1.0).
+        smoothness: f32,
+    },
+    /// Colors in a part of the color wheel, however bright they are.
+    HueRange {
+        /// The middle, in degrees (0.0 up to 360.0), as in the color wheels of color grading.
+        hue: f32,
+        /// From one end to the other, in degrees. 360.0 selects all hues.
+        width: f32,
+        /// The least and the most, from 0.0 (grey) to 1.0 (the edge of the wheel, and everything
+        /// beyond it).
+        saturation: [f32; 2],
         /// How gradually the selection ends (0.0 to 1.0).
         smoothness: f32,
     },
