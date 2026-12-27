@@ -21,11 +21,12 @@ automation.
 
 Lumenark was called Apertune until December 2026.
 
-> **Status:** Early development, with no release yet. The core workflow and many
-> advanced features are implemented. Some v1.0 features are still missing, and
-> many implemented features still need hand testing on real hardware and on
-> Windows and macOS. See the [roadmap](docs/roadmap.md) for the authoritative
-> current status and known gaps.
+> **Status:** Early development. A release is currently being built, but none
+> has been published yet. The core workflow and many advanced features are
+> implemented. Some v1.0 features are still missing, and many implemented
+> features still need hand testing on real hardware and on Windows and macOS.
+> See the [roadmap](docs/roadmap.md) for the authoritative current status and
+> known gaps.
 
 ## Implemented highlights
 
