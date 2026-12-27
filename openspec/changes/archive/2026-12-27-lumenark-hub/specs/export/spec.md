@@ -4,8 +4,8 @@
 
 ### Requirement: Publish to a Gallery
 
-While a Hub is connected, the Export module SHALL offer a gallery as a destination, instead of files or in addition to
-them. Published photos SHALL go through the same steps as exported files, with the edits, size, output sharpening,
+While the owner of a Hub is connected, the Export module SHALL offer a gallery as a destination, instead of files or in
+addition to them. Published photos SHALL go through the same steps as exported files, with the edits, size, output sharpening,
 metadata, and watermark. They SHALL be reduced JPEG or WebP pictures in sRGB, with a size and quality of their own.
 Originals SHALL NOT be sent to a gallery.
 

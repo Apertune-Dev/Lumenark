@@ -45,7 +45,7 @@ and usable offline.
 - **Changes in the Hub (decided by the user).** They are written as a proposal for the Hub's repository
 - **Off means off.** While the switch is off, Lumenark makes no connection to the Hub and shows no Hub functions
   outside of the settings. Turning it off keeps the shared projects and everything in them on this computer
-- **A new ADR** ([ADR-056](../../../docs/decisions/056-sharing-through-a-lumenark-hub.md)) allows sending photos to a
+- **A new ADR** ([ADR-056](../../../../docs/decisions/056-sharing-through-a-lumenark-hub.md)) allows sending photos to a
   Hub, because the present rule only allows hosted AI providers. Only what the user published or shared is sent
 - **The key of this computer is only in the keychain** (like ADR-054), and never sent without encryption, except to
   this computer

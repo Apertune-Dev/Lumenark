@@ -33,7 +33,7 @@ the Hub is too old. It checks again after each start.
 |---|---|---|
 | This is the first computer | `POST /enroll` | Shows the recovery code once. Continuing needs a confirmation that it was saved |
 | Add this computer | `POST /pair` with a code | The code comes from Settings on a computer that is connected (20 characters, 10 minutes) |
-| I lost my computers | `POST /recover` with the recovery code | All other computers lose access. The code is used up, and the Hub returns no new one (H7), so the dialog says so |
+| I lost my computers | `POST /recover` with the recovery code | All other computers lose access. The code is used up, and the app shows the new one that the Hub returns (H7) |
 | Somebody invited me | Needs H1 | Joins the project at the same time |
 
 Pairing gives the **same rights as the owner**. The dialog says that the code is only for the user's own computers.
@@ -277,7 +277,7 @@ Each has a different shape, so color is not needed. The name for screen readers 
 ## Changes needed in the Hub
 
 The complete proposal is the change `desktop-client-support`, written for the repository of the Hub. H1 to H8 are
-done there. H9 to H11 came up while building the sync. H9 is done as well. The complete question every
+done there. H9 to H11 came up while building the sync. H9 is done as well, and H10 and H11 are open in 0.1.1-alpha1. The complete question every
 10 minutes stays, for Hubs without it.
 
 | # | Today | Proposal |

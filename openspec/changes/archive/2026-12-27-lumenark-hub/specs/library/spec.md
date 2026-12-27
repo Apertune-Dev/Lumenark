@@ -28,7 +28,7 @@ taken over SHALL NOT be written into sidecars or exports.
 
 ### Requirement: Share a Project
 
-The user SHALL be able to share any project through the connected Hub. Before, the application SHALL show how many photos
+The owner of a Hub SHALL be able to share any project through it. Before, the application SHALL show how many photos
 are shared, whether others get the originals or only previews, and that whoever runs the Hub can read everything.
 Originals SHALL be the default, and the dialog SHALL name this before anything is sent. Smart folders, watermarks, and presets of the project SHALL NOT be shared.
 
@@ -168,6 +168,11 @@ an action of the user. Without a connection, changes SHALL be kept and sent late
 - **WHEN** a user drags a slider
 - **THEN** the values in between SHALL NOT be sent one by one
 
+#### Scenario: Large painted mask
+- **WHEN** the edits of a photo are larger than the Hub accepts
+- **THEN** the project SHALL need attention, and the other changes SHALL still be sent
+- **AND** no value SHALL be shortened
+
 #### Scenario: Offline
 - **WHEN** a user edits photos without a connection, restarts the application, and is connected again
 - **THEN** all changes SHALL be synced
@@ -184,7 +189,8 @@ an action of the user. Without a connection, changes SHALL be kept and sent late
 ### Requirement: Conflicts Are Decided by the User
 
 If the same value of a photo was changed on two computers without knowing of each other, the application SHALL keep both
-and ask. It SHALL NOT choose silently. Comments SHALL be merged without a question.
+and ask. It SHALL NOT choose silently. Comments SHALL be merged without a question. For keywords, the folders of a photo, and
+the names of folders, the last change SHALL count.
 
 #### Scenario: Two edits of one photo
 - **WHEN** two members edit the same photo while one of them is offline

@@ -14,8 +14,8 @@ functions for the connection SHALL only be available while it is on.
 
 #### Scenario: Connected
 - **WHEN** the application is connected
-- **THEN** the page SHALL show the server, its version, the computers with access, and buttons to add a computer and to
-  disconnect this one
+- **THEN** the page SHALL show the server, its version, the computers with access, and buttons to add a computer, to
+  disconnect this one, and, for the owner of the Hub, to create a new recovery code
 
 #### Scenario: Change the server
 - **WHEN** a user changes the address of a connected Hub
@@ -23,7 +23,7 @@ functions for the connection SHALL only be available while it is on.
 
 ### Requirement: Icon of Shared Projects
 
-Projects that are synced SHALL have a cloud icon in the sidebar, everywhere their name is shown as a place. Its shape SHALL
+Shared projects SHALL have a cloud icon in the sidebar. Its shape SHALL
 say whether everything is synced, changes are transferred, there is no connection, or a decision is needed. The state
 SHALL NOT depend on color alone, and SHALL be available as a tooltip and for screen readers.
 
@@ -45,10 +45,11 @@ SHALL NOT depend on color alone, and SHALL be available as a tooltip and for scr
 
 ### Requirement: Functions for Shared Projects
 
-The menu of a project SHALL have the functions for sharing it. They SHALL only be shown while the Hub is on.
+The menu of a project SHALL have the functions for sharing it. Sharing SHALL only be offered while the Hub is on, and only to
+the owner of the Hub.
 
 #### Scenario: Menu of a project
-- **WHEN** a user opens the menu of a project that is not shared
+- **WHEN** the owner of the Hub opens the menu of a project that is not shared
 - **THEN** it SHALL offer to share it
 
 #### Scenario: Menu of a shared project
@@ -56,5 +57,6 @@ The menu of a project SHALL have the functions for sharing it. They SHALL only b
 - **THEN** it SHALL offer to invite, to show the members, to sync now, and to stop sharing
 
 #### Scenario: Join
-- **WHEN** a user opens the menu for new projects
-- **THEN** it SHALL offer to join a shared one
+- **WHEN** a user opens the window for shared projects while the Hub is on
+- **THEN** it SHALL list the projects of this computer, and those that are only in the Hub
+- **AND** it SHALL offer to join one with the code of an invitation
