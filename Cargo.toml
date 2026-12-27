@@ -201,6 +201,10 @@ codegen-units = 1
 inherits = "release"
 lto = "thin"
 
+# CI tool versions. Must match the versions installed in .github/workflows/ci.yml
+[workspace.metadata.ci]
+cargo-deny-version = "0.22.3"
+
 # cargo-dist configuration. Try changes with `dist plan` (also run in CI).
 [workspace.metadata.dist]
 # Must match the version installed in .github/workflows/{ci,release}.yml

@@ -242,3 +242,4 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The example plugins are not a part of releases | Unassigned |
 | Themes change colors and sizes, but not fonts. Text in graphs and on photos keeps its size when the spacing is compact | Unassigned |
 | The next layer cannot be selected with the keyboard | Unassigned |
+| Six crates in the dependency tree are unmaintained with no safe upgrade: chrono (a direct dependency, to be replaced with jiff), paste, ttf-parser, zvariant, zbus_names, and zvariant_derive. `deny.toml` blocks new unmaintained advisories on direct dependencies | Unassigned |

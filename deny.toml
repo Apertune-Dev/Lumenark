@@ -1,0 +1,59 @@
+# Policy for third-party crates, enforced in CI with `cargo deny check`.
+# The rules implement "Dependency Policy" in docs/dependencies.md: permissive
+# licenses are accepted, copyleft (GPL/AGPL) is not, and share-alike licenses
+# such as MPL-2.0 need an explicit reviewed exception below.
+
+[advisories]
+# Known vulnerabilities always block the build; a reviewed entry in `ignore`
+# is the only way to allow one. Yanked versions block too.
+yanked = "deny"
+# Informational advisories (unmaintained, unsound) block for crates the
+# workspace depends on directly. Deeper transitive ones are recorded as
+# known gaps in docs/roadmap.md instead of blocking the build.
+unmaintained = "workspace"
+unsound = "workspace"
+# Reviewed exceptions, each with its reason and where the work is tracked.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained and has no safe upgrade; migrating the direct dependencies to jiff is tracked as a known gap in docs/roadmap.md" },
+]
+
+[bans]
+# Several crates appear in more than one major version today. Keep that
+# visible without blocking; deny wildcard version requirements.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[licenses]
+confidence-threshold = 0.8
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unlicense",
+    "NCSA",
+    "IJG",
+    "BlueOak-1.0.0",
+    "CDLA-Permissive-2.0",
+    "Unicode-3.0",
+    # Fonts bundled into the binary (epaint_default_fonts). Bundling is
+    # allowed; the license texts travel in the generated NOTICE.
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+
+# MPL-2.0 is weak file-level copyleft. The dependency policy requires explicit
+# review instead of treating it as permissive, so every crate that needs it
+# gets its own reviewed exception here and a note in docs/dependencies.md.
+# Reviewed 2026-12: option-ext is used unmodified through directories ->
+# dirs-sys; the copyleft is file-level and does not affect works made with it.
+[[licenses.exceptions]]
+name = "option-ext"
+allow = ["MPL-2.0"]
