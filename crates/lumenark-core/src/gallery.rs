@@ -144,6 +144,25 @@ pub struct Gallery {
     pub share: Option<Uuid>,
     /// The Hub only tells it once.
     pub link: Option<String>,
+    /// All feedback is here, and there will be no more.
+    #[serde(default)]
+    pub has_all_feedback: bool,
+}
+
+impl Gallery {
+    /// Whether visitors can still say something about the photos.
+    pub fn is_open_for_feedback(&self, now: DateTime<Utc>) -> bool {
+        self.state != GalleryState::Ended
+            && self.expires_at > now
+            && self.rights >= VisitorRights::Comment
+    }
+
+    /// Whether the Hub can have feedback that is not here.
+    pub fn can_have_feedback(&self, now: DateTime<Utc>) -> bool {
+        self.share.is_some()
+            && (self.brings_back.comments || self.brings_back.ratings)
+            && (self.is_open_for_feedback(now) || !self.has_all_feedback)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

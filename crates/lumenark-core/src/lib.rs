@@ -28,6 +28,7 @@ mod edit_graph_v9;
 mod effects;
 mod error;
 mod export_metadata;
+mod feedback;
 mod focus;
 mod gallery;
 mod geometry;
@@ -83,6 +84,7 @@ pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType, 
 pub use effects::{Grain, Vignette};
 pub use error::CoreError;
 pub use export_metadata::{CustomMetadataSelection, ExportMetadata, MetadataChoice, MetadataParts};
+pub use feedback::{Contribution, Feedback, FeedbackKind, FeedbackValue};
 pub use focus::{FocusArea, FocusInfo};
 pub use gallery::{
     FeedbackChoice, Gallery, GalleryMetadata, GalleryPhoto, GalleryPhotoState, GalleryPictures,

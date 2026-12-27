@@ -32,6 +32,8 @@ struct FakeHub {
     shares: Vec<(Uuid, Uuid)>,
     /// Statuses for the next requests. 200 does what is asked, and 0 as well, but without an answer.
     failures: Vec<u16>,
+    /// The answer about the feedback of any link.
+    feedback: Value,
     /// Refuse larger pictures.
     max_bytes: Option<usize>,
 }
@@ -43,6 +45,7 @@ impl FakeHub {
         match failure {
             Some(429) => return error(429, "rate_limited"),
             None | Some(0 | 200) => {}
+            Some(404) => return error(404, "not_found"),
             Some(status) => return error(status, "failed"),
         }
         let (method, path) = line.split_once(" /api/v1/").unwrap();
@@ -84,6 +87,7 @@ impl FakeHub {
                 self.shares.retain(|(other, _)| *other != id(share));
                 (204, Value::Null)
             }
+            ("GET", ["shares", _, "contributions"]) => (200, self.feedback.clone()),
             _ => return error(400, "unknown"),
         };
         (failure != Some(0)).then_some(answer)
@@ -205,6 +209,7 @@ impl Setup {
             collection: None,
             share: None,
             link: None,
+            has_all_feedback: false,
         }
     }
 
@@ -487,6 +492,98 @@ fn test_time_is_sent_with_its_zone_or_as_text() {
     assert_eq!(details(&known, chosen), (time, None));
     known.capture_time_is_estimated = true;
     assert_eq!(details(&known, chosen), (None, None));
+}
+
+#[test]
+fn test_feedback_is_kept_apart_from_the_users_own_values() {
+    let setup = Setup::new(1);
+    let gallery = Gallery {
+        rights: VisitorRights::CommentAndRate,
+        ..setup.gallery()
+    };
+    setup.start(&gallery);
+    setup.publish();
+    let photo = setup.hub().photos[0];
+    let entry = |name: &str, value: Value, time: &str, hidden: &str| {
+        json!({"id": Uuid::new_v4(), "photo_id": photo, "author_name": "Anna",
+               name: value, time: "2026-12-27T10:00:00Z", hidden: false})
+    };
+    setup.hub().feedback = json!({
+        "comments": [entry("body", json!("Words of a visitor"), "created_at", "tombstone")],
+        "ratings": [entry("value", json!(2), "updated_at", "hidden")],
+        "color_tags": [entry("color", json!("red"), "updated_at", "hidden")],
+    });
+    let (id, _) = setup.photos[0];
+    let catalog = &setup.catalog;
+    catalog.set_rating(&[id], 4).unwrap();
+    let ask = || {
+        let galleries = catalog.galleries().unwrap();
+        let received = setup.runtime.block_on(setup.connection.feedback(galleries));
+        assert_eq!(received.problem, None);
+        assert_eq!(received.asked, [gallery.id]);
+        received.store(catalog).unwrap()
+    };
+    assert_eq!(ask(), 3);
+    assert_eq!(ask(), 0);
+    assert_eq!(catalog.feedback(id).unwrap().len(), 3);
+    assert!(!setup.stored(&gallery).has_all_feedback);
+
+    let image = catalog.image(id).unwrap();
+    assert_eq!((image.rating, image.label), (4, None));
+    assert!(catalog.comments(id).unwrap().is_empty());
+    let naming = crate::SidecarNaming::default();
+    crate::save_sidecars(catalog, &[id], naming).unwrap();
+    // Published pictures have the same metadata as exports.
+    setup.start(&gallery);
+    setup.publish();
+    let mut files: Vec<_> = std::fs::read_dir(setup.dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|name| name == "xmp"))
+        .collect();
+    assert_eq!(files.len(), 1);
+    files.push(setup.received(1));
+    for path in files {
+        let content = std::fs::read(&path).unwrap();
+        let content = String::from_utf8_lossy(&content);
+        assert!(!content.contains("visitor") && !content.contains("Anna"));
+    }
+
+    // Asked once more after the end, and not again.
+    let end = |gallery: &mut Gallery| gallery.state = GalleryState::Ended;
+    catalog.change_gallery(gallery.id, end).unwrap();
+    assert!(setup.stored(&gallery).can_have_feedback(Utc::now()));
+    ask();
+    assert!(!setup.stored(&gallery).can_have_feedback(Utc::now()));
+}
+
+#[test]
+fn test_problems_with_feedback_keep_what_is_here() {
+    let setup = Setup::new(1);
+    let (first, second) = (setup.gallery(), setup.gallery());
+    for gallery in [&first, &second] {
+        setup.start(gallery);
+    }
+    setup.publish();
+    setup.hub().feedback = json!({"comments": [], "ratings": [], "color_tags": []});
+    let ask = |failures: Vec<u16>| {
+        setup.hub().failures = failures;
+        let galleries = setup.catalog.galleries().unwrap();
+        setup.runtime.block_on(setup.connection.feedback(galleries))
+    };
+    let received = ask(vec![200, 429]);
+    assert_eq!(received.asked.len(), 1);
+    assert!(matches!(received.problem, Some(HubError::Busy(_))));
+    assert_eq!(ask(vec![]).asked.len(), 2);
+
+    // The Hub was set up again after the end of one of them.
+    let end = |gallery: &mut Gallery| gallery.state = GalleryState::Ended;
+    setup.catalog.change_gallery(first.id, end).unwrap();
+    let received = ask(vec![404, 404]);
+    assert_eq!((received.asked.len(), received.problem.as_ref()), (2, None));
+    assert_eq!(received.store(&setup.catalog).unwrap(), 0);
+    assert!(setup.stored(&first).has_all_feedback);
+    assert!(!setup.stored(&second).has_all_feedback);
 }
 
 #[test]

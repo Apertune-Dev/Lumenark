@@ -104,6 +104,11 @@ impl LumenarkApp {
             }
         });
 
+        let single = (images.len() == 1).then(|| first.clone());
+        if let Some(image) = &single {
+            self.ui_visitor_ratings(ui, image.id);
+        }
+
         ui.separator();
         let config = egui::containers::menu::MenuConfig::new()
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -122,7 +127,6 @@ impl LumenarkApp {
             action = Some(PhotoAction::AutoTag);
         }
 
-        let single = (images.len() == 1).then(|| first.clone());
         ui.separator();
         self.ui_descriptions(ui, &ids);
         ui.separator();

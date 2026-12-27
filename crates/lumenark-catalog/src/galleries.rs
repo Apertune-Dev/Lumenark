@@ -16,7 +16,7 @@ use crate::error::CatalogError;
 use crate::store::Catalog;
 
 /// Everything of a gallery that is not needed for finding it is stored as JSON in `details`.
-const COLUMNS: &str = "details, state, problem, collection_id, share_id, link";
+const COLUMNS: &str = "details, state, problem, collection_id, share_id, link, has_all_feedback";
 
 impl Catalog {
     /// All galleries, the newest first.
@@ -277,6 +277,7 @@ struct StoredGallery {
     collection: Option<String>,
     share: Option<String>,
     link: Option<String>,
+    has_all_feedback: bool,
 }
 
 impl StoredGallery {
@@ -288,6 +289,7 @@ impl StoredGallery {
             collection: row.get(3)?,
             share: row.get(4)?,
             link: row.get(5)?,
+            has_all_feedback: row.get(6)?,
         })
     }
 
@@ -300,13 +302,14 @@ impl StoredGallery {
             collection: self.collection.as_deref().map(parse_id).transpose()?,
             share: self.share.as_deref().map(parse_id).transpose()?,
             link: self.link,
+            has_all_feedback: self.has_all_feedback,
             ..details
         })
     }
 }
 
 /// Always with the same number of digits, so that texts have the order of the times.
-fn time(time: DateTime<Utc>) -> String {
+pub(crate) fn time(time: DateTime<Utc>) -> String {
     time.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
 }
 
@@ -321,12 +324,12 @@ fn parse_name<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, CatalogEr
     Ok(serde_json::from_value(name.into())?)
 }
 
-fn parse_id(id: &str) -> Result<Uuid, CatalogError> {
+pub(crate) fn parse_id(id: &str) -> Result<Uuid, CatalogError> {
     Uuid::parse_str(id).map_err(|e| CatalogError::Damaged(format!("{id}: {e}")))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use chrono::TimeDelta;
     use lumenark_core::{FeedbackChoice, GalleryMetadata, GalleryPictures, VisitorRights};
 
@@ -334,7 +337,7 @@ mod tests {
 
     const SERVER: &str = "https://hub.example.com";
 
-    fn gallery(name: &str, age: i64) -> Gallery {
+    pub(crate) fn gallery(name: &str, age: i64) -> Gallery {
         let now = Utc::now();
         Gallery {
             id: Uuid::new_v4(),
@@ -351,6 +354,7 @@ mod tests {
             collection: None,
             share: None,
             link: None,
+            has_all_feedback: false,
         }
     }
 

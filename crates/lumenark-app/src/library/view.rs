@@ -17,6 +17,7 @@ use crate::library::capture_time_dialog::TimeDialog;
 use crate::library::comments::CommentEditor;
 use crate::library::description_editor::DescriptionEditor;
 use crate::library::details::KeywordEditor;
+use crate::library::feedback::GalleryFeedback;
 use crate::library::pairs::PairQuestion;
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::loupe::NOT_FOR_VIDEOS;
@@ -106,6 +107,7 @@ pub(crate) struct LibraryView {
     pub(crate) shows_only_missing: bool,
     /// Number of missing photos in the current place that match the filter.
     pub(crate) missing_count: usize,
+    pub(crate) feedback: GalleryFeedback,
     pub(crate) descriptions: DescriptionEditor,
     pub(crate) custom_field_editor: CustomFieldEditor,
     pub(crate) custom_template_editor: CustomTemplateEditor,
@@ -297,6 +299,7 @@ impl LibraryView {
             missing: HashSet::new(),
             shows_only_missing: false,
             missing_count: 0,
+            feedback: GalleryFeedback::default(),
             descriptions: DescriptionEditor::default(),
             custom_field_editor: CustomFieldEditor::default(),
             custom_template_editor: CustomTemplateEditor::default(),
@@ -358,6 +361,7 @@ impl LibraryView {
         if self.shows_only_missing {
             self.visible.retain(|id| self.missing.contains(id));
         }
+        self.feedback.retain_filtered(&mut self.visible);
         self.selection.retain(&self.visible);
         self.photos = self.without_videos(self.visible.clone());
     }

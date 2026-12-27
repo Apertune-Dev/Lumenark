@@ -4,7 +4,7 @@ A [Lumenark Hub](https://github.com/Apertune-Dev/Lumenark-Hub) is a server that 
 works fully without one. While the Hub is turned off, Lumenark does not connect to it
 ([ADR-056](decisions/056-sharing-through-a-lumenark-hub.md)).
 
-Today, you can connect computers and publish photos to galleries. The [roadmap](roadmap.md) says what is planned.
+Today, you can connect computers, publish photos to galleries, and see what visitors say about them. The [roadmap](roadmap.md) says what is planned.
 
 ## Connect your first computer
 
@@ -47,7 +47,7 @@ A gallery is a page with a link. Everybody who has the link can open it until it
 |---|---|
 | Gallery | A new one with a name that visitors see, or one that you have already |
 | Visitors may | **View**, **Comment**, or **Comment and rate**. Nobody can edit your photos |
-| Bring back into Lumenark | Which of these you want to see in Lumenark. Showing them there is not finished yet |
+| Bring back into Lumenark | Which of these you want to see in the Library. Visitors can give them in any case |
 | The link ends | In 7 days to a year, or on a date |
 | Send with the photos | Only what you turn on is sent. **Location** is off for each new gallery |
 
@@ -60,6 +60,22 @@ about 20 minutes. Who runs the Hub can raise this with `HUB_RATE_LIMIT_PER_MIN`.
 
 Publishing a photo again in the same gallery replaces its picture and keeps the comments. Browsers of visitors can show the
 old picture for some time. Titles and other metadata stay as they were published.
+
+### Feedback of visitors
+
+Lumenark asks for new feedback every 10 minutes while it is in front, and when you open **Menu → Galleries**. Photos with
+something new have a badge in the Library until you have seen it. **Show only these** above the photos finds them.
+
+Select a photo to see its feedback on the right:
+
+- Stars and colors are below your own, with the name that the visitor entered. **Use** gives the photo the same rating or
+  color yourself. You can undo that.
+- Comments are in the thread between your own, with the name of the gallery.
+- **Hide** hides something from all visitors. You can show it again.
+
+Feedback never changes your own ratings, colors, or comments. It is not in sidecars or exports. It stays in Lumenark
+when the gallery ends or the photo is taken out of it. Anybody with the link can enter any name that no other visitor of
+the gallery uses, so a name proves nothing.
 
 ### Change or end a gallery
 

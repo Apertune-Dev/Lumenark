@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, channel};
 
-use lumenark_core::VisitorRights;
+use lumenark_core::{ColorLabel, FeedbackKind, FeedbackValue, VisitorRights};
 
 use super::*;
 use crate::{NewShare, PictureFormat, SharePicture};
@@ -307,4 +307,55 @@ fn test_photos_that_are_gone_can_be_deleted() {
     let send = || block_on(client.put_picture(id, &picture));
     assert_eq!(send(), Err(HubError::NotFound));
     assert_eq!(send(), Err(HubError::TooLarge));
+}
+
+#[test]
+fn test_feedback_is_read_and_hidden() {
+    let id = Uuid::new_v4();
+    let photo = Uuid::new_v4();
+    let entry = |extra: serde_json::Value| {
+        let mut entry = json!({"id": id, "share_id": id, "photo_id": photo, "revision": 1,
+                               "author_name": " Anna\u{7} "});
+        let extra = extra.as_object().unwrap().clone();
+        entry.as_object_mut().unwrap().extend(extra);
+        entry
+    };
+    let time = "2026-12-27T10:00:00Z";
+    let rating = |value: i64| entry(json!({"value": value, "updated_at": time, "hidden": true}));
+    let color = |name: &str| entry(json!({"color": name, "updated_at": time, "hidden": false}));
+    let comment = json!({"body": " Nice\r\none\u{1b} ", "created_at": time, "tombstone": false});
+    let answer = json!({"share_id": id, "comments": [entry(comment)],
+                        "ratings": [rating(4), rating(9), rating(-1)],
+                        "color_tags": [color("blue"), color("mauve")]});
+    let (client, received) = serve(vec![
+        (200, "", answer.to_string()),
+        (200, "", json!({"id": id}).to_string()),
+    ]);
+    let client = with_key(client);
+    let feedback = block_on(client.feedback(id)).unwrap();
+    let values: Vec<_> = feedback.iter().map(|one| one.value.clone()).collect();
+    assert_eq!(
+        values,
+        [
+            FeedbackValue::Comment("Nice\none".into()),
+            FeedbackValue::Rating(4),
+            FeedbackValue::Color(ColorLabel::Blue)
+        ]
+    );
+    assert!(
+        feedback
+            .iter()
+            .all(|one| one.author == "Anna" && one.photo == photo)
+    );
+    let hidden: Vec<_> = feedback.iter().map(|one| one.is_hidden).collect();
+    assert_eq!(hidden, [false, true, false]);
+
+    received.recv().unwrap();
+    block_on(client.hide_feedback(FeedbackKind::Color, id, true)).unwrap();
+    let (line, _, body) = received.recv().unwrap();
+    assert!(
+        line.contains(&format!("/contributions/color_tags/{id}")),
+        "{line}"
+    );
+    assert_eq!(body, json!({"hidden": true}));
 }

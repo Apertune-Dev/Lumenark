@@ -33,6 +33,7 @@ const MIGRATIONS: &[&str] = &[
     KEPT_PHOTOS,
     PHOTO_COMMENTS,
     HUB_GALLERIES,
+    HUB_FEEDBACK,
 ];
 
 /// SQL statements to create the initial schema.
@@ -576,6 +577,28 @@ CREATE TABLE hub_gallery_photos (
 );
 ";
 
+/// Version 24: comments, ratings, and color marks of the visitors of galleries. They are separate
+/// from those of the user, and stay when a photo is removed, like the galleries.
+const HUB_FEEDBACK: &str = "
+CREATE TABLE hub_feedback (
+    id TEXT PRIMARY KEY,
+    gallery_id TEXT NOT NULL REFERENCES hub_galleries(id) ON DELETE CASCADE,
+    image_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    author TEXT NOT NULL,
+    value TEXT NOT NULL,
+    time TEXT NOT NULL,
+    is_hidden INTEGER NOT NULL DEFAULT 0,
+    is_hidden_by_user INTEGER NOT NULL DEFAULT 0,
+    is_seen INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX idx_hub_feedback_image ON hub_feedback(image_id);
+CREATE INDEX idx_hub_feedback_gallery ON hub_feedback(gallery_id);
+
+ALTER TABLE hub_galleries ADD COLUMN has_all_feedback INTEGER NOT NULL DEFAULT 0;
+";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -894,7 +917,7 @@ mod tests {
 
         migrate(&conn).unwrap();
 
-        assert_eq!(check_version(&conn).unwrap(), 23);
+        assert_eq!(check_version(&conn).unwrap(), 24);
         // The photo survives, and the new table starts empty.
         let path: String = conn
             .query_row("SELECT path FROM images WHERE id = 'id'", [], |row| {
@@ -923,7 +946,7 @@ mod tests {
         }
         // A second migration is a no-op, rather than trying to create the table again.
         migrate(&conn).unwrap();
-        assert_eq!(check_version(&conn).unwrap(), 23);
+        assert_eq!(check_version(&conn).unwrap(), 24);
     }
 
     #[test]

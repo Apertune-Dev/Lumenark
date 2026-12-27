@@ -10,6 +10,7 @@ mod companions;
 mod custom_metadata;
 mod descriptions;
 mod error;
+mod feedback;
 mod file_change;
 mod focus;
 mod galleries;

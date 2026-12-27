@@ -114,13 +114,16 @@ impl LibraryView {
         if image.companion.is_some() {
             paint_pair_badge(&painter, area);
         }
+        let mut corner = area.right_bottom();
+        let new = self.feedback.new_count(id);
+        if new > 0 {
+            let text = format!("💬 {new} new");
+            let align = Align2::RIGHT_BOTTOM;
+            let rect = paint_badge(&painter, corner, align, &text, highlight);
+            corner.y = rect.top() - 2.0;
+        }
         if self.is_missing(id) {
-            badge(
-                area.right_bottom(),
-                Align2::RIGHT_BOTTOM,
-                "Missing",
-                REJECT_COLOR,
-            );
+            badge(corner, Align2::RIGHT_BOTTOM, "Missing", REJECT_COLOR);
         }
 
         // The line below the photo.

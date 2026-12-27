@@ -7,6 +7,7 @@
 mod address;
 mod client;
 mod error;
+mod feedback;
 mod gallery;
 
 pub use address::{HubAddress, split_port};

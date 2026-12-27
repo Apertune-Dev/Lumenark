@@ -12,18 +12,26 @@ use uuid::Uuid;
 use crate::app::LumenarkApp;
 use crate::export::gallery::PublishDialog;
 use crate::export::gallery_window::GalleryWindow;
+use crate::library::feedback::GalleryFeedback;
 use crate::tasks::{TaskError, TaskResult};
 
 /// A gallery with its photos.
 pub(crate) struct ShownGallery {
     pub gallery: Gallery,
     pub photos: Vec<GalleryPhoto>,
+    /// Number of comments, ratings, and color marks of visitors.
+    pub feedback: usize,
 }
 
 impl ShownGallery {
     fn load(catalog: &Catalog, gallery: Gallery) -> Result<Self, CatalogError> {
         let photos = catalog.gallery_photos(gallery.id)?;
-        Ok(Self { gallery, photos })
+        let feedback = catalog.feedback_count(gallery.id)?;
+        Ok(Self {
+            gallery,
+            photos,
+            feedback,
+        })
     }
 
     pub fn count(&self, state: GalleryPhotoState) -> usize {
@@ -266,6 +274,7 @@ impl LumenarkApp {
     /// The catalog is an old one from a backup. Its queue can contain what was sent long ago.
     pub(crate) fn pause_restored_galleries(&mut self) {
         self.galleries = Galleries::default();
+        self.library.feedback = GalleryFeedback::default();
         if let Some(catalog) = &self.catalog
             && let Err(e) = catalog.pause_galleries()
         {
