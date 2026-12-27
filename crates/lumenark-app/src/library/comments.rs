@@ -288,7 +288,7 @@ impl LumenarkApp {
         match target {
             CommentTarget::Multiple => {
                 ui.weak(
-                    "Comments are edited one photo at a time. Select one photo to read and \\
+                    "Comments are edited one photo at a time. Select one photo to read and \
                      write its comments.",
                 );
             }

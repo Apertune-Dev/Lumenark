@@ -39,7 +39,7 @@ const JXL_NAMES: &[&str] = &[];
 pub(crate) const DECODE_MISSING: &str = "JPEG XL photos need libjxl. On Fedora, install libjxl; \
     on Ubuntu and Debian, libjxl0.7 or libjxl0.11. Then restart the app";
 #[cfg(not(target_os = "linux"))]
-pub(crate) const DECODE_MISSING: &str = "JPEG XL photos need libjxl. Install the JPEG XL library \\
+pub(crate) const DECODE_MISSING: &str = "JPEG XL photos need libjxl. Install the JPEG XL library \
     for your operating system, for example with Homebrew on macOS. Then restart the app";
 
 // JxlDecoderStatus values from jxl/decode.h.
@@ -129,13 +129,90 @@ functions! {
         JxlDecoderProcessInput(*mut JxlDecoder) -> c_int;
         JxlDecoderImageOutBufferSize(*const JxlDecoder, *const PixelFormat, *mut usize) -> c_int;
         JxlDecoderSetImageOutBuffer(*mut JxlDecoder, *const PixelFormat, *mut u8, usize) -> c_int;
+    }
+}
+
+// The functions for the color profile, which have different arguments in old versions.
+functions! {
+    ProfileApi {
         JxlDecoderGetICCProfileSize(*const JxlDecoder, c_int, *mut usize) -> c_int;
         JxlDecoderGetColorAsICCProfile(*const JxlDecoder, c_int, *mut u8, usize) -> c_int;
     }
 }
 
+// Before 0.9, they also take a pixel format that is not used.
+functions! {
+    OldProfileApi {
+        JxlDecoderGetICCProfileSize(
+            *const JxlDecoder, *const PixelFormat, c_int, *mut usize
+        ) -> c_int;
+        JxlDecoderGetColorAsICCProfile(
+            *const JxlDecoder, *const PixelFormat, c_int, *mut u8, usize
+        ) -> c_int;
+    }
+}
+
+/// The first version whose functions for the color profile take no pixel format.
+const NEW_PROFILE_VERSION: u32 = 9_000;
+
+enum ProfileFunctions {
+    New(ProfileApi),
+    Old(OldProfileApi),
+}
+
+impl ProfileFunctions {
+    /// # Safety
+    ///
+    /// The library must be libjxl of this version, and stay loaded while the functions are used.
+    unsafe fn new(library: &Library, version: u32) -> std::result::Result<Self, libloading::Error> {
+        // SAFETY: These are the signatures of this version.
+        unsafe {
+            Ok(if version < NEW_PROFILE_VERSION {
+                Self::Old(OldProfileApi::new(library)?)
+            } else {
+                Self::New(ProfileApi::new(library)?)
+            })
+        }
+    }
+
+    /// The color profile of the decoded pixels.
+    ///
+    /// # Safety
+    ///
+    /// The decoder must be alive, belong to the same library, and have reported its colors.
+    unsafe fn read(&self, decoder: *const JxlDecoder, format: &PixelFormat) -> Option<Vec<u8>> {
+        let mut size = 0_usize;
+        // SAFETY: The pointers are valid for the calls, and the buffer has the size passed.
+        unsafe {
+            let status = match self {
+                Self::New(api) => {
+                    (api.JxlDecoderGetICCProfileSize)(decoder, TARGET_DATA, &mut size)
+                }
+                Self::Old(api) => {
+                    (api.JxlDecoderGetICCProfileSize)(decoder, format, TARGET_DATA, &mut size)
+                }
+            };
+            if status != SUCCESS || size == 0 {
+                return None;
+            }
+            let mut profile = vec![0_u8; size];
+            let start = profile.as_mut_ptr();
+            let status = match self {
+                Self::New(api) => {
+                    (api.JxlDecoderGetColorAsICCProfile)(decoder, TARGET_DATA, start, size)
+                }
+                Self::Old(api) => {
+                    (api.JxlDecoderGetColorAsICCProfile)(decoder, format, TARGET_DATA, start, size)
+                }
+            };
+            (status == SUCCESS).then_some(profile)
+        }
+    }
+}
+
 struct LoadedJxl {
     api: JxlApi,
+    profile: ProfileFunctions,
     version: String,
     _library: Library,
 }
@@ -170,10 +247,19 @@ fn load(names: &[&str]) -> Option<LoadedJxl> {
             }
         };
         // SAFETY: The version function takes no arguments and has no other requirements.
-        let version = unsafe { version((api.JxlDecoderVersion)()) };
+        let number = unsafe { (api.JxlDecoderVersion)() };
+        // SAFETY: The version is the one of this library, which is stored with the functions.
+        let profile = match unsafe { ProfileFunctions::new(&library, number) } {
+            Ok(profile) => profile,
+            Err(error) => {
+                tracing::warn!(library = name, %error, "libjxl has an incompatible interface");
+                continue;
+            }
+        };
         return Some(LoadedJxl {
             api,
-            version,
+            profile,
+            version: version(number),
             _library: library,
         });
     }
@@ -302,21 +388,7 @@ pub(crate) fn decode(file: &[u8], num_channels: u32) -> Result<Decoded> {
                     // Dimensions come from `jxl-oxide`; no large JxlBasicInfo struct is needed.
                 }
                 COLOR_ENCODING => {
-                    let mut size = 0_usize;
-                    let status =
-                        (api.JxlDecoderGetICCProfileSize)(decoder.0, TARGET_DATA, &mut size);
-                    if status == SUCCESS && size > 0 {
-                        let mut profile = vec![0_u8; size];
-                        let status = (api.JxlDecoderGetColorAsICCProfile)(
-                            decoder.0,
-                            TARGET_DATA,
-                            profile.as_mut_ptr(),
-                            size,
-                        );
-                        if status == SUCCESS {
-                            icc = Some(profile);
-                        }
-                    }
+                    icc = decoder.1.profile.read(decoder.0, &format);
                 }
                 NEED_IMAGE_OUT_BUFFER => {
                     let mut size = 0_usize;

@@ -179,12 +179,13 @@ jobs:
           sudo apt-get install -y libgphoto2-6t64
           echo "LUMENARK_REQUIRE_GPHOTO2=1" >> "$GITHUB_ENV"
 
-      # The same for libheif, which decodes HEIC photos.
+      # The same for libheif, which decodes HEIC and AVIF photos.
       - name: Require libheif
         if: matrix.os == 'ubuntu-latest'
         run: |
-          sudo apt-get install -y libheif1 libheif-plugin-libde265
+          sudo apt-get install -y libheif1 libheif-plugin-libde265 libheif-plugin-dav1d
           echo "LUMENARK_REQUIRE_HEIC=1" >> "$GITHUB_ENV"
+          echo "LUMENARK_REQUIRE_AVIF=1" >> "$GITHUB_ENV"
 
       # The same for the system codecs of WebP and JPEG XL (ADR-048). The app loads
       # them while it runs, so building does not notice changes.

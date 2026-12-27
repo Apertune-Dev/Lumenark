@@ -69,8 +69,9 @@ pub fn encode_image(
     debug!(path = %path.display(), ?options, "Encoding image");
 
     let format = detect_format(path)?;
-    validate_export_format(format, path)?;
+    // Before looking for codecs: installing one does not help if the format cannot have the colors.
     options.color.check_format(format)?;
+    validate_export_format(format, path)?;
     write_file(path, |writer| {
         write_image(image, metadata, format, options, writer)
     })?;
@@ -172,8 +173,8 @@ pub fn encode_image_to_memory(
     format: ImageFormat,
     options: EncodeOptions,
 ) -> Result<Vec<u8>, ImageError> {
-    validate_export_format(format, Path::new("<memory>"))?;
     options.color.check_format(format)?;
+    validate_export_format(format, Path::new("<memory>"))?;
     let mut writer = Cursor::new(Vec::new());
     write_image(image, metadata, format, options, &mut writer)
         .map_err(|source| ImageError::EncodeMemory { source })?;
@@ -538,10 +539,27 @@ mod tests {
         ));
     }
 
+    /// Whether this computer cannot export WebP photos, so there is nothing to test.
+    fn is_missing_webp() -> bool {
+        let result = crate::webp::check_encode(Path::new("a.webp"));
+        let is_needed = std::env::var_os("LUMENARK_REQUIRE_WEBP").is_some();
+        assert!(!is_needed || result.is_ok(), "{result:?}");
+        result.is_err()
+    }
+
     #[test]
     fn test_encode_webp() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("output.webp");
+        if is_missing_webp() {
+            // The message says what to install, and there is no file without a photo.
+            let image = RgbaImage::new(5, 5).into();
+            let error = encode_image(&image, &Metadata::default(), &path, with_quality(90));
+            let error = error.unwrap_err().to_string();
+            assert!(error.contains("libwebpmux"), "{error}");
+            assert!(!path.exists());
+            return;
+        }
 
         let img = RgbaImage::from_pixel(50, 50, Rgba([0, 0, 255, 255]));
         encode_image(
@@ -553,12 +571,6 @@ mod tests {
         .unwrap();
 
         assert!(path.exists());
-        if !crate::webp::status().decode {
-            // The message says what to install.
-            let error = crate::decode::decode_image(&path).unwrap_err().to_string();
-            assert!(error.contains("libwebp"), "{error}");
-            return;
-        }
         let decoded = crate::decode::decode_image(&path).unwrap().image;
         assert_eq!(decoded.width(), 50);
         assert_eq!(decoded.height(), 50);
@@ -629,6 +641,9 @@ mod tests {
         let expected = [200, 60, 40, 255];
         let image = RgbaImage::from_pixel(20, 10, Rgba(expected)).into();
         for name in ["a.jpg", "a.png", "a.tif", "a.webp"] {
+            if name == "a.webp" && is_missing_webp() {
+                continue;
+            }
             let path = dir.path().join(name);
             let options = EncodeOptions {
                 color: color.clone(),
@@ -1117,6 +1132,9 @@ mod tests {
             ..MetadataParts::ALL
         };
         for name in ["a.jpg", "a.png", "a.tiff", "a.webp", "a.avif"] {
+            if name == "a.webp" && is_missing_webp() {
+                continue;
+            }
             let path = dir.path().join(name);
             let encode = |metadata: &Metadata| {
                 encode_image(&image, metadata, &path, with_quality(90)).unwrap();
