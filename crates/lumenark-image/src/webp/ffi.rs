@@ -526,22 +526,17 @@ mod tests {
         assert!(!without_decoder.decode && !without_decoder.encode);
     }
 
+    /// Other tests can load the libraries again at any time, so this does not look at the caches.
     #[test]
     fn rescan_forgets_the_loaded_libraries() {
-        let _ = loaded_webp();
-        let _ = loaded_mux();
+        let (webp, mux) = (loaded_webp(), loaded_mux());
         rescan();
-        assert!(
-            webp_cache()
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_none()
-        );
-        assert!(
-            mux_cache()
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_none()
-        );
+        // The old ones still exist here, so new ones have other addresses.
+        if let Some((old, new)) = webp.zip(loaded_webp()) {
+            assert!(!Arc::ptr_eq(&old, &new));
+        }
+        if let Some((old, new)) = mux.zip(loaded_mux()) {
+            assert!(!Arc::ptr_eq(&old, &new));
+        }
     }
 }
