@@ -4,6 +4,8 @@ use eframe::egui;
 use lumenark_services::{use_starting_detail, use_starting_lens};
 
 use crate::app::{LumenarkApp, Module};
+use crate::controls::{choice_row, segmented};
+use crate::develop::histogram::HistogramStyle;
 use crate::settings::collaboration::CollaborationEditor;
 use crate::settings::default_dock;
 use crate::settings::shortcut_settings::ShortcutEditor;
@@ -247,8 +249,8 @@ impl LumenarkApp {
         next_title(ui, "Start with");
         ui.horizontal(|ui| {
             let start = &mut self.settings.start_module;
-            ui.selectable_value(start, Module::Library, "Library");
-            ui.selectable_value(start, Module::Develop, "Develop");
+            let choices = [(Module::Library, "Library"), (Module::Develop, "Develop")];
+            segmented(ui, start, &choices);
         });
 
         next_title(ui, "Develop");
@@ -257,10 +259,13 @@ impl LumenarkApp {
         let text = "Read the next and previous photo in advance";
         ui.toggle(&mut self.settings.reads_ahead, text)
             .on_hover_text("They open faster, but need up to 1 GB of memory");
-        ui.horizontal(|ui| {
-            ui.label("Histogram");
-            self.settings.histogram_style.ui(ui);
-        });
+        let choices = HistogramStyle::choices();
+        choice_row(
+            ui,
+            "Histogram",
+            &mut self.settings.histogram_style,
+            &choices,
+        );
         let hint = "Put the panels beside the photo back to where they were at first";
         if ui
             .button("Restore panel layout")

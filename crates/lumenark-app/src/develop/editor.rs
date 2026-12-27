@@ -1,11 +1,12 @@
 //! The Develop module on the screen: the photo with the tools on it, and the panels beside it.
 
-use eframe::egui;
-use egui_dock::{DockArea, TabViewer};
+use eframe::egui::{self, Color32};
+use egui_dock::{DockArea, DockState, TabViewer};
 use lumenark_core::{Adjustments, ImageRef, LayerId, LayerType};
 use lumenark_services::{History, ServiceError, Shown};
 
 use crate::app::{LumenarkApp, Module};
+use crate::controls::paint_arrow;
 use crate::develop::canvas::ImageCanvas;
 use crate::develop::filmstrip;
 use crate::develop::focus_mode::show_panel;
@@ -21,6 +22,10 @@ use crate::settings::{Tab, default_dock};
 /// the app before creating the viewer, so there is no borrow conflict.
 struct AppTabViewer<'a> {
     app: &'a mut LumenarkApp,
+    /// The panel whose title was clicked.
+    clicked: Option<Tab>,
+    /// The first tab of each panel, and whether it is collapsed.
+    first: Vec<(Tab, bool)>,
 }
 
 impl TabViewer for AppTabViewer<'_> {
@@ -41,6 +46,22 @@ impl TabViewer for AppTabViewer<'_> {
     /// Nothing could bring a closed panel back.
     fn is_closeable(&self, _tab: &Tab) -> bool {
         false
+    }
+
+    fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
+        if response.clicked() {
+            self.clicked = Some(*tab);
+        }
+        // The same arrow as in front of sections, at the place of the button that collapses.
+        let is_first = |(first, _): &&(Tab, bool)| first == tab;
+        if let Some((_, is_collapsed)) = self.first.iter().find(is_first) {
+            let center = egui::pos2(response.rect.left() - 13.0, response.rect.center().y);
+            let style = response.ctx.global_style();
+            let color = style.visuals.strong_text_color();
+            let painter = response.ctx.layer_painter(response.layer_id);
+            let openness = if *is_collapsed { 0.0 } else { 1.0 };
+            paint_arrow(&painter, center, openness, color);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
@@ -93,7 +114,7 @@ impl LumenarkApp {
                 self.create_variant();
             }
         });
-        ui.separator();
+        ui.add_space(4.0);
     }
 
     /// Create a new virtual copy of the current image.
@@ -152,7 +173,7 @@ impl LumenarkApp {
             self.show_error("Failed to calculate histogram", &*e);
         }
         self.histogram.ui(ui, &mut self.settings.histogram_style);
-        ui.separator();
+        ui.add_space(4.0);
     }
 
     /// Render the settings of the selected layer, or of the background.
@@ -414,9 +435,6 @@ impl LumenarkApp {
             }
             ui.add_space(6.0);
             self.ui_develop_tabs(ui);
-            self.ui_variant_selector(ui);
-            self.ui_look_section(ui);
-            self.ui_presets(ui);
             if self.develop_tab() == DevelopTab::Detail
                 && self.mask_tools.tool != CanvasTool::Repair
                 && self.session.is_some()
@@ -425,6 +443,9 @@ impl LumenarkApp {
             } else {
                 self.ui_histogram(ui);
             }
+            self.ui_variant_selector(ui);
+            self.ui_look_section(ui);
+            self.ui_presets(ui);
             self.ui_develop_tab(ui);
         });
         show_panel(ui, egui::Panel::top("tool_bar"), is_shown, |ui| {
@@ -483,12 +504,90 @@ impl LumenarkApp {
     /// Render the panels that the user can arrange.
     fn ui_dock(&mut self, ui: &mut egui::Ui) {
         let mut dock_state = std::mem::replace(&mut self.settings.dock, default_dock());
-        let mut viewer = AppTabViewer { app: self };
+        let first = dock_state.iter_leaves();
+        let first = first.filter_map(|(_, leaf)| Some((*leaf.tabs.first()?, leaf.collapsed)));
+        let first = first.collect();
+        let mut viewer = AppTabViewer {
+            app: self,
+            clicked: None,
+            first,
+        };
         DockArea::new(&mut dock_state)
+            .style(dock_style(ui.style()))
             .show_close_buttons(false)
             .show_leaf_close_all_buttons(false)
             .show_inside(ui, &mut viewer);
+        if let Some(tab) = viewer.clicked {
+            toggle_panel(&mut dock_state, tab);
+        }
         self.settings.dock = dock_state;
+    }
+}
+
+/// Panels look like the sections in them instead of like the tabs of a browser.
+fn dock_style(style: &egui::Style) -> egui_dock::Style {
+    let visuals = &style.visuals;
+    let mut dock = egui_dock::Style::from_egui(style);
+    let bar = visuals.widgets.inactive.weak_bg_fill;
+    dock.tab_bar.bg_fill = bar;
+    dock.tab_bar.height = style.spacing.interact_size.y + 8.0;
+    dock.tab_bar.corner_radius = egui::CornerRadius::same(4);
+    dock.tab_bar.hline_color = Color32::TRANSPARENT;
+    dock.buttons.collapse_tabs_color = Color32::TRANSPARENT;
+    dock.buttons.collapse_tabs_active_color = Color32::TRANSPARENT;
+    dock.buttons.collapse_tabs_bg_fill = Color32::TRANSPARENT;
+    dock.buttons.collapse_tabs_border_color = Color32::TRANSPARENT;
+    dock.separator.color_idle = Color32::TRANSPARENT;
+    dock.separator.extra_interact_width = 4.0;
+    dock.tab.tab_body.stroke = egui::Stroke::NONE;
+    dock.tab.tab_body.inner_margin = egui::Margin::symmetric(2, 6);
+    let tab = &mut dock.tab;
+    for (state, is_shown) in [
+        (&mut tab.active, true),
+        (&mut tab.focused, true),
+        (&mut tab.hovered, true),
+        (&mut tab.active_with_kb_focus, true),
+        (&mut tab.focused_with_kb_focus, true),
+        (&mut tab.inactive, false),
+        (&mut tab.inactive_with_kb_focus, false),
+    ] {
+        state.bg_fill = Color32::TRANSPARENT;
+        state.outline_color = Color32::TRANSPARENT;
+        state.text_color = if is_shown {
+            visuals.strong_text_color()
+        } else {
+            visuals.weak_text_color()
+        };
+    }
+    dock
+}
+
+/// Collapse or open a panel after a click on its title. If the user put both panels on top of
+/// each other, the click chooses one instead, and the arrow collapses them.
+fn toggle_panel(dock: &mut DockState<Tab>, tab: Tab) {
+    let tree = dock.main_surface_mut();
+    // Panels in their own windows only have the arrow.
+    let Some((node, _)) = tree.find_tab(&tab) else {
+        return;
+    };
+    if tree[node].tabs_count() != 1 {
+        return;
+    }
+    let is_collapsed = !tree[node].is_collapsed();
+    tree[node].set_collapsed(is_collapsed);
+    let mut parent = node.parent();
+    while let Some(index) = parent {
+        let children = [&tree[index.left()], &tree[index.right()]];
+        let [left, right] = children.map(egui_dock::Node::collapsed_leaf_count);
+        let all = children.iter().all(|child| child.is_collapsed());
+        let count = if tree[index].is_horizontal() {
+            left.max(right)
+        } else {
+            left + right
+        };
+        tree[index].set_collapsed(all);
+        tree[index].set_collapsed_leaf_count(count);
+        parent = index.parent();
     }
 }
 

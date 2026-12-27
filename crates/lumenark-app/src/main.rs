@@ -7,6 +7,7 @@ mod ai_tasks;
 mod app;
 mod background;
 mod backup_window;
+mod controls;
 mod credits;
 mod develop;
 mod export;
@@ -81,7 +82,7 @@ fn main() -> eframe::Result<()> {
         renderer: eframe::Renderer::Wgpu, // ADR-004
         wgpu_options: graphics_setup(),
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1200.0, 800.0])
+            .with_inner_size(screens::start_size::START_SIZE)
             .with_min_inner_size([800.0, 600.0])
             .with_title("Lumenark")
             .with_app_id(icon::APP_ID)

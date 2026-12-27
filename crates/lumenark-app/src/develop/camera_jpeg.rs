@@ -11,7 +11,7 @@ use lumenark_services::{ImageSession, Shown, open_camera_jpeg};
 use crate::app::{LumenarkApp, Module};
 use crate::background::Background;
 use crate::develop::preview::PreviewTexture;
-use crate::develop::tool_bar::{Icon, tool_button};
+use crate::develop::tool_bar::{Icon, view_button};
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
 
@@ -105,7 +105,7 @@ impl LumenarkApp {
         let shortcuts = &self.settings.shortcuts;
         let hint = shortcuts.hint(hint, ShortcutAction::ShowCameraJpeg);
         let icon = (Icon::Camera, "Camera JPEG");
-        if tool_button(ui, icon, self.camera_jpeg.is_on, has_name)
+        if view_button(ui, icon, self.camera_jpeg.is_on, has_name)
             .on_hover_text(hint)
             .clicked()
         {

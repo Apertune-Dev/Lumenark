@@ -8,6 +8,7 @@ use lumenark_services::{HistoryEntry, step_names};
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
+use crate::controls::{button_group, text_width};
 use crate::develop::mask_tools::CanvasTool;
 use crate::develop::tool_bar::Icon;
 use crate::library::capture_time_dialog::capture_time_description;
@@ -15,6 +16,7 @@ use crate::shortcuts::ShortcutAction;
 use crate::theme;
 
 const ICON: f32 = 18.0;
+const NAME_FONT: FontId = FontId::proportional(11.0);
 
 /// A group of tools.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,27 +162,31 @@ impl LumenarkApp {
         let current = (!is_repairing).then(|| self.develop_tab());
         let count = DevelopTab::ALL.len() as f32;
         ui.add_enabled_ui(self.session.is_some(), |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                let width = (ui.available_width() - 2.0 * (count - 1.0)) / count;
-                for tab in DevelopTab::ALL {
-                    let is_edited = self.is_tab_edited(tab);
-                    let size = vec2(width, theme::sized(ui.ctx(), 42.0, 36.0));
-                    let mut help = tab.help().to_string();
-                    if tab == DevelopTab::Crop {
-                        help = self
-                            .settings
-                            .shortcuts
-                            .hint(&help, ShortcutAction::ToolCrop);
+            button_group(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    // Long names need more room than short ones.
+                    let widths = DevelopTab::ALL.map(|tab| text_width(ui, tab.name(), NAME_FONT));
+                    let space = (ui.available_width() - widths.iter().sum::<f32>()) / count;
+                    for (tab, width) in DevelopTab::ALL.into_iter().zip(widths) {
+                        let is_edited = self.is_tab_edited(tab);
+                        let size = vec2(width + space, theme::sized(ui.ctx(), 44.0, 37.0));
+                        let mut help = tab.help().to_string();
+                        if tab == DevelopTab::Crop {
+                            help = self
+                                .settings
+                                .shortcuts
+                                .hint(&help, ShortcutAction::ToolCrop);
+                        }
+                        let button = tab_button(ui, tab, size, Some(tab) == current, is_edited);
+                        if button.on_hover_text(help).clicked() {
+                            self.choose_tab(tab);
+                        }
                     }
-                    let button = tab_button(ui, tab, size, Some(tab) == current, is_edited);
-                    if button.on_hover_text(help).clicked() {
-                        self.choose_tab(tab);
-                    }
-                }
+                })
             });
         });
-        ui.separator();
+        ui.add_space(4.0);
     }
 
     /// Whether something in a tab was changed, for the selected layer if there is one.
@@ -420,34 +426,30 @@ fn tab_button(
         egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_active, tab.name())
     });
     let visuals = ui.visuals();
-    let color = if is_active {
-        visuals.selection.stroke.color
+    let is_hot = response.hovered() || response.has_focus();
+    let color = if is_active || is_hot {
+        visuals.strong_text_color()
     } else {
-        visuals.text_color()
+        visuals.weak_text_color()
     };
+    let accent = visuals.selection.bg_fill;
     let painter = ui.painter();
     if is_active {
-        painter.rect_filled(rect, 4.0, visuals.selection.bg_fill);
-    } else if response.hovered() || response.has_focus() {
-        painter.rect_filled(rect, 4.0, visuals.widgets.hovered.weak_bg_fill);
+        painter.rect_filled(rect, 4.0, visuals.widgets.inactive.weak_bg_fill);
+        let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
+        painter.rect_filled(line.shrink2(vec2(6.0, 0.0)), 1.0, accent);
     }
     let center = pos2(rect.center().x, rect.top() + 5.0 + ICON / 2.0);
     let place = Rect::from_center_size(center, Vec2::splat(ICON));
     tab.icon().paint(painter, place, color);
     if is_edited {
-        let dot = place.right_top() + vec2(5.0, 1.0);
-        let accent = if is_active {
-            color
-        } else {
-            visuals.selection.bg_fill
-        };
-        painter.circle_filled(dot, 2.5, accent);
+        painter.circle_filled(place.right_top() + vec2(4.0, 1.0), 2.5, accent);
     }
     painter.text(
-        pos2(rect.center().x, rect.bottom() - 3.0),
+        pos2(rect.center().x, rect.bottom() - 4.0),
         Align2::CENTER_BOTTOM,
         tab.name(),
-        FontId::proportional(11.0),
+        NAME_FONT,
         color,
     );
     response

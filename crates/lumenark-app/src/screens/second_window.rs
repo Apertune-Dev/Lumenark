@@ -10,7 +10,7 @@ use lumenark_services::Shown;
 use crate::app::{LumenarkApp, Module};
 use crate::develop::canvas::ImageCanvas;
 use crate::develop::preview::PreviewTexture;
-use crate::develop::tool_bar::{Icon, tool_button};
+use crate::develop::tool_bar::{Icon, view_button};
 use crate::icon;
 use crate::pen::is_finger;
 use crate::screens::colors::WindowScreen;
@@ -120,7 +120,7 @@ impl LumenarkApp {
         let hint = "Show the photo in a window for another screen";
         let hint = shortcuts.hint(hint, ShortcutAction::ToggleSecondWindow);
         let label = (Icon::SecondWindow, "Second window");
-        if tool_button(ui, label, self.has_second_window(), has_name)
+        if view_button(ui, label, self.has_second_window(), has_name)
             .on_hover_text(hint)
             .clicked()
         {

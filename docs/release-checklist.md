@@ -141,6 +141,11 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] ICC profiles of a real print lab, for RGB and CMYK, compared with the soft proof
 - [ ] The export queue after closing and starting the app again
 
+**Controls in Develop**
+
+- [ ] A click on the title of a panel collapses it, dragging the title still moves it, and the layout is the same after a restart
+- [ ] The tool bar in the smallest window, and in one that is wide enough for names, with every text size
+
 ## Closing
 
 - [ ] **Catalog backup…** creates a backup, and restoring it brings back the library

@@ -13,6 +13,7 @@ use lumenark_services::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::{LumenarkApp, Module};
+use crate::controls::segmented;
 use crate::import::presets::NewPhotoChoice;
 use crate::import::ui_files;
 use crate::import::view::{FolderChoice, ui_folder_field};
@@ -61,12 +62,11 @@ impl WatchSettings {
 
     /// Render the choices for what happens with the files.
     pub(crate) fn ui_files(&mut self, ui: &mut egui::Ui) {
-        for (copies_files, name) in [
+        let choices = [
             (false, "Leave them where they are"),
             (true, "Copy them to a folder"),
-        ] {
-            ui.radio_value(&mut self.copies_files, copies_files, name);
-        }
+        ];
+        segmented(ui, &mut self.copies_files, &choices);
         ui.add_enabled_ui(self.copies_files, |ui| {
             ui_folder_field(ui, &mut self.destination, "Folder for the photos");
             let text = "Use subfolders for year, month, and day";

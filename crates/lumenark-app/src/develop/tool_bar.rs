@@ -6,13 +6,26 @@ use eframe::egui::{
 };
 
 use crate::app::LumenarkApp;
+use crate::controls::button_group;
 use crate::develop::mask_tools::CanvasTool;
+use crate::shortcuts::ShortcutAction;
 use crate::theme;
 use lumenark_services::ImageSession;
 
 const ICON: f32 = 18.0;
 /// The bar shows names next to the icons if it is at least this wide.
-const WIDTH_WITH_NAMES: f32 = 1770.0;
+const WIDTH_WITH_NAMES: f32 = 2100.0;
+
+/// With less space, the tools have their own row.
+const WIDTH_FOR_ONE_ROW: f32 = 925.0;
+/// "Export" has its name if there is at least this much space next to the other buttons.
+const WIDTH_WITH_EXPORT_NAME: f32 = 350.0;
+
+/// Space between groups of buttons.
+const GROUP_GAP: f32 = 8.0;
+
+/// The tool, its icon, name, help, and shortcut.
+type Tool<'a> = (CanvasTool, Icon, &'a str, &'a str, Option<ShortcutAction>);
 
 /// The edge of a plaster from the bottom left to the top right.
 const PLASTER: [(f32, f32); 9] = [
@@ -70,6 +83,7 @@ pub enum Icon {
     Filmstrip,
     Undo,
     Redo,
+    Export,
     Color,
     Detail,
     Lens,
@@ -82,10 +96,26 @@ impl LumenarkApp {
     pub(crate) fn ui_tool_bar(&mut self, ui: &mut egui::Ui) {
         let has_names = ui.available_width() >= WIDTH_WITH_NAMES;
         let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
+        let is_narrow = ui.available_width() < WIDTH_FOR_ONE_ROW;
+        if is_narrow {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GROUP_GAP;
+                ui.add_enabled_ui(self.session.is_some(), |ui| {
+                    self.ui_tools(ui, has_names, &command);
+                });
+            });
+        }
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().item_spacing.x = GROUP_GAP;
             ui.add_enabled_ui(self.session.is_some(), |ui| {
-                self.ui_tools(ui, has_names, &command);
+                if !is_narrow {
+                    self.ui_tools(ui, has_names, &command);
+                }
+                self.ui_history_buttons(ui, has_names);
+                button_group(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    self.ui_copy_buttons(ui, has_names);
+                });
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.ui_view_buttons(ui, has_names);
@@ -94,11 +124,7 @@ impl LumenarkApp {
     }
 
     fn ui_tools(&mut self, ui: &mut egui::Ui, has_names: bool, command: &str) {
-        use crate::shortcuts::ShortcutAction;
-
-        let shortcuts = self.settings.shortcuts.clone();
-        // (tool, icon, name, help, optional shortcut action)
-        let tools: [(CanvasTool, Icon, &str, &str, Option<ShortcutAction>); 10] = [
+        let tools: [Tool<'_>; 10] = [
             (
                 CanvasTool::None,
                 Icon::Move,
@@ -170,32 +196,53 @@ impl LumenarkApp {
                 None,
             ),
         ];
-        for (index, (tool, icon, name, help, action)) in tools.into_iter().enumerate() {
-            // Tools for the whole photo, then those for layers.
-            if index == 3 {
-                ui.separator();
+        // Tools for the whole photo, then those for layers.
+        let (whole, layers) = tools.split_at(3);
+        button_group(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for tool in whole {
+                self.ui_tool(ui, *tool, has_names, None);
             }
-            let mut help = help.to_string();
-            if let Some(action) = action {
-                help = shortcuts.hint(&help, action);
+        });
+        button_group(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for tool in layers {
+                self.ui_tool(ui, *tool, has_names, Some(command));
             }
-            if index >= 3 {
-                help += &format!(
-                    ".\nAdds to the mask of the selected layer. If the background is \
-                     selected, it creates a layer ({command}+Z removes it)."
-                );
-            }
-            let is_active = self.mask_tools.tool == tool;
-            let name = (icon, name);
-            if tool_button(ui, name, is_active, has_names)
-                .on_hover_text(help)
-                .clicked()
-            {
-                let next = if is_active { CanvasTool::None } else { tool };
-                self.choose_tool(next);
-            }
-        }
+            self.ui_area_buttons(ui, has_names, command);
+        });
+    }
 
+    /// `command` is the key for undoing, for tools that add to the mask of a layer.
+    fn ui_tool(
+        &mut self,
+        ui: &mut egui::Ui,
+        (tool, icon, name, help, action): Tool<'_>,
+        has_names: bool,
+        command: Option<&str>,
+    ) {
+        let mut help = help.to_string();
+        if let Some(action) = action {
+            help = self.settings.shortcuts.hint(&help, action);
+        }
+        if let Some(command) = command {
+            help += &format!(
+                ".\nAdds to the mask of the selected layer. If the background is \
+                 selected, it creates a layer ({command}+Z removes it)."
+            );
+        }
+        let is_active = self.mask_tools.tool == tool;
+        if tool_button(ui, (icon, name), is_active, has_names)
+            .on_hover_text(help)
+            .clicked()
+        {
+            let next = if is_active { CanvasTool::None } else { tool };
+            self.choose_tool(next);
+        }
+    }
+
+    /// Select areas that the app finds.
+    fn ui_area_buttons(&mut self, ui: &mut egui::Ui, has_names: bool, command: &str) {
         let is_searching = self.sky_search.is_some();
         let help = format!(
             "Select the sky, without its reflections.\nAdds to the mask of the selected layer. If \
@@ -220,58 +267,80 @@ impl LumenarkApp {
             self.ui_people_menu(ui);
         });
         button.on_hover_text(help);
+    }
 
-        // Undo and redo, separated from the tools.
-        ui.separator();
+    fn ui_history_buttons(&mut self, ui: &mut egui::Ui, has_names: bool) {
+        let shortcuts = self.settings.shortcuts.clone();
         let session = self.session.as_ref();
         let can_undo = session.is_some_and(ImageSession::can_undo);
         let can_redo = session.is_some_and(ImageSession::can_redo);
-        ui.add_enabled_ui(can_undo, |ui| {
-            let hint = shortcuts.hint("Undo", ShortcutAction::Undo);
-            if tool_button(ui, (Icon::Undo, "Undo"), false, has_names)
-                .on_hover_text(hint)
-                .clicked()
-            {
-                self.travel(ImageSession::undo);
-            }
+        button_group(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.add_enabled_ui(can_undo, |ui| {
+                let hint = shortcuts.hint("Undo", ShortcutAction::Undo);
+                if tool_button(ui, (Icon::Undo, "Undo"), false, has_names)
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    self.travel(ImageSession::undo);
+                }
+            });
+            ui.add_enabled_ui(can_redo, |ui| {
+                let hint = shortcuts.hint("Redo", ShortcutAction::Redo);
+                if tool_button(ui, (Icon::Redo, "Redo"), false, has_names)
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    self.travel(ImageSession::redo);
+                }
+            });
         });
-        ui.add_enabled_ui(can_redo, |ui| {
-            let hint = shortcuts.hint("Redo", ShortcutAction::Redo);
-            if tool_button(ui, (Icon::Redo, "Redo"), false, has_names)
-                .on_hover_text(hint)
-                .clicked()
-            {
-                self.travel(ImageSession::redo);
-            }
-        });
-        ui.separator();
-        self.ui_copy_buttons(ui, has_names);
     }
 
     /// From right to left.
     fn ui_view_buttons(&mut self, ui: &mut egui::Ui, has_names: bool) {
-        use crate::shortcuts::ShortcutAction;
-
+        let has_export_name = ui.available_width() >= WIDTH_WITH_EXPORT_NAME;
         let is_shown = self.settings.show_filmstrip;
         let shortcuts = self.settings.shortcuts.clone();
         let hint = "Show the photos of the library below";
         let hint = shortcuts.hint(hint, ShortcutAction::ToggleFilmstrip);
-        if tool_button(ui, (Icon::Filmstrip, "Filmstrip"), is_shown, has_names)
-            .on_hover_text(hint)
-            .clicked()
-        {
-            self.settings.show_filmstrip = !is_shown;
-        }
-        self.ui_second_window_button(ui, has_names);
-        self.ui_hdr_button(ui, has_names);
-        self.ui_focus_mode_button(ui, has_names);
-        self.ui_focus_points_button(ui, has_names);
-        self.ui_camera_jpeg_button(ui, has_names);
+        button_group(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if view_button(ui, (Icon::Filmstrip, "Filmstrip"), is_shown, has_names)
+                .on_hover_text(hint)
+                .clicked()
+            {
+                self.settings.show_filmstrip = !is_shown;
+            }
+            self.ui_second_window_button(ui, has_names);
+            self.ui_hdr_button(ui);
+            self.ui_focus_mode_button(ui, has_names);
+        });
+        button_group(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            self.ui_focus_points_button(ui, has_names);
+            self.ui_camera_jpeg_button(ui, has_names);
+            self.ui_edit_view_buttons(ui, has_names);
+        });
+        ui.add_enabled_ui(self.session.is_some(), |ui| {
+            let button = export_button(ui, has_export_name);
+            if button
+                .on_hover_text("Add the open photo to the export queue")
+                .clicked()
+            {
+                self.add_open_photo_to_export();
+            }
+        });
+    }
+
+    /// What of the edits is shown. From right to left.
+    fn ui_edit_view_buttons(&mut self, ui: &mut egui::Ui, has_names: bool) {
+        let shortcuts = self.settings.shortcuts.clone();
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             let is_shown = self.mask_tools.show_mask;
             let hint = "Color the mask of the selected layer red";
             let hint = shortcuts.hint(hint, ShortcutAction::ToggleMaskOverlay);
-            if tool_button(ui, (Icon::Mask, "Mask"), is_shown, has_names)
+            if view_button(ui, (Icon::Mask, "Mask"), is_shown, has_names)
                 .on_hover_text(format!(
                     "{hint}.\n\
                      Layers without any changes always show it."
@@ -282,7 +351,7 @@ impl LumenarkApp {
             }
             let hint = "Show the photo without edits";
             let hint = shortcuts.hint(hint, ShortcutAction::ShowBefore);
-            if tool_button(ui, (Icon::Before, "Before"), self.show_before, has_names)
+            if view_button(ui, (Icon::Before, "Before"), self.show_before, has_names)
                 .on_hover_text(hint)
                 .clicked()
             {
@@ -291,38 +360,67 @@ impl LumenarkApp {
             let hint = "Split view: unedited left, edited right. Drag the divider";
             let hint = shortcuts.hint(hint, ShortcutAction::ToggleCompare);
             let comparing = self.canvas.compare_position.is_some();
-            if tool_button(ui, (Icon::Compare, "Compare"), comparing, has_names)
+            if view_button(ui, (Icon::Compare, "Compare"), comparing, has_names)
                 .on_hover_text(hint)
                 .clicked()
             {
                 self.toggle_compare();
             }
         });
-
-        ui.add_enabled_ui(self.session.is_some(), |ui| {
-            if ui
-                .button("Export")
-                .on_hover_text("Add the open photo to the export queue")
-                .clicked()
-            {
-                self.add_open_photo_to_export();
-            }
-        });
     }
+}
+
+/// Usually has its name, because it does more than showing something.
+fn export_button(ui: &mut egui::Ui, has_name: bool) -> egui::Response {
+    button_group(ui, |ui| {
+        icon_button(ui, (Icon::Export, "Export"), Look::Normal, has_name)
+    })
+}
+
+/// How a button shows that it is active.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Normal,
+    /// The tool that a click on the photo uses.
+    Tool,
+    /// Something that is shown or hidden. Several can be on, so they stand out less.
+    Shown,
 }
 
 /// A button with an icon, and its name if there is room for it.
 pub(crate) fn tool_button(
     ui: &mut egui::Ui,
-    (icon, name): (Icon, &str),
+    icon: (Icon, &str),
     is_active: bool,
     has_name: bool,
 ) -> egui::Response {
+    let look = if is_active { Look::Tool } else { Look::Normal };
+    icon_button(ui, icon, look, has_name)
+}
+
+/// The same for something that is shown or hidden.
+pub(crate) fn view_button(
+    ui: &mut egui::Ui,
+    icon: (Icon, &str),
+    is_shown: bool,
+    has_name: bool,
+) -> egui::Response {
+    let look = if is_shown { Look::Shown } else { Look::Normal };
+    icon_button(ui, icon, look, has_name)
+}
+
+fn icon_button(
+    ui: &mut egui::Ui,
+    (icon, name): (Icon, &str),
+    look: Look,
+    has_name: bool,
+) -> egui::Response {
+    let is_active = look != Look::Normal;
     let font = FontId::proportional(13.0);
-    let color = if is_active {
-        ui.visuals().selection.stroke.color
-    } else {
-        ui.visuals().text_color()
+    let color = match look {
+        Look::Tool => ui.visuals().selection.stroke.color,
+        Look::Shown => ui.visuals().strong_text_color(),
+        Look::Normal => ui.visuals().text_color(),
     };
     let text = ui.painter().layout_no_wrap(name.into(), font, color);
     let text_width = if has_name { text.size().x + 5.0 } else { 0.0 };
@@ -334,12 +432,21 @@ pub(crate) fn tool_button(
     });
 
     let visuals = ui.visuals();
-    if is_active {
+    let is_hot = response.hovered() || response.has_focus();
+    let fill = match look {
+        Look::Tool => Some(visuals.selection.bg_fill),
+        _ if is_hot => Some(visuals.widgets.hovered.weak_bg_fill),
+        Look::Shown => Some(visuals.widgets.inactive.weak_bg_fill),
+        Look::Normal => None,
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, 4.0, fill);
+    }
+    if look == Look::Shown {
+        let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
+        let line = line.shrink2(vec2(6.0, 0.0));
         ui.painter()
-            .rect_filled(rect, 4.0, visuals.selection.bg_fill);
-    } else if response.hovered() || response.has_focus() {
-        ui.painter()
-            .rect_filled(rect, 4.0, visuals.widgets.hovered.weak_bg_fill);
+            .rect_filled(line, 1.0, visuals.selection.bg_fill);
     }
     let place = Rect::from_center_size(
         pos2(rect.left() + 6.0 + ICON / 2.0, rect.center().y),
@@ -388,19 +495,9 @@ impl Icon {
                     painter.circle_filled(at(x, y), 0.9, color);
                 }
             }
-            Self::Brush => {
-                line(&[(16.0, 2.0), (8.0, 10.0)]);
-                let tip = [
-                    (8.0, 9.0),
-                    (10.0, 11.0),
-                    (7.0, 15.5),
-                    (2.0, 16.0),
-                    (4.0, 11.5),
-                ];
-                let tip = tip.map(|(x, y)| at(x, y)).to_vec();
-                painter.add(Shape::convex_polygon(tip, color, Stroke::NONE));
-            }
+            Self::Brush => paint_brush(painter, rect, stroke),
             Self::Grey => paint_grey(painter, rect, color),
+            Self::Export => paint_export(painter, rect, stroke),
             Self::Eraser => paint_eraser(painter, rect, stroke),
             Self::Linear => {
                 for (y, alpha) in [(3.0, 1.0), (7.0, 0.7), (11.0, 0.4), (15.0, 0.2)] {
@@ -699,6 +796,34 @@ fn paint_hdr(painter: &egui::Painter, rect: Rect, color: Color32) {
         font,
         color,
     );
+}
+
+fn paint_brush(painter: &Painter, rect: Rect, stroke: Stroke) {
+    let at = |(x, y): (f32, f32)| rect.min + vec2(x, y) * (rect.width() / 18.0);
+    painter.line_segment([at((16.0, 2.0)), at((8.0, 10.0))], stroke);
+    let tip = [
+        (8.0, 9.0),
+        (10.0, 11.0),
+        (7.0, 15.5),
+        (2.0, 16.0),
+        (4.0, 11.5),
+    ];
+    let tip = tip.map(at).to_vec();
+    painter.add(Shape::convex_polygon(tip, stroke.color, Stroke::NONE));
+}
+
+/// An arrow that leaves an open box.
+fn paint_export(painter: &Painter, rect: Rect, stroke: Stroke) {
+    let lines: [&[(f32, f32)]; 3] = [
+        &[(9.0, 11.5), (9.0, 2.5)],
+        &[(5.5, 6.0), (9.0, 2.5), (12.5, 6.0)],
+        &[(2.5, 10.5), (2.5, 15.5), (15.5, 15.5), (15.5, 10.5)],
+    ];
+    for points in lines {
+        let points = points.iter();
+        let points = points.map(|(x, y)| rect.min + vec2(*x, *y) * (rect.width() / 18.0));
+        painter.add(Shape::line(points.collect(), stroke));
+    }
 }
 
 /// A block that is held at an angle above a line.

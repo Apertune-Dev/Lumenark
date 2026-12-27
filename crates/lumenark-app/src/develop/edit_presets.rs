@@ -10,6 +10,7 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
+use crate::controls::section;
 use crate::develop::look_panel::profile_hint;
 use crate::develop::preset_dialog::{PresetChange, ui_manage_presets};
 use crate::develop::tool_bar::{Icon, tool_button};
@@ -266,40 +267,38 @@ impl LumenarkApp {
         let Some(session) = &self.session else { return };
         let id = session.image_ref().id;
         let can_save = CopiedAdjustments::from_graph(session.graph()).is_some();
-        egui::CollapsingHeader::new("Presets")
-            .default_open(false)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let save = ui
-                        .add_enabled(can_save, egui::Button::new("Save as preset…"))
-                        .on_hover_text("Save the adjustments and the look for other photos")
-                        .on_disabled_hover_text("This photo has no adjustments to save");
-                    if save.clicked() {
-                        self.preset_window = Some(PresetWindow::Save {
-                            name: String::new(),
-                            has_focus: false,
-                        });
-                    }
-                    let manage = egui::Button::new("Rename or delete…");
-                    let has_presets = !self.preset_store.presets().is_empty();
-                    if ui.add_enabled(has_presets, manage).clicked() {
-                        self.preset_window = Some(PresetWindow::Manage { renamed: None });
-                    }
-                });
-                ui.add_space(4.0);
-                let mut chosen = None;
-                for preset in self.preset_store.presets() {
-                    if ui.button(&preset.name).clicked() {
-                        chosen = Some(preset.name.clone());
-                    }
+        section(ui, "presets_section", "Presets", false, false, |ui| {
+            ui.horizontal(|ui| {
+                let save = ui
+                    .add_enabled(can_save, egui::Button::new("Save as preset…"))
+                    .on_hover_text("Save the adjustments and the look for other photos")
+                    .on_disabled_hover_text("This photo has no adjustments to save");
+                if save.clicked() {
+                    self.preset_window = Some(PresetWindow::Save {
+                        name: String::new(),
+                        has_focus: false,
+                    });
                 }
-                if self.preset_store.presets().is_empty() {
-                    ui.weak("No saved presets");
-                }
-                if let Some(name) = chosen {
-                    self.apply_preset_to(ui.ctx(), &name, &[id]);
+                let manage = egui::Button::new("Rename or delete…");
+                let has_presets = !self.preset_store.presets().is_empty();
+                if ui.add_enabled(has_presets, manage).clicked() {
+                    self.preset_window = Some(PresetWindow::Manage { renamed: None });
                 }
             });
+            ui.add_space(4.0);
+            let mut chosen = None;
+            for preset in self.preset_store.presets() {
+                if ui.button(&preset.name).clicked() {
+                    chosen = Some(preset.name.clone());
+                }
+            }
+            if self.preset_store.presets().is_empty() {
+                ui.weak("No saved presets");
+            }
+            if let Some(name) = chosen {
+                self.apply_preset_to(ui.ctx(), &name, &[id]);
+            }
+        });
         ui.add_space(4.0);
     }
 

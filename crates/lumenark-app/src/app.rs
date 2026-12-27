@@ -23,6 +23,7 @@ use crate::app::paths::{
     presets_path, settings_path, settings_profiles_path, themes_path, thumbnail_path,
 };
 use crate::backup_window::BackupWindow;
+use crate::controls::{Segment, segments};
 use crate::develop::adjustments_panel::AdjustmentTools;
 use crate::develop::area_tools::SubjectTarget;
 use crate::develop::camera_jpeg::CameraJpeg;
@@ -55,6 +56,7 @@ use crate::screens::colors::WindowScreen;
 use crate::screens::hdr::WindowHdr;
 use crate::screens::second_screen::SecondScreens;
 use crate::screens::second_window::SecondWindow;
+use crate::screens::start_size::StartSize;
 use crate::settings::ai_settings::AiCheck;
 use crate::settings::profiles::SettingsProfiles;
 use crate::settings::theme_settings::ThemeSettings;
@@ -217,6 +219,7 @@ pub struct LumenarkApp {
     /// Exists while only the photo is shown.
     pub(crate) focus_mode: Option<FocusMode>,
     pub(crate) second_window: SecondWindow,
+    start_size: StartSize,
     pub(crate) second_screens: SecondScreens,
     pub(crate) tablet_input: TabletInput,
     pub(crate) main_screen: WindowScreen,
@@ -324,6 +327,7 @@ impl LumenarkApp {
             node_view_open: false,
             second_screens: SecondScreens::default(),
             tablet_input: TabletInput::default(),
+            start_size: StartSize::default(),
             second_window: SecondWindow::new(
                 cc.wgpu_render_state.clone(),
                 main_screen.another(),
@@ -602,7 +606,10 @@ impl LumenarkApp {
 
     /// Render the toolbar with the module switcher on the right.
     fn ui_toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        let size = egui::vec2(ui.available_width(), 30.0);
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(size, layout, |ui| {
+            ui.set_min_size(size);
             ui.heading("Lumenark")
                 .on_hover_text(concat!("Version ", env!("CARGO_PKG_VERSION")));
 
@@ -652,32 +659,36 @@ impl LumenarkApp {
                 })
                 .response
                 .on_hover_text("Menu");
-                for (module, name) in [
-                    (Module::Export, "Export"),
-                    (Module::Develop, "Develop"),
-                    (Module::Library, "Library"),
-                ] {
-                    let is_shown = self.module == module;
-                    if module != Module::Export {
-                        if ui.selectable_label(is_shown, name).clicked() {
-                            self.set_module(module);
-                        }
-                        continue;
-                    }
-                    let button = egui::Button::selectable(is_shown, name);
-                    let hint = if self.module == Module::Library {
-                        "Select the photos to export first"
-                    } else {
-                        "Open a photo first"
-                    };
-                    let is_enabled = is_shown || self.can_export();
-                    let button = ui.add_enabled(is_enabled, button);
-                    if button.on_disabled_hover_text(hint).clicked() {
-                        self.open_export();
-                    }
-                }
+                self.ui_modules(ui);
             });
         });
+    }
+
+    fn ui_modules(&mut self, ui: &mut egui::Ui) {
+        let modules = [
+            (Module::Library, "Library"),
+            (Module::Develop, "Develop"),
+            (Module::Export, "Export"),
+        ];
+        let shown = modules.map(|(module, name)| Segment {
+            name,
+            is_active: self.module == module,
+            is_enabled: module != Module::Export || self.module == module || self.can_export(),
+        });
+        let hint = if self.module == Module::Library {
+            "Select the photos to export first"
+        } else {
+            "Open a photo first"
+        };
+        for (button, (module, _)) in segments(ui, &shown).into_iter().zip(modules) {
+            if button.on_disabled_hover_text(hint).clicked() {
+                if module == Module::Export {
+                    self.open_export();
+                } else {
+                    self.set_module(module);
+                }
+            }
+        }
     }
 
     /// Use the looks, camera and lens profiles, and plugins that were restored from a backup.
@@ -868,6 +879,7 @@ impl eframe::App for LumenarkApp {
         self.follow_second_screen(ctx, frame);
 
         self.follow_screen(ctx);
+        self.start_size.check(ctx);
 
         self.follow_keyboard_zoom(ctx);
         self.handle_finished_tasks(ctx);

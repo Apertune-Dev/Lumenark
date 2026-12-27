@@ -9,6 +9,7 @@ use lumenark_services::theme::{
 };
 
 use crate::app::LumenarkApp;
+use crate::controls::segmented;
 use crate::theme;
 
 const CARD: egui::Vec2 = vec2(98.0, 74.0);
@@ -410,12 +411,11 @@ fn ui_values(ui: &mut Ui, theme: &mut Theme) {
 
             ui.label("Spacing");
             ui.horizontal(|ui| {
-                let hint = "More space, which is easier to use";
-                ui.selectable_value(&mut theme.density, Density::Comfortable, "Comfortable")
-                    .on_hover_text(hint);
-                let hint = "Less space and smaller text, so that more fits on the screen";
-                ui.selectable_value(&mut theme.density, Density::Compact, "Compact")
-                    .on_hover_text(hint);
+                let choices = [
+                    (Density::Comfortable, "Comfortable"),
+                    (Density::Compact, "Compact"),
+                ];
+                segmented(ui, &mut theme.density, &choices);
             });
             ui.end_row();
 

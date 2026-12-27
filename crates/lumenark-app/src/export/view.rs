@@ -15,6 +15,7 @@ use lumenark_core::{
 use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy};
 
 use crate::app::{LumenarkApp, Module};
+use crate::controls::choice_row;
 use crate::export::run::{QueuedPhoto, describe};
 use crate::library::view::{
     FOOTER, GridLayout, paint_badge, paint_missing_codec, paint_no_preview, paint_texture,
@@ -378,11 +379,8 @@ impl LumenarkApp {
             self.settings.export_format,
             ImageFormat::Png | ImageFormat::Tiff
         ) {
-            ui.horizontal(|ui| {
-                ui.label("Bit depth");
-                ui.radio_value(&mut self.settings.export_16_bits, true, "16 bits");
-                ui.radio_value(&mut self.settings.export_16_bits, false, "8 bits");
-            });
+            let choices = [(false, "8 bits"), (true, "16 bits")];
+            choice_row(ui, "Bit depth", &mut self.settings.export_16_bits, &choices);
         }
         let is_encoded = self.settings.export_format != ImageFormat::Dng;
         ui.add_enabled_ui(is_encoded, |ui| {

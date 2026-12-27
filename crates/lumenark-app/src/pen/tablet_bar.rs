@@ -6,6 +6,7 @@ use lumenark_services::ImageSession;
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
+use crate::controls::segmented;
 use crate::develop::mask_tools::{BrushSettings, CanvasTool};
 use crate::develop::tool_bar::Icon;
 use crate::pen;
@@ -288,8 +289,8 @@ impl LumenarkApp {
                 ui.label("Side of the tools");
                 ui.add_enabled_ui(settings.tools != TabletTools::Never, |ui| {
                     ui.horizontal(|ui| {
-                        ui.selectable_value(&mut settings.is_bar_right, false, "Left");
-                        ui.selectable_value(&mut settings.is_bar_right, true, "Right");
+                        let choices = [(false, "Left"), (true, "Right")];
+                        segmented(ui, &mut settings.is_bar_right, &choices);
                     });
                 });
                 ui.end_row();
