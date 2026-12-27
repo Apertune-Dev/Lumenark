@@ -32,7 +32,7 @@ use crate::export::{ExportDestination, ExportRun, OverwritePolicy};
 /// Long edge of previews in pixels.
 const PREVIEW_SIZE: u32 = 2560;
 /// Files to ask for at the same time in a project. The Hub has to store them.
-const MAX_REQUESTS: usize = 32;
+pub(super) const MAX_REQUESTS: usize = 32;
 /// Ask for other files first if nobody has sent one for this long. Maybe nobody has it.
 const PATIENCE: chrono::Duration = chrono::Duration::hours(1);
 
@@ -96,6 +96,8 @@ pub(super) struct FileState {
     looked: Option<Instant>,
     /// When to do that again, if it is sooner than usual.
     look_at: Option<Instant>,
+    /// When this computer last sent a file. Others then ask for the next ones.
+    sent: Option<Instant>,
     uploads: Vec<Upload>,
     /// Several computers can have a file. They wait for different times, so that one sends it.
     upload_at: Option<Instant>,
@@ -187,7 +189,12 @@ impl FileWorker {
             return Ok(true);
         }
         let is_time = self.state.look_at.take_if(|at| Instant::now() >= *at);
-        if is_time.is_some() || is_older(self.state.looked, self.times.files) {
+        let pause = if self.is_sending() {
+            self.times.tick
+        } else {
+            self.times.files
+        };
+        if is_time.is_some() || is_older(self.state.looked, pause) {
             let projects = self.projects(catalog)?;
             for project in &projects {
                 self.ask_for_files(catalog, project)?;
@@ -224,6 +231,12 @@ impl FileWorker {
         let upload = self.state.uploads.swap_remove(chosen);
         self.send(catalog, &upload)?;
         Ok(true)
+    }
+
+    /// Whether this computer is probably in the middle of sending many files.
+    fn is_sending(&self) -> bool {
+        let sent = self.state.sent;
+        sent.is_some_and(|time| time.elapsed() < self.times.files)
     }
 
     fn projects(&self, catalog: &Catalog) -> Result<Vec<SharedProject>, SyncError> {
@@ -336,7 +349,7 @@ impl FileWorker {
                 }
             }
         }
-        if self.state.uploads.is_empty() && !uploads.is_empty() {
+        if self.state.uploads.is_empty() && !uploads.is_empty() && !self.is_sending() {
             let wait = random_below(self.times.upload_wait.as_millis() as u64 + 1);
             self.state.upload_at = Some(Instant::now() + Duration::from_millis(wait));
         }
@@ -364,7 +377,10 @@ impl FileWorker {
             }
         };
         match self.ask(self.client.send_file(id, bytes))? {
-            Ok(()) => info!(path = %image.path.display(), "Sent the file of a shared photo"),
+            Ok(()) => {
+                info!(path = %image.path.display(), "Sent the file of a shared photo");
+                self.state.sent = Some(Instant::now());
+            }
             Err(HubError::TooLarge) => self.refuse_large(upload),
             Err(e) if is_about_one(&e) => {
                 debug!(error = %e, "The file of a shared photo was not accepted");

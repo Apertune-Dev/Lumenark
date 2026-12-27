@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use lumenark_core::{
     ApiKey, BrushStroke, EditGraph, FolderId, ImageFormat, ImageRef, Layer, Mask, MaskCombine,
@@ -11,8 +11,9 @@ use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 use super::*;
-use crate::ApiKeyStore;
 use crate::hub::delete_received_photos;
+use crate::hub::shared_files::MAX_REQUESTS;
+use crate::{ApiKeyStore, Library};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const LONG: Duration = Duration::from_secs(30);
@@ -48,6 +49,8 @@ struct FakeHub {
     feedback: Mutex<Vec<Uuid>>,
     /// Damage the next original.
     damages: AtomicBool,
+    /// How often everybody was told that somebody needs a file.
+    calls: AtomicUsize,
 }
 
 struct FakeFile {
@@ -159,6 +162,7 @@ impl FakeHub {
         let head = "HTTP/1.1 200 X\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
         let mut sent = None;
         let mut told = HashSet::new();
+        let mut called = self.calls.load(Ordering::SeqCst);
         let _ = stream.write_all(head.as_bytes());
         while !self.is_down.load(Ordering::SeqCst) {
             let last = self.log.lock().unwrap().len();
@@ -171,6 +175,13 @@ impl FakeHub {
             for share in self.feedback.lock().unwrap().drain(..) {
                 let data = json!({"share_id": share});
                 let _ = write!(stream, "event: feedback\ndata: {data}\n\n");
+            }
+            let calls = self.calls.load(Ordering::SeqCst);
+            if std::mem::replace(&mut called, calls) != calls {
+                let id = Uuid::new_v4();
+                let data = json!({"project_id": self.project, "request_id": id,
+                                  "record_id": id, "file_kind": "preview"});
+                let _ = write!(stream, "event: file_requested\ndata: {data}\n\n");
             }
             let files = self.files.lock().unwrap();
             let ready = files.iter().filter(|file| file.bytes.is_some());
@@ -235,6 +246,7 @@ struct Setup {
     hub: Arc<FakeHub>,
     runtime: Runtime,
     connection: HubConnection,
+    times: Times,
 }
 
 impl Setup {
@@ -255,6 +267,7 @@ impl Setup {
             files: Mutex::default(),
             feedback: Mutex::default(),
             damages: AtomicBool::new(false),
+            calls: AtomicUsize::new(0),
         });
         let shared = Arc::clone(&hub);
         std::thread::spawn(move || {
@@ -274,6 +287,7 @@ impl Setup {
             hub,
             runtime: Runtime::new().unwrap(),
             connection,
+            times: FAST,
         }
     }
 }
@@ -302,21 +316,26 @@ impl Computer {
             };
             catalog.join_project("Trip", id, server, settings).unwrap()
         };
-        let watch = ProjectWatch::start_with(
-            &catalog,
-            setup.connection.clone(),
-            dir.path().join("shared"),
-            Arc::new(Renderer::cpu()),
-            setup.runtime.handle().clone(),
-            || {},
-            (FAST, Box::new(TestTrash(dir.path().join("trash")))),
-        );
         Self {
+            watch: Self::watch(setup, &catalog, &dir),
             dir,
             catalog,
             folder,
-            watch: watch.unwrap(),
         }
+    }
+
+    fn watch(setup: &Setup, catalog: &Catalog, dir: &tempfile::TempDir) -> ProjectWatch {
+        let dir = dir.path();
+        let watch = ProjectWatch::start_with(
+            catalog,
+            setup.connection.clone(),
+            dir.join("shared"),
+            Arc::new(Renderer::cpu()),
+            setup.runtime.handle().clone(),
+            || {},
+            (setup.times, Box::new(TestTrash(dir.join("trash")))),
+        );
+        watch.unwrap()
     }
 
     fn add_photo(&self, name: &str) -> ImageId {
@@ -349,6 +368,10 @@ impl Computer {
 
     fn has_no_open_requests(&self, project: Uuid) -> bool {
         self.catalog.sent_file_requests(project).unwrap().is_empty()
+    }
+
+    fn has_unsent_changes(&self, setup: &Setup) -> bool {
+        self.catalog.has_unsent_changes(setup.hub.project).unwrap()
     }
 
     fn ratings(&self) -> Vec<u8> {
@@ -500,6 +523,63 @@ fn test_files_arrive() {
         Ok(())
     };
     assert!(crate::change_edit_graph(&b.catalog, photos[0].id, set).unwrap());
+}
+
+/// The Hub does not tell the other computers of the same person what this one needs.
+#[test]
+fn test_many_files_arrive_without_breaks() {
+    let mut setup = Setup::new();
+    // Too long for this test. So the first computer has to look sooner while it sends files.
+    setup.times.files = Duration::from_secs(600);
+    let mut a = Computer::new(&setup, true);
+    let photo = a.add_real_photo();
+    let others = 3 * MAX_REQUESTS + 5;
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+    for i in 0..others {
+        let mut image = ImageRef {
+            id: ImageId::new(),
+            variant: i as u32 + 1,
+            ..photo.clone()
+        };
+        // Neither in the order of the import nor in that of the names.
+        image.captured_at = day.and_hms_opt(12, (i * 31 % 60) as u32, i as u32 / 60);
+        image.has_capture_time = true;
+        a.catalog.insert_image(&image).unwrap();
+        a.catalog.add_to_folder(a.folder, &[image.id]).unwrap();
+    }
+    wait_for("the photos", || {
+        setup.hub.log.lock().unwrap().len() > others && !a.has_unsent_changes(&setup)
+    });
+    drop(a.watch);
+    // Long enough to send everything that it knows about.
+    setup.times.tick = Duration::from_secs(1);
+    a.watch = Computer::watch(&setup, &a.catalog, &a.dir);
+    setup.times.tick = FAST.tick;
+    let b = Computer::new(&setup, false);
+    wait_for("the requests", || {
+        setup.hub.files.lock().unwrap().len() == MAX_REQUESTS
+    });
+
+    // Those at the top of the library are the first ones.
+    let asked: HashSet<_> = {
+        let files = setup.hub.files.lock().unwrap();
+        files.iter().map(|file| file.record.to_string()).collect()
+    };
+    let awaited = b.catalog.awaited_photos().unwrap();
+    let library = Library::load(&b.catalog).unwrap();
+    assert_eq!(library.images().len(), others + 1);
+    let top = library.images()[..MAX_REQUESTS].iter();
+    let top: HashSet<_> = top
+        .map(|image| json!(awaited[&image.id].record).to_string())
+        .collect();
+    assert_eq!(asked, top);
+
+    // It is told only once.
+    setup.hub.calls.fetch_add(1, Ordering::SeqCst);
+    wait_for("all previews", || {
+        let photos = b.catalog.awaited_photos().unwrap();
+        photos.values().all(|photo| photo.has_preview)
+    });
 }
 
 #[test]
