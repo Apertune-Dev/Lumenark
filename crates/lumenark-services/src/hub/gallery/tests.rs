@@ -32,6 +32,8 @@ struct FakeHub {
     shares: Vec<(Uuid, Uuid)>,
     /// Statuses for the next requests. 200 does what is asked, and 0 as well, but without an answer.
     failures: Vec<u16>,
+    /// How long to wait after a failure. At least a second.
+    busy_seconds: u32,
     /// The answer about the feedback of any link.
     feedback: Value,
     /// Refuse larger pictures.
@@ -115,7 +117,9 @@ fn handle(hub: &Mutex<FakeHub>, mut stream: TcpStream) {
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
     let line = line.trim().trim_end_matches(" HTTP/1.1");
-    let answer = hub.lock().unwrap().answer(line, &body);
+    let mut hub = hub.lock().unwrap();
+    let (answer, seconds) = (hub.answer(line, &body), hub.busy_seconds.max(1));
+    drop(hub);
     if let Some((status, body)) = answer {
         let body = if body.is_null() {
             String::new()
@@ -123,7 +127,8 @@ fn handle(hub: &Mutex<FakeHub>, mut stream: TcpStream) {
             body.to_string()
         };
         let length = body.len();
-        let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nRetry-After: 1");
+        let head =
+            format!("HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nRetry-After: {seconds}");
         // A cancelled request has hung up.
         let _ = write!(stream, "{head}\r\nConnection: close\r\n\r\n{body}");
     }
@@ -389,7 +394,8 @@ fn test_publishing_goes_on_after_a_restart() {
     let setup = Setup::new(2);
     let gallery = setup.gallery();
     setup.start(&gallery);
-    // The first photo is sent, and then the Hub is busy for a second.
+    // The first photo is sent, and then the Hub is busy. This ends when it is noticed.
+    setup.hub().busy_seconds = 60;
     setup.hub().failures = vec![200, 200, 200, 429];
     let progress = PublishProgress::default();
     std::thread::scope(|scope| {

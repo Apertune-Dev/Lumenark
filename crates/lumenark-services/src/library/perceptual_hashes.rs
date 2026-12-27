@@ -40,6 +40,16 @@ pub fn calculate_perceptual_hashes(
     photos: &[ImageRef],
     progress: &ImportProgress,
 ) -> Result<PerceptualHashReport, ServiceError> {
+    calculate_with(catalog, photos, progress, &hash_first)
+}
+
+/// `hash` runs on several threads. Tests use it to cancel at a certain photo.
+fn calculate_with(
+    catalog: &Catalog,
+    photos: &[ImageRef],
+    progress: &ImportProgress,
+    hash: &(impl Fn(&Renderer, &File) -> HashResult + Sync),
+) -> Result<PerceptualHashReport, ServiceError> {
     let work = files_without_hash(catalog, photos)?;
     progress.total.store(work.len(), Ordering::Relaxed);
     let mut report = PerceptualHashReport::default();
@@ -63,7 +73,7 @@ pub fn calculate_perceptual_hashes(
                         break;
                     };
                     // The catalog failed if nobody needs the result.
-                    if sender.send((file, hash_first(&renderer, file))).is_err() {
+                    if sender.send((file, hash(&renderer, file))).is_err() {
                         break;
                     }
                 }
@@ -132,11 +142,11 @@ fn files_without_hash<'a>(
     Ok(files)
 }
 
-/// The hash of the first file that has the right content. `None` if none of the files exists.
-fn hash_first(
-    renderer: &Renderer,
-    file: &File,
-) -> Result<Option<Option<PerceptualHash>>, FailedFile> {
+/// `None` if none of the files exists.
+type HashResult = Result<Option<Option<PerceptualHash>>, FailedFile>;
+
+/// The hash of the first file that has the right content.
+fn hash_first(renderer: &Renderer, file: &File) -> HashResult {
     let mut failed = None;
     for path in file.paths.iter().filter(|path| path.is_file()) {
         // A damaged file must not end the work.
