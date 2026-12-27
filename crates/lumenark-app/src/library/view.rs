@@ -54,6 +54,10 @@ pub(crate) struct LibraryView {
     /// The same without videos, for everything that shows one photo after another.
     pub photos: Vec<ImageId>,
     pub counts: Counts,
+    /// All camera models in the library, for the filter.
+    pub(crate) cameras: Vec<String>,
+    /// All lenses in the library, for the filter.
+    pub(crate) lenses: Vec<String>,
     pub folders: Rc<NodeTree>,
     pub keywords: Rc<NodeTree>,
     pub selection: PhotoSelection,
@@ -260,6 +264,8 @@ impl LibraryView {
             visible: Vec::new(),
             photos: Vec::new(),
             counts: Counts::default(),
+            cameras: Vec::new(),
+            lenses: Vec::new(),
             folders: Rc::default(),
             keywords: Rc::default(),
             selection: PhotoSelection::default(),
@@ -326,6 +332,8 @@ impl LibraryView {
             unsorted: self.library.count(Place::Unsorted),
             nodes: folders.chain(keywords).collect(),
         };
+        self.cameras = self.library.cameras();
+        self.lenses = self.library.lenses();
         self.folders = Rc::new(NodeTree::of_folders(&self.library));
         self.keywords = Rc::new(NodeTree::of_keywords(&self.library));
         self.keyword_editor.invalidate();

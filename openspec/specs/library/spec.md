@@ -477,6 +477,15 @@ controls for the most common filters.
 - **WHEN** a user selects a date range in the filter bar
 - **THEN** the grid SHALL show only photos captured within that range
 
+#### Scenario: Filter by camera and lens
+- **WHEN** a user chooses one or more cameras or lenses in the filter bar
+- **THEN** the menus SHALL offer those of the photos in the library
+- **THEN** the grid SHALL show only photos taken with any of the chosen ones, compared by the complete name
+
+#### Scenario: A rule with a camera that is not in the library
+- **WHEN** the rule of a smart folder contains a camera without photos in the library
+- **THEN** the menu SHALL still show it, so that the user can remove it
+
 ### Requirement: Folder Tree Panel
 
 The library SHALL provide a panel in the sidebar with the tree of virtual folders.

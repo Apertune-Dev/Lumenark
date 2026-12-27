@@ -369,11 +369,11 @@ impl ResizeTarget {
                 )
             }
         };
-        // Guard against zero-sized results from extreme aspect ratios.
-        if new_width == 0 || new_height == 0 {
+        // A target of zero makes no sense. Very long photos keep at least one pixel.
+        if new_width == 0 && new_height == 0 {
             return None;
         }
-        Some((new_width, new_height))
+        Some((new_width.max(1), new_height.max(1)))
     }
 }
 
@@ -570,6 +570,12 @@ mod tests {
         assert_eq!(target.dimensions(4000, 3000), Some((2000, 1500)));
         assert_eq!(ResizeTarget::Percent(100).dimensions(4000, 3000), None);
         assert_eq!(ResizeTarget::Percent(0).dimensions(4000, 3000), None);
+    }
+
+    #[test]
+    fn test_resize_very_long_photos() {
+        let size = ResizeTarget::LongEdge(16).dimensions(10_000, 100);
+        assert_eq!(size, Some((16, 1)));
     }
 
     #[test]
