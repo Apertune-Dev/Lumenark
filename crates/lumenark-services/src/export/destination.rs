@@ -152,8 +152,9 @@ impl<'a> ExportTargets<'a> {
     }
 }
 
-/// Windows and macOS ignore the case.
+/// Windows and macOS ignore the case. Windows allows two kinds of separators, which become the same.
 fn key(path: &Path) -> String {
+    let path: PathBuf = path.components().collect();
     path.to_string_lossy().to_lowercase()
 }
 
