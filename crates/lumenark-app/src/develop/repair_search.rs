@@ -1,4 +1,4 @@
-//! Finding dust and blemishes of skin, and using the repairs of a photo in others.
+//! Finding dust, blemishes of skin, and red eyes, and using the repairs of a photo in others.
 
 use eframe::egui;
 use lumenark_core::ImageId;
@@ -14,6 +14,16 @@ use crate::tasks::{TaskError, TaskResult};
 
 const DEFAULT_SENSITIVITY: f32 = 50.0;
 
+/// Something to find in the open photo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Search {
+    Dust,
+    Blemishes,
+    RedEyes,
+    /// The places of repairs from another photo.
+    Copied,
+}
+
 /// What the user copied, and how to look for dust.
 pub struct RepairSharing {
     copied: Option<CopiedRepairs>,
@@ -21,10 +31,8 @@ pub struct RepairSharing {
     sensitivity: f32,
     /// For blemishes of skin, in percent.
     blemish_sensitivity: f32,
-    /// Whether a search in the open photo is running.
-    is_searching: bool,
-    /// Whether it looks for blemishes.
-    is_on_skin: bool,
+    /// The search in the open photo that is running.
+    search: Option<Search>,
 }
 
 impl Default for RepairSharing {
@@ -33,8 +41,7 @@ impl Default for RepairSharing {
             copied: None,
             sensitivity: DEFAULT_SENSITIVITY,
             blemish_sensitivity: DEFAULT_SENSITIVITY,
-            is_searching: false,
-            is_on_skin: false,
+            search: None,
         }
     }
 }
@@ -64,18 +71,10 @@ impl LumenarkApp {
             1.0,
             |value| format!("{value:.0}"),
         );
-        let (is_searching, is_on_skin) = (sharing.is_searching, sharing.is_on_skin);
-        ui.horizontal(|ui| {
-            let button = ui
-                .add_enabled(!is_searching, egui::Button::new("Find dust"))
-                .on_hover_text("Repair small dark spots on smooth areas, for example in the sky");
-            if button.clicked() {
-                self.find_dust(ui.ctx());
-            }
-            if is_searching && !is_on_skin {
-                ui.spinner();
-            }
-        });
+        let help = "Repair small dark spots on smooth areas, for example in the sky";
+        if self.ui_search_button(ui, Search::Dust, "Find dust", help) {
+            self.find_dust(ui.ctx());
+        }
     }
 
     /// Render the controls to find blemishes of skin.
@@ -91,18 +90,24 @@ impl LumenarkApp {
             1.0,
             |value| format!("{value:.0}"),
         );
-        let (is_searching, is_on_skin) = (sharing.is_searching, sharing.is_on_skin);
+        let help = "Repair pimples and small spots on faces. Dark moles stay. Click on a circle to \
+                    change or delete a repair";
+        if self.ui_search_button(ui, Search::Blemishes, "Find blemishes", help) {
+            self.find_blemishes(ui.ctx());
+        }
+    }
+
+    /// A button that starts a search. Returns whether it was clicked.
+    fn ui_search_button(&self, ui: &mut egui::Ui, search: Search, name: &str, help: &str) -> bool {
+        let running = self.repair_sharing.search;
         ui.horizontal(|ui| {
-            let button = ui.add_enabled(!is_searching, egui::Button::new("Find blemishes"));
-            let help = "Repair pimples and small spots on faces. Dark moles stay. Click on a \
-                        circle to change or delete a repair";
-            if button.on_hover_text(help).clicked() {
-                self.find_blemishes(ui.ctx());
-            }
-            if is_searching && is_on_skin {
+            let button = ui.add_enabled(running.is_none(), egui::Button::new(name));
+            if running == Some(search) {
                 ui.spinner();
             }
-        });
+            button.on_hover_text(help).clicked()
+        })
+        .inner
     }
 
     /// Render the controls below the settings of the repair tool.
@@ -110,6 +115,14 @@ impl LumenarkApp {
         self.ui_dust(ui);
         ui.add_space(8.0);
         ui.push_id("blemishes", |ui| self.ui_blemishes(ui));
+        ui.add_space(8.0);
+        ui.strong("Eyes");
+        ui.add_space(4.0);
+        let help = "Make pupils dark that are red from a flash. To correct one by hand, choose Red \
+                    eye above and click on it";
+        if self.ui_search_button(ui, Search::RedEyes, "Find red eyes", help) {
+            self.find_red_eyes(ui.ctx());
+        }
         ui.add_space(8.0);
         ui.strong("All repairs");
         ui.add_space(4.0);
@@ -127,7 +140,8 @@ impl LumenarkApp {
             if copy.clicked() {
                 self.copy_repairs();
             }
-            let can_paste = self.repair_sharing.has_copied() && !self.repair_sharing.is_searching;
+            let can_paste =
+                self.repair_sharing.has_copied() && self.repair_sharing.search.is_none();
             let paste = ui
                 .add_enabled(can_paste, egui::Button::new("Paste"))
                 .on_hover_text("Repair the same places of the camera sensor in this photo");
@@ -141,23 +155,34 @@ impl LumenarkApp {
         let Some(session) = &self.session else { return };
         let search = session.dust_search(self.repair_sharing.sensitivity / 100.0);
         self.show_status("Looking for dust…");
-        self.search_repairs(ctx, search);
+        self.search_repairs(ctx, Search::Dust, search);
     }
 
     /// Repair blemishes on faces, and show the repairs.
     pub(crate) fn find_blemishes(&mut self, ctx: &egui::Context) {
         let sharing = &self.repair_sharing;
-        let Some(session) = self.session.as_ref().filter(|_| !sharing.is_searching) else {
+        let Some(session) = self.session.as_ref().filter(|_| sharing.search.is_none()) else {
             return;
         };
         let search = session.blemish_search(sharing.blemish_sensitivity / 100.0);
         self.show_status("Looking for blemishes…");
-        self.search_repairs(ctx, search);
-        self.repair_sharing.is_on_skin = true;
+        self.search_repairs(ctx, Search::Blemishes, search);
+    }
+
+    /// Correct red eyes on faces, and show the repairs.
+    pub(crate) fn find_red_eyes(&mut self, ctx: &egui::Context) {
+        let sharing = &self.repair_sharing;
+        let Some(session) = self.session.as_ref().filter(|_| sharing.search.is_none()) else {
+            return;
+        };
+        let search = session.red_eye_search();
+        self.show_status("Looking for red eyes…");
+        self.search_repairs(ctx, Search::RedEyes, search);
     }
 
     fn copy_repairs(&mut self) {
         let Some(copied) = self.session.as_ref().and_then(CopiedRepairs::from_session) else {
+            self.show_status("Nothing to copy. Red eyes are at another place in other photos");
             return;
         };
         self.show_status(format!("Copied {}", repair_count(copied.count())));
@@ -172,15 +197,14 @@ impl LumenarkApp {
         };
         let search = session.copied_repair_search(copied);
         self.show_status("Pasting repairs…");
-        self.search_repairs(ctx, search);
+        self.search_repairs(ctx, Search::Copied, search);
     }
 
     /// Search in the open photo on another thread.
-    fn search_repairs(&mut self, ctx: &egui::Context, search: RepairSearch) {
+    fn search_repairs(&mut self, ctx: &egui::Context, kind: Search, search: RepairSearch) {
         let Some(session) = &self.session else { return };
         let id = session.image_ref().id;
-        self.repair_sharing.is_searching = true;
-        self.repair_sharing.is_on_skin = false;
+        self.repair_sharing.search = Some(kind);
         self.tasks.run(
             ctx,
             move || search.run(),
@@ -194,7 +218,7 @@ impl LumenarkApp {
         id: ImageId,
         result: Result<FoundRepairs, TaskError>,
     ) {
-        self.repair_sharing.is_searching = false;
+        let search = self.repair_sharing.search.take();
         let is_open = |session: &lumenark_services::ImageSession| session.image_ref().id == id;
         let Some(session) = self.session.as_mut().filter(|session| is_open(session)) else {
             return;
@@ -212,6 +236,7 @@ impl LumenarkApp {
             self.repair_tool.select(None);
         }
         let mut message = match count {
+            0 if search == Some(Search::RedEyes) => "No red eyes found".to_string(),
             0 => "Nothing new to repair".to_string(),
             _ => format!("Added {}", repair_count(count)),
         };

@@ -133,6 +133,9 @@ impl LumenarkApp {
         let find = ui.button("Remove blemishes").on_hover_text(
             "Repair pimples and small spots on faces. Then you can change each repair",
         );
+        let eyes = ui
+            .button("Remove red eyes")
+            .on_hover_text("Make pupils dark that are red from a flash");
         let mut chosen = None;
         for retouch in Retouch::ALL {
             let help = match retouch {
@@ -147,7 +150,7 @@ impl LumenarkApp {
                 chosen = Some(retouch);
             }
         }
-        if !find.clicked() && chosen.is_none() {
+        if !find.clicked() && !eyes.clicked() && chosen.is_none() {
             return;
         }
         if self.module != Module::Develop {
@@ -158,7 +161,11 @@ impl LumenarkApp {
             self.select_people(ui.ctx(), Wish::Retouch(retouch));
         } else {
             self.choose_tool(CanvasTool::Repair);
-            self.find_blemishes(ui.ctx());
+            if eyes.clicked() {
+                self.find_red_eyes(ui.ctx());
+            } else {
+                self.find_blemishes(ui.ctx());
+            }
         }
         ui.close();
     }

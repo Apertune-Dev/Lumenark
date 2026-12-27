@@ -84,6 +84,7 @@ change something that it covers, because it also has the reasons and what was tr
 | [045](045-small-models-find-people-and-are-part-of-the-app.md) | Three small models that find people are part of the app. This needs no provider |
 | [050](050-an-own-small-model-finds-the-sky.md) | An own small model finds the sky. It may only be trained with photos that allow commercial use and changes |
 | [051](051-skin-is-retouched-without-a-model.md) | Skin is retouched without a model of its own: a filter that keeps pores, repairs that are found by contrast, and normal layers |
+| [052](052-red-eyes-are-a-kind-of-repair.md) | Red eyes are a kind of repair that only changes red pixels, by hand or found on faces |
 | [009](009-rmcp-for-mcp-server.md) | `rmcp` for the MCP server |
 
 ## New decisions

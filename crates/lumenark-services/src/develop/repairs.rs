@@ -1,4 +1,4 @@
-//! Repairs of small areas: dust, blemishes, and thin lines.
+//! Repairs of small areas: dust, blemishes, thin lines, and red eyes.
 //!
 //! Positions are fractions of the photo as it is shown, after the lens is corrected. The
 //! graph stores where they are in the original, so that a repair stays on its blemish when
@@ -53,7 +53,7 @@ impl RepairSettings {
 pub struct RepairPlace {
     /// The path that was painted. A single point is a round spot.
     pub area: Vec<[f32; 2]>,
-    /// The same path on the part that replaces it.
+    /// The same path on the part that replaces it. Empty if nothing does.
     pub source: Vec<[f32; 2]>,
 }
 
@@ -91,6 +91,9 @@ pub fn add_repair(
 /// Replace a repair's area with another part of the photo than now.
 pub fn find_other_source(session: &mut ImageSession, index: usize) -> Result<(), ServiceError> {
     let repair = find(session, index)?.clone();
+    if !repair.kind.has_source() {
+        return Ok(());
+    }
     let offset = session.photo.find_repair_offset(
         &repair,
         &session.graph.repairs,
@@ -107,7 +110,22 @@ pub fn set_repair_settings(
     settings: RepairSettings,
 ) -> Result<(), ServiceError> {
     let settings = settings.limited();
+    let before = find(session, index)?.clone();
+    let mut offset = before.offset;
+    if !settings.kind.has_source() {
+        offset = [0.0, 0.0];
+    } else if !before.kind.has_source() {
+        let new = Repair {
+            kind: settings.kind,
+            radius: settings.radius,
+            ..before
+        };
+        let repairs = &session.graph.repairs;
+        let found = session.photo.find_repair_offset(&new, repairs, index, None);
+        offset = found.ok_or(ServiceError::NoRepairSource)?;
+    }
     let repair = find(session, index)?;
+    repair.offset = offset;
     repair.kind = settings.kind;
     repair.radius = settings.radius;
     repair.softness = settings.softness;
@@ -136,6 +154,9 @@ pub fn move_repair_source(
 ) -> Result<(), ServiceError> {
     let position = session.to_original(position)?;
     let repair = find(session, index)?;
+    if !repair.kind.has_source() {
+        return Ok(());
+    }
     repair.offset = movement(&repair.points, position);
     Ok(())
 }
@@ -170,6 +191,7 @@ impl ImageSession {
                     .map(|p| shown(*p, [0.0, 0.0]))
                     .collect::<Result<Vec<_>, ServiceError>>()?,
                 source: points
+                    .filter(|_| repair.kind.has_source())
                     .map(|p| shown(*p, repair.offset))
                     .collect::<Result<Vec<_>, ServiceError>>()?,
             })

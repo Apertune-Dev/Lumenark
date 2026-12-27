@@ -218,7 +218,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 20;
+    pub const CURRENT_VERSION: u32 = 21;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -429,8 +429,9 @@ impl EditGraph {
                     graph["start_lens"] = serde_json::Value::Null;
                 }
                 // Version 15 had no pressure in brush strokes, which is optional, version 16 no
-                // masks of people, version 17 none of the sky, version 18 none of the color wheel, and
-                // version 19 no smoothing of skin, which has a default.
+                // masks of people, version 17 none of the sky, version 18 none of the color wheel,
+                // version 19 no smoothing of skin, which has a default, and version 20 no red
+                // eyes.
                 graph["version"] = Self::CURRENT_VERSION.into();
                 Ok(serde_json::from_value(graph)?)
             }

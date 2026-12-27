@@ -38,8 +38,8 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Detail:** sharpening and noise reduction, for the whole photo or in layers. New RAW photos start with
   values for their ISO value, and hot pixels are removed automatically
 - **Portraits:** smooth skin that keeps its pores, brighten eyes, and whiten teeth with one click each, as layers
-- **Repair:** remove dust, blemishes, and thin lines by healing or cloning. Find dust and blemishes of skin
-  automatically, and copy repairs to other photos
+- **Repair:** remove dust, blemishes, and thin lines by healing or cloning. Find dust, blemishes of skin, and
+  red eyes automatically, and copy repairs to other photos
 - **Lens:** correct distortion, color fringes, and dark corners with a profile or by hand, and remove purple
   and green fringes at bright edges
 - **Layers:** groups, opacity, blend modes, undo and redo, thumbnails. Layer templates can be imported and exported as versioned `.lumtemplate` files, with validation and automatic conflict renaming
@@ -146,6 +146,7 @@ fallback. There is no release yet.
 | Sky masks | Selects the sky above the horizon with one click, without its reflections. Layer templates find it again in other photos | 🔍 Implemented and tried on Linux. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-26-sky-masks/)) |
 | Color wheel masks | Selects a range of hues and saturation in a color wheel, by dragging or with a click on the photo | 🔍 Implemented and tried on Linux. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-26-color-wheel-masks/)) |
 | Portrait retouching | Finds blemishes on faces and repairs them, makes skin more even and keeps its pores, brightens eyes, and whitens teeth | 🔍 Implemented and tried on Linux with freely licensed portraits. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-skin-retouching/)) |
+| Red eyes | Makes pupils dark that are red from a flash, with a click or automatically for all faces | 🔍 Implemented and tried on Linux with freely licensed photos. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-red-eyes/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -192,6 +193,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Purple or green things at strong edges lose color as well if fringes are removed. The correction cannot be limited to a part of the photo | Unassigned |
 | Finding dust also repairs a few small dark details that are not dust, and misses very weak dust in noisy photos | Unassigned |
 | Finding blemishes can take hairs of a beard and dark lines for spots, and misses faint or large ones. Small faces are not searched. Smooth skin also weakens wrinkles, freckles, and makeup, and the glow of glossy skin stays | Unassigned |
+| Finding red eyes misses weak ones and those in very small faces, which need a click. The shining eyes of animals are not corrected | Unassigned |
 | Very large repairs take a moment to calculate, so moving them is not smooth | Unassigned |
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks follow the lens correction with small differences: ellipses stay ellipses, and a brush stroke gets wider or narrower as a whole. Masks that shifted in an older version have to be corrected by hand. An assistant (MCP) cannot change the edits of a photo with an ellipse or brush larger than the photo | Unassigned |

@@ -426,7 +426,7 @@ impl LumenarkApp {
                 CanvasTool::Guides => {
                     "Draw lines along edges that should be vertical or horizontal"
                 }
-                CanvasTool::Repair => "Click on a spot, or paint over it",
+                CanvasTool::Repair => "Click on a spot or a red eye, or paint over it",
                 CanvasTool::Brush => "Paint. Alt erases",
                 CanvasTool::DrawLinear => "Drag from the full effect to where it ends",
                 CanvasTool::DrawRadial => "Drag from the center to the edge",

@@ -1,4 +1,4 @@
-//! Repairing blemishes directly on the photo, and the settings for it.
+//! Repairing blemishes and red eyes directly on the photo, and the settings for it.
 
 use eframe::egui::{
     self, Color32, CursorIcon, Event, PointerButton, Pos2, Rect, Sense, Stroke, Vec2, ViewportId,
@@ -328,7 +328,9 @@ impl LumenarkApp {
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(selected.is_some(), |ui| {
-                let find = ui.button("Other source").on_hover_text(
+                let has_source = current.kind.has_source();
+                let find = ui.add_enabled(has_source, egui::Button::new("Other source"));
+                let find = find.on_hover_text(
                     "Use another part of the photo. You can also drag the white circle",
                 );
                 if let (true, Some(index)) = (find.clicked(), selected) {
@@ -375,6 +377,11 @@ fn ui_settings(ui: &mut egui::Ui, mut settings: RepairSettings) -> RepairSetting
                 "Use the structure of another part, with the color and brightness around the spot",
             ),
             (RepairKind::Clone, "Clone", "Copy another part as it is"),
+            (
+                RepairKind::RedEye,
+                "Red eye",
+                "Make a red pupil dark. Everything else in the circle stays",
+            ),
         ] {
             ui.selectable_value(&mut settings.kind, kind, name)
                 .on_hover_text(help);

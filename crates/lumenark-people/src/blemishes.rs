@@ -5,8 +5,8 @@
 
 use lumenark_image::{LinearImage, encode_srgb};
 
-use crate::People;
 use crate::faces::Face;
+use crate::{Circle, People};
 
 /// Faces are searched with at most this many pixels for their longer side.
 const SIDE: f32 = 640.0;
@@ -22,14 +22,6 @@ const STRONGEST: f32 = 0.16;
 const STANDS_OUT: f32 = 2.4;
 /// Hardly any face has more, and other things look similar, such as a beard.
 const MOST: usize = 60;
-
-/// A round spot. Both values are fractions of the photo.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Blemish {
-    pub center: [f32; 2],
-    /// As a fraction of the width.
-    pub radius: f32,
-}
 
 /// Numbers for the pixels around a face.
 #[derive(Clone)]
@@ -111,7 +103,7 @@ impl People {
 
     /// Find spots on the skin of all faces. `image` is the same photo, and can be larger than the
     /// one that was searched for people. A higher `sensitivity`, from 0 to 1, finds more.
-    pub fn blemishes(&self, image: &LinearImage, sensitivity: f32) -> Vec<Blemish> {
+    pub fn blemishes(&self, image: &LinearImage, sensitivity: f32) -> Vec<Circle> {
         if self.faces.is_empty() {
             return Vec::new();
         }
@@ -138,7 +130,7 @@ impl People {
         image: &LinearImage,
         skin: &[f32],
         least: f32,
-    ) -> Vec<Blemish> {
+    ) -> Vec<Circle> {
         /// Of the area to search, compared with the face.
         const REACH: f32 = 0.6;
 
@@ -180,7 +172,7 @@ impl People {
         let found = find(&green, &known, size / step, least);
         found
             .into_iter()
-            .map(|spot| Blemish {
+            .map(|spot| Circle {
                 center: [0, 1].map(|axis| {
                     (from[axis] + (spot.center[axis] as f32 + 0.5) * step) / limits[axis]
                 }),
