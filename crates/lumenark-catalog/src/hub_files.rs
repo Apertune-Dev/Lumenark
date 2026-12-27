@@ -171,15 +171,15 @@ impl Catalog {
         Ok(photos)
     }
 
-    /// Files of a project that nobody was asked for yet, photo by photo. Photos that share a file
-    /// need it once.
+    /// Files of a project that nobody was asked for yet, photo by photo in the order of the library,
+    /// so that those on the screen come first. Photos that share a file need it once.
     pub fn files_to_ask_for(
         &self,
         project: Uuid,
     ) -> Result<Vec<(Uuid, SharedFileKind)>, CatalogError> {
         let sql = format!(
             "{AWAITED} AND i.project_id = ?1
-             ORDER BY m.captured_at IS NULL, m.captured_at, m.path, m.variant"
+             ORDER BY COALESCE(m.captured_at, m.imported_at) DESC, m.path, m.variant"
         );
         let mut statement = self.conn.prepare_cached(&sql)?;
         let rows = statement.query_map([project.to_string()], awaited_from_row)?;

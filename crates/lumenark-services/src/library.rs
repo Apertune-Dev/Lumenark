@@ -93,7 +93,7 @@ impl Library {
         Ok(library)
     }
 
-    /// Put the latest photos first.
+    /// Put the latest photos first. `Catalog::files_to_ask_for` has the same order.
     pub(crate) fn sort(&mut self) {
         self.images.sort_by(|a, b| {
             let time = |image: &ImageRef| {
