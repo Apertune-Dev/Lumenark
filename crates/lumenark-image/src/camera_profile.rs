@@ -8,20 +8,11 @@ use lumenark_core::CameraProfile;
 use std::sync::Arc;
 
 use crate::color::{Matrix, Rgb, inverse, multiply, product};
+use crate::color_chart::{WHITE, WIDE_FROM_XYZ};
 use crate::highlights::camera_from_srgb;
 use crate::hue_table::HueTable;
 use crate::look::{Look, TO_WIDE};
 use crate::look_files;
-
-/// The white that profiles use (D50).
-const WHITE: Rgb = [0.9642, 1.0, 0.8249];
-
-/// CIE XYZ with the white above to linear ProPhoto RGB.
-const WIDE_FROM_XYZ: Matrix = [
-    [1.345_943_3, -0.255_607_5, -0.051_111_8],
-    [-0.544_598_9, 1.508_167_3, 0.020_535_1],
-    [0.0, 0.0, 1.211_812_8],
-];
 
 /// CIE XYZ to the colors in which eyes adapt to a white (Bradford).
 const CONES: Matrix = [
@@ -34,10 +25,12 @@ const CONES: Matrix = [
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CameraResponse {
     /// Linear sRGB to the balanced colors of the camera.
-    from_srgb: Matrix,
+    pub from_srgb: Matrix,
     /// What the camera measures for white.
-    neutral: Rgb,
-    embedded: Option<Arc<ProfileData>>,
+    pub neutral: Rgb,
+    /// CIE XYZ to the colors of the camera without a white balance, as far as they are known.
+    pub from_xyz: Option<Matrix>,
+    pub embedded: Option<Arc<ProfileData>>,
 }
 
 impl CameraResponse {
@@ -57,8 +50,14 @@ impl CameraResponse {
         Some(Self {
             from_srgb: camera_from_srgb(&info.color_matrices)?,
             neutral: if is_usable { neutral } else { [1.0; 3] },
+            from_xyz: info.color_matrices.preferred().and_then(rows),
             embedded: embedded.map(Arc::new),
         })
+    }
+
+    /// What a profile does before all edits.
+    pub fn table(&self, profile: &ProfileData) -> Result<HueTable, String> {
+        before_edits(self, profile)
     }
 
     pub fn has_embedded(&self) -> bool {
@@ -110,34 +109,7 @@ impl Development {
             .camera
             .as_ref()
             .ok_or("this camera cannot use profiles")?;
-        let temperature = temperature(&profile.color_matrices, camera.neutral);
-        let exposure = (profile.baseline_exposure_offset as f32)
-            .clamp(-32.0, 32.0)
-            .exp2();
-
-        let mut before = HueTable::new(TO_WIDE);
-        if let Some(to_xyz) = xyz_from_camera(profile, camera.neutral, temperature)? {
-            // White has to stay white in spite of rounded values.
-            let matrix = product(&WIDE_FROM_XYZ, &to_xyz);
-            let matrix = matrix.map(|row| {
-                let sum: f32 = row.iter().sum();
-                row.map(|value| value / sum)
-            });
-            before.matrix = product(&matrix, &camera.from_srgb);
-        }
-        before.matrix = before.matrix.map(|row| row.map(|value| value * exposure));
-        if let Some(map) = &profile.hue_sat_map {
-            let calibrations = if profile.color_matrices.len() > 1 {
-                &profile.color_matrices
-            } else {
-                &profile.forward_matrices
-            };
-            let weight = first_weight(calibrations, temperature);
-            let second = map.data2.as_ref().unwrap_or(&map.data);
-            let mixed = map.data.iter().zip(second);
-            let mixed = mixed.map(|(a, b)| a * weight + b * (1.0 - weight));
-            fill(&mut before, map.dims, mixed, map.encoding);
-        }
+        let before = camera.table(profile)?;
         let after = profile.look_table.as_ref().map(|table| {
             let mut after = HueTable::new(TO_WIDE);
             let values = table.data.iter().copied();
@@ -152,6 +124,39 @@ impl Development {
             curve: Some(own.map_or_else(|| Arc::clone(look), Arc::new)),
         })
     }
+}
+
+/// The matrix and the hue table of a profile.
+fn before_edits(camera: &CameraResponse, profile: &ProfileData) -> Result<HueTable, String> {
+    let temperature = temperature(&profile.color_matrices, camera.neutral);
+    let exposure = (profile.baseline_exposure_offset as f32)
+        .clamp(-32.0, 32.0)
+        .exp2();
+
+    let mut before = HueTable::new(TO_WIDE);
+    if let Some(to_xyz) = xyz_from_camera(profile, camera.neutral, temperature)? {
+        // White has to stay white in spite of rounded values.
+        let matrix = product(&WIDE_FROM_XYZ, &to_xyz);
+        let matrix = matrix.map(|row| {
+            let sum: f32 = row.iter().sum();
+            row.map(|value| value / sum)
+        });
+        before.matrix = product(&matrix, &camera.from_srgb);
+    }
+    before.matrix = before.matrix.map(|row| row.map(|value| value * exposure));
+    if let Some(map) = &profile.hue_sat_map {
+        let calibrations = if profile.color_matrices.len() > 1 {
+            &profile.color_matrices
+        } else {
+            &profile.forward_matrices
+        };
+        let weight = first_weight(calibrations, temperature);
+        let second = map.data2.as_ref().unwrap_or(&map.data);
+        let mixed = map.data.iter().zip(second);
+        let mixed = mixed.map(|(a, b)| a * weight + b * (1.0 - weight));
+        fill(&mut before, map.dims, mixed, map.encoding);
+    }
+    Ok(before)
 }
 
 fn fill(
@@ -190,16 +195,31 @@ fn xyz_from_camera(
         return Err(damaged.into());
     }
     // Adapt from the white of the photo to the one of profiles.
-    let (from, to) = (multiply(&CONES, white), multiply(&CONES, WHITE));
-    let scale = |factors: Rgb| -> Matrix {
-        std::array::from_fn(|i| std::array::from_fn(|k| if i == k { factors[i] } else { 0.0 }))
-    };
-    let adapt = product(
-        &inverse(&CONES).ok_or(damaged)?,
-        &product(&scale(std::array::from_fn(|i| to[i] / from[i])), &CONES),
-    );
-    let balanced = product(&to_xyz, &scale(neutral));
+    let adapt = adapted(white, WHITE).ok_or(damaged)?;
+    let balanced = product(&to_xyz, &diagonal(neutral));
     Ok(Some(product(&adapt, &balanced)))
+}
+
+fn diagonal(factors: Rgb) -> Matrix {
+    std::array::from_fn(|i| std::array::from_fn(|k| if i == k { factors[i] } else { 0.0 }))
+}
+
+/// How colors look with another white, both in CIE XYZ.
+pub(crate) fn adapted(from: Rgb, to: Rgb) -> Option<Matrix> {
+    let (from, to) = (multiply(&CONES, from), multiply(&CONES, to));
+    let factors = std::array::from_fn(|i| to[i] / from[i]);
+    let result = product(&inverse(&CONES)?, &product(&diagonal(factors), &CONES));
+    let is_finite = result.iter().flatten().all(|value| value.is_finite());
+    is_finite.then_some(result)
+}
+
+/// The temperature of a light in CIE XYZ (McCamy's approximation). `None` for black.
+pub(crate) fn color_temperature(xyz: Rgb) -> Option<f32> {
+    let sum: f32 = xyz.iter().sum();
+    let [x, y] = [xyz[0] / sum, xyz[1] / sum];
+    let n = (x - 0.3320) / (0.1858 - y);
+    let temperature = 449.0 * n.powi(3) + 3525.0 * n.powi(2) + 6823.3 * n + 5520.33;
+    temperature.is_finite().then_some(temperature)
 }
 
 /// The color temperature of the light in a photo, from what the camera measures for white.
@@ -208,15 +228,9 @@ fn temperature(matrices: &[ColorMatrix], neutral: Rgb) -> f32 {
     for _ in 0..30 {
         let matrix = mixed(matrices, temperature).and_then(|matrix| inverse(&matrix));
         let Some(matrix) = matrix else { break };
-        let xyz = multiply(&matrix, neutral);
-        let sum: f32 = xyz.iter().sum();
-        // McCamy's approximation.
-        let [x, y] = [xyz[0] / sum, xyz[1] / sum];
-        let n = (x - 0.3320) / (0.1858 - y);
-        let next = 449.0 * n.powi(3) + 3525.0 * n.powi(2) + 6823.3 * n + 5520.33;
-        if !next.is_finite() {
+        let Some(next) = color_temperature(multiply(&matrix, neutral)) else {
             break;
-        }
+        };
         // Averages, because it can otherwise jump back and forth.
         temperature = (temperature + next.clamp(1800.0, 25000.0)) / 2.0;
     }
@@ -240,14 +254,15 @@ fn first_weight(matrices: &[ColorMatrix], temperature: f32) -> f32 {
     }
 }
 
+fn rows(matrix: &ColorMatrix) -> Option<Matrix> {
+    let (rows, rest) = matrix.values.as_chunks::<3>();
+    rows.try_into().ok().filter(|_| rest.is_empty())
+}
+
 /// The matrix between the first two calibrations.
 fn mixed(matrices: &[ColorMatrix], temperature: f32) -> Option<Matrix> {
-    let read = |matrix: &ColorMatrix| -> Option<Matrix> {
-        let (rows, rest) = matrix.values.as_chunks::<3>();
-        rows.try_into().ok().filter(|_| rest.is_empty())
-    };
-    let first = read(matrices.first()?)?;
-    let Some(second) = matrices.get(1).and_then(read) else {
+    let first = rows(matrices.first()?)?;
+    let Some(second) = matrices.get(1).and_then(rows) else {
         return Some(first);
     };
     let weight = first_weight(matrices, temperature);

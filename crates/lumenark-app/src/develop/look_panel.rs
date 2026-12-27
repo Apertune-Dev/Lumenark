@@ -154,7 +154,6 @@ impl LookPanel {
         {
             action = Some(LookAction::RemoveFile(file.to_string()));
         }
-        ui.separator();
         action
     }
 
@@ -346,12 +345,15 @@ impl LumenarkApp {
             Some(look) => format!("Looks: {}", look.name),
             None => "Looks".to_string(),
         };
-        let panel = &mut self.look_panel;
         let section = egui::CollapsingHeader::new(title)
             .id_salt("looks_section")
             .default_open(false)
             .show(ui, |ui| {
-                let profile = panel.ui_profile(ui, session);
+                let session = self.session.as_ref()?;
+                let profile = self.look_panel.ui_profile(ui, session);
+                self.ui_color_chart(ui);
+                let graph = self.session.as_ref()?.graph();
+                let panel = &mut self.look_panel;
                 let look = panel.ui_looks(ui, graph);
                 let files = panel.ui_files(ui, graph);
                 ui.add_space(4.0);

@@ -210,6 +210,25 @@ impl LookLibrary {
     /// Copy a file to the folder. A profile is used for new photos from its camera, unless there
     /// is another one.
     pub fn add(&mut self, checked: CheckedLook) -> Result<ImportedLook, ServiceError> {
+        self.store(checked, true)
+    }
+
+    /// Add a camera profile that this app made. New photos only use it if the user wants that,
+    /// because it is for the light of one photo.
+    pub(crate) fn add_made_profile(&mut self, file: &[u8]) -> Result<CameraProfile, ServiceError> {
+        let path = self.folder.join("made.dcp");
+        write_whole(&path, file)?;
+        let added = CheckedLook::read(path.clone()).and_then(|look| self.store(look, false));
+        // It was copied.
+        let _ = std::fs::remove_file(&path);
+        Ok(profile(&added?))
+    }
+
+    fn store(
+        &mut self,
+        checked: CheckedLook,
+        is_default: bool,
+    ) -> Result<ImportedLook, ServiceError> {
         let CheckedLook { mut look, path } = checked;
         std::fs::create_dir_all(&self.folder)?;
         let target = self.path(&look);
@@ -224,7 +243,7 @@ impl LookLibrary {
 
         self.index.files.retain(|known| known.file != look.file);
         look.name = self.free_name(&look);
-        if let Some(camera) = &look.camera {
+        if let Some(camera) = look.camera.as_ref().filter(|_| is_default) {
             let camera = normalized(camera);
             let is_first = self
                 .index
@@ -549,6 +568,15 @@ mod tests {
         assert!(!is_profile_for(looks[0].file().unwrap(), &sony));
         let made_for = Some("Sony ILCE-7M3".to_string());
         assert_eq!(library.all_profiles(), [(profiles[0].clone(), made_for)]);
+
+        // One that the app made is not used for new photos, and keeps the name of others free.
+        let made = sample_profile("Studio", "Canon EOS R5");
+        let made = library.add_made_profile(&made).unwrap();
+        assert_eq!(made.name(), "Studio (2)");
+        assert_eq!(library.profiles(&canon), std::slice::from_ref(&made));
+        assert_eq!(library.default_profile(&canon), CameraProfile::Standard);
+        assert!(!folder.join("made.dcp").exists());
+        library.remove(made.file().unwrap()).unwrap();
 
         // The first profile is used for new photos.
         assert_eq!(library.default_profile(&sony), profiles[0]);

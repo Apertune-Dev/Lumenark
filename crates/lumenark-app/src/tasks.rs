@@ -11,6 +11,7 @@ use eframe::egui;
 use image::RgbaImage;
 use lumenark_ai::ProviderConfig;
 use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
+use lumenark_image::ChartArea;
 use lumenark_services::{
     BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, FileSearchReport, FoundPeople,
     FoundRepairs, ImportSource, LoadedImportJobs, LoadedPhoto, PlacedLayers, Plugin,
@@ -76,6 +77,11 @@ pub enum TaskResult {
     Subject {
         target: SubjectTarget,
         result: Result<MaskShape, TaskError>,
+    },
+    /// Where a color chart is in the open photo.
+    Chart {
+        photo: ImageId,
+        result: Result<Option<ChartArea>, TaskError>,
     },
     /// The sky in the open photo, or why there is none.
     Sky {

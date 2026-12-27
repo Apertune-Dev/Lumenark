@@ -31,7 +31,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Looks:** 29 styles like film, cinema, and black and white, with previews of the own photo and an amount.
   Color tables (`.cube`) can be imported
 - **Camera profiles:** more or less contrast for RAW photos, and imported profiles (`.dcp`), also for all new
-  photos of a camera
+  photos of a camera. Makes profiles from a photo of a color chart, such as the Calibrite ColorChecker Passport Photo 2
 - **Effects:** vignette that follows the crop, and film grain, for the whole photo or in layers
 - **Crop:** aspect ratios, straighten, turn, and flip. Correct perspective by hand, by lines that
   are found, or by lines drawn on the photo
@@ -148,6 +148,7 @@ fallback. There is no release yet.
 | Portrait retouching | Finds blemishes on faces and repairs them, makes skin more even and keeps its pores, brightens eyes, and whitens teeth | 🔍 Implemented and tried on Linux with freely licensed portraits. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-skin-retouching/)) |
 | Red eyes | Makes pupils dark that are red from a flash, with a click or automatically for all faces | 🔍 Implemented and tried on Linux with freely licensed photos. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-red-eyes/)) |
 | WebP quality and export destinations | WebP files with a quality or lossless. Exports go to one folder, to folders like in the Library, or next to the originals, where nothing is replaced | 🔍 Implemented and tried on Linux. Needs checking by hand on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-export-gaps/)) |
+| Camera profiles from a color chart | Finds the 24 patches of a chart, such as the Calibrite ColorChecker Passport Photo 2, in a RAW photo, makes a camera profile, and sets the white balance and exposure | 🔍 Implemented, tried with photos of one camera, needs checking by hand with a Passport Photo 2 ([change](../openspec/changes/archive/2026-12-27-color-chart/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -234,6 +235,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | The design fonts are not bundled | Unassigned |
 | On Linux, only the RPM package installs a menu entry | Unassigned |
 | Camera profiles were tested with made-up files only. Lumenark comes with none for certain cameras, and profiles for three kinds of light use only the first two | Before the first release (needs photos and profiles of real cameras) |
+| The white balance is corrected after the camera profile, so a profile helps little if the white balance of the camera was far from the light. Profiles from a color chart are for one kind of light, and need even light on the chart | Unassigned |
 | Develop presets do not contain the camera profile | Unassigned |
 | Only one look can be used at a time, and only for the whole photo. Imported color tables must have three dimensions (3D LUT) and be made for sRGB | Unassigned |
 | The color mixer picker and masks for color ranges and the color wheel see the photo without its camera profile | Unassigned |
