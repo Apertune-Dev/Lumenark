@@ -17,7 +17,8 @@ use lumenark_core::{
 use lumenark_image::{ImageError, supports_hdr};
 use lumenark_services::theme::Theme;
 use lumenark_services::{
-    BackupSettings, BitDepth, EncodeOptions, ExportPreset, OutputColor, SidecarSettings,
+    BackupSettings, BitDepth, EncodeOptions, ExportDestination, ExportPreset, OutputColor,
+    SidecarSettings, was_lossless,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
@@ -63,9 +64,12 @@ pub struct Settings {
     pub theme: Theme,
     /// File format of exports.
     pub export_format: ImageFormat,
-    /// JPEG quality of exports, from 1 to 100.
+    /// Quality of JPEG, WebP, and AVIF exports, from 1 to 100.
     #[serde(deserialize_with = "quality")]
     pub export_quality: u8,
+    /// Whether WebP exports keep every pixel as it is, no matter the quality.
+    #[serde(default = "was_lossless")]
+    pub export_lossless: bool,
     /// Whether PNG and TIFF exports have 16 bits per channel instead of 8.
     pub export_16_bits: bool,
     /// Whether JPEG and AVIF exports have highlights that are brighter than white.
@@ -80,7 +84,8 @@ pub struct Settings {
     /// What to do when the export destination already exists.
     pub export_overwrite_policy: lumenark_services::OverwritePolicy,
     pub export_metadata: lumenark_core::ExportMetadata,
-    /// Where exports are saved. It may not exist any more, for example on a removed drive.
+    pub export_destination: ExportDestination,
+    /// The chosen folder for exports. It may not exist any more, for example on a removed drive.
     pub export_folder: Option<PathBuf>,
     /// The choice for all screens in earlier versions. sRGB was the default then, so it now means
     /// that nothing was chosen.
@@ -193,6 +198,7 @@ impl Default for Settings {
             theme: Theme::default(),
             export_format: ImageFormat::Jpeg,
             export_quality: 90,
+            export_lossless: false,
             export_16_bits: true,
             export_hdr: false,
             export_color_space: ExportColor::default(),
@@ -201,6 +207,7 @@ impl Default for Settings {
             export_sharpen_amount: 30.0,
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
             export_metadata: lumenark_core::ExportMetadata::default(),
+            export_destination: ExportDestination::default(),
             export_folder: None,
             screen: ScreenColors::default(),
             screens: BTreeMap::new(),
@@ -239,13 +246,20 @@ impl Settings {
         supports_hdr(self.export_format, &self.export_color_space)
     }
 
+    /// Whether the user has chosen where exports are saved.
+    pub fn has_export_destination(&self) -> bool {
+        !self.export_destination.needs_folder() || self.export_folder.is_some()
+    }
+
     /// The current export settings as a preset.
     pub fn export_preset(&self, name: String) -> ExportPreset {
+        let needs_folder = self.export_destination.needs_folder();
         ExportPreset {
             name,
             description: String::new(),
             format: self.export_format,
             jpeg_quality: self.export_quality,
+            is_lossless: self.export_lossless,
             is_16_bits: self.export_16_bits,
             is_hdr: self.export_hdr,
             color_space: self.export_color_space.clone(),
@@ -254,7 +268,8 @@ impl Settings {
             overwrite_policy: self.export_overwrite_policy,
             metadata: Some(self.export_metadata.clone()),
             watermark: Some(self.watermark.clone()),
-            folder: self.export_folder.clone(),
+            destination: Some(self.export_destination),
+            folder: self.export_folder.clone().filter(|_| needs_folder),
         }
     }
 
@@ -262,6 +277,7 @@ impl Settings {
     pub fn apply_export_preset(&mut self, preset: &ExportPreset) {
         self.export_format = preset.format;
         self.export_quality = preset.jpeg_quality;
+        self.export_lossless = preset.is_lossless;
         self.export_16_bits = preset.is_16_bits;
         self.export_hdr = preset.is_hdr;
         self.export_color_space = preset.color_space.clone();
@@ -281,6 +297,9 @@ impl Settings {
                 // Keeps the text for the next time.
                 self.watermark.enabled = false;
             }
+        }
+        if let Some(destination) = preset.destination() {
+            self.export_destination = destination;
         }
         if let Some(folder) = &preset.folder {
             self.export_folder = Some(folder.clone());
@@ -361,6 +380,7 @@ impl Settings {
         color.check_format(self.export_format)?;
         Ok(EncodeOptions {
             jpeg_quality: self.export_quality,
+            is_lossless: self.export_lossless,
             color,
             bit_depth: if self.export_16_bits {
                 BitDepth::Sixteen
@@ -550,6 +570,20 @@ mod tests {
         assert_eq!(other.export_folder, settings.export_folder);
         assert_eq!(other.watermark, settings.watermark);
 
+        // Next to the originals, the folder does not matter.
+        settings.export_destination = ExportDestination::Originals;
+        let originals = settings.export_preset("Originals".into());
+        assert_eq!(originals.folder, None);
+        assert!(!saved.is_used_in(&originals));
+        other.apply_export_preset(&originals);
+        assert!(originals.is_used_in(&other.export_preset(String::new())));
+        assert!(other.has_export_destination());
+
+        // Presets of older versions only have a folder.
+        saved.destination = None;
+        other.apply_export_preset(&saved);
+        assert_eq!(other.export_destination, ExportDestination::Folder);
+
         // Turning the watermark off does not forget its text.
         saved.watermark = Some(WatermarkSettings::default());
         other.apply_export_preset(&saved);
@@ -720,6 +754,9 @@ mod tests {
             SettingsFile::load(path).1
         };
         assert_eq!(load("{").export_quality, 90);
+        // WebP files had no quality at first, and stay as they were.
+        assert!(load(r#"{"export_quality": 40}"#).export_lossless);
+        assert!(!load("").export_lossless);
         assert_eq!(load(r#"{"export_quality": 0}"#).export_quality, 1);
         let other_tab = load(r#"{"export_quality": 40, "develop_tab": "Unknown"}"#);
         assert_eq!(other_tab.export_quality, 40);

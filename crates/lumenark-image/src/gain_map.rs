@@ -581,6 +581,7 @@ mod tests {
                 color: OutputColor::Standard(color_space),
                 jpeg_quality: 98,
                 bit_depth: BitDepth::Eight,
+                is_lossless: false,
                 is_hdr: true,
             };
             let metadata = Metadata::default();

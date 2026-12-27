@@ -22,6 +22,7 @@ const OPTIONS: EncodeOptions = EncodeOptions {
     jpeg_quality: 85,
     color: OutputColor::Standard(ColorSpace::Srgb),
     bit_depth: BitDepth::Eight,
+    is_lossless: false,
     is_hdr: false,
 };
 

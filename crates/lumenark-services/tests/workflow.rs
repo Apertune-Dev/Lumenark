@@ -29,6 +29,7 @@ const OPTIONS: EncodeOptions = EncodeOptions {
     jpeg_quality: 90,
     color: OutputColor::Standard(ColorSpace::Srgb),
     bit_depth: BitDepth::Sixteen,
+    is_lossless: false,
     is_hdr: false,
 };
 
@@ -51,6 +52,7 @@ fn exported_highlights_are_brighter_than_white() {
     let export = |name: &str| {
         let path = dir.path().join(name);
         let options = EncodeOptions {
+            is_lossless: false,
             is_hdr: true,
             ..OPTIONS
         };

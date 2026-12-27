@@ -693,6 +693,7 @@ mod tests {
             color: OutputColor::Standard(lumenark_core::ColorSpace::Srgb),
             jpeg_quality: 95,
             bit_depth: BitDepth::Eight,
+            is_lossless: false,
             is_hdr: true,
         };
         let metadata = Metadata::default();

@@ -13,7 +13,7 @@ pub(crate) struct PresetDialog {
     name: String,
     /// The preset to rename. `None` saves the current settings.
     renamed: Option<String>,
-    includes_folder: bool,
+    includes_destination: bool,
     is_shown: bool,
 }
 
@@ -35,6 +35,9 @@ fn summary(preset: &ExportPreset) -> String {
     let watermark = preset.watermark.as_ref();
     if let Some(watermark) = watermark.and_then(|watermark| watermark.active()) {
         lines.push(format!("Watermark: {}", watermark.text));
+    }
+    if let Some(destination) = preset.destination() {
+        lines.push(format!("Save to: {}", destination.name()));
     }
     if let Some(folder) = &preset.folder {
         lines.push(format!("Folder: {}", folder.display()));
@@ -110,8 +113,8 @@ impl LumenarkApp {
             }
             PresetAction::Update => {
                 let old = self.export_presets.find(&name);
-                let has_folder = old.is_some_and(|preset| preset.folder.is_some());
-                self.save_export_preset(name, has_folder);
+                let has_destination = old.is_some_and(|preset| preset.destination().is_some());
+                self.save_export_preset(name, has_destination);
             }
             PresetAction::Rename => {
                 self.export_state.preset_dialog = Some(PresetDialog {
@@ -133,9 +136,10 @@ impl LumenarkApp {
     }
 
     /// Save the current settings, and replace a preset with the same name.
-    fn save_export_preset(&mut self, name: String, has_folder: bool) {
+    fn save_export_preset(&mut self, name: String, has_destination: bool) {
         let mut preset = self.settings.export_preset(name.clone());
-        if !has_folder {
+        if !has_destination {
+            preset.destination = None;
             preset.folder = None;
         }
         self.export_presets.upsert(preset);
@@ -162,9 +166,16 @@ impl LumenarkApp {
         }
         let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let is_rename = dialog.renamed.is_some();
-        if !is_rename && let Some(folder) = &self.settings.export_folder {
-            ui.toggle(&mut dialog.includes_folder, "Include the folder")
-                .on_hover_text(folder.display().to_string());
+        if !is_rename && self.settings.has_export_destination() {
+            let destination = self.settings.export_destination;
+            let mut text = destination.name().to_string();
+            if destination.needs_folder()
+                && let Some(folder) = &self.settings.export_folder
+            {
+                text = format!("{text}: {}", folder.display());
+            }
+            ui.toggle(&mut dialog.includes_destination, "Include where to save")
+                .on_hover_text(text);
         }
 
         let name = dialog.name.trim().to_string();
@@ -200,7 +211,7 @@ impl LumenarkApp {
             return;
         }
         let Some(old_name) = dialog.renamed else {
-            self.save_export_preset(name, dialog.includes_folder);
+            self.save_export_preset(name, dialog.includes_destination);
             return;
         };
         let presets = &mut self.export_presets;

@@ -36,8 +36,10 @@ pub enum BitDepth {
 pub struct EncodeOptions {
     /// Colors that the file does not contain are clipped.
     pub color: OutputColor,
-    /// Quality of JPEG and AVIF files, from 1 to 100.
+    /// Quality of JPEG, WebP, and AVIF files, from 1 to 100.
     pub jpeg_quality: u8,
+    /// Whether WebP files keep every pixel as it is, no matter the quality.
+    pub is_lossless: bool,
     /// Bits per channel of PNG and TIFF files. JPEG files always have 8.
     pub bit_depth: BitDepth,
     /// Whether the file should have highlights that are brighter than white. See
@@ -47,8 +49,8 @@ pub struct EncodeOptions {
 
 /// Encode an image to a file.
 ///
-/// The format is determined from the file extension. JPEG, PNG, TIFF, WebP
-/// (lossless), and AVIF are supported. AVIF has 8 bits here,
+/// The format is determined from the file extension. JPEG, PNG, TIFF, WebP,
+/// and AVIF are supported. AVIF has 8 bits here,
 /// and 10 with a high dynamic range (see [`encode_hdr_image`]). DNG export is handled separately in
 /// `lumenark-services` as a file copy, not an encode. The image is written
 /// to a temporary file in the same folder, which replaces `path` only once
@@ -207,11 +209,13 @@ fn write_image(
             write_with_xmp(file, &metadata, format, writer)
         }
         ImageFormat::Webp => {
-            // Lossless WebP through the system libraries, like the previous bundled encoder.
+            // Through the system libraries.
             // Availability was checked before writing started.
             let rgba = image.encode_file_8(&encoder);
+            let quality = (!options.is_lossless).then_some(options.jpeg_quality);
             let file = crate::webp::encode(
                 &rgba,
+                quality,
                 profile.as_deref(),
                 metadata.exif().as_deref(),
                 metadata.xmp().as_deref(),
@@ -463,6 +467,7 @@ mod tests {
             jpeg_quality,
             color: OutputColor::Standard(ColorSpace::Srgb),
             bit_depth: BitDepth::Eight,
+            is_lossless: false,
             is_hdr: false,
         }
     }
@@ -561,23 +566,50 @@ mod tests {
             return;
         }
 
-        let img = RgbaImage::from_pixel(50, 50, Rgba([0, 0, 255, 255]));
-        encode_image(
-            &img.clone().into(),
-            &Metadata::default(),
-            &path,
-            with_quality(90),
-        )
-        .unwrap();
+        // Fine structures, which are hard to compress.
+        let photo = RgbaImage::from_fn(64, 48, |x, y| {
+            let seed = (x + y * 64 + 1).wrapping_mul(2_654_435_761);
+            let noise = (seed ^ (seed >> 15)).wrapping_mul(2_246_822_519);
+            let [red, green, blue, _] = noise.to_be_bytes().map(|byte| byte / 8);
+            Rgba([x as u8 * 3 + red, y as u8 * 4 + green, 100 + blue, 255])
+        });
+        let encode = |quality, is_lossless| {
+            let options = EncodeOptions {
+                is_lossless,
+                ..with_quality(quality)
+            };
+            let image = photo.clone().into();
+            encode_image(&image, &Metadata::default(), &path, options).unwrap();
+            let decoded = crate::decode::decode_image(&path).unwrap().image;
+            assert_eq!(decoded.dimensions(), (64, 48));
+            let decoded = decoded.to_rgba8();
+            let differences = decoded.iter().zip(photo.iter());
+            let error: u32 = differences.map(|(a, b)| u32::from(a.abs_diff(*b))).sum();
+            let size = std::fs::metadata(&path).unwrap().len();
+            (size, error as f32 / photo.as_raw().len() as f32)
+        };
+        let (lossless, no_error) = encode(20, true);
+        assert_eq!(no_error, 0.0);
+        let (good, small_error) = encode(90, false);
+        let (small, large_error) = encode(20, false);
+        assert!(lossless > good && good > small, "{lossless} {good} {small}");
+        assert!(0.0 < small_error && small_error < large_error);
+        assert!(large_error < 25.0, "{large_error}");
+    }
 
-        assert!(path.exists());
-        let decoded = crate::decode::decode_image(&path).unwrap().image;
-        assert_eq!(decoded.width(), 50);
-        assert_eq!(decoded.height(), 50);
-        // WebP is lossless, so the pixel color should be preserved.
-        let rgba = decoded.to_rgba8();
-        let pixel = rgba.get_pixel(0, 0);
-        assert_eq!(pixel[2], 255, "blue channel should be preserved");
+    #[test]
+    fn test_webp_is_limited_in_size() {
+        if is_missing_webp() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wide.webp");
+        let image = RgbaImage::new(16384, 1).into();
+        let error = encode_image(&image, &Metadata::default(), &path, with_quality(90));
+        let error = error.unwrap_err();
+        let text = std::error::Error::source(&error).unwrap().to_string();
+        assert!(text.contains("16383"), "{error}: {text}");
+        assert!(!path.exists());
     }
 
     #[test]
@@ -822,6 +854,7 @@ mod tests {
             jpeg_quality: 90,
             color: OutputColor::Standard(ColorSpace::Srgb),
             bit_depth: BitDepth::Sixteen,
+            is_lossless: false,
             is_hdr: false,
         };
         encode_image(&image.into(), &Metadata::default(), &path, options).unwrap();
@@ -1009,6 +1042,7 @@ mod tests {
                 color: OutputColor::Standard(color_space),
                 jpeg_quality: 90,
                 bit_depth: BitDepth::Sixteen,
+                is_lossless: false,
                 is_hdr: false,
             };
             encode_image(&image, &Metadata::default(), &path, options).unwrap();
@@ -1035,6 +1069,7 @@ mod tests {
             color: OutputColor::Standard(ColorSpace::ProPhotoRgb),
             jpeg_quality: 90,
             bit_depth: BitDepth::Sixteen,
+            is_lossless: false,
             is_hdr: false,
         };
         encode_image(&decoded.image, &decoded.metadata, &path, options).unwrap();
