@@ -25,6 +25,7 @@ use crate::app::paths::{
 use crate::backup_window::BackupWindow;
 use crate::develop::adjustments_panel::AdjustmentTools;
 use crate::develop::area_tools::SubjectTarget;
+use crate::develop::camera_jpeg::CameraJpeg;
 use crate::develop::canvas::ImageCanvas;
 use crate::develop::color_chart::ChartTool;
 use crate::develop::crop_tool::CropTool;
@@ -119,6 +120,7 @@ pub struct LumenarkApp {
     pub(crate) preview: PreviewTexture,
     /// The unedited preview, for before/after comparison.
     pub(crate) preview_before: PreviewTexture,
+    pub(crate) camera_jpeg: CameraJpeg,
     /// A part of the photo at 100%.
     pub(crate) loupe: Loupe,
     /// Histogram of the session.
@@ -261,6 +263,7 @@ impl LumenarkApp {
             ai_registry: settings.ai.registry(),
             preview: PreviewTexture::new(cc.wgpu_render_state.clone()),
             preview_before: PreviewTexture::new(cc.wgpu_render_state.clone()),
+            camera_jpeg: CameraJpeg::new(cc.wgpu_render_state.clone()),
             loupe: Loupe::new(cc.wgpu_render_state.clone()),
             histogram: HistogramView::default(),
             canvas: ImageCanvas::default(),
@@ -485,6 +488,7 @@ impl LumenarkApp {
     pub(crate) fn invalidate_previews(&mut self) {
         self.preview.invalidate();
         self.preview_before.invalidate();
+        self.camera_jpeg.preview.invalidate();
         self.second_window.preview.invalidate();
         self.loupe.texture.invalidate();
     }
@@ -541,6 +545,7 @@ impl LumenarkApp {
             self.choose_tool(CanvasTool::None);
         }
         self.show_before = false;
+        self.camera_jpeg.close();
     }
 
     /// Write pending edits to the catalog. On failure they stay pending.
@@ -795,6 +800,7 @@ impl LumenarkApp {
     pub(crate) fn mark_edits_dirty(&mut self) {
         self.unsaved_edits = true;
         self.show_before = false;
+        self.camera_jpeg.close();
         self.invalidate_previews();
         self.histogram.invalidate();
     }

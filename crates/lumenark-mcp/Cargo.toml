@@ -10,10 +10,10 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-lumenark-core = { path = "../lumenark-core" }
-lumenark-catalog = { path = "../lumenark-catalog" }
-lumenark-services = { path = "../lumenark-services" }
-lumenark-image = { path = "../lumenark-image" }
+lumenark-core = { version = "0.1.0", path = "../lumenark-core" }
+lumenark-catalog = { version = "0.1.0", path = "../lumenark-catalog" }
+lumenark-services = { version = "0.1.0", path = "../lumenark-services" }
+lumenark-image = { version = "0.1.0", path = "../lumenark-image" }
 rmcp = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }

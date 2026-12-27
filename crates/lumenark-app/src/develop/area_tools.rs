@@ -41,6 +41,7 @@ impl LumenarkApp {
             self.set_module(Module::Develop);
         }
         self.show_before = false;
+        self.camera_jpeg.close();
         if tool.is_crop() != self.mask_tools.tool.is_crop() {
             self.canvas.reset_view();
             if let Some(session) = &self.session {
@@ -352,6 +353,7 @@ impl LumenarkApp {
             self.set_module(Module::Develop);
         }
         self.show_before = false;
+        self.camera_jpeg.close();
         let Some(session) = &self.session else { return };
         let target = SubjectTarget {
             image: session.image_ref().id,
@@ -418,7 +420,9 @@ impl LumenarkApp {
 
     /// Tell what the tool does, in a corner of the photo.
     pub(crate) fn ui_canvas_note(&self, ui: &egui::Ui, area: Rect) {
-        let note = if self.show_before {
+        let note = if self.shows_camera_jpeg() {
+            "JPEG of the camera"
+        } else if self.show_before {
             "Before"
         } else {
             match self.mask_tools.tool {

@@ -32,6 +32,9 @@ fn summary(preset: &ExportPreset) -> String {
         resize_label(preset.resize).to_string(),
         preset.color_space.name().to_string(),
     ];
+    if preset.uses_camera_jpeg {
+        lines.push("JPEG of RAW+JPEG pairs".into());
+    }
     let watermark = preset.watermark.as_ref();
     if let Some(watermark) = watermark.and_then(|watermark| watermark.active()) {
         lines.push(format!("Watermark: {}", watermark.text));

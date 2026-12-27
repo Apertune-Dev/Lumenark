@@ -37,6 +37,9 @@ pub(crate) use painting::{
     paint_no_preview, paint_pair_badge, paint_texture, paint_video,
 };
 
+/// Width of a photo in the grid at first.
+const CELL_WIDTH: f32 = 180.0;
+
 /// State of the Library module.
 pub(crate) struct LibraryView {
     pub library: Library,
@@ -266,7 +269,7 @@ impl LibraryView {
             camera_profiles: Vec::new(),
             photos_to_reset: Vec::new(),
             layer_templates: Vec::new(),
-            cell_width: 180.0,
+            cell_width: CELL_WIDTH,
             columns: 1,
             scroll_to_current: false,
             thumbnails,
@@ -290,6 +293,12 @@ impl LibraryView {
             project_settings_dialog: None,
             keyword_editor: KeywordEditor::default(),
         }
+    }
+
+    /// Show thumbnails in their first size, and all folders and keywords.
+    pub fn reset_layout(&mut self) {
+        self.cell_width = CELL_WIDTH;
+        self.closed_nodes.clear();
     }
 
     /// Read everything again. A failed read stays outdated so a later frame can

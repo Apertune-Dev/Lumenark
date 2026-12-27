@@ -55,6 +55,7 @@ pub enum Icon {
     People,
     Sky,
     Before,
+    Camera,
     Compare,
     Grid,
     Loupe,
@@ -257,6 +258,7 @@ impl LumenarkApp {
         self.ui_hdr_button(ui, has_names);
         self.ui_focus_mode_button(ui, has_names);
         self.ui_focus_points_button(ui, has_names);
+        self.ui_camera_jpeg_button(ui, has_names);
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             let is_shown = self.mask_tools.show_mask;
             let hint = "Color the mask of the selected layer red";
@@ -436,7 +438,8 @@ impl Icon {
                 painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
                 line(&[(9.0, 1.0), (9.0, 17.0)]);
             }
-            Self::Compare
+            Self::Camera
+            | Self::Compare
             | Self::Grid
             | Self::Copy
             | Self::Paste
@@ -513,6 +516,12 @@ impl Icon {
             painter.add(Shape::line(points, stroke));
         };
         match self {
+            Self::Camera => {
+                let body = Rect::from_min_max(at(1.5, 5.0), at(16.5, 15.0));
+                painter.rect_stroke(body, 2.0, stroke, StrokeKind::Middle);
+                painter.circle_stroke(at(9.0, 10.0), 3.0, stroke);
+                line(&[(6.0, 5.0), (7.0, 3.0), (11.0, 3.0), (12.0, 5.0)]);
+            }
             Self::Compare => {
                 // Two photos next to each other.
                 for (left, right) in [(1.0, 8.0), (10.0, 17.0)] {
