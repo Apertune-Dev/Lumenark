@@ -3,7 +3,7 @@
 use eframe::egui::{self, Color32};
 use egui_dock::{DockArea, DockState, TabViewer};
 use lumenark_core::{Adjustments, ImageRef, LayerId, LayerType};
-use lumenark_services::{History, ServiceError, Shown};
+use lumenark_services::{Shown, read_edits};
 
 use crate::app::{LumenarkApp, Module};
 use crate::controls::paint_arrow;
@@ -144,15 +144,7 @@ impl LumenarkApp {
             return;
         };
 
-        let result =
-            catalog
-                .get_image(id)
-                .map_err(ServiceError::from)
-                .and_then(|(image_ref, graph)| {
-                    History::load_from(catalog, id, &graph)
-                        .map(|history| (image_ref, graph, history))
-                });
-        match result {
+        match read_edits(catalog, id) {
             Ok((image_ref, graph, history)) => {
                 let variant = image_ref.variant;
                 session.replace_graph(image_ref, graph, history);

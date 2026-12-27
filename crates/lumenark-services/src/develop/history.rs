@@ -5,8 +5,8 @@
 //! user edits after undoing: the skipped states stay in the log, dimmed in the
 //! UI, and can be reverted to.
 
-use lumenark_catalog::{Catalog, HistoryEntry};
-use lumenark_core::{EditGraph, ImageId};
+use lumenark_catalog::{Catalog, CatalogError, HistoryEntry, HistorySave, HistoryState};
+use lumenark_core::{EditGraph, ImageId, ImageRef};
 
 use crate::error::ServiceError;
 
@@ -24,6 +24,22 @@ pub struct History {
     persisted: i64,
     /// Names changed since the last save, as (position, name).
     renamed: Vec<(i64, String)>,
+    /// What the catalog contained after the last time it was read or written.
+    saved: HistoryState,
+}
+
+/// Read a photo with its edits and history.
+pub fn read_edits(
+    catalog: &Catalog,
+    id: ImageId,
+) -> Result<(ImageRef, EditGraph, History), ServiceError> {
+    let (image, graph) = catalog.get_image(id)?;
+    let history = History::load_from(catalog, id, &graph)?;
+    if catalog.get_image(id)?.1 != graph {
+        // The history can belong to the later ones.
+        return Err(CatalogError::EditedElsewhere.into());
+    }
+    Ok((image, graph, history))
 }
 
 impl History {
@@ -61,6 +77,88 @@ impl History {
             redo,
             persisted,
             renamed: Vec::new(),
+            saved: HistoryState {
+                position,
+                newest: persisted,
+            },
+        }
+    }
+
+    /// Save `graph` and everything that is new, in one transaction. Fails with
+    /// [`CatalogError::EditedElsewhere`] if another program edited the photo since it was read.
+    pub fn save(
+        &mut self,
+        catalog: &Catalog,
+        image_id: ImageId,
+        graph: &EditGraph,
+    ) -> Result<(), ServiceError> {
+        self.save_with(graph, |save| Ok(catalog.save_history(image_id, save)?))
+    }
+
+    /// Like [`Self::save`], but `write` saves it together with something else. It returns the
+    /// positions that the catalog removed.
+    pub(crate) fn save_with(
+        &mut self,
+        graph: &EditGraph,
+        write: impl FnOnce(&HistorySave) -> Result<Vec<i64>, ServiceError>,
+    ) -> Result<(), ServiceError> {
+        let (new_entries, renamed) = self.pending_save();
+        let pruned = write(&HistorySave {
+            based_on: Some(self.saved),
+            graph,
+            position: self.current,
+            new_entries: &new_entries,
+            renamed: &renamed,
+        })?;
+        self.mark_saved(&pruned);
+        Ok(())
+    }
+
+    /// Whether the catalog still contains what this history was read from or saved to.
+    pub fn is_up_to_date(
+        &self,
+        catalog: &Catalog,
+        image_id: ImageId,
+    ) -> Result<bool, ServiceError> {
+        Ok(catalog.history_state(image_id)? == self.saved)
+    }
+
+    /// Read the history again after another program edited the photo, and put what is not saved
+    /// yet after it. `graph` is the current state then, and nothing of the other one is lost.
+    pub fn continue_after_others(
+        &mut self,
+        catalog: &Catalog,
+        image_id: ImageId,
+        graph: &EditGraph,
+    ) -> Result<(), ServiceError> {
+        let (new_entries, renamed) = self.pending_save();
+        let mut history = Self::load_from(catalog, image_id, graph)?;
+        for (_, name, graph) in new_entries {
+            history.append(name, graph);
+        }
+        history.finish_step(graph);
+        for (position, name) in renamed {
+            if position <= self.persisted {
+                history.rename(position, name);
+            }
+        }
+        *self = history;
+        Ok(())
+    }
+
+    /// Add a state, which becomes the current one.
+    fn append(&mut self, name: Option<String>, graph: EditGraph) {
+        let position = self.next_position();
+        self.undo.push(self.current);
+        self.log.push(HistoryEntry::new(position, name, graph));
+        self.current = position;
+        self.redo.clear();
+    }
+
+    fn rename(&mut self, position: i64, name: String) {
+        if let Some(entry) = self.log.iter_mut().find(|entry| entry.position == position) {
+            entry.name = Some(name.clone());
+            self.renamed.push((position, name));
         }
     }
 
@@ -105,12 +203,7 @@ impl History {
         if self.graph_at(self.current) == Some(graph) {
             return false;
         }
-        let position = self.next_position();
-        self.undo.push(self.current);
-        self.log
-            .push(HistoryEntry::new(position, None, graph.clone()));
-        self.current = position;
-        self.redo.clear();
+        self.append(None, graph.clone());
         true
     }
 
@@ -142,11 +235,7 @@ impl History {
             return None;
         }
         let graph = self.graph_at(position)?.clone();
-        let next = self.next_position();
-        self.undo.push(self.current);
-        self.log.push(HistoryEntry::new(next, None, graph.clone()));
-        self.current = next;
-        self.redo.clear();
+        self.append(None, graph.clone());
         Some(graph)
     }
 
@@ -158,25 +247,10 @@ impl History {
             .iter()
             .any(|entry| entry.position == self.current && entry.name.is_some());
         if already_named {
-            if let Some(entry) = self
-                .log
-                .iter_mut()
-                .find(|entry| entry.position == self.current)
-            {
-                entry.name = Some(name.to_string());
-            }
-            self.renamed.push((self.current, name.to_string()));
+            self.rename(self.current, name.to_string());
             return;
         }
-        let position = self.next_position();
-        self.undo.push(self.current);
-        self.log.push(HistoryEntry::new(
-            position,
-            Some(name.to_string()),
-            graph.clone(),
-        ));
-        self.current = position;
-        self.redo.clear();
+        self.append(Some(name.to_string()), graph.clone());
     }
 
     /// Whether the state at `position` is shown dimmed: a plain step that is
@@ -219,12 +293,13 @@ impl History {
             .last()
             .map_or(self.persisted, |entry| entry.position);
         self.renamed.clear();
-        if pruned.is_empty() {
-            return;
-        }
         self.log.retain(|entry| !pruned.contains(&entry.position));
         self.undo.retain(|position| !pruned.contains(position));
         self.redo.retain(|position| !pruned.contains(position));
+        self.saved = HistoryState {
+            position: self.current,
+            newest: self.log.last().map_or(0, |entry| entry.position),
+        };
     }
 }
 
@@ -399,5 +474,70 @@ mod tests {
         assert_eq!(reopened.undo(), Some(graph(id, 1.0)));
         assert_eq!(reopened.undo(), Some(graph(id, 0.0)));
         assert_eq!(reopened.redo(), Some(graph(id, 1.0)));
+    }
+
+    /// Edits in a catalog that two programs have open.
+    fn two_programs() -> (tempfile::TempDir, [Catalog; 2], ImageId) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.lumcat");
+        let catalog = Catalog::create(&path).unwrap();
+        let format = lumenark_core::ImageFormat::Jpeg;
+        let image = ImageRef::new("/photos/a.jpg".into(), 60, 40, format, String::new());
+        catalog.insert_image(&image).unwrap();
+        (dir, [catalog, Catalog::open(&path).unwrap()], image.id)
+    }
+
+    #[test]
+    fn test_edits_by_two_programs_are_both_kept() {
+        let (_dir, [app, server], id) = two_programs();
+        let (_, _, mut history) = read_edits(&app, id).unwrap();
+        history.create_snapshot("Start", &graph(id, 0.0));
+        history.save(&app, id, &graph(id, 0.0)).unwrap();
+        let (_, _, mut other) = read_edits(&server, id).unwrap();
+        other.finish_step(&graph(id, 1.0));
+        other.save(&server, id, &graph(id, 1.0)).unwrap();
+        assert!(!history.is_up_to_date(&app, id).unwrap());
+
+        // The user did not see that yet, and does several things.
+        history.create_snapshot("Renamed", &graph(id, 0.0));
+        history.finish_step(&graph(id, 2.0));
+        history.create_snapshot("Mine", &graph(id, 2.0));
+        let mine = graph(id, 3.0);
+        history.finish_step(&mine);
+        let result = history.save(&app, id, &mine);
+        let is_noticed = |e| matches!(e, ServiceError::Catalog(CatalogError::EditedElsewhere));
+        assert!(result.is_err_and(is_noticed));
+        assert_eq!(app.get_image(id).unwrap().1, graph(id, 1.0));
+
+        history.continue_after_others(&app, id, &mine).unwrap();
+        history.save(&app, id, &mine).unwrap();
+        let (_, saved, mut history) = read_edits(&server, id).unwrap();
+        assert_eq!(saved, mine);
+        let names: Vec<_> = history
+            .log()
+            .iter()
+            .filter_map(|e| e.name.clone())
+            .collect();
+        assert_eq!(names, ["Renamed", "Mine"]);
+        let undone: Vec<_> = std::iter::from_fn(|| history.undo()).collect();
+        assert!(undone.contains(&graph(id, 1.0)), "the other edits are kept");
+        assert!(undone.contains(&graph(id, 2.0)));
+    }
+
+    #[test]
+    fn test_undoing_is_noticed_and_nothing_new_changes_nothing() {
+        let (_dir, [app, server], id) = two_programs();
+        let (_, _, mut history) = read_edits(&app, id).unwrap();
+        history.finish_step(&graph(id, 1.0));
+        history.save(&app, id, &graph(id, 1.0)).unwrap();
+        let (_, _, mut other) = read_edits(&server, id).unwrap();
+        let undone = history.undo().unwrap();
+        history.save(&app, id, &undone).unwrap();
+        other.finish_step(&graph(id, 2.0));
+        assert!(other.save(&server, id, &graph(id, 2.0)).is_err());
+
+        let count = history.log().len();
+        history.continue_after_others(&app, id, &undone).unwrap();
+        assert_eq!(history.log().len(), count);
     }
 }

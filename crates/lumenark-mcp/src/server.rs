@@ -1,4 +1,4 @@
-//! Shared state, safety, resources, and prompts for the headless MCP server.
+//! Shared state, safety, resources, and prompts for the MCP server.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,10 +10,7 @@ use lumenark_catalog::{
 };
 use lumenark_core::{Flag, Folder, ImageId, Keyword, LayerId, Place};
 use lumenark_image::Renderer;
-use lumenark_services::{
-    DevelopPreset, ExportPreset, Library, PresetStore, ServiceError, builtin_presets,
-    validate_develop_preset,
-};
+use lumenark_services::{Library, ServiceError, builtin_presets};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
@@ -32,6 +29,7 @@ use tokio::sync::Semaphore;
 use crate::dto::{AuditEntryInfo, FolderInfo, KeywordInfo, SettingInfo};
 use crate::error::McpError;
 use crate::file_lock::{FileLock, acquire_locks, normalize_options, normalize_path};
+use crate::refresh::Presets;
 use crate::render::{MAX_URI_CHARS, invalid_resource_uri};
 use crate::settings::{FieldOrigin, HeadlessSettings, McpOptions, SettingsOrigins};
 
@@ -65,8 +63,9 @@ pub(crate) enum PostCommitFailure {
 pub(crate) struct McpState {
     pub catalog: Catalog,
     pub library: Library,
-    pub develop_presets: PresetStore<DevelopPreset>,
-    pub export_presets: PresetStore<ExportPreset>,
+    /// The state of the catalog that `library` contains, see [`Catalog::version_of_others`].
+    pub catalog_version: i64,
+    pub presets: Presets,
     /// Finished operations whose audit outcome still needs to be persisted.
     pub pending_audits: Vec<PendingAudit>,
     pub commit_status: CommitStatus,
@@ -501,28 +500,17 @@ impl LumenarkMcp {
             );
         }
         let (settings, settings_origins) = options.load_settings_detailed()?;
+        // Changes by the app are short, but there can be many while it imports photos.
+        catalog.set_patient()?;
+        let catalog_version = catalog.version_of_others()?;
         let library = Library::load(&catalog)?;
-        let develop_presets = options
-            .develop_presets_path
-            .as_ref()
-            .map(|path| PresetStore::load_strict(path.clone()))
-            .transpose()?
-            .unwrap_or_else(PresetStore::empty);
-        for preset in develop_presets.presets() {
-            validate_develop_preset(preset)?;
-        }
-        let export_presets = options
-            .export_presets_path
-            .as_ref()
-            .map(|path| PresetStore::load_strict(path.clone()))
-            .transpose()?
-            .unwrap_or_else(PresetStore::empty);
+        let presets = Presets::load(&options)?;
         Ok(Self {
             state: Mutex::new(McpState {
                 catalog,
                 library,
-                develop_presets,
-                export_presets,
+                catalog_version,
+                presets,
                 pending_audits: Vec::new(),
                 commit_status: CommitStatus::Clean,
                 reconcile_library: false,
@@ -558,7 +546,7 @@ impl LumenarkMcp {
     }
 
     pub(crate) fn lock_state(&self) -> Result<MutexGuard<'_, McpState>, ErrorData> {
-        let state = self
+        let mut state = self
             .state
             .lock()
             .map_err(|_| internal("catalog state lock poisoned"))?;
@@ -567,6 +555,9 @@ impl LumenarkMcp {
                 "catalog state is unsafe after an uncertain write and failed reconciliation; restart the server",
             ));
         }
+        state.refresh().map_err(|error| {
+            internal(format!("cannot read changes by the application: {error}"))
+        })?;
         Ok(state)
     }
 
@@ -1066,7 +1057,8 @@ fn schema_resource(state: &McpState) -> Result<Value, ErrorData> {
 
 fn presets_resource(state: &McpState) -> Result<Value, ErrorData> {
     let develop = state
-        .develop_presets
+        .presets
+        .develop
         .presets()
         .iter()
         .map(|preset| {
@@ -1078,7 +1070,7 @@ fn presets_resource(state: &McpState) -> Result<Value, ErrorData> {
         .map(|preset| {
             json!({"kind": "export", "name": preset.name, "builtin": true, "preset": preset})
         })
-        .chain(state.export_presets.presets().iter().map(|preset| {
+        .chain(state.presets.export.presets().iter().map(|preset| {
             json!({"kind": "export", "name": preset.name, "builtin": false, "preset": preset})
         }))
         .collect::<Vec<_>>();
@@ -1184,7 +1176,7 @@ impl ServerHandler for LumenarkMcp {
             env!("CARGO_PKG_VERSION"),
         ))
         .with_instructions(
-            "Headless Lumenark catalog access over stdio. Phase 4 includes library reads/writes with persisted camera/lens filters and bounded inline search thumbnails, develop edits, strict rendered previews, thumbnail resources, prompts, audit, and allowlisted headless settings. Legacy camera metadata stays unread until a photo is opened with a matching hash or explicitly replaced; search does not backfill it. No destructive file tools, export/import/AI jobs, HTTP, or desktop embedding are available in this phase.",
+            "Lumenark catalog access over stdio. The user can have the catalog open in the application at the same time; if an edit fails because the photo was edited somewhere else, read its edit graph again before trying again. Phase 4 includes library reads/writes with persisted camera/lens filters and bounded inline search thumbnails, develop edits, strict rendered previews, thumbnail resources, prompts, audit, and allowlisted headless settings. Legacy camera metadata stays unread until a photo is opened with a matching hash or explicitly replaced; search does not backfill it. No destructive file tools, export/import/AI jobs, or HTTP are available in this phase.",
         )
     }
 

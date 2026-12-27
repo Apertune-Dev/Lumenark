@@ -3374,6 +3374,7 @@ dependencies = [
  "lumenark-catalog",
  "lumenark-core",
  "lumenark-image",
+ "lumenark-mcp",
  "lumenark-pen",
  "lumenark-screen",
  "lumenark-services",

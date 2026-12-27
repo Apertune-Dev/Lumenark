@@ -151,7 +151,7 @@ impl LumenarkApp {
     }
 
     /// Open the catalog. If that fails, show the backups.
-    pub(crate) fn open_catalog(&mut self) {
+    pub(crate) fn open_catalog(&mut self, ctx: &egui::Context) {
         let path = crate::app::default_catalog();
         match Catalog::open_or_copy(&path, &crate::app::previous_catalog()) {
             Ok(catalog) => {
@@ -162,6 +162,7 @@ impl LumenarkApp {
                 self.load_export_queue(crate::app::export_queue_path());
                 self.backup_window.problem = None;
                 self.retry_sidecars();
+                self.watch_assistants(ctx);
                 self.description_reader = DescriptionReader::default();
             }
             Err(e) => {
@@ -360,6 +361,7 @@ impl LumenarkApp {
         self.save_settings();
         self.close_everything();
         // Another connection must not change the catalog meanwhile.
+        self.assistants.stop();
         self.catalog = None;
         self.backup_window.is_restoring = true;
         let backups = self.backups();
@@ -376,7 +378,7 @@ impl LumenarkApp {
         self.backup_window.files = None;
         // A photo that was opened meanwhile would not be saved.
         self.close_everything();
-        self.open_catalog();
+        self.open_catalog(ctx);
         // It belonged to the previous catalog.
         self.import.history.reload();
         self.library.thumbnails.invalidate_all();

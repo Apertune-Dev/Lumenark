@@ -10,7 +10,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lumenark_catalog::{Catalog, HistorySave};
+use lumenark_catalog::Catalog;
 use lumenark_core::{
     EditGraph, Geometry, ImageId, Layer, LayerId, LayerType, MaskImage, MaskShape, PersonPart,
 };
@@ -18,7 +18,7 @@ use lumenark_image::{Photo, Renderer, decode_image};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use crate::develop::history::History;
+use crate::develop::history::read_edits;
 use crate::develop::mask_moves::for_each_mask;
 use crate::develop::people::{FoundPeople, PeopleSearch};
 use crate::develop::session::{ImageSession, SubjectSearch};
@@ -860,20 +860,10 @@ pub fn finish_template(
     id: ImageId,
     placed: PlacedLayers,
 ) -> Result<(), ServiceError> {
-    let (_, mut graph) = catalog.get_image(id)?;
-    let mut history = History::load_from(catalog, id, &graph)?;
+    let (_, mut graph, mut history) = read_edits(catalog, id)?;
     graph.layers.extend(placed.layers);
     history.finish_step(&graph);
-    let (new_entries, renamed) = history.pending_save();
-    catalog.save_history(
-        id,
-        &HistorySave {
-            graph: &graph,
-            position: history.current_position(),
-            new_entries: &new_entries,
-            renamed: &renamed,
-        },
-    )?;
+    history.save(catalog, id, &graph)?;
     Ok(())
 }
 

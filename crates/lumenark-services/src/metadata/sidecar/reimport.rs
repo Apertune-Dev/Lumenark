@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-use lumenark_catalog::{Catalog, HistorySave, PhotoMetadata};
+use lumenark_catalog::{Catalog, PhotoMetadata};
 use lumenark_core::{
     CustomMetadataField, CustomMetadataIssue, DevelopMappingOutcome, EditGraph, ImageId,
     map_lightroom_global, skipped_lightroom_global,
@@ -224,13 +224,6 @@ fn save_graph(
     if !history.finish_step(&graph) {
         return Ok(false);
     }
-    let (new_entries, renamed) = history.pending_save();
-    let save = HistorySave {
-        graph: &graph,
-        position: history.current_position(),
-        new_entries: &new_entries,
-        renamed: &renamed,
-    };
-    catalog.save_history(id, &save)?;
+    history.save(catalog, id, &graph)?;
     Ok(true)
 }

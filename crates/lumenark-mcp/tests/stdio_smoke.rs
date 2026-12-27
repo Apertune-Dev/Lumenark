@@ -8,7 +8,8 @@ use std::process::{Child, Command, Stdio};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::{Rgba, RgbaImage};
-use lumenark_core::{CameraInfo, EditGraph, ImageFormat, ImageRef, compute_file_hash};
+use lumenark_core::{CameraInfo, EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash};
+use lumenark_services::{DevelopPreset, Library, PresetStore, read_edits};
 use serde_json::{Value, json};
 
 /// Create a file-based catalog with two photos and one folder. Returns one image ID.
@@ -960,4 +961,133 @@ fn test_second_process_cannot_own_the_same_files() {
     third.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     drop(third.stdin);
     assert!(third.child.wait().unwrap().success());
+}
+
+fn initialize(mcp: &mut McpChild) {
+    let client = json!({"name": "smoke", "version": "0.1"});
+    let parameters =
+        json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": client});
+    mcp.request(1, "initialize", parameters);
+    mcp.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+}
+
+fn structured(response: &str) -> Value {
+    let value: Value = serde_json::from_str(response).unwrap();
+    let content = value.pointer("/result/structuredContent").cloned();
+    content.unwrap_or_else(|| panic!("expected a result: {response}"))
+}
+
+#[test]
+fn test_the_app_can_use_the_same_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.lumcat");
+    let image_id = create_catalog(&path);
+    let id = ImageId(image_id.parse().unwrap());
+    let mut mcp = McpChild::spawn(&path, dir.path());
+    initialize(&mut mcp);
+    // What the app does when it starts, while the server is running.
+    let app = lumenark_catalog::Catalog::open(&path).unwrap();
+    let mut library = Library::load(&app).unwrap();
+    let (_, mut graph, mut history) = read_edits(&app, id).unwrap();
+
+    // The server sees what the user does.
+    library.set_rating(&app, &[id], 4).unwrap();
+    let new = ImageRef::new(
+        "/photos/new.jpg".into(),
+        60,
+        40,
+        ImageFormat::Jpeg,
+        String::new(),
+    );
+    app.insert_image(&new).unwrap();
+    let found = structured(&mcp.call(2, "library_search", json!({"thumbnails": 0})));
+    assert_eq!(found["total"], 3, "{found}");
+    let image = structured(&mcp.call(3, "library_get_image", json!({"id": image_id})));
+    assert!(image.to_string().contains("\"rating\":4"), "{image}");
+
+    // The user sees what an assistant does.
+    let rating = json!({"ids": [new.id.to_string()], "rating": 2});
+    structured(&mcp.call(4, "library_set_rating", rating));
+    library.reload(&app).unwrap();
+    assert_eq!(library.image(new.id).unwrap().rating, 2);
+    assert_eq!(library.image(id).unwrap().rating, 4);
+
+    // Both edit the same photo.
+    let layer = json!({"id": image_id, "name": "Sky"});
+    structured(&mcp.call(5, "develop_create_layer", layer));
+    graph.base.light.exposure = 1.0;
+    history.finish_step(&graph);
+    assert!(history.save(&app, id, &graph).is_err());
+    history.continue_after_others(&app, id, &graph).unwrap();
+    history.save(&app, id, &graph).unwrap();
+    let layer = json!({"id": image_id, "name": "Ground"});
+    structured(&mcp.call(6, "develop_create_layer", layer));
+    let (_, both, history) = read_edits(&app, id).unwrap();
+    assert_eq!(both.base.light.exposure, 1.0);
+    assert_eq!(both.layers[0].name, "Ground");
+    let mut states = history.log().iter().flat_map(|entry| &entry.graph.layers);
+    assert!(states.any(|layer| layer.name == "Sky"));
+
+    // The app saves presets while the server is running.
+    let mut presets = PresetStore::load(dir.path().join("presets.json"));
+    let preset = DevelopPreset::from_graph("Bright".into(), &graph);
+    presets.upsert(preset.unwrap());
+    presets.save().unwrap();
+    let preset = json!({"ids": [new.id.to_string()], "preset": "Bright"});
+    structured(&mcp.call(7, "develop_apply_preset", preset));
+    assert_eq!(app.get_image(new.id).unwrap().1.base.light.exposure, 1.0);
+
+    // The user restores a backup with fewer photos.
+    let backup = dir.path().join("backup.lumcat");
+    create_catalog(&backup);
+    drop(app);
+    lumenark_catalog::replace_catalog(&path, &backup).unwrap();
+    let found = structured(&mcp.call(8, "library_search", json!({"thumbnails": 0})));
+    assert_eq!(found["total"], 2, "{found}");
+}
+
+#[test]
+fn test_simultaneous_changes_do_not_fail() {
+    const COUNT: u8 = 15;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.lumcat");
+    let image_id = create_catalog(&path);
+    let id = ImageId(image_id.parse().unwrap());
+    let mut mcp = McpChild::spawn(&path, dir.path());
+    initialize(&mut mcp);
+    let app = std::thread::spawn(move || {
+        let app = lumenark_catalog::Catalog::open(&path).unwrap();
+        for step in 1..=COUNT {
+            let (_, mut graph, mut history) = loop {
+                if let Ok(edits) = read_edits(&app, id) {
+                    break edits;
+                }
+            };
+            graph.base.light.contrast = f32::from(step);
+            history.finish_step(&graph);
+            if history.save(&app, id, &graph).is_err() {
+                history.continue_after_others(&app, id, &graph).unwrap();
+                history.save(&app, id, &graph).unwrap();
+            }
+        }
+        app
+    });
+    let mut created = 0;
+    for step in 0..COUNT {
+        let layer = json!({"id": image_id, "name": format!("Layer {step}")});
+        let response = mcp.call(10 + i64::from(step), "develop_create_layer", layer);
+        // An assistant can simply try again if the user was faster.
+        let is_late = response.contains("somewhere else at the same time");
+        assert!(
+            is_late || response.contains("structuredContent"),
+            "{response}"
+        );
+        created += usize::from(!is_late);
+    }
+    let app = app.join().unwrap();
+    // Nothing that was reported as done is missing.
+    let (_, _, history) = read_edits(&app, id).unwrap();
+    let states = history.log().iter().flat_map(|entry| &entry.graph.layers);
+    let names: std::collections::HashSet<_> = states.map(|layer| &layer.name).collect();
+    assert_eq!(names.len(), created);
 }

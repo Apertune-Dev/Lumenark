@@ -5,6 +5,7 @@
 
 mod ai_tasks;
 mod app;
+mod assistants;
 mod background;
 mod backup_window;
 mod controls;
@@ -27,6 +28,7 @@ mod theme;
 mod thumbnail_textures;
 mod toggle;
 
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use eframe::egui_wgpu;
@@ -67,7 +69,13 @@ fn present_mode() -> wgpu::PresentMode {
     }
 }
 
-fn main() -> eframe::Result<()> {
+fn main() -> ExitCode {
+    let mut arguments = std::env::args().skip(1);
+    if arguments.next().as_deref() == Some("mcp") {
+        // Without a window. The app can be open at the same time (ADR-055).
+        return lumenark_mcp::run("lumenark mcp", arguments, Some(app::default_catalog()));
+    }
+
     // Initialize logging
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -96,9 +104,13 @@ fn main() -> eframe::Result<()> {
         Box::new(|cc| Ok(Box::new(app::LumenarkApp::new(cc)?))),
     );
     if let Err(e) = &result {
+        tracing::error!(error = %e, "Failed to start");
         show_start_error(&e.to_string());
     }
-    result
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
 }
 
 /// Apps have no visible log on Windows and macOS, so nothing would seem to happen.

@@ -8,13 +8,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lumenark_catalog::{Catalog, HistorySave};
+use lumenark_catalog::Catalog;
 use lumenark_core::{ImageId, LensCorrection, Repair, RepairKind};
 use lumenark_image::{Orientation, Photo, Renderer, decode_image, validate_lens_correction};
 use lumenark_people::{Circle, MASK_SIDE, People};
 use tracing::warn;
 
-use crate::develop::history::History;
+use crate::develop::history::read_edits;
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
 
@@ -304,24 +304,14 @@ impl RepairCopyJob {
 /// Save repairs for a photo that is not open, as a step of its history. Returns how many are
 /// new.
 pub fn finish_repair_copy(catalog: &Catalog, copy: RepairCopy) -> Result<usize, ServiceError> {
-    let (_, mut graph) = catalog.get_image(copy.id)?;
+    let (_, mut graph, mut history) = read_edits(catalog, copy.id)?;
     let new = without_known(copy.found.repairs, &graph.repairs);
     let count = new.len();
     if count == 0 {
         return Ok(0);
     }
-    let mut history = History::load_from(catalog, copy.id, &graph)?;
     graph.repairs.extend(new);
     history.finish_step(&graph);
-    let (new_entries, renamed) = history.pending_save();
-    catalog.save_history(
-        copy.id,
-        &HistorySave {
-            graph: &graph,
-            position: history.current_position(),
-            new_entries: &new_entries,
-            renamed: &renamed,
-        },
-    )?;
+    history.save(catalog, copy.id, &graph)?;
     Ok(count)
 }
