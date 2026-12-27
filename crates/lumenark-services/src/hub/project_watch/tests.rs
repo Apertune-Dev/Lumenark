@@ -16,7 +16,8 @@ use crate::hub::shared_files::MAX_REQUESTS;
 use crate::{ApiKeyStore, Library};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const LONG: Duration = Duration::from_secs(30);
+/// Only for noticing that something never happens. Computers with much else to do are slow.
+const LONG: Duration = Duration::from_secs(180);
 
 const FAST: Times = Times {
     tick: Duration::from_millis(20),
@@ -380,14 +381,10 @@ impl Computer {
     }
 }
 
-fn wait_for(what: &str, is_done: impl FnMut() -> bool) {
-    wait_up_to(LONG, what, is_done);
-}
-
-fn wait_up_to(longest: Duration, what: &str, mut is_done: impl FnMut() -> bool) {
+fn wait_for(what: &str, mut is_done: impl FnMut() -> bool) {
     let start = Instant::now();
     while !is_done() {
-        assert!(start.elapsed() < longest, "{what}");
+        assert!(start.elapsed() < LONG, "{what}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -865,8 +862,7 @@ fn test_large_painted_mask_arrives() {
     let size = graph.to_json().unwrap().len();
     assert!(size > lumenark_hub::MAX_CHANGE_BYTES, "{size}");
     a.catalog.update_edit_graph(photo, &graph).unwrap();
-    // Slow computers need more than half a minute for this much data.
-    wait_up_to(LONG * 6, "the mask", || {
+    wait_for("the mask", || {
         let images = b.catalog.list_images().unwrap();
         let mut layers = images
             .iter()

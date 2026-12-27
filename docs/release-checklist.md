@@ -7,9 +7,9 @@ about half an hour per computer. Work on copies of photos, and note the system a
 
 The release workflow starts the Intel package and cross-builds the Apple Silicon package on an
 Intel runner. It verifies both app signatures and checks the architecture of packages it cannot
-start. Before a release, start **Actions → macOS → Run workflow** to run the optional native Apple
-Silicon job on `macos-15` when that runner is available. It checks the signed app and starts it;
-always try that package on a real Mac too.
+start. The **macOS** workflow builds, checks, and starts a signed app on Apple Silicon after every
+merge. Before a release, make sure that it has passed for the last commit, and always try the package
+on a real Mac too.
 
 Without a release: on GitHub, open **Actions → Release → Run workflow**, wait until it is done, and
 download from **Artifacts** at the bottom of the run. Pushing a version tag publishes a release.

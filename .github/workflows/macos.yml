@@ -4,9 +4,9 @@
 # long for one. That must not make the other checks fail. If it cancelled a job before it started,
 # "Re-run jobs" tries again.
 #
-# Pull requests only run the tests. After a merge, the release build for Intel is made as well. The
-# Apple Silicon job makes a package and starts it, and runs only when this workflow is started by
-# hand. The release still cross-builds that package on Intel.
+# Pull requests only run the tests, on Intel and Apple Silicon. After a merge, or if this workflow is
+# started by hand, both also make a release build, and the one for Apple Silicon is packaged and
+# started. The release still cross-builds that package on Intel.
 name: macOS
 
 on:
@@ -55,10 +55,8 @@ jobs:
           path: target/release/lumenark
           if-no-files-found: warn
 
-  # Optional native coverage. The release workflow still cross-builds Apple Silicon on Intel.
   macos-silicon:
     name: Test and build (macOS, Apple Silicon)
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -81,9 +79,11 @@ jobs:
 
       # Use cargo-dist's profile and output directory for a release-like package.
       - name: Build release
+        if: ${{ github.event_name != 'pull_request' }}
         run: cargo build --profile dist --workspace --target aarch64-apple-darwin
 
       - name: Package and smoke test
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
           archive="$RUNNER_TEMP/Lumenark-aarch64-apple-darwin.app.zip"
           packaging/macos/bundle.sh \
@@ -100,7 +100,7 @@ jobs:
           packaging/smoke-test.sh "$program"
 
       - name: Upload validation files
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@v7
         with:
           name: lumenark-macos-silicon
