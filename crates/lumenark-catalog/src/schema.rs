@@ -32,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     CUSTOM_METADATA_SIDECARS,
     KEPT_PHOTOS,
     PHOTO_COMMENTS,
+    HUB_GALLERIES,
 ];
 
 /// SQL statements to create the initial schema.
@@ -545,6 +546,36 @@ BEGIN
 END;
 ";
 
+/// Version 23: galleries of a Lumenark Hub, which are also the queue of what is sent. Photos do not refer
+/// to `images`, because they stay published after they were removed from the library.
+const HUB_GALLERIES: &str = "
+CREATE TABLE hub_galleries (
+    id TEXT PRIMARY KEY,
+    server TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    details TEXT NOT NULL,
+    state TEXT NOT NULL,
+    problem TEXT,
+    collection_id TEXT,
+    share_id TEXT,
+    link TEXT
+);
+
+CREATE TABLE hub_gallery_photos (
+    gallery_id TEXT NOT NULL REFERENCES hub_galleries(id) ON DELETE CASCADE,
+    image_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    photo_id TEXT,
+    state TEXT NOT NULL,
+    problem TEXT,
+    is_shown INTEGER NOT NULL DEFAULT 0,
+    watermark TEXT,
+    revision INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (gallery_id, image_id)
+);
+";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -863,7 +894,7 @@ mod tests {
 
         migrate(&conn).unwrap();
 
-        assert_eq!(check_version(&conn).unwrap(), 22);
+        assert_eq!(check_version(&conn).unwrap(), 23);
         // The photo survives, and the new table starts empty.
         let path: String = conn
             .query_row("SELECT path FROM images WHERE id = 'id'", [], |row| {
@@ -892,7 +923,7 @@ mod tests {
         }
         // A second migration is a no-op, rather than trying to create the table again.
         migrate(&conn).unwrap();
-        assert_eq!(check_version(&conn).unwrap(), 22);
+        assert_eq!(check_version(&conn).unwrap(), 23);
     }
 
     #[test]

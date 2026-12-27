@@ -1,0 +1,344 @@
+//! Sending photos to galleries in the background, and what the window knows about galleries.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use lumenark_catalog::{Catalog, CatalogError};
+use lumenark_core::{Gallery, GalleryPhoto, GalleryPhotoState, GalleryState};
+use lumenark_services::{HubConnection, HubError, PublishProgress};
+use uuid::Uuid;
+
+use crate::app::LumenarkApp;
+use crate::export::gallery::PublishDialog;
+use crate::export::gallery_window::GalleryWindow;
+use crate::tasks::{TaskError, TaskResult};
+
+/// A gallery with its photos.
+pub(crate) struct ShownGallery {
+    pub gallery: Gallery,
+    pub photos: Vec<GalleryPhoto>,
+}
+
+impl ShownGallery {
+    fn load(catalog: &Catalog, gallery: Gallery) -> Result<Self, CatalogError> {
+        let photos = catalog.gallery_photos(gallery.id)?;
+        Ok(Self { gallery, photos })
+    }
+
+    pub fn count(&self, state: GalleryPhotoState) -> usize {
+        let photos = self.photos.iter();
+        photos.filter(|photo| photo.state == state).count()
+    }
+}
+
+struct Running {
+    progress: Arc<PublishProgress>,
+    server: String,
+    /// What was shown last.
+    revision: u64,
+    gallery: Option<Uuid>,
+}
+
+/// Something about a gallery that the user should know, until they saw it.
+struct Notice {
+    gallery: Uuid,
+    text: String,
+    link: Option<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct Galleries {
+    pub shown: Vec<ShownGallery>,
+    pub dialog: Option<PublishDialog>,
+    pub window: GalleryWindow,
+    is_loaded: bool,
+    /// Whether something may wait for being sent.
+    is_checked: bool,
+    running: Option<Running>,
+    notice: Option<Notice>,
+}
+
+impl Galleries {
+    pub fn list(&self) -> impl Iterator<Item = &Gallery> {
+        self.shown.iter().map(|shown| &shown.gallery)
+    }
+
+    pub fn find(&self, id: Uuid) -> Option<&ShownGallery> {
+        self.shown.iter().find(|shown| shown.gallery.id == id)
+    }
+
+    /// Read the galleries again, and send what waits.
+    pub fn check(&mut self) {
+        self.is_loaded = false;
+        self.is_checked = false;
+    }
+
+    pub fn is_publishing(&self) -> bool {
+        self.running.is_some()
+    }
+
+    fn load(&mut self, catalog: &Catalog) -> Result<(), CatalogError> {
+        self.is_loaded = true;
+        let galleries = catalog.galleries()?.into_iter();
+        let shown = galleries.map(|gallery| ShownGallery::load(catalog, gallery));
+        let shown: Vec<_> = shown.collect::<Result<_, _>>()?;
+        for new in &shown {
+            self.notice_change(&new.gallery);
+        }
+        self.shown = shown;
+        Ok(())
+    }
+
+    fn load_one(&mut self, catalog: &Catalog, id: Uuid) -> Result<(), CatalogError> {
+        let Some(gallery) = catalog.gallery(id)? else {
+            return Ok(());
+        };
+        self.notice_change(&gallery);
+        let new = ShownGallery::load(catalog, gallery)?;
+        match self.shown.iter_mut().find(|shown| shown.gallery.id == id) {
+            Some(shown) => *shown = new,
+            None => self.shown.insert(0, new),
+        }
+        Ok(())
+    }
+
+    /// Tell the user when publishing a gallery has ended.
+    fn notice_change(&mut self, new: &Gallery) {
+        // What was said about the last time is no longer true.
+        if new.state == GalleryState::Publishing {
+            self.notice.take_if(|notice| notice.gallery == new.id);
+        }
+        let before = self.find(new.id).map(|shown| shown.gallery.state);
+        if before != Some(GalleryState::Publishing) {
+            return;
+        }
+        let text = match (new.state, &new.problem) {
+            (GalleryState::Ready, _) => format!("“{}” is published", new.name),
+            (GalleryState::Paused, Some(_)) => format!("“{}” is not finished", new.name),
+            _ => return,
+        };
+        self.notice = Some(Notice {
+            gallery: new.id,
+            text,
+            link: new
+                .link
+                .clone()
+                .filter(|_| new.state == GalleryState::Ready),
+        });
+    }
+}
+
+impl LumenarkApp {
+    /// Address of the connected Hub. `None` without one.
+    pub(crate) fn hub_server(&self) -> Option<String> {
+        let connection = self.hub_connection()?.ok()?;
+        Some(connection.server().to_string())
+    }
+
+    /// `None` if the user did not connect one, or turned it off.
+    pub(crate) fn hub_connection(&self) -> Option<Result<HubConnection, HubError>> {
+        let hub = &self.settings.collaboration.hub;
+        if !hub.is_active() {
+            return None;
+        }
+        let connection = |address| HubConnection::new(address, Arc::clone(&self.api_keys));
+        Some(hub.address().map(connection))
+    }
+
+    /// Send what waits, and show what happened. Called for every frame.
+    pub(crate) fn update_galleries(&mut self, ctx: &egui::Context) {
+        self.follow_publishing(ctx);
+        if self.galleries.is_loaded && self.galleries.is_checked {
+            return;
+        }
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+        if !self.galleries.is_loaded
+            && let Err(e) = self.galleries.load(catalog)
+        {
+            self.show_error("Failed to read the galleries", &e);
+            return;
+        }
+        if self.galleries.is_checked || self.galleries.running.is_some() {
+            return;
+        }
+        let Some(Ok(hub)) = self.hub_connection() else {
+            // Connecting a Hub checks again.
+            return;
+        };
+        self.galleries.is_checked = true;
+        let is_waiting = |gallery: &Gallery| {
+            gallery.state == GalleryState::Publishing && gallery.server == hub.server()
+        };
+        if self.galleries.list().any(is_waiting) {
+            self.start_publishing(ctx, hub);
+        }
+    }
+
+    fn start_publishing(&mut self, ctx: &egui::Context, hub: HubConnection) {
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+        let progress = Arc::new(PublishProgress::default());
+        self.galleries.running = Some(Running {
+            progress: Arc::clone(&progress),
+            server: hub.server().to_string(),
+            revision: 0,
+            gallery: None,
+        });
+        let path = catalog.path().to_path_buf();
+        let renderer = Arc::clone(&self.renderer);
+        let runtime = self.tasks.runtime();
+        let work = move || {
+            let catalog = Catalog::open(&path)?;
+            hub.publish(&catalog, &renderer, &runtime, &progress)
+        };
+        self.tasks.run(ctx, work, TaskResult::Published);
+    }
+
+    fn follow_publishing(&mut self, ctx: &egui::Context) {
+        let server = self.hub_server();
+        let (Some(running), Some(catalog)) = (&mut self.galleries.running, &self.catalog) else {
+            return;
+        };
+        if server.as_ref() != Some(&running.server) {
+            // The user disconnected or turned off the Hub.
+            running.progress.cancel();
+        }
+        ctx.request_repaint_after(Duration::from_millis(500));
+        let status = running.progress.status();
+        if status.revision == running.revision {
+            return;
+        }
+        running.revision = status.revision;
+        let previous = std::mem::replace(&mut running.gallery, status.gallery);
+        let mut changed = vec![status.gallery];
+        if previous != status.gallery {
+            changed.push(previous);
+        }
+        for id in changed.into_iter().flatten() {
+            if let Err(e) = self.galleries.load_one(catalog, id) {
+                self.show_error("Failed to read a gallery", &e);
+                return;
+            }
+        }
+    }
+
+    pub(crate) fn finish_publishing(&mut self, result: Result<(), TaskError>) {
+        self.galleries.running = None;
+        // The user can have published more at the last moment.
+        self.galleries.check();
+        if let Err(e) = result {
+            self.show_error("Publishing failed", e.as_ref());
+        }
+    }
+
+    /// Do not go on with this gallery until the user continues.
+    pub(crate) fn pause_publishing(&mut self, id: Uuid) {
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+        if let Err(e) = catalog.pause_gallery(id, None) {
+            self.show_error("Failed to stop publishing", &e);
+            return;
+        }
+        if let Some(running) = &self.galleries.running
+            && running.progress.status().gallery == Some(id)
+        {
+            running.progress.cancel();
+        }
+        self.galleries.is_loaded = false;
+    }
+
+    /// Stop sending before the app ends. The rest is sent after the next start.
+    pub(crate) fn end_publishing(&mut self) {
+        if let Some(running) = &self.galleries.running {
+            running.progress.cancel();
+            // The task has another one until it ends, no matter how.
+            while Arc::strong_count(&running.progress) > 1 {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
+    /// The catalog is an old one from a backup. Its queue can contain what was sent long ago.
+    pub(crate) fn pause_restored_galleries(&mut self) {
+        self.galleries = Galleries::default();
+        if let Some(catalog) = &self.catalog
+            && let Err(e) = catalog.pause_galleries()
+        {
+            self.show_error("Failed to pause the galleries of the backup", &e);
+        }
+    }
+
+    /// Render the progress in the status bar. From right to left.
+    pub(crate) fn ui_publish_status(&mut self, ui: &mut egui::Ui) {
+        self.ui_gallery_notice(ui);
+        let Some(running) = &self.galleries.running else {
+            return;
+        };
+        let status = running.progress.status();
+        let Some(id) = status.gallery else {
+            return;
+        };
+        let is_stopping = running.progress.is_cancelled();
+        if is_stopping {
+            ui.label("Stopping…");
+        } else if ui
+            .small_button("Stop publishing")
+            .on_hover_text("You can continue later, under “Galleries” in the menu")
+            .clicked()
+        {
+            self.pause_publishing(id);
+        }
+        // After a break, only the link can be missing.
+        if status.total > 0 {
+            let share = status.done as f32 / status.total as f32;
+            let text = format!("{} of {}", status.done, status.total);
+            ui.add(
+                egui::ProgressBar::new(share)
+                    .text(text)
+                    .desired_width(120.0),
+            );
+        }
+        match &status.waiting {
+            Some(waiting) if !is_stopping => {
+                let left = waiting.until.saturating_duration_since(Instant::now());
+                let left = left.as_secs() + 1;
+                ui.label(format!("Continues in {left} s"))
+                    .on_hover_text(&waiting.reason);
+            }
+            _ => {
+                ui.label("Publishing").on_hover_text(&status.name);
+            }
+        }
+    }
+
+    fn ui_gallery_notice(&mut self, ui: &mut egui::Ui) {
+        let Some(notice) = &self.galleries.notice else {
+            return;
+        };
+        let id = notice.gallery;
+        let mut is_seen = ui
+            .small_button("✖")
+            .on_hover_text("Hide this message")
+            .clicked();
+        let shows = ui.small_button("Show").clicked();
+        if let Some(link) = &notice.link
+            && ui.small_button("Copy link").clicked()
+        {
+            ui.copy_text(link.clone());
+            is_seen = true;
+        }
+        ui.label(&notice.text);
+        if shows {
+            self.open_galleries(ui.ctx());
+            self.galleries.window.show(id);
+        }
+        if is_seen || shows {
+            self.galleries.notice = None;
+        }
+    }
+}

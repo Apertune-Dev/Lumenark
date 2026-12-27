@@ -65,8 +65,13 @@ impl HubConnection {
         Self { address, keys }
     }
 
+    /// Address of the Hub, to tell whose galleries are whose.
+    pub fn server(&self) -> &str {
+        self.address.origin()
+    }
+
     /// Name of the key in the keychain. It contains the server, so that another one never gets it.
-    fn key_name(&self) -> String {
+    pub(super) fn key_name(&self) -> String {
         format!("hub {}", self.address.origin())
     }
 
@@ -91,7 +96,7 @@ impl HubConnection {
     }
 
     /// Sends the key of this computer. Fails if there is none.
-    async fn client(&self) -> Result<HubClient, HubError> {
+    pub(super) async fn client(&self) -> Result<HubClient, HubError> {
         let key = self.with_keys(ApiKeyStore::find).await?;
         let key = key.ok_or(HubError::KeyRefused)?;
         Ok(self.open().await?.with_key(key))

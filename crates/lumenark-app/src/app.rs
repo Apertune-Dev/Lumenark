@@ -44,6 +44,7 @@ use crate::develop::people_tool::PeopleTool;
 use crate::develop::preview::PreviewTexture;
 use crate::develop::repair_search::RepairSharing;
 use crate::develop::repair_tool::RepairTool;
+use crate::export::publishing::Galleries;
 use crate::import::Import;
 use crate::import::watch::Watch;
 use crate::library::description_editor::DescriptionReader;
@@ -144,6 +145,7 @@ pub struct LumenarkApp {
     pub(crate) ai_check: AiCheck,
     pub(crate) key_entry: KeyEntry,
     pub(crate) hub: HubPage,
+    pub(crate) galleries: Galleries,
     /// AI providers get one photo at a time.
     pub(crate) ai_queue: std::sync::Arc<tokio::sync::Semaphore>,
     /// Whether the About dialog is open.
@@ -287,6 +289,7 @@ impl LumenarkApp {
             ai_check: AiCheck::default(),
             key_entry: KeyEntry::default(),
             hub: HubPage::default(),
+            galleries: Galleries::default(),
             ai_queue: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             about_open: false,
             menu_icon: None,
@@ -463,6 +466,8 @@ impl LumenarkApp {
                 TaskResult::ApiKeySaved { kind, result } => {
                     self.finish_saving_api_key(kind, result)
                 }
+                TaskResult::Published(result) => self.finish_publishing(result),
+                TaskResult::Gallery(result) => self.finish_gallery_request(result),
                 TaskResult::Hub(result) => self.finish_hub_request(result),
                 TaskResult::ApiKeyRemoved(result) => self.finish_removing_api_key(result),
                 TaskResult::AiChecked { id, config, result } => {
@@ -674,6 +679,11 @@ impl LumenarkApp {
                     if ui.button("Plugins…").clicked() {
                         self.settings_window.open(Some(SettingsPage::Plugins));
                     }
+                    let has_galleries = self.settings.collaboration.hub.is_on
+                        || self.galleries.list().next().is_some();
+                    if has_galleries && ui.button("Galleries…").clicked() {
+                        self.open_galleries(ui.ctx());
+                    }
                     if ui.button("Import history…").clicked() {
                         self.import.history.open();
                     }
@@ -875,6 +885,7 @@ impl LumenarkApp {
                 self.ui_similar_status(ui);
                 self.ui_keyword_progress(ui);
                 self.ui_export_status(ui);
+                self.ui_publish_status(ui);
                 if self.catalog.is_some() {
                     let count = self
                         .image_count
@@ -925,6 +936,7 @@ impl eframe::App for LumenarkApp {
         self.handle_assistants(ctx);
         self.handle_tethering(ctx);
         self.handle_watched_photos(ctx);
+        self.update_galleries(ctx);
 
         // Keyboard shortcuts.
         self.handle_tablet_keys(ctx, false);
@@ -984,6 +996,8 @@ impl eframe::App for LumenarkApp {
         // Settings overlay window
         self.ui_settings(ctx);
         self.ui_recovery_code(ctx);
+        self.ui_galleries(ctx);
+        self.ui_publish_dialog(ctx);
         self.ui_about(ctx);
         self.ui_second_window(ctx);
 
@@ -1036,6 +1050,7 @@ impl eframe::App for LumenarkApp {
                 .show();
         }
         self.end_export();
+        self.end_publishing();
         self.tether.end();
         self.watch.end();
     }

@@ -69,11 +69,11 @@ A dialog asks before the first photo is sent. The answers of the last gallery ar
 | Visitors may | View · Comment · Comment and rate (`read`, `comment`, `comment+rate`). The Hub counts color marks as rating |
 | Bring back into Lumenark | Comments · Stars and colors. Only what visitors may do can be chosen |
 | Link ends | 7 days, 30 days (default), 90 days, 1 year, or a date. The Hub requires one |
-| Shown with the photos | Title, caption, capture time, camera and exposure. Location is off |
+| Send with the photos | Title, caption, capture time, camera and exposure, creator and copyright. Location is off |
 | Watermark | A line that says which one is used, or that there is none, with a link to change it |
 
-Only the chosen metadata is **sent**, not merely hidden by the Hub. The file contains what the metadata choice of the
-export allows, and never the location unless it is turned on here.
+Only the chosen metadata is **sent**, not merely hidden by the Hub. The file contains
+only this as well, no matter what the export settings say.
 
 ### Requests and queue
 
@@ -83,7 +83,7 @@ The app adds the server address and stores the link in the catalog.
 
 The queue is in the catalog and survives a restart. Creating a photo is not repeatable in the Hub, so an unknown outcome
 (connection lost before the answer) can leave an entry without a picture. The app retries, and the Hub does not show
-photos without a rendition. For 429 it waits a minute and continues, with the reason in the task list. Until H2, a
+photos without a rendition. For 429 it waits as long as the Hub says and continues, with the reason in the status bar. Until H2, a
 gallery of 100 photos takes about 20 minutes. The estimate is shown before starting.
 
 Publishing a photo again in the same gallery replaces its picture and keeps the feedback. Because of H6, visitors who
@@ -93,10 +93,10 @@ Hub shows WebP first and an old one would hide a new JPEG. Title and metadata ca
 ### Tables
 
 ```sql
-CREATE TABLE hub_galleries (id TEXT PRIMARY KEY, server TEXT, share_id TEXT, name TEXT, link TEXT, tier TEXT,
-    brings_back TEXT, expires_at TEXT, last_checked TEXT);
-CREATE TABLE hub_gallery_photos (gallery_id TEXT, image_id TEXT, photo_id TEXT, state TEXT, published_at TEXT,
-    PRIMARY KEY (gallery_id, image_id));
+CREATE TABLE hub_galleries (id TEXT PRIMARY KEY, server TEXT, created_at TEXT, details TEXT, state TEXT, problem TEXT,
+    collection_id TEXT, share_id TEXT, link TEXT);
+CREATE TABLE hub_gallery_photos (gallery_id TEXT, image_id TEXT, label TEXT, position INTEGER, photo_id TEXT, state TEXT,
+    problem TEXT, is_shown INTEGER, watermark TEXT, revision INTEGER, PRIMARY KEY (gallery_id, image_id));
 CREATE TABLE hub_feedback (id TEXT PRIMARY KEY, gallery_id TEXT, image_id TEXT, kind TEXT, author TEXT, value TEXT,
     revision INTEGER, updated_at TEXT, hidden INTEGER, adopted INTEGER, seen INTEGER);
 ```

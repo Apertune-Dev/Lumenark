@@ -8,13 +8,13 @@ use lumenark_catalog::Catalog;
 use lumenark_core::{
     ExportMetadata, ImageFormat, ImageId, ImageRef, OutputSharpening, ResizeTarget, WatermarkConfig,
 };
-use lumenark_image::{EncodeOptions, Renderer};
+use lumenark_image::{EncodeOptions, Renderer, Shot};
 use tracing::warn;
 
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
 use crate::export::destination::{ExportDestination, stem_of};
-use crate::export::{ExportJob, ExportOutcome, OverwritePolicy};
+use crate::export::{ExportJob, ExportOutcome, OverwritePolicy, Picture};
 use crate::library::camera_jpeg::open_camera_jpeg;
 use crate::open_photo::{load_photo, open_loaded};
 
@@ -243,21 +243,43 @@ impl ExportRun {
         }
         let catalog = catalog.ok_or(ServiceError::Cancelled)?;
         let id = item.item.id;
+        let (_, job) = self.open(catalog, renderer, id, &item.destination)?;
+        self.create_folder(&item.destination)?;
+        job.run(renderer)
+    }
+
+    /// Open a photo of the catalog, or its JPEG.
+    fn open(
+        &self,
+        catalog: &Catalog,
+        renderer: &Renderer,
+        id: ImageId,
+        destination: &Path,
+    ) -> Result<(ImageSession, ExportJob), ServiceError> {
         let (image, _) = catalog.get_image(id)?;
         if self.takes_camera_jpeg(&image) {
             let session = open_camera_jpeg(renderer, &image)?;
-            let job = self.job(Some(catalog), &session, &item.destination)?;
-            self.create_folder(&item.destination)?;
-            return job.without_edits().run(renderer);
+            let job = self.job(Some(catalog), &session, destination)?;
+            return Ok((session, job.without_edits()));
         }
         if !image.path.exists() {
             return Err(ServiceError::FileMissing(image.path));
         }
         let loaded = load_photo(renderer, &image.path)?;
         let session = open_loaded(Some(catalog), loaded, Some(id))?;
-        let job = self.job(Some(catalog), &session, &item.destination)?;
-        self.create_folder(&item.destination)?;
-        job.run(renderer)
+        let job = self.job(Some(catalog), &session, destination)?;
+        Ok((session, job))
+    }
+
+    /// Export a photo with its saved edits into memory. Also returns what its camera stored.
+    pub(crate) fn picture(
+        &self,
+        catalog: &Catalog,
+        renderer: &Renderer,
+        id: ImageId,
+    ) -> Result<(Picture, Shot), ServiceError> {
+        let (session, job) = self.open(catalog, renderer, id, Path::new(""))?;
+        Ok((job.picture(renderer, self.format)?, session.shot().clone()))
     }
 
     /// Create the folder of a file inside of the chosen one. That one must exist: its drive could

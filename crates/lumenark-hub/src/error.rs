@@ -33,6 +33,11 @@ pub enum HubError {
     NeedsHttps,
     #[error("The Hub got too many requests. Try again in {} seconds", .0.as_secs())]
     Busy(Duration),
+    /// It was deleted there, or belongs to somebody else.
+    #[error("The Hub does not have this any more")]
+    NotFound,
+    #[error("The Hub does not accept files of this size")]
+    TooLarge,
     #[error("The Hub could not do this: {0}")]
     Refused(String),
     /// The Hub has a problem of its own, or its answer cannot be read.

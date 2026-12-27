@@ -70,7 +70,10 @@ pub use export::{
     PhotoExport, StoredPhoto, StoredQueue, builtin_presets, export_image, export_image_with_policy,
     find_export_preset, rename_export_preset, was_lossless,
 };
-pub use hub::{HubCheck, HubConnection, HubSetup, HubStatus, NewConnection, find_own_key};
+pub use hub::{
+    HubCheck, HubConnection, HubSetup, HubStatus, NewConnection, PublishProgress, PublishStatus,
+    PublishWait, find_own_key, publish_estimate,
+};
 pub use import::{
     CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
     ImportComparison, ImportFileResult, ImportFileState, ImportJob, ImportJobRun, ImportJobState,
@@ -95,10 +98,12 @@ pub use library::{
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_hub::{
-    Computer as HubComputer, HubAddress, HubError, HubVersion, PairingCode, split_port,
+    Computer as HubComputer, HubAddress, HubError, HubVersion, PairingCode, Share as HubShare,
+    split_port,
 };
 pub use lumenark_image::{
-    BitDepth, EncodeOptions, OutputColor, Renderer, effect_problem, look_file_problem,
+    BitDepth, EncodeOptions, OutputColor, Renderer, effect_problem, format_shutter_speed,
+    look_file_problem,
 };
 pub use lumenark_plugin::{Manifest, Parameter, ParameterKind, Plugin, PluginError};
 #[cfg(unix)]

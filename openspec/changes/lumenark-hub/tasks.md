@@ -32,11 +32,33 @@ Decisions:
 
 ## 2. Publish to a gallery
 
-- [ ] Export into memory with the same steps as files, including the watermark
-- [ ] Tables and a queue that survives a restart, with waiting for 429
-- [ ] Destination in the Export module, and the dialog for permissions, feedback, end, and metadata
-- [ ] Galleries: list, copy the link, change permissions and end, take a photo out, end the link
-- [ ] Test that metadata and location that were not chosen are neither in the request nor in the file
+- [x] Export into memory with the same steps as files, including the watermark
+- [x] Tables and a queue that survives a restart, with waiting for 429
+- [x] Destination in the Export module, and the dialog for permissions, feedback, end, and metadata
+- [x] Galleries: list, copy the link, change permissions and end, take a photo out, end the link
+- [x] Test that metadata and location that were not chosen are neither in the request nor in the file
+
+Decisions:
+
+- A new version of the design's tables: everything the user chose is JSON in `details`, and only what is searched or what the
+  Hub answers has its own columns, so an answer cannot overwrite a change of the user. Photos keep a revision for the same reason
+- The watermark is stored for each photo, not for the gallery. Otherwise, photos added from another project could replace the
+  watermark of those that still wait
+- The metadata of the export does not count for galleries. The dialog alone decides, so nothing is in the picture that the
+  user did not turn on there. The parts of files are coarser, so title and caption, and camera and capture time, are only in
+  the picture if both are chosen. Keywords, ratings, comments, custom fields, and edits are never in it
+- *Creator and copyright* is one more choice than in the design. It is only in the picture, because the Hub does not show it
+- The capture time is sent with its zone if that is known, because the Hub shows it in UTC. Otherwise it is sent as text
+- Before the link is created, other links of the same photos are ended. The answer with an earlier one was lost, so nobody
+  knows its address
+- A lost connection never fails a photo. Lumenark tries again after 5 seconds, and then less often, up to every 5 minutes.
+  If the Hub has a problem of its own, it stops after 5 tries and says so
+- *Stop publishing* waits for the user. Closing the app does not, and continues at the next start. Restoring a backup pauses
+  what was not finished, because the photos may have been sent long ago
+- Galleries have a window in the menu instead of a place in the sidebar. Feedback (part 3) can add one there
+- The Hub 0.1 marks removed photos and ended links, but keeps the picture files. The guide says so, because users would expect
+  otherwise
+- Photos that were removed from the library stay in the tables, so that they can still be taken out of a gallery
 
 ## 3. Feedback of visitors
 

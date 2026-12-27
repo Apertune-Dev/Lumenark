@@ -15,7 +15,7 @@ use lumenark_core::{
 };
 use lumenark_image::{
     EncodeOptions, ExifInfo, LinearImage, Metadata, Photo, Renderer, apply_watermark, copy_file,
-    encode_hdr_image, encode_image, resize_image, sharpen_for_export,
+    encode_hdr_image, encode_image, encode_image_to_memory, resize_image, sharpen_for_export,
 };
 use same_file::Handle;
 use serde::{Deserialize, Serialize};
@@ -63,6 +63,14 @@ pub enum ExportOutcome {
     Written(PathBuf),
     /// The destination already existed and was left as it was.
     Skipped(PathBuf),
+}
+
+/// An exported photo that is not in a file.
+pub(crate) struct Picture {
+    pub size: (u32, u32),
+    pub bytes: Vec<u8>,
+    /// What the catalog knows about the photo.
+    pub known: PhotoMetadata,
 }
 
 /// Render the session's edits and write the result to `destination`.
@@ -248,6 +256,17 @@ impl ExportJob {
         }
         info!(path = %path.display(), "Exported image");
         Ok(ExportOutcome::Written(path))
+    }
+
+    /// Render into memory, with the same steps as a file.
+    fn picture(self, renderer: &Renderer, format: ImageFormat) -> Result<Picture, ServiceError> {
+        let image = self.finish(renderer.render_full(&self.photo, &self.graph)?)?;
+        let metadata = self.exported_metadata()?;
+        Ok(Picture {
+            size: (image.width(), image.height()),
+            bytes: encode_image_to_memory(&image, &metadata, format, self.options)?,
+            known: self.current,
+        })
     }
 
     /// Everything that happens to the pixels after the edits.

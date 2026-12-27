@@ -598,11 +598,14 @@ mod tests {
         }
     }
 
+    /// Except for those of galleries. They stay when a photo is removed, because it is still
+    /// published.
     #[test]
     fn test_all_tables_with_photos_are_kept() {
         let catalog = Catalog::in_memory().unwrap();
         let sql = "SELECT m.name FROM main.sqlite_master m, pragma_table_info(m.name) c
-                   WHERE m.type = 'table' AND c.name = 'image_id' ORDER BY m.name";
+                   WHERE m.type = 'table' AND c.name = 'image_id'
+                   AND m.name != 'hub_gallery_photos' ORDER BY m.name";
         let mut statement = catalog.conn.prepare(sql).unwrap();
         let found = statement.query_map([], |row| row.get::<_, String>(0));
         let found: Vec<_> = found.unwrap().map(Result::unwrap).collect();

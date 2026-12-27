@@ -2,7 +2,10 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, channel};
 
+use lumenark_core::VisitorRights;
+
 use super::*;
+use crate::{NewShare, PictureFormat, SharePicture};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const ID: &str = "11111111-2222-4333-8444-555555555555";
@@ -244,4 +247,64 @@ fn test_without_a_key_nothing_is_sent() {
     let (client, received) = serve(vec![]);
     assert_eq!(block_on(client.computers()), Err(HubError::KeyRefused));
     assert!(received.recv_timeout(Duration::from_millis(50)).is_err());
+}
+
+#[test]
+fn test_links_only_lead_to_the_hub() {
+    let id = Uuid::new_v4();
+    let answer = |url: &str| (201, "", json!({"id": id, "url": url}).to_string());
+    let urls = [
+        "/s/T0KEN",
+        "https://evil.example/s/T0KEN",
+        "/s/@evil.example",
+        "/api",
+    ];
+    let (client, received) = serve(urls.map(answer).to_vec());
+    let client = with_key(client);
+    let share = NewShare {
+        collection: Uuid::new_v4(),
+        rights: VisitorRights::CommentAndRate,
+        expires_at: "2027-01-26T10:00:00Z".parse().unwrap(),
+        allows_location: false,
+        fields: vec!["Camera".into()],
+    };
+    let created = block_on(client.create_share(&share)).unwrap();
+    assert!(created.link.starts_with("http://127.0.0.1:") && created.link.ends_with("/s/T0KEN"));
+    let (_, _, body) = received.recv().unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "collection_id": share.collection,
+            "tier": "comment+rate",
+            "expires_at": "2027-01-26T10:00:00Z",
+            "allow_location": false,
+            "metadata_visibility": {"fields": ["Camera"]},
+        })
+    );
+    for _ in 1..urls.len() {
+        let result = block_on(client.create_share(&share));
+        assert!(matches!(result, Err(HubError::Hub(_))), "{result:?}");
+    }
+}
+
+#[test]
+fn test_photos_that_are_gone_can_be_deleted() {
+    let gone = error("not_found", "photo not found");
+    let answers = vec![
+        (404, "", gone.clone()),
+        (404, "", gone),
+        (413, "", error("too_large", "")),
+    ];
+    let (client, _received) = serve(answers);
+    let client = with_key(client);
+    let id = Uuid::new_v4();
+    assert_eq!(block_on(client.delete_photo(id)), Ok(()));
+    let picture = SharePicture {
+        format: PictureFormat::Jpeg,
+        size: (6, 4),
+        bytes: b"{}".to_vec(),
+    };
+    let send = || block_on(client.put_picture(id, &picture));
+    assert_eq!(send(), Err(HubError::NotFound));
+    assert_eq!(send(), Err(HubError::TooLarge));
 }

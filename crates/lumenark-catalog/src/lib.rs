@@ -12,6 +12,7 @@ mod descriptions;
 mod error;
 mod file_change;
 mod focus;
+mod galleries;
 mod history;
 mod kept_photos;
 mod library;

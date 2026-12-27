@@ -4,5 +4,7 @@
 //! the frontend checks.
 
 mod connection;
+mod gallery;
 
 pub use connection::{HubCheck, HubConnection, HubSetup, HubStatus, NewConnection, find_own_key};
+pub use gallery::{PublishProgress, PublishStatus, PublishWait, publish_estimate};

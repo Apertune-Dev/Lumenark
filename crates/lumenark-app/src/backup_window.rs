@@ -463,6 +463,7 @@ impl LumenarkApp {
         }
         // They are backed up first.
         self.save_settings();
+        self.end_publishing();
         self.close_everything();
         // Another connection must not change the catalog meanwhile.
         self.assistants.stop();
@@ -483,6 +484,7 @@ impl LumenarkApp {
         // A photo that was opened meanwhile would not be saved.
         self.close_everything();
         self.open_catalog(ctx);
+        self.pause_restored_galleries();
         // It belonged to the previous catalog.
         self.import.history.reload();
         self.library.thumbnails.invalidate_all();
@@ -589,6 +591,7 @@ impl LumenarkApp {
             && !self.import.is_choosing()
             && !self.watch.is_running()
             && !self.export_state.is_running()
+            && !self.galleries.is_publishing()
             && !self.sidecars.is_running()
             && !self.missing_files.is_running()
             && !self.similar.is_running()

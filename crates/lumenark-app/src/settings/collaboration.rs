@@ -6,11 +6,13 @@
 
 use eframe::egui;
 use lumenark_core::normalize_comment_author;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
 use crate::app::LumenarkApp;
-use crate::settings::hub_settings::{HubSettings, hub_or_default};
+use crate::export::gallery::GallerySettings;
+use crate::settings::hub_settings::HubSettings;
 use crate::settings::window::title;
 
 /// The display name for new comments, and the Lumenark Hub. Changing the name does not change
@@ -21,8 +23,11 @@ pub struct CollaborationSettings {
     /// The author name of new comments.
     #[serde(deserialize_with = "name_or_default")]
     pub user_name: String,
-    #[serde(deserialize_with = "hub_or_default")]
+    #[serde(deserialize_with = "or_default")]
     pub hub: HubSettings,
+    /// The choices for the last gallery.
+    #[serde(deserialize_with = "or_default")]
+    pub gallery: GallerySettings,
 }
 
 impl Default for CollaborationSettings {
@@ -30,6 +35,7 @@ impl Default for CollaborationSettings {
         Self {
             user_name: os_default_name(),
             hub: HubSettings::default(),
+            gallery: GallerySettings::default(),
         }
     }
 }
@@ -53,6 +59,14 @@ fn or_fallback(names: impl IntoIterator<Item = String>) -> String {
 pub fn os_default_name() -> String {
     let names = [whoami::username().ok(), whoami::realname().ok()];
     or_fallback(names.into_iter().flatten())
+}
+
+/// One damaged group of settings must not damage the others.
+fn or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// A damaged stored name must not damage the other settings: the OS default is used instead.
