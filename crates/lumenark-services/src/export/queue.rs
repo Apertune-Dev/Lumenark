@@ -13,6 +13,8 @@ use tracing::warn;
 pub struct StoredQueue {
     /// The project whose watermark is used.
     pub project: Option<FolderId>,
+    /// The virtual folder that the photos were exported from.
+    pub place: Option<FolderId>,
     pub photos: Vec<StoredPhoto>,
 }
 
@@ -97,6 +99,7 @@ mod tests {
 
         let queue = StoredQueue {
             project: Some(FolderId(3)),
+            place: Some(FolderId(4)),
             photos: vec![
                 StoredPhoto {
                     id: ImageId::new(),

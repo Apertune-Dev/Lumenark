@@ -87,6 +87,11 @@ impl Library {
         self.contents.values().flatten().copied().collect()
     }
 
+    /// The photos of a virtual folder without its subfolders.
+    pub(crate) fn photos_directly_in(&self, folder: FolderId) -> impl Iterator<Item = ImageId> {
+        self.contents.get(&folder).into_iter().flatten().copied()
+    }
+
     /// Photos in a folder and its subfolders. Smart folders inside of it do not count.
     fn in_folder(&self, id: FolderId) -> HashSet<ImageId> {
         let folders = self.with_subfolders(id);

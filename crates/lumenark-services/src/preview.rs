@@ -193,6 +193,7 @@ impl PreviewJob {
                 color: OutputColor::Standard(ColorSpace::Srgb),
                 jpeg_quality: self.options.jpeg_quality,
                 bit_depth: BitDepth::Eight,
+                is_lossless: false,
                 is_hdr: false,
             },
         )?;

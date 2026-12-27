@@ -121,6 +121,7 @@ functions! {
     WebpApi {
         WebPGetDecoderVersion() -> c_int;
         WebPDecodeRGBA(*const u8, usize, *mut c_int, *mut c_int) -> *mut u8;
+        WebPEncodeRGBA(*const u8, c_int, c_int, c_int, f32, *mut *mut u8) -> usize;
         WebPEncodeLosslessRGBA(*const u8, c_int, c_int, c_int, *mut *mut u8) -> usize;
         WebPFree(*mut c_void);
     }
@@ -368,8 +369,13 @@ pub(crate) fn decode(file: &[u8]) -> Result<RgbaImage> {
         .ok_or_else(|| failure("libwebp returned an incomplete image"))
 }
 
-pub(crate) fn encode_lossless(
+/// The format has no more pixels per side.
+const MAX_SIDE: u32 = 16383;
+
+/// `quality` is from 1 to 100, and `None` is lossless.
+pub(crate) fn encode(
     image: &RgbaImage,
+    quality: Option<u8>,
     icc: Option<&[u8]>,
     exif: Option<&[u8]>,
     xmp: Option<&[u8]>,
@@ -378,6 +384,12 @@ pub(crate) fn encode_lossless(
     let webp = loaded_webp().ok_or(FfiError::Missing(EXPORT_MISSING))?;
     let mux = loaded_mux().ok_or(FfiError::Missing(EXPORT_MISSING))?;
     let (width, height) = image.dimensions();
+    if width.max(height) > MAX_SIDE {
+        return Err(failure(format!(
+            "WebP photos can have at most {MAX_SIDE} pixels per side. Choose a smaller size or \
+             another format"
+        )));
+    }
     let (Ok(width_c), Ok(height_c), Ok(stride)) = (
         c_int::try_from(width),
         c_int::try_from(height),
@@ -393,13 +405,20 @@ pub(crate) fn encode_lossless(
     // SAFETY: The RGBA input has `height` rows of `stride` bytes. The output pointer is valid and
     // is released through `Buffer` after the mux has copied it.
     let size = unsafe {
-        (webp.api.WebPEncodeLosslessRGBA)(
-            image.as_raw().as_ptr(),
-            width_c,
-            height_c,
-            stride,
-            &mut output,
-        )
+        let pixels = image.as_raw().as_ptr();
+        match quality {
+            Some(quality) => (webp.api.WebPEncodeRGBA)(
+                pixels,
+                width_c,
+                height_c,
+                stride,
+                f32::from(quality),
+                &mut output,
+            ),
+            None => {
+                (webp.api.WebPEncodeLosslessRGBA)(pixels, width_c, height_c, stride, &mut output)
+            }
+        }
     };
     // Kept alive until the mux has taken its own copy of the encoded pixels.
     let _encoded = Buffer {

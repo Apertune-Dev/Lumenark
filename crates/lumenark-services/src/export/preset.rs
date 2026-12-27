@@ -10,8 +10,13 @@ use lumenark_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::ServiceError;
-use crate::export::OverwritePolicy;
+use crate::export::{ExportDestination, OverwritePolicy};
 use crate::preset_store::{Preset, PresetStore};
+
+/// What was saved before WebP files had a quality keeps making the same files.
+pub fn was_lossless() -> bool {
+    true
+}
 
 /// A named export configuration for common use cases.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -23,8 +28,11 @@ pub struct ExportPreset {
     pub description: String,
     /// File format to encode to.
     pub format: ImageFormat,
-    /// JPEG quality (1–100). Ignored for non-JPEG formats.
+    /// Quality of JPEG, WebP, and AVIF files (1–100).
     pub jpeg_quality: u8,
+    /// Whether WebP files keep every pixel as it is, no matter the quality.
+    #[serde(default = "was_lossless")]
+    pub is_lossless: bool,
     /// Whether PNG and TIFF have 16 bits per channel instead of 8.
     pub is_16_bits: bool,
     /// Whether JPEG and AVIF have highlights that are brighter than white.
@@ -41,6 +49,8 @@ pub struct ExportPreset {
     /// `None` keeps the current setting, also for the ones below.
     pub metadata: Option<ExportMetadata>,
     pub watermark: Option<WatermarkSettings>,
+    #[serde(default)]
+    pub destination: Option<ExportDestination>,
     pub folder: Option<PathBuf>,
 }
 
@@ -48,6 +58,13 @@ impl ExportPreset {
     /// File extension for this preset's format.
     pub fn extension(&self) -> &'static str {
         self.format.as_str()
+    }
+
+    /// Where the files go. `None` keeps the current setting.
+    pub fn destination(&self) -> Option<ExportDestination> {
+        // Older presets only have a folder.
+        let folder = self.folder.as_ref().map(|_| ExportDestination::Folder);
+        self.destination.or(folder)
     }
 
     /// Whether an export with the settings `current` is the same as one with this preset.
@@ -59,6 +76,7 @@ impl ExportPreset {
         };
         self.format == current.format
             && self.jpeg_quality == current.jpeg_quality
+            && self.is_lossless == current.is_lossless
             && self.is_16_bits == current.is_16_bits
             && self.is_hdr == current.is_hdr
             && self.color_space == current.color_space
@@ -67,6 +85,7 @@ impl ExportPreset {
             && self.overwrite_policy == current.overwrite_policy
             && (self.metadata.is_none() || self.metadata == current.metadata)
             && (self.watermark.is_none() || watermark(self) == watermark(current))
+            && (self.destination().is_none() || self.destination() == current.destination())
             && (self.folder.is_none() || self.folder == current.folder)
     }
 }
@@ -107,6 +126,23 @@ pub fn rename_export_preset(
 
 /// All built-in export presets.
 pub fn builtin_presets() -> Vec<ExportPreset> {
+    let base = ExportPreset {
+        name: String::new(),
+        description: String::new(),
+        format: ImageFormat::Jpeg,
+        jpeg_quality: 95,
+        is_lossless: false,
+        is_16_bits: false,
+        is_hdr: false,
+        color_space: ExportColor::default(),
+        resize: None,
+        output_sharpening: None,
+        overwrite_policy: OverwritePolicy::Rename,
+        metadata: None,
+        watermark: None,
+        destination: None,
+        folder: None,
+    };
     vec![
         ExportPreset {
             name: "Original".into(),
@@ -114,14 +150,10 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Tiff,
             jpeg_quality: 95,
             is_16_bits: true,
-            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
             resize: None,
             output_sharpening: None,
-            overwrite_policy: OverwritePolicy::Rename,
-            metadata: None,
-            watermark: None,
-            folder: None,
+            ..base.clone()
         },
         ExportPreset {
             name: "Instagram".into(),
@@ -129,17 +161,13 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 80,
             is_16_bits: false,
-            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(1080)),
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
                 amount: 25.0,
             }),
-            overwrite_policy: OverwritePolicy::Rename,
-            metadata: None,
-            watermark: None,
-            folder: None,
+            ..base.clone()
         },
         ExportPreset {
             name: "Web".into(),
@@ -147,35 +175,27 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 85,
             is_16_bits: false,
-            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(2048)),
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
                 amount: 30.0,
             }),
-            overwrite_policy: OverwritePolicy::Rename,
-            metadata: None,
-            watermark: None,
-            folder: None,
+            ..base.clone()
         },
         ExportPreset {
             name: "Web (WebP)".into(),
-            description: "2048px lossless WebP for modern browsers".into(),
+            description: "2048px WebP for modern browsers".into(),
             format: ImageFormat::Webp,
-            jpeg_quality: 85,
+            jpeg_quality: 80,
             is_16_bits: false,
-            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(2048)),
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
                 amount: 30.0,
             }),
-            overwrite_policy: OverwritePolicy::Rename,
-            metadata: None,
-            watermark: None,
-            folder: None,
+            ..base.clone()
         },
         ExportPreset {
             name: "Print".into(),
@@ -183,17 +203,13 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Tiff,
             jpeg_quality: 95,
             is_16_bits: true,
-            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
             resize: None,
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::PrintGlossy,
                 amount: 40.0,
             }),
-            overwrite_policy: OverwritePolicy::Rename,
-            metadata: None,
-            watermark: None,
-            folder: None,
+            ..base.clone()
         },
         ExportPreset {
             name: "Print (JPEG)".into(),
@@ -201,17 +217,13 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 95,
             is_16_bits: false,
-            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
             resize: None,
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::PrintGlossy,
                 amount: 40.0,
             }),
-            overwrite_policy: OverwritePolicy::Rename,
-            metadata: None,
-            watermark: None,
-            folder: None,
+            ..base.clone()
         },
         ExportPreset {
             name: "Email".into(),
@@ -219,17 +231,13 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Jpeg,
             jpeg_quality: 75,
             is_16_bits: false,
-            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(1024)),
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
                 amount: 25.0,
             }),
-            overwrite_policy: OverwritePolicy::Rename,
-            metadata: None,
-            watermark: None,
-            folder: None,
+            ..base.clone()
         },
         ExportPreset {
             name: "DNG (Archive)".into(),
@@ -237,14 +245,10 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             format: ImageFormat::Dng,
             jpeg_quality: 95,
             is_16_bits: true,
-            is_hdr: false,
             color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
             resize: None,
             output_sharpening: None,
-            overwrite_policy: OverwritePolicy::Rename,
-            metadata: None,
-            watermark: None,
-            folder: None,
+            ..base.clone()
         },
     ]
 }
@@ -315,7 +319,7 @@ mod tests {
         let presets = builtin_presets();
         let webp = presets.iter().find(|p| p.name == "Web (WebP)").unwrap();
         assert_eq!(webp.format, ImageFormat::Webp);
-        assert!(webp.format.is_exportable());
+        assert_eq!((webp.jpeg_quality, webp.is_lossless), (80, false));
     }
 
     #[test]

@@ -58,10 +58,10 @@ pub use develop::{
 };
 pub use error::ServiceError;
 pub use export::{
-    BatchExportReport, ExportBatch, ExportItem, ExportJob, ExportOutcome, ExportPreset,
-    ExportProgress, ExportQueueFile, ExportRun, OverwritePolicy, PhotoExport, StoredPhoto,
-    StoredQueue, builtin_presets, export_image, export_image_with_policy, export_names,
-    find_export_preset, rename_export_preset,
+    BatchExportReport, ExportBatch, ExportDestination, ExportItem, ExportJob, ExportOutcome,
+    ExportPreset, ExportProgress, ExportQueueFile, ExportRun, ExportTargets, OverwritePolicy,
+    PhotoExport, StoredPhoto, StoredQueue, builtin_presets, export_image, export_image_with_policy,
+    find_export_preset, rename_export_preset, was_lossless,
 };
 pub use import::{
     CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,

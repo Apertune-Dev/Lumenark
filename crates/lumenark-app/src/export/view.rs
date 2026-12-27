@@ -9,10 +9,10 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, pos2, vec2};
 use lumenark_core::{
-    ColorSpace, ExportColor, ImageFormat, ImageId, MetadataChoice, PrinterProfile, RenderingIntent,
-    ResizeTarget, SharpenPreset,
+    ColorSpace, ExportColor, ImageFormat, ImageId, MetadataChoice, Place, PrinterProfile,
+    RenderingIntent, ResizeTarget, SharpenPreset,
 };
-use lumenark_services::{OutputColor, OverwritePolicy};
+use lumenark_services::{ExportDestination, OutputColor, OverwritePolicy};
 
 use crate::app::{LumenarkApp, Module};
 use crate::export::run::{QueuedPhoto, describe};
@@ -88,7 +88,11 @@ impl LumenarkApp {
         let project = library.library.project_for_place(&library.place);
         let project = project.map(|project| project.id);
         let replaced = self.export_state.left_over();
-        self.export_state.set_queue(queue, project);
+        let place = match library.place {
+            Place::Folder(id) => Some(id),
+            _ => None,
+        };
+        self.export_state.set_queue(queue, project, place);
         if replaced > 0 {
             let count = photo_count(replaced);
             self.show_status(format!(
@@ -279,17 +283,17 @@ impl LumenarkApp {
                 return;
             }
             let ready =
-                !self.export_state.queue().is_empty() && self.settings.export_folder.is_some();
+                !self.export_state.queue().is_empty() && self.settings.has_export_destination();
             let button = ui.add_enabled(ready, egui::Button::new("Export"));
             let button = if ready {
-                button.on_hover_text("Export the queued photos to the chosen folder")
+                button.on_hover_text("Export the queued photos")
             } else {
-                button.on_hover_text("Queue photos and choose a destination folder first")
+                button.on_hover_text("Queue photos and choose where to save them first")
             };
             if button.clicked() {
                 self.run_export(ui.ctx(), false);
             }
-            self.ui_export_problems(ui, self.settings.export_folder.is_some());
+            self.ui_export_problems(ui, self.settings.has_export_destination());
         });
     }
 
@@ -327,13 +331,16 @@ impl LumenarkApp {
             self.settings.export_format,
             ImageFormat::Jpeg | ImageFormat::Webp | ImageFormat::Avif
         ) {
+            let is_webp = self.settings.export_format == ImageFormat::Webp;
             ui.horizontal(|ui| {
                 ui.label("Quality");
-                ui.add(egui::Slider::new(
-                    &mut self.settings.export_quality,
-                    1..=100,
-                ));
+                let slider = egui::Slider::new(&mut self.settings.export_quality, 1..=100);
+                ui.add_enabled(!is_webp || !self.settings.export_lossless, slider);
             });
+            if is_webp {
+                ui.toggle(&mut self.settings.export_lossless, "Lossless")
+                    .on_hover_text("Keeps every pixel as it is. The files are much larger");
+            }
         }
         if matches!(
             self.settings.export_format,
@@ -589,6 +596,50 @@ impl LumenarkApp {
 
     fn ui_export_save_section(&mut self, ui: &mut egui::Ui) {
         ui.strong("Save to");
+        let destination = &mut self.settings.export_destination;
+        egui::ComboBox::from_id_salt("export destination")
+            .selected_text(destination.name())
+            .show_ui(ui, |ui| {
+                for choice in ExportDestination::ALL {
+                    ui.selectable_value(destination, choice, choice.name());
+                }
+            });
+        let destination = *destination;
+        match destination {
+            ExportDestination::Folder => {}
+            ExportDestination::LibraryFolders => {
+                ui.weak(
+                    "Each photo goes into a folder like its virtual one, inside of the chosen \
+                     folder. A photo in several virtual folders is exported once.",
+                );
+            }
+            ExportDestination::Originals => {
+                ui.weak(
+                    "Each photo goes into the folder of its original. Files there are never \
+                     replaced.",
+                );
+            }
+        }
+        if destination.needs_folder() {
+            self.ui_export_folder(ui);
+        }
+        ui.horizontal(|ui| {
+            ui.label("If the file exists");
+            let used = destination.policy(self.settings.export_overwrite_policy);
+            egui::ComboBox::from_id_salt("export overwrite policy")
+                .selected_text(policy_label(used))
+                .show_ui(ui, |ui| {
+                    for (policy, label) in POLICIES {
+                        let is_possible = destination.policy(policy) == policy;
+                        if is_possible && ui.selectable_label(used == policy, label).clicked() {
+                            self.settings.export_overwrite_policy = policy;
+                        }
+                    }
+                });
+        });
+    }
+
+    fn ui_export_folder(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label("Folder");
             if ui.button("Choose…").clicked()
@@ -605,20 +656,6 @@ impl LumenarkApp {
                 ui.weak("No folder chosen");
             }
         }
-        ui.horizontal(|ui| {
-            ui.label("If the file exists");
-            egui::ComboBox::from_id_salt("export overwrite policy")
-                .selected_text(policy_label(self.settings.export_overwrite_policy))
-                .show_ui(ui, |ui| {
-                    for (policy, label) in POLICIES {
-                        ui.selectable_value(
-                            &mut self.settings.export_overwrite_policy,
-                            policy,
-                            label,
-                        );
-                    }
-                });
-        });
     }
 }
 

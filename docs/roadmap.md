@@ -54,7 +54,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **XMP metadata:** read ratings, labels, keywords, titles, captions, creators, copyright, and
   locations of other applications from sidecars and photos, include them in exports by choice, and
   write them back for selected photos, or after every change if turned on in the settings
-- **Export:** one export module for single photos and batches, with built-in and own presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print, and project watermarks. Shows the progress of every photo, with cancel and retry
+- **Export:** one export module for single photos and batches, with built-in and own presets, WebP, AVIF, and DNG formats, resize on export, output sharpening for screen and print, and project watermarks. Files go to one folder, to folders like in the Library, or next to the originals. Shows the progress of every photo, with cancel and retry
 - **Presets:** save develop adjustments as named presets, apply with one click
 - **Copy/paste:** Ctrl+C / Ctrl+V copies adjustments, the look, and the camera profile between photos
 - **Compare:** before/after slider (Y key) with draggable divider on the canvas
@@ -147,6 +147,7 @@ fallback. There is no release yet.
 | Color wheel masks | Selects a range of hues and saturation in a color wheel, by dragging or with a click on the photo | 🔍 Implemented and tried on Linux. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-26-color-wheel-masks/)) |
 | Portrait retouching | Finds blemishes on faces and repairs them, makes skin more even and keeps its pores, brightens eyes, and whitens teeth | 🔍 Implemented and tried on Linux with freely licensed portraits. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-skin-retouching/)) |
 | Red eyes | Makes pupils dark that are red from a flash, with a click or automatically for all faces | 🔍 Implemented and tried on Linux with freely licensed photos. Needs checking by hand with own photos, and on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-red-eyes/)) |
+| WebP quality and export destinations | WebP files with a quality or lossless. Exports go to one folder, to folders like in the Library, or next to the originals, where nothing is replaced | 🔍 Implemented and tried on Linux. Needs checking by hand on Windows and macOS ([change](../openspec/changes/archive/2026-12-27-export-gaps/)) |
 
 Everything else in [`openspec/specs/`](../openspec/specs/) is required for v1.0
 but not yet assigned to a milestone. See the v1.0 criteria in
@@ -197,8 +198,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Very large repairs take a moment to calculate, so moving them is not smooth | Unassigned |
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
 | Masks follow the lens correction with small differences: ellipses stay ellipses, and a brush stroke gets wider or narrower as a whole. Masks that shifted in an older version have to be corrected by hand. An assistant (MCP) cannot change the edits of a photo with an ellipse or brush larger than the photo | Unassigned |
-| WebP exports are always lossless, although the [spec](../openspec/specs/export/spec.md) requires a quality as well | Unassigned |
-| Exports go to one chosen folder. The [spec](../openspec/specs/export/spec.md) also requires the structure of the catalog, and the folders of the originals | Unassigned |
+| Exports into a watched folder are imported as new photos, for example if they go next to originals there | Unassigned |
 | Assistants (MCP) cannot start imports or use AI features, although the [spec](../openspec/specs/mcp-server/spec.md) requires both | Unassigned |
 | AVIF exports without HDR are 8-bit only | Accepted limitation of the system and bundled encoders; HDR exports are 10-bit |
 | Painted masks and subjects must be checked after using a layer template, and the signs for that disappear when the app closes. A subject that is somewhere else than in the original photo is not found | Unassigned |

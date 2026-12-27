@@ -1,6 +1,7 @@
 //! Exporting edited images.
 //!
-//! One photo is exported here. [`batch`] exports many with progress, [`queue`] keeps the photos that
+//! One photo is exported here. [`batch`] exports many with progress, [`destination`] finds their
+//! folders and names, [`queue`] keeps the photos that
 //! wait until the next start, and [`preset`] has named settings.
 
 use std::io::ErrorKind;
@@ -27,14 +28,17 @@ use crate::metadata::sidecar::metadata_of;
 use crate::metadata::xmp;
 
 mod batch;
+mod destination;
 mod preset;
 mod queue;
 
 pub use batch::{
     BatchExportReport, ExportBatch, ExportItem, ExportProgress, ExportRun, PhotoExport,
-    export_names,
 };
-pub use preset::{ExportPreset, builtin_presets, find_export_preset, rename_export_preset};
+pub use destination::{ExportDestination, ExportTargets};
+pub use preset::{
+    ExportPreset, builtin_presets, find_export_preset, rename_export_preset, was_lossless,
+};
 pub use queue::{ExportQueueFile, StoredPhoto, StoredQueue};
 
 /// How to handle the case where the export destination already exists.
@@ -148,7 +152,10 @@ impl ExportJob {
         let mut originals = vec![session.image_ref.path.clone()];
         if let Some(catalog) = catalog {
             let images = catalog.list_images()?;
-            originals.extend(images.into_iter().map(|image| image.path));
+            for image in images {
+                originals.push(image.path);
+                originals.extend(image.companion);
+            }
         }
         let id = session.image_ref.id;
         // The rating and others could have changed in the library in the meantime.
@@ -203,10 +210,14 @@ impl ExportJob {
 
     /// Render and write the file.
     pub fn run(self, renderer: &Renderer) -> Result<ExportOutcome, ServiceError> {
-        if is_original(&self.originals, &self.destination)? {
+        // With another name, it is not in danger.
+        if self.policy != OverwritePolicy::Rename
+            && is_original(&self.originals, &self.destination)?
+        {
             return Err(ServiceError::WouldOverwriteOriginal(self.destination));
         }
-        let Some(path) = resolve_destination(&self.destination, self.policy)? else {
+        let Some(path) = resolve_destination(&self.destination, self.policy, &self.originals)?
+        else {
             info!(path = %self.destination.display(), "Skipped export (file exists)");
             return Ok(ExportOutcome::Skipped(self.destination));
         };
@@ -291,8 +302,11 @@ impl ExportJob {
 fn resolve_destination(
     destination: &Path,
     policy: OverwritePolicy,
+    originals: &[PathBuf],
 ) -> Result<Option<PathBuf>, ServiceError> {
-    if !destination.exists() {
+    // Originals can be missing for some time.
+    let is_free = |path: &Path| !path.exists() && !originals.iter().any(|other| other == path);
+    if is_free(destination) {
         return Ok(Some(destination.to_path_buf()));
     }
 
@@ -313,7 +327,7 @@ fn resolve_destination(
 
             for i in 1..1000u32 {
                 let candidate = parent.join(format!("{}_{}.{}", stem, i, ext));
-                if !candidate.exists() {
+                if is_free(&candidate) {
                     return Ok(Some(candidate));
                 }
             }

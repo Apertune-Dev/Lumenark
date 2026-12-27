@@ -1,6 +1,5 @@
 //! Exporting many photos, with progress.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -14,6 +13,7 @@ use tracing::warn;
 
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
+use crate::export::destination::{ExportDestination, stem_of};
 use crate::export::{ExportJob, ExportOutcome, OverwritePolicy};
 use crate::open_photo::{load_photo, open_loaded};
 
@@ -79,9 +79,12 @@ pub struct BatchExportReport {
     pub remaining: usize,
 }
 
-/// Everything an export needs, except for the photos and the folder.
+/// Everything an export needs, except for the photos.
 #[derive(Debug, Clone)]
 pub struct ExportRun {
+    pub destination: ExportDestination,
+    /// The chosen folder, for destinations that need one.
+    pub folder: PathBuf,
     /// Encoding options: color space, JPEG quality, bit depth.
     pub options: EncodeOptions,
     /// File format to encode to; DNG copies the original file.
@@ -98,40 +101,16 @@ pub struct ExportRun {
     pub metadata: ExportMetadata,
 }
 
-/// Names without extension for the exported files, so that no two photos get the same one.
-///
-/// Photos of different folders and virtual copies often have the same file name. The first one
-/// keeps it, and the others get a number. The same photos in the same order always get the same
-/// names, so exporting them again replaces the right files.
-pub fn export_names<'a>(filenames: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    let mut used = HashSet::new();
-    // Windows and macOS ignore the case.
-    let mut is_free = |name: &str| used.insert(name.to_lowercase());
-    let names = filenames.into_iter().map(|filename| {
-        let stem = stem_of(filename);
-        let mut name = stem.to_string();
-        let mut number = 0;
-        while !is_free(&name) {
-            number += 1;
-            name = format!("{stem}_{number}");
-        }
-        name
-    });
-    names.collect()
-}
-
-fn stem_of(filename: &str) -> &str {
-    let stem = Path::new(filename).file_stem();
-    stem.and_then(|stem| stem.to_str()).unwrap_or("export")
-}
-
 /// A photo to export.
 #[derive(Debug, Clone)]
 pub struct ExportItem {
     pub id: ImageId,
     /// Name of the original file.
     pub filename: String,
-    /// Name of the new file without extension, from [`export_names`].
+    /// Folder of the new file and its name without extension, from [`ExportTargets`].
+    ///
+    /// [`ExportTargets`]: crate::export::ExportTargets
+    pub folder: PathBuf,
     pub name: String,
 }
 
@@ -149,7 +128,8 @@ pub struct ExportBatch {
 }
 
 impl ExportBatch {
-    pub fn new(items: Vec<ExportItem>, folder: &Path, run: ExportRun) -> Self {
+    pub fn new(items: Vec<ExportItem>, mut run: ExportRun) -> Self {
+        run.overwrite_policy = run.destination.policy(run.overwrite_policy);
         let items = items.into_iter().map(|item| {
             // Looks for a free name itself. A number in front of that would be confusing.
             let name = match run.overwrite_policy {
@@ -157,7 +137,7 @@ impl ExportBatch {
                 _ => &item.name,
             };
             BatchItem {
-                destination: folder.join(format!("{name}.{}", run.format.as_str())),
+                destination: item.folder.join(format!("{name}.{}", run.format.as_str())),
                 item,
                 job: None,
             }
@@ -244,6 +224,7 @@ impl ExportRun {
         item: BatchItem,
     ) -> Result<ExportOutcome, ServiceError> {
         if let Some(job) = item.job {
+            self.create_folder(&item.destination)?;
             return job.run(renderer);
         }
         let catalog = catalog.ok_or(ServiceError::Cancelled)?;
@@ -254,18 +235,34 @@ impl ExportRun {
         }
         let loaded = load_photo(renderer, &image.path)?;
         let session = open_loaded(Some(catalog), loaded, Some(id))?;
-        self.job(Some(catalog), &session, &item.destination)?
-            .run(renderer)
+        let job = self.job(Some(catalog), &session, &item.destination)?;
+        self.create_folder(&item.destination)?;
+        job.run(renderer)
+    }
+
+    /// Create the folder of a file inside of the chosen one. That one must exist: its drive could
+    /// have been removed.
+    fn create_folder(&self, file: &Path) -> Result<(), ServiceError> {
+        if self.destination == ExportDestination::LibraryFolders
+            && self.folder.is_dir()
+            && let Some(folder) = file.parent()
+        {
+            std::fs::create_dir_all(folder)?;
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use image::{Rgb, RgbImage};
+    use lumenark_catalog::Companion;
     use lumenark_core::ColorSpace;
     use lumenark_image::{BitDepth, OutputColor};
 
     use super::*;
+    use crate::export::ExportTargets;
+    use crate::library::Library;
     use crate::open_photo::open_image;
 
     struct Setup {
@@ -282,9 +279,8 @@ mod tests {
             std::fs::create_dir(dir.path().join("out")).unwrap();
             let catalog = Catalog::create(&dir.path().join("test.lumcat")).unwrap();
             let renderer = Renderer::cpu();
-            let names = export_names(shades.iter().map(|_| "a.png"));
             let mut items = Vec::new();
-            for (shade, name) in shades.iter().zip(names) {
+            for shade in shades {
                 let folder = dir.path().join(shade.to_string());
                 std::fs::create_dir(&folder).unwrap();
                 let path = folder.join("a.png");
@@ -295,23 +291,52 @@ mod tests {
                 items.push(ExportItem {
                     id: session.image_ref().id,
                     filename: "a.png".into(),
-                    name,
+                    folder: PathBuf::new(),
+                    name: String::new(),
                 });
             }
-            Self {
+            let mut setup = Self {
                 dir,
                 catalog,
                 renderer,
                 items,
+            };
+            setup.choose(ExportDestination::Folder);
+            setup
+        }
+
+        fn out(&self) -> PathBuf {
+            self.dir.path().join("out")
+        }
+
+        fn choose(&mut self, destination: ExportDestination) {
+            let library = Library::load(&self.catalog).unwrap();
+            let out = self.out();
+            let format = ImageFormat::Png;
+            let mut targets = ExportTargets::new(&library, None, destination, &out, None, format);
+            for item in &mut self.items {
+                (item.folder, item.name) = targets.find(item.id, &item.filename, None);
             }
         }
 
         fn batch(&self, items: &[ExportItem], overwrite_policy: OverwritePolicy) -> ExportBatch {
+            self.batch_to(ExportDestination::Folder, items, overwrite_policy)
+        }
+
+        fn batch_to(
+            &self,
+            destination: ExportDestination,
+            items: &[ExportItem],
+            overwrite_policy: OverwritePolicy,
+        ) -> ExportBatch {
             let run = ExportRun {
+                destination,
+                folder: self.out(),
                 options: EncodeOptions {
                     color: OutputColor::Standard(ColorSpace::Srgb),
                     jpeg_quality: 90,
                     bit_depth: BitDepth::Eight,
+                    is_lossless: false,
                     is_hdr: false,
                 },
                 format: ImageFormat::Png,
@@ -321,7 +346,7 @@ mod tests {
                 watermark: None,
                 metadata: ExportMetadata::default(),
             };
-            ExportBatch::new(items.to_vec(), &self.dir.path().join("out"), run)
+            ExportBatch::new(items.to_vec(), run)
         }
 
         fn export(&self, items: &[ExportItem], policy: OverwritePolicy) -> BatchExportReport {
@@ -354,12 +379,6 @@ mod tests {
     }
 
     #[test]
-    fn test_names_are_unique() {
-        let names = export_names(["a.jpg", "a_1.jpg", "A.CR3", "a.b.jpg", "a.jpg"]);
-        assert_eq!(names, ["a", "a_1", "A_2", "a.b", "a_3"]);
-    }
-
-    #[test]
     fn test_photos_with_the_same_name_do_not_replace_each_other() {
         let setup = Setup::new(&[10, 100, 200]);
         let expected = files(&[("a.png", 10), ("a_1.png", 100), ("a_2.png", 200)]);
@@ -374,6 +393,84 @@ mod tests {
 
         let report = setup.export(&setup.items[..1], OverwritePolicy::Rename);
         assert!(report.written[0].ends_with("a_3.png"));
+    }
+
+    #[test]
+    fn test_folders_of_the_library_are_created() {
+        let mut setup = Setup::new(&[10, 100]);
+        let folder = setup.catalog.create_folder(None, "Italy").unwrap();
+        let id = setup.items[1].id;
+        setup.catalog.add_to_folder(folder, &[id]).unwrap();
+        let destination = ExportDestination::LibraryFolders;
+        setup.choose(destination);
+        let export = || {
+            let policy = OverwritePolicy::Overwrite;
+            let batch = setup.batch_to(destination, &setup.items, policy);
+            let progress = ExportProgress::default();
+            batch.run(Some(&setup.catalog), &setup.renderer, &progress)
+        };
+        let expected = [
+            setup.out().join("a.png"),
+            setup.out().join("Italy").join("a.png"),
+        ];
+        assert_eq!(export().written, expected);
+
+        // The drive was removed. Nothing is written to its empty mount point.
+        std::fs::remove_dir_all(setup.out()).unwrap();
+        assert_eq!(export().failed.len(), 2);
+        assert!(!setup.out().exists());
+    }
+
+    #[test]
+    fn test_nothing_is_replaced_next_to_originals() {
+        let mut setup = Setup::new(&[10, 100]);
+        let destination = ExportDestination::Originals;
+        setup.choose(destination);
+        let folder = |shade: &str| setup.dir.path().join(shade);
+        // The user has this file, but it is not in the library.
+        std::fs::write(folder("100").join("a_1.png"), "mine").unwrap();
+        let originals = ["10", "100"].map(|shade| folder(shade).join("a.png"));
+        let before = originals
+            .each_ref()
+            .map(|path| std::fs::read(path).unwrap());
+        let export = |policy| {
+            let batch = setup.batch_to(destination, &setup.items, policy);
+            let progress = ExportProgress::default();
+            batch.run(Some(&setup.catalog), &setup.renderer, &progress)
+        };
+        let files = |names: [&str; 2]| [folder("10").join(names[0]), folder("100").join(names[1])];
+        let report = export(OverwritePolicy::Overwrite);
+        assert_eq!(report.written, files(["a_1.png", "a_2.png"]));
+        let report = export(OverwritePolicy::Skip);
+        assert_eq!(report.skipped, files(["a_1.png", "a_1.png"]));
+        assert_eq!(export(OverwritePolicy::Error).failed.len(), 2);
+
+        let after = originals
+            .each_ref()
+            .map(|path| std::fs::read(path).unwrap());
+        assert!(before == after);
+        let own = std::fs::read(folder("100").join("a_1.png")).unwrap();
+        assert_eq!(own, b"mine");
+    }
+
+    #[test]
+    fn test_second_file_of_a_pair_is_an_original() {
+        let setup = Setup::new(&[10]);
+        let photo = setup.dir.path().join("10").join("a.png");
+        let companion = Companion {
+            path: setup.out().join("a.png"),
+            file_hash: "b".into(),
+        };
+        std::fs::write(&companion.path, "camera").unwrap();
+        setup.catalog.set_companion(&photo, &companion).unwrap();
+        let report = setup.export(&setup.items, OverwritePolicy::Overwrite);
+        assert_eq!((report.written.len(), report.failed.len()), (0, 1));
+        assert_eq!(std::fs::read(&companion.path).unwrap(), b"camera");
+
+        // Its place stays free if the file is missing for some time.
+        std::fs::remove_file(&companion.path).unwrap();
+        let report = setup.export(&setup.items, OverwritePolicy::Rename);
+        assert_eq!(report.written, [setup.out().join("a_1.png")]);
     }
 
     #[test]

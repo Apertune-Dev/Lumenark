@@ -1,7 +1,6 @@
 //! Opens and writes WebP photos through the libraries installed on the system (ADR-048).
 //!
-//! Pixels come from libwebp, and metadata chunks from libwebpmux. Encoding stays lossless, like
-//! it was with the previous bundled encoder.
+//! Pixels come from libwebp, and metadata chunks from libwebpmux.
 
 mod container;
 mod ffi;
@@ -117,14 +116,16 @@ pub(crate) fn info(path: &Path) -> Result<PhotoInfo, ImageError> {
     })
 }
 
-/// Lossless WebP with metadata, for `encode`. The availability check happens before writing.
+/// WebP with metadata, for `encode`. The availability check happens before writing. `quality` is
+/// from 1 to 100, and `None` keeps every pixel as it is.
 pub(crate) fn encode(
     image: &RgbaImage,
+    quality: Option<u8>,
     icc: Option<&[u8]>,
     exif: Option<&[u8]>,
     xmp: Option<&[u8]>,
 ) -> Result<Vec<u8>, ffi::FfiError> {
-    ffi::encode_lossless(image, icc, exif, xmp)
+    ffi::encode(image, quality, icc, exif, xmp)
 }
 
 #[cfg(test)]
@@ -177,7 +178,14 @@ mod tests {
                 [0, 0, 255, 255]
             })
         });
-        let file = encode(&stored, None, Some(&exif_orientation(6)), Some(b"<x/>")).unwrap();
+        let file = encode(
+            &stored,
+            None,
+            None,
+            Some(&exif_orientation(6)),
+            Some(b"<x/>"),
+        )
+        .unwrap();
         let (_dir, path) = photo("sideways.webp", &file);
 
         let info = photo_info(&path).unwrap();

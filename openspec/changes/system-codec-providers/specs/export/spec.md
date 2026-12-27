@@ -6,14 +6,14 @@
 
 The system SHALL support exporting to: JPEG, TIFF (8/16-bit), PNG, WebP, AVIF,
 DNG, and the original RAW format (copy). JPEG, PNG, and TIFF SHALL remain built in.
-WebP SHALL preserve its current lossless and metadata behavior. DNG export SHALL
+WebP SHALL support lossy quality 1–100 and lossless mode, with metadata. DNG export SHALL
 copy the original RAW file when the source is RAW. Provider rules are stated in
 the scenarios below; standalone JPEG XL export is not added.
 
 #### Scenario: Export WebP
 - **WHEN** a user exports an image as WebP and the required providers are installed
 - **THEN** the edit graph SHALL be rendered at full resolution
-- **THEN** the output SHALL be encoded with the current lossless WebP behavior and selected metadata
+- **THEN** the output SHALL be encoded with the chosen quality, or lossless, and with the selected metadata
 
 #### Scenario: WebP encoder missing
 - **WHEN** libwebp or libwebpmux is unavailable and the user selects WebP directly or through a preset

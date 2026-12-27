@@ -132,6 +132,8 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 **Export**
 
 - [ ] Every built-in preset, for one photo and for several
+- [ ] WebP with a low and a high quality, and lossless
+- [ ] Exports into folders like in the Library, with names like "a/b" and "日本", and next to the originals on Windows and macOS
 - [ ] Comments follow All, None, and Custom; tombstones stay out, comments-only XMP re-imports stable IDs, and DNG copies stay byte-identical
 - [ ] ICC profiles of a real print lab, for RGB and CMYK, compared with the soft proof
 - [ ] The export queue after closing and starting the app again
