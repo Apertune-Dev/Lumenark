@@ -21,10 +21,13 @@ automation.
 
 Lumenark was called Apertune until December 2026.
 
-> **Status:** Early development. The features below are the v1.0 goal, and most
-> are not built yet. See the [roadmap](docs/roadmap.md) for what works today.
+> **Status:** Early development, with no release yet. The core workflow and many
+> advanced features are implemented. Some v1.0 features are still missing, and
+> many implemented features still need hand testing on real hardware and on
+> Windows and macOS. See the [roadmap](docs/roadmap.md) for the authoritative
+> current status and known gaps.
 
-## Highlights
+## Implemented highlights
 
 - **Layer-based editing** — Capture One-style stackable, maskable adjustment
   layers as the core editing paradigm, not an afterthought
@@ -32,11 +35,12 @@ Lumenark was called Apertune until December 2026.
   hierarchical keywords, virtual folders, smart folders, and full-text search
 - **Tethered capture** — control your camera from the app, with live view and
   auto-import (Linux and macOS, needs libgphoto2)
-- **Local-first AI** — denoise, sharpen, super-resolution, subject masking, and
-  auto-tagging run on *your* hardware. Hosted providers (Mistral, Claude,
-  OpenAI-compatible) are opt-in, configured per-feature
-- **MCP server** — expose your entire library and editing engine to AI agents
-  and automation tools via the Model Context Protocol
+- **AI assistance** — keyword suggestions with Ollama, plus people and sky masks,
+  run on *your* hardware. Hosted keyword suggestions from Mistral, Claude, and
+  OpenAI-compatible providers are opt-in and configured per feature
+- **MCP server** — a growing set of catalog, library, and develop tools for AI
+  agents and automation via the Model Context Protocol, with read-only mode
+  and audited writes
 - **Photos of phones** — opens HEIC, AVIF, and Apple ProRAW, with their HDR
   highlights (HEIC needs libheif with an HEVC decoder on Linux, and extensions
   from the Microsoft Store on Windows)
@@ -123,18 +127,20 @@ boundaries, see the [MCP server guide](docs/mcp-server.md).
 
 Workflow: **propose → apply → archive**. See [`openspec/project.md`](openspec/project.md).
 
-## Tech Stack (planned)
+## Tech Stack
 
 - **Language:** Rust (edition 2024)
-- **UI:** `egui`/`eframe` (confirmed) with `egui_dock` for panels — see
+- **UI:** `egui`/`eframe` with `egui_dock` for panels — see
   [`docs/ui-framework-decision.md`](docs/ui-framework-decision.md)
 - **GPU:** `wgpu` for image pipeline — NVIDIA, AMD, Intel, Apple Silicon
   (Vulkan / Metal / DirectX 12 / OpenGL ES) — see
   [`openspec/specs/gpu-compute/`](openspec/specs/gpu-compute/spec.md)
 - **Catalog:** SQLite (`rusqlite`)
 - **RAW:** `flashraw`
-- **Camera:** `mtp-rs`
-- **AI:** `tract` (local), `reqwest` (Ollama and hosted)
+- **Camera:** `mtp-rs` for USB imports and `libgphoto2` for tethering on Linux
+  and macOS
+- **AI:** `tract-onnx` and `tract-wgpu` for the local ONNX foundation,
+  `reqwest` for Ollama, hosted providers, and explicit model downloads
 - **MCP:** `rmcp` (official Rust SDK)
 
 Full list with license analysis: [`docs/dependencies.md`](docs/dependencies.md)
