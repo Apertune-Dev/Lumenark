@@ -53,6 +53,14 @@ filmstrip bottom, image canvas center).
 - **WHEN** a user clicks on the title of a panel that is not on top of another one
 - **THEN** the panel SHALL collapse, or open again
 
+### Requirement: Size at the Start
+
+The window SHALL start with room for the tool bar of Develop in one row. It SHALL fill the screen if it does not fit.
+
+#### Scenario: Small screen
+- **WHEN** the app starts on a screen with 1920 x 1080 pixels and a scaling of 150%
+- **THEN** the window SHALL be maximized
+
 ### Requirement: Module Switcher
 
 The UI SHALL provide a module switcher at the top right with Library, Develop, and

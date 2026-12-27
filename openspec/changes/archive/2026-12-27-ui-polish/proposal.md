@@ -16,6 +16,7 @@
 - The tabs of Develop are quieter, and the histogram is right below them
 - The tool bar has groups, marks tools and views differently, and gets a second row in narrow windows
 - Library, Develop, and Export are one bar
+- The window starts with 1360 x 850 points, so that the tool bar has one row, and fills screens that are too small
 
 ## Impact
 

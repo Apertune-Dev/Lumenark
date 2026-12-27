@@ -11,3 +11,4 @@ pub mod map;
 pub mod second_screen;
 pub mod second_window;
 pub mod settings;
+pub mod start_size;

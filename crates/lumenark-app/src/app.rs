@@ -56,6 +56,7 @@ use crate::screens::colors::WindowScreen;
 use crate::screens::hdr::WindowHdr;
 use crate::screens::second_screen::SecondScreens;
 use crate::screens::second_window::SecondWindow;
+use crate::screens::start_size::StartSize;
 use crate::settings::ai_settings::AiCheck;
 use crate::settings::profiles::SettingsProfiles;
 use crate::settings::theme_settings::ThemeSettings;
@@ -218,6 +219,7 @@ pub struct LumenarkApp {
     /// Exists while only the photo is shown.
     pub(crate) focus_mode: Option<FocusMode>,
     pub(crate) second_window: SecondWindow,
+    start_size: StartSize,
     pub(crate) second_screens: SecondScreens,
     pub(crate) tablet_input: TabletInput,
     pub(crate) main_screen: WindowScreen,
@@ -325,6 +327,7 @@ impl LumenarkApp {
             node_view_open: false,
             second_screens: SecondScreens::default(),
             tablet_input: TabletInput::default(),
+            start_size: StartSize::default(),
             second_window: SecondWindow::new(
                 cc.wgpu_render_state.clone(),
                 main_screen.another(),
@@ -876,6 +879,7 @@ impl eframe::App for LumenarkApp {
         self.follow_second_screen(ctx, frame);
 
         self.follow_screen(ctx);
+        self.start_size.check(ctx);
 
         self.follow_keyboard_zoom(ctx);
         self.handle_finished_tasks(ctx);

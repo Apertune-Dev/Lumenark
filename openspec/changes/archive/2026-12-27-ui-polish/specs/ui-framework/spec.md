@@ -13,6 +13,14 @@ SHALL be filled from the value that changes nothing.
 - **THEN** the title of the white balance SHALL show a mark and "Reset"
 - **THEN** both SHALL disappear after a click on "Reset"
 
+### Requirement: Size at the Start
+
+The window SHALL start with room for the tool bar of Develop in one row. It SHALL fill the screen if it does not fit.
+
+#### Scenario: Small screen
+- **WHEN** the app starts on a screen with 1920 x 1080 pixels and a scaling of 150%
+- **THEN** the window SHALL be maximized
+
 ## MODIFIED Requirements
 
 ### Requirement: Dockable Panel Layout
