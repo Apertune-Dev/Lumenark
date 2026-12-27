@@ -8,6 +8,7 @@ use lumenark_services::{ImageSession, Renderer};
 use serde::{Deserialize, Serialize};
 
 use crate::background::Background;
+use crate::controls::segmented;
 use crate::tasks::TaskError;
 
 const HEIGHT: f32 = 84.0;
@@ -30,20 +31,9 @@ pub enum HistogramStyle {
 }
 
 impl HistogramStyle {
-    const ALL: [(Self, &str, &str); 2] = [
-        (Self::Colors, "RGB", "Show red, green, blue, and brightness"),
-        (
-            Self::Brightness,
-            "Light",
-            "Show only the brightness, from shadows on the left to highlights on the right",
-        ),
-    ];
-
-    /// Buttons to choose one.
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
-        for (style, name, hint) in Self::ALL {
-            ui.selectable_value(self, style, name).on_hover_text(hint);
-        }
+    /// What the user can choose, with names.
+    pub fn choices() -> [(Self, &'static str); 2] {
+        [(Self::Colors, "RGB"), (Self::Brightness, "Light")]
     }
 
     fn other(self) -> Self {
@@ -213,7 +203,7 @@ impl HistogramView {
             let start = first + (width - BUTTONS_WIDTH) / 2.0;
             ui.add_space((start - ui.cursor().left()).max(0.0));
             ui.style_mut().override_text_style = Some(egui::TextStyle::Small);
-            style.ui(ui);
+            segmented(ui, style, &HistogramStyle::choices());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let lost = if is_bright {
                     "part of the photo that is brighter than this screen can show"

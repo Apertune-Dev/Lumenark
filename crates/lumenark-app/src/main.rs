@@ -7,6 +7,7 @@ mod ai_tasks;
 mod app;
 mod background;
 mod backup_window;
+mod controls;
 mod credits;
 mod develop;
 mod export;

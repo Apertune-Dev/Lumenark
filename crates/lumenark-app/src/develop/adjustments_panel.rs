@@ -9,6 +9,7 @@ use lumenark_core::{
     WhiteBalance,
 };
 
+use crate::controls::{rail, section};
 use crate::develop::color_tools::{ColorTools, black_white};
 use crate::develop::mask_tools::CanvasTool;
 
@@ -83,7 +84,10 @@ impl AdjustmentTools {
         self.show_curve_of(layer);
         let mut changed = false;
         for kind in kinds.iter().copied() {
-            let is_reset = section(ui, kind, |ui| {
+            let mut neutral = adjustments.clone();
+            neutral.apply_selective(start, &[kind]);
+            let is_edited = neutral != *adjustments;
+            let output = section(ui, kind, kind.name(), true, is_edited, |ui| {
                 changed |= match kind {
                     AdjustmentKind::NoiseReduction => noise_reduction(
                         ui,
@@ -124,7 +128,7 @@ impl AdjustmentTools {
                     AdjustmentKind::Color => color(ui, &mut adjustments.color),
                 };
             });
-            if is_reset {
+            if output.is_reset {
                 adjustments.apply_selective(start, &[kind]);
                 changed = true;
             }
@@ -183,22 +187,6 @@ impl AdjustmentTools {
         });
         changed
     }
-}
-
-/// A title that hides or shows `content`. Returns whether the user wants to reset it.
-fn section(ui: &mut egui::Ui, kind: AdjustmentKind, content: impl FnOnce(&mut egui::Ui)) -> bool {
-    let mut is_reset = false;
-    let id = ui.make_persistent_id(kind);
-    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-        .show_header(ui, |ui| {
-            ui.strong(kind.name());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                is_reset = ui.small_button("Reset").clicked();
-            });
-        })
-        .body_unindented(content);
-    ui.add_space(4.0);
-    is_reset
 }
 
 fn white_balance(ui: &mut egui::Ui, values: &mut WhiteBalance) -> bool {
@@ -373,17 +361,7 @@ pub fn slider(
             })
             .inner
             .on_hover_text("Double-click to reset");
-        // The slider rounds what it shows, even if the user does not touch it. That must not
-        // change exact values, such as an angle that was calculated.
-        let mut shown = *value;
-        let slider = egui::Slider::new(&mut shown, range)
-            .step_by(step)
-            .custom_formatter(|value, _| format(value));
-        ui.add(slider);
-        let mut changed = f64::from((shown - *value).abs()) > step * 0.51;
-        if changed {
-            *value = shown;
-        }
+        let mut changed = rail(ui, value, range, step, format);
         if label.double_clicked() {
             *value = default;
             changed = true;
@@ -478,20 +456,4 @@ fn to_curve(area: Rect, position: Pos2) -> [f32; 2] {
         ((position.x - area.left()) / area.width()).clamp(0.0, 1.0),
         ((area.bottom() - position.y) / area.height()).clamp(0.0, 1.0),
     ]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_showing_a_slider_keeps_the_exact_value() {
-        let mut value = 1.9606;
-        egui::__run_test_ui(|ui| {
-            let format = |value: f64| value.to_string();
-            let range = (-45.0..=45.0, 0.0);
-            assert!(!slider(ui, "Angle", &mut value, range, 0.1, format));
-        });
-        assert_eq!(value, 1.9606);
-    }
 }

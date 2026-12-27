@@ -114,18 +114,18 @@ impl LensPanel {
         let mut change = None;
 
         let mut is_used = profile.is_some();
-        ui.horizontal_wrapped(|ui| {
-            let toggle = ui
-                .toggle(&mut is_used, "Use lens profile")
-                .on_hover_text("From Lensfun, an imported XML profile, or the photo itself");
-            if toggle.changed() {
-                match detected {
-                    _ if !is_used => change = Some(Change::Profile(None, None, None)),
-                    Some(lens) => change = Some(Change::Profile(Some(lens.into()), None, None)),
-                    None if embedded.is_some() => change = Some(Change::Embedded),
-                    None => self.is_choosing = true,
-                }
+        let toggle = ui
+            .toggle(&mut is_used, "Use lens profile")
+            .on_hover_text("From Lensfun, an imported XML profile, or the photo itself");
+        if toggle.changed() {
+            match detected {
+                _ if !is_used => change = Some(Change::Profile(None, None, None)),
+                Some(lens) => change = Some(Change::Profile(Some(lens.into()), None, None)),
+                None if embedded.is_some() => change = Some(Change::Embedded),
+                None => self.is_choosing = true,
             }
+        }
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .selectable_label(self.is_choosing, "Choose lens…")
                 .clicked()
@@ -313,7 +313,7 @@ fn profile_amounts(ui: &mut egui::Ui, profile: &LensProfile, settings: &mut Lens
         &mut settings.vignetting_amount,
         profile.vignetting.is_some(),
     );
-    let toggle = Toggle::new(&mut settings.corrects_fringes, "Remove color fringes");
+    let toggle = Toggle::new(&mut settings.corrects_fringes, "Remove color fringes").row();
     ui.add_enabled(profile.fringes.is_some(), toggle)
         .on_disabled_hover_text(missing);
 }

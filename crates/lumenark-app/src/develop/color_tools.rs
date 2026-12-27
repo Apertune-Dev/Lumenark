@@ -161,12 +161,13 @@ impl ColorTools {
 /// Show the settings for black and white. Returns whether they changed.
 pub fn black_white(ui: &mut egui::Ui, values: &mut BlackWhite) -> bool {
     let mut changed = false;
-    ui.horizontal(|ui| {
-        changed |= ui
-            .toggle(&mut values.enabled, "Remove color")
-            .on_hover_text("Color grading still works, for example for sepia")
-            .changed();
-        if values.enabled {
+    changed |= ui
+        .toggle(&mut values.enabled, "Remove color")
+        .on_hover_text("Color grading still works, for example for sepia")
+        .changed();
+    if values.enabled {
+        ui.horizontal(|ui| {
+            ui.label("Filter");
             egui::ComboBox::from_id_salt("black and white filter")
                 .width(76.0)
                 .selected_text(values.filter_name().unwrap_or("Custom"))
@@ -181,8 +182,8 @@ pub fn black_white(ui: &mut egui::Ui, values: &mut BlackWhite) -> bool {
                 })
                 .response
                 .on_hover_text("Like a colored filter in front of the lens");
-        }
-    });
+        });
+    }
     if values.enabled {
         for color in MixerColor::ALL {
             changed |= percentage(ui, color.name(), values.get_mut(color));

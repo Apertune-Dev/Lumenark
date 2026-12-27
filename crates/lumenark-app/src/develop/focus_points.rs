@@ -6,7 +6,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, vec2};
 use lumenark_core::{FocusArea, FocusInfo, ImageId};
 
 use crate::app::{LumenarkApp, Module};
-use crate::develop::tool_bar::{Icon, tool_button};
+use crate::develop::tool_bar::{Icon, view_button};
 use crate::screens::map::ScreenMap;
 use crate::shortcuts::ShortcutAction;
 
@@ -63,7 +63,7 @@ impl LumenarkApp {
         let shortcuts = self.settings.shortcuts.clone();
         let is_shown = self.shows_focus_points();
         let button = ui.add_enabled_ui(self.has_focus_points(), |ui| {
-            tool_button(ui, (Icon::Focus, "Focus points"), is_shown, has_name)
+            view_button(ui, (Icon::Focus, "Focus points"), is_shown, has_name)
         });
         if button
             .inner

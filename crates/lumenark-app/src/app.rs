@@ -23,6 +23,7 @@ use crate::app::paths::{
     presets_path, settings_path, settings_profiles_path, themes_path, thumbnail_path,
 };
 use crate::backup_window::BackupWindow;
+use crate::controls::{Segment, segments};
 use crate::develop::adjustments_panel::AdjustmentTools;
 use crate::develop::area_tools::SubjectTarget;
 use crate::develop::camera_jpeg::CameraJpeg;
@@ -602,7 +603,10 @@ impl LumenarkApp {
 
     /// Render the toolbar with the module switcher on the right.
     fn ui_toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        let size = egui::vec2(ui.available_width(), 30.0);
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(size, layout, |ui| {
+            ui.set_min_size(size);
             ui.heading("Lumenark")
                 .on_hover_text(concat!("Version ", env!("CARGO_PKG_VERSION")));
 
@@ -652,32 +656,36 @@ impl LumenarkApp {
                 })
                 .response
                 .on_hover_text("Menu");
-                for (module, name) in [
-                    (Module::Export, "Export"),
-                    (Module::Develop, "Develop"),
-                    (Module::Library, "Library"),
-                ] {
-                    let is_shown = self.module == module;
-                    if module != Module::Export {
-                        if ui.selectable_label(is_shown, name).clicked() {
-                            self.set_module(module);
-                        }
-                        continue;
-                    }
-                    let button = egui::Button::selectable(is_shown, name);
-                    let hint = if self.module == Module::Library {
-                        "Select the photos to export first"
-                    } else {
-                        "Open a photo first"
-                    };
-                    let is_enabled = is_shown || self.can_export();
-                    let button = ui.add_enabled(is_enabled, button);
-                    if button.on_disabled_hover_text(hint).clicked() {
-                        self.open_export();
-                    }
-                }
+                self.ui_modules(ui);
             });
         });
+    }
+
+    fn ui_modules(&mut self, ui: &mut egui::Ui) {
+        let modules = [
+            (Module::Library, "Library"),
+            (Module::Develop, "Develop"),
+            (Module::Export, "Export"),
+        ];
+        let shown = modules.map(|(module, name)| Segment {
+            name,
+            is_active: self.module == module,
+            is_enabled: module != Module::Export || self.module == module || self.can_export(),
+        });
+        let hint = if self.module == Module::Library {
+            "Select the photos to export first"
+        } else {
+            "Open a photo first"
+        };
+        for (button, (module, _)) in segments(ui, &shown).into_iter().zip(modules) {
+            if button.on_disabled_hover_text(hint).clicked() {
+                if module == Module::Export {
+                    self.open_export();
+                } else {
+                    self.set_module(module);
+                }
+            }
+        }
     }
 
     /// Use the looks, camera and lens profiles, and plugins that were restored from a backup.

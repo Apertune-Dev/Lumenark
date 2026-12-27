@@ -6,7 +6,7 @@ use lumenark_services::ImageSession;
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::mask_tools::CanvasTool;
-use crate::develop::tool_bar::{Icon, tool_button};
+use crate::develop::tool_bar::{Icon, view_button};
 use crate::library::filter::ui_stars;
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
@@ -103,7 +103,7 @@ impl LumenarkApp {
             .shortcuts
             .hint(text, ShortcutAction::ToggleFocusMode);
         let button = ui.add_enabled_ui(self.can_focus(), |ui| {
-            tool_button(ui, (Icon::WholeWindow, "Focus mode"), false, has_name)
+            view_button(ui, (Icon::WholeWindow, "Focus mode"), false, has_name)
         });
         if button
             .inner

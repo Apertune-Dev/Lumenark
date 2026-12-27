@@ -15,12 +15,15 @@ use lumenark_services::{
 };
 
 use crate::app::LumenarkApp;
+use crate::controls::rail;
 use crate::develop::mask_tools::{BrushSettings, CanvasTool};
 use crate::develop::people_tool::parts_name;
 use crate::develop::tabs::DevelopTab;
 use crate::shortcuts::ShortcutAction;
 use crate::toggle::ToggleUi;
 
+/// Room for the names of sliders.
+const LABEL_WIDTH: f32 = 104.0;
 const BLEND_MODES: [BlendMode; 13] = [
     BlendMode::Normal,
     BlendMode::Multiply,
@@ -324,7 +327,9 @@ impl LumenarkApp {
             .show(ui, |ui| {
                 let order = self.selection.shown_order(&layers);
                 self.ui_layer_rows(ui, &layers, &order, 0.0);
-                ui.separator();
+                if !layers.is_empty() {
+                    ui.separator();
+                }
 
                 // Everything that is not in a layer. It cannot be moved or deleted.
                 ui.horizontal(|ui| {
@@ -988,10 +993,16 @@ impl LumenarkApp {
 /// A slider from 0 to 1. Returns the new value if the user changed it.
 pub(crate) fn slider(ui: &mut egui::Ui, name: &str, mut value: f32) -> Option<f32> {
     ui.horizontal(|ui| {
-        ui.label(name);
-        ui.add(egui::Slider::new(&mut value, 0.0..=1.0).step_by(0.01))
-            .changed()
-            .then_some(value)
+        let size = egui::vec2(LABEL_WIDTH, ui.spacing().interact_size.y);
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(size, layout, |ui| {
+            ui.set_min_width(LABEL_WIDTH);
+            ui.label(name);
+        });
+        let is_changed = rail(ui, &mut value, 0.0..=1.0, 0.01, |value| {
+            format!("{value:.2}")
+        });
+        is_changed.then_some(value)
     })
     .inner
 }

@@ -6,6 +6,8 @@ use eframe::egui::{
     Visuals, Widget, WidgetAtom, WidgetInfo, lerp, pos2, vec2, widget_style,
 };
 
+use crate::controls::ROW_WIDTH;
+
 /// Width of a switch, compared with its height.
 const WIDTH: f32 = 1.75;
 /// Space between the knob and the border, compared with the height.
@@ -17,6 +19,7 @@ pub struct Toggle<'a> {
     is_on: &'a mut bool,
     atoms: Atoms<'a>,
     is_mixed: bool,
+    is_row: bool,
 }
 
 impl<'a> Toggle<'a> {
@@ -25,7 +28,14 @@ impl<'a> Toggle<'a> {
             is_on,
             atoms: text.into_atoms(),
             is_mixed: false,
+            is_row: false,
         }
+    }
+
+    /// Use the whole width, with the text at the start and the switch at the end.
+    pub fn row(mut self) -> Self {
+        self.is_row = true;
+        self
     }
 
     /// Show that the value differs between several things. A click still changes it.
@@ -41,18 +51,27 @@ impl Widget for Toggle<'_> {
             is_on,
             mut atoms,
             is_mixed,
+            is_row,
         } = self;
         // Everything around the switch is the same as for a check box.
         let id = ui.next_auto_id();
         let widget_style::CheckboxStyle {
             atom_layout,
-            checkbox_size: height,
+            checkbox_size,
             ..
         } = ui.widget_style(id, &Default::default());
-        let least = vec2(0.0, atom_layout.min_size.y.max(height));
+        let height = checkbox_size * 1.15;
+        let mut least = vec2(0.0, atom_layout.min_size.y.max(height));
         let text = atoms.text().map(String::from).unwrap_or_default();
         let place = IdSalt::new("toggle");
-        atoms.push_left(Atom::custom(place, vec2(height * WIDTH, least.y)));
+        let switch = Atom::custom(place, vec2(height * WIDTH, least.y));
+        if is_row {
+            least = vec2(ui.available_width().min(ROW_WIDTH), least.y + 4.0);
+            atoms.push_right(Atom::grow());
+            atoms.push_right(switch);
+        } else {
+            atoms.push_left(switch);
+        }
         let layout = WidgetAtom::new(atoms).sense(Sense::click());
         let mut prepared = atom_layout.apply(layout).min_size(least).allocate(ui);
         if prepared.response.clicked() {
@@ -129,13 +148,18 @@ fn colors(visuals: &Visuals, share: f32) -> [Color32; 3] {
 
 /// Adds switches to a part of the user interface.
 pub trait ToggleUi {
-    /// Show a switch with a text next to it.
+    /// Show a switch with a text. Below each other, the switches are at the end of the row.
     fn toggle<'a>(&mut self, is_on: &'a mut bool, text: impl IntoAtoms<'a>) -> Response;
 }
 
 impl ToggleUi for Ui {
     fn toggle<'a>(&mut self, is_on: &'a mut bool, text: impl IntoAtoms<'a>) -> Response {
-        self.add(Toggle::new(is_on, text))
+        let toggle = Toggle::new(is_on, text);
+        if self.layout().is_horizontal() {
+            self.add(toggle)
+        } else {
+            self.add(toggle.row())
+        }
     }
 }
 
@@ -190,6 +214,39 @@ mod tests {
         }
         // Only a click changes it.
         assert!(!show(&ctx, &mut is_on, false, Vec::new()).1);
+    }
+
+    #[test]
+    fn test_rows_use_the_whole_width() {
+        let ctx = Context::default();
+        let mut is_on = false;
+        let mut show = |events| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(300.0))),
+                events,
+                ..Default::default()
+            };
+            let mut rect = Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                let space = ui.available_width();
+                rect = ui.toggle(&mut is_on, "Name").rect;
+                assert!((rect.width() - space).abs() < 1.0);
+            });
+            output.textures_delta.clear();
+            (rect, is_on)
+        };
+        let (rect, _) = show(Vec::new());
+        // The switch at the end, the text, and the space between them.
+        for (x, expected) in [
+            (rect.right() - 5.0, true),
+            (rect.left() + 5.0, false),
+            (rect.center().x, true),
+        ] {
+            for events in click(pos2(x, rect.center().y)) {
+                show(events);
+            }
+            assert_eq!(show(Vec::new()).1, expected);
+        }
     }
 
     #[test]

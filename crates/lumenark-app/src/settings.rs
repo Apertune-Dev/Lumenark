@@ -24,6 +24,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
 use crate::app::Module;
+use crate::controls::choice_row;
 use crate::develop::histogram::HistogramStyle;
 use crate::develop::tabs::DevelopTab;
 use crate::import::ImportSettings;
@@ -450,12 +451,9 @@ pub(crate) fn ui_watermark_fields(ui: &mut egui::Ui, id: &str, config: &mut Wate
         ui.label("Opacity");
         ui.add(egui::Slider::new(&mut config.opacity, 0.0..=1.0));
     });
-    ui.horizontal(|ui| {
-        ui.label("Color");
-        for color in [WatermarkColor::White, WatermarkColor::Black] {
-            ui.selectable_value(&mut config.color, color, color.name());
-        }
-    });
+    let choices = [WatermarkColor::White, WatermarkColor::Black];
+    let choices = choices.map(|color| (color, color.name()));
+    choice_row(ui, "Color", &mut config.color, &choices);
 }
 
 /// Layers above the settings of the selected one.
