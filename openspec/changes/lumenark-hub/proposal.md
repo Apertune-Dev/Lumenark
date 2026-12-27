@@ -38,6 +38,9 @@ and usable offline.
   supports it (H3). Visitors of galleries: *View*, *Comment*, or *Comment and rate*, and never *Edit*
 - **Files (decided by the user).** Shared projects send the original files by default. Whoever shares sees this in the dialog
   and can choose previews instead. Galleries only get reduced pictures, with the watermark if one is set
+- **Received files are kept (decided by the user).** They have no expiration. Only if the owner turns on *Delete files for
+  everyone* does removing a photo also delete the received files on other computers. Whoever has no access any more can
+  delete what they received
 - **Encryption (decided by the user).** HTTPS only, except for a Hub on the same computer
 - **Changes in the Hub (decided by the user).** They are written as a proposal for the Hub's repository
 - **Off means off.** While the switch is off, Lumenark makes no connection to the Hub and shows no Hub functions
@@ -67,7 +70,7 @@ The Hub was checked at version `4d38b7a`. These points cannot be solved in Lumen
 | H5 | Members are not told when a file was requested or is ready | Fast delivery of photos |
 | H6 | A replaced gallery photo keeps its address, which browsers store for a year | Updating published photos |
 | H7 | The recovery code works once, and there is no way to get another | Losing all computers a second time |
-| H8 | Received files must be deleted after 30 days at most, and after 1 day by default | Editing with originals for longer, and offline |
+| H8 | Received files must be deleted after 30 days at most, and there is no setting for deleting them for everyone | Keeping originals, and *Delete files for everyone* |
 
 Without them, galleries work (slowly for many photos), and so do projects on several computers of **one** person.
 

@@ -177,7 +177,7 @@ updated, and its edits cannot be changed until then, so that newer work is never
 ### Removed photos
 
 The Hub's specification says what happens when a member deletes a photo: the others keep the photo in the project, no file
-is deleted, and its shared edits and metadata are reset. The app does the reset as a step in the history with the name of
+is deleted unless *Delete files for everyone* is on, and its shared edits and metadata are reset. The app does the reset as a step in the history with the name of
 the member, so that nobody loses their own work, and offers to remove the photo here as well.
 
 ### Conflicts
@@ -212,10 +212,16 @@ Members answer requests in the background while the app is open, one file at a t
 but the Hub does not assign one. The app waits for a random time up to 5 seconds and asks again before it uploads.
 
 Files from others are in a folder of their own (`shared/<project>` in the data folder), and never next to the user's
-photos. They are copies, so ADR-036 does not apply. They are removed when the project is left, or after the time that
-the project sets (ADR-011 of the Hub), and requested again when they are needed. With originals the app sets the longest
-time, 30 days, and `null` (as long as somebody is a member) as soon as the Hub allows it (H8). A file is not removed while its
-photo has changes that were not sent. Photos that the user added are never deleted.
+photos. They are copies, so ADR-036 does not apply. They have no expiration. The app only deletes them in these cases:
+
+- *Delete files for everyone* is on in the project, and a member with edit rights removes a photo. The Hub marks that change
+  with `delete_files`. The mark counts, and not the present setting, so turning it on later does not delete anything for
+  earlier changes
+- The user has no access any more, and chooses to delete what they received. The app offers this, and never does it alone.
+  It relies on the answer `membership_ended`. A missing connection, `401`, or `404` is not a proof of it
+
+Files go to the trash of the system, and not while their photo has changes that were not sent. Photos that the user added are
+never deleted by others, also not with *Delete files for everyone*. Until the Hub has H8, the app ignores its expiration.
 
 ### Joining
 
@@ -226,9 +232,9 @@ requested. The user's version and its edits stay as they are.
 
 | Action | Here | Others |
 |---|---|---|
-| Stop sharing (owner) | Becomes a normal project with everything in it | Told on the next sync. Their copies follow the rules above |
+| Stop sharing (owner) | Becomes a normal project with everything in it | Told on the next sync. They keep their copies, and can delete them |
 | Leave (member) | The user chooses: keep as a normal project, or remove what came from others | Nothing changes |
-| Remove a member (owner) | — | No access from then on. What they already received cannot be taken back, and the dialog says so |
+| Remove a member (owner) | — | No access from then on. They keep what they received, and can delete it. The dialog says so |
 
 The Hub has no request for a member to leave (only the owner can remove keys), so the app stops the sync locally and
 asks the owner to remove the key. This is added to H1.
@@ -257,7 +263,7 @@ The complete proposal is the change `desktop-client-support`, written for the re
 | H5 | Requested files are only listed in a pull, and only the requester sees when one is ready, by asking | Events `file_requested` and `file_ready`. Also one for new feedback in galleries |
 | H6 | `/s/{token}/renditions/{id}.jpeg` with `immutable` for a year | Part of the hash in the address |
 | H7 | `POST /recover` uses the code up and only returns the ID of the key | Return a new recovery code, and let a connected computer create one |
-| H8 | `file_cache_ttl_seconds` is between 60 seconds and 30 days, 1 day by default | Allow keeping files as long as somebody is a member |
+| H8 | `file_cache_ttl_seconds` is between 60 seconds and 30 days, 1 day by default | No expiration, a setting `propagate_file_deletion` (off by default), `delete_files` in changes, and `membership_ended` for former members |
 
 Smaller ones that can wait: list and rename collections, change the metadata of a photo, an ID from the client for
 photos so that creating them can be repeated, and compacting the log.

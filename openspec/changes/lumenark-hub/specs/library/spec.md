@@ -100,9 +100,36 @@ Photos that are added to a shared project SHALL be shared, no matter how they we
 - **THEN** the other members SHALL keep the photo and its file, and be told who removed it
 - **AND** its shared edits and metadata SHALL be reset as a step in the history, which they SHALL be able to take back
 
+#### Scenario: Remove a photo with files for everyone
+- **WHEN** "Delete files for everyone" is on, and a member with edit rights removes a photo
+- **THEN** the files of it that other members received SHALL be moved to the trash of their system
+- **AND** the photo of the member who added it SHALL NOT be deleted from their library or disk
+
 #### Scenario: Remove a photo that somebody else removed
 - **WHEN** a photo was removed by another member
 - **THEN** the application SHALL offer to remove it here as well
+
+### Requirement: Received Files Are Kept
+
+The application SHALL keep files that it received from others, without an expiration. It SHALL only delete them for a change of
+another member if the owner turned on "Delete files for everyone", which SHALL be off by default. Deleting a file on one
+computer SHALL otherwise never delete it on another.
+
+#### Scenario: File is deleted on one computer
+- **WHEN** a member deletes a received file, and "Delete files for everyone" is off
+- **THEN** the file SHALL stay on all other computers
+
+#### Scenario: Setting is turned on later
+- **WHEN** the owner turns on "Delete files for everyone" after photos were removed
+- **THEN** the files of those photos SHALL be kept
+
+#### Scenario: Access has ended
+- **WHEN** the Hub confirms that the user has no access to a project any more
+- **THEN** the application SHALL keep the received files and offer to delete them
+
+#### Scenario: Hub cannot be reached
+- **WHEN** the Hub does not answer or does not know the project
+- **THEN** the application SHALL NOT treat it as the end of access
 
 ### Requirement: Originals and Previews
 
