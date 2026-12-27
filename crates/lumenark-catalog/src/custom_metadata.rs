@@ -1,6 +1,6 @@
 //! Stable custom-field definitions, normalized variant values, and metadata templates.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use lumenark_core::{
     CustomFieldDefinition, CustomFieldId, CustomFieldScope, CustomFieldType,
@@ -336,6 +336,42 @@ impl Catalog {
             values.insert(CustomFieldId(id), value);
         }
         Ok(values)
+    }
+
+    /// Read the values of all variants that have any.
+    pub fn all_custom_field_values(
+        &self,
+    ) -> Result<HashMap<ImageId, CustomFieldValues>, CatalogError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT image_id, field_id, value FROM custom_field_values")?;
+        let mut rows = statement.query([])?;
+        let mut values: HashMap<ImageId, CustomFieldValues> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let parse = |text: &str| Uuid::parse_str(text).map_err(invalid_text);
+            let image = ImageId(parse(row.get_ref(0)?.as_str().map_err(invalid_text)?)?);
+            let field = CustomFieldId(parse(row.get_ref(1)?.as_str().map_err(invalid_text)?)?);
+            values.entry(image).or_default().insert(field, row.get(2)?);
+        }
+        Ok(values)
+    }
+
+    /// The fields that [`Self::delete_custom_field`] can delete, because nothing ever used them.
+    pub fn deletable_custom_fields(&self) -> Result<HashSet<CustomFieldId>, CatalogError> {
+        let mut statement = self.conn.prepare(
+            "SELECT id FROM custom_field_definitions AS field
+             WHERE reference_guard = 0
+                 AND NOT EXISTS
+                     (SELECT 1 FROM custom_field_values WHERE field_id = field.id)
+                 AND NOT EXISTS
+                     (SELECT 1 FROM custom_metadata_template_values WHERE field_id = field.id)",
+        )?;
+        let ids = statement.query_map([], |row| row.get::<_, String>(0))?;
+        ids.map(|id| {
+            let id = Uuid::parse_str(&id?).map_err(invalid_text)?;
+            Ok(CustomFieldId(id))
+        })
+        .collect()
     }
 
     pub fn create_custom_template(

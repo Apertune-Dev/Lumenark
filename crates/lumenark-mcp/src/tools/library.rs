@@ -8,7 +8,6 @@ use lumenark_core::{
 };
 use lumenark_services::{
     custom_field_definitions, custom_metadata_projection, parse_library_query,
-    set_custom_field_values,
 };
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::{ErrorData, tool, tool_router};
@@ -258,7 +257,7 @@ impl LumenarkMcp {
                 }
                 let result = {
                     let catalog = &state.catalog;
-                    set_custom_field_values(catalog, &updates)
+                    state.library.set_custom_values(catalog, &updates)
                 };
                 let report = track_service(state, result, |report| !report.changes.is_empty())?;
                 let changed = report.changes.len();

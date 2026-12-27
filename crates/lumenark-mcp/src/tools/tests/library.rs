@@ -5,7 +5,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use lumenark_catalog::AuditOutcome;
-use lumenark_core::{CameraInfo, CustomFieldDefinition, CustomFieldId, Layer};
+use lumenark_core::{CameraInfo, CustomFieldDefinition, CustomFieldId, Layer, PhotoFilter, Place};
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use serde_json::Value;
 
@@ -477,6 +477,16 @@ fn custom_metadata_tools_round_trip_and_audit_partial_failures() {
                 .unwrap_or_default()
                 .contains("Acme")
         );
+    }
+
+    // The search uses the new value at once.
+    {
+        let state = server.lock_state().unwrap();
+        let filter = PhotoFilter {
+            text: "acme".into(),
+            ..PhotoFilter::default()
+        };
+        assert_eq!(state.library.photos(Place::AllPhotos, &filter), [image_id]);
     }
 
     let Json(noop) = server

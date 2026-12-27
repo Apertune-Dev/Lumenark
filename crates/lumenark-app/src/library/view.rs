@@ -21,6 +21,7 @@ use crate::library::pairs::PairQuestion;
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::loupe::NOT_FOR_VIDEOS;
 use crate::library::view::removing::retain_pending_removals;
+use crate::settings::custom_fields::CustomFieldEditor;
 use crate::tasks::TaskResult;
 use crate::thumbnail_textures::ThumbnailTextures;
 
@@ -105,6 +106,7 @@ pub(crate) struct LibraryView {
     /// Number of missing photos in the current place that match the filter.
     pub(crate) missing_count: usize,
     pub(crate) descriptions: DescriptionEditor,
+    pub(crate) custom_field_editor: CustomFieldEditor,
     /// The comment thread of one selected photo.
     pub(crate) comments: CommentEditor,
     /// The smart folder whose rule is shown in the filter bar.
@@ -294,6 +296,7 @@ impl LibraryView {
             shows_only_missing: false,
             missing_count: 0,
             descriptions: DescriptionEditor::default(),
+            custom_field_editor: CustomFieldEditor::default(),
             comments: CommentEditor::default(),
             edited_rule: None,
             project_settings_dialog: None,
@@ -338,6 +341,7 @@ impl LibraryView {
         self.keywords = Rc::new(NodeTree::of_keywords(&self.library));
         self.keyword_editor.invalidate();
         self.descriptions.invalidate();
+        self.custom_field_editor.invalidate();
         self.comments.invalidate();
         let edited = self.edited_rule.map(Place::Folder);
         if edited.is_some_and(|place| self.library.rule_of(place).is_none()) {

@@ -81,6 +81,33 @@ cleared values. Template references SHALL survive field renames.
 - **THEN** the template SHALL continue to reference the same stable field ID
 - **THEN** applying the template SHALL use the renamed definition
 
+### Requirement: Custom Fields in the Application
+
+The settings SHALL have a list of the custom fields of the library, where the user can create, rename, and delete them.
+The Library SHALL show the fields with the other metadata of the selected photos, and change them for all of these
+photos.
+
+#### Scenario: Create a field
+- **WHEN** the user adds a field with a new name
+- **THEN** it SHALL appear next to the selected photos at once
+- **WHEN** the name is used already
+- **THEN** the reason SHALL be shown, and the text that the user typed SHALL stay
+
+#### Scenario: Field that is used
+- **WHEN** photos or templates use a field, or did once
+- **THEN** the list SHALL show how many photos have a value, and SHALL only offer to rename the field
+
+#### Scenario: Several photos
+- **WHEN** the selected photos have different values
+- **THEN** the field SHALL say so instead of showing one of them
+- **WHEN** the user changes a field that several of the photos have a different value for
+- **THEN** the application SHALL ask first
+- **THEN** the change SHALL be one step that can be undone
+
+#### Scenario: Remove a value
+- **WHEN** the user empties a field
+- **THEN** photos with a value SHALL remember that it was removed, and photos without one SHALL NOT change
+
 ### Requirement: Custom Field Search
 
 The application-workflows phase SHALL include custom values in Unicode-aware case-insensitive
@@ -89,3 +116,4 @@ search, filters, and smart-folder rules using stable field IDs for field-specifi
 #### Scenario: Unicode search
 - **WHEN** a user searches for a Unicode value or field name with different letter casing
 - **THEN** matching variants SHALL be found without losing the original text
+- **THEN** the name of a field SHALL only find variants with a value in it

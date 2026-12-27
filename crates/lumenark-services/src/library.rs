@@ -1,7 +1,7 @@
 //! The photo library: which photos are shown, and how they are organized.
 //!
 //! [`Library`] is here, with ratings, flags, and descriptions. More of what it does is in [`contents`],
-//! [`folders`], and [`keywords`], and [`changes`] is about undoing it. Other modules work with many
+//! [`folders`], [`keywords`], and [`custom_fields`], and [`changes`] is about undoing it. Other modules work with many
 //! photos at once, such as [`pairs`] of RAW and JPEG files, [`similar_photos`], and
 //! [`missing_files`]. Ratings and other metadata in files are in [`crate::metadata`], and adding
 //! photos in [`crate::import`].
@@ -16,6 +16,7 @@ use lumenark_core::{
 };
 
 use crate::error::ServiceError;
+use crate::library::custom_fields::CustomFields;
 use crate::library::steps::{Steps, description_changes};
 
 pub(crate) mod camera_jpeg;
@@ -23,6 +24,7 @@ mod capture_time;
 mod changes;
 mod comments;
 mod contents;
+mod custom_fields;
 mod folders;
 mod keywords;
 mod missing_files;
@@ -65,6 +67,7 @@ pub struct Library {
     contents: HashMap<FolderId, HashSet<ImageId>>,
     keywords: Vec<Keyword>,
     keyword_contents: HashMap<KeywordId, HashSet<ImageId>>,
+    custom_fields: CustomFields,
     steps: Steps,
 }
 
@@ -82,6 +85,7 @@ impl Library {
             contents: catalog.folder_contents()?,
             keywords: catalog.keywords()?,
             keyword_contents: catalog.keyword_contents()?,
+            custom_fields: CustomFields::read(catalog)?,
             steps: Steps::default(),
         };
         library.sort();

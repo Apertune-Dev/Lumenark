@@ -593,7 +593,7 @@ impl LumenarkApp {
             return;
         }
         if definitions.is_empty() {
-            ui.weak("No custom fields are defined in this catalog.");
+            ui.weak("There are no custom fields yet. You can add them in Settings, on the page Metadata.");
             return;
         }
         ui.horizontal(|ui| {
@@ -611,8 +611,7 @@ impl LumenarkApp {
                 for definition in &definitions {
                     let id = definition.id;
                     let mut selected = metadata.custom_fields.fields.contains(&id);
-                    let label = format!("{} ({})", definition.name, definition.namespace);
-                    if ui.toggle(&mut selected, label).changed() {
+                    if ui.toggle(&mut selected, definition.label()).changed() {
                         if selected {
                             metadata.custom_fields.fields.insert(id);
                         } else {

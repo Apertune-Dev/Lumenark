@@ -34,6 +34,7 @@ impl Library {
                 self.folders = catalog.folders()?;
                 self.keywords = catalog.keywords()?;
             }
+            self.custom_fields.read_photos(catalog, &step.changed)?;
             self.contents = catalog.folder_contents()?;
             self.keyword_contents = catalog.keyword_contents()?;
         } else {

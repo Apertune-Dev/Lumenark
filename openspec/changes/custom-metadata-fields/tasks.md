@@ -17,10 +17,12 @@
 
 ## Phase 2 — application workflows
 
-- [ ] Add Library/custom-value loading and batch editor integration with the existing undo stack.
+- [x] Add Library/custom-value loading and batch editor integration with the existing undo stack.
 - [ ] Add definition/template rename and delete operations to the existing session undo model, including UI refreshes when no photo value changes.
 - [ ] Add multiple-template UI and import-preset references using stable template/field IDs.
-- [ ] Add Unicode custom-value search, filters, and smart-folder rules.
+- [x] Add a page to create, rename, and delete fields, and edit their values next to the photos.
+- [x] Find custom values and field names with the Unicode text search, also in smart folders and over MCP.
+- [ ] Add filters and smart-folder rules for one specific field.
 - [ ] Test batch partial failure in the UI workflow, Unicode search, template application, and session undo/redo.
 
 ## Phase 3 — interchange

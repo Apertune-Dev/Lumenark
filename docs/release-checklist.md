@@ -153,6 +153,8 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 
 - [ ] The first start with a library from the previous release creates a backup "Before an update", and the previous
       release can open that backup
+- [ ] **Custom fields…** below the metadata of a photo: add a field, fill it in for several photos, find them with the
+      search, and undo it
 - [ ] **Catalog backup…** creates a backup, and restoring it brings back the library
 - [ ] Shortcuts work as shown in **Settings…**, with Cmd in place of Ctrl on macOS
 
