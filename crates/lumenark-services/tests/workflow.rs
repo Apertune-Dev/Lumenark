@@ -11,8 +11,8 @@ use lumenark_core::{
     Adjustments, CameraProfile, ColorSpace, CommentId, CustomFieldDefinition,
     CustomFieldValueUpdate, CustomMetadataSelection, DescriptionTemplate, EditGraph,
     ExportMetadata, Layer, LensProfile, Mask, MaskCombine, MaskComponent, MaskShape,
-    MetadataChoice, MetadataParts, MixerColor, OutputSharpening, PhotoComment, ResizeTarget,
-    SharpenPreset,
+    MetadataChoice, MetadataParts, MixerColor, OutputSharpening, PhotoComment, RepairKind,
+    ResizeTarget, SharpenPreset,
 };
 use lumenark_image::ImageError;
 use lumenark_services::{
@@ -21,7 +21,8 @@ use lumenark_services::{
     LookLibrary, OutputColor, OverwritePolicy, ProfileCheck, Renderer, RepairCopyJob,
     RepairSettings, ServiceError, SidecarNaming, add_found_repairs, add_layer, add_repair,
     clear_repairs, export_image, export_image_with_policy, finish_repair_copy, load_photo,
-    move_repair_source, open_image, open_loaded, reimport_sidecars, remove_repair, write_sidecars,
+    move_repair_source, open_image, open_loaded, reimport_sidecars, remove_repair,
+    set_repair_settings, write_sidecars,
 };
 
 const OPTIONS: EncodeOptions = EncodeOptions {
@@ -777,6 +778,68 @@ fn colors_picked_and_graded_are_saved_and_exported() {
     assert!((0..3).all(|i| unchanged[i].abs_diff(red[i]) <= 1));
     let [r, _, b, _] = exported.get_pixel(25, 5).0;
     assert!(r > 135 && b < 120, "{r} {b}");
+}
+
+#[test]
+fn red_eyes_are_saved_and_exported_but_not_copied() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("flash.png");
+    let skin = Rgba([225, 175, 150, 255]);
+    let photo = RgbaImage::from_fn(200, 100, |x, y| {
+        let is_pupil = (x as f32 - 60.0).hypot(y as f32 - 40.0) < 4.0;
+        if is_pupil {
+            Rgba([200, 50, 50, 255])
+        } else {
+            skin
+        }
+    });
+    photo.save(&path).unwrap();
+    let catalog = Catalog::in_memory().unwrap();
+    let mut session = open_image(Some(&catalog), &Renderer::cpu(), &path).unwrap();
+    let red_eye = RepairSettings {
+        kind: RepairKind::RedEye,
+        radius: 0.05,
+        ..RepairSettings::default()
+    };
+    add_repair(&mut session, &[[0.3, 0.4]], red_eye).unwrap();
+    assert_eq!(session.graph().repairs[0].offset, [0.0, 0.0]);
+    // Nothing to show or to move, and the place in other photos is another one.
+    assert!(session.repair_places().unwrap()[0].source.is_empty());
+    move_repair_source(&mut session, 0, [0.9, 0.9]).unwrap();
+    assert_eq!(session.graph().repairs[0].offset, [0.0, 0.0]);
+    assert!(CopiedRepairs::from_session(&session).is_none());
+    session.finish_step();
+    session.save(&catalog).unwrap();
+
+    let mut reopened = open_image(Some(&catalog), &Renderer::cpu(), &path).unwrap();
+    assert_eq!(reopened.graph().repairs[0].kind, RepairKind::RedEye);
+    let output = dir.path().join("corrected.png");
+    export_image(
+        Some(&catalog),
+        &Renderer::cpu(),
+        &reopened,
+        &output,
+        OPTIONS,
+    )
+    .unwrap();
+    let result = image::open(&output).unwrap().to_rgba8();
+    let pupil = result.get_pixel(60, 40);
+    assert!(
+        pupil[0] < 40 && pupil[0].abs_diff(pupil[1]) <= 1,
+        "{pupil:?}"
+    );
+    assert_eq!(result.get_pixel(67, 40), &skin);
+
+    // Another kind needs a source, and back again.
+    let heal = RepairSettings {
+        kind: RepairKind::Heal,
+        ..red_eye
+    };
+    set_repair_settings(&mut reopened, 0, heal).unwrap();
+    assert_ne!(reopened.graph().repairs[0].offset, [0.0, 0.0]);
+    assert!(CopiedRepairs::from_session(&reopened).is_some());
+    set_repair_settings(&mut reopened, 0, red_eye).unwrap();
+    assert_eq!(reopened.graph().repairs[0].offset, [0.0, 0.0]);
 }
 
 #[test]

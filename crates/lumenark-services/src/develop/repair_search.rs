@@ -1,5 +1,5 @@
-//! Repairs that the app places by itself: copied from another photo, on dust, or on blemishes of
-//! skin.
+//! Repairs that the app places by itself: copied from another photo, on dust, on blemishes of
+//! skin, or on red eyes.
 //!
 //! Dust is on the sensor, so it is at the same place in many photos, however the camera was
 //! held. What replaces it is chosen for each photo again. That takes a while, so all of it can
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use lumenark_catalog::{Catalog, HistorySave};
 use lumenark_core::{ImageId, LensCorrection, Repair, RepairKind};
 use lumenark_image::{Orientation, Photo, Renderer, decode_image, validate_lens_correction};
-use lumenark_people::{MASK_SIDE, People};
+use lumenark_people::{Circle, MASK_SIDE, People};
 use tracing::warn;
 
 use crate::develop::history::History;
@@ -26,7 +26,8 @@ pub struct CopiedRepairs {
 }
 
 impl CopiedRepairs {
-    /// `None` if there are no repairs.
+    /// `None` if there are none. Red eyes are left out, because they are at another place in every
+    /// photo.
     pub fn from_session(session: &ImageSession) -> Option<Self> {
         let orientation = session.metadata.orientation();
         let size = session.photo_size();
@@ -35,7 +36,9 @@ impl CopiedRepairs {
             radius: repair.radius * width_ratio(orientation, size),
             ..repair.clone()
         };
-        let repairs: Vec<_> = session.graph.repairs.iter().map(to_sensor).collect();
+        let repairs = session.graph.repairs.iter();
+        let repairs = repairs.filter(|repair| repair.kind.has_source());
+        let repairs: Vec<_> = repairs.map(to_sensor).collect();
         (!repairs.is_empty()).then_some(Self { repairs })
     }
 
@@ -116,6 +119,8 @@ enum Wanted {
     Dust(f32),
     /// The same, and how the photo is turned.
     Blemishes(f32, u8),
+    /// How the photo is turned.
+    RedEyes(u8),
 }
 
 /// Finds repairs for the open photo, which can run on another thread.
@@ -142,24 +147,48 @@ impl RepairSearch {
                 let wanted = self.blemishes(sensitivity, quarter_turns)?;
                 FoundRepairs::new(&self.photo, &wanted, &self.existing)
             }
+            Wanted::RedEyes(quarter_turns) => {
+                let wanted = self.red_eyes(quarter_turns)?;
+                FoundRepairs::new(&self.photo, &wanted, &self.existing)
+            }
         })
+    }
+
+    /// The people in the photo.
+    fn people(&self, turns: u8) -> Result<People, ServiceError> {
+        let image = self
+            .photo
+            .corrected(&self.lens, &self.existing, MASK_SIDE)?;
+        let people = People::find(&image, turns)?;
+        if people.is_empty() {
+            return Err(ServiceError::NoFaces);
+        }
+        Ok(people)
     }
 
     /// Repairs for the spots on all faces, without a source.
     fn blemishes(&self, sensitivity: f32, turns: u8) -> Result<Vec<Repair>, ServiceError> {
-        let Self { photo, lens, .. } = self;
-        let people = People::find(&photo.corrected(lens, &self.existing, MASK_SIDE)?, turns)?;
-        if people.is_empty() {
-            return Err(ServiceError::NoFaces);
-        }
-        let image = photo.corrected(lens, &self.existing, people.blemish_side())?;
+        let people = self.people(turns)?;
+        let side = people.blemish_side();
+        let image = self.photo.corrected(&self.lens, &self.existing, side)?;
+        self.repairs(RepairKind::Heal, people.blemishes(&image, sensitivity))
+    }
+
+    fn red_eyes(&self, turns: u8) -> Result<Vec<Repair>, ServiceError> {
+        let people = self.people(turns)?;
+        // Eyes of groups are small.
+        let side = people.blemish_side();
+        let image = self.photo.corrected(&self.lens, &self.existing, side)?;
+        self.repairs(RepairKind::RedEye, people.red_eyes(&image))
+    }
+
+    fn repairs(&self, kind: RepairKind, places: Vec<Circle>) -> Result<Vec<Repair>, ServiceError> {
         let range = Repair::RADIUS_RANGE;
-        let spots = people.blemishes(&image, sensitivity).into_iter();
-        let repairs = spots.map(|spot| {
+        let repairs = places.into_iter().map(|place| {
             Ok(Repair {
-                kind: RepairKind::Heal,
-                points: vec![photo.original_position(spot.center, lens)?],
-                radius: spot.radius.clamp(*range.start(), *range.end()),
+                kind,
+                points: vec![self.photo.original_position(place.center, &self.lens)?],
+                radius: place.radius.clamp(*range.start(), *range.end()),
                 softness: Repair::DEFAULT_SOFTNESS,
                 offset: [0.0, 0.0],
             })
@@ -187,6 +216,11 @@ impl ImageSession {
     pub fn blemish_search(&self, sensitivity: f32) -> RepairSearch {
         let turns = self.graph.geometry.quarter_turns;
         self.repair_search(Wanted::Blemishes(sensitivity, turns))
+    }
+
+    /// Prepare to find eyes that are red from a flash.
+    pub fn red_eye_search(&self) -> RepairSearch {
+        self.repair_search(Wanted::RedEyes(self.graph.geometry.quarter_turns))
     }
 
     fn repair_search(&self, wanted: Wanted) -> RepairSearch {

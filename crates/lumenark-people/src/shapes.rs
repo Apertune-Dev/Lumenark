@@ -100,17 +100,23 @@ impl Face {
         }
     }
 
-    /// Only what the eyelids do not cover.
-    pub fn irises(&self, canvas: &mut Canvas) {
-        for (eye, [center, around @ ..]) in EYES.into_iter().zip(IRISES) {
-            let eye = self.outline(eye);
+    /// The center and the radius of both irises, also below the eyelids.
+    pub fn iris_circles(&self) -> [([f32; 2], f32); 2] {
+        IRISES.map(|[center, around @ ..]| {
             let [x, y] = self.points[center];
             let distances = around.map(|number| {
                 let [a, b] = self.points[number];
                 (a - x).hypot(b - y)
             });
             // Eyelids can move some of the points closer.
-            let radius = distances.into_iter().fold(0.0, f32::max);
+            ([x, y], distances.into_iter().fold(0.0, f32::max))
+        })
+    }
+
+    /// Only what the eyelids do not cover.
+    pub fn irises(&self, canvas: &mut Canvas) {
+        for (eye, ([x, y], radius)) in EYES.into_iter().zip(self.iris_circles()) {
+            let eye = self.outline(eye);
             let is_inside = |place: [f32; 2]| {
                 (place[0] - x).hypot(place[1] - y) <= radius && contains(&eye, place)
             };

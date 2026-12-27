@@ -14,6 +14,7 @@ mod crop;
 mod faces;
 mod models;
 mod owners;
+mod red_eyes;
 mod shapes;
 mod sky;
 
@@ -26,8 +27,15 @@ use crate::faces::Face;
 use crate::owners::Owners;
 use crate::shapes::Canvas;
 
-pub use crate::blemishes::Blemish;
 pub use crate::sky::find_sky;
+
+/// A round place, such as a blemish or an eye. Both values are fractions of the photo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Circle {
+    pub center: [f32; 2],
+    /// As a fraction of the width.
+    pub radius: f32,
+}
 
 /// Longer side of the masks.
 pub const MASK_SIDE: u32 = 1536;

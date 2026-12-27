@@ -1,4 +1,5 @@
-//! Replaces small areas of a photo with other parts of it (ADR-024).
+//! Replaces small areas of a photo with other parts of it (ADR-024), or removes red eyes there
+//! (ADR-052).
 //!
 //! The result is a patch for each repair. Renderers put these into their copy of the photo,
 //! so all edits work as if the photo had always looked like this.
@@ -12,6 +13,7 @@ use crate::color::{Rgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode, encode, multiply
 use crate::error::ImageError;
 use crate::linear_image::LinearImage;
 use crate::parallel::for_each_part;
+use crate::red_eye::without_red;
 
 /// Width of the border that is compared with the replacement, as part of the radius.
 const BORDER: f32 = 0.3;
@@ -389,7 +391,7 @@ impl Path {
         let source = Patched::new(photo, patches, &self.source().unwrap_or(self.whole));
         let difference = match repair.kind {
             RepairKind::Heal => Some(self.difference(&target, &source, &area)),
-            RepairKind::Clone => None,
+            RepairKind::Clone | RepairKind::RedEye => None,
         };
         let inner = self.radius * (1.0 - repair.softness.clamp(0.0, 1.0));
         let pixel = |tile: &Tile, x: u32, y: u32| {
@@ -403,6 +405,14 @@ impl Path {
             if distance > inner {
                 let t = (distance - inner) / (self.radius - inner);
                 strength = 1.0 - t * t * (3.0 - 2.0 * t);
+            }
+            if repair.kind == RepairKind::RedEye {
+                let [red, green, blue, alpha] = before;
+                let old = [red, green, blue];
+                let new = without_red(old);
+                let [red, green, blue] =
+                    std::array::from_fn(|i| old[i] + (new[i] - old[i]) * strength);
+                return [red, green, blue, alpha].map(f16::from_f32);
             }
             let [source_x, source_y] = self.replacement(x, y);
             let mut color = source.encoded(source_x, source_y);
@@ -777,6 +787,41 @@ mod tests {
             photo.to_rgba8().get_pixel(120, 80)
         );
         assert_eq!(result.get_pixel(80, 60), &clean(80, 60));
+    }
+
+    #[test]
+    fn test_red_eye_only_changes_red_pixels() {
+        const LAMP: Rgba<u8> = Rgba([255, 250, 250, 255]);
+        let photo = |pupil| {
+            let photo = RgbaImage::from_fn(SIZE[0], SIZE[1], |x, y| {
+                let distance = (x as f32 + 0.5 - 60.0).hypot(y as f32 + 0.5 - 60.0);
+                if (x, y) == (62, 58) {
+                    LAMP
+                } else if distance < 5.0 {
+                    pupil
+                } else {
+                    Rgba([225, 175, 150, 255])
+                }
+            });
+            LinearImage::from(photo)
+        };
+        let red = photo(Rgba([200, 50, 50, 255]));
+        let before = red.to_rgba8();
+        let result = repaired(&red, &[spot(RepairKind::RedEye, [0.0, 0.0])]);
+        for (x, y, pixel) in result.enumerate_pixels() {
+            if before.get_pixel(x, y)[1] == 50 {
+                assert!(
+                    pixel[0].abs_diff(35) <= 1 && pixel[0] == pixel[1],
+                    "{pixel:?}"
+                );
+            } else {
+                assert_eq!(pixel, before.get_pixel(x, y), "{x}, {y}");
+            }
+        }
+        // Nothing to correct.
+        let brown = photo(Rgba([110, 72, 45, 255]));
+        let same = repaired(&brown, &[spot(RepairKind::RedEye, [0.0, 0.0])]);
+        assert_eq!(same, brown.to_rgba8());
     }
 
     #[test]

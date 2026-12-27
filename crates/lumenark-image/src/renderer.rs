@@ -778,6 +778,10 @@ impl Photo {
         let mut cache = PatchCache::default();
         let mut all = repairs.to_vec();
         for repair in new {
+            if !repair.kind.has_source() {
+                all.push(repair.clone());
+                continue;
+            }
             let patches = cache.patches(photo, &all);
             if let Some(offset) = repair::find_offset(photo, &patches, repair, None) {
                 all.push(Repair {
@@ -862,6 +866,9 @@ impl Photo {
         earlier: usize,
         avoid: Option<[f32; 2]>,
     ) -> Option<[f32; 2]> {
+        if !repair.kind.has_source() {
+            return Some([0.0, 0.0]);
+        }
         let photo = self.source.image();
         let patches = {
             let mut cache = self.patches.lock().unwrap_or_else(PoisonError::into_inner);
