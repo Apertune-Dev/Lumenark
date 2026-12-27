@@ -215,7 +215,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | A Lumenark Hub was only tried on the same computer, not over the internet, behind a proxy such as nginx, or with large projects. The log of a project is never shortened, so joining an old one can take long | Before the first release |
 | The Hub 0.1.1-alpha1 does not tell the other computers of the same person that a file is needed, so they ask every 10 seconds. When it is stopped, it waits for connected apps. Both need changes there (H10 and H11 in the [design](../openspec/changes/archive/2026-12-27-lumenark-hub/design.md)) | Next version of the Hub |
 | Pictures that were taken out of a gallery, or whose link has ended, stay on the disk of the Hub. Titles and other metadata of published photos cannot be changed, and videos cannot be published | Unassigned |
-| Shared projects do not contain looks, camera profiles, and plugins, and files over 512 MB. Each version of a painted mask is sent completely, up to 32 MiB for the edits of a photo | Unassigned |
+| Shared projects do not contain looks, camera profiles, and plugins, and files over 512 MB. Each version of a painted mask is sent completely, up to 32 MiB for the edits of a photo. While edits of many megabytes are stored, the window can stop for a moment | Unassigned |
 | Layers nested in groups have no thumbnails (top-level layers and the background do) | Unassigned |
 | While cropping, a vignette is shown for the whole photo and not for the new crop | Unassigned |
 | The strength of the adjustment sliders has not been compared with real photos | Before the first release |

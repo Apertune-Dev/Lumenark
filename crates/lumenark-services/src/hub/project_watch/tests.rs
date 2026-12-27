@@ -775,6 +775,9 @@ fn test_large_painted_mask_arrives() {
     let mut layer = Layer::exposure(1.0);
     layer.mask = Some(painted(450_000));
     graph.layers.push(layer);
+    // The time to write this depends on the drive.
+    a.catalog.set_patient().unwrap();
+    b.catalog.set_patient().unwrap();
     let size = graph.to_json().unwrap().len();
     assert!(size > lumenark_hub::MAX_CHANGE_BYTES, "{size}");
     a.catalog.update_edit_graph(photo, &graph).unwrap();
