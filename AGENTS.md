@@ -10,7 +10,7 @@ It has layers like Capture One, a catalog like Lightroom Classic, an MCP server,
 ## Commands
 
 Run all four before calling a change done. CI runs the same checks
-on Linux and Windows. macOS is only checked after merging, because GitHub has few runners.
+on Linux and Windows. A workflow of its own runs the tests on macOS, which takes longer.
 
 ```bash
 cargo fmt --all -- --check

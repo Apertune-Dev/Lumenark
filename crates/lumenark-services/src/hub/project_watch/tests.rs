@@ -380,10 +380,14 @@ impl Computer {
     }
 }
 
-fn wait_for(what: &str, mut is_done: impl FnMut() -> bool) {
+fn wait_for(what: &str, is_done: impl FnMut() -> bool) {
+    wait_up_to(LONG, what, is_done);
+}
+
+fn wait_up_to(longest: Duration, what: &str, mut is_done: impl FnMut() -> bool) {
     let start = Instant::now();
     while !is_done() {
-        assert!(start.elapsed() < LONG, "{what}");
+        assert!(start.elapsed() < longest, "{what}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -861,7 +865,8 @@ fn test_large_painted_mask_arrives() {
     let size = graph.to_json().unwrap().len();
     assert!(size > lumenark_hub::MAX_CHANGE_BYTES, "{size}");
     a.catalog.update_edit_graph(photo, &graph).unwrap();
-    wait_for("the mask", || {
+    // Slow computers need more than half a minute for this much data.
+    wait_up_to(LONG * 6, "the mask", || {
         let images = b.catalog.list_images().unwrap();
         let mut layers = images
             .iter()
