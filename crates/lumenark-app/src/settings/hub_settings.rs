@@ -117,6 +117,7 @@ enum Question {
     Remove(HubComputer),
     Disconnect,
     ChangeServer,
+    NewRecoveryCode,
 }
 
 /// What the Hub answered.
@@ -127,6 +128,7 @@ pub enum HubResult {
         result: Result<Box<NewConnection>, TaskError>,
     },
     CodeCreated(Result<PairingCode, TaskError>),
+    RecoveryCodeCreated(Result<String, TaskError>),
     ComputerRemoved(Result<Vec<HubComputer>, TaskError>),
     Disconnected(Result<(), TaskError>),
     Named(Result<(), TaskError>),
@@ -146,6 +148,7 @@ pub enum SetupResultKind {
 pub(crate) struct HubPage {
     /// A request runs, so nothing can be changed. All have a time limit.
     is_busy: bool,
+    /// The answer can have a recovery code.
     is_setting_up: bool,
     port: Option<String>,
     setup: Option<SetupForm>,
@@ -185,6 +188,14 @@ impl HubPage {
             self.code = None;
         }
         self.status = Some(status);
+    }
+
+    fn show_recovery_code(&mut self, code: String) {
+        self.recovery_code = Some(RecoveryCode {
+            code,
+            is_saved: false,
+        });
+        self.has_lost_code = false;
     }
 
     fn forget_connection(&mut self) {
@@ -321,7 +332,7 @@ impl LumenarkApp {
             }
             SetupKind::Recover => {
                 "Enter your recovery code. All your other computers lose their access. The code \
-                 only works once, and you do not get a new one."
+                 only works once, and you get a new one."
             }
         });
         egui::Grid::new("hub setup").num_columns(2).show(ui, |ui| {
@@ -426,8 +437,8 @@ impl LumenarkApp {
         if self.hub.has_lost_code {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                "The answer with the recovery code was lost, and the Hub does not show it again. \
-                 Connect a second computer, so that you do not lose your access.",
+                "You have no recovery code that works, because the answer of the Hub with it was \
+                 lost. Create a new one, so that you do not lose your access.",
             );
         }
         self.ui_pairing_code(ui);
@@ -435,6 +446,13 @@ impl LumenarkApp {
             let hint = "For another person, share a project and invite them there";
             if ui.button("Add a computer").on_hover_text(hint).clicked() {
                 self.create_pairing_code(ui.ctx());
+            }
+            let hint = "If you do not find yours, or somebody else has seen it";
+            let button = egui::Button::new("New recovery code…");
+            if !self.settings.collaboration.hub.is_guest
+                && ui.add(button).on_hover_text(hint).clicked()
+            {
+                self.hub.question = Some(Question::NewRecoveryCode);
             }
             if ui.button("Refresh").clicked() {
                 self.check_hub(ui.ctx());
@@ -506,7 +524,7 @@ impl LumenarkApp {
                 );
                 if computers == Some(1) {
                     text += " It is the only computer with access, so you can only get back with \
-                             the recovery code, if you have not used it yet.";
+                             the recovery code.";
                 }
                 ui_confirm(ctx, "Disconnect this computer?", &text, "Disconnect")
             }
@@ -515,6 +533,11 @@ impl LumenarkApp {
                             This computer keeps its access to the current one. If you do not \
                             want that, disconnect it first.";
                 ui_confirm(ctx, "Change the server?", text, "Change")
+            }
+            Question::NewRecoveryCode => {
+                let text = "The one that you have now stops working immediately. All computers \
+                            keep their access.";
+                ui_confirm(ctx, "Create a new recovery code?", text, "Create")
             }
         };
         let Some(is_confirmed) = answer else {
@@ -537,6 +560,12 @@ impl LumenarkApp {
                 self.hub.problem = None;
                 self.save_settings();
             }
+            Some(Question::NewRecoveryCode) => {
+                self.run_hub(ctx, HubResult::RecoveryCodeCreated, |hub| async move {
+                    hub.create_recovery_code().await
+                });
+                self.hub.is_setting_up = self.hub.is_busy;
+            }
             None => {}
         }
     }
@@ -551,8 +580,8 @@ impl LumenarkApp {
             ui.set_width(400.0);
             ui.heading("Save your recovery code");
             ui.label(
-                "This computer is connected. If you ever lose all your computers, this code is \
-                 the only way back to your Hub. It is not shown again, and Lumenark does not \
+                "If you ever lose all your computers, this code is the only way back to your Hub. \
+                 Earlier ones do not work any more. It is not shown again, and Lumenark does not \
                  store it.",
             );
             ui.add_space(6.0);
@@ -625,7 +654,7 @@ impl LumenarkApp {
             SetupKind::Join => (HubSetup::Join { code }, SetupResultKind::Joined),
             SetupKind::Recover => {
                 let setup = HubSetup::Recover { code };
-                (setup, SetupResultKind::WithoutRecoveryCode)
+                (setup, SetupResultKind::WithRecoveryCode)
             }
         };
         let name = self.settings.collaboration.user_name.clone();
@@ -705,6 +734,7 @@ impl LumenarkApp {
                     ends_at: Instant::now() + duration,
                 });
             }
+            HubResult::RecoveryCodeCreated(result) => self.finish_recovery_code(result),
             HubResult::ComputerRemoved(Ok(computers)) => {
                 if let Some(status) = &mut self.hub.status {
                     status.computers = computers;
@@ -770,12 +800,8 @@ impl LumenarkApp {
         self.hub.setup = None;
         self.hub.has_lost_code |= connection.lost_recovery_code;
         self.hub.status = Some(connection.status);
-        self.hub.recovery_code = connection.recovery_code.map(|code| RecoveryCode {
-            code,
-            is_saved: false,
-        });
-        if self.hub.recovery_code.is_some() {
-            self.hub.has_lost_code = false;
+        if let Some(code) = connection.recovery_code {
+            self.hub.show_recovery_code(code);
         }
         self.save_settings();
         self.show_status("This computer is connected to the Hub");
@@ -785,6 +811,18 @@ impl LumenarkApp {
         if kind == SetupResultKind::Joined && connection.projects.is_empty() {
             // The user can add it there as soon as the Hub answers.
             self.open_shared_projects(ctx);
+        }
+    }
+
+    fn finish_recovery_code(&mut self, result: Result<String, TaskError>) {
+        self.hub.is_setting_up = false;
+        match result.map_err(to_hub_error) {
+            Ok(code) => self.hub.show_recovery_code(code),
+            Err(e) => {
+                // The earlier one may not work any more.
+                self.hub.has_lost_code |= e.is_uncertain();
+                self.show_hub_problem(e.into());
+            }
         }
     }
 

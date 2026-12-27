@@ -13,7 +13,7 @@ mod gallery;
 mod project;
 
 pub use address::{HubAddress, split_port};
-pub use client::{Computer, Enrolled, HubClient, HubVersion, PairingCode};
+pub use client::{Computer, Enrolled, HubClient, HubVersion, PairingCode, Recovered};
 pub use error::HubError;
 pub use files::{FileRequests, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, OpenFileRequest};
 pub use gallery::{

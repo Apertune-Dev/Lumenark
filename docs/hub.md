@@ -32,7 +32,8 @@ instead.
 |---|---|
 | A computer was lost or sold | **Remove** it from the list on another one. It loses its access immediately |
 | You no longer want to use the Hub on this computer | **Disconnect this computer** |
-| You lost all your computers | Connect a new one with **I lost my computers** and the recovery code. All others lose their access. The code only works once, and there is no new one |
+| You lost all your computers | Connect a new one with **I lost my computers** and the recovery code. All others lose their access. The code only works once, so save the new one that you get |
+| You do not find the recovery code, or somebody else has seen it | **New recovery code…** on a connected computer. The earlier one stops working |
 
 Turning the Hub off only stops the connections. The computer keeps its access and can be turned on again. Photos and edits
 always stay on the computer.
