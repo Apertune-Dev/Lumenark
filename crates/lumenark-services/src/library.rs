@@ -18,6 +18,7 @@ use lumenark_core::{
 use crate::error::ServiceError;
 use crate::library::steps::{Steps, description_changes};
 
+pub(crate) mod camera_jpeg;
 mod capture_time;
 mod changes;
 mod comments;

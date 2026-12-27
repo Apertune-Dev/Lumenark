@@ -74,6 +74,7 @@ pub use import::{
     WatchOptions, WatchUpdate, WatchedFolder, find_devices, is_on_camera, parse_keywords,
     read_missing_descriptions,
 };
+pub use library::camera_jpeg::open_camera_jpeg;
 pub use library::{
     FileSearch, FileSearchReport, FoundSimilar, KeywordPathOutcome, Library, NewTime, Pair,
     PairChoice, Pairs, PerceptualHashReport, SeparateReport, SimilarGroup, SimilarNewPhoto,

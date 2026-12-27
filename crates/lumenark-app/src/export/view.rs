@@ -352,6 +352,18 @@ impl LumenarkApp {
                 ui.radio_value(&mut self.settings.export_16_bits, false, "8 bits");
             });
         }
+        let is_encoded = self.settings.export_format != ImageFormat::Dng;
+        ui.add_enabled_ui(is_encoded, |ui| {
+            ui.toggle(
+                &mut self.settings.export_camera_jpeg,
+                "Camera JPEG of RAW+JPEG pairs",
+            )
+            .on_hover_text(
+                "Exports the JPEG that the camera made, without your edits, but with all settings \
+                 below. Other photos are exported as usual.",
+            )
+            .on_disabled_hover_text("Copies of the original are always the RAW file");
+        });
         self.ui_export_hdr(ui);
         // The files with light instead of colors always have the same.
         let has_choice =

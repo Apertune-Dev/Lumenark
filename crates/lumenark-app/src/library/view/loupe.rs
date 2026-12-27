@@ -252,6 +252,12 @@ impl LumenarkApp {
             self.ui_loupe_bar(ui, whole, None);
             return;
         }
+        if self.shows_camera_jpeg() {
+            let clicked = self.ui_camera_jpeg(ui, area);
+            self.ui_canvas_note(ui, area);
+            self.ui_loupe_bar(ui, whole, clicked);
+            return;
+        }
         let photo_size = session.photo_size();
         let image_size = geometry.output_size(photo_size);
         let ctx = ui.ctx().clone();
@@ -324,6 +330,7 @@ impl LumenarkApp {
                 }
                 ui.separator();
                 self.ui_focus_points_button(ui, true);
+                self.ui_camera_jpeg_button(ui, true);
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let current = self.library.selection.current;

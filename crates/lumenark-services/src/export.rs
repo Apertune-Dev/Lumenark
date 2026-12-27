@@ -202,6 +202,12 @@ impl ExportJob {
         self
     }
 
+    /// Leave out the edits, for files that do not show them.
+    fn without_edits(mut self) -> Self {
+        self.parts.edits = false;
+        self
+    }
+
     /// Set a text watermark to apply after sharpening, before encoding.
     pub fn with_watermark(mut self, watermark: Option<WatermarkConfig>) -> Self {
         self.watermark = watermark;

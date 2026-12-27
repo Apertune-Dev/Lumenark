@@ -40,6 +40,9 @@ pub struct ExportPreset {
     pub is_hdr: bool,
     /// Target color space.
     pub color_space: ExportColor,
+    /// Whether to export the JPEG of RAW and JPEG pairs without edits.
+    #[serde(default)]
+    pub uses_camera_jpeg: bool,
     /// Optional resize applied before encoding.
     pub resize: Option<ResizeTarget>,
     /// Optional output sharpening applied after resizing, before encoding.
@@ -80,6 +83,7 @@ impl ExportPreset {
             && self.is_16_bits == current.is_16_bits
             && self.is_hdr == current.is_hdr
             && self.color_space == current.color_space
+            && self.uses_camera_jpeg == current.uses_camera_jpeg
             && self.resize == current.resize
             && self.output_sharpening == current.output_sharpening
             && self.overwrite_policy == current.overwrite_policy
@@ -135,6 +139,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
         is_16_bits: false,
         is_hdr: false,
         color_space: ExportColor::default(),
+        uses_camera_jpeg: false,
         resize: None,
         output_sharpening: None,
         overwrite_policy: OverwritePolicy::Rename,

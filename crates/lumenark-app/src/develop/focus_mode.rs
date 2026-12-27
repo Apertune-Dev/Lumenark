@@ -187,6 +187,7 @@ impl LumenarkApp {
 
     pub(crate) fn toggle_before(&mut self) {
         self.show_before = !self.show_before && self.session.is_some();
+        self.camera_jpeg.close();
         if self.show_before {
             self.canvas.compare_position = None;
         }
@@ -328,6 +329,7 @@ impl LumenarkApp {
         if compare.on_hover_text(text).clicked() {
             self.toggle_compare();
         }
+        self.ui_camera_jpeg_button(ui, false);
         self.ui_focus_points_button(ui, false);
         self.ui_second_window_button(ui, false);
         ui.separator();
