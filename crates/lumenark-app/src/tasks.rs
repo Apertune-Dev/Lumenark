@@ -9,14 +9,14 @@ use std::sync::Arc;
 
 use eframe::egui;
 use image::RgbaImage;
-use lumenark_ai::ProviderConfig;
+use lumenark_ai::{HostedKind, ProviderConfig};
 use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_image::ChartArea;
 use lumenark_services::{
     BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, FileSearchReport, FoundPeople,
     FoundRepairs, ImportSource, LoadedImportJobs, LoadedPhoto, PlacedLayers, Plugin,
-    RepairCopyReport, RestoreReport, SavedSidecars, ServiceError, SidecarReport, StoredImportJob,
-    TemplateReport,
+    RepairCopyReport, RestoreReport, SavedKey, SavedSidecars, ServiceError, SidecarReport,
+    StoredImportJob, TemplateReport,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -126,9 +126,17 @@ pub enum TaskResult {
     },
     /// Whether an AI provider with this configuration can be used, and a message about it.
     AiChecked {
+        id: String,
         config: ProviderConfig,
         result: Result<(bool, String), TaskError>,
     },
+    /// An API key that the user entered.
+    ApiKeySaved {
+        kind: HostedKind,
+        result: Result<SavedKey, TaskError>,
+    },
+    /// The inner result is why the keychain still has it.
+    ApiKeyRemoved(Result<Result<(), String>, TaskError>),
     /// AI auto-tagging result for one photo.
     AiTagged {
         id: ImageId,

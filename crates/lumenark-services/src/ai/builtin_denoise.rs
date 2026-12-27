@@ -91,7 +91,7 @@ impl AiProvider for BuiltinDenoiseProvider {
         let settings = parse_noise_reduction(&request.parameters);
 
         // Decode PNG bytes to a DynamicImage, then to LinearImage.
-        let dynamic = image::load_from_memory(&payload.png_bytes)
+        let dynamic = image::load_from_memory(&payload.bytes)
             .map_err(|e| AiError::Provider(format!("Failed to decode image: {e}")))?;
         let rgba = dynamic.to_rgba32f();
         let (width, height) = (rgba.width(), rgba.height());
@@ -278,7 +278,8 @@ mod tests {
         let request = AiRequest {
             capability: AiCapability::Denoise,
             image: Some(lumenark_ai::ImagePayload {
-                png_bytes: noisy_png(),
+                bytes: noisy_png(),
+                media_type: "image/png",
                 width: 32,
                 height: 32,
             }),

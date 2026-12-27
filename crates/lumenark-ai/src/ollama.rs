@@ -10,7 +10,6 @@
 //! Requires Ollama to be running: `ollama serve`
 //! Models must be pulled separately: `ollama pull llava`
 
-use std::net::IpAddr;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -18,9 +17,10 @@ use async_trait::async_trait;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 
+use crate::address::{is_on_this_computer, origin};
 use crate::{
     AiCapability, AiError, AiProvider, AiRequest, AiResponse, AiResult, ProviderConfig,
-    ProviderHealth,
+    ProviderHealth, keywords,
 };
 
 /// Default Ollama endpoint.
@@ -79,13 +79,13 @@ impl OllamaProvider {
     /// Created when it is needed, because the settings create a provider for each change.
     fn client(&self) -> &reqwest::Client {
         self.client.get_or_init(|| {
-            let mut client =
-                reqwest::Client::builder().timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS));
+            // The user allowed this server, but not another one that it could redirect to.
+            let mut client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
+                .redirect(reqwest::redirect::Policy::none());
             if !self.is_remote() {
                 // Photos must not leave this computer.
-                client = client
-                    .no_proxy()
-                    .redirect(reqwest::redirect::Policy::none());
+                client = client.no_proxy();
             }
             client.build().unwrap_or_default()
         })
@@ -109,11 +109,7 @@ impl OllamaProvider {
     /// Build the prompt for a capability.
     fn prompt_for(capability: AiCapability, parameters: &serde_json::Value) -> String {
         match capability {
-            AiCapability::AutoTagging => {
-                "List 3-5 descriptive keywords for this photo, comma-separated. \
-                 Only output the keywords, nothing else."
-                    .to_string()
-            }
+            AiCapability::AutoTagging => keywords::PROMPT.to_string(),
             AiCapability::CullingAssist => {
                 "Rate this photo from 1-5 for each of: sharpness/focus, exposure, \
                  and whether eyes are open (if people are present). \
@@ -138,14 +134,7 @@ impl OllamaProvider {
     /// Parse the response text into an AiResult for the capability.
     fn parse_response(capability: AiCapability, text: &str) -> AiResult {
         match capability {
-            AiCapability::AutoTagging => {
-                let tags: Vec<String> = text
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                AiResult::Tags(tags)
-            }
+            AiCapability::AutoTagging => AiResult::Tags(keywords::parse(text)),
             AiCapability::CullingAssist => {
                 let scores = parse_culling_scores(text);
                 AiResult::Scores(scores)
@@ -177,13 +166,11 @@ impl AiProvider for OllamaProvider {
     }
 
     fn is_remote(&self) -> bool {
-        // An address that cannot be read could be anywhere.
-        let Ok(url) = reqwest::Url::parse(&self.endpoint) else {
-            return true;
-        };
-        let host = url.host_str().unwrap_or_default();
-        let address = host.trim_matches(['[', ']']).parse::<IpAddr>();
-        host != "localhost" && !address.is_ok_and(|address| address.is_loopback())
+        !is_on_this_computer(&self.endpoint)
+    }
+
+    fn server(&self) -> Option<String> {
+        origin(&self.endpoint)
     }
 
     fn configure(&mut self, config: &ProviderConfig) -> Result<(), AiError> {
@@ -251,15 +238,20 @@ impl AiProvider for OllamaProvider {
     }
 
     async fn run(&self, request: AiRequest) -> Result<AiResponse, AiError> {
+        let cancellation = request.cancellation.clone();
+        // Closes the connection, which also stops the model.
+        let run = cancellation.run_until_cancelled(self.generate(request));
+        run.await.unwrap_or(Err(AiError::Cancelled))
+    }
+}
+
+impl OllamaProvider {
+    async fn generate(&self, request: AiRequest) -> Result<AiResponse, AiError> {
         if !OLLAMA_CAPABILITIES.contains(&request.capability) {
             return Err(AiError::UnsupportedCapability(
                 self.id().to_string(),
                 request.capability,
             ));
-        }
-
-        if request.cancellation.is_cancelled() {
-            return Err(AiError::Cancelled);
         }
 
         let start = Instant::now();
@@ -273,7 +265,7 @@ impl AiProvider for OllamaProvider {
         };
 
         if let Some(image) = &request.image {
-            let encoded = base64::engine::general_purpose::STANDARD.encode(&image.png_bytes);
+            let encoded = base64::engine::general_purpose::STANDARD.encode(&image.bytes);
             body.images = Some(vec![encoded]);
         }
 
@@ -285,20 +277,22 @@ impl AiProvider for OllamaProvider {
             .send()
             .await
             .map_err(|e| {
-                AiError::Provider(format!(
+                AiError::Unusable(format!(
                     "Failed to reach Ollama at {}: {e}. Is `ollama serve` running?",
                     self.endpoint
                 ))
             })?;
 
-        if request.cancellation.is_cancelled() {
-            return Err(AiError::Cancelled);
-        }
-
         if !response.status().is_success() {
             let status = response.status();
             let text = response.text().await.unwrap_or_default();
-            return Err(AiError::Provider(format!("Ollama error {status}: {text}")));
+            let message = format!("Ollama error {status}: {text}");
+            // It does not have the model.
+            return Err(if status == reqwest::StatusCode::NOT_FOUND {
+                AiError::Unusable(message)
+            } else {
+                AiError::Provider(message)
+            });
         }
 
         let result: OllamaGenerateResponse = response

@@ -128,7 +128,7 @@ Workflow: **propose → apply → archive**. See [`openspec/project.md`](openspe
 - **Catalog:** SQLite (`rusqlite`)
 - **RAW:** `flashraw`
 - **Camera:** `mtp-rs`
-- **AI:** `candle` + `ort` (local), `reqwest` (hosted)
+- **AI:** `tract` (local), `reqwest` (Ollama and hosted)
 - **MCP:** `rmcp` (official Rust SDK)
 
 Full list with license analysis: [`docs/dependencies.md`](docs/dependencies.md)

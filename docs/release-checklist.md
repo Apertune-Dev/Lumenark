@@ -102,6 +102,8 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] Focus points of Nikon and other cameras
 - [ ] Similar photos with photos of other cameras and of people: the limits fit, and different photos are rarely suggested
 - [ ] Suggesting keywords with a real Ollama server
+- [ ] Suggesting keywords with real accounts at Mistral AI, Anthropic, and OpenAI: the suggested models still exist, **Check connection** works, a wrong key and an account without credit are explained, and stopping works
+- [ ] API keys on Windows, macOS, GNOME, and KDE: the key is in the keychain, still works after a restart, and is gone after **Remove key**
 
 **Develop**
 
