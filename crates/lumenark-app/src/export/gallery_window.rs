@@ -113,8 +113,13 @@ fn ui_gallery(ui: &mut egui::Ui, shown: &ShownGallery, is_expanded: bool) -> Opt
         ui.weak(state_text(shown));
     });
     let photos = shown.photos.len() - shown.count(GalleryPhotoState::Removed);
+    let feedback = match shown.feedback {
+        0 => String::new(),
+        1 => " · One comment or rating".into(),
+        count => format!(" · {count} comments and ratings"),
+    };
     ui.label(format!(
-        "{} · Visitors may: {}",
+        "{} · Visitors may: {}{feedback}",
         photo_count(photos),
         gallery.rights.name()
     ));
@@ -239,6 +244,7 @@ impl LumenarkApp {
     pub(crate) fn open_galleries(&mut self, ctx: &egui::Context) {
         self.galleries.window.is_open = true;
         self.galleries.window.problem = None;
+        self.library.feedback.check();
         self.ask_for_shares(ctx);
     }
 

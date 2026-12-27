@@ -532,6 +532,7 @@ impl LumenarkApp {
                     collection: None,
                     share: None,
                     link: None,
+                    has_all_feedback: false,
                 }
             }
         };

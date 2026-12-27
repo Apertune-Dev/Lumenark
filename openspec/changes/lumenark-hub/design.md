@@ -98,7 +98,7 @@ CREATE TABLE hub_galleries (id TEXT PRIMARY KEY, server TEXT, created_at TEXT, d
 CREATE TABLE hub_gallery_photos (gallery_id TEXT, image_id TEXT, label TEXT, position INTEGER, photo_id TEXT, state TEXT,
     problem TEXT, is_shown INTEGER, watermark TEXT, revision INTEGER, PRIMARY KEY (gallery_id, image_id));
 CREATE TABLE hub_feedback (id TEXT PRIMARY KEY, gallery_id TEXT, image_id TEXT, kind TEXT, author TEXT, value TEXT,
-    revision INTEGER, updated_at TEXT, hidden INTEGER, adopted INTEGER, seen INTEGER);
+    time TEXT, is_hidden INTEGER, is_hidden_by_user INTEGER, is_seen INTEGER);
 ```
 
 The Hub cannot list the collections or photos of a gallery, so these tables are the only connection. A gallery made on
@@ -106,8 +106,8 @@ another computer is listed with its share (`GET /shares`), but its feedback cann
 
 ### Feedback
 
-`GET /shares/{id}/contributions` returns everything of a gallery. There are no events for it, so the app asks when a
-gallery is opened, on request, and every 10 minutes while the app is in front, for galleries that have not ended.
+`GET /shares/{id}/contributions` returns everything of a gallery. There are no events for it, so the app asks when the
+window with the galleries is opened, and every 10 minutes while the app is in front, for galleries that have not ended.
 
 Feedback is **not** written into `photo_comments`, ratings, or labels. That would send words of visitors into sidecars and
 exports. The Hub's specification calls this merging into the thread, with a mark that it came through the Hub. For the user it

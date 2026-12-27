@@ -62,10 +62,24 @@ Decisions:
 
 ## 3. Feedback of visitors
 
-- [ ] Get and store it, and mark what is new
-- [ ] Show it in the comment thread and next to stars and colors, and adopt single values with undo
-- [ ] Hide contributions of visitors
-- [ ] Test that sidecars and exports do not contain it
+- [x] Get and store it, and mark what is new
+- [x] Show it in the comment thread and next to stars and colors, and adopt single values with undo
+- [x] Hide contributions of visitors
+- [x] Test that sidecars and exports do not contain it
+
+Decisions:
+
+- *Use* is for stars and colors. Comments are in the thread already, and changing comments has no undo
+- Feedback is not stored as taken over. *Use* is off while the photo has the same value from the user, which says the same and is
+  right after undo
+- New means that the value changed, not the revision of the Hub, because hiding could change that as well
+- The Hub does not say whether the owner or the visitor hid something. Only what the user hid in this catalog can be shown
+  again, so that nobody brings back what a visitor deleted
+- After the end of a gallery, or after visitors may only view, the Hub is asked once more. Otherwise, what came last would be lost
+- Kinds that the user does not bring back are removed here. Restricting visitors later keeps them
+- The app does not ask while it publishes, because the Hub limits the requests of both together. After 429, it goes on with the
+  galleries that it has not asked about
+- Something is seen when it was on the screen while the app was in front. *Show only these* keeps the photos until it is off
 
 ## 4. Shared projects on the user's own computers
 

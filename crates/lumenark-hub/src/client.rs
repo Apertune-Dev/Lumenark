@@ -206,7 +206,16 @@ impl HubClient {
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<T, HubError> {
-        let answer = self.send(request).await?;
+        self.ask_much(request, MAX_ANSWER_BYTES).await
+    }
+
+    /// For answers that can be larger than others.
+    pub(crate) async fn ask_much<T: DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+        max_bytes: usize,
+    ) -> Result<T, HubError> {
+        let answer = self.send_much(request, max_bytes).await?;
         if !answer.status.is_success() {
             return Err(self.error(&answer));
         }
@@ -215,6 +224,14 @@ impl HubClient {
     }
 
     async fn send(&self, request: reqwest::RequestBuilder) -> Result<Answer, HubError> {
+        self.send_much(request, MAX_ANSWER_BYTES).await
+    }
+
+    async fn send_much(
+        &self,
+        request: reqwest::RequestBuilder,
+        max_bytes: usize,
+    ) -> Result<Answer, HubError> {
         let mut response = request
             .send()
             .await
@@ -229,7 +246,7 @@ impl HubClient {
             .await
             .map_err(|e| self.connection_error(&e))?
         {
-            if body.len() + chunk.len() > MAX_ANSWER_BYTES {
+            if body.len() + chunk.len() > max_bytes {
                 return Err(HubError::Hub("It sent too much data".into()));
             }
             body.extend_from_slice(&chunk);

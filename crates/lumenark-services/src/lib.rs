@@ -72,7 +72,7 @@ pub use export::{
 };
 pub use hub::{
     HubCheck, HubConnection, HubSetup, HubStatus, NewConnection, PublishProgress, PublishStatus,
-    PublishWait, find_own_key, publish_estimate,
+    PublishWait, ReceivedFeedback, find_own_key, publish_estimate,
 };
 pub use import::{
     CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,

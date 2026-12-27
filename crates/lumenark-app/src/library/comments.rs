@@ -12,10 +12,12 @@
 use chrono::{DateTime, Utc};
 use eframe::egui;
 use lumenark_catalog::Catalog;
-use lumenark_core::{CommentId, ImageId, PhotoComment};
+use lumenark_core::{CommentId, FeedbackValue, ImageId, PhotoComment};
 use lumenark_services::ServiceError;
+use uuid::Uuid;
 
 use crate::app::LumenarkApp;
+use crate::library::feedback::{FeedbackAction, VisitorEntry};
 
 /// The state of the comment editor. Everything in it belongs to the photo in `photo`;
 /// `None` means that nothing is loaded or that the state was invalidated.
@@ -62,6 +64,61 @@ enum CommentAction {
     Save(EditTarget),
     /// Delete the comment, at the revision the user saw; the inline confirmation was given.
     Delete(DeleteTarget),
+    /// Something about the comment of a visitor.
+    Visitor(FeedbackAction),
+}
+
+/// A comment in the thread.
+enum Entry<'a> {
+    Own(&'a PhotoComment),
+    /// From a gallery. It is not in the catalog's thread, and so not in sidecars and exports.
+    Visitor(&'a VisitorEntry, &'a str),
+}
+
+impl Entry<'_> {
+    fn time(&self) -> DateTime<Utc> {
+        match self {
+            Self::Own(comment) => comment.created_at,
+            Self::Visitor(entry, _) => entry.feedback.time,
+        }
+    }
+}
+
+/// The comments of the user and of visitors, oldest first.
+fn thread<'a>(own: &'a [PhotoComment], visitors: &'a [VisitorEntry]) -> Vec<Entry<'a>> {
+    let visitors = visitors
+        .iter()
+        .filter_map(|entry| match &entry.feedback.value {
+            FeedbackValue::Comment(body) => Some(Entry::Visitor(entry, body)),
+            _ => None,
+        });
+    let mut thread: Vec<_> = own.iter().map(Entry::Own).chain(visitors).collect();
+    thread.sort_by_key(Entry::time);
+    thread
+}
+
+/// Render the comment of a visitor. It can be hidden, but not changed.
+fn ui_visitor_comment(
+    ui: &mut egui::Ui,
+    entry: &VisitorEntry,
+    body: &str,
+    seen: &mut Vec<Uuid>,
+) -> Option<FeedbackAction> {
+    let author = ui.horizontal(|ui| {
+        let right = egui::Layout::right_to_left(egui::Align::Center);
+        ui.with_layout(right, |ui| {
+            ui.weak(format_comment_time(entry.feedback.time));
+            entry.ui_new(ui);
+            let left = egui::Layout::left_to_right(egui::Align::Center);
+            ui.with_layout(left, |ui| entry.ui_author(ui));
+        });
+    });
+    if ui.is_rect_visible(author.response.rect) {
+        seen.push(entry.feedback.id);
+    }
+    entry.ui_gallery(ui);
+    ui.add(egui::Label::new(entry.text(body)).wrap());
+    ui.horizontal(|ui| entry.ui_hide(ui)).inner
 }
 
 impl CommentEditor {
@@ -139,21 +196,41 @@ impl CommentEditor {
         self.confirming_delete = None;
     }
 
-    /// Render the thread and the draft of a new comment. Returns what changes the catalog.
-    fn ui(&mut self, ui: &mut egui::Ui, author: &str) -> Option<CommentAction> {
+    /// Render the thread and the draft of a new comment. Returns what the user chose. Adds the
+    /// comments of visitors that can be seen to `seen`.
+    fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        author: &str,
+        visitors: &[VisitorEntry],
+        seen: &mut Vec<Uuid>,
+    ) -> Option<CommentAction> {
         let mut action = None;
         let mut start_editing = None;
         let mut ask_delete = None;
         let mut cancel_editing = false;
         let mut cancel_delete = false;
 
-        for (index, comment) in self.comments.iter().enumerate() {
-            let id = comment.id;
-            let is_editing = self.editing.as_ref().is_some_and(|edit| edit.id == id);
-            let is_confirming = self.confirming_delete.is_some_and(|target| target.id == id);
+        let thread = thread(&self.comments, visitors);
+        let is_empty = thread.is_empty();
+        for (index, entry) in thread.into_iter().enumerate() {
             if index > 0 {
                 ui.separator();
             }
+            let comment = match entry {
+                Entry::Own(comment) => comment,
+                Entry::Visitor(entry, body) => {
+                    ui.push_id(entry.feedback.id, |ui| {
+                        if let Some(chosen) = ui_visitor_comment(ui, entry, body, seen) {
+                            action = Some(CommentAction::Visitor(chosen));
+                        }
+                    });
+                    continue;
+                }
+            };
+            let id = comment.id;
+            let is_editing = self.editing.as_ref().is_some_and(|edit| edit.id == id);
+            let is_confirming = self.confirming_delete.is_some_and(|target| target.id == id);
             ui.horizontal(|ui| {
                 ui.strong(&comment.author);
                 ui.weak(format_comment_time(comment.created_at));
@@ -219,7 +296,7 @@ impl CommentEditor {
             self.cancel_delete();
         }
 
-        if self.comments.is_empty() && self.error.is_none() {
+        if is_empty && self.error.is_none() {
             ui.weak("No comments yet.");
         }
         if let Some(error) = &self.error {
@@ -318,11 +395,17 @@ impl LumenarkApp {
     fn ui_comment_editor(&mut self, ui: &mut egui::Ui, photo: ImageId) {
         self.load_comments(photo);
         let author = self.settings.collaboration.user_name.clone();
+        let visitors = self.feedback_of(photo);
+        let mut seen = Vec::new();
         let mut editor = std::mem::take(&mut self.library.comments);
-        let action = editor.ui(ui, &author);
+        let action = editor.ui(ui, &author, &visitors, &mut seen);
         self.library.comments = editor;
+        self.see_feedback(ui.ctx(), &seen);
         let (result, message) = match action {
             None => return,
+            Some(CommentAction::Visitor(action)) => {
+                return self.run_feedback_action(ui.ctx(), photo, action);
+            }
             Some(CommentAction::Add(body)) => (
                 self.change_comments(photo, |catalog| {
                     lumenark_services::add_comment(catalog, photo, &author, &body)

@@ -468,6 +468,7 @@ impl LumenarkApp {
                 }
                 TaskResult::Published(result) => self.finish_publishing(result),
                 TaskResult::Gallery(result) => self.finish_gallery_request(result),
+                TaskResult::Feedback(result) => self.finish_feedback_request(result),
                 TaskResult::Hub(result) => self.finish_hub_request(result),
                 TaskResult::ApiKeyRemoved(result) => self.finish_removing_api_key(result),
                 TaskResult::AiChecked { id, config, result } => {
@@ -937,6 +938,7 @@ impl eframe::App for LumenarkApp {
         self.handle_tethering(ctx);
         self.handle_watched_photos(ctx);
         self.update_galleries(ctx);
+        self.update_feedback(ctx);
 
         // Keyboard shortcuts.
         self.handle_tablet_keys(ctx, false);

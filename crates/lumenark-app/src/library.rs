@@ -9,6 +9,7 @@ pub mod capture_time_dialog;
 pub mod comments;
 pub mod description_editor;
 pub mod details;
+pub mod feedback;
 pub mod filter;
 pub mod missing_files;
 pub mod pairs;
