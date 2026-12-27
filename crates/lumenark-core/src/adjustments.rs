@@ -15,10 +15,12 @@ pub const ADJUSTMENT_RANGE: RangeInclusive<f32> = -100.0..=100.0;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Adjustments {
     pub noise_reduction: NoiseReduction,
+    /// Like others with a default, missing in presets that were saved before it existed.
+    #[serde(default)]
+    pub skin: SkinSmoothing,
     pub white_balance: WhiteBalance,
     pub light: Light,
     pub curves: ToneCurves,
-    /// Like others with a default, missing in presets that were saved before it existed.
     #[serde(default)]
     pub mixer: ColorMixer,
     #[serde(default)]
@@ -59,6 +61,7 @@ impl Adjustments {
     pub fn category_is_neutral(&self, kind: AdjustmentKind) -> bool {
         match kind {
             AdjustmentKind::NoiseReduction => self.noise_reduction.is_neutral(),
+            AdjustmentKind::Skin => self.skin.is_neutral(),
             AdjustmentKind::WhiteBalance => self.white_balance.is_neutral(),
             AdjustmentKind::Light => self.light.is_neutral(),
             AdjustmentKind::Curves => self.curves.is_neutral(),
@@ -88,6 +91,7 @@ impl Adjustments {
                 AdjustmentKind::NoiseReduction => {
                     self.noise_reduction = source.noise_reduction;
                 }
+                AdjustmentKind::Skin => self.skin = source.skin,
                 AdjustmentKind::WhiteBalance => self.white_balance = source.white_balance,
                 AdjustmentKind::Light => self.light = source.light,
                 AdjustmentKind::Curves => self.curves = source.curves.clone(),
@@ -108,6 +112,7 @@ impl Adjustments {
 #[serde(rename_all = "snake_case")]
 pub enum AdjustmentKind {
     NoiseReduction,
+    Skin,
     WhiteBalance,
     Light,
     Curves,
@@ -122,8 +127,9 @@ pub enum AdjustmentKind {
 
 impl AdjustmentKind {
     /// In the order in which they are applied.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::NoiseReduction,
+        Self::Skin,
         Self::WhiteBalance,
         Self::Light,
         Self::Curves,
@@ -139,6 +145,7 @@ impl AdjustmentKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::NoiseReduction => "Noise reduction",
+            Self::Skin => "Skin",
             Self::WhiteBalance => "White balance",
             Self::Light => "Light",
             Self::Curves => "Curves",
@@ -181,6 +188,42 @@ impl NoiseReduction {
     /// Whether this changes nothing.
     pub fn is_neutral(&self) -> bool {
         self.luminance <= 0.0 && self.color <= 0.0
+    }
+}
+
+/// Makes skin more even, but keeps its pores and the shape of the face. For the area of a layer
+/// that selects skin.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SkinSmoothing {
+    /// How strong differences in brightness can be and still become weaker. See
+    /// [`STRENGTH_RANGE`].
+    pub amount: f32,
+    /// The same for differences in color, such as red spots. See [`STRENGTH_RANGE`].
+    pub color: f32,
+    /// How much of the finest structure stays, such as pores. See [`STRENGTH_RANGE`].
+    pub texture: f32,
+    /// Size of the largest structures that become weaker, in photo pixels. Larger ones are the
+    /// shape of the face. See [`SIZE_RANGE`](Self::SIZE_RANGE).
+    pub size: f32,
+}
+
+impl Default for SkinSmoothing {
+    fn default() -> Self {
+        Self {
+            amount: 0.0,
+            color: 0.0,
+            texture: 60.0,
+            size: 24.0,
+        }
+    }
+}
+
+impl SkinSmoothing {
+    pub const SIZE_RANGE: RangeInclusive<f32> = 4.0..=64.0;
+
+    /// Whether this changes nothing.
+    pub fn is_neutral(&self) -> bool {
+        self.amount <= 0.0 && self.color <= 0.0
     }
 }
 

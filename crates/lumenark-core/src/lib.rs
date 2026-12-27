@@ -45,7 +45,7 @@ mod watermark;
 
 pub use adjustments::{
     ADJUSTMENT_RANGE, AdjustmentKind, Adjustments, ColorStrength, Light, NoiseReduction,
-    STRENGTH_RANGE, Sharpening, ToneCurve, ToneCurves, WhiteBalance,
+    STRENGTH_RANGE, Sharpening, SkinSmoothing, ToneCurve, ToneCurves, WhiteBalance,
 };
 pub use capture_time::{
     CAPTURE_TIME_DETAILS_VERSION, CaptureTimeDetails, CaptureTimeOriginal, CaptureTimeProvenance,

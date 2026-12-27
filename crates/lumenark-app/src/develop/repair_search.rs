@@ -1,4 +1,4 @@
-//! Finding dust, and using the repairs of a photo in others.
+//! Finding dust and blemishes of skin, and using the repairs of a photo in others.
 
 use eframe::egui;
 use lumenark_core::ImageId;
@@ -19,8 +19,12 @@ pub struct RepairSharing {
     copied: Option<CopiedRepairs>,
     /// In percent.
     sensitivity: f32,
+    /// For blemishes of skin, in percent.
+    blemish_sensitivity: f32,
     /// Whether a search in the open photo is running.
     is_searching: bool,
+    /// Whether it looks for blemishes.
+    is_on_skin: bool,
 }
 
 impl Default for RepairSharing {
@@ -28,7 +32,9 @@ impl Default for RepairSharing {
         Self {
             copied: None,
             sensitivity: DEFAULT_SENSITIVITY,
+            blemish_sensitivity: DEFAULT_SENSITIVITY,
             is_searching: false,
+            is_on_skin: false,
         }
     }
 }
@@ -58,7 +64,7 @@ impl LumenarkApp {
             1.0,
             |value| format!("{value:.0}"),
         );
-        let is_searching = sharing.is_searching;
+        let (is_searching, is_on_skin) = (sharing.is_searching, sharing.is_on_skin);
         ui.horizontal(|ui| {
             let button = ui
                 .add_enabled(!is_searching, egui::Button::new("Find dust"))
@@ -66,7 +72,34 @@ impl LumenarkApp {
             if button.clicked() {
                 self.find_dust(ui.ctx());
             }
-            if is_searching {
+            if is_searching && !is_on_skin {
+                ui.spinner();
+            }
+        });
+    }
+
+    /// Render the controls to find blemishes of skin.
+    fn ui_blemishes(&mut self, ui: &mut egui::Ui) {
+        ui.strong("Skin");
+        ui.add_space(4.0);
+        let sharing = &mut self.repair_sharing;
+        slider(
+            ui,
+            "Sensitivity",
+            &mut sharing.blemish_sensitivity,
+            (0.0..=100.0, DEFAULT_SENSITIVITY),
+            1.0,
+            |value| format!("{value:.0}"),
+        );
+        let (is_searching, is_on_skin) = (sharing.is_searching, sharing.is_on_skin);
+        ui.horizontal(|ui| {
+            let button = ui.add_enabled(!is_searching, egui::Button::new("Find blemishes"));
+            let help = "Repair pimples and small spots on faces. Dark moles stay. Click on a \
+                        circle to change or delete a repair";
+            if button.on_hover_text(help).clicked() {
+                self.find_blemishes(ui.ctx());
+            }
+            if is_searching && is_on_skin {
                 ui.spinner();
             }
         });
@@ -75,6 +108,8 @@ impl LumenarkApp {
     /// Render the controls below the settings of the repair tool.
     pub(crate) fn ui_repair_search(&mut self, ui: &mut egui::Ui) {
         self.ui_dust(ui);
+        ui.add_space(8.0);
+        ui.push_id("blemishes", |ui| self.ui_blemishes(ui));
         ui.add_space(8.0);
         ui.strong("All repairs");
         ui.add_space(4.0);
@@ -109,6 +144,18 @@ impl LumenarkApp {
         self.search_repairs(ctx, search);
     }
 
+    /// Repair blemishes on faces, and show the repairs.
+    pub(crate) fn find_blemishes(&mut self, ctx: &egui::Context) {
+        let sharing = &self.repair_sharing;
+        let Some(session) = self.session.as_ref().filter(|_| !sharing.is_searching) else {
+            return;
+        };
+        let search = session.blemish_search(sharing.blemish_sensitivity / 100.0);
+        self.show_status("Looking for blemishes…");
+        self.search_repairs(ctx, search);
+        self.repair_sharing.is_on_skin = true;
+    }
+
     fn copy_repairs(&mut self) {
         let Some(copied) = self.session.as_ref().and_then(CopiedRepairs::from_session) else {
             return;
@@ -133,6 +180,7 @@ impl LumenarkApp {
         let Some(session) = &self.session else { return };
         let id = session.image_ref().id;
         self.repair_sharing.is_searching = true;
+        self.repair_sharing.is_on_skin = false;
         self.tasks.run(
             ctx,
             move || search.run(),

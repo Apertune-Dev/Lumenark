@@ -199,12 +199,17 @@ impl LumenarkApp {
             self.select_sky(ui.ctx());
         }
         let help = format!(
-            "Find people, and select their hair, skin, eyes, or other parts.\nAdds to the mask of \
-             the selected layer. If the background is selected, it creates a layer ({command}+Z \
+            "Retouch people, or select their hair, skin, eyes, or other parts.\nSelecting adds to the \
+             mask of the selected layer. If the background is selected, it creates a layer ({command}+Z \
              removes it)."
         );
         let button = tool_button(ui, (Icon::People, "People"), false, has_names);
-        egui::Popup::menu(&button).show(|ui| self.ui_people_menu(ui));
+        egui::Popup::menu(&button).show(|ui| {
+            self.ui_retouch_menu(ui);
+            ui.separator();
+            ui.weak("Select");
+            self.ui_people_menu(ui);
+        });
         button.on_hover_text(help);
 
         // Undo and redo, separated from the tools.

@@ -102,6 +102,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 
 **Develop**
 
+- [ ] **People > Retouch** with own portraits: blemishes are repaired and moles stay, smooth skin looks natural at 100%, and eyes and teeth look right, for light and dark skin, a beard, a group, and a RAW photo
 - [ ] The strength of the sliders, sharpening, noise reduction, color mixer, grading, black and white, vignette, and grain, with own photos
 - [ ] RAW photos of other cameras, also with X-Trans sensors and more than 40 megapixels
 - [ ] Profiles of real cameras, also copied to many photos on a slow drive

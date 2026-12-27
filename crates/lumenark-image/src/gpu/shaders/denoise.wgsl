@@ -1,6 +1,6 @@
-// Reduces noise in several passes. Splits a photo into structures of different sizes, and
+// Reduces noise, or makes skin more even, in several passes. Splits a photo into structures of different sizes, and
 // makes those weaker that are not stronger than noise (wavelet shrinkage).
-// Must match `denoise` in cpu/filter.rs.
+// Must match `weaken` in cpu/filter.rs.
 
 struct Params {
     // Squared differences that count as noise, for brightness, red, and blue.

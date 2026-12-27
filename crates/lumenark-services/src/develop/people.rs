@@ -2,12 +2,79 @@
 
 use std::sync::Arc;
 
-use lumenark_core::{EditGraph, LensCorrection, MaskShape, PersonPart, Repair};
+use lumenark_core::{
+    Adjustments, EditGraph, Layer, LensCorrection, Light, Mask, MaskCombine, MaskComponent,
+    MaskShape, MixerColor, PersonPart, Repair, SkinSmoothing,
+};
 use lumenark_image::Photo;
 use lumenark_people::{MASK_SIDE, People, Portrait};
 
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
+
+/// Something that portraits often need. Each one is a layer that users can change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retouch {
+    SmoothSkin,
+    BrightenEyes,
+    WhitenTeeth,
+}
+
+impl Retouch {
+    pub const ALL: [Self; 3] = [Self::SmoothSkin, Self::BrightenEyes, Self::WhitenTeeth];
+
+    /// The name of the layer.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::SmoothSkin => "Smooth skin",
+            Self::BrightenEyes => "Brighten eyes",
+            Self::WhitenTeeth => "Whiten teeth",
+        }
+    }
+
+    fn parts(self) -> Vec<PersonPart> {
+        match self {
+            Self::SmoothSkin => vec![PersonPart::FaceSkin, PersonPart::BodySkin],
+            Self::BrightenEyes => vec![PersonPart::Eyes],
+            Self::WhitenTeeth => vec![PersonPart::Teeth],
+        }
+    }
+
+    /// Restrained, because too much is seen at once. `face` is the size of a face in photo pixels.
+    fn adjustments(self, face: f32) -> Adjustments {
+        /// Of what becomes smooth, compared with the face.
+        const UNEVENNESS: f32 = 0.02;
+
+        let mut adjustments = Adjustments::default();
+        match self {
+            Self::SmoothSkin => {
+                let sizes = SkinSmoothing::SIZE_RANGE;
+                adjustments.skin = SkinSmoothing {
+                    amount: 35.0,
+                    color: 35.0,
+                    size: (UNEVENNESS * face)
+                        .round()
+                        .clamp(*sizes.start(), *sizes.end()),
+                    ..SkinSmoothing::default()
+                };
+            }
+            Self::BrightenEyes => {
+                adjustments.light = Light {
+                    exposure: 0.35,
+                    contrast: 10.0,
+                    ..Light::default()
+                };
+            }
+            Self::WhitenTeeth => {
+                adjustments.light.exposure = 0.2;
+                // Gums and lips are red.
+                adjustments.mixer.get_mut(MixerColor::Yellow).saturation = -60.0;
+                adjustments.mixer.get_mut(MixerColor::Orange).saturation = -35.0;
+            }
+        }
+        adjustments
+    }
+}
 
 /// What the result of a search depends on.
 #[derive(Clone, PartialEq)]
@@ -71,6 +138,24 @@ impl FoundPeople {
         })
     }
 
+    /// A layer for everyone in a photo with this width.
+    pub fn retouch(&self, retouch: Retouch, width: u32) -> Result<Layer, ServiceError> {
+        let face = self.people.face_size().ok_or(ServiceError::NoPeople)?;
+        let shape = self.mask(retouch.parts(), Vec::new())?;
+        if let MaskShape::People { image, .. } = &shape
+            && image.values().iter().all(|value| *value == 0)
+        {
+            return Err(ServiceError::NoPeople);
+        }
+        let adjustments = retouch.adjustments(face * width as f32);
+        let mut layer = Layer::adjustments(retouch.name(), adjustments);
+        layer.mask = Some(Mask::new(vec![MaskComponent {
+            shape,
+            combine: MaskCombine::Add,
+        }]));
+        Ok(layer)
+    }
+
     /// One small picture for each face, from left to right.
     pub fn portraits(&self) -> Vec<Portrait> {
         self.people.portraits().collect()
@@ -101,6 +186,20 @@ mod tests {
     use lumenark_core::{ImageId, ManualLens};
 
     use super::*;
+    use crate::develop::validation::validate_adjustments;
+
+    #[test]
+    fn test_retouching_fits_the_face_and_is_valid() {
+        for retouch in Retouch::ALL {
+            for face in [20.0, 1000.0, 20_000.0] {
+                let adjustments = retouch.adjustments(face);
+                validate_adjustments(&adjustments).unwrap();
+                assert_ne!(adjustments, Adjustments::default(), "{retouch:?}");
+            }
+        }
+        let size = |face| Retouch::SmoothSkin.adjustments(face).skin.size;
+        assert_eq!([size(1000.0), size(2000.0)], [20.0, 40.0]);
+    }
 
     #[test]
     fn test_what_a_search_depends_on() {

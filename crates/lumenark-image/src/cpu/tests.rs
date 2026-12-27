@@ -336,6 +336,40 @@ fn test_noise_reduction_keeps_edges() {
 }
 
 #[test]
+fn test_smooth_skin_keeps_pores_and_edges() {
+    // Coarse unevenness, fine structure, and the edge of something else.
+    let photo = RgbaImage::from_fn(200, 120, |x, y| {
+        let coarse = 4.0 * (x as f32 / 5.0).sin() * (y as f32 / 5.0).sin();
+        let fine = f32::from(u8::from((x + y) % 2 == 0)) * 6.0;
+        let base = if x < 100 { 170.0 } else { 90.0 };
+        let value = (base + coarse + fine) as u8;
+        Rgba([value, value, value, 255])
+    });
+    let mut smooth = photo.clone();
+    let mut graph = graph(vec![]);
+    graph.base.skin.amount = 100.0;
+    graph.base.skin.texture = 100.0;
+    apply_edit_graph(&mut smooth, &graph).unwrap();
+
+    // Pairs of pixels have no fine structure.
+    let coarse = |image: &RgbaImage| {
+        let pair = |x, y| {
+            let [a, b] = [x, x + 1].map(|x| f32::from(image.get_pixel(x, y)[1]));
+            (a + b) / 2.0
+        };
+        (pair(23, 23) - pair(39, 23)).abs()
+    };
+    let fine = |image: &RgbaImage| {
+        let [a, b] = [50, 51].map(|x| f32::from(image.get_pixel(x, 50)[1]));
+        (a - b).abs()
+    };
+    assert!(coarse(&photo) > 6.0);
+    assert!(coarse(&smooth) < coarse(&photo) / 2.0);
+    assert!((fine(&smooth) - fine(&photo)).abs() <= 1.5);
+    assert!(column(&smooth, 97) - column(&smooth, 102) > 70.0);
+}
+
+#[test]
 fn test_sharpening_makes_edges_steeper_but_not_noise() {
     let mut photo = noisy_edge(2);
     let before = photo.clone();
