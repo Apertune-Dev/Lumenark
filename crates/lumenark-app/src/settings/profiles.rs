@@ -471,7 +471,11 @@ mod tests {
         #[cfg(unix)]
         settings.tether.folder.clone_from(&missing);
         let expected = if cfg!(unix) { 7 } else { 6 };
-        settings.ai.cloud_warning_acknowledged = true;
+        let server = "https://api.mistral.ai".to_string();
+        settings
+            .ai
+            .allowed_servers
+            .insert("mistral-cloud".into(), server);
         let profile = SettingsProfile::new("A".into(), &settings, &WITHOUT).unwrap();
         profile.export(&file).unwrap();
 
@@ -481,7 +485,7 @@ mod tests {
         assert!(!profile.settings.contains_key("backup"));
         let (applied, rejected) = profile.apply(&current).unwrap();
         assert!(rejected.is_empty());
-        assert!(!applied.soft_proof.enabled && !applied.ai.cloud_warning_acknowledged);
+        assert!(!applied.soft_proof.enabled && applied.ai.allowed_servers.is_empty());
         assert!(profile.is_used_in(&current, &["ai", "dock"]));
     }
 }

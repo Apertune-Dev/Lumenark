@@ -77,7 +77,7 @@ pub struct AiResponse {
 
 ## Provider Categories
 
-Today, the app has a simple built-in denoise, local ONNX models with `tract` (3), and Ollama (4). The others are planned.
+Today, the app has a simple built-in denoise, local ONNX models with `tract` (3), Ollama (4), and hosted providers (5). The others are planned.
 
 ### 1. Local — Pure Rust (`candle`, planned)
 
@@ -122,27 +122,23 @@ Denoise and super-resolution can use different model paths and adapter metadata 
   descriptions
 - **Hardware:** Runs on user's Ollama instance (localhost)
 
-### 5. Hosted — Mistral AI (planned)
+### 5. Hosted (Mistral AI, Anthropic Claude, OpenAI-compatible)
 
-- **API:** `https://api.mistral.ai/v1/`
-- **Models:** Pixtral (vision), Mistral Large (text)
-- **Best for:** Natural-language editing, auto-tagging, culling descriptions,
-  smart folder suggestions
-- **Auth:** User-supplied API key stored in OS keychain (via `keyring` crate)
+All three are `HostedProvider` in `lumenark-ai`, use `reqwest` with our own requests, and suggest keywords (ADR-054).
 
-### 6. Hosted — Anthropic Claude (planned)
+| Provider | ID | Address | Default model |
+|---|---|---|---|
+| Mistral AI | `mistral-cloud` | `https://api.mistral.ai/v1` | `mistral-small-latest` |
+| Anthropic Claude | `claude-cloud` | `https://api.anthropic.com/v1` | `claude-opus-5-6` |
+| OpenAI, others with its interface, and local servers such as LM Studio or vLLM | `openai-compatible` | Entered by the user | Entered by the user |
 
-- **API:** `https://api.anthropic.com/v1/`
-- **Models:** Claude with vision
-- **Best for:** Natural-language editing, culling assistance, metadata generation
-- **Auth:** User-supplied API key in OS keychain
-
-### 7. Hosted — OpenAI-compatible (planned)
-
-- **API:** Any OpenAI-compatible endpoint (OpenAI, Groq, Together, self-hosted
-  vLLM, etc.)
-- **Best for:** Maximum flexibility — users can point at any provider
-- **Auth:** User-supplied API key + configurable base URL
+- **Photos:** JPEG with at most 1024 pixels at the longer side, without metadata. Nothing else about the photo is sent
+- **Keys:** In the keychain of the system, under the provider and server that they were entered for
+- **Checking the connection** reads the list of models. It sends no photo and costs nothing
+- **Busy providers** (HTTP 429 and 5xx) are asked up to four times, and as late as they want, up to a minute. If other photos would
+  fail as well, for example because of a wrong key, the app stops
+- **Claude:** `claude-opus-5-6` needs an account that allows Anthropic to keep data for 30 days. If it declines a photo, Anthropic can
+  let another Claude model answer (`fallbacks`)
 
 ## Per-Capability Routing
 
@@ -159,8 +155,8 @@ culling_assist = "ollama-llava"
 natural_language_edit = "claude-cloud"
 
 [ai.providers.mistral-cloud]
-api_key_ref = "keychain:mistral"   # stored in OS keychain, not plaintext
-model = "pixtral-12b"
+api_key_ref = "keychain:mistral-cloud https://api.mistral.ai"   # where the key is, never the key
+model = "mistral-small-latest"
 
 [ai.providers.ort-local-realesrgan]
 model_path = "~/.local/share/lumenark/models/RealESRGAN-x4.onnx"
@@ -168,8 +164,9 @@ threads = 8
 ```
 
 The settings show only capabilities that the app uses, with the providers that
-can run them. At the moment this is auto-tagging with Ollama. A "cloud" icon
-appears if photos are sent to another computer, which the user must allow.
+can run them. At the moment this is auto-tagging with Ollama or a hosted provider.
+A "cloud" icon appears if photos are sent to another computer, which the user must
+allow for each address.
 
 ## MCP Exposure
 
@@ -188,10 +185,11 @@ See `docs/mcp-server.md` and `docs/roadmap.md` for the current boundary.
 
 ## Security Considerations
 
-- **API keys** are stored in the OS keychain (`keyring` crate), never in
-  plaintext config files.
-- **Remote provider warning:** before the first remote AI operation, the user
-  must acknowledge a dialog explaining that image data will leave the machine.
+- **API keys** are stored in the OS keychain, never in plaintext config files,
+  logs, backups, or settings profiles (ADR-054). They are only sent to the server
+  that they were entered for, and only encrypted.
+- **Remote provider warning:** before the first remote AI operation, the settings
+  open and explain that photos will leave the machine. The user must allow it.
 - **Local model sandbox:** local inference runs in-process but models are
   loaded from user-specified paths; no auto-download without consent.
 - **Model licenses:** user-selected local models remain the user's responsibility. Any future bundled or automatically downloaded weights require a commercial-output license review under the platform policy.

@@ -218,7 +218,7 @@ fn remove_private(settings: &mut Map<String, Value>) {
     let Some(Value::Object(ai)) = settings.get_mut("ai") else {
         return;
     };
-    ai.remove("cloud_warning_acknowledged");
+    ai.remove("allowed_servers");
     if let Some(Value::Object(providers)) = ai.get_mut("providers") {
         for provider in providers.values_mut().filter_map(Value::as_object_mut) {
             provider.remove("api_key_ref");
@@ -330,13 +330,13 @@ mod tests {
                 destination: here.clone(),
                 by_date: true,
             },
-            ai: json!({"cloud_warning_acknowledged": true, "providers": providers}),
+            ai: json!({"allowed_servers": {"ollama": "http://nas"}, "providers": providers}),
             ..Settings::default()
         };
         let saved = SettingsProfile::new("Studio".into(), &settings, &[]).unwrap();
         saved.export(&file).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("keychain") && !text.contains("acknowledged"));
+        assert!(!text.contains("keychain") && !text.contains("allowed_servers"));
 
         let current = Settings {
             export_folder: Some("/mine".into()),
@@ -346,7 +346,7 @@ mod tests {
         // Also if somebody added it to the file.
         let allowing = text.replace(
             "\"providers\"",
-            "\"cloud_warning_acknowledged\": true, \"providers\"",
+            "\"allowed_servers\": {\"ollama\": \"http://nas\"}, \"providers\"",
         );
         std::fs::write(&file, allowing).unwrap();
         let (imported, missing) = SettingsProfile::import(&file, &current).unwrap();
@@ -365,7 +365,7 @@ mod tests {
             applied.ai["providers"]["ollama"],
             json!({"endpoint": "http://nas"})
         );
-        assert!(applied.ai.get("cloud_warning_acknowledged").is_none());
+        assert!(applied.ai.get("allowed_servers").is_none());
     }
 
     #[test]

@@ -7,12 +7,18 @@
 //! See `docs/ai-integration.md` for the full design document and
 //! `openspec/specs/ai-integration/spec.md` for the requirements.
 
+mod address;
+mod api_key;
+mod hosted;
+mod keywords;
 mod linear;
 mod model_download;
 mod ollama;
 mod registry;
 mod stub;
 
+pub use api_key::{ApiKey, ApiKeySource};
+pub use hosted::{HostedKind, HostedProvider};
 pub use linear::{
     ChannelOrder, ColorEncoding, ColorPrimaries, InferenceRuntime, LinearAiRequest,
     LinearAiResponse, LinearImageTile, ModelAdapter, TensorLayout,
@@ -120,12 +126,13 @@ impl std::fmt::Display for AiCapability {
     }
 }
 
-/// Image data sent to a provider. The format is provider-dependent;
-/// typically PNG-encoded pixels at preview or full resolution.
+/// Image data sent to a provider, at preview or full resolution.
 #[derive(Debug, Clone)]
 pub struct ImagePayload {
-    /// PNG-encoded image data.
-    pub png_bytes: Vec<u8>,
+    /// An image file without metadata.
+    pub bytes: Vec<u8>,
+    /// Kind of the file, like `image/jpeg`.
+    pub media_type: &'static str,
     /// Width in pixels.
     pub width: u32,
     /// Height in pixels.
@@ -186,7 +193,7 @@ pub struct ProviderHealth {
 }
 
 /// Configuration for a provider. API keys are NOT stored here — they go in
-/// the OS keychain via the `keyring` crate.
+/// the OS keychain (ADR-054).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProviderConfig {
@@ -194,7 +201,7 @@ pub struct ProviderConfig {
     pub endpoint: Option<String>,
     /// Model name or path, e.g. "pixtral-12b" or "~/.models/denoise.onnx".
     pub model: Option<String>,
-    /// Keychain reference for the API key, e.g. "keychain:mistral".
+    /// Where the API key is, e.g. "keychain:mistral-cloud https://api.mistral.ai". Never the key.
     pub api_key_ref: Option<String>,
     /// Additional provider-specific settings.
     pub extra: HashMap<String, serde_json::Value>,
@@ -203,18 +210,29 @@ pub struct ProviderConfig {
 /// Errors from AI operations.
 #[derive(Debug, thiserror::Error)]
 pub enum AiError {
-    #[error("provider not configured: {0}")]
+    #[error("{0}")]
     NotConfigured(String),
     #[error("provider '{0}' does not support capability {1}")]
     UnsupportedCapability(String, AiCapability),
-    #[error("provider error: {0}")]
+    /// The provider could not process this image.
+    #[error("{0}")]
     Provider(String),
+    /// The provider cannot process any image now, for example because the key is wrong.
+    #[error("{0}")]
+    Unusable(String),
     #[error("operation cancelled")]
     Cancelled,
     #[error("{0}")]
     HealthCheck(String),
     #[error("no provider assigned for capability {0}")]
     NoProvider(AiCapability),
+}
+
+impl AiError {
+    /// Whether the same would happen with other images.
+    pub fn affects_all(&self) -> bool {
+        !matches!(self, Self::Provider(_))
+    }
 }
 
 /// A pluggable AI provider. All AI features route through this trait.
@@ -235,6 +253,11 @@ pub trait AiProvider: Send + Sync {
 
     /// Whether this provider sends data off-machine.
     fn is_remote(&self) -> bool;
+
+    /// The server that images are sent to, like `https://api.mistral.ai`. `None` without one.
+    fn server(&self) -> Option<String> {
+        None
+    }
 
     /// Configure from user settings (endpoints, model paths, etc.).
     /// API keys are retrieved from the OS keychain separately.
