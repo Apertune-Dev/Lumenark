@@ -34,6 +34,7 @@ pub enum ShortcutAction {
     ToggleFilmstrip,
     ToggleMaskOverlay,
     ToggleFocusPoints,
+    ShowCameraJpeg,
     ToggleFocusMode,
     ToggleSecondWindow,
     // Tools
@@ -109,6 +110,7 @@ impl ShortcutAction {
         Self::ToggleFilmstrip,
         Self::ToggleMaskOverlay,
         Self::ToggleFocusPoints,
+        Self::ShowCameraJpeg,
         Self::ToggleFocusMode,
         Self::ToggleSecondWindow,
         Self::ToolCursor,
@@ -168,6 +170,7 @@ impl ShortcutAction {
             Self::ToggleFilmstrip => "Filmstrip",
             Self::ToggleMaskOverlay => "Mask overlay",
             Self::ToggleFocusPoints => "Focus points",
+            Self::ShowCameraJpeg => "Camera JPEG",
             Self::ToggleFocusMode => "Focus mode",
             Self::ToggleSecondWindow => "Second window",
             Self::ToolCursor => "Cursor tool",
@@ -223,6 +226,7 @@ impl ShortcutAction {
             | Self::ToggleFilmstrip
             | Self::ToggleMaskOverlay
             | Self::ToggleFocusPoints
+            | Self::ShowCameraJpeg
             | Self::ToggleFocusMode
             | Self::ToggleSecondWindow => "View",
             Self::ShowGrid
@@ -555,6 +559,7 @@ fn default_binding(action: ShortcutAction) -> Option<KeyBinding> {
         ShortcutAction::ToggleCompare => KeyBinding::new(Key::Y),
         ShortcutAction::ToggleFilmstrip => KeyBinding::new(Key::T),
         ShortcutAction::ToggleMaskOverlay => KeyBinding::new(Key::O),
+        ShortcutAction::ShowCameraJpeg => KeyBinding::new(Key::J),
         ShortcutAction::ToggleFocusPoints => KeyBinding {
             alt: true,
             ..KeyBinding::primary(Key::F)

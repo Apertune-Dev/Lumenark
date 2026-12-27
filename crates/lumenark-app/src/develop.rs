@@ -7,6 +7,7 @@
 
 pub mod adjustments_panel;
 pub mod area_tools;
+pub mod camera_jpeg;
 pub mod canvas;
 pub mod color_tools;
 pub mod crop_tool;

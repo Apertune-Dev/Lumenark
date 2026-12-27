@@ -1,0 +1,209 @@
+//! Shows the JPEG of a RAW and JPEG pair instead of the edited RAW photo.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use eframe::egui::{self, Align2, FontId, Pos2, Rect};
+use eframe::egui_wgpu::RenderState;
+use lumenark_core::{ImageFormat, ImageRef};
+use lumenark_services::{ImageSession, Shown, open_camera_jpeg};
+
+use crate::app::{LumenarkApp, Module};
+use crate::background::Background;
+use crate::develop::preview::PreviewTexture;
+use crate::develop::tool_bar::{Icon, tool_button};
+use crate::shortcuts::ShortcutAction;
+use crate::theme;
+
+/// The JPEG that is shown.
+pub(crate) struct CameraJpeg {
+    /// Stays on for the next photos, to look through many of them.
+    is_on: bool,
+    /// The latest one, or why it could not be read.
+    opened: Option<(PathBuf, Result<Box<ImageSession>, String>)>,
+    opening: Option<(PathBuf, Background<Box<ImageSession>>)>,
+    pub preview: PreviewTexture,
+}
+
+impl CameraJpeg {
+    pub fn new(render_state: Option<RenderState>) -> Self {
+        Self {
+            is_on: false,
+            opened: None,
+            opening: None,
+            preview: PreviewTexture::new(render_state),
+        }
+    }
+
+    /// Show the edited photo again. The JPEG needs a lot of memory, so it is not kept.
+    pub fn close(&mut self) {
+        self.is_on = false;
+        self.opened = None;
+        self.opening = None;
+    }
+
+    /// Whether the file `path` still has to be read. Only one is read at a time.
+    fn needs(&mut self, path: &Path) -> bool {
+        if let Some((read, work)) = &self.opening {
+            let Some(result) = work.result() else {
+                return false;
+            };
+            let result = result.map_err(|e| e.to_string());
+            self.opened = Some((read.clone(), result));
+            self.opening = None;
+        }
+        self.opened.as_ref().is_none_or(|(of, _)| of != path)
+    }
+}
+
+impl LumenarkApp {
+    /// The open photo, if it has a JPEG.
+    fn photo_with_jpeg(&self) -> Option<&ImageRef> {
+        let id = self.session.as_ref()?.image_ref().id;
+        let image = self.library.library.image(id)?;
+        image.companion.is_some().then_some(image)
+    }
+
+    /// Whether the canvas shows the JPEG. Before exports, it shows what will be exported.
+    pub(crate) fn shows_camera_jpeg(&self) -> bool {
+        let is_on = if self.module == Module::Export {
+            self.settings.export_camera_jpeg && self.settings.export_format != ImageFormat::Dng
+        } else {
+            self.camera_jpeg.is_on
+        };
+        is_on && self.photo_with_jpeg().is_some()
+    }
+
+    fn toggle_camera_jpeg(&mut self) {
+        if self.camera_jpeg.is_on {
+            self.camera_jpeg.close();
+        } else if self.photo_with_jpeg().is_some() {
+            self.camera_jpeg.is_on = true;
+            self.show_before = false;
+        }
+    }
+
+    /// The shortcut works wherever a single photo is shown.
+    pub(crate) fn handle_camera_jpeg_shortcut(&mut self, ctx: &egui::Context) {
+        let is_photo_shown = match self.module {
+            Module::Library => self.loupe_active,
+            Module::Develop => true,
+            Module::Export => false,
+        };
+        let shortcuts = &self.settings.shortcuts;
+        if is_photo_shown && shortcuts.consume(ShortcutAction::ShowCameraJpeg, ctx) {
+            self.toggle_camera_jpeg();
+        }
+    }
+
+    /// Render the button, but only for photos that have a JPEG.
+    pub(crate) fn ui_camera_jpeg_button(&mut self, ui: &mut egui::Ui, has_name: bool) {
+        if self.photo_with_jpeg().is_none() {
+            return;
+        }
+        let hint = "Show the JPEG that the camera made, without your edits";
+        let shortcuts = &self.settings.shortcuts;
+        let hint = shortcuts.hint(hint, ShortcutAction::ShowCameraJpeg);
+        let icon = (Icon::Camera, "Camera JPEG");
+        if tool_button(ui, icon, self.camera_jpeg.is_on, has_name)
+            .on_hover_text(hint)
+            .clicked()
+        {
+            self.toggle_camera_jpeg();
+        }
+    }
+
+    /// Render the JPEG in `area`. Returns where the user clicked on it.
+    pub(crate) fn ui_camera_jpeg(&mut self, ui: &mut egui::Ui, area: Rect) -> Option<Pos2> {
+        let image = self.photo_with_jpeg()?.clone();
+        let path = image.companion.clone()?;
+        if self.camera_jpeg.needs(&path) {
+            self.camera_jpeg.opened = None;
+            let renderer = Arc::clone(&self.renderer);
+            let work = move || open_camera_jpeg(&renderer, &image).map(Box::new);
+            self.camera_jpeg.opening = Some((path, Background::start(ui.ctx(), work)));
+        }
+
+        let opened = self.camera_jpeg.opened.as_ref().map(|(_, result)| result);
+        let session = match opened {
+            Some(Ok(session)) => session,
+            Some(Err(reason)) => {
+                paint_text(ui, area, &format!("The JPEG cannot be shown: {reason}"));
+                return None;
+            }
+            None => {
+                paint_text(ui, area, "Opening the JPEG…");
+                return None;
+            }
+        };
+        let shown = Shown {
+            geometry: session.graph().geometry,
+            mask: None,
+            is_unedited: false,
+        };
+        let size = session.photo_size();
+        let ctx = ui.ctx().clone();
+        let mut result = Ok(());
+        let builder = egui::UiBuilder::new().max_rect(area);
+        let clicked = ui.scope_builder(builder, |ui| {
+            self.canvas.ui(ui, size, |view| {
+                let frame;
+                let preview = &mut self.camera_jpeg.preview;
+                (frame, result) = preview.update(&ctx, &self.renderer, session, view, shown);
+                frame
+            })
+        });
+        if let Err(e) = result {
+            self.show_error("Failed to show the JPEG", &*e);
+        }
+        self.canvas.ui_zoom(ui, area, size);
+        clicked.inner
+    }
+}
+
+fn paint_text(ui: &egui::Ui, area: Rect, text: &str) {
+    let painter = ui.painter_at(area);
+    painter.rect_filled(area, 0.0, theme::canvas_color(ui.ctx()));
+    let color = theme::canvas_text_color(ui.ctx());
+    let text = painter.layout(
+        text.to_string(),
+        FontId::proportional(14.0),
+        color,
+        area.width() * 0.8,
+    );
+    let place = Align2::CENTER_CENTER.anchor_size(area.center(), text.size());
+    painter.galley(place.min, text, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    #[test]
+    fn test_only_one_file_is_read_at_a_time() {
+        let ctx = egui::Context::default();
+        let mut jpeg = CameraJpeg::new(None);
+        let (first, second) = (Path::new("a.jpg"), Path::new("b.jpg"));
+        assert!(jpeg.needs(first));
+        let (sender, receiver) = std::sync::mpsc::channel::<()>();
+        let work = move || {
+            receiver.recv().unwrap();
+            Err::<Box<ImageSession>, _>("damaged")
+        };
+        jpeg.opening = Some((first.to_path_buf(), Background::start(&ctx, work)));
+        assert!(!jpeg.needs(first) && !jpeg.needs(second), "still reading");
+
+        sender.send(()).unwrap();
+        let start = Instant::now();
+        while !jpeg.needs(second) {
+            assert!(start.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // It is not tried again and again.
+        assert!(!jpeg.needs(first));
+        jpeg.close();
+        assert!(jpeg.needs(first) && !jpeg.is_on);
+    }
+}

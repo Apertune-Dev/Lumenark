@@ -24,4 +24,4 @@ of the RAW file. The JPEG has no metadata and no edits of its own.
 
 ## Consequences
 - Combining photos can delete edits of the JPEG, so the user is asked first
-- The JPEG cannot be shown or exported while it is a part of a pair
+- The JPEG can only be shown and exported as the camera made it. To edit it, users separate the pair

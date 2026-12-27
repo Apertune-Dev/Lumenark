@@ -75,6 +75,8 @@ pub struct Settings {
     /// Whether JPEG and AVIF exports have highlights that are brighter than white.
     pub export_hdr: bool,
     pub export_color_space: ExportColor,
+    /// Whether exports use the JPEG of RAW and JPEG pairs, without edits.
+    pub export_camera_jpeg: bool,
     /// Optional resize applied on export, before encoding.
     pub export_resize: Option<ResizeTarget>,
     /// Output sharpening preset for exports; None turns it off.
@@ -202,6 +204,7 @@ impl Default for Settings {
             export_16_bits: true,
             export_hdr: false,
             export_color_space: ExportColor::default(),
+            export_camera_jpeg: false,
             export_resize: None,
             export_sharpen_preset: None,
             export_sharpen_amount: 30.0,
@@ -263,6 +266,7 @@ impl Settings {
             is_16_bits: self.export_16_bits,
             is_hdr: self.export_hdr,
             color_space: self.export_color_space.clone(),
+            uses_camera_jpeg: self.export_camera_jpeg,
             resize: self.export_resize,
             output_sharpening: self.output_sharpening(),
             overwrite_policy: self.export_overwrite_policy,
@@ -281,6 +285,7 @@ impl Settings {
         self.export_16_bits = preset.is_16_bits;
         self.export_hdr = preset.is_hdr;
         self.export_color_space = preset.color_space.clone();
+        self.export_camera_jpeg = preset.uses_camera_jpeg;
         self.export_resize = preset.resize;
         self.export_sharpen_preset = preset.output_sharpening.map(|s| s.preset);
         if let Some(sharpening) = preset.output_sharpening {

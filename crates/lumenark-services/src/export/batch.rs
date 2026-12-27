@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use lumenark_catalog::Catalog;
 use lumenark_core::{
-    ExportMetadata, ImageFormat, ImageId, OutputSharpening, ResizeTarget, WatermarkConfig,
+    ExportMetadata, ImageFormat, ImageId, ImageRef, OutputSharpening, ResizeTarget, WatermarkConfig,
 };
 use lumenark_image::{EncodeOptions, Renderer};
 use tracing::warn;
@@ -15,6 +15,7 @@ use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
 use crate::export::destination::{ExportDestination, stem_of};
 use crate::export::{ExportJob, ExportOutcome, OverwritePolicy};
+use crate::library::camera_jpeg::open_camera_jpeg;
 use crate::open_photo::{load_photo, open_loaded};
 
 /// What happened to a photo of an export so far.
@@ -89,6 +90,9 @@ pub struct ExportRun {
     pub options: EncodeOptions,
     /// File format to encode to; DNG copies the original file.
     pub format: ImageFormat,
+    /// Whether to export the JPEG of RAW and JPEG pairs without edits, instead of the RAW photo.
+    /// Copies of originals are always the RAW file.
+    pub uses_camera_jpeg: bool,
     /// Optional resize applied before encoding.
     pub resize: Option<ResizeTarget>,
     /// Optional output sharpening applied after resizing, before encoding.
@@ -156,6 +160,12 @@ impl ExportBatch {
         session: &ImageSession,
     ) -> Result<(), ServiceError> {
         let id = session.image_ref().id;
+        // It is read later, because that is slow.
+        if let Some(catalog) = catalog
+            && self.run.takes_camera_jpeg(&catalog.get_image(id)?.0)
+        {
+            return Ok(());
+        }
         if let Some(item) = self.items.iter_mut().find(|item| item.item.id == id) {
             item.job = Some(self.run.job(catalog, session, &item.destination)?);
         }
@@ -201,6 +211,10 @@ impl ExportBatch {
 }
 
 impl ExportRun {
+    fn takes_camera_jpeg(&self, image: &ImageRef) -> bool {
+        self.uses_camera_jpeg && self.format != ImageFormat::Dng && image.companion.is_some()
+    }
+
     fn job(
         &self,
         catalog: Option<&Catalog>,
@@ -230,6 +244,12 @@ impl ExportRun {
         let catalog = catalog.ok_or(ServiceError::Cancelled)?;
         let id = item.item.id;
         let (image, _) = catalog.get_image(id)?;
+        if self.takes_camera_jpeg(&image) {
+            let session = open_camera_jpeg(renderer, &image)?;
+            let job = self.job(Some(catalog), &session, &item.destination)?;
+            self.create_folder(&item.destination)?;
+            return job.without_edits().run(renderer);
+        }
         if !image.path.exists() {
             return Err(ServiceError::FileMissing(image.path));
         }
@@ -257,8 +277,8 @@ impl ExportRun {
 mod tests {
     use image::{Rgb, RgbImage};
     use lumenark_catalog::Companion;
-    use lumenark_core::ColorSpace;
-    use lumenark_image::{BitDepth, OutputColor};
+    use lumenark_core::{ColorSpace, MetadataChoice, MetadataParts};
+    use lumenark_image::{BitDepth, OutputColor, photo_info};
 
     use super::*;
     use crate::export::ExportTargets;
@@ -340,6 +360,7 @@ mod tests {
                     is_hdr: false,
                 },
                 format: ImageFormat::Png,
+                uses_camera_jpeg: false,
                 resize: None,
                 output_sharpening: None,
                 overwrite_policy,
@@ -451,6 +472,57 @@ mod tests {
         assert!(before == after);
         let own = std::fs::read(folder("100").join("a_1.png")).unwrap();
         assert_eq!(own, b"mine");
+    }
+
+    #[test]
+    fn test_camera_jpeg_is_exported_without_edits() {
+        let mut setup = Setup::new(&[10, 100]);
+        // The second photo has no JPEG.
+        let photo = setup.dir.path().join("10").join("a.png");
+        let path = setup.dir.path().join("10").join("a.jpg");
+        RgbImage::from_pixel(9, 5, Rgb([200; 3]))
+            .save(&path)
+            .unwrap();
+        let file_hash = "b".into();
+        let companion = Companion { path, file_hash };
+        setup.catalog.set_companion(&photo, &companion).unwrap();
+        for item in &mut setup.items {
+            item.filename = "a.CR3".into();
+        }
+        setup.catalog.set_rating(&[setup.items[0].id], 4).unwrap();
+        let mut session = open_image(Some(&setup.catalog), &setup.renderer, &photo).unwrap();
+        session.graph_mut().geometry.quarter_turns = 1;
+        session.save(&setup.catalog).unwrap();
+
+        let mut batch = setup.batch(&setup.items, OverwritePolicy::Overwrite);
+        batch.run.uses_camera_jpeg = true;
+        batch.run.metadata = ExportMetadata {
+            choice: MetadataChoice::Custom,
+            custom: MetadataParts {
+                edits: true,
+                ..MetadataParts::ALL
+            },
+            ..ExportMetadata::default()
+        };
+        batch.use_session(Some(&setup.catalog), &session).unwrap();
+        let progress = ExportProgress::default();
+        let report = batch.run(Some(&setup.catalog), &setup.renderer, &progress);
+        assert_eq!(report.failed, [""; 0]);
+        let sizes = report.written.iter();
+        let sizes = sizes.map(|path| image::image_dimensions(path).unwrap());
+        assert_eq!(sizes.collect::<Vec<_>>(), [(9, 5), (6, 4)]);
+        assert_eq!(setup.files()[0], ("a.png".into(), 200));
+        let xmp = photo_info(&report.written[0]).unwrap().xmp.unwrap();
+        assert!(
+            xmp.contains("Rating") && !xmp.contains("EditGraph"),
+            "{xmp}"
+        );
+
+        std::fs::remove_file(&companion.path).unwrap();
+        let mut batch = setup.batch(&setup.items[..1], OverwritePolicy::Overwrite);
+        batch.run.uses_camera_jpeg = true;
+        let report = batch.run(Some(&setup.catalog), &setup.renderer, &progress);
+        assert!(report.failed[0].contains("a.jpg"), "{:?}", report.failed);
     }
 
     #[test]

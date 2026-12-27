@@ -364,6 +364,7 @@ impl LumenarkApp {
             folder,
             options,
             format: self.settings.export_format,
+            uses_camera_jpeg: self.settings.export_camera_jpeg,
             resize: self.settings.export_resize,
             output_sharpening: self.settings.output_sharpening(),
             overwrite_policy: self.settings.export_overwrite_policy,

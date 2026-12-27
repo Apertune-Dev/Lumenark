@@ -116,6 +116,7 @@ impl LumenarkApp {
                 self.set_module(Module::Develop);
             }
             self.show_before = false;
+            self.camera_jpeg.close();
             let wish = MaskWish {
                 layer: self.selection.primary(),
                 component: None,
@@ -157,6 +158,7 @@ impl LumenarkApp {
             self.set_module(Module::Develop);
         }
         self.show_before = false;
+        self.camera_jpeg.close();
         if let Some(retouch) = chosen {
             self.select_people(ui.ctx(), Wish::Retouch(retouch));
         } else {

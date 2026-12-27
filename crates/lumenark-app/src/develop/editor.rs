@@ -233,6 +233,12 @@ impl LumenarkApp {
         if self.ui_opening_photo(ui, ui.available_rect_before_wrap()) {
             return;
         }
+        if self.shows_camera_jpeg() {
+            let area = ui.available_rect_before_wrap();
+            self.ui_camera_jpeg(ui, area);
+            self.ui_canvas_note(ui, area);
+            return;
+        }
         let (geometry, is_cropping) = self.shown_geometry();
         let comparing = self.canvas.compare_position.is_some()
             && !is_cropping
