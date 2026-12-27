@@ -457,7 +457,11 @@ impl LumenarkApp {
                 .show(ui, |ui| {
                     ui.strong("On this computer");
                     if self.library.shared.list.is_empty() {
-                        ui.weak("None. To share a project, choose “Share…” in its menu.");
+                        ui.weak(if self.library.shared.can_share() {
+                            "None. To share a project, choose “Share…” in its menu."
+                        } else {
+                            "None. To take part in a project, enter the code of an invitation."
+                        });
                     }
                     for project in &self.library.shared.list {
                         let clicked = ui.push_id(project.id, |ui| self.ui_project(ui, project));

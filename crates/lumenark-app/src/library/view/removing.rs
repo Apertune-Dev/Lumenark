@@ -40,8 +40,8 @@ impl LumenarkApp {
                         you close Lumenark. The files stay on disk. To hide photos only here, \
                         remove them from the folder instead."
             .to_string();
-        if self.has_shared_photo(&self.library.photos_to_remove) {
-            text += " Others with a shared project are told, and their files stay as well.";
+        if let Some(note) = self.note_for_others(&self.library.photos_to_remove) {
+            text += note;
         }
         let Some(is_confirmed) = ui_confirm(ctx, &title, &text, "Remove from the library") else {
             return;
@@ -68,18 +68,14 @@ impl LumenarkApp {
             return;
         }
         let title = format!("Move {} to the trash?", photo_count(count));
-        let answer = ui_confirm_with(
-            ctx,
-            &title,
-            trash_confirmation_text(),
-            "Move to trash",
-            |ui| {
-                ui.colored_label(
-                    ui.visuals().warn_fg_color,
-                    "⚠ Files leave their current folders. This is separate from catalog-only removal",
-                );
-            },
-        );
+        let note = self.note_for_others(&self.library.photos_to_trash);
+        let text = format!("{}{}", trash_confirmation_text(), note.unwrap_or_default());
+        let answer = ui_confirm_with(ctx, &title, &text, "Move to trash", |ui| {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                "⚠ Files leave their current folders. This is separate from catalog-only removal",
+            );
+        });
         let Some(is_confirmed) = answer else {
             return;
         };

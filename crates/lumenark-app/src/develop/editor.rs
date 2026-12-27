@@ -24,6 +24,8 @@ struct AppTabViewer<'a> {
     app: &'a mut LumenarkApp,
     /// The panel whose title was clicked.
     clicked: Option<Tab>,
+    /// The dock does not tell its panels that they are disabled.
+    is_enabled: bool,
     /// The first tab of each panel, and whether it is collapsed.
     first: Vec<(Tab, bool)>,
 }
@@ -65,6 +67,9 @@ impl TabViewer for AppTabViewer<'_> {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
+        if !self.is_enabled {
+            ui.disable();
+        }
         match tab {
             Tab::Tools => {
                 ui.add_space(8.0);
@@ -526,6 +531,7 @@ impl LumenarkApp {
         let mut viewer = AppTabViewer {
             app: self,
             clicked: None,
+            is_enabled: ui.is_enabled(),
             first,
         };
         DockArea::new(&mut dock_state)

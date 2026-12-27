@@ -112,7 +112,11 @@ impl LumenarkApp {
     fn show_edits_of_others(&mut self) {
         let Some(catalog) = &self.catalog else { return };
         let read = |session: &mut Option<ImageSession>| match session {
-            Some(session) => session.read_others(catalog),
+            Some(session) => match session.read_others(catalog) {
+                // It was deleted meanwhile, and is closed when the report about that arrives.
+                Err(ServiceError::Catalog(CatalogError::ImageNotFound(_))) => Ok(false),
+                result => result,
+            },
             None => Ok(false),
         };
         let results = [read(&mut self.session), read(&mut self.compare_session)];

@@ -269,6 +269,11 @@ impl LumenarkApp {
         }
         let window = &mut self.library.shared.members;
         if window.project == Some(project) {
+            let before = window.known.as_ref().map(|(_, members)| members.len());
+            if before.is_some_and(|before| before < members.len()) {
+                // Somebody new has used the code.
+                window.invitation = None;
+            }
             window.known = Some((known, members));
         }
     }

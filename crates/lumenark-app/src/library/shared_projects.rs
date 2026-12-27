@@ -337,19 +337,27 @@ impl LumenarkApp {
         self.show_status("The edits are back. You can undo them in the history");
     }
 
-    /// Whether others are told if these photos are removed.
-    pub(crate) fn has_shared_photo(&self, photos: &[ImageId]) -> bool {
+    /// What happens for others if these photos are removed. Nothing if they are not shared.
+    pub(crate) fn note_for_others(&self, photos: &[ImageId]) -> Option<&'static str> {
         let shared = &self.library.shared;
         // The Hub does not let others remove photos.
-        let mut projects = shared
-            .list
-            .iter()
-            .filter(|project| !project.has_ended && project.rights.may_change_all());
-        projects.any(|project| {
+        let projects = shared.list.iter();
+        let projects = projects.filter(|p| !p.has_ended && p.rights.may_change_all());
+        let affected = projects.filter(|project| {
             let folder = Place::Folder(project.folder);
             let inside = self.library.library.photos(folder, &PhotoFilter::default());
             let mut inside = inside.iter().filter(|id| !shared.removed.contains_key(id));
             inside.any(|id| photos.contains(id))
+        });
+        // Whether one of them deletes files.
+        let deletes = affected.map(|project| project.deletes_files);
+        deletes.reduce(|a, b| a || b).map(|deletes| {
+            if deletes {
+                " Others with the shared project are told, and the files that they received go to \
+                 their trash."
+            } else {
+                " Others with a shared project are told, and their files stay as well."
+            }
         })
     }
 
