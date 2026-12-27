@@ -86,6 +86,14 @@ impl QueuedPhoto {
         })
     }
 
+    /// Whether the last export has a file for this photo.
+    fn is_finished(&self) -> bool {
+        matches!(
+            self.state,
+            Some(PhotoExport::Written(_) | PhotoExport::Skipped(_))
+        )
+    }
+
     /// Whether an export was started, but has no file for this photo.
     fn needs_retry(&self) -> bool {
         matches!(
@@ -115,6 +123,8 @@ pub(crate) struct ExportState {
     saved_at: f64,
     /// Whether the queue is from the last time the app ran, and the user did not see it yet.
     is_left_over: bool,
+    /// Whether an export ended, and the user did not see its result in the module yet.
+    has_new_result: bool,
 }
 
 impl ExportState {
@@ -143,6 +153,44 @@ impl ExportState {
         self.place = place;
         self.is_changed = true;
         self.is_left_over = false;
+        self.has_new_result = false;
+    }
+
+    /// Add a photo behind the others, also while an export runs. Photos that are finished make
+    /// room for it. Returns `false` if it is waiting in the queue already.
+    ///
+    /// The project and the folder count only if no other photo is waiting.
+    pub fn add(
+        &mut self,
+        photo: QueuedPhoto,
+        project: Option<FolderId>,
+        place: Option<FolderId>,
+    ) -> bool {
+        let is_running = self.is_running();
+        // A running export still shows what it did.
+        self.queue
+            .retain(|other| !other.is_finished() || (is_running && other.id != photo.id));
+        if self.queue.iter().any(|other| other.id == photo.id) {
+            return false;
+        }
+        if self.queue.is_empty() && !is_running {
+            self.project = project;
+            self.place = place;
+        }
+        self.queue.push(photo);
+        self.is_changed = true;
+        self.is_left_over = false;
+        true
+    }
+
+    /// The photos that have no file yet.
+    pub fn unfinished(&self) -> impl Iterator<Item = &QueuedPhoto> {
+        self.queue.iter().filter(|photo| !photo.is_finished())
+    }
+
+    /// Whether nothing waits, and the user knows the result of the last export.
+    pub fn is_done(&self) -> bool {
+        !self.is_running() && !self.has_new_result && self.unfinished().next().is_none()
     }
 
     pub fn remove_at(&mut self, index: usize) {
@@ -167,6 +215,7 @@ impl ExportState {
     /// The user sees the queue.
     pub fn show(&mut self) {
         self.is_left_over = false;
+        self.has_new_result = false;
     }
 
     /// Read the queue of the last time. Photos that `image` does not find are left out.
@@ -210,19 +259,24 @@ impl ExportState {
     }
 
     /// The photos for the next export. With `is_retry` only those that have no file yet, which
-    /// keep the names of the first export if they are still free.
+    /// keep the names of the first export if they are still free. Photos that were added after an
+    /// export are exported without those that it finished.
     fn start(&mut self, is_retry: bool, mut targets: ExportTargets<'_>) -> Vec<ExportItem> {
         // The names of finished photos must not be used again, which could replace their files.
         let is_retry = is_retry || self.is_rest();
         self.is_changed = true;
         self.is_left_over = false;
-        if is_retry {
+        let has_added = !is_retry && self.queue.iter().any(|photo| photo.state.is_none());
+        if is_retry || has_added {
             for photo in &self.queue {
                 if let Some(PhotoExport::Written(path) | PhotoExport::Skipped(path)) = &photo.state
                 {
                     targets.reserve(path);
                 }
             }
+        }
+        if has_added {
+            self.queue.retain(|photo| !photo.is_finished());
         }
         let mut items = Vec::new();
         for photo in &mut self.queue {
@@ -258,6 +312,7 @@ impl ExportState {
         self.read_changes();
         self.running = None;
         self.is_changed = true;
+        self.has_new_result = true;
         for photo in &mut self.queue {
             if photo.state == Some(PhotoExport::Running) {
                 let reason = error.unwrap_or("The export was interrupted");
@@ -598,6 +653,48 @@ mod tests {
         let library = Library::default();
         let items = state.start(true, targets(&library));
         assert_eq!((items.len(), items[0].name.as_str()), (1, "a_1"));
+    }
+
+    #[test]
+    fn test_add_photos() {
+        let photo = |id| QueuedPhoto {
+            filename: "a.jpg".into(),
+            ..QueuedPhoto::unknown(id)
+        };
+        let ids = [0; 3].map(|_| ImageId::new());
+        let [first, second] = [Some(FolderId(1)), Some(FolderId(2))];
+        let library = Library::default();
+        let mut state = ExportState::default();
+        assert!(state.is_done());
+        assert!(state.add(photo(ids[0]), first, first));
+        assert!(state.add(photo(ids[1]), second, second));
+        assert!(!state.add(photo(ids[0]), first, first));
+        assert_eq!((state.queue.len(), state.project), (2, first));
+        assert!(!state.is_done());
+
+        // Another photo is added while they are exported.
+        assert_eq!(state.start(false, targets(&library)).len(), 2);
+        state.running = Some(Arc::default());
+        state.queue[0].state = Some(PhotoExport::Written("a.jpg".into()));
+        assert!(!state.add(photo(ids[1]), first, first));
+        assert!(state.add(photo(ids[2]), first, first));
+        assert_eq!(state.queue.len(), 3);
+        state.queue[1].state = Some(PhotoExport::Written("a_1.jpg".into()));
+        state.finish(None);
+
+        // Only this one is exported next, and it replaces no file.
+        let items = state.start(false, targets(&library));
+        assert_eq!((items.len(), items[0].id), (1, ids[2]));
+        assert_eq!(items[0].name, "a_2");
+
+        // The queue counts as empty once the user saw the result.
+        state.queue[0].state = Some(PhotoExport::Written("a_2.jpg".into()));
+        assert!(!state.is_done());
+        state.show();
+        assert!(state.is_done());
+        assert!(state.add(photo(ids[2]), second, second));
+        assert_eq!((state.queue.len(), state.project), (1, second));
+        assert!(state.queue[0].state.is_none());
     }
 
     #[test]

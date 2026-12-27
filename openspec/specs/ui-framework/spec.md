@@ -494,7 +494,7 @@ its settings to the shown controls. The export SHALL run as a background
 job, like today.
 
 Photos reach the module through a queue: an export action in Develop
-queues the open photo, and an export action in the Library queues the
+adds the open photo, and an export action in the Library queues the
 selected photos. The user SHALL be able to remove single photos from the
 queue, or all of them, without removing them from the library.
 
@@ -509,15 +509,27 @@ to export, and SHALL tell the user why.
 - **WHEN** the queue is empty and a user opens the module from the Library
 - **THEN** the selected photos SHALL be queued
 
+#### Scenario: Open the module with an open photo
+- **WHEN** the queue is empty and a user opens the module from Develop
+- **THEN** the photo that is open there SHALL be queued
+
+#### Scenario: Open the module after an export
+- **WHEN** all queued photos are exported, the user saw the result, and opens the module again
+- **THEN** the queue SHALL count as empty
+
 #### Scenario: Remove a photo from the queue
 - **WHEN** a user removes a photo from the queue
 - **THEN** the other queued photos SHALL stay queued
 - **AND** the removed photo SHALL stay in the library
 
-#### Scenario: Export one photo from Develop
-- **WHEN** a user chooses to export the photo open in the Develop module
-- **THEN** the Export module SHALL open with that photo queued
-- **AND** the export SHALL use the settings shown in the module
+#### Scenario: Export photos from Develop
+- **WHEN** a user clicks the export button above the photo in the Develop module
+- **THEN** that photo SHALL be added to the queue, and the other queued photos SHALL stay queued
+- **AND** Develop SHALL stay open, and the user SHALL be told how many photos are queued
+
+#### Scenario: Add a photo during an export
+- **WHEN** a user adds a photo from Develop while an export runs
+- **THEN** it SHALL wait in the queue, and the next export SHALL leave out the finished photos
 
 #### Scenario: Export a selection from the Library
 - **WHEN** a user chooses to export the selected photos in the Library
