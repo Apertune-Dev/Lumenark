@@ -10,8 +10,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-lumenark-core = { version = "0.1.0", path = "../lumenark-core" }
-lumenark-heif = { version = "0.1.0", path = "../lumenark-heif" }
+lumenark-core = { version = "1.0.0-alpha1", path = "../lumenark-core" }
+lumenark-heif = { version = "1.0.0-alpha1", path = "../lumenark-heif" }
 ab_glyph = { workspace = true }
 flashraw = { workspace = true }
 flate2 = { workspace = true }
