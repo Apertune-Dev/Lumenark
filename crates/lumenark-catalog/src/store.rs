@@ -810,9 +810,10 @@ pub(crate) fn invalid_text(
 }
 
 fn open_connection(path: &Path) -> Result<Connection, CatalogError> {
-    /// How long to wait while another program uses the catalog. The window does
-    /// not react meanwhile, and the app tries again later anyway.
-    const TIMEOUT: Duration = Duration::from_millis(500);
+    /// How long to wait while another program or thread uses the catalog. The window does
+    /// not react meanwhile, and the app tries again later anyway. Writing the edits of a photo
+    /// with a very large painted mask takes a quarter of a second, and longer on slow drives.
+    const TIMEOUT: Duration = Duration::from_secs(2);
 
     let conn = Connection::open(path)?;
     conn.busy_timeout(TIMEOUT)?;
