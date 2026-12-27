@@ -19,6 +19,7 @@ use crate::import::ui_files;
 use crate::library::sidebar::{ui_confirm, ui_confirm_with};
 use crate::library::view::{PhotoAction, photo_count};
 use crate::tasks::{TaskError, TaskResult};
+use crate::toggle::ToggleUi;
 
 /// Several changes in a row are written together.
 const INTERVAL_SECONDS: f64 = 3.0;
@@ -506,7 +507,7 @@ impl LumenarkApp {
     pub(crate) fn ui_sidecar_settings(&mut self, ui: &mut egui::Ui) {
         let settings = &mut self.settings.sidecars;
         let text = "Write XMP sidecars next to the photos";
-        let is_changed = ui.checkbox(&mut settings.writes, text).changed();
+        let is_changed = ui.toggle(&mut settings.writes, text).changed();
         ui.weak(
             "Other applications can read ratings, keywords, titles, and more from them. Edits are \
              included, but only Lumenark understands them. This also creates files for photos \

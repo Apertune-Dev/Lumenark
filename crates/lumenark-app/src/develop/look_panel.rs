@@ -15,6 +15,7 @@ use lumenark_services::{
 use crate::app::LumenarkApp;
 use crate::develop::adjustments_panel::slider;
 use crate::tasks::{TaskError, TaskResult};
+use crate::toggle::ToggleUi;
 
 const COLUMNS: usize = 3;
 const GAP: f32 = 6.0;
@@ -139,7 +140,7 @@ impl LookPanel {
         if let Some(camera) = session.shot().camera.as_ref().filter(|_| !is_standard) {
             let mut is_default = default == *current;
             let text = format!("Use for new photos from {camera}");
-            if ui.checkbox(&mut is_default, text).changed() {
+            if ui.toggle(&mut is_default, text).changed() {
                 let profile = if is_default {
                     current.clone()
                 } else {

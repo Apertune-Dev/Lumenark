@@ -5,6 +5,7 @@ use lumenark_services::{ExportPreset, builtin_presets, find_export_preset, renam
 
 use crate::app::LumenarkApp;
 use crate::export::view::{format_label, resize_label};
+use crate::toggle::ToggleUi;
 
 /// Asks for the name of a preset.
 #[derive(Default)]
@@ -162,7 +163,7 @@ impl LumenarkApp {
         let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let is_rename = dialog.renamed.is_some();
         if !is_rename && let Some(folder) = &self.settings.export_folder {
-            ui.checkbox(&mut dialog.includes_folder, "Include the folder")
+            ui.toggle(&mut dialog.includes_folder, "Include the folder")
                 .on_hover_text(folder.display().to_string());
         }
 

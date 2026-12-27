@@ -12,6 +12,7 @@ use crate::pen;
 use crate::screens::map::ScreenMap;
 use crate::screens::second_window::{is_full_screen, viewport_id};
 use crate::shortcuts::ShortcutAction;
+use crate::toggle::ToggleUi;
 
 /// Side of the buttons in points, which is about 9 mm. That is easy to hit with a pen.
 const BUTTON: f32 = 44.0;
@@ -297,14 +298,14 @@ impl LumenarkApp {
         let has_screen = self.settings.second_screen.screen.is_some();
         let opens = &mut self.settings.second_screen.opens_with_app;
         ui.add_enabled_ui(has_screen, |ui| {
-            ui.checkbox(opens, "Open it with the app if the screen is connected")
+            ui.toggle(opens, "Open it with the app if the screen is connected")
                 .on_disabled_hover_text("Choose a screen first");
         });
         let settings = &mut self.settings.second_window;
         let text = "Show the pen in the main window as well";
-        ui.checkbox(&mut settings.main_shows_pen, text);
+        ui.toggle(&mut settings.main_shows_pen, text);
         let text = "The main window shows the same part of the photo";
-        ui.checkbox(&mut settings.main_follows, text)
+        ui.toggle(&mut settings.main_follows, text)
             .on_hover_text("Zooming and moving in the second window does the same in the main one");
         let label = if self.has_second_window() {
             "Close the second window"

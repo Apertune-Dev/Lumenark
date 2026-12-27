@@ -20,6 +20,7 @@ use crate::import::view::{FolderChoice, ui_folder_field};
 use crate::import::watch::Presets;
 use crate::library::sidebar::NodeTree;
 use crate::shortcuts::ShortcutAction;
+use crate::toggle::ToggleUi;
 
 /// Choices that are suggested for the next session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,7 +63,7 @@ impl TetherSettings {
 
     fn ui_pairs(&mut self, ui: &mut egui::Ui) {
         let hint = "The RAW and the JPEG file of a shot become one photo";
-        ui.checkbox(&mut self.combines_pairs, "Combine RAW and JPEG")
+        ui.toggle(&mut self.combines_pairs, "Combine RAW and JPEG")
             .on_hover_text(hint);
     }
 }
@@ -196,7 +197,7 @@ impl StartDialog {
         self.new_photos
             .ui(ui, develop_presets, import_presets, true);
         ui.separator();
-        ui.checkbox(shows_photos, "Show each new photo large");
+        ui.toggle(shows_photos, "Show each new photo large");
     }
 
     fn ui(

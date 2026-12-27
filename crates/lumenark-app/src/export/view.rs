@@ -22,6 +22,7 @@ use crate::library::view::{
 };
 use crate::settings::ui_black_point;
 use crate::thumbnail_textures::ThumbnailFailure;
+use crate::toggle::ToggleUi;
 
 /// File formats offered in the Export module, with their labels.
 const FORMATS: [(ImageFormat, &str); 6] = [
@@ -371,7 +372,7 @@ impl LumenarkApp {
         let is_possible = self.settings.can_export_hdr();
         ui.add_enabled_ui(is_possible, |ui| {
             let text = "HDR: highlights brighter than white";
-            ui.checkbox(&mut self.settings.export_hdr, text)
+            ui.toggle(&mut self.settings.export_hdr, text)
                 .on_hover_text(hint)
                 .on_disabled_hover_text("Choose a color space instead of your own profile first");
         });
@@ -528,16 +529,16 @@ impl LumenarkApp {
             return;
         }
         let parts = &mut metadata.custom;
-        ui.checkbox(&mut parts.camera, "Camera, exposure, and date");
-        ui.checkbox(&mut parts.location, "Location (GPS)");
-        ui.checkbox(&mut parts.description, "Title and caption");
-        ui.checkbox(&mut parts.comments, "Comments");
-        ui.checkbox(&mut parts.copyright, "Copyright and creator");
-        ui.checkbox(&mut parts.keywords, "Keywords");
-        ui.checkbox(&mut parts.rating, "Rating and color label");
-        ui.checkbox(&mut parts.edits, "Edits of Lumenark")
+        ui.toggle(&mut parts.camera, "Camera, exposure, and date");
+        ui.toggle(&mut parts.location, "Location (GPS)");
+        ui.toggle(&mut parts.description, "Title and caption");
+        ui.toggle(&mut parts.comments, "Comments");
+        ui.toggle(&mut parts.copyright, "Copyright and creator");
+        ui.toggle(&mut parts.keywords, "Keywords");
+        ui.toggle(&mut parts.rating, "Rating and color label");
+        ui.toggle(&mut parts.edits, "Edits of Lumenark")
             .on_hover_text("Others could see how you edited the photo");
-        ui.checkbox(
+        ui.toggle(
             &mut metadata.custom_fields.include,
             "Custom metadata fields",
         );
@@ -564,7 +565,7 @@ impl LumenarkApp {
                     let id = definition.id;
                     let mut selected = metadata.custom_fields.fields.contains(&id);
                     let label = format!("{} ({})", definition.name, definition.namespace);
-                    if ui.checkbox(&mut selected, label).changed() {
+                    if ui.toggle(&mut selected, label).changed() {
                         if selected {
                             metadata.custom_fields.fields.insert(id);
                         } else {

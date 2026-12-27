@@ -18,6 +18,7 @@ use crate::import::ui_files;
 use crate::import::view::{FolderChoice, ui_folder_field};
 use crate::library::sidebar::NodeTree;
 use crate::library::view::photo_count;
+use crate::toggle::ToggleUi;
 
 /// Choices that are suggested the next time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,9 +53,9 @@ impl WatchSettings {
     /// Render the choices for the folder with new photos.
     pub(crate) fn ui_source(&mut self, ui: &mut egui::Ui) {
         ui_folder_field(ui, &mut self.folder, "Folder with new photos");
-        ui.checkbox(&mut self.include_subfolders, "Include subfolders");
+        ui.toggle(&mut self.include_subfolders, "Include subfolders");
         let hint = "The RAW and the JPEG file of a shot become one photo";
-        ui.checkbox(&mut self.combines_pairs, "Combine RAW and JPEG")
+        ui.toggle(&mut self.combines_pairs, "Combine RAW and JPEG")
             .on_hover_text(hint);
     }
 
@@ -69,12 +70,12 @@ impl WatchSettings {
         ui.add_enabled_ui(self.copies_files, |ui| {
             ui_folder_field(ui, &mut self.destination, "Folder for the photos");
             let text = "Use subfolders for year, month, and day";
-            ui.checkbox(&mut self.by_date, text);
+            ui.toggle(&mut self.by_date, text);
         });
     }
 
     pub(crate) fn ui_shows_photos(&mut self, ui: &mut egui::Ui) {
-        ui.checkbox(&mut self.shows_photos, "Show each new photo large");
+        ui.toggle(&mut self.shows_photos, "Show each new photo large");
     }
 }
 
@@ -182,7 +183,7 @@ impl WatchDialog {
         ui.add_space(8.0);
         ui.strong("Folder to watch");
         settings.ui_source(ui);
-        ui.checkbox(
+        ui.toggle(
             &mut self.imports_existing,
             "Import the photos that are there already",
         );
@@ -442,7 +443,7 @@ impl LumenarkApp {
         ui.ctx().request_repaint_after(Duration::from_secs(5));
         // The session has a button of its own next to the cameras.
         let stops = !running.is_session && ui.small_button("Stop watching").clicked();
-        ui.checkbox(&mut self.settings.watch.shows_photos, "Show new photos")
+        ui.toggle(&mut self.settings.watch.shows_photos, "Show new photos")
             .on_hover_text("Show each new photo large while the Library is open");
         let error = ui.visuals().error_fg_color;
         if !running.failed.is_empty() {

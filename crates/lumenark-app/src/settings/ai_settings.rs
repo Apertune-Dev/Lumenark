@@ -13,6 +13,7 @@ use tracing::warn;
 use crate::app::LumenarkApp;
 use crate::settings::window::SettingsPage;
 use crate::tasks::{TaskError, TaskResult};
+use crate::toggle::ToggleUi;
 
 /// The capabilities that the app uses, and what the settings call them.
 const FEATURES: [(AiCapability, &str); 1] = [(AiCapability::AutoTagging, "Suggest keywords")];
@@ -122,7 +123,7 @@ impl AiSettings {
                     format!("☁ Photos are sent to {}", ollama.address()),
                 );
                 let text = "Allow sending photos to this computer";
-                ui.checkbox(&mut self.cloud_warning_acknowledged, text);
+                ui.toggle(&mut self.cloud_warning_acknowledged, text);
             }
             Ok(_) => {
                 ui.weak("Photos stay on this computer.");

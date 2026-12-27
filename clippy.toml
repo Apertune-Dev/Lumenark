@@ -13,3 +13,7 @@ too-many-arguments-threshold = 8
 
 # unwrap() is banned in production code only
 allow-unwrap-in-tests = true
+
+[[disallowed-methods]]
+path = "egui::Ui::checkbox"
+reason = "use `toggle` of `ToggleUi` in `lumenark-app`"

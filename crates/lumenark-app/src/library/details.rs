@@ -9,6 +9,7 @@ use crate::library::filter::{ui_label_button, ui_stars};
 use crate::library::sidebar::Node;
 use crate::library::view::{LibraryView, PhotoAction, file_count};
 use crate::shortcuts::ShortcutAction;
+use crate::toggle::Toggle;
 
 /// How many existing keywords are suggested.
 const MAX_SUGGESTIONS: usize = 6;
@@ -283,8 +284,8 @@ impl LibraryView {
             let count = self.library.count_in_folder(id, ids);
             let mut is_checked = count == ids.len();
             let is_mixed = count > 0 && !is_checked;
-            let check = egui::Checkbox::new(&mut is_checked, &entry.name);
-            if ui.add(check.indeterminate(is_mixed)).changed() {
+            let check = Toggle::new(&mut is_checked, &entry.name);
+            if ui.add(check.mixed(is_mixed)).changed() {
                 *action = Some(if is_checked {
                     PhotoAction::AddTo(entry.node)
                 } else {

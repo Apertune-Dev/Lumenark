@@ -7,6 +7,7 @@ use crate::app::{LumenarkApp, Module};
 use crate::settings::collaboration::CollaborationEditor;
 use crate::settings::default_dock;
 use crate::settings::shortcut_settings::ShortcutEditor;
+use crate::toggle::ToggleUi;
 
 const PAGE_LIST_WIDTH: f32 = 130.0;
 
@@ -236,9 +237,9 @@ impl LumenarkApp {
 
         next_title(ui, "Develop");
         let text = "Show the filmstrip below the photo";
-        ui.checkbox(&mut self.settings.show_filmstrip, text);
+        ui.toggle(&mut self.settings.show_filmstrip, text);
         let text = "Read the next and previous photo in advance";
-        ui.checkbox(&mut self.settings.reads_ahead, text)
+        ui.toggle(&mut self.settings.reads_ahead, text)
             .on_hover_text("They open faster, but need up to 1 GB of memory");
         ui.horizontal(|ui| {
             ui.label("Histogram");
@@ -264,14 +265,14 @@ impl LumenarkApp {
         let text = "Start with sharpening and noise reduction";
         let hint = "Cameras do the same to their JPEG photos. The noise reduction depends on the \
                     ISO value. Photos that are in the library already do not change.";
-        let choice = ui.checkbox(&mut self.settings.sharpens_new_raw, text);
+        let choice = ui.toggle(&mut self.settings.sharpens_new_raw, text);
         if choice.on_hover_text(hint).changed() {
             use_starting_detail(self.settings.sharpens_new_raw);
         }
         let hint = "Uses the lens database, or what the camera stored in the photo. Photos that \
                     are in the library already do not change.";
         let corrects_lens = &mut self.settings.corrects_lens_of_new_raw;
-        let choice = ui.checkbox(corrects_lens, "Start with a corrected lens");
+        let choice = ui.toggle(corrects_lens, "Start with a corrected lens");
         if choice.on_hover_text(hint).changed() {
             use_starting_lens(self.settings.corrects_lens_of_new_raw);
         }

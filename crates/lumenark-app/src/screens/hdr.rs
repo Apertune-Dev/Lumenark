@@ -11,6 +11,7 @@ use wgpu::rwh::{HasWindowHandle, RawWindowHandle};
 use crate::app::LumenarkApp;
 use crate::background::Background;
 use crate::develop::tool_bar::{Icon, tool_button};
+use crate::toggle::ToggleUi;
 
 /// The user can turn on HDR in the settings of the system.
 const TIME_BETWEEN_CHECKS: Duration = Duration::from_secs(2);
@@ -247,7 +248,7 @@ impl LumenarkApp {
         let settings = &mut self.settings.hdr;
         let before = settings.clone();
         ui.add_enabled_ui(problem.is_none(), |ui| {
-            ui.checkbox(&mut settings.is_on, "Show highlights brighter than white");
+            ui.toggle(&mut settings.is_on, "Show highlights brighter than white");
         });
         if let Some(problem) = problem {
             ui.weak(problem);
