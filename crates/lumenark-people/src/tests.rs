@@ -2,7 +2,7 @@ use image::{Rgba, RgbaImage};
 
 use super::*;
 use crate::crop::Pixels;
-use crate::models::{FACES, LANDMARKS, Model, PARTS};
+use crate::models::{FACES, LANDMARKS, Model, PARTS, SKY};
 
 const SIZE: u32 = 600;
 /// The eyes and the mouth of the drawing.
@@ -41,6 +41,13 @@ fn color(at: [f32; 2]) -> [u8; 3] {
 }
 
 fn drawing(place: impl Fn(u32, u32) -> [f32; 2]) -> LinearImage {
+    drawing_of(color, place)
+}
+
+fn drawing_of(
+    color: impl Fn([f32; 2]) -> [u8; 3],
+    place: impl Fn(u32, u32) -> [f32; 2],
+) -> LinearImage {
     let image = RgbaImage::from_fn(SIZE, SIZE, |x, y| {
         let [red, green, blue] = color(place(x, y));
         Rgba([red, green, blue, 255])
@@ -99,7 +106,8 @@ fn test_nobody_in_an_empty_photo() {
     );
 }
 
-/// The networks calculate the same as with the runtime that they were made for (LiteRT).
+/// The networks calculate the same as with the runtime that they were made for (LiteRT, and
+/// ONNX Runtime for the sky).
 #[test]
 fn test_networks_are_converted_correctly() {
     let check = |model: &Model, side: usize, expected: [f32; 3], tolerance: f32| {
@@ -121,4 +129,55 @@ fn test_networks_are_converted_correctly() {
     check(&FACES, 192, [-5.66, -3.134, 3.08], 0.02);
     check(&LANDMARKS, 256, [124.615, 85.532, 8.083], 0.1);
     check(&PARTS, 256, [-0.127, 2.487, -1.764], 0.1);
+    check(&SKY, 256, [0.0024, 0.9322, 0.0059], 0.01);
+}
+
+/// Blue sky above hills, and its reflection in a lake below.
+fn landscape(at: [f32; 2]) -> [u8; 3] {
+    let [x, y] = at.map(|part| part / SIZE as f32);
+    let sky = |height: f32| [90.0 + 100.0 * height, 140.0 + 75.0 * height, 215.0];
+    let shore = 0.42 + 0.06 * (x * 9.0).sin();
+    let color = if y < shore {
+        sky(y)
+    } else if y < 0.6 {
+        // Grass is not smooth.
+        let noise = ((at[0] * 12.9898 + at[1] * 78.233).sin() * 43_758.547).fract();
+        [50.0, 75.0, 30.0].map(|value| value + noise * 15.0)
+    } else {
+        sky(1.2 - y).map(|value| value * 0.7)
+    };
+    color.map(|value| value as u8)
+}
+
+#[test]
+fn test_finds_the_sky_above_the_horizon() {
+    let last = SIZE - 1;
+    let upright = drawing_of(landscape, |x, y| [x as f32, y as f32]);
+    // Its left side has to be at the top.
+    let turned = drawing_of(landscape, |x, y| [(last - y) as f32, x as f32]);
+    for (image, quarter_turns) in [(upright, 0), (turned, 1)] {
+        let mask = find_sky(&image, quarter_turns).unwrap().unwrap();
+        let at = |x: f32, y: f32| {
+            let [x, y] = if quarter_turns == 0 {
+                [x, y]
+            } else {
+                [y, 1.0 - x]
+            };
+            let [column, row] = [(x, mask.width()), (y, mask.height())]
+                .map(|(part, side)| (part * side as f32) as usize);
+            mask.values()[row * mask.width() as usize + column]
+        };
+        for x in [0.1, 0.5, 0.9] {
+            assert!(at(x, 0.1) > 230 && at(x, 0.3) > 230, "{quarter_turns} {x}");
+            assert!(at(x, 0.55) < 25 && at(x, 0.8) < 25, "{quarter_turns} {x}");
+        }
+    }
+}
+
+#[test]
+fn test_no_sky_in_a_photo_of_grass() {
+    // The part of the drawing with the hills.
+    let grass = |[x, y]: [f32; 2]| landscape([x, SIZE as f32 * 0.5 + y * 0.09]);
+    let image = drawing_of(grass, |x, y| [x as f32, y as f32]);
+    assert!(find_sky(&image, 0).unwrap().is_none());
 }

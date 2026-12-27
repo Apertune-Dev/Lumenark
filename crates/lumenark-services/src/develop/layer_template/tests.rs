@@ -29,7 +29,11 @@ fn picture([width, height]: [u32; 2], has_subject: bool) -> RgbaImage {
 }
 
 fn session(size: [u32; 2], geometry: Geometry, has_subject: bool) -> ImageSession {
-    let image = picture(size, has_subject);
+    session_with(picture(size, has_subject), geometry)
+}
+
+fn session_with(image: RgbaImage, geometry: Geometry) -> ImageSession {
+    let size = [image.width(), image.height()];
     let image_ref = ImageRef::new(
         "a.png".into(),
         size[0],
@@ -315,6 +319,65 @@ fn test_layer_without_people_is_hidden() {
     let layer = &target.graph.layers[0];
     assert_eq!(doubts, [(layer.id, MaskDoubt::MissingSubject)]);
     assert!(!layer.enabled);
+}
+
+/// Blue sky above dark ground, up to a part of the height.
+fn landscape(horizon: f32) -> ImageSession {
+    let image = RgbaImage::from_fn(300, 200, |x, y| {
+        let height = y as f32 / 200.0;
+        if height < horizon {
+            let light = (height * 90.0) as u8;
+            Rgba([90 + light, 140 + light, 215, 255])
+        } else {
+            // Grass is not smooth.
+            let noise = ((x as f32 * 12.9898 + y as f32 * 78.233).sin() * 43_758.547).fract();
+            let noise = (noise.abs() * 40.0) as u8;
+            Rgba([40 + noise, 65 + noise, 20 + noise, 255])
+        }
+    });
+    session_with(image, Geometry::default())
+}
+
+#[test]
+fn test_sky_is_searched_for_again() {
+    let mut source = landscape(0.4);
+    let sky = source.sky_search().run().unwrap();
+    // Several layers can use it.
+    add_shape(&mut source, sky.clone());
+    add_shape(&mut source, sky);
+    let template = template(&source, &[]);
+    let image = |layer: &Layer| match shape(layer) {
+        MaskShape::Sky { image } => Arc::clone(image),
+        _ => panic!("another shape"),
+    };
+    // Nothing of the photo is in the template.
+    assert_eq!(image(&template.layers().unwrap()[0]).values(), [0]);
+
+    let mut target = landscape(0.7);
+    let doubts = apply(&template, &mut target);
+    assert_eq!(doubts.len(), 2);
+    for (layer, (id, doubt)) in target.graph.layers.iter().zip(doubts) {
+        assert_eq!((id, doubt), (layer.id, MaskDoubt::FoundSubject));
+        let image = image(layer);
+        let row = |part: f32| {
+            let row = (part * image.height() as f32) as usize;
+            image.values()[row * image.width() as usize + image.width() as usize / 2]
+        };
+        assert!(layer.enabled && row(0.55) > 200 && row(0.85) < 50);
+    }
+
+    let mut target = landscape(0.0);
+    assert!(matches!(
+        target.sky_search().run(),
+        Err(ServiceError::NoSky)
+    ));
+    let doubts = apply(&template, &mut target);
+    assert!(
+        doubts
+            .iter()
+            .all(|(_, doubt)| *doubt == MaskDoubt::MissingSubject)
+    );
+    assert!(target.graph.layers.iter().all(|layer| !layer.enabled));
 }
 
 #[test]
