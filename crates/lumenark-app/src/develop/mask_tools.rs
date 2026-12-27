@@ -56,6 +56,8 @@ pub enum CanvasTool {
     PickGrey,
     /// Choose the color to change in the color mixer.
     PickMixerColor,
+    /// Move the corners of a color chart.
+    ColorChart,
 }
 
 impl CanvasTool {

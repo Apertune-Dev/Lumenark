@@ -75,7 +75,7 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | Portrait retouching, red eyes | `develop` | ADR-022, 051, 052 | image: `detail.rs`, `red_eye.rs`; people: `blemishes.rs`, `red_eyes.rs`; services: `develop/people.rs`, `develop/repair_search.rs`; app: `develop/people_tool.rs` |
 | File formats | `image-import`, `export` | ADR-016, 040, 041 | image: `raw.rs`, `decode.rs`, `encode.rs`; `lumenark-heif` |
 | Export | `export` | ADR-019, 037 | services: `export.rs`, `export/batch.rs`; app: `export.rs`, `export/view.rs` |
-| Presets and looks | `presets` | ADR-032 | services: `develop/preset.rs`, `develop/layer_template.rs`, `add_ons/look_library.rs` |
+| Presets, looks, and camera profiles | `presets` | ADR-032, 053 | image: `camera_profile.rs`, `color_chart.rs`; services: `develop/preset.rs`, `develop/layer_template.rs`, `develop/color_chart.rs`, `add_ons/look_library.rs` |
 | AI features | `ai-integration` | ADR-010, 045; `docs/ai-integration.md` | `lumenark-ai`; services: `ai.rs`, `ai/onnx/provider.rs`, `ai/model_download.rs`; app: `ai_tasks.rs` |
 | MCP server | `mcp-server` | ADR-009; `docs/mcp-server.md` | mcp: `tools.rs`, `server.rs`; services: `develop/commands.rs`, `library/query.rs`, `preview.rs` |
 | Plugins | `plugins` | ADR-031; `docs/plugins.md` | `lumenark-plugin`; services: `add_ons/plugins.rs` |

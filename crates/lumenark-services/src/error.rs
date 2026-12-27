@@ -177,6 +177,9 @@ pub enum ServiceError {
     #[error("No faces were found in the photo. They have to be big enough and visible")]
     NoFaces,
 
+    #[error(transparent)]
+    Chart(#[from] lumenark_image::ChartProblem),
+
     #[error("No sky was found in this photo. Use the brush or a gradient instead")]
     NoSky,
 

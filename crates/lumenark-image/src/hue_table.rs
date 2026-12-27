@@ -95,7 +95,7 @@ impl HueTable {
 }
 
 /// Hue from 0 to 6, saturation from 0 to 1, and the highest channel.
-fn to_hsv([red, green, blue]: Rgb) -> Rgb {
+pub(crate) fn to_hsv([red, green, blue]: Rgb) -> Rgb {
     let highest = red.max(green).max(blue);
     let range = highest - red.min(green).min(blue);
     if range <= 0.0 {

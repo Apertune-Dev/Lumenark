@@ -928,6 +928,11 @@ impl Photo {
         Ok([0, 1].map(|axis| green[axis] / size[axis] as f32))
     }
 
+    /// All pixels, without edits.
+    pub(crate) fn image(&self) -> &LinearImage {
+        self.source.image()
+    }
+
     /// The reverse of [`original_position`](Self::original_position).
     pub fn corrected_position(
         &self,

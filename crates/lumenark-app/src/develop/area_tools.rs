@@ -442,6 +442,7 @@ impl LumenarkApp {
                 CanvasTool::DrawSubject => "Drag a box around the whole subject",
                 CanvasTool::PickMixerColor => "Click on the color to change",
                 CanvasTool::PickGrey => "Click on something that should be gray",
+                CanvasTool::ColorChart => "Move the corners to those of the 24 color patches",
             }
         };
         let painter = ui.painter_at(area);

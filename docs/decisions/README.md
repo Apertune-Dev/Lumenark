@@ -43,6 +43,7 @@ change something that it covers, because it also has the reasons and what was tr
 |---|---|
 | [019](019-color-management-and-light-above-white.md) | Linear sRGB without limits, and Rec. 2020 for tone and blend modes. Profiles are applied when opening, exporting, and displaying (changed by ADR-034) |
 | [032](032-camera-profiles-before-and-looks-after-all-edits.md) | Camera profiles come before the edits with one part and after them with the other. Looks come last |
+| [053](053-camera-profiles-from-a-color-chart.md) | Camera profiles from a color chart are normal `.dcp` files with a matrix and a small table. The differences shown are those of the photo |
 | [033](033-starting-values-and-hot-pixels-of-raw-photos.md) | RAW photos start with sharpening and noise reduction that can be changed. Hot pixels are removed while decoding |
 | [034](034-srgb-while-the-system-converts-colors.md) | The app uses sRGB while the system converts colors for the screen (changed by ADR-035) |
 | [035](035-colors-of-each-screen-from-the-system.md) | Every window uses the profile that the system has for its screen (changed by ADR-037) |

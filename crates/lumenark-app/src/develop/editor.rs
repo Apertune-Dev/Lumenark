@@ -340,7 +340,9 @@ impl LumenarkApp {
         if tool == CanvasTool::Brush {
             self.prepare_brush(ui, area);
         }
-        if self.mask_tools.tool == CanvasTool::Repair {
+        if self.mask_tools.tool == CanvasTool::ColorChart {
+            self.ui_chart_on_canvas(ui, area, map);
+        } else if self.mask_tools.tool == CanvasTool::Repair {
             self.ui_repair(ui, area, map);
         } else if self.mask_tools.tool.draws_area() {
             self.ui_draw_area(ui, area, map);

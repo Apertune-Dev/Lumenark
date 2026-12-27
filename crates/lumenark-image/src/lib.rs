@@ -11,6 +11,7 @@ mod brush;
 mod camera_profile;
 mod codecs;
 mod color;
+mod color_chart;
 mod color_table;
 mod cpu;
 mod decode;
@@ -69,6 +70,7 @@ pub use color::{
     Matrix as ColorMatrix, Rgb as ColorRgb, SRGB_FROM_WIDE, WIDE_FROM_SRGB, decode as decode_srgb,
     encode as encode_srgb, multiply as multiply_color,
 };
+pub use color_chart::{ChartArea, ChartProblem, ChartProfile, ChartReading};
 pub use decode::{
     DecodedImage, PhotoInfo, decode_image, decode_image_strict, decode_reduced, photo_info,
 };

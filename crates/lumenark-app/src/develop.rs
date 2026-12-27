@@ -3,12 +3,13 @@
 //! [`editor`] arranges it. [`canvas`] shows the photo, and [`preview`] keeps it up to date. Tools that work directly on it are
 //! [`mask_tools`] (with [`hue_wheel`] in the panel), [`crop_tool`], [`repair_tool`], and [`people_tool`], which are chosen in the
 //! [`tool_bar`]. The panels beside it are in [`tabs`]: [`adjustments_panel`], [`layers_panel`],
-//! [`lens_panel`], and [`look_panel`]. Below it is the [`filmstrip`].
+//! [`lens_panel`], and [`look_panel`] (with [`color_chart`]). Below it is the [`filmstrip`].
 
 pub mod adjustments_panel;
 pub mod area_tools;
 pub mod camera_jpeg;
 pub mod canvas;
+pub mod color_chart;
 pub mod color_tools;
 pub mod crop_tool;
 pub mod edit_presets;
