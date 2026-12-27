@@ -1,3 +1,5 @@
+use std::sync::Mutex;
+
 use image::{Rgb, RgbImage};
 use lumenark_core::ImageFormat;
 use tempfile::TempDir;
@@ -180,17 +182,22 @@ fn test_cancelled_work_continues() {
 
     // Cancel it in the middle.
     let progress = ImportProgress::default();
-    let report = thread::scope(|scope| {
-        scope.spawn(|| {
-            while progress.files().0 < 2 {
-                thread::yield_now();
-            }
+    let started = Mutex::new(0);
+    let hash = |renderer: &Renderer, file: &File| {
+        // Locked until it is cancelled. Otherwise, the other threads could finish everything.
+        let mut started = started.lock().unwrap();
+        *started += 1;
+        if *started == 3 {
             progress.cancel();
-        });
-        setup.run_with(&progress)
-    });
+        }
+        drop(started);
+        hash_first(renderer, file)
+    };
+    let photos = setup.catalog.list_images().unwrap();
+    let report = calculate_with(&setup.catalog, &photos, &progress, &hash).unwrap();
     assert!(report.is_cancelled);
-    assert!(report.calculated >= 2);
+    // The other threads finish the photo that they have.
+    assert!((3..3 + MAX_WORKERS).contains(&report.calculated));
     let stored = setup.catalog.perceptual_hashes().unwrap().len();
     assert_eq!(stored, report.calculated);
     assert_eq!(setup.run().calculated, 12 - stored);
