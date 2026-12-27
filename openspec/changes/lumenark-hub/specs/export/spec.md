@@ -28,8 +28,8 @@ metadata, and watermark. They SHALL be JPEG or WebP in sRGB, with a size and qua
 
 ### Requirement: Permissions of a Gallery
 
-Before a gallery is created, the application SHALL ask what visitors may do: view; view and comment; or view, comment,
-rate, and mark colors. It SHALL also ask which of these come back into Lumenark, and when the link ends. The user SHALL be
+Before a gallery is created, the application SHALL ask what visitors may do: "View", "Comment", or "Comment and rate".
+Each one includes those before it, and rating includes stars and color marks. Visitors SHALL NOT be able to edit. It SHALL also ask which of these come back into Lumenark, and when the link ends. The user SHALL be
 able to change the permissions and the end later, and to end the link at once.
 
 #### Scenario: View only

@@ -4,7 +4,8 @@ Each part is one pull request. Parts 1 to 4 work with the Hub as it is. Parts 5 
 
 ## 0. Before starting
 
-- [ ] Answer D1 to D4 in the proposal and update the specs
+- [x] Answer D2 (permissions of members and visitors)
+- [ ] Answer D1, D3, and D4 in the proposal and update the specs
 - [ ] Accept ADR-056
 - [ ] Propose H1 to H7 in the repository of the Hub
 

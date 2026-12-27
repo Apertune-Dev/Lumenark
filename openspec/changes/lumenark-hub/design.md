@@ -66,7 +66,7 @@ A dialog asks before the first photo is sent. The answers of the last gallery ar
 | Question | Values |
 |---|---|
 | Gallery | New with a name, or an existing one |
-| Visitors may | View · View and comment · View, comment, rate, and mark colors (`read`, `comment`, `comment+rate`) |
+| Visitors may | View · Comment · Comment and rate (`read`, `comment`, `comment+rate`). The Hub counts color marks as rating |
 | Bring back into Lumenark | Comments · Stars and colors. Only what visitors may do can be chosen |
 | Link ends | 7 days, 30 days (default), 90 days, 1 year, or a date. The Hub requires one |
 | Shown with the photos | Title, caption, capture time, camera and exposure. Location is off |
@@ -257,7 +257,6 @@ computer), so two computers behind one address reach the limit with three edits 
 | Decision | If answered differently |
 |---|---|
 | D1 previews or originals | Only the default in "Share a Project", or remove "Originals and Previews" if there is one kind |
-| D2 levels | "Permissions of Members" |
 | D3 without encryption | "Encrypted Connection", and ADR-056 with a warning that the key can be read in the network |
 
 ## Risks

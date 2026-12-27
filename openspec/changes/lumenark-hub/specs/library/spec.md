@@ -69,7 +69,7 @@ from a list. Joining SHALL NOT change photos that are already in the library.
 
 ### Requirement: Permissions of Members
 
-The owner SHALL choose for each invitation whether the member may view, comment and rate, or edit, and SHALL be able to
+The owner SHALL choose "View", "Comment and rate", or "Edit" for each invitation, and SHALL be able to
 change it and to remove members. The Hub SHALL enforce this. If it cannot, the application SHALL say before inviting that
 members can change everything.
 

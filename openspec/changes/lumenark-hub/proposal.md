@@ -34,6 +34,8 @@ and usable offline.
 
 ## Decisions
 
+- **Permissions (D2, decided by the user).** Members of projects: *View*, *Comment and rate*, or *Edit*, as soon as the Hub
+  supports it (H3). Visitors of galleries: *View*, *Comment*, or *Comment and rate*, and never *Edit*
 - **Off means off.** While the switch is off, Lumenark makes no connection to the Hub and shows no Hub functions
   outside of the settings. Turning it off keeps the shared projects and everything in them on this computer
 - **A new ADR** ([ADR-056](../../../docs/decisions/056-sharing-through-a-lumenark-hub.md)) allows sending photos to a
@@ -69,7 +71,6 @@ Without them, galleries work (slowly for many photos), and so do projects on sev
 | # | Question | Recommendation |
 |---|---|---|
 | D1 | What do others get of a shared project: the original files, or only previews? | The user chooses when sharing. Previews are the default, as in the Hub |
-| D2 | Which permissions are needed for members of projects? | View, Comment and rate, and Edit, enforced by the Hub (H3) |
 | D3 | May the app connect without encryption inside a home network? | No. A Hub at home needs a certificate, which can be an own one |
 | D4 | Who makes the changes in the Hub? | They become changes in the Hub's own repository before parts 5 and 6 |
 
