@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use lumenark_services::{AddOns, AppFiles};
+use lumenark_services::{AddOns, AppFiles, IS_DEVELOPMENT, app_folders};
 
 /// Files that backups contain in addition to the catalog.
 pub(crate) fn backup_files() -> AppFiles {
@@ -25,7 +25,9 @@ pub(crate) fn backup_files() -> AppFiles {
 
 /// Location of the catalog.
 pub(crate) fn default_catalog() -> PathBuf {
-    catalog_path("lumenark", "lumcat")
+    app_folders()
+        .map(|dirs| dirs.data_dir().join("default.lumcat"))
+        .unwrap_or_else(|| PathBuf::from("lumenark.lumcat"))
 }
 
 /// Location of the photos that are not exported yet.
@@ -34,16 +36,13 @@ pub(crate) fn export_queue_path() -> PathBuf {
 }
 
 /// The app was called Apertune before. Edits saved under that name are copied on the first
-/// start.
-pub(crate) fn previous_catalog() -> PathBuf {
-    catalog_path("apertune", "apcat")
-}
-
-/// Location of an app's default catalog in the user's data directory.
-fn catalog_path(app: &str, extension: &str) -> PathBuf {
-    directories::ProjectDirs::from("dev", app, app)
-        .map(|dirs| dirs.data_dir().join(format!("default.{extension}")))
-        .unwrap_or_else(|| PathBuf::from(format!("{app}.{extension}")))
+/// start, but not by development builds, which start without photos.
+pub(crate) fn previous_catalog() -> Option<PathBuf> {
+    if IS_DEVELOPMENT {
+        return None;
+    }
+    let folders = directories::ProjectDirs::from("dev", "apertune", "apertune")?;
+    Some(folders.data_dir().join("default.apcat"))
 }
 
 /// Folder with imported looks and camera profiles, next to the catalog.
@@ -63,21 +62,21 @@ pub(super) fn plugins_path() -> PathBuf {
 
 /// Location of thumbnails in the user's cache directory.
 pub(super) fn thumbnail_path() -> PathBuf {
-    directories::ProjectDirs::from("dev", "lumenark", "lumenark")
+    app_folders()
         .map(|dirs| dirs.cache_dir().join("thumbnails"))
         .unwrap_or_else(|| std::env::temp_dir().join("lumenark-thumbnails"))
 }
 
 /// Location of the settings in the user's configuration directory.
 pub(super) fn settings_path() -> PathBuf {
-    directories::ProjectDirs::from("dev", "lumenark", "lumenark")
+    app_folders()
         .map(|dirs| dirs.config_dir().join("settings.json"))
         .unwrap_or_else(|| PathBuf::from("lumenark-settings.json"))
 }
 
 /// Location of develop presets in the user's configuration directory.
 pub(super) fn presets_path() -> PathBuf {
-    directories::ProjectDirs::from("dev", "lumenark", "lumenark")
+    app_folders()
         .map(|dirs| dirs.config_dir().join("presets.json"))
         .unwrap_or_else(|| PathBuf::from("lumenark-presets.json"))
 }

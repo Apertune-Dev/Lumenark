@@ -20,6 +20,7 @@ async-trait = { workspace = true }
 blake3 = { workspace = true }
 chrono = { workspace = true }
 flate2 = { workspace = true }
+directories = { workspace = true }
 image = { workspace = true }
 keyring-core = { workspace = true }
 mtp-rs = { workspace = true }

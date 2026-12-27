@@ -24,7 +24,8 @@ and crates, decisions, or dependencies that are missing in their lists. If it is
 test in `scripts/test_check_docs.py`.
 
 While working, test one crate with `cargo test -p <crate>`. Run the app with `cargo run -p lumenark-app`, and with
-`RUST_LOG=debug` for more logs.
+`RUST_LOG=debug` for more logs. Development builds have their own catalog and settings, in folders named
+`lumenark-dev`, and never those of an installed Lumenark.
 
 ## Never
 

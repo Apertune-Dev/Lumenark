@@ -54,6 +54,10 @@ Lumenark was called Apertune until December 2026.
 cargo run -p lumenark-app
 ```
 
+This is a development build. It has its own library and settings, in folders named
+`lumenark-dev`, so it cannot damage those of an installed Lumenark. Builds with
+`--release` use the real ones.
+
 Linux needs a few system packages, listed in
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 

@@ -6,6 +6,7 @@
 
 mod add_ons;
 mod ai;
+mod app_folders;
 mod assistants;
 mod backup;
 mod develop;
@@ -33,6 +34,7 @@ pub use add_ons::{
     Plugins, ProfileCheck, RestoredAddOns, UnusableFile, new_effect,
 };
 pub use ai::{ApiKeyStore, BuiltinDenoiseProvider, OnnxProvider, SavedKey};
+pub use app_folders::{IS_DEVELOPMENT, app_folders};
 pub use assistants::{AssistantChange, AssistantWatch};
 pub use backup::{
     AppFiles, BackupFile, BackupInterval, BackupKind, BackupSettings, Backups, RestoreReport,

@@ -167,6 +167,7 @@ fn identity_lock(path: &Path) -> Result<(PathBuf, Handle), McpError> {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
+    // The same for development builds, so that they cannot use a file at the same time either.
     let directories = directories::ProjectDirs::from("dev", "lumenark", "lumenark")
         .ok_or_else(|| McpError::Lock("cannot determine the user cache directory".to_string()))?;
     let directory = directories.cache_dir().join("mcp-file-locks");

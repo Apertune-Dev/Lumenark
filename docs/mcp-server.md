@@ -26,6 +26,9 @@ cargo run -p lumenark-app -- mcp
 cargo run -p lumenark-mcp -- --catalog /path/to/catalog.lumcat
 ```
 
+These are development builds, so the first one uses the catalog of `cargo run -p lumenark-app` and not
+that of an installed app.
+
 Stdout carries MCP messages; logs go to stderr. Set `RUST_LOG=debug` for more logs.
 
 ## Use the app at the same time

@@ -69,6 +69,13 @@ fn present_mode() -> wgpu::PresentMode {
     }
 }
 
+/// Tells development builds apart, which have their own catalog and settings.
+const TITLE: &str = if lumenark_services::IS_DEVELOPMENT {
+    "Lumenark (development)"
+} else {
+    "Lumenark"
+};
+
 fn main() -> ExitCode {
     let mut arguments = std::env::args().skip(1);
     if arguments.next().as_deref() == Some("mcp") {
@@ -92,7 +99,7 @@ fn main() -> ExitCode {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(screens::start_size::START_SIZE)
             .with_min_inner_size([800.0, 600.0])
-            .with_title("Lumenark")
+            .with_title(TITLE)
             .with_app_id(icon::APP_ID)
             .with_icon(icon::load()),
         ..Default::default()

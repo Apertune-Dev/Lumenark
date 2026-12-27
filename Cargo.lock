@@ -3548,6 +3548,7 @@ dependencies = [
  "async-trait",
  "blake3",
  "chrono",
+ "directories",
  "flate2",
  "image",
  "keyring-core",
