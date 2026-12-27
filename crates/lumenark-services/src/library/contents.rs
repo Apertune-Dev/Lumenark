@@ -5,12 +5,34 @@ use std::hash::Hash;
 
 use chrono::{Days, Local, NaiveDate};
 use lumenark_core::{
-    DescriptionText, FolderId, ImageId, ImageRef, KeywordId, PhotoFilter, Place, SmartRule,
+    CameraInfo, DescriptionText, FolderId, ImageId, ImageRef, KeywordId, PhotoFilter, Place,
+    SmartRule,
 };
 
 use super::Library;
 
 impl Library {
+    /// The models of all cameras in the library, by name.
+    pub fn cameras(&self) -> Vec<String> {
+        self.camera_names(|camera| camera.model.as_ref())
+    }
+
+    /// The names of all lenses in the library, by name.
+    pub fn lenses(&self) -> Vec<String> {
+        self.camera_names(|camera| camera.lens.as_ref())
+    }
+
+    fn camera_names(&self, name: fn(&CameraInfo) -> Option<&String>) -> Vec<String> {
+        let cameras = self.images.iter().filter_map(|image| image.camera.as_ref());
+        let names = cameras
+            .filter_map(name)
+            .filter(|name| !name.trim().is_empty());
+        let names: HashSet<_> = names.collect();
+        let mut names: Vec<_> = names.into_iter().cloned().collect();
+        names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+        names
+    }
+
     /// Photos in a place that match the filter, each once, the latest first.
     pub fn photos(&self, place: Place, filter: &PhotoFilter) -> Vec<ImageId> {
         self.photos_on(Local::now().date_naive(), place, filter)
@@ -186,6 +208,13 @@ impl<'a> Condition<'a> {
                 .as_ref()
                 .is_some_and(|camera| contains(&camera.lens, &self.lens));
 
+        let is_any = |value: Option<&String>, names: &[String]| {
+            value.is_some_and(|value| names.iter().any(|name| name == value))
+        };
+        let camera = image.camera.as_ref();
+        let model = camera.and_then(|camera| camera.model.as_ref());
+        let lens = camera.and_then(|camera| camera.lens.as_ref());
+
         // The place/membership check is always ANDed with the filter result.
         let in_place = self
             .members
@@ -221,6 +250,9 @@ impl<'a> Condition<'a> {
             // Camera and lens: active when their trimmed values are nonempty.
             !self.camera.is_empty(),
             !self.lens.is_empty(),
+            // Chosen models and lenses: active when any are chosen.
+            !filter.cameras.is_empty(),
+            !filter.lenses.is_empty(),
             // Date range: active when from or to is set.
             self.first_day.is_some() || filter.to.is_some(),
         ];
@@ -231,6 +263,8 @@ impl<'a> Condition<'a> {
             filter.flag.is_none_or(|flag| image.flag == flag),
             camera_met,
             lens_met,
+            is_any(model, &filter.cameras),
+            is_any(lens, &filter.lenses),
             self.first_day
                 .is_none_or(|first| day.is_some_and(|d| d >= first))
                 && filter.to.is_none_or(|to| day.is_some_and(|d| d <= to)),

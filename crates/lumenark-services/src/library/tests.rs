@@ -323,6 +323,40 @@ fn test_camera_and_lens_filters() {
 }
 
 #[test]
+fn test_chosen_cameras_and_lenses() {
+    let (_catalog, mut library, ids) = library(&["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
+    let cameras = [("EOS R5", "RF 50mm"), ("EOS R", "RF 24mm"), ("eos m", " ")];
+    for (id, (model, lens)) in ids.iter().zip(cameras) {
+        let image = library.images.iter_mut().find(|image| image.id == *id);
+        image.unwrap().camera = Some(CameraInfo {
+            maker: Some("Canon".into()),
+            model: Some(model.into()),
+            lens: Some(lens.into()),
+        });
+    }
+    assert_eq!(library.cameras(), ["eos m", "EOS R", "EOS R5"]);
+    assert_eq!(library.lenses(), ["RF 24mm", "RF 50mm"]);
+
+    let shown = |cameras: &[&str], lenses: &[&str], match_any| {
+        let names = |names: &[&str]| names.iter().map(ToString::to_string).collect();
+        let filter = PhotoFilter {
+            cameras: names(cameras),
+            lenses: names(lenses),
+            match_any,
+            ..PhotoFilter::default()
+        };
+        assert!(filter.is_active());
+        library.photos(Place::AllPhotos, &filter)
+    };
+    // Not the R5 as well.
+    assert_eq!(shown(&["EOS R"], &[], false), [ids[1]]);
+    assert_eq!(shown(&["EOS R", "EOS R5"], &[], false), [ids[1], ids[0]]);
+    assert_eq!(shown(&[], &["RF 50mm"], false), [ids[0]]);
+    assert!(shown(&["EOS R"], &["RF 50mm"], false).is_empty());
+    assert_eq!(shown(&["EOS R"], &["RF 50mm"], true), [ids[1], ids[0]]);
+}
+
+#[test]
 fn test_filter_match_any() {
     let (catalog, mut library, ids) = library(&["IMG_1.jpg", "IMG_2.jpg", "DSC_3.jpg"]);
     // ids[0]: rating 0, no label, flag Pick

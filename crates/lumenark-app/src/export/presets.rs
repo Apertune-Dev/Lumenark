@@ -29,7 +29,7 @@ enum PresetAction {
 fn summary(preset: &ExportPreset) -> String {
     let mut lines = vec![
         format_label(preset.format).to_string(),
-        resize_label(preset.resize).to_string(),
+        resize_label(preset.resize),
         preset.color_space.name().to_string(),
     ];
     if preset.uses_camera_jpeg {

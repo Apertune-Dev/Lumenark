@@ -35,14 +35,18 @@ const FORMATS: [(ImageFormat, &str); 6] = [
     (ImageFormat::Dng, "DNG (copy original)"),
 ];
 
-/// Resize choices offered in the Export module, with their labels.
-const RESIZES: [(Option<ResizeTarget>, &str); 5] = [
-    (None, "Full resolution"),
-    (Some(ResizeTarget::LongEdge(1024)), "Long edge 1024 px"),
-    (Some(ResizeTarget::LongEdge(1080)), "Long edge 1080 px"),
-    (Some(ResizeTarget::LongEdge(2048)), "Long edge 2048 px"),
-    (Some(ResizeTarget::LongEdge(4096)), "Long edge 4096 px"),
+/// Common sizes of exported photos.
+const RESIZES: [Option<ResizeTarget>; 5] = [
+    None,
+    Some(ResizeTarget::LongEdge(1024)),
+    Some(ResizeTarget::LongEdge(1080)),
+    Some(ResizeTarget::LongEdge(2048)),
+    Some(ResizeTarget::LongEdge(4096)),
 ];
+
+/// What the user can choose as the size in pixels, or percent.
+const EXPORT_PIXELS: std::ops::RangeInclusive<u32> = 16..=65_535;
+const EXPORT_PERCENT: std::ops::RangeInclusive<u8> = 1..=99;
 
 /// What to do when the destination file exists, with labels.
 const POLICIES: [(OverwritePolicy, &str); 4] = [
@@ -505,13 +509,7 @@ impl LumenarkApp {
         ui.strong("Size");
         ui.horizontal(|ui| {
             ui.label("Resize");
-            egui::ComboBox::from_id_salt("export resize")
-                .selected_text(resize_label(self.settings.export_resize))
-                .show_ui(ui, |ui| {
-                    for (target, label) in RESIZES {
-                        ui.selectable_value(&mut self.settings.export_resize, target, label);
-                    }
-                });
+            ui_resize(ui, &mut self.settings.export_resize);
         });
         ui.horizontal(|ui| {
             ui.label("Sharpen for");
@@ -738,11 +736,68 @@ fn export_encoder_missing(
     (!exporting.status.is_usable()).then_some(exporting.detail.as_str())
 }
 
-pub(crate) fn resize_label(target: Option<ResizeTarget>) -> &'static str {
-    RESIZES
-        .iter()
-        .find(|(t, _)| *t == target)
-        .map_or("Custom", |(_, label)| *label)
+pub(crate) fn resize_label(target: Option<ResizeTarget>) -> String {
+    match target {
+        None => "Full resolution".to_string(),
+        Some(ResizeTarget::LongEdge(pixels)) => format!("Long edge {pixels} px"),
+        Some(ResizeTarget::Width(pixels)) => format!("Width {pixels} px"),
+        Some(ResizeTarget::Height(pixels)) => format!("Height {pixels} px"),
+        Some(ResizeTarget::Percent(percent)) => format!("{percent}% of the size"),
+    }
+}
+
+/// The ways to choose an own size, starting with the one that is chosen now.
+fn own_sizes(target: Option<ResizeTarget>) -> [(ResizeTarget, &'static str); 4] {
+    use ResizeTarget::{Height, LongEdge, Percent, Width};
+    let pixels = match target {
+        Some(LongEdge(pixels) | Width(pixels) | Height(pixels)) => pixels,
+        Some(Percent(_)) | None => 2048,
+    };
+    let percent = match target {
+        Some(Percent(percent)) => percent,
+        _ => 50,
+    };
+    [
+        (LongEdge(pixels), "Long edge…"),
+        (Width(pixels), "Width…"),
+        (Height(pixels), "Height…"),
+        (Percent(percent), "Percentage…"),
+    ]
+}
+
+/// Render the choice of the size of exported photos.
+fn ui_resize(ui: &mut egui::Ui, target: &mut Option<ResizeTarget>) {
+    egui::ComboBox::from_id_salt("export resize")
+        .selected_text(resize_label(*target))
+        // Show all choices without scrolling.
+        .height(320.0)
+        .show_ui(ui, |ui| {
+            for choice in RESIZES {
+                ui.selectable_value(target, choice, resize_label(choice));
+            }
+            ui.separator();
+            for (choice, name) in own_sizes(*target) {
+                let is_chosen = *target == Some(choice) && !RESIZES.contains(target);
+                if ui.selectable_label(is_chosen, name).clicked() {
+                    *target = Some(choice);
+                }
+            }
+        });
+    let field = match target {
+        None => return,
+        Some(
+            ResizeTarget::LongEdge(pixels)
+            | ResizeTarget::Width(pixels)
+            | ResizeTarget::Height(pixels),
+        ) => egui::DragValue::new(pixels)
+            .range(EXPORT_PIXELS)
+            .suffix(" px"),
+        Some(ResizeTarget::Percent(percent)) => egui::DragValue::new(percent)
+            .range(EXPORT_PERCENT)
+            .suffix("%"),
+    };
+    ui.add(field)
+        .on_hover_text("Click to enter a number, or drag. Smaller photos are not enlarged");
 }
 
 fn policy_label(policy: OverwritePolicy) -> &'static str {
@@ -764,6 +819,22 @@ mod tests {
             opening: CodecCapability::built_in("test"),
             exporting: CodecCapability::new(status, "test", "Install the encoder and restart"),
         }
+    }
+
+    #[test]
+    fn own_sizes_keep_the_number() {
+        let names = |target| own_sizes(target).map(|(size, _)| resize_label(Some(size)));
+        assert_eq!(
+            names(Some(ResizeTarget::Width(1920))),
+            [
+                "Long edge 1920 px",
+                "Width 1920 px",
+                "Height 1920 px",
+                "50% of the size"
+            ]
+        );
+        assert_eq!(names(Some(ResizeTarget::Percent(25)))[3], "25% of the size");
+        assert_eq!(names(None)[0], "Long edge 2048 px");
     }
 
     #[test]

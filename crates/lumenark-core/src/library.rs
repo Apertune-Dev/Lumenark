@@ -154,6 +154,11 @@ pub struct PhotoFilter {
     pub camera: String,
     /// Case-insensitive substring of the lens name.
     pub lens: String,
+    /// Shows photos taken with any of these camera models, or with all if empty. Unlike `camera`,
+    /// these are complete names, so that "EOS R" does not include "EOS R5".
+    pub cameras: Vec<String>,
+    /// Shows photos taken with any of these lenses, or with all if empty. Complete names.
+    pub lenses: Vec<String>,
     /// First day on which a photo was taken.
     pub from: Option<NaiveDate>,
     /// Last day on which a photo was taken.

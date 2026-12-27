@@ -13,6 +13,9 @@ use crate::shortcuts::{ShortcutAction, Shortcuts};
 /// They get their own row if there is less space.
 const VIEW_BUTTONS_WIDTH: f32 = 300.0;
 
+/// Width of the menus for cameras and lenses.
+const NAMES_WIDTH: f32 = 110.0;
+
 /// Something to do with the rule of a smart folder.
 enum RuleAction {
     Create,
@@ -98,6 +101,13 @@ impl LumenarkApp {
                 filter.to = ui_date(ui, to);
             });
             ui_last_days(ui, &mut filter.last_days);
+            ui_names(
+                ui,
+                ["camera", "cameras"],
+                &view.cameras,
+                &mut filter.cameras,
+            );
+            ui_names(ui, ["lens", "lenses"], &view.lenses, &mut filter.lenses);
             ui.separator();
             ui_match_mode(ui, &mut filter.match_any);
             let is_active = filter.is_active() || view.dates.iter().any(|text| !text.is_empty());
@@ -263,6 +273,51 @@ fn ui_last_days(ui: &mut egui::Ui, days: &mut Option<u32>) {
                 ui.selectable_value(days, choice, name(choice));
             }
         });
+}
+
+/// Render the choice of cameras or lenses. `kind` is what they are, for one and for several.
+fn ui_names(ui: &mut egui::Ui, kind: [&str; 2], names: &[String], chosen: &mut Vec<String>) {
+    if names.is_empty() && chosen.is_empty() {
+        return;
+    }
+    let any = format!("Any {}", kind[0]);
+    let text = match &chosen[..] {
+        [] => any.clone(),
+        [name] => name.clone(),
+        several => format!("{} {}", several.len(), kind[1]),
+    };
+    // Rules of smart folders can contain some that are not in the library any more.
+    let others = chosen.iter().filter(|name| !names.contains(name));
+    let choices: Vec<String> = names.iter().chain(others).cloned().collect();
+    // Long names must not move the other controls.
+    let size = Vec2::new(NAMES_WIDTH, ui.spacing().interact_size.y);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let menu = ui.allocate_ui_with_layout(size, layout, |ui| {
+        egui::ComboBox::from_id_salt(kind)
+            .selected_text(text.clone())
+            .width(NAMES_WIDTH)
+            .truncate()
+            // Several can be chosen.
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show_ui(ui, |ui| {
+                ui.set_min_width(200.0);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                if ui.selectable_label(chosen.is_empty(), any).clicked() {
+                    chosen.clear();
+                }
+                for name in choices {
+                    let is_on = chosen.contains(&name);
+                    if ui.selectable_label(is_on, &name).clicked() {
+                        if is_on {
+                            chosen.retain(|other| *other != name);
+                        } else {
+                            chosen.push(name);
+                        }
+                    }
+                }
+            })
+    });
+    menu.inner.response.on_hover_text(text);
 }
 
 /// Render the match mode toggle: AND (all conditions) or OR (any condition).

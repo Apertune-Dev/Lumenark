@@ -51,6 +51,11 @@ Resize SHALL be applied in linear light before color space conversion.
 - **WHEN** a user exports with "2048px long edge" and Lanczos resampling
 - **THEN** the output SHALL have its longest side at exactly 2048 pixels
 
+#### Scenario: Own size
+- **WHEN** a user chooses the long edge, the width, the height, or a percentage, and enters a number
+- **THEN** photos SHALL be exported with that size and their proportions, and smaller ones SHALL NOT be enlarged
+- **THEN** export presets SHALL keep the size
+
 ### Requirement: Output Sharpening
 
 The system SHALL provide output sharpening applied after resizing, with
