@@ -47,7 +47,7 @@ impl LumenarkApp {
         if shortcuts.consume(ShortcutAction::CopyAdjustments, ctx) {
             self.copy_adjustments(ctx);
         } else if shortcuts.consume(ShortcutAction::PasteAdjustments, ctx) {
-            let ids = self.library.without_videos(self.library.selected());
+            let ids = self.library.with_originals(self.library.selected());
             if !ids.is_empty() {
                 self.paste_adjustments_to(ctx, &ids);
             }

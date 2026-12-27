@@ -19,7 +19,7 @@ use crate::library::description_editor::DescriptionEditor;
 use crate::library::details::KeywordEditor;
 use crate::library::feedback::GalleryFeedback;
 use crate::library::pairs::PairQuestion;
-use crate::library::shared_projects::SharedProjects;
+use crate::library::shared_projects::{NEEDS_ORIGINAL, SharedProjects};
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::loupe::NOT_FOR_VIDEOS;
 use crate::library::view::removing::retain_pending_removals;
@@ -500,6 +500,9 @@ impl LumenarkApp {
         let Some(image) = image.filter(|image| image.format.is_video()) else {
             return self.open_from_library(ctx, id);
         };
+        if self.library.shared.is_awaited(id) {
+            return self.show_status(NEEDS_ORIGINAL);
+        }
         let path = image.path.clone();
         self.show_status(format!("Opening {} in the video player…", image.filename));
         self.tasks.run(
@@ -516,6 +519,9 @@ impl LumenarkApp {
             return;
         };
         let path = image.path.clone();
+        if self.library.shared.is_awaited(id) {
+            return self.show_preview_of_awaited(ctx, id);
+        }
         self.open(ctx, path, Some(id));
     }
 
@@ -538,6 +544,10 @@ impl LumenarkApp {
             ids = self.library.without_videos(ids);
             if ids.is_empty() {
                 return self.show_status(NOT_FOR_VIDEOS);
+            }
+            ids = self.library.with_originals(ids);
+            if ids.is_empty() {
+                return self.show_status(NEEDS_ORIGINAL);
             }
         }
         match action {

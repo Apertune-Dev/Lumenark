@@ -41,6 +41,8 @@ pub struct SharedCounts {
     pub refused: usize,
     /// Photos whose edits need a newer version of the app.
     pub too_new: usize,
+    /// Photos with an original or a preview that has not arrived.
+    pub files: usize,
 }
 
 /// A photo that somebody else removed from a shared project.
@@ -220,6 +222,11 @@ impl Catalog {
              WHERE waiting IS NOT NULL AND field = 'edits' GROUP BY project_id",
             |counts, count| counts.too_new = count,
         )?;
+        for photo in self.awaited_photos()?.into_values() {
+            if photo.is_waiting() {
+                counts.entry(photo.project).or_default().files += 1;
+            }
+        }
         Ok(counts)
     }
 
@@ -229,13 +236,6 @@ impl Catalog {
         self.shared_photos(
             "SELECT image_id FROM hub_items JOIN hub_records USING (project_id, record_id)
              WHERE field = 'edits' AND waiting IS NOT NULL AND image_id IS NOT NULL",
-        )
-    }
-
-    /// Photos of others whose file is not on this computer yet.
-    pub fn photos_without_received_file(&self) -> Result<HashSet<ImageId>, CatalogError> {
-        self.shared_photos(
-            "SELECT image_id FROM hub_items WHERE file = 'missing' AND image_id IS NOT NULL",
         )
     }
 

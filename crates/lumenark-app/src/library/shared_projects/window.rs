@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use lumenark_catalog::SharedProject;
-use lumenark_core::{FolderId, MemberRights};
+use lumenark_core::{FolderId, ImageId, MemberRights};
 use lumenark_services::{HubConnection, HubError, HubProject};
 use uuid::Uuid;
 
@@ -30,6 +30,11 @@ pub enum SharedResult {
     },
     /// A project was deleted that could not be shared after all.
     Discarded(Result<(), TaskError>),
+    /// A preview that is shown large.
+    Preview {
+        photo: ImageId,
+        result: Result<image::RgbaImage, TaskError>,
+    },
     /// Pictures with the edits of both sides of a conflict.
     Compared {
         conflict: Uuid,
@@ -129,6 +134,9 @@ impl LumenarkApp {
         if let SharedResult::Compared { conflict, result } = result {
             return self.show_compared_edits(ctx, conflict, result);
         }
+        if let SharedResult::Preview { photo, result } = result {
+            return self.show_large_preview(ctx, photo, result);
+        }
         self.library.shared.window.is_busy = false;
         let e = match result {
             SharedResult::Listed(Ok(projects)) => {
@@ -148,7 +156,9 @@ impl LumenarkApp {
                 projects.retain(|other| other.id != project);
                 return self.stop_sharing_here(project);
             }
-            SharedResult::Discarded(Ok(())) | SharedResult::Compared { .. } => return,
+            SharedResult::Discarded(Ok(()))
+            | SharedResult::Compared { .. }
+            | SharedResult::Preview { .. } => return,
             SharedResult::Listed(Err(e))
             | SharedResult::Discarded(Err(e))
             | SharedResult::Created { result: Err(e), .. }
@@ -283,6 +293,17 @@ impl LumenarkApp {
             ui.weak(rights_name(project.rights));
         });
         ui.weak(shared.sign_of(project).1);
+        let too_large = shared
+            .status
+            .as_ref()
+            .and_then(|s| s.too_large.get(&project.id));
+        if let Some(photos) = too_large {
+            let text = format!(
+                "{} cannot be sent, because the Hub does not take files of this size",
+                photo_count(photos.len())
+            );
+            ui.colored_label(ui.visuals().warn_fg_color, text);
+        }
         ui.horizontal(|ui| {
             if ui.button("Show photos").clicked() {
                 action = Some(Action::Show(project.folder));
@@ -369,10 +390,7 @@ impl LumenarkApp {
                     } else {
                         "Others only get smaller pictures, which they can rate and describe."
                     });
-                    ui.weak(
-                        "This version does not send files yet. A later one starts with that \
-                         by itself.",
-                    );
+                    ui.weak("Files are sent while Lumenark is open on this computer.");
                 })
             }
             Question::Stop {
@@ -384,6 +402,17 @@ impl LumenarkApp {
                 let is_owner = project.is_some_and(|p| p.rights == MemberRights::Owner);
                 let text = "It becomes a normal project on this computer, with all photos and \
                             edits. Changes that were not sent yet stay here only.";
+                let without = self.library.shared.awaited.values();
+                let id = project.map(|project| project.id);
+                let without = without.filter(|photo| Some(photo.project) == id).count();
+                let text = &match without {
+                    0 => text.to_string(),
+                    count => format!(
+                        "{text}\n\nThe originals of {} are not on this computer. They will not \
+                         arrive any more, and there is no preview of them after this.",
+                        photo_count(count)
+                    ),
+                };
                 ui_confirm_with(ctx, "Stop sharing?", text, "Stop sharing", |ui| {
                     if is_owner {
                         ui.add_space(4.0);

@@ -234,8 +234,9 @@ dialog names it, and the app sets `original_sync_enabled` when the owner confirm
 Edits appear right away with originals. With previews, they need a member with the original who is online, and the
 photo says "Waiting for a new preview" until then.
 
-Members answer requests in the background while the app is open, one file at a time. At most one member should answer,
-but the Hub does not assign one. The app waits for a random time up to 5 seconds and asks again before it uploads.
+Members answer requests in the background while the app is open, one file at a time and previews first. At most one member
+should answer, but the Hub does not assign one. The app waits for a random time up to 3 seconds, asks again before it uploads,
+and chooses a random one of the open requests.
 
 Files from others are in a folder of their own (`shared/<project>` in the data folder), and never next to the user's
 photos. They are copies, so ADR-036 does not apply. They have no expiration. The app only deletes them in these cases:
@@ -276,7 +277,7 @@ Each has a different shape, so color is not needed. The name for screen readers 
 ## Changes needed in the Hub
 
 The complete proposal is the change `desktop-client-support`, written for the repository of the Hub. H1 to H8 are
-done there. H9 and H10 came up while building the sync. H9 is accepted and planned there. The complete question every
+done there. H9 to H11 came up while building the sync. H9 is accepted and planned there. The complete question every
 10 minutes stays, for Hubs without it.
 
 | # | Today | Proposal |
@@ -291,6 +292,7 @@ done there. H9 and H10 came up while building the sync. H9 is accepted and plann
 | H8 | `file_cache_ttl_seconds` is between 60 seconds and 30 days, 1 day by default | No expiration, a setting `propagate_file_deletion` (off by default), `delete_files` in changes, and `membership_ended` for former members |
 | H9 | A change gets its number before it is stored, and conflicts are checked before the transaction. Two computers that send at the same moment can hide a change from a third one, or replace each other's value without a conflict | Lock the project in the transaction of a push, before the check |
 | H10 | A Hub that is told to stop waits for open event streams, which never end. Until it is killed, connected clients hear nothing of its successor | End the streams when the Hub stops |
+| H11 | `file_requested` goes to all members except the user who asks. If the photo is on another computer of the same person, that one hears nothing | Send it to all keys except the one that asks. Until then, the app asks every 10 seconds |
 
 Smaller ones that can wait: list and rename collections, change the metadata of a photo, an ID from the client for
 photos so that creating them can be repeated, and compacting the log.

@@ -4,9 +4,12 @@
 //! different after it. [`window`] has the list of projects, and [`conflicts`] the decisions.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use eframe::egui;
-use lumenark_catalog::{Catalog, CatalogError, RemovedPhoto, SharedCounts, SharedProject};
+use lumenark_catalog::{
+    AwaitedPhoto, Catalog, CatalogError, RemovedPhoto, SharedCounts, SharedProject,
+};
 use lumenark_core::{FolderId, ImageId, PhotoFilter, Place};
 use lumenark_services::{HubError, ProjectState, ProjectWatch, SyncReport, WatchStatus};
 use uuid::Uuid;
@@ -16,10 +19,13 @@ use crate::library::sidebar::Node;
 use crate::library::view::{PhotoAction, photo_count};
 
 mod conflicts;
+mod preview;
 mod sign;
 mod window;
 
 use conflicts::ConflictWindow;
+use preview::LargePreview;
+pub(crate) use preview::NEEDS_ORIGINAL;
 pub(crate) use sign::{SIGN_SIZE, Sign, ui_sign};
 use window::ProjectWindow;
 pub use window::SharedResult;
@@ -30,8 +36,9 @@ pub(crate) struct SharedProjects {
     counts: HashMap<Uuid, SharedCounts>,
     /// Photos that somebody else removed.
     removed: HashMap<ImageId, RemovedPhoto>,
-    /// Photos whose file has not arrived yet.
-    awaited: HashSet<ImageId>,
+    /// Photos whose original is not here.
+    awaited: HashMap<ImageId, AwaitedPhoto>,
+    large: Option<LargePreview>,
     /// Photos with edits of a newer version.
     newer: HashSet<ImageId>,
     is_loaded: bool,
@@ -71,11 +78,6 @@ impl SharedProjects {
         self.list.iter().find(|project| project.folder == folder)
     }
 
-    /// Whether the file of a photo comes from somebody else, and is not here yet.
-    pub fn is_awaited(&self, photo: ImageId) -> bool {
-        self.awaited.contains(&photo)
-    }
-
     /// The state of a project, and what the user should know about it.
     pub fn sign_of(&self, project: &SharedProject) -> (Sign, String) {
         let counts = self.counts.get(&project.id).copied().unwrap_or_default();
@@ -97,7 +99,7 @@ impl SharedProjects {
         }
         self.counts = catalog.shared_counts()?;
         self.removed = catalog.removed_by_others()?;
-        self.awaited = catalog.photos_without_received_file()?;
+        self.awaited = catalog.awaited_photos()?;
         self.newer = catalog.photos_with_newer_edits()?;
         Ok(())
     }
@@ -126,7 +128,7 @@ impl LumenarkApp {
             shared.status = Some(status);
         }
         for report in reports {
-            self.show_sync_report(&report);
+            self.show_sync_report(ctx, &report);
         }
         let status = self.library.shared.status.as_ref();
         if status.is_some_and(|s| s.has_stopped && s.problem == Some(HubError::KeyRefused)) {
@@ -169,7 +171,15 @@ impl LumenarkApp {
         let ctx = ctx.clone();
         let on_change = move || ctx.request_repaint();
         let runtime = self.tasks.runtime();
-        match ProjectWatch::start(catalog, hub, shared_files_path(), runtime, on_change) {
+        let renderer = Arc::clone(&self.renderer);
+        match ProjectWatch::start(
+            catalog,
+            hub,
+            shared_files_path(),
+            renderer,
+            runtime,
+            on_change,
+        ) {
             Ok(watch) => {
                 let watch = Some(watch);
                 self.library.shared.watch = Some(RunningWatch { server, watch });
@@ -182,8 +192,11 @@ impl LumenarkApp {
         }
     }
 
-    fn show_sync_report(&mut self, report: &SyncReport) {
+    fn show_sync_report(&mut self, ctx: &egui::Context, report: &SyncReport) {
         let photos: Vec<_> = report.changes.images.iter().copied().map(ImageId).collect();
+        if report.is_files {
+            return self.show_received_files(ctx, &photos);
+        }
         self.show_changes_of_others(&photos);
         let mut projects = self.library.shared.list.iter();
         let project = projects.find(|project| project.id == report.project);
@@ -211,6 +224,8 @@ impl LumenarkApp {
             self.assistants.expect_other_edits();
         }
         self.library.shared.check();
+        // Before thumbnails are requested, which would report files that have not arrived.
+        self.load_shared_projects();
         self.refresh_catalog_info();
     }
 

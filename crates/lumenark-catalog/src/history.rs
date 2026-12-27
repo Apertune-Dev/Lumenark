@@ -125,6 +125,7 @@ impl Catalog {
         save: &HistorySave,
     ) -> Result<Vec<i64>, CatalogError> {
         let tx = self.write_transaction()?;
+        self.check_has_original(image_id)?;
         let pruned = self.write_history(image_id, save)?;
         tx.commit()?;
         Ok(pruned)

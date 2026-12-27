@@ -30,6 +30,16 @@ pub enum SharedKind {
     Comment,
 }
 
+/// A file of a photo that others can ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SharedFileKind {
+    #[serde(rename = "original")]
+    Original,
+    /// A smaller picture with the edits.
+    #[serde(rename = "rendition")]
+    Preview,
+}
+
 /// A value of a record.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum SharedField {

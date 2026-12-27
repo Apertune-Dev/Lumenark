@@ -124,9 +124,8 @@ impl LibraryView {
         }
         if self.is_missing(id) {
             badge(corner, Align2::RIGHT_BOTTOM, "Missing", REJECT_COLOR);
-        } else if self.shared.is_awaited(id) {
-            let align = Align2::RIGHT_BOTTOM;
-            badge(corner, align, "File not here yet", Color32::WHITE);
+        } else if let Some((note, _)) = self.shared.file_note(id) {
+            badge(corner, Align2::RIGHT_BOTTOM, note, Color32::WHITE);
         }
 
         // The line below the photo.
@@ -202,6 +201,8 @@ impl LibraryView {
     pub(crate) fn open_hint(&self, id: ImageId) -> &'static str {
         if self.is_video(id) {
             "Play this video in the default player of the system"
+        } else if self.shared.is_awaited(id) {
+            "Show the preview of this photo"
         } else {
             "Edit this photo"
         }

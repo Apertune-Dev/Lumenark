@@ -91,7 +91,7 @@ Decisions:
 - [x] Reload the open photo, and show who has edited it
 - [x] Dialog for conflicts, one or all
 - [x] Share a project, join it from a list, stop sharing
-- [ ] Previews and originals through file requests, with the folder for files of others
+- [x] Previews and originals through file requests, with the folder for files of others
 - [x] Icons in the sidebar
 - [x] Test random edits of several catalogs against a simulated Hub
 
@@ -110,6 +110,15 @@ Decisions:
 - A project that the Hub does not know any more is not ended by itself. The Hub can also have been set up again, so the user
   decides. Only `membership_ended` ends it
 - Files of others that have not arrived are not counted as missing files
+- Files have a thread of their own, so that an edit never waits for a large file
+- The Hub does not tell the other computers of the same person that a file is needed (H11). So each computer also asks every 10
+  seconds
+- The Hub gets 32 requests of a project at a time, because it has to store the files. If nobody answers one for an hour, others
+  take its place
+- A computer only sends a preview if it knows all changes and has no conflict about the edits. It only sends an original if its
+  hash is the one that everybody knows, and never one if the project only shares previews
+- Photos without their original open in the Library, not in Develop. The catalog refuses edits of them, also those of
+  assistants
 - Tried with two copies of the app and a real Hub: sharing, joining, edits in both directions, conflicts after working
   offline, a removed photo, and stopping for everybody
 
@@ -118,10 +127,13 @@ Decisions:
 - [ ] Invitation codes, and setup with an invitation
 - [ ] Permissions of members, also for functions that are not available with them
 - [ ] List and remove members, and leave a project
+- [ ] The setting *Delete files for everyone*, and the offer to delete received files after the access has ended. Until then, no
+  received file is ever deleted
 
 ## 6. Faster files (needs H4 and H5)
 
-- [ ] Events for requested and ready files, and for feedback
+- [x] Events for requested and ready files
+- [ ] Events for feedback
 - [ ] Larger changes for painted masks
 
 ## 7. Finish

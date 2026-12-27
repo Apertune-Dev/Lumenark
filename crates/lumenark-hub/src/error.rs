@@ -39,6 +39,9 @@ pub enum HubError {
     /// Only this is a proof that the user cannot use a project any more.
     #[error("You have no access to this project any more")]
     AccessEnded,
+    /// Nobody has sent the file yet.
+    #[error("The file is not in the Hub yet")]
+    NotReady,
     #[error("The Hub does not accept files of this size")]
     TooLarge,
     #[error("The Hub could not do this: {0}")]

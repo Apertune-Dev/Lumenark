@@ -330,6 +330,9 @@ impl HubClient {
             }
             (StatusCode::NOT_FOUND, "not_found") => HubError::NotFound,
             (StatusCode::PAYLOAD_TOO_LARGE, _) => HubError::TooLarge,
+            // Somebody else has sent the file.
+            (_, "not_pending") => HubError::NotFound,
+            (_, "not_ready") => HubError::NotReady,
             (_, "membership_ended") => HubError::AccessEnded,
             (_, "already_enrolled") => HubError::AlreadySetUp,
             (_, "invalid_code") => HubError::InvalidCode,

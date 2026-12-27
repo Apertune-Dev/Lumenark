@@ -73,7 +73,8 @@ pub use export::{
 pub use hub::{
     Exchange, HubCheck, HubConnection, HubExchange, HubSetup, HubStatus, NewConnection,
     ProjectState, ProjectWatch, PublishProgress, PublishStatus, PublishWait, ReceivedFeedback,
-    SyncError, SyncReport, WatchStatus, find_own_key, publish_estimate, sync_project,
+    SyncError, SyncReport, WatchStatus, find_own_key, load_preview, preview_path, publish_estimate,
+    sync_project,
 };
 pub use import::{
     CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,

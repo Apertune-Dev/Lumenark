@@ -109,7 +109,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] API keys on Windows, macOS, GNOME, and KDE: the key is in the keychain, still works after a restart, and is gone after **Remove key**
 - [ ] A gallery ([guide](hub.md)) with 20 photos of a project with a watermark: turn off the network for a minute, close Lumenark, and start it again. All photos arrive, the link opens in a browser, and it does not after ending it
 - [ ] Feedback for that gallery from another computer: a comment, stars, and a color appear in the Library with a badge. **Use** and undo work, and **Hide** removes the comment from the page
-- [ ] A shared project ([guide](hub.md)) on two computers: a rating and an edit appear on the other one within seconds, also in the open photo. Change the same photo on both without a network: after that, one of them asks which edits to use
+- [ ] A shared project ([guide](hub.md)) on two computers: a rating and an edit appear on the other one within seconds, also in the open photo. Change the same photo on both without a network: after that, one of them asks which edits to use. With **Send original files**, a RAW photo arrives and can be edited there. Without it, only a preview does, and a new one after an edit
 - [ ] A Lumenark Hub on Windows, macOS, GNOME, and KDE ([guide](hub.md)): setting it up, adding a second computer, still connected after a restart, and disconnecting. A Hub with its own certificate authority works after that is installed in the system, and is refused before
 
 **Develop**

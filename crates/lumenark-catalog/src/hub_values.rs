@@ -520,6 +520,11 @@ impl Catalog {
                    WHERE path = ?1 AND file = 'missing')";
         let path = image.path.to_string_lossy().to_string();
         let is_missing: bool = self.conn.query_row(sql, [path], |row| row.get(0))?;
+        // It can be from a project that was not shared any more before the file arrived.
+        let is_received = folder
+            .parent()
+            .is_some_and(|all| image.path.starts_with(all));
+        let is_missing = is_missing || (is_received && !image.path.exists());
         Ok(Some((image.id, same.is_some() && !is_missing)))
     }
 

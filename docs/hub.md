@@ -92,9 +92,6 @@ its disk. Only the person who runs the Hub can delete them.
 
 Edits, ratings, keywords, descriptions, and comments of a shared project are the same on all computers that have it.
 
-**The files of the photos are not sent yet.** On the other computer, the photos have the note **File not here yet** and no
-picture.
-
 1. Choose **Share…** in the menu of the project (right click). The project is sent in the background.
 2. On the other computer, choose **Menu → Shared projects** and then **Add to this computer**.
 
@@ -107,6 +104,28 @@ photo says who made each step, and you can go back to your own.
 | With arrows | Changes are sent or received |
 | Crossed out | No connection. You can go on working, and the changes are sent later |
 | With an exclamation mark | Something needs you. Click it |
+
+### The files of the photos
+
+When you share a project, **Send original files** decides what others get:
+
+| Setting | On the other computers |
+|---|---|
+| On (default) | A preview first, and then the original. After that, the photo can be edited there |
+| Off | Only previews of up to 2560 pixels with the current edits. The photos can be rated and described, but not edited. Videos stay on your computer |
+
+Files come from a computer that has the original, so Lumenark must be open there. The Hub only passes them on and deletes
+its copy after that. It does not take files over 512 MB. How many there are is under **Menu → Shared projects**.
+
+| Note on a photo | Meaning |
+|---|---|
+| **File not here yet** | No computer with the original was online yet |
+| **Preview** | You can look at it, but edits need the original |
+| **Waiting for a new preview** | Somebody edited the photo after the preview was made |
+
+Files from others are in the folder `shared` next to the library, and never next to your own photos. Lumenark checks that an
+original is the same file as on the other computer, and never deletes one because it was deleted somewhere else. Backups
+of the library do not contain these files.
 
 ### If two people change the same
 
@@ -129,9 +148,9 @@ and Develop says which one it needs.
 ## What is sent and stored
 
 - After setup, the Hub knows the name of the computer and your name from **Settings → Collaboration**. Photos are only sent
-  when you publish them.
-- For a shared project, the Hub gets the names, edits, ratings, keywords, descriptions, locations, and comments of its photos.
-  Whoever runs the Hub can read them.
+  when you publish or share them.
+- For a shared project, the Hub gets the names, edits, ratings, keywords, descriptions, locations, and comments of its photos,
+  and for a while the files that other computers ask for. Whoever runs the Hub can read them.
 - For a gallery, the Hub gets the pictures, the name, and the metadata that you turned on. The creator and copyright are only
   inside of the pictures. A picture can also contain the title and caption, and the camera and capture time, but only if you
   turned on both of a pair.
