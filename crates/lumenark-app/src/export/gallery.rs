@@ -339,7 +339,7 @@ fn estimate_text(photos: usize) -> String {
 impl LumenarkApp {
     /// Where to send photos. Only files unless a Hub is connected.
     pub(crate) fn export_to(&self) -> ExportTo {
-        if self.settings.collaboration.hub.is_active() && self.catalog.is_some() {
+        if self.settings.collaboration.hub.has_galleries() && self.catalog.is_some() {
             self.settings.collaboration.gallery.export_to
         } else {
             ExportTo::Files
@@ -348,7 +348,7 @@ impl LumenarkApp {
 
     /// Choose between files and a gallery. Nothing without a Hub.
     pub(crate) fn ui_export_to(&mut self, ui: &mut egui::Ui) {
-        if !self.settings.collaboration.hub.is_active() || self.catalog.is_none() {
+        if !self.settings.collaboration.hub.has_galleries() || self.catalog.is_none() {
             return;
         }
         let choices = [

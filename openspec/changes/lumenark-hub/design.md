@@ -277,7 +277,7 @@ Each has a different shape, so color is not needed. The name for screen readers 
 ## Changes needed in the Hub
 
 The complete proposal is the change `desktop-client-support`, written for the repository of the Hub. H1 to H8 are
-done there. H9 to H11 came up while building the sync. H9 is accepted and planned there. The complete question every
+done there. H9 to H11 came up while building the sync. H9 is done as well. The complete question every
 10 minutes stays, for Hubs without it.
 
 | # | Today | Proposal |

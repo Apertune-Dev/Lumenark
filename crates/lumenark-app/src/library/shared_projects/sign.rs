@@ -45,7 +45,8 @@ pub(super) fn sign_of(
     status: Option<&WatchStatus>,
 ) -> (Sign, String) {
     if project.has_ended {
-        let text = "You have no access to this project any more. It stays on this computer";
+        let text = "You have no access to this project any more. It stays on this computer until you \
+                    delete it";
         return (Sign::Attention, text.into());
     }
     if counts.conflicts > 0 {
@@ -85,6 +86,10 @@ pub(super) fn sign_of(
     }
     if let Some(problem) = &status.file_problem {
         return (Sign::Attention, format!("{problem}{waiting}"));
+    }
+    if let Some(problem) = status.trash_problems.get(&project.id) {
+        let text = format!("Somebody removed photos for everyone, but {problem}");
+        return (Sign::Attention, text);
     }
     match status.projects.get(&project.id) {
         Some(ProjectState::Failed(problem)) => (Sign::Attention, format!("{problem}{waiting}")),
@@ -162,6 +167,7 @@ mod tests {
             server: "https://hub.example.com".into(),
             folder: FolderId(1),
             rights: MemberRights::Edit,
+            deletes_files: false,
             has_originals: true,
             cursor: 0,
             has_ended: false,

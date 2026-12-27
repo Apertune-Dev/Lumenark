@@ -189,31 +189,9 @@ impl HubConnection {
                 return Err(e);
             }
         };
-        // The computer is connected now. Whatever fails after this must not hide the recovery code.
-        if let Err(e) = client.set_name(name).await {
-            warn!(error = %e, "The Hub did not get the name of the user");
-        }
-        let computers = client.computers().await.unwrap_or_else(|e| {
-            warn!(error = %e, "The Hub did not list the connected computers");
-            Vec::new()
-        });
-        let (is_hub_owner, projects) = match setup {
-            HubSetup::First | HubSetup::Recover { .. } => (true, Vec::new()),
-            HubSetup::Add { .. } => (is_hub_owner(&client).await, Vec::new()),
-            HubSetup::Join { .. } => {
-                let projects = client.projects().await.unwrap_or_else(|e| {
-                    warn!(error = %e, "The Hub did not list the project of an invitation");
-                    Vec::new()
-                });
-                (false, projects)
-            }
-        };
+        let (status, projects) = finish_setup(&client, version, &setup, name).await;
         Ok(NewConnection {
-            status: HubStatus {
-                version,
-                computers,
-                is_hub_owner,
-            },
+            status,
             key_id: Some(key_id),
             recovery_code,
             lost_recovery_code: false,
@@ -328,6 +306,41 @@ impl HubConnection {
     pub async fn forget(&self) -> Result<(), HubError> {
         self.with_keys(ApiKeyStore::forget).await
     }
+}
+
+/// Tell the Hub the name of the user, and ask what a new computer can use. The computer is connected
+/// now. Whatever fails here must not hide the recovery code.
+async fn finish_setup(
+    client: &HubClient,
+    version: HubVersion,
+    setup: &HubSetup,
+    name: &str,
+) -> (HubStatus, Vec<HubProject>) {
+    if let Err(e) = client.set_name(name).await {
+        warn!(error = %e, "The Hub did not get the name of the user");
+    }
+    let computers = client.computers().await.unwrap_or_else(|e| {
+        warn!(error = %e, "The Hub did not list the connected computers");
+        Vec::new()
+    });
+    let mut projects = Vec::new();
+    let is_hub_owner = match setup {
+        HubSetup::First | HubSetup::Recover { .. } => true,
+        HubSetup::Add { .. } => is_hub_owner(client).await,
+        HubSetup::Join { .. } => {
+            projects = client.projects().await.unwrap_or_else(|e| {
+                warn!(error = %e, "The Hub did not list the project of an invitation");
+                Vec::new()
+            });
+            false
+        }
+    };
+    let status = HubStatus {
+        version,
+        computers,
+        is_hub_owner,
+    };
+    (status, projects)
 }
 
 /// Assumes that they are if the Hub does not say. It refuses what the user cannot do anyway.

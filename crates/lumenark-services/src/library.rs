@@ -145,7 +145,7 @@ impl Library {
 
     /// Clear undo and redo after a filesystem operation that bypasses the catalog's
     /// removal journal.
-    pub(crate) fn clear_undo(&mut self, catalog: &Catalog) {
+    pub fn clear_undo(&mut self, catalog: &Catalog) {
         self.steps.clear(catalog);
     }
 

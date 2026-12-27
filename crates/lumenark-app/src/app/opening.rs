@@ -203,6 +203,9 @@ impl LumenarkApp {
     /// preset, when the preset name is unknown, or when the photo already
     /// has edits — existing edits always win.
     fn apply_project_develop_preset(&mut self) {
+        if self.is_open_photo_locked() {
+            return;
+        }
         let Some(preset_name) = self
             .current_project_settings()
             .and_then(|s| s.default_develop_preset)

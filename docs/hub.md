@@ -4,7 +4,8 @@ A [Lumenark Hub](https://github.com/Apertune-Dev/Lumenark-Hub) is a server that 
 works fully without one. While the Hub is turned off, Lumenark does not connect to it
 ([ADR-056](decisions/056-sharing-through-a-lumenark-hub.md)).
 
-Today, you can connect computers, publish photos to galleries, see what visitors say about them, and share projects between your computers. The [roadmap](roadmap.md) says what is planned.
+Today, you can connect computers, publish photos to galleries, see what visitors say about them, and
+share projects between your computers and with other people. The [roadmap](roadmap.md) says what is planned.
 
 ## Connect your first computer
 
@@ -19,9 +20,10 @@ Today, you can connect computers, publish photos to galleries, see what visitors
 ## Add another computer
 
 1. On a computer that is connected, choose **Add a computer**. The code works once, for 10 minutes.
-2. On the new computer, connect to the same server, choose **I have a code**, and enter it.
+2. On the new computer, connect to the same server, choose **I have another computer**, and enter it.
 
-The new computer gets **all of your rights**. Never give a code to somebody else.
+The new computer gets **all of your rights**. Never give such a code to somebody else. [Invite them](#invite-other-people)
+instead.
 
 ## Remove a computer, or get back in
 
@@ -105,6 +107,35 @@ photo says who made each step, and you can go back to your own.
 | Crossed out | No connection. You can go on working, and the changes are sent later |
 | With an exclamation mark | Something needs you. Click it |
 
+### Invite other people
+
+Only the owner of the Hub can share projects, publish galleries, and invite people.
+
+1. Right-click the project and choose **Invite and members…**.
+2. Choose what they may do, and then **Create a code**. It works for one person, for 15 minutes.
+3. Send them the code and the address of the Hub.
+
+| Permission | What they can do |
+|---|---|
+| **View** | See the photos with all edits, and get the files |
+| **Comment and rate** | Also write comments, give stars, and set color labels |
+| **Edit** | Also change everything else, and add and remove photos |
+
+In the same window, you can change the permission of somebody later, or remove them. After that, they get no more
+changes. Nobody can take back what they already received.
+
+With an invitation from somebody else:
+
+- If this computer does not use the Hub yet, open **Settings → Collaboration**, connect to the server, choose **I was
+  invited**, and enter the code and your name. The project appears in the sidebar and fills while it is synced.
+- If it does, enter the code under **Menu → Shared projects**.
+
+If a code has expired or was used, ask for a new one. What you may not change is disabled, and Lumenark says why. You
+can still create a **virtual copy** of a photo and edit that. It stays outside of the project, and others do not see it.
+
+If you lose a permission while you are offline, the changes that the Hub refuses stay on your computer. The cloud shows
+that, and **Keep only here** ends it.
+
 ### The files of the photos
 
 When you share a project, **Send original files** decides what others get:
@@ -124,8 +155,15 @@ its copy after that. It does not take files over 512 MB. How many there are is u
 | **Waiting for a new preview** | Somebody edited the photo after the preview was made |
 
 Files from others are in the folder `shared` next to the library, and never next to your own photos. Lumenark checks that an
-original is the same file as on the other computer, and never deletes one because it was deleted somewhere else. Backups
-of the library do not contain these files.
+original is the same file as on the other computer. Backups of the library do not contain these files.
+
+Received files are only deleted in two cases, and always go to the trash of the system:
+
+- The owner turned on **Delete files for everyone** in **Invite and members…**, and somebody removed the photo after that. It
+  is off by default. A photo that you have changed since then, or with changes that were not sent yet, stays.
+- You left the project or lost your access, and chose to delete them.
+
+Files that you added yourself are never deleted.
 
 ### If two people change the same
 
@@ -140,6 +178,10 @@ Edits that are not used stay in the history of the photo. Other values do not.
   bring its edits back, or remove it as well.
 - **Stop sharing** makes it a normal project on this computer. If you also turn on **For everybody**, no computer gets
   changes any more. All of them keep what they have.
+- **Leave…** ends your access to a project of somebody else, on all of your computers. You choose whether to keep it as a
+  normal project, or to delete what you received. Photos that you added stay in any case.
+- If the owner removed you, everything stays until you choose **Delete received files…** or **Keep as a normal project…**
+  under **Menu → Shared projects**.
 - Deleting the project in the sidebar only ends it on this computer.
 
 Looks, camera profiles, and plugins are not shared. If one is not on the other computer, the photo looks different there,

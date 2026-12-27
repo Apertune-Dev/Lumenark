@@ -97,17 +97,18 @@ impl LumenarkApp {
         let has_names = ui.available_width() >= WIDTH_WITH_NAMES;
         let command = ui.ctx().format_modifiers(egui::Modifiers::COMMAND);
         let is_narrow = ui.available_width() < WIDTH_FOR_ONE_ROW;
+        let can_edit = self.session.is_some() && !self.is_open_photo_locked();
         if is_narrow {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = GROUP_GAP;
-                ui.add_enabled_ui(self.session.is_some(), |ui| {
+                ui.add_enabled_ui(can_edit, |ui| {
                     self.ui_tools(ui, has_names, &command);
                 });
             });
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GROUP_GAP;
-            ui.add_enabled_ui(self.session.is_some(), |ui| {
+            ui.add_enabled_ui(can_edit, |ui| {
                 if !is_narrow {
                     self.ui_tools(ui, has_names, &command);
                 }

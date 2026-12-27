@@ -1,7 +1,7 @@
 //! Details of the selected photos in the Library module, and controls to change them.
 
 use eframe::egui;
-use lumenark_core::{ColorLabel, Flag, ImageId, Place};
+use lumenark_core::{ColorLabel, Flag, ImageId, ImageRef, Place, SharedKind};
 
 use crate::app::LumenarkApp;
 use crate::library::capture_time_dialog::capture_time_description;
@@ -79,12 +79,22 @@ impl LumenarkApp {
         let rating = same(&|i| i.rating == first.rating).then_some(first.rating);
         let label = same(&|i| i.label == first.label).then_some(first.label);
         let flag = same(&|i| i.flag == first.flag).then_some(first.flag);
+        let rights = self.library.shared.rights_for_all(&ids);
+        if ids.len() > 1 && !rights.may_change_all() {
+            ui.weak("You may not edit some of these photos of shared projects.");
+        }
+        let can_rate = rights.may_change(SharedKind::Rating);
+        let can_edit = rights.may_change_all();
         ui.separator();
+        let stars = |ui: &mut egui::Ui| ui_stars(ui, rating.unwrap_or_default());
         let new_rating = ui
-            .horizontal(|ui| ui_stars(ui, rating.unwrap_or_default()))
+            .add_enabled_ui(can_rate, |ui| ui.horizontal(stars).inner)
             .inner;
         let mut new_flag = None;
         ui.horizontal(|ui| {
+            if !can_edit {
+                ui.disable();
+            }
             for (value, name, shortcut) in [
                 (Flag::Pick, "Pick", ShortcutAction::FlagPick),
                 (Flag::None, "No flag", ShortcutAction::FlagNone),
@@ -99,6 +109,9 @@ impl LumenarkApp {
         });
         let mut new_label = None;
         ui.horizontal(|ui| {
+            if !can_rate {
+                ui.disable();
+            }
             for value in ColorLabel::ALL {
                 let is_on = label == Some(Some(value));
                 if ui_label_button(ui, value, is_on) {
@@ -123,46 +136,34 @@ impl LumenarkApp {
         self.library.ui_remove_from_folder(ui, &mut action);
         ui.separator();
         let mut editor = std::mem::take(&mut self.library.keyword_editor);
-        self.library.ui_keywords(ui, &mut editor, &ids, &mut action);
+        ui.add_enabled_ui(can_edit, |ui| {
+            self.library.ui_keywords(ui, &mut editor, &ids, &mut action);
+        });
         self.library.keyword_editor = editor;
         let hint = "Let AI find keywords for the selected photos";
-        if has_photos && ui.button("Suggest keywords").on_hover_text(hint).clicked() {
+        let suggest = egui::Button::new("Suggest keywords");
+        if has_photos
+            && ui
+                .add_enabled(can_edit, suggest)
+                .on_hover_text(hint)
+                .clicked()
+        {
             action = Some(PhotoAction::AutoTag);
         }
 
         ui.separator();
-        self.ui_descriptions(ui, &ids);
+        ui.add_enabled_ui(can_edit, |ui| self.ui_descriptions(ui, &ids));
         ui.separator();
-        self.ui_comments(ui, &ids);
+        ui.add_enabled_ui(can_rate, |ui| self.ui_comments(ui, &ids));
 
-        if let Some(first) = single {
+        if let Some(image) = single {
             ui.separator();
-            if self.library.is_missing(first.id) {
-                ui.colored_label(ui.visuals().error_fg_color, "The file is missing");
-            }
-            ui.weak("File");
-            if let Some((_, note)) = self.library.shared.file_note(first.id) {
-                ui.label(note);
-            } else {
-                ui.label(first.path.display().to_string());
-            }
-            if let Some(companion) = &first.companion {
-                ui.weak("JPEG");
-                ui.label(companion.display().to_string());
-            }
-            if let Some(time) = capture_time_description(&first) {
-                ui.weak("Taken");
-                ui.label(time);
-            }
-            if first.width > 0 {
-                ui.weak("Size");
-                ui.label(format!("{}×{}", first.width, first.height));
-            }
+            self.ui_file(ui, &image);
         }
 
         ui.separator();
         if ui
-            .button("Change capture time…")
+            .add_enabled(can_edit, egui::Button::new("Change capture time…"))
             .on_hover_text("If the clock of the camera was wrong")
             .clicked()
         {
@@ -186,6 +187,31 @@ impl LumenarkApp {
         }
         if let Some(action) = action {
             self.apply_photo_action(ui.ctx(), action);
+        }
+    }
+
+    /// Render what is known about the file of a photo.
+    fn ui_file(&self, ui: &mut egui::Ui, image: &ImageRef) {
+        if self.library.is_missing(image.id) {
+            ui.colored_label(ui.visuals().error_fg_color, "The file is missing");
+        }
+        ui.weak("File");
+        if let Some((_, note)) = self.library.shared.file_note(image.id) {
+            ui.label(note);
+        } else {
+            ui.label(image.path.display().to_string());
+        }
+        if let Some(companion) = &image.companion {
+            ui.weak("JPEG");
+            ui.label(companion.display().to_string());
+        }
+        if let Some(time) = capture_time_description(image) {
+            ui.weak("Taken");
+            ui.label(time);
+        }
+        if image.width > 0 {
+            ui.weak("Size");
+            ui.label(format!("{}×{}", image.width, image.height));
         }
     }
 }
