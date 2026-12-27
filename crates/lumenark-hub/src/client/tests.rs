@@ -368,6 +368,8 @@ fn test_projects_and_their_changes() {
     let id: uuid::Uuid = ID.parse().unwrap();
     let project =
         |role: &str| json!({"id": ID, "name": "Trip", "role": role, "original_sync_enabled": true});
+    let mut early = project("");
+    early.as_object_mut().unwrap().remove("role");
     let change = |seq: i64, field: Value, tombstone: bool| {
         json!({"seq": seq, "id": ID, "record_id": ID, "record_type": "photo", "field": field,
                "author_display_name": "Anna", "client_timestamp": "2026-12-27T10:00:00Z",
@@ -386,7 +388,7 @@ fn test_projects_and_their_changes() {
         (
             200,
             "",
-            json!([project("edit"), project("later")]).to_string(),
+            json!([project("edit"), project("later"), early]).to_string(),
         ),
         (200, "", page.to_string()),
         (403, "", error("membership_ended", "Gone")),
@@ -394,7 +396,8 @@ fn test_projects_and_their_changes() {
     let client = with_key(client);
     let projects = block_on(client.projects()).unwrap();
     let rights: Vec<_> = projects.iter().map(|project| project.rights).collect();
-    assert_eq!(rights, [MemberRights::Edit, MemberRights::View]);
+    let edit = MemberRights::Edit;
+    assert_eq!(rights, [edit, MemberRights::View, edit]);
 
     let page = block_on(client.changes(id, 4)).unwrap();
     assert_eq!((page.cursor, page.has_more), (9, false));

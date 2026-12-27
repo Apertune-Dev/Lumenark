@@ -104,7 +104,7 @@ directly into `src/` only what several areas use.
 | `add_ons` | Looks, profiles, and plugins that users install |
 | `export` | Exporting one photo or many, presets, and the queue |
 | `ai` | Local models and their downloads |
-| `hub` | Working with a Lumenark Hub: connecting this computer, with its key in the keychain, publishing photos to galleries, and the feedback of visitors |
+| `hub` | Working with a Lumenark Hub: connecting this computer, with its key in the keychain, publishing photos to galleries, the feedback of visitors, and syncing shared projects |
 | `tethering` | Taking photos with a connected camera |
 
 ## Structure of `lumenark-app`

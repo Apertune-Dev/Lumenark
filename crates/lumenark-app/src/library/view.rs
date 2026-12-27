@@ -19,6 +19,7 @@ use crate::library::description_editor::DescriptionEditor;
 use crate::library::details::KeywordEditor;
 use crate::library::feedback::GalleryFeedback;
 use crate::library::pairs::PairQuestion;
+use crate::library::shared_projects::SharedProjects;
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::loupe::NOT_FOR_VIDEOS;
 use crate::library::view::removing::retain_pending_removals;
@@ -108,6 +109,7 @@ pub(crate) struct LibraryView {
     /// Number of missing photos in the current place that match the filter.
     pub(crate) missing_count: usize,
     pub(crate) feedback: GalleryFeedback,
+    pub(crate) shared: SharedProjects,
     pub(crate) descriptions: DescriptionEditor,
     pub(crate) custom_field_editor: CustomFieldEditor,
     pub(crate) custom_template_editor: CustomTemplateEditor,
@@ -300,6 +302,7 @@ impl LibraryView {
             shows_only_missing: false,
             missing_count: 0,
             feedback: GalleryFeedback::default(),
+            shared: SharedProjects::default(),
             descriptions: DescriptionEditor::default(),
             custom_field_editor: CustomFieldEditor::default(),
             custom_template_editor: CustomTemplateEditor::default(),
@@ -361,6 +364,8 @@ impl LibraryView {
         if self.shows_only_missing {
             self.visible.retain(|id| self.missing.contains(id));
         }
+        // Folders can be deleted, and photos can be added.
+        self.shared.check();
         self.feedback.retain_filtered(&mut self.visible);
         self.selection.retain(&self.visible);
         self.photos = self.without_videos(self.visible.clone());

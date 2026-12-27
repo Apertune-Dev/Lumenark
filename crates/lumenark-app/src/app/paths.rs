@@ -30,6 +30,11 @@ pub(crate) fn default_catalog() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("lumenark.lumcat"))
 }
 
+/// Folder with the files that others sent in shared projects, next to the catalog.
+pub(crate) fn shared_files_path() -> PathBuf {
+    default_catalog().with_file_name("shared")
+}
+
 /// Location of the photos that are not exported yet.
 pub(crate) fn export_queue_path() -> PathBuf {
     default_catalog().with_file_name("export-queue.json")

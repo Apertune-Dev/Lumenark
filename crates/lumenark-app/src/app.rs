@@ -78,6 +78,7 @@ mod paths;
 pub(crate) use opening::OpenRequest;
 pub(crate) use paths::{
     backup_files, default_catalog, export_queue_path, layer_templates_path, previous_catalog,
+    shared_files_path,
 };
 
 /// Seconds until edits that could not be saved are saved again.
@@ -447,7 +448,9 @@ impl LumenarkApp {
                 TaskResult::TemplatesPlaced(result) => self.finish_placing_templates(result),
                 TaskResult::Thumbnail { id, result } => {
                     if let Ok(loaded) = &result {
-                        self.library.set_missing(id, loaded.is_missing);
+                        let is_awaited = self.library.shared.is_awaited(id);
+                        self.library
+                            .set_missing(id, loaded.is_missing && !is_awaited);
                     }
                     if let Err(e) = self.library.thumbnails.finish(ctx, id, result) {
                         self.show_error("Failed to create thumbnail", &*e);
@@ -468,6 +471,7 @@ impl LumenarkApp {
                 }
                 TaskResult::Published(result) => self.finish_publishing(result),
                 TaskResult::Gallery(result) => self.finish_gallery_request(result),
+                TaskResult::SharedProjects(result) => self.finish_shared_request(ctx, result),
                 TaskResult::Feedback(result) => self.finish_feedback_request(result),
                 TaskResult::Hub(result) => self.finish_hub_request(result),
                 TaskResult::ApiKeyRemoved(result) => self.finish_removing_api_key(result),
@@ -590,10 +594,12 @@ impl LumenarkApp {
             }
             self.library.thumbnails.invalidate(session.image_ref().id);
             self.unsaved_edits = false;
+            let author = session.last_other_author().map(str::to_string);
             if has_others {
-                self.show_status(
-                    "An assistant edited this photo as well. Its edits are in the history",
-                );
+                let author = author.unwrap_or_else(|| "An assistant".into());
+                self.show_status(format!(
+                    "{author} edited this photo as well. Those edits are in the history"
+                ));
             }
         }
         Ok(())
@@ -684,6 +690,11 @@ impl LumenarkApp {
                         || self.galleries.list().next().is_some();
                     if has_galleries && ui.button("Galleries…").clicked() {
                         self.open_galleries(ui.ctx());
+                    }
+                    let has_shared = self.settings.collaboration.hub.is_on
+                        || !self.library.shared.list.is_empty();
+                    if has_shared && ui.button("Shared projects…").clicked() {
+                        self.open_shared_projects(ui.ctx());
                     }
                     if ui.button("Import history…").clicked() {
                         self.import.history.open();
@@ -939,6 +950,7 @@ impl eframe::App for LumenarkApp {
         self.handle_watched_photos(ctx);
         self.update_galleries(ctx);
         self.update_feedback(ctx);
+        self.update_shared_projects(ctx);
 
         // Keyboard shortcuts.
         self.handle_tablet_keys(ctx, false);
@@ -999,6 +1011,7 @@ impl eframe::App for LumenarkApp {
         self.ui_settings(ctx);
         self.ui_recovery_code(ctx);
         self.ui_galleries(ctx);
+        self.ui_shared_projects(ctx);
         self.ui_publish_dialog(ctx);
         self.ui_about(ctx);
         self.ui_second_window(ctx);
@@ -1053,6 +1066,7 @@ impl eframe::App for LumenarkApp {
         }
         self.end_export();
         self.end_publishing();
+        self.library.shared.stop();
         self.tether.end();
         self.watch.end();
     }

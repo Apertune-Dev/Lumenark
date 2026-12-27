@@ -32,6 +32,11 @@ impl Assistants {
         self.watch = None;
         self.has_other_edits = false;
     }
+
+    /// Read the edits of the open photos again, because somebody else changed them.
+    pub(crate) fn expect_other_edits(&mut self) {
+        self.has_other_edits = true;
+    }
 }
 
 /// Whether another program edited the photo since it was read.
@@ -115,15 +120,18 @@ impl LumenarkApp {
         match open {
             Ok(true) => {
                 self.show_other_edits();
-                self.show_status("An assistant edited this photo. You can undo it");
+                let session = self.session.as_ref();
+                let author = session.and_then(ImageSession::author);
+                let author = author.unwrap_or("An assistant").to_string();
+                self.show_status(format!("{author} edited this photo. You can undo it"));
             }
             Ok(false) => {}
-            Err(e) => self.show_error("Failed to read the edits of an assistant", &e),
+            Err(e) => self.show_error("Failed to read edits that were made elsewhere", &e),
         }
         match compared {
             Ok(true) => self.compare_preview.invalidate(),
             Ok(false) => {}
-            Err(e) => self.show_error("Failed to read the edits of an assistant", &e),
+            Err(e) => self.show_error("Failed to read edits that were made elsewhere", &e),
         }
     }
 

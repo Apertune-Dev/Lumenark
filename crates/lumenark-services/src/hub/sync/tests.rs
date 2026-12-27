@@ -605,7 +605,12 @@ fn test_edits_of_a_newer_version_are_kept() {
     b.sync(&mut hub);
     let photo = b.only_photo();
     assert_eq!((b.exposure(photo), b.counts().too_new), (0.0, 1));
-    assert!(b.catalog.has_newer_edits(photo).unwrap());
+    assert!(
+        b.catalog
+            .photos_with_newer_edits()
+            .unwrap()
+            .contains(&photo)
+    );
 
     // Not even an edit by another program replaces them.
     b.set_exposure(photo, 2.0);
@@ -632,7 +637,10 @@ fn test_removed_photo_stays_on_other_computers() {
     b.sync(&mut hub);
     assert!(a.photos().is_empty() && b.photos().is_empty());
     let removed = b.catalog.removed_by_others().unwrap();
-    assert_eq!(removed.get(&photo_b).map(String::as_str), Some("Anna"));
+    assert_eq!(
+        removed.get(&photo_b).map(|removed| removed.by.as_str()),
+        Some("Anna")
+    );
     assert_eq!(b.exposure(photo_b), 0.0);
     assert_eq!(b.catalog.image(photo_b).unwrap().rating, 0);
     let contents = b.catalog.folder_contents().unwrap();

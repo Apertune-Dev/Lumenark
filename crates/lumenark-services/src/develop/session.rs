@@ -481,6 +481,19 @@ impl ImageSession {
         Ok(!is_same)
     }
 
+    /// Who made the current edits, if that was somebody else in a shared project.
+    pub fn author(&self) -> Option<&str> {
+        let current = self.history.current_position();
+        let entry = self.history.log().iter().find(|e| e.position == current);
+        entry?.author.as_deref()
+    }
+
+    /// Who else edited the photo last.
+    pub fn last_other_author(&self) -> Option<&str> {
+        let mut log = self.history.log().iter().rev();
+        log.find_map(|entry| entry.author.as_deref())
+    }
+
     /// Replace the edit graph, used when switching between virtual copies.
     ///
     /// Also updates the image reference so saves go to the correct variant, and

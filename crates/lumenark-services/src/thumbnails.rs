@@ -125,6 +125,17 @@ pub(crate) fn create_thumbnail(
     Ok(renderer.render_available(&renderer.prepare(thumbnail, look), graph)?)
 }
 
+/// Small pictures of the same photo with different edits, to choose between them.
+pub fn compare_edits(
+    renderer: &Renderer,
+    path: &Path,
+    edits: &[EditGraph],
+) -> Result<Vec<RgbaImage>, ServiceError> {
+    let pictures = edits.iter();
+    let pictures = pictures.map(|graph| Ok(create_thumbnail(renderer, path, graph)?.to_rgba8()));
+    pictures.collect()
+}
+
 /// Store a thumbnail and delete the outdated ones of the same photo.
 fn store(thumbnail: &LinearImage, folder: &Path, path: &Path) -> Result<(), ServiceError> {
     std::fs::create_dir_all(folder)?;

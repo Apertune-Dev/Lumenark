@@ -6,9 +6,11 @@
 mod connection;
 mod feedback;
 mod gallery;
+mod project_watch;
 mod sync;
 
 pub use connection::{HubCheck, HubConnection, HubSetup, HubStatus, NewConnection, find_own_key};
 pub use feedback::ReceivedFeedback;
 pub use gallery::{PublishProgress, PublishStatus, PublishWait, publish_estimate};
+pub use project_watch::{ProjectState, ProjectWatch, SyncReport, WatchStatus};
 pub use sync::{Exchange, HubExchange, SyncError, sync_project};

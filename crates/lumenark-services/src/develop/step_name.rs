@@ -13,28 +13,36 @@ const MAX_PARTS: usize = 2;
 /// What each state changed, such as "Exposure" or "Crop", in the order of the log.
 ///
 /// The log does not contain which state was edited: after undoing, it is not the previous one.
-/// So this looks for the most similar one.
+/// So this looks for the most similar one. Edits of others in shared projects have their name.
 pub fn step_names(log: &[HistoryEntry]) -> Vec<String> {
     let name = |(index, entry): (usize, &HistoryEntry)| {
-        if entry.graph.is_unedited() {
-            return "Unedited".into();
-        }
-        let mut closest: Option<Vec<String>> = None;
-        for earlier in log[..index].iter().rev() {
-            let parts = changed_parts(&earlier.graph, &entry.graph);
-            if closest.as_ref().is_none_or(|c| parts.len() < c.len()) {
-                closest = Some(parts);
-            }
-            if closest.as_ref().is_some_and(|c| c.len() <= 1) {
-                break;
-            }
-        }
-        match closest {
-            Some(parts) => describe(&parts),
-            None => "First edits".into(),
+        let name = step_name(log, index, entry);
+        match &entry.author {
+            Some(author) => format!("{author}: {name}"),
+            None => name,
         }
     };
     log.iter().enumerate().map(name).collect()
+}
+
+fn step_name(log: &[HistoryEntry], index: usize, entry: &HistoryEntry) -> String {
+    if entry.graph.is_unedited() {
+        return "Unedited".into();
+    }
+    let mut closest: Option<Vec<String>> = None;
+    for earlier in log[..index].iter().rev() {
+        let parts = changed_parts(&earlier.graph, &entry.graph);
+        if closest.as_ref().is_none_or(|c| parts.len() < c.len()) {
+            closest = Some(parts);
+        }
+        if closest.as_ref().is_some_and(|c| c.len() <= 1) {
+            break;
+        }
+    }
+    match closest {
+        Some(parts) => describe(&parts),
+        None => "First edits".into(),
+    }
 }
 
 fn describe(parts: &[String]) -> String {

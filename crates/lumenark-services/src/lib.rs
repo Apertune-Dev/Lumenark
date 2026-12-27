@@ -33,7 +33,7 @@ pub use add_ons::{
     AddOnKind, AddOns, CheckedLensProfiles, CheckedLook, ImportedLook, InstalledPlugin,
     LensProfileImportReport, LensProfileLibrary, LookFileKind, LookLibrary, LookPreviews,
     MAX_INPUT_BYTES, MAX_LIBRARY_FILES, MAX_LIBRARY_XML_BYTES, MAX_XML_BYTES, MissingAddOn,
-    Plugins, ProfileCheck, RestoredAddOns, UnusableFile, new_effect,
+    Plugins, ProfileCheck, RestoredAddOns, UnusableFile, missing_add_ons, new_effect,
 };
 pub use ai::{BuiltinDenoiseProvider, OnnxProvider};
 pub use api_keys::{ApiKeyStore, SavedKey};
@@ -72,8 +72,8 @@ pub use export::{
 };
 pub use hub::{
     Exchange, HubCheck, HubConnection, HubExchange, HubSetup, HubStatus, NewConnection,
-    PublishProgress, PublishStatus, PublishWait, ReceivedFeedback, SyncError, find_own_key,
-    publish_estimate, sync_project,
+    ProjectState, ProjectWatch, PublishProgress, PublishStatus, PublishWait, ReceivedFeedback,
+    SyncError, SyncReport, WatchStatus, find_own_key, publish_estimate, sync_project,
 };
 pub use import::{
     CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
@@ -99,8 +99,8 @@ pub use library::{
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_hub::{
-    Computer as HubComputer, HubAddress, HubError, HubVersion, PairingCode, Share as HubShare,
-    split_port,
+    Computer as HubComputer, HubAddress, HubError, HubProject, HubVersion, PairingCode,
+    Share as HubShare, split_port,
 };
 pub use lumenark_image::{
     BitDepth, EncodeOptions, OutputColor, Renderer, effect_problem, format_shutter_speed,
@@ -137,5 +137,5 @@ pub use settings_profile::{
 pub use tethering::{
     ConnectedCamera, LiveFrame, SessionFolder, SessionSubfolders, Tethering, setting_text,
 };
-pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails};
+pub use thumbnails::{LAYER_THUMBNAIL_SIZE, THUMBNAIL_SIZE, Thumbnails, compare_edits};
 pub use video_player::play_video;

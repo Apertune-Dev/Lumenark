@@ -36,6 +36,9 @@ impl LumenarkApp {
         ui.add_space(6.0);
         let ids = self.library.selected();
         self.finish_descriptions(&ids);
+        if let [photo] = ids[..] {
+            self.ui_shared_photo(ui, photo);
+        }
         let library = &self.library.library;
         let images: Vec<_> = ids.iter().filter_map(|id| library.image(*id)).collect();
         let Some(&first) = images.first() else {
@@ -138,7 +141,11 @@ impl LumenarkApp {
                 ui.colored_label(ui.visuals().error_fg_color, "The file is missing");
             }
             ui.weak("File");
-            ui.label(first.path.display().to_string());
+            if self.library.shared.is_awaited(first.id) {
+                ui.label("It is on another computer and not here yet");
+            } else {
+                ui.label(first.path.display().to_string());
+            }
             if let Some(companion) = &first.companion {
                 ui.weak("JPEG");
                 ui.label(companion.display().to_string());

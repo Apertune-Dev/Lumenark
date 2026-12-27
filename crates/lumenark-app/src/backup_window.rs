@@ -13,6 +13,7 @@ use lumenark_services::{
 use crate::app::LumenarkApp;
 use crate::export::run::progress_bar;
 use crate::library::description_editor::DescriptionReader;
+use crate::library::shared_projects::SharedProjects;
 use crate::library::sidebar::ui_confirm_with;
 use crate::library::view::photo_count;
 use crate::settings::window::centered;
@@ -262,6 +263,7 @@ impl LumenarkApp {
                 self.backup_window.problem = None;
                 self.retry_sidecars();
                 self.watch_assistants(ctx);
+                self.library.shared.check();
                 self.description_reader = DescriptionReader::default();
             }
             Err(e) => {
@@ -467,6 +469,7 @@ impl LumenarkApp {
         self.close_everything();
         // Another connection must not change the catalog meanwhile.
         self.assistants.stop();
+        self.library.shared = SharedProjects::default();
         self.catalog = None;
         self.backup_window.is_restoring = true;
         let backups = self.backups();
