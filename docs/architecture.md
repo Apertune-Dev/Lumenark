@@ -80,7 +80,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-people` | Finds people in photos, and their hair, skin, eyes, and other parts, blemishes of skin, red eyes, and also the sky, with small neural networks that are built in (ADR-045, 050) | Exists |
 | `lumenark-pen` | Reads the pens and keys of drawing tablets on Wayland, where pens do not work like a mouse by themselves (ADR-043) | Exists |
 | `lumenark-heif` | Reads HEIC and AVIF files. AVIF pixels, and HEIC on Linux, come from the system libheif (ADR-048) | Exists |
-| `lumenark-hub` | Client for a Lumenark Hub: address, requests, and errors (ADR-056) | Exists |
+| `lumenark-hub` | Client for a Lumenark Hub: address, requests, events, and errors (ADR-056) | Exists |
 | `lumenark-ai` | AI provider trait, registry, Ollama, hosted providers, and the list of models that can be downloaded. Local ONNX models run in `lumenark-services` | Exists |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets. In `lumenark-image` and `lumenark-services` until then | Planned |
 | `lumenark-mcp` | MCP server (rmcp) over stdio. Part of the app as `lumenark mcp`, and a program of its own | Exists |
@@ -272,3 +272,50 @@ their effects to `lumenark-image`. See [`plugins.md`](plugins.md) for the interf
 
 Export formats and AI providers as plugins are planned. They need permissions.
 Not required for v1.0 but the architecture keeps the door open.
+
+### 8. Lumenark Hub
+
+A server that the user chose, for galleries and shared projects (ADR-056). It is optional: the catalog of each computer is
+complete, and a lost connection only means that changes wait.
+
+| Place | Contents |
+|---|---|
+| `lumenark-hub` | Requests, errors, limits, and the stream of events. No catalog |
+| `lumenark-catalog` | `galleries.rs`, `feedback.rs`, and for shared projects `hub_projects.rs`, `hub_sync.rs`, `hub_values.rs`, `hub_files.rs`, and `hub_rights.rs` |
+| `lumenark-services`, `hub` | `connection.rs` (key and setup), `gallery.rs`, `feedback.rs`, `sync.rs` (one sync), `project_watch.rs` (when to sync), `shared_files.rs`, `received_files.rs` |
+| `lumenark-app` | `settings/hub_settings.rs`, `export/gallery.rs`, `library/feedback.rs`, `library/shared_projects/` |
+
+**Records.** The Hub stores changes as a record, a field, and a payload that it does not read. All versions of Lumenark must
+be able to read these payloads, so a change of their format needs a new version of it:
+
+| `record_type` | Record | `field` | Payload |
+|---|---|---|---|
+| `project` | Folder | `name`, `folder` | Name, and the folder that it is in |
+| `photo` | Photo | empty | File name, hash, size, format, and camera data. Without it, the photo was removed |
+| `photo` | Photo | `in:<folder>`, `flag` | Whether it is in the folder, and the flag |
+| `edit_graph` | Photo | `edits` | The whole edit graph, with its version |
+| `rating`, `color_tag` | Photo | `rating`, `color` | Value |
+| `keyword` | Photo | `keyword:<path>` | Whether the photo has it |
+| `metadata_field` | Photo | `title`, `caption`, …, `custom:<field>` | Value, and the definition of a custom field |
+| `comment` | Photo | `comment:<comment>` | As in ADR-049 |
+
+**Order of a sync.** Triggers mark what changed, so changes of the app, of assistants, and those made while the Hub is off are
+all found. Then:
+
+1. Get the changes of others, and apply them where nothing changed here. The new position in the log is stored in the same
+   transaction
+2. Where both sides changed, keep both as a conflict. The user decides, never the sync
+3. Send the other changes with fixed IDs, so that repeating a request is safe
+4. Get the changes again. The Hub compares with everything after the known position, including our own changes. The position
+   from an answer to sent changes must not be stored, because changes of others can be before it
+
+Edits of others go through the history as a step with their name. The catalog itself refuses changes that a member may not
+make (`hub_rights.rs`), so this also counts for assistants, pasted edits, and undo.
+
+**Files** come from a member who has the original, through the Hub, and are checked with their hash. They are in the folder
+`shared` next to the catalog. Only two things move them to the trash: the mark `delete_files` on a removal, which the Hub sets
+if the owner turned on *Delete files for everyone*, and the user after their access has ended. Only the answer
+`membership_ended` proves that, never a missing connection or an unknown project.
+
+The random test in `hub/sync/tests.rs` syncs several catalogs with a simulated Hub. Run more of it with `FIRST_SEED` and
+`SEEDS` after changing anything here.

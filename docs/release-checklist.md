@@ -111,8 +111,10 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] Feedback for that gallery from another computer: a comment, stars, and a color appear in the Library with a badge. **Use** and undo work, and **Hide** removes the comment from the page
 - [ ] A shared project ([guide](hub.md)) on two computers: a rating and an edit appear on the other one within seconds, also in the open photo. Change the same photo on both without a network: after that, one of them asks which edits to use. With **Send original files**, a RAW photo arrives and can be edited there. Without it, only a preview does, and a new one after an edit
 - [ ] Feedback of a gallery ([guide](hub.md)): a visitor rates a photo while Lumenark is behind another window. The badge is there within seconds, also without any shared project
+- [ ] A Hub on another computer behind nginx, with HTTPS: changes and feedback still arrive within seconds after an hour, and a RAW photo and a large painted mask arrive
+- [ ] A shared project with several hundred photos: joining it shows progress, and the app stays usable meanwhile
 - [ ] A shared project with another person ([guide](hub.md)), who joins with a code: with **Comment and rate**, stars work and the tools in Develop are disabled. With **Delete files for everyone**, a removed photo goes to their trash (Linux, Windows, and macOS). After they were removed, everything stays until they choose **Delete received files…**
-- [ ] A Lumenark Hub on Windows, macOS, GNOME, and KDE ([guide](hub.md)): setting it up, adding a second computer, still connected after a restart, and disconnecting. A Hub with its own certificate authority works after that is installed in the system, and is refused before
+- [ ] A Lumenark Hub on Windows, macOS, GNOME, and KDE ([guide](hub.md)): setting it up, adding a second computer, still connected after a restart, and disconnecting. **I lost my computers** works with the recovery code and shows a new one, and so does **New recovery code…**. A Hub with its own certificate authority works after that is installed in the system, and is refused before
 
 **Develop**
 

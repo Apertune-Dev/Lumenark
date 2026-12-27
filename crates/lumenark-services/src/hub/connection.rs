@@ -55,7 +55,8 @@ pub struct NewConnection {
     pub key_id: Option<Uuid>,
     /// Must be shown to the user, because it cannot be requested again.
     pub recovery_code: Option<String>,
-    /// Whether there should be a recovery code, but the answer with it was lost.
+    /// Whether there should be a recovery code, but the answer with it was lost, or the Hub is too
+    /// old to replace one that was used up.
     pub lost_recovery_code: bool,
     /// What the user can use now after an invitation. Empty if nobody knows, because an answer was
     /// lost.
@@ -144,7 +145,8 @@ impl HubConnection {
             // An earlier answer of the Hub was lost.
             HubCheck::Connected(status) => {
                 let key_id = find_own_key(&status.computers, computer, None);
-                let lost_recovery_code = setup == HubSetup::First;
+                let lost_recovery_code =
+                    matches!(setup, HubSetup::First | HubSetup::Recover { .. });
                 let projects = match setup {
                     HubSetup::Join { .. } => self.projects().await.unwrap_or_default(),
                     _ => Vec::new(),
@@ -175,7 +177,10 @@ impl HubConnection {
             }),
             HubSetup::Add { code } => client.pair(computer, code).await.map(|id| (id, None)),
             HubSetup::Join { code } => client.join(computer, code, name).await.map(|id| (id, None)),
-            HubSetup::Recover { code } => client.recover(computer, code).await.map(|id| (id, None)),
+            HubSetup::Recover { code } => client
+                .recover(computer, code)
+                .await
+                .map(|recovered| (recovered.key_id, recovered.recovery_code)),
         };
         let (key_id, recovery_code) = match result {
             Ok(connected) => connected,
@@ -193,8 +198,9 @@ impl HubConnection {
         Ok(NewConnection {
             status,
             key_id: Some(key_id),
+            lost_recovery_code: recovery_code.is_none()
+                && matches!(setup, HubSetup::Recover { .. }),
             recovery_code,
-            lost_recovery_code: false,
             projects,
         })
     }
@@ -202,6 +208,12 @@ impl HubConnection {
     /// A code for another computer of the same person. It gives all of their rights.
     pub async fn create_pairing_code(&self) -> Result<PairingCode, HubError> {
         self.client().await?.create_pairing_code().await
+    }
+
+    /// Replace the recovery code of the Hub. The earlier one stops working. If the answer is lost,
+    /// there is none that anybody knows.
+    pub async fn create_recovery_code(&self) -> Result<String, HubError> {
+        self.client().await?.create_recovery_code().await
     }
 
     /// The projects in the Hub that the user has access to.

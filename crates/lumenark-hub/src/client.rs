@@ -43,6 +43,19 @@ pub struct Enrolled {
     pub recovery_code: String,
 }
 
+/// The first computer after all others were lost.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub struct Recovered {
+    pub key_id: Uuid,
+    /// Replaces the one that was used up. Hubs before 0.1.1 return none.
+    pub recovery_code: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RecoveryCode {
+    recovery_code: String,
+}
+
 /// A computer that has access.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Computer {
@@ -143,11 +156,12 @@ impl HubClient {
 
     /// Add this computer with a code of another one. Returns the ID of the key.
     pub async fn pair(&self, computer: &str, code: &str) -> Result<Uuid, HubError> {
-        self.redeem("pair", computer, code).await
+        let paired: KeyId = self.redeem("pair", computer, code).await?;
+        Ok(paired.key_id)
     }
 
     /// Get access again with the recovery code. All other computers lose theirs.
-    pub async fn recover(&self, computer: &str, code: &str) -> Result<Uuid, HubError> {
+    pub async fn recover(&self, computer: &str, code: &str) -> Result<Recovered, HubError> {
         self.redeem("recover", computer, code).await
     }
 
@@ -175,11 +189,23 @@ impl HubClient {
         }
     }
 
-    async fn redeem(&self, path: &str, computer: &str, code: &str) -> Result<Uuid, HubError> {
+    /// Replace the recovery code. The earlier one stops working. Only for the owner of the Hub.
+    pub async fn create_recovery_code(&self) -> Result<String, HubError> {
+        let request = self.with_auth(Method::POST, "recovery-code")?;
+        let created: RecoveryCode = self.ask(request).await?;
+        Ok(created.recovery_code)
+    }
+
+    async fn redeem<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        computer: &str,
+        code: &str,
+    ) -> Result<T, HubError> {
         let code = normalize_code(code);
         let body = json!({"api_key": self.key()?.expose(), "label": computer, "code": code});
         let request = self.request(Method::POST, path).json(&body);
-        self.ask::<KeyId>(request).await.map(|key| key.key_id)
+        self.ask(request).await
     }
 
     /// The computers with access. Fails with [`HubError::KeyRefused`] if this one has none.

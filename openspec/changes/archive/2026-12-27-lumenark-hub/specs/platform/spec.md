@@ -5,7 +5,8 @@
 ### Requirement: Lumenark Hub Is Optional
 
 The application SHALL be able to connect to a Lumenark Hub that the user names. The connection SHALL be off by default.
-While it is off, the application SHALL NOT contact the Hub, and SHALL NOT show functions for it outside of the settings.
+While it is off, the application SHALL NOT contact the Hub. Outside of the settings, it SHALL then only show what the user
+already published or shared, so that shared projects and galleries can still be found.
 Everything except publishing and syncing SHALL work without a Hub and without a network.
 
 #### Scenario: Default settings
@@ -65,6 +66,20 @@ system, and SHALL belong to one server. It SHALL NOT be in settings, profiles, b
 - **WHEN** a user sets up a new Hub
 - **THEN** the recovery code SHALL be shown once
 - **AND** the user SHALL confirm that they saved it before continuing
+
+#### Scenario: All computers were lost
+- **WHEN** a user gets access again with the recovery code
+- **THEN** all other computers SHALL lose their access
+- **AND** the new recovery code SHALL be shown like the first one
+
+#### Scenario: New recovery code
+- **WHEN** the owner of the Hub creates a new recovery code
+- **THEN** the application SHALL have said before that the earlier one stops working
+
+#### Scenario: Answer with the recovery code is lost
+- **WHEN** the connection is lost before the recovery code arrives
+- **THEN** the computer SHALL keep its access
+- **AND** the application SHALL say that there is no code that works, and offer to create one
 
 #### Scenario: Another computer of the same person
 - **WHEN** a user creates a code on a connected computer and enters it on another

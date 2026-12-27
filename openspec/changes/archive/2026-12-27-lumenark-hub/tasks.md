@@ -7,7 +7,7 @@ Each part is one pull request. Parts 1 to 4 work with the Hub as it is. Parts 5 
 - [x] Decide permissions, files, encryption, and who prepares the changes in the Hub
 - [x] Accept ADR-056
 - [x] Write the proposal for H1 to H8
-- [ ] Add it to the repository of the Hub
+- [x] Add it to the repository of the Hub
 
 ## 1. Connection
 
@@ -171,6 +171,14 @@ Decisions:
 
 ## 7. Finish
 
-- [ ] Checks by hand in `docs/release-checklist.md`, known gaps in `docs/roadmap.md`
-- [ ] Update `docs/architecture.md` and the reading table in AGENTS.md
-- [ ] Merge the specs and archive the change
+- [x] Checks by hand in `docs/release-checklist.md`, known gaps in `docs/roadmap.md`
+- [x] Update `docs/architecture.md` and the reading table in AGENTS.md
+- [x] Merge the specs and archive the change
+
+Decisions:
+
+- Since 0.1.1, the Hub returns a new recovery code after the earlier one was used (H7), but the app did not show it. It does now
+- *New recovery code…* is in the settings of the owner. Before, a lost answer left the user without any code
+- The specs were compared with the app before they were merged. Joining is in the window for shared projects, not in a menu for
+  new projects. Only the owner of a Hub can publish and share. What was shared stays visible while the Hub is off
+- What later changes need from the design is in `docs/architecture.md`: the records of the change log and the order of a sync

@@ -75,6 +75,7 @@ impl FakeHub {
                 });
                 Some((200, computers.collect()))
             }
+            "POST /api/v1/recovery-code" => Some((200, json!({"recovery_code": "NEW"}))),
             "PATCH /api/v1/identity/display-name" => {
                 self.name = text("display_name");
                 Some((200, json!({})))
@@ -215,7 +216,11 @@ fn test_recovery_and_revoked_keys() {
             .unwrap();
         let code = "G00D".into();
         let recover = HubSetup::Recover { code };
-        laptop.set_up(recover, "Laptop", "Anna").await.unwrap();
+        let new = laptop.set_up(recover, "Laptop", "Anna").await.unwrap();
+        // The earlier one is used up.
+        assert_eq!(new.recovery_code.as_deref(), Some("RECOVERY"));
+        assert!(!new.lost_recovery_code);
+        assert_eq!(laptop.create_recovery_code().await.unwrap(), "NEW");
         // The other one can be set up again, and disconnecting works without access.
         assert!(matches!(studio.check().await, Ok(HubCheck::NeedsSetup(_))));
         assert_eq!(studio.set_name("Anna").await, Err(HubError::KeyRefused));
@@ -238,6 +243,15 @@ fn test_lost_answers_do_not_lock_out() {
             .unwrap();
         assert!(new.lost_recovery_code);
         assert_eq!(new.key_id, Some(new.status.computers[0].id));
+
+        let laptop = computer(&address);
+        let recover = || HubSetup::Recover {
+            code: "G00D".into(),
+        };
+        let e = laptop.set_up(recover(), "Laptop", "Anna").await.err();
+        assert!(e.unwrap().is_uncertain());
+        let new = laptop.set_up(recover(), "Laptop", "Anna").await.unwrap();
+        assert!(new.lost_recovery_code);
     });
     let requests = &hub.lock().unwrap().requests;
     let enrolled = requests.iter().filter(|line| line.ends_with("enroll"));

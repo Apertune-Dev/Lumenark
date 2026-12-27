@@ -117,7 +117,9 @@ fn test_setup_requests() {
     let (client, received) = serve(vec![
         (200, "", enrolled.to_string()),
         (200, "", paired.clone()),
+        (200, "", enrolled.to_string()),
         (200, "", paired),
+        (200, "", json!({"recovery_code": "DEF"}).to_string()),
     ]);
     let client = with_key(client);
     block_on(async {
@@ -125,7 +127,12 @@ fn test_setup_requests() {
         assert_eq!(enrolled.recovery_code, "ABC");
         let id = client.pair("Laptop", " abcde-o1il ").await.unwrap();
         assert_eq!(id.to_string(), ID);
-        client.recover("Laptop", "ABCDE FGHJK").await.unwrap();
+        let recovered = client.recover("Laptop", "ABCDE FGHJK").await.unwrap();
+        assert_eq!(recovered.recovery_code.as_deref(), Some("ABC"));
+        // From an older Hub.
+        let recovered = client.recover("Laptop", "ABCDE FGHJK").await.unwrap();
+        assert_eq!(recovered.recovery_code, None);
+        assert_eq!(client.create_recovery_code().await.unwrap(), "DEF");
     });
     let (line, _, body) = received.recv().unwrap();
     assert_eq!(line, "POST /api/v1/enroll");
@@ -136,6 +143,9 @@ fn test_setup_requests() {
     let (line, _, body) = received.recv().unwrap();
     assert_eq!(line, "POST /api/v1/recover");
     assert_eq!(body["code"], "ABCDEFGHJK");
+    received.recv().unwrap();
+    let (line, _, _) = received.recv().unwrap();
+    assert_eq!(line, "POST /api/v1/recovery-code");
 }
 
 #[test]
