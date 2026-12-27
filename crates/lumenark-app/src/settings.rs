@@ -244,6 +244,26 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Go back to how the app looked at first. Everything that changes photos, files, or how
+    /// tools work stays.
+    pub fn reset_interface(&mut self) {
+        let Self {
+            theme,
+            start_module,
+            show_filmstrip,
+            histogram_style,
+            develop_tab,
+            dock,
+            ..
+        } = Self::default();
+        self.theme = theme;
+        self.start_module = start_module;
+        self.show_filmstrip = show_filmstrip;
+        self.histogram_style = histogram_style;
+        self.develop_tab = develop_tab;
+        self.dock = dock;
+    }
+
     /// Whether the chosen format and colors can have highlights that are brighter than white.
     pub fn can_export_hdr(&self) -> bool {
         supports_hdr(self.export_format, &self.export_color_space)
@@ -595,6 +615,40 @@ mod tests {
         assert!(!other.watermark.enabled);
         assert_eq!(other.watermark.config.text, "Me");
         assert!(saved.is_used_in(&other.export_preset(String::new())));
+    }
+
+    #[test]
+    fn test_reset_interface() {
+        let mut settings = Settings {
+            theme: Theme {
+                text_size: 150,
+                ..Theme::built_in(Palette::Light)
+            },
+            start_module: Module::Develop,
+            show_filmstrip: false,
+            histogram_style: HistogramStyle::Brightness,
+            develop_tab: DevelopTab::Lens,
+            dock: DockState::new(vec![Tab::Layers, Tab::Tools]),
+            export_quality: 61,
+            reads_ahead: false,
+            export_folder: Some("/prints".into()),
+            active_profile: Some("Studio".into()),
+            ..Settings::default()
+        };
+        settings.collaboration.user_name = "Alice".into();
+        settings.reset_interface();
+
+        // Only what has nothing to do with the interface differs.
+        let mut expected = Settings {
+            export_quality: 61,
+            reads_ahead: false,
+            export_folder: Some("/prints".into()),
+            active_profile: Some("Studio".into()),
+            ..Settings::default()
+        };
+        expected.collaboration.user_name = "Alice".into();
+        let json = |settings: &Settings| serde_json::to_value(settings).unwrap();
+        assert_eq!(json(&settings), json(&expected));
     }
 
     #[test]
