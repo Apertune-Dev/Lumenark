@@ -257,7 +257,7 @@ The complete proposal is the change `desktop-client-support`, written for the re
 | # | Today | Proposal |
 |---|---|---|
 | H1 | `POST /projects/invitations/redeem` requires an active key. `/pair` adds a key of the owner | A public request that redeems an invitation *with a new key* and creates a user that can only see this project. Also a request to leave |
-| H2 | `HUB_RATE_LIMIT_PER_MIN=10` for each IP address on all routes. A proxy makes all clients one address | Keep it for requests without a key. Limit those with a key by key, for example 600 per minute, and send `Retry-After` |
+| H2 | `HUB_RATE_LIMIT_PER_MIN=10` for each IP address on all routes. A proxy makes all clients one address | Keep it for requests without a key. Limit those with a key by key, 600 per minute (decided by the user), and send `Retry-After` |
 | H3 | Membership only | `role` of `view`, `comment`, or `edit` for each invitation and member, checked in `push_changes` by record type |
 | H4 | `/projects/{id}/changes` has the default limit of 2 MiB of the web framework | An own limit of 32 MiB, reported by `/version` or in the error |
 | H5 | Requested files are only listed in a pull, and only the requester sees when one is ready, by asking | Events `file_requested` and `file_ready`. Also one for new feedback in galleries |
