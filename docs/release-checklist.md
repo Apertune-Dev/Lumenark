@@ -5,7 +5,11 @@ about half an hour per computer. Work on copies of photos, and note the system a
 
 ## Get the files
 
-GitHub starts every package except the one for Apple Silicon, so always try that one before a release.
+The release workflow starts the Intel package and cross-builds the Apple Silicon package on an
+Intel runner. It verifies both app signatures and checks the architecture of packages it cannot
+start. Before a release, start **Actions → macOS → Run workflow** to run the optional native Apple
+Silicon job on `macos-15` when that runner is available. It checks the signed app and starts it;
+always try that package on a real Mac too.
 
 Without a release: on GitHub, open **Actions → Release → Run workflow**, wait until it is done, and
 download from **Artifacts** at the bottom of the run. Pushing a version tag publishes a release.
@@ -13,10 +17,22 @@ download from **Artifacts** at the bottom of the run. Pushing a version tag publ
 | System | File | First start |
 |---|---|---|
 | Windows | `lumenark-app-x86_64-pc-windows-msvc.zip` | If Windows warns: **More info → Run anyway** |
-| macOS, Apple Silicon | `Lumenark-aarch64-apple-darwin.app.zip` | If macOS blocks it: **System Settings → Privacy & Security → Open Anyway** |
-| macOS, Intel | `Lumenark-x86_64-apple-darwin.app.zip` | Same |
+| macOS, Apple Silicon | `Lumenark-aarch64-apple-darwin.app.zip` | Ad-hoc signed; if macOS blocks it: **System Settings → Privacy & Security → Open Anyway** |
+| macOS, Intel | `Lumenark-x86_64-apple-darwin.app.zip` | Ad-hoc signed; same |
 | Fedora | `lumenark-….x86_64.rpm` | `sudo dnf install ./lumenark-….rpm` |
 | Other Linux | `lumenark-app-x86_64-unknown-linux-gnu.tar.xz` | Start `lumenark` in it |
+
+### macOS signing
+
+Both macOS downloads are `.app.zip` archives, not `.dmg` files. `packaging/macos/bundle.sh`
+already runs `codesign --force --sign -` on the app. This creates an ad-hoc signature without an
+Apple account and satisfies the local Apple Silicon signature requirement. It is not Developer ID
+signing or notarization, so a downloaded, quarantined app can still produce a Gatekeeper warning;
+only choose **Open Anyway** for a build you trust from the official project.
+
+The current bundle contains one executable and resources, with no nested frameworks or helper
+executables, so the script does not use `--deep`. If nested code is added later, sign each nested
+bundle before signing the enclosing app.
 
 ## Licenses and installers
 
