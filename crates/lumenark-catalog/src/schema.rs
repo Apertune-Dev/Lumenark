@@ -34,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     PHOTO_COMMENTS,
     HUB_GALLERIES,
     HUB_FEEDBACK,
+    HUB_PROJECTS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -599,6 +600,148 @@ CREATE INDEX idx_hub_feedback_gallery ON hub_feedback(gallery_id);
 ALTER TABLE hub_galleries ADD COLUMN has_all_feedback INTEGER NOT NULL DEFAULT 0;
 ";
 
+/// Version 25: projects that are shared through a Lumenark Hub.
+///
+/// Items are the photos and folders of a project, with the ID that all computers use. They do not
+/// refer to photos and folders, because the Hub has to be told when those are removed, and because
+/// this can be undone. Triggers only mark what could be different. The values are compared later
+/// with `hub_records`, which has what this computer and the Hub agreed on.
+const HUB_PROJECTS: &str = "
+CREATE TABLE hub_projects (
+    id TEXT PRIMARY KEY,
+    server TEXT NOT NULL,
+    folder_id INTEGER NOT NULL UNIQUE,
+    rights TEXT NOT NULL,
+    has_originals INTEGER NOT NULL,
+    cursor INTEGER NOT NULL DEFAULT 0,
+    is_dirty INTEGER NOT NULL DEFAULT 1,
+    has_ended INTEGER NOT NULL DEFAULT 0,
+    synced_at TEXT
+);
+
+CREATE TABLE hub_items (
+    project_id TEXT NOT NULL REFERENCES hub_projects(id) ON DELETE CASCADE,
+    record_id TEXT NOT NULL,
+    image_id TEXT,
+    folder_id INTEGER,
+    is_dirty INTEGER NOT NULL DEFAULT 1,
+    is_removed INTEGER NOT NULL DEFAULT 0,
+    removed_by TEXT,
+    values_before TEXT,
+    file TEXT NOT NULL DEFAULT 'own',
+    PRIMARY KEY (project_id, record_id)
+);
+CREATE INDEX idx_hub_items_image ON hub_items(image_id);
+CREATE INDEX idx_hub_items_folder ON hub_items(folder_id);
+CREATE INDEX idx_hub_items_dirty ON hub_items(project_id) WHERE is_dirty;
+
+CREATE TABLE hub_records (
+    project_id TEXT NOT NULL REFERENCES hub_projects(id) ON DELETE CASCADE,
+    record_id TEXT NOT NULL,
+    field TEXT NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 0,
+    digest TEXT,
+    applied TEXT,
+    waiting TEXT,
+    PRIMARY KEY (project_id, record_id, field)
+);
+CREATE INDEX idx_hub_records_waiting ON hub_records(project_id) WHERE waiting IS NOT NULL;
+
+CREATE TABLE hub_outbox (
+    number INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    project_id TEXT NOT NULL REFERENCES hub_projects(id) ON DELETE CASCADE,
+    record_id TEXT NOT NULL,
+    field TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    value TEXT,
+    digest TEXT,
+    time TEXT NOT NULL,
+    is_sent INTEGER NOT NULL DEFAULT 0,
+    problem TEXT,
+    UNIQUE (project_id, record_id, field)
+);
+
+CREATE TABLE hub_conflicts (
+    project_id TEXT NOT NULL REFERENCES hub_projects(id) ON DELETE CASCADE,
+    record_id TEXT NOT NULL,
+    field TEXT NOT NULL,
+    theirs TEXT NOT NULL,
+    PRIMARY KEY (project_id, record_id, field)
+);
+
+ALTER TABLE history_entries ADD COLUMN author TEXT;
+
+CREATE TRIGGER hub_image_changed
+AFTER UPDATE OF edit_graph, rating, label, flag, title, caption, copyright, creator, latitude,
+    longitude, location_is_removed, captured_at, has_capture_time, capture_time_details ON images
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE image_id = NEW.id;
+END;
+
+CREATE TRIGGER hub_keyword_added AFTER INSERT ON keyword_images
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE image_id = NEW.image_id;
+END;
+CREATE TRIGGER hub_keyword_removed AFTER DELETE ON keyword_images
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE image_id = OLD.image_id;
+END;
+CREATE TRIGGER hub_keyword_changed AFTER UPDATE OF name, parent_id ON keywords
+BEGIN
+    UPDATE hub_items SET is_dirty = 1
+    WHERE image_id IN (SELECT image_id FROM keyword_images);
+END;
+
+CREATE TRIGGER hub_custom_value_added AFTER INSERT ON custom_field_values
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE image_id = NEW.image_id;
+END;
+CREATE TRIGGER hub_custom_value_changed AFTER UPDATE ON custom_field_values
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE image_id = NEW.image_id;
+END;
+CREATE TRIGGER hub_custom_value_removed AFTER DELETE ON custom_field_values
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE image_id = OLD.image_id;
+END;
+
+CREATE TRIGGER hub_comment_added AFTER INSERT ON photo_comments
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE image_id = NEW.image_id;
+END;
+CREATE TRIGGER hub_comment_changed AFTER UPDATE ON photo_comments
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE image_id = NEW.image_id;
+END;
+
+CREATE TRIGGER hub_photo_linked AFTER INSERT ON folder_images
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE image_id = NEW.image_id;
+    UPDATE hub_projects SET is_dirty = 1 WHERE NOT is_dirty;
+END;
+CREATE TRIGGER hub_photo_unlinked AFTER DELETE ON folder_images
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE image_id = OLD.image_id;
+    UPDATE hub_projects SET is_dirty = 1 WHERE NOT is_dirty;
+END;
+CREATE TRIGGER hub_folder_added AFTER INSERT ON folders
+BEGIN
+    UPDATE hub_projects SET is_dirty = 1 WHERE NOT is_dirty;
+END;
+CREATE TRIGGER hub_folder_removed AFTER DELETE ON folders
+BEGIN
+    UPDATE hub_projects SET is_dirty = 1 WHERE NOT is_dirty;
+END;
+CREATE TRIGGER hub_folder_changed AFTER UPDATE OF name, parent_id, rule ON folders
+BEGIN
+    UPDATE hub_items SET is_dirty = 1 WHERE folder_id = NEW.id;
+    UPDATE hub_projects SET is_dirty = 1 WHERE NOT is_dirty;
+END;
+";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -917,7 +1060,7 @@ mod tests {
 
         migrate(&conn).unwrap();
 
-        assert_eq!(check_version(&conn).unwrap(), 24);
+        assert_eq!(check_version(&conn).unwrap(), 25);
         // The photo survives, and the new table starts empty.
         let path: String = conn
             .query_row("SELECT path FROM images WHERE id = 'id'", [], |row| {
@@ -946,7 +1089,7 @@ mod tests {
         }
         // A second migration is a no-op, rather than trying to create the table again.
         migrate(&conn).unwrap();
-        assert_eq!(check_version(&conn).unwrap(), 24);
+        assert_eq!(check_version(&conn).unwrap(), 25);
     }
 
     #[test]

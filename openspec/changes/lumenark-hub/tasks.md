@@ -83,14 +83,28 @@ Decisions:
 
 ## 4. Shared projects on the user's own computers
 
-- [ ] Record types, `hub_records`, `hub_dirty` with triggers, `hub_outbox`, and `hub_conflicts`
-- [ ] Sync in the order of the design, events, offline, and restart
-- [ ] Apply edits through the history, and reload the open photo
+- [x] Record types, `hub_records`, marks with triggers, `hub_outbox`, and `hub_conflicts`
+- [x] Requests for projects, changes, and events
+- [x] Sync in the order of the design, offline, and restart
+- [ ] Run it in the background, with events
+- [x] Apply edits through the history
+- [ ] Reload the open photo, and show who has edited it
 - [ ] Dialog for conflicts, one or all
 - [ ] Share a project, join it from a list, stop sharing
 - [ ] Previews and originals through file requests, with the folder for files of others
 - [ ] Icons in the sidebar
-- [ ] Test random edits of two catalogs against a simulated Hub
+- [x] Test random edits of several catalogs against a simulated Hub
+
+Decisions:
+
+- The sync is built and tested before anything in the app uses it, because a mistake there could lose edits
+- Marks are columns of the tables for projects and photos instead of a `hub_dirty` table
+- Deleting the folder of a shared project only stops the sync here. Undo goes on with it. Otherwise, one click could remove the
+  photos of everybody
+- The author of a step is a column of the history, not the name of a snapshot, so that these steps
+  are cleaned up like others
+- The random test checks after each sync that an edit or a title of the user is still here, or that the Hub has it. More of
+  them can be run with `FIRST_SEED` and `SEEDS`
 
 ## 5. Other people (needs H1, H2, H3, and H8)
 

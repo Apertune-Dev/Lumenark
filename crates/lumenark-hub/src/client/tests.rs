@@ -2,10 +2,13 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, channel};
 
-use lumenark_core::{ColorLabel, FeedbackKind, FeedbackValue, VisitorRights};
+use lumenark_core::{
+    ColorLabel, FeedbackKind, FeedbackValue, MemberRights, NewSharedChange, SharedField,
+    SharedKind, SharedOutcome, SharedValue, VisitorRights,
+};
 
 use super::*;
-use crate::{NewShare, PictureFormat, SharePicture};
+use crate::{HubEvent, NewShare, PictureFormat, SharePicture};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const ID: &str = "11111111-2222-4333-8444-555555555555";
@@ -358,4 +361,157 @@ fn test_feedback_is_read_and_hidden() {
         "{line}"
     );
     assert_eq!(body, json!({"hidden": true}));
+}
+
+#[test]
+fn test_projects_and_their_changes() {
+    let id: uuid::Uuid = ID.parse().unwrap();
+    let project =
+        |role: &str| json!({"id": ID, "name": "Trip", "role": role, "original_sync_enabled": true});
+    let change = |seq: i64, field: Value, tombstone: bool| {
+        json!({"seq": seq, "id": ID, "record_id": ID, "record_type": "photo", "field": field,
+               "author_display_name": "Anna", "client_timestamp": "2026-12-27T10:00:00Z",
+               "schema_version": 3, "payload": {"value": 4}, "tombstone": tombstone,
+               "delete_files": tombstone})
+    };
+    let mut later = change(9, "new".into(), false);
+    later["record_type"] = "something".into();
+    let changes = [
+        change(5, "rating".into(), false),
+        change(7, Value::Null, true),
+        later,
+    ];
+    let page = json!({"changes": changes, "cursor": 9, "pending_file_requests": []});
+    let (client, received) = serve(vec![
+        (
+            200,
+            "",
+            json!([project("edit"), project("later")]).to_string(),
+        ),
+        (200, "", page.to_string()),
+        (403, "", error("membership_ended", "Gone")),
+    ]);
+    let client = with_key(client);
+    let projects = block_on(client.projects()).unwrap();
+    let rights: Vec<_> = projects.iter().map(|project| project.rights).collect();
+    assert_eq!(rights, [MemberRights::Edit, MemberRights::View]);
+
+    let page = block_on(client.changes(id, 4)).unwrap();
+    assert_eq!((page.cursor, page.has_more), (9, false));
+    let [rating, removal, later] = &page.changes[..] else {
+        panic!("{page:?}");
+    };
+    let value = rating.value.as_ref().unwrap();
+    assert_eq!((value.version, &value.value), (3, &json!(4)));
+    assert_eq!((rating.seq, rating.author.as_str()), (5, "Anna"));
+    assert!(removal.value.is_none() && removal.field.is_empty() && removal.deletes_files);
+    assert_eq!((rating.kind, later.kind), (Some(SharedKind::Photo), None));
+
+    let ended = block_on(client.changes(id, 9));
+    assert_eq!(ended, Err(HubError::AccessEnded));
+    received.recv().unwrap();
+    let (line, ..) = received.recv().unwrap();
+    assert!(line.contains("/changes?since=4&limit="), "{line}");
+}
+
+#[test]
+fn test_sent_changes() {
+    let project = uuid::Uuid::new_v4();
+    let changes: Vec<_> = (0..5)
+        .map(|number| NewSharedChange {
+            id: uuid::Uuid::new_v4(),
+            record: project,
+            kind: SharedKind::Photo,
+            field: if number == 0 {
+                String::new()
+            } else {
+                SharedField::Title.name()
+            },
+            revision: 1,
+            value: (number > 0).then(|| SharedValue::new("Sea")),
+            time: chrono::Utc::now(),
+        })
+        .collect();
+    let states = ["accepted", "duplicate", "conflict", "forbidden", "invalid"];
+    let results = changes.iter().zip(states).map(
+        |(change, status)| json!({"id": change.id, "status": status, "seq": 8, "message": "Bad"}),
+    );
+    let results = json!({"results": results.collect::<Vec<_>>(), "cursor": 8}).to_string();
+    let too_large = || (413, "", error("too_large", "Too much"));
+    let (client, received) = serve(vec![(200, "", results), too_large(), too_large()]);
+    let client = with_key(client);
+    let outcomes = block_on(client.send_changes(project, 3, &changes)).unwrap();
+    assert!(
+        outcomes
+            .iter()
+            .zip(&changes)
+            .all(|(outcome, change)| outcome.0 == change.id)
+    );
+    assert!(matches!(
+        outcomes
+            .iter()
+            .map(|outcome| &outcome.1)
+            .collect::<Vec<_>>()[..],
+        [
+            SharedOutcome::Accepted(Some(8)),
+            SharedOutcome::Accepted(None),
+            SharedOutcome::Conflict,
+            SharedOutcome::Refused(_),
+            SharedOutcome::Refused(_)
+        ]
+    ));
+    let (_, _, body) = received.recv().unwrap();
+    assert_eq!(body["base_cursor"], 3);
+    let [removal, title] = [0, 1].map(|index| &body["changes"][index]);
+    assert_eq!(
+        (&removal["tombstone"], &removal["field"]),
+        (&json!(true), &Value::Null)
+    );
+    assert_eq!(
+        (&title["field"], &title["payload"]["value"]),
+        (&json!("title"), &json!("Sea"))
+    );
+
+    // Too much at once: the first one shows whether it is that one.
+    let outcomes = block_on(client.send_changes(project, 3, &changes)).unwrap();
+    assert!(matches!(&outcomes[..], [(id, SharedOutcome::Refused(_))] if *id == changes[0].id));
+}
+
+#[test]
+fn test_events() {
+    let id: uuid::Uuid = ID.parse().unwrap();
+    let project = json!({"project_id": ID, "seq": 12, "request_id": ID});
+    let share = json!({"share_id": ID});
+    let text = format!(
+        ": ping\n\nevent: head\ndata: {project}\n\nevent: later\ndata: {project}\n\n\
+         event: changes\r\ndata: {project}\r\n\r\nevent: changes\ndata: nothing\n\n\
+         event: file_requested\ndata: {project}\n\nevent: file_ready\ndata: {project}\n\n\
+         event: membership\ndata: {project}\n\nevent: feedback\ndata: {share}\n\n"
+    );
+    let (client, _received) = serve(vec![(200, "", text)]);
+    let client = with_key(client);
+    block_on(async {
+        let mut events = client.events().await.unwrap();
+        let changes = HubEvent::Changes {
+            project: id,
+            last: 12,
+        };
+        for expected in [
+            changes,
+            changes,
+            HubEvent::FileRequested {
+                project: id,
+                request: id,
+            },
+            HubEvent::FileReady {
+                project: id,
+                request: id,
+            },
+            HubEvent::Membership { project: id },
+            HubEvent::Feedback { share: id },
+        ] {
+            assert_eq!(events.next().await, Ok(expected));
+        }
+        assert!(events.next().await.is_err(), "the connection has ended");
+    });
 }

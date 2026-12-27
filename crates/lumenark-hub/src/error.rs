@@ -36,6 +36,9 @@ pub enum HubError {
     /// It was deleted there, or belongs to somebody else.
     #[error("The Hub does not have this any more")]
     NotFound,
+    /// Only this is a proof that the user cannot use a project any more.
+    #[error("You have no access to this project any more")]
+    AccessEnded,
     #[error("The Hub does not accept files of this size")]
     TooLarge,
     #[error("The Hub could not do this: {0}")]

@@ -22,6 +22,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_ANSWER_BYTES: usize = 1024 * 1024;
 /// If the Hub does not say how long to wait. It counts requests for each minute.
 const BUSY_DELAY: Duration = Duration::from_secs(60);
+/// Why an answer was not read completely.
+pub(crate) const TOO_MUCH: &str = "It sent too much data";
+/// The Hub sends something at least every 20 seconds while a connection for events is open.
+const EVENT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Longest name of a user that the Hub accepts, in characters.
 const MAX_NAME: usize = 100;
 
@@ -67,28 +71,34 @@ pub struct HubClient {
     pub(crate) address: HubAddress,
     key: Option<ApiKey>,
     http: reqwest::Client,
+    /// For connections that stay open.
+    streaming: reqwest::Client,
 }
 
 impl HubClient {
     pub fn new(address: HubAddress) -> Result<Self, HubError> {
-        // The key is only for this server, so others must not get it by a redirect.
-        let mut http = reqwest::Client::builder()
-            .timeout(TIMEOUT)
-            .connect_timeout(CONNECT_TIMEOUT)
-            // The user decides in the operating system which certificates are trusted.
-            .tls_built_in_webpki_certs(false)
-            .redirect(reqwest::redirect::Policy::none());
-        if address.is_local() {
-            http = http.no_proxy();
-        }
-        // The default client would follow redirects, so it is no replacement.
-        let http = http.build().map_err(|e| {
-            HubError::Local(format!("This computer cannot make secure connections: {e}"))
-        })?;
+        let build = |http: reqwest::ClientBuilder| {
+            // The key is only for this server, so others must not get it by a redirect.
+            let mut http = http
+                .connect_timeout(CONNECT_TIMEOUT)
+                // The user decides in the operating system which certificates are trusted.
+                .tls_built_in_webpki_certs(false)
+                .redirect(reqwest::redirect::Policy::none());
+            if address.is_local() {
+                http = http.no_proxy();
+            }
+            // The default client would follow redirects, so it is no replacement.
+            http.build().map_err(|e| {
+                HubError::Local(format!("This computer cannot make secure connections: {e}"))
+            })
+        };
+        let http = build(reqwest::Client::builder().timeout(TIMEOUT))?;
+        let streaming = build(reqwest::Client::builder().read_timeout(EVENT_TIMEOUT))?;
         Ok(Self {
             address,
             key: None,
             http,
+            streaming,
         })
     }
 
@@ -236,10 +246,7 @@ impl HubClient {
             .send()
             .await
             .map_err(|e| self.connection_error(&e))?;
-        let retry_after = response.headers().get(RETRY_AFTER);
-        let retry_after = retry_after
-            .and_then(|value| value.to_str().ok()?.trim().parse().ok())
-            .map(Duration::from_secs);
+        let retry_after = retry_after(&response);
         let mut body = Vec::new();
         while let Some(chunk) = response
             .chunk()
@@ -247,7 +254,7 @@ impl HubClient {
             .map_err(|e| self.connection_error(&e))?
         {
             if body.len() + chunk.len() > max_bytes {
-                return Err(HubError::Hub("It sent too much data".into()));
+                return Err(HubError::Hub(TOO_MUCH.into()));
             }
             body.extend_from_slice(&chunk);
         }
@@ -258,7 +265,42 @@ impl HubClient {
         })
     }
 
-    fn connection_error(&self, e: &reqwest::Error) -> HubError {
+    /// Start a request whose answer has no end.
+    pub(crate) async fn stream(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, HubError> {
+        let request = request.build().map_err(|e| self.connection_error(&e))?;
+        let mut response = self
+            .streaming
+            .execute(request)
+            .await
+            .map_err(|e| self.connection_error(&e))?;
+        if response.status().is_success() {
+            return Ok(response);
+        }
+        let mut body = Vec::new();
+        while body.len() < MAX_ANSWER_BYTES
+            && let Ok(Some(chunk)) = response.chunk().await
+        {
+            body.extend_from_slice(&chunk);
+        }
+        Err(self.error(&Answer {
+            status: response.status(),
+            retry_after: retry_after(&response),
+            body,
+        }))
+    }
+
+    /// The Hub has closed a connection that should stay open.
+    pub(crate) fn disconnected(&self) -> HubError {
+        HubError::Connection {
+            message: format!("{} has ended the connection", self.address.origin()),
+            may_have_arrived: true,
+        }
+    }
+
+    pub(crate) fn connection_error(&self, e: &reqwest::Error) -> HubError {
         let server = self.address.origin();
         let message = if is_certificate_error(e) {
             format!(
@@ -288,6 +330,7 @@ impl HubClient {
             }
             (StatusCode::NOT_FOUND, "not_found") => HubError::NotFound,
             (StatusCode::PAYLOAD_TOO_LARGE, _) => HubError::TooLarge,
+            (_, "membership_ended") => HubError::AccessEnded,
             (_, "already_enrolled") => HubError::AlreadySetUp,
             (_, "invalid_code") => HubError::InvalidCode,
             (status, _) => {
@@ -313,6 +356,12 @@ struct Answer {
     status: StatusCode,
     retry_after: Option<Duration>,
     body: Vec<u8>,
+}
+
+fn retry_after(response: &reqwest::Response) -> Option<Duration> {
+    let value = response.headers().get(RETRY_AFTER)?;
+    let seconds = value.to_str().ok()?.trim().parse().ok()?;
+    Some(Duration::from_secs(seconds))
 }
 
 fn is_certificate_error(e: &reqwest::Error) -> bool {

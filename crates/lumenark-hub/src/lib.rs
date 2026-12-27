@@ -9,6 +9,7 @@ mod client;
 mod error;
 mod feedback;
 mod gallery;
+mod project;
 
 pub use address::{HubAddress, split_port};
 pub use client::{Computer, Enrolled, HubClient, HubVersion, PairingCode};
@@ -16,3 +17,4 @@ pub use error::HubError;
 pub use gallery::{
     CreatedShare, MAX_PICTURE_BYTES, NewPhoto, NewShare, PictureFormat, Share, SharePicture,
 };
+pub use project::{ChangePage, HubEvent, HubEvents, HubProject, MAX_CHANGE_BYTES, MAX_CHANGES};

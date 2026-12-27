@@ -121,19 +121,18 @@ impl Catalog {
     /// and no parent. Adds a number if the name is taken.
     pub fn create_project(&self, name: &str) -> Result<FolderId, CatalogError> {
         let tx = self.write_transaction()?;
-        let mut free_name = name.to_string();
-        let mut number = 2;
-        while FOLDERS.find(self, None, &free_name)?.is_some() {
-            free_name = format!("{name} {number}");
-            number += 1;
-        }
-        self.conn.execute(
-            "INSERT INTO folders (parent_id, name, is_project) VALUES (NULL, ?1, 1)",
-            params![free_name],
-        )?;
-        let id = FolderId(self.conn.last_insert_rowid());
+        let id = self.insert_project(name)?;
         tx.commit()?;
         Ok(id)
+    }
+
+    /// Like [`Self::create_project`], as a part of another change.
+    pub(crate) fn insert_project(&self, name: &str) -> Result<FolderId, CatalogError> {
+        self.conn.execute(
+            "INSERT INTO folders (parent_id, name, is_project) VALUES (NULL, ?1, 1)",
+            [FOLDERS.free_name(self, None, name)?],
+        )?;
+        Ok(FolderId(self.conn.last_insert_rowid()))
     }
 
     /// Read the settings of a project. Returns `None` if the folder is not
@@ -242,12 +241,7 @@ impl Catalog {
     ) -> Result<FolderId, CatalogError> {
         self.check_accepts_content(parent)?;
         let parent = parent.map(|id| id.0);
-        let mut free_name = name.to_string();
-        let mut number = 2;
-        while FOLDERS.find(self, parent, &free_name)?.is_some() {
-            free_name = format!("{name} {number}");
-            number += 1;
-        }
+        let free_name = FOLDERS.free_name(self, parent, name)?;
         Ok(FolderId(FOLDERS.insert(self, parent, &free_name)?))
     }
 

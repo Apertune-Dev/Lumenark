@@ -123,14 +123,18 @@ The Hub stores changes as `(record_id, field)` with a payload that it does not r
 
 | `record_type` | `record_id` | `field` | Payload |
 |---|---|---|---|
-| `project` | Project | `name`, `folders` | Name. Tree of virtual folders with stable IDs |
+| `project` | Folder | `name`, `folder` | Name. Folder that it is in |
 | `photo` | Photo | empty | File name, content hash, size, format, and camera data. A tombstone says that a member removed it |
-| `photo` | Photo | `folders`, `flag`, `title`, `caption`, … | One value for each field that can be edited |
-| `edit_graph` | Photo | empty | The whole edit graph, with its version |
-| `rating`, `color_tag` | Photo | empty | Value |
-| `keyword` | Photo | Keyword path | Present or removed |
-| `metadata_field` | Photo | ID of the field | Value and the definition of the field |
-| `comment` | Comment | empty | As in ADR-049, with the photo |
+| `photo` | Photo | `in:<folder>`, `flag` | In this folder or not. Value |
+| `edit_graph` | Photo | `edits` | The whole edit graph, with its version |
+| `rating`, `color_tag` | Photo | `rating`, `color` | Value |
+| `keyword` | Photo | `keyword:<path>` | Present or removed |
+| `metadata_field` | Photo | `title`, `caption`, …, `custom:<field>` | Value, and the definition of a custom field |
+| `comment` | Photo | `comment:<comment>` | As in ADR-049 |
+
+The Hub compares changes by `(record_id, field)` and ignores the type. So `field` says what it is, and all values of a
+photo have its record. The project itself is a folder with the ID of the project. Folders of a photo are one value each,
+so two people who add it to different folders do not disagree.
 
 Each photo variant gets a random `record_id` when it is shared. The ID of the catalog is not used, because it is
 different on each computer. Smart folders and the settings of the project are not synced. The watermark and the presets
@@ -141,12 +145,14 @@ Splitting it would allow mixtures that nobody has seen, such as a mask that belo
 
 ### Marking and sending
 
-Triggers mark a variant in `hub_dirty` for each change, like those for sidecars. This works for the app, for the MCP
-server, and while the Hub is off. The sync compares marked photos with `hub_records`, which has the last value that
-both sides agreed on, and writes the differences as changes with fixed IDs into `hub_outbox`.
+Triggers mark a photo or a project for each change, like those for sidecars. This works for the app, for the MCP
+server, and while the Hub is off. The sync compares marked ones with `hub_records` and writes the differences as changes
+with fixed IDs into `hub_outbox`. `hub_records` has two values: the last one of the Hub, and the one that was here at that
+time. Only a difference from the second one is a change of the user.
 
 Changes are sent 1 second after the last one, so dragging a slider sends one change. Repeating a request is safe,
-because the Hub recognizes the ID.
+because the Hub recognizes the ID. If an answer was lost, the next pull has the change with that ID. A further change of the
+same value waits until the first one came back.
 
 ### Order of a sync
 
@@ -159,10 +165,14 @@ Step 4 matters: the Hub compares with *all* changes after `base_cursor`, includi
 of the same photo would conflict with our first one. The cursor from the answer to a push must not be stored, because
 changes of others may be before it that were not pulled yet.
 
+The Hub can give a change a lower number than one that was already pulled, if two computers send at the same time. So the
+sync every 10 minutes also reads the 200 numbers before the cursor. Changes that are known are ignored.
+
 The first sync uses pages of `changes` and not `snapshot`, which returns the entire log at once.
 
 `GET /events` stays open for all projects and only says that something is new. The app then pulls. It reconnects with
-increasing pauses of up to a minute, and pulls after every reconnect, because missed events are not repeated. Without
+increasing pauses of up to a minute. The Hub then sends the last number of each project, which shows what was missed.
+Other events say that a file is requested or ready, that the access changed, and that a gallery has feedback. Without
 the stream it asks each minute. While it is connected, it asks every 10 minutes.
 
 ### Applying edits of others
@@ -172,26 +182,38 @@ to their own. The app already reloads the open photo when another process change
 If the user is changing it at that moment, theirs is not replaced, and it becomes a conflict.
 
 A payload of a newer version than this app knows is stored but not applied. The photo then says that Lumenark must be
-updated, and its edits cannot be changed until then, so that newer work is never replaced.
+updated, and its edits cannot be changed until then, so that newer work is never replaced. Values of a kind that this
+version does not know, or for something that has not arrived yet, are kept and tried again.
+
+Folders with the same name get a number, on all computers the same one. If two people move folders into each other, the
+folder goes to the top of the project. Photos of a folder that was deleted stay in the project.
 
 ### Removed photos
 
 The Hub's specification says what happens when a member deletes a photo: the others keep the photo in the project, no file
 is deleted unless *Delete files for everyone* is on, and its shared edits and metadata are reset. The app does the reset as a step in the history with the name of
-the member, so that nobody loses their own work, and offers to remove the photo here as well.
+the member, so that nobody loses their own work, and offers to bring the values back or to remove the photo here as well. If the file never
+arrived, there is nothing to keep, and the photo disappears.
+
+If the member takes the removal back after it was sent, the photo is a new record. Others could still have changed the
+removed one. Computers that kept the photo use it for the new record.
 
 ### Conflicts
 
 `hub_conflicts` has both values until the user decides. The photo keeps the local one. The dialog shows both as
 pictures for edits, or as text, with name and time:
 
-| Choice | Request | Result |
-|---|---|---|
-| Keep mine | Push with `"resolution":"overwrite"` | Mine is sent. The other stays in their history |
-| Take theirs | `POST …/resolutions` with `load_from_server` | Theirs is applied as a step in the history |
-| Decide later | `stay_out_of_sync` | This field is not synced any more until the user decides |
+| Choice | Result |
+|---|---|
+| Keep mine | Mine is sent as a new change. If somebody has changed the value again, the user is asked again. The other stays in their history |
+| Take theirs | Theirs is applied, for edits as a step in the history |
+| Decide later | Nothing is sent for this value until the user decides |
 
-Comments do not get conflicts. They are merged by revision, as ADR-049 defines, and then sent with `overwrite`.
+If the user makes both the same, the conflict ends. The Hub also has `overwrite` and a request for the outcome of a conflict. They are not
+used: the first could replace a change that nobody here has seen, and the second changes nothing.
+
+Keywords, folders of a photo, and names of folders do not get conflicts. The last change counts. Comments are merged by revision, as
+ADR-049 defines.
 
 ### Files
 
@@ -221,7 +243,7 @@ photos. They are copies, so ADR-036 does not apply. They have no expiration. The
   It relies on the answer `membership_ended`. A missing connection, `401`, or `404` is not a proof of it
 
 Files go to the trash of the system, and not while their photo has changes that were not sent. Photos that the user added are
-never deleted by others, also not with *Delete files for everyone*. Until the Hub has H8, the app ignores its expiration.
+never deleted by others, also not with *Delete files for everyone*.
 
 ### Joining
 
@@ -236,9 +258,6 @@ requested. The user's version and its edits stay as they are.
 | Leave (member) | The user chooses: keep as a normal project, or remove what came from others | Nothing changes |
 | Remove a member (owner) | — | No access from then on. They keep what they received, and can delete it. The dialog says so |
 
-The Hub has no request for a member to leave (only the owner can remove keys), so the app stops the sync locally and
-asks the owner to remove the key. This is added to H1.
-
 ### Status
 
 | Icon | Meaning |
@@ -252,7 +271,8 @@ Each has a different shape, so color is not needed. The name for screen readers 
 
 ## Changes needed in the Hub
 
-The complete proposal is the change `desktop-client-support`, written for the repository of the Hub.
+The complete proposal is the change `desktop-client-support`, written for the repository of the Hub. H1 to H8 are
+done there. H9 came up while building the sync.
 
 | # | Today | Proposal |
 |---|---|---|
@@ -264,12 +284,10 @@ The complete proposal is the change `desktop-client-support`, written for the re
 | H6 | `/s/{token}/renditions/{id}.jpeg` with `immutable` for a year | Part of the hash in the address |
 | H7 | `POST /recover` uses the code up and only returns the ID of the key | Return a new recovery code, and let a connected computer create one |
 | H8 | `file_cache_ttl_seconds` is between 60 seconds and 30 days, 1 day by default | No expiration, a setting `propagate_file_deletion` (off by default), `delete_files` in changes, and `membership_ended` for former members |
+| H9 | A change gets its number before it is stored, and conflicts are checked before the transaction. Two computers that send at the same moment can hide a change from a third one, or replace each other's value without a conflict | Lock the project in the transaction of a push, before the check |
 
 Smaller ones that can wait: list and rename collections, change the metadata of a photo, an ID from the client for
 photos so that creating them can be repeated, and compacting the log.
-
-Until H2, the app cannot promise "right away". One edit needs about four requests (three here, and one on the other
-computer), so two computers behind one address reach the limit with three edits per minute. Until then, users can raise `HUB_RATE_LIMIT_PER_MIN`, and the guide says so.
 
 ## Risks
 
