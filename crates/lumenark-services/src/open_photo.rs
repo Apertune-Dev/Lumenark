@@ -290,6 +290,7 @@ pub fn open_loaded(
                     metadata: loaded.found.metadata,
                     has_sidecar: loaded.found.has_sidecar,
                     has_own_description: false,
+                    added_custom_values: Vec::new(),
                     added_keywords: Vec::new(),
                     added_edits: (has_added_edits && !has_edits).then_some(graph),
                     start,

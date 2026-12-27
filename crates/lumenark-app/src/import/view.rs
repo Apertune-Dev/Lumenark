@@ -974,7 +974,8 @@ impl LumenarkApp {
                         view.ui_library_folder(ui, &folders);
                         ui.separator();
                         let presets = (&self.preset_store, &mut self.import_presets);
-                        view.new_photos.ui(ui, presets.0, presets.1, false);
+                        let templates = self.library.library.custom_templates();
+                        (view.new_photos).ui(ui, presets.0, presets.1, templates, false);
                         if !view.photos.items.is_empty()
                             && let Some(error) = &view.error
                         {
@@ -1119,6 +1120,7 @@ impl LumenarkApp {
             combines_pairs: scanned.combines_pairs,
             adjustments,
             keywords: view.new_photos.keywords(),
+            custom_template: view.new_photos.custom_template,
             duplicates,
             comparison,
         };

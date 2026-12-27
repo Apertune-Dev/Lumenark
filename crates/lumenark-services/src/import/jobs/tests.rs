@@ -38,6 +38,7 @@ impl Setup {
             folder: Some(FolderId(7)),
             new_folder: Some("New".into()),
             recreate_folders: true,
+            custom_template: Some(lumenark_core::CustomTemplateId::new()),
             template: DescriptionTemplate {
                 creator: "Ana".into(),
                 copyright: "© {year}".into(),
@@ -98,6 +99,7 @@ fn test_job_contains_all_options() {
     let stored = job.options.to_options(job.options.source.find().unwrap());
     assert_eq!(stored.duplicates, expected.duplicates);
     assert_eq!(stored.comparison, expected.comparison);
+    assert_eq!(stored.custom_template, expected.custom_template);
     assert_eq!(StoredImportOptions::new(&expected), job.options);
 }
 
@@ -110,10 +112,12 @@ fn test_missing_or_unusable_comparison() {
     let options = json.as_object_mut().unwrap();
     options.remove("perceptual_hashes").unwrap();
     options.remove("kept_together").unwrap();
+    options.remove("custom_template").unwrap();
     for duplicate in options["duplicates"].as_array_mut().unwrap() {
         duplicate.as_object_mut().unwrap().remove("kept_with");
     }
     let old: StoredImportOptions = serde_json::from_value(json).unwrap();
+    assert_eq!(old.custom_template, None);
     let comparison = old.to_options(source()).comparison;
     assert_eq!(comparison, ImportComparison::default());
 

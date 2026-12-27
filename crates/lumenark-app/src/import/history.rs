@@ -347,6 +347,7 @@ mod tests {
             folder: None,
             new_folder: None,
             recreate_folders: false,
+            custom_template: None,
             template: Default::default(),
             combines_pairs: true,
             adjustments: None,

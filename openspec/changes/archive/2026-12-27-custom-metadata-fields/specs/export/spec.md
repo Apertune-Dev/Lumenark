@@ -4,7 +4,7 @@
 
 ### Requirement: Custom Metadata Export
 
-The interchange phase SHALL support exporting all, none, or an explicitly selected set of custom
+The system SHALL support exporting all, none, or an explicitly selected set of custom
 metadata fields. Export SHALL NOT modify original image files and SHALL preserve the variant scope
 of custom values.
 

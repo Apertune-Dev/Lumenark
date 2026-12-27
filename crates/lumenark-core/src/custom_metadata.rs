@@ -258,6 +258,15 @@ impl CustomMetadataTemplate {
         Ok(normalized)
     }
 
+    /// The values for a photo that was taken in `year`. Those that are empty then are left out.
+    pub fn render(&self, year: Option<i32>) -> impl Iterator<Item = (CustomFieldId, String)> {
+        let values = self.values.iter().map(move |value| {
+            let text = render_custom_template_value(&value.value, year);
+            (value.field_id, text)
+        });
+        values.filter(|(_, text)| !text.is_empty())
+    }
+
     pub fn name_key(&self) -> String {
         normalized_key(&self.name)
     }

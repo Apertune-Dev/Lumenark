@@ -1,6 +1,7 @@
 //! Choosing the edits and keywords of photos that will be imported.
 
 use eframe::egui;
+use lumenark_core::{CustomMetadataTemplate, CustomTemplateId};
 #[cfg(not(windows))]
 use lumenark_services::NewPhotoOptions;
 use lumenark_services::{
@@ -13,6 +14,8 @@ use lumenark_services::{
 pub(crate) struct NewPhotoChoice {
     pub edits: StartingEdits,
     keywords: String,
+    /// Fills in custom fields.
+    pub custom_template: Option<CustomTemplateId>,
     /// The name for a new import preset, while the user enters it.
     preset_name: Option<String>,
     /// Why the presets could not be saved.
@@ -40,23 +43,29 @@ impl NewPhotoChoice {
         Ok(NewPhotoOptions {
             adjustments: self.adjustments(presets)?,
             keywords: self.keywords(),
+            custom_template: self.custom_template,
             copies_previous: self.edits == StartingEdits::Previous,
         })
     }
 
     fn is_empty(&self) -> bool {
-        self.edits == StartingEdits::None && self.keywords().is_empty()
+        self.edits == StartingEdits::None
+            && self.keywords().is_empty()
+            && self.custom_template.is_none()
     }
 
     fn apply(&mut self, preset: &ImportPreset) {
         self.edits = preset.edits.clone();
         self.keywords.clone_from(&preset.keywords);
+        self.custom_template = preset.custom_template;
     }
 
     /// Name of the preset with the current choices.
     fn current_preset(&self, presets: &PresetStore<ImportPreset>) -> Option<String> {
         let is_current = |preset: &&ImportPreset| {
-            preset.edits == self.edits && parse_keywords(&preset.keywords) == self.keywords()
+            preset.edits == self.edits
+                && parse_keywords(&preset.keywords) == self.keywords()
+                && preset.custom_template == self.custom_template
         };
         let preset = presets.presets().iter().find(is_current)?;
         Some(preset.name.clone())
@@ -68,6 +77,7 @@ impl NewPhotoChoice {
         ui: &mut egui::Ui,
         develop_presets: &PresetStore<DevelopPreset>,
         import_presets: &mut PresetStore<ImportPreset>,
+        templates: &[CustomMetadataTemplate],
         is_watched: bool,
     ) {
         ui.strong("New photos");
@@ -88,10 +98,34 @@ impl NewPhotoChoice {
                 ui.add(field)
                     .on_hover_text("Separated by commas. A / puts a keyword into another one");
                 ui.end_row();
+                if !templates.is_empty() || self.custom_template.is_some() {
+                    ui.label("Metadata");
+                    self.ui_custom_template(ui, templates);
+                    ui.end_row();
+                }
             });
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
+    }
+
+    fn ui_custom_template(&mut self, ui: &mut egui::Ui, templates: &[CustomMetadataTemplate]) {
+        let selected = self.custom_template.map(|id| {
+            let template = templates.iter().find(|template| template.id == id);
+            template.map_or("A template that was deleted", |template| &template.name)
+        });
+        egui::ComboBox::from_id_salt("custom template")
+            .selected_text(selected.unwrap_or("None"))
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.custom_template, None, "None");
+                for template in templates {
+                    let value = Some(template.id);
+                    ui.selectable_value(&mut self.custom_template, value, &template.name);
+                }
+            })
+            .response
+            .on_hover_text("Fills in custom fields that the photos have no value for");
     }
 
     fn ui_edits(
@@ -166,7 +200,7 @@ impl NewPhotoChoice {
                 None => {
                     let button = egui::Button::new("Save…");
                     let button = ui.add_enabled(!self.is_empty(), button);
-                    let hint = "Save the edits and keywords below to use them again";
+                    let hint = "Save the choices below to use them again";
                     if button.on_hover_text(hint).clicked() {
                         self.preset_name = Some(String::new());
                     }
@@ -196,6 +230,7 @@ impl NewPhotoChoice {
                 name,
                 edits: self.edits.clone(),
                 keywords: self.keywords.trim().to_string(),
+                custom_template: self.custom_template,
             });
             self.save(presets);
             self.preset_name = None;
@@ -221,6 +256,7 @@ mod tests {
             name: "Studio".into(),
             edits: StartingEdits::Previous,
             keywords: "a, b".into(),
+            custom_template: None,
         };
         presets.upsert(preset.clone());
         let mut choice = NewPhotoChoice::default();

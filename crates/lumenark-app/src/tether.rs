@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use eframe::egui::{self, vec2};
 use lumenark_services::{
-    ConnectedCamera, DevelopPreset, ImportOptions, ImportPreset, ImportSource, Place, PresetStore,
-    ServiceError, SessionFolder, SessionSubfolders, Setting, SettingKind, StartingEdits,
-    TetherError, Tethering, WatchOptions, check_library, setting_text,
+    ConnectedCamera, ImportOptions, ImportSource, Place, ServiceError, SessionFolder,
+    SessionSubfolders, Setting, SettingKind, StartingEdits, TetherError, Tethering, WatchOptions,
+    check_library, setting_text,
 };
 use serde::{Deserialize, Serialize};
 
@@ -174,7 +174,7 @@ impl StartDialog {
         settings: &mut TetherSettings,
         shows_photos: &mut bool,
         folders: &NodeTree,
-        (develop_presets, import_presets): Presets,
+        (develop_presets, import_presets, templates): Presets,
     ) {
         self.ui_library_error(ui);
         ui.label("The photos of a session are saved in a folder of their own, and imported.");
@@ -195,7 +195,7 @@ impl StartDialog {
         self.library_folder.ui(ui, folders);
         ui.separator();
         self.new_photos
-            .ui(ui, develop_presets, import_presets, true);
+            .ui(ui, develop_presets, import_presets, templates, true);
         ui.separator();
         ui.toggle(shows_photos, "Show each new photo large");
     }
@@ -245,8 +245,7 @@ impl NewPhotoDialog {
     fn ui(
         &mut self,
         ctx: &egui::Context,
-        develop_presets: &PresetStore<DevelopPreset>,
-        import_presets: &mut PresetStore<ImportPreset>,
+        (develop_presets, import_presets, templates): Presets,
     ) -> Option<Answer> {
         let mut answer = None;
         let modal = egui::Modal::new(egui::Id::unique("next photos")).show(ctx, |ui| {
@@ -254,7 +253,7 @@ impl NewPhotoDialog {
             ui.heading("Next photos");
             ui.label("What the next photos of this session get when they are imported.");
             ui.add_space(8.0);
-            (self.choice).ui(ui, develop_presets, import_presets, true);
+            (self.choice).ui(ui, develop_presets, import_presets, templates, true);
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
@@ -412,9 +411,10 @@ impl LumenarkApp {
     }
 
     pub(crate) fn ui_tether_dialogs(&mut self, ctx: &egui::Context) {
-        let presets = (&self.preset_store, &mut self.import_presets);
+        let templates = self.library.library.custom_templates();
+        let presets = (&self.preset_store, &mut self.import_presets, templates);
         if let Some(dialog) = &mut self.tether.new_photo_dialog {
-            match dialog.ui(ctx, presets.0, presets.1) {
+            match dialog.ui(ctx, presets) {
                 Some(Answer::Ok) => self.change_next_photos(),
                 Some(Answer::Cancel) => self.tether.new_photo_dialog = None,
                 None => {}
@@ -464,6 +464,7 @@ impl LumenarkApp {
             combines_pairs: settings.combines_pairs,
             adjustments,
             keywords: new_photos.keywords(),
+            custom_template: new_photos.custom_template,
             duplicates: Default::default(),
             comparison: Default::default(),
         };

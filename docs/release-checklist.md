@@ -155,6 +155,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
       release can open that backup
 - [ ] **Custom fields…** below the metadata of a photo: add a field, fill it in for several photos, find them with the
       search, and undo it
+- [ ] A template for custom fields fills in only fields without a value, with **Fill in** below the metadata and at import
 - [ ] **Catalog backup…** creates a backup, and restoring it brings back the library
 - [ ] Shortcuts work as shown in **Settings…**, with Cmd in place of Ctrl on macOS
 

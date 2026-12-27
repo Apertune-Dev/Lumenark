@@ -205,6 +205,8 @@ impl LumenarkApp {
                 self.ui_template_settings(ui);
                 next_title(ui, "Custom fields");
                 self.ui_custom_fields(ui);
+                next_title(ui, "Templates for custom fields");
+                self.ui_custom_templates(ui);
                 next_title(ui, "XMP sidecars");
                 self.ui_sidecar_settings(ui);
             }

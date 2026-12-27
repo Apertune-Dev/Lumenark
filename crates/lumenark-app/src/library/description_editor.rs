@@ -214,11 +214,7 @@ impl LumenarkApp {
         if let Some(change) = library.descriptions.ui(ui) {
             self.ask_or_change_description(change);
         }
-        let hint = "Add fields for other information, such as a client or a job number";
-        let button = ui.small_button("Custom fields…").on_hover_text(hint);
-        if button.clicked() {
-            self.settings_window.open(Some(SettingsPage::Metadata));
-        }
+        self.ui_custom_actions(ui, ids);
 
         let template = &self.settings.description_template;
         if !template.is_empty()
@@ -236,6 +232,40 @@ impl LumenarkApp {
                     photo_count(count)
                 ));
             }
+        }
+    }
+
+    /// Render what the user can do with custom fields.
+    fn ui_custom_actions(&mut self, ui: &mut egui::Ui, ids: &[ImageId]) {
+        let mut template = None;
+        ui.horizontal(|ui| {
+            let hint = "Add fields for other information, such as a client or a job number";
+            let button = ui.button("Custom fields…").on_hover_text(hint);
+            if button.clicked() {
+                self.settings_window.open(Some(SettingsPage::Metadata));
+            }
+            let templates = self.library.library.custom_templates();
+            if templates.is_empty() {
+                return;
+            }
+            let menu = ui.menu_button("Fill in ⏷", |ui| {
+                for choice in templates {
+                    if ui.button(&choice.name).clicked() {
+                        template = Some((choice.id, choice.name.clone()));
+                        ui.close();
+                    }
+                }
+            });
+            let hint = "Use a template for custom fields that have no value yet";
+            menu.response.on_hover_text(hint);
+        });
+        let Some((id, name)) = template else { return };
+        let count =
+            self.change_library(|library, catalog| library.apply_custom_template(catalog, ids, id));
+        match count {
+            Some(0) => self.show_status(format!("{name}: there was nothing to fill in")),
+            Some(count) => self.show_status(format!("{name}: {} changed", photo_count(count))),
+            None => {}
         }
     }
 

@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use lumenark_core::{
-    DescriptionTemplate, DevelopImportSummary, FolderId, ImportJobId, PerceptualHash,
+    CustomTemplateId, DescriptionTemplate, DevelopImportSummary, FolderId, ImportJobId,
+    PerceptualHash,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -103,6 +104,8 @@ pub struct StoredImportOptions {
     pub new_folder: Option<String>,
     pub recreate_folders: bool,
     pub template: DescriptionTemplate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_template: Option<CustomTemplateId>,
     pub combines_pairs: bool,
     pub adjustments: Option<CopiedAdjustments>,
     pub keywords: Vec<Vec<String>>,
@@ -499,6 +502,7 @@ impl StoredImportOptions {
             new_folder: options.new_folder.clone(),
             recreate_folders: options.recreate_folders,
             template: options.template.clone(),
+            custom_template: options.custom_template,
             combines_pairs: options.combines_pairs,
             adjustments: options.adjustments.clone(),
             keywords: options.keywords.clone(),
@@ -556,6 +560,7 @@ impl StoredImportOptions {
             new_folder: self.new_folder.clone(),
             recreate_folders: self.recreate_folders,
             template: self.template.clone(),
+            custom_template: self.custom_template,
             combines_pairs: self.combines_pairs,
             adjustments: self.adjustments.clone(),
             keywords: self.keywords.clone(),

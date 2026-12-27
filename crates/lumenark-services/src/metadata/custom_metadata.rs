@@ -7,7 +7,7 @@ use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{
     CustomFieldDefinition, CustomFieldId, CustomFieldValueChange, CustomFieldValueUpdate,
     CustomFieldValues, CustomMetadataField, CustomMetadataTemplate, CustomTemplateId, ImageId,
-    normalize_custom_field_value, render_custom_template_value,
+    normalize_custom_field_value,
 };
 
 use crate::error::ServiceError;
@@ -283,20 +283,14 @@ pub fn apply_custom_metadata_template(
         };
         let year = image.captured_at.map(|time| time.year());
         let values = catalog.custom_field_values(image_id)?;
-        for value in &template.values {
-            if values.contains_key(&value.field_id) {
-                continue;
-            }
-            let rendered = render_custom_template_value(&value.value, year);
-            if rendered.is_empty() {
-                continue;
-            }
-            updates.push(CustomFieldValueUpdate {
-                image_id,
-                field_id: value.field_id,
-                value: Some(rendered),
-            });
-        }
+        let missing = template
+            .render(year)
+            .filter(|(field, _)| !values.contains_key(field));
+        updates.extend(missing.map(|(field_id, value)| CustomFieldValueUpdate {
+            image_id,
+            field_id,
+            value: Some(value),
+        }));
     }
     let mut report = fill_custom_field_values(catalog, &updates)?;
     report.failures.extend(failures);

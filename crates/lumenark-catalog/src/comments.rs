@@ -624,6 +624,7 @@ mod tests {
             },
             has_sidecar: true,
             has_own_description: false,
+            added_custom_values: Vec::new(),
             added_keywords: Vec::new(),
             added_edits: None,
             start: lumenark_core::StartingDetail::default(),

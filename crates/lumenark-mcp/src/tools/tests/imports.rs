@@ -25,6 +25,7 @@ fn import_status_shows_progress_and_changes_nothing() {
         folder: None,
         new_folder: None,
         recreate_folders: false,
+        custom_template: None,
         template: Default::default(),
         combines_pairs: true,
         adjustments: None,

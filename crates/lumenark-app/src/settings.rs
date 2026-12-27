@@ -1,7 +1,8 @@
 //! Settings and panel layout that are kept until the next start.
 //!
 //! [`window`] shows them on pages, such as [`shortcut_settings`], [`theme_settings`],
-//! [`ai_settings`], [`collaboration`], and [`custom_fields`]. Pens and screens have their pages in [`crate::pen`]
+//! [`ai_settings`], [`collaboration`], [`custom_fields`],
+//! and [`custom_templates`]. Pens and screens have their pages in [`crate::pen`]
 //! and [`crate::screens`]. [`profiles`] switches between named sets of settings.
 
 use std::collections::BTreeMap;
@@ -43,6 +44,7 @@ pub mod ai_settings;
 pub mod codecs;
 pub mod collaboration;
 pub mod custom_fields;
+pub mod custom_templates;
 pub mod profiles;
 pub mod shortcut_settings;
 pub mod theme_settings;

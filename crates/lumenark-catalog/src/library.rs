@@ -3,9 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use lumenark_core::{
-    ColorLabel, CustomMetadataField, CustomMetadataImportReport, EditGraph, Flag, Folder, FolderId,
-    ImageId, ImageRef, Keyword, KeywordId, LensProfile, MAX_RATING, ProjectSettings, SmartRule,
-    StartingDetail,
+    ColorLabel, CustomFieldId, CustomMetadataField, CustomMetadataImportReport, EditGraph, Flag,
+    Folder, FolderId, ImageId, ImageRef, Keyword, KeywordId, LensProfile, MAX_RATING,
+    ProjectSettings, SmartRule, StartingDetail,
 };
 use rusqlite::{OptionalExtension, ToSql, params};
 
@@ -31,6 +31,8 @@ pub struct NewPhoto {
     pub added_keywords: Vec<Vec<String>>,
     /// Edits that the import adds, as a step that the user can undo.
     pub added_edits: Option<EditGraph>,
+    /// Values of custom fields that the import adds where `custom_metadata` has none.
+    pub added_custom_values: Vec<(CustomFieldId, String)>,
     /// What the photo starts with, if `metadata` has no edits.
     pub start: StartingDetail,
     pub start_lens: Option<LensProfile>,
@@ -488,9 +490,10 @@ impl Catalog {
         Ok(report)
     }
 
-    /// Add the keywords and edits of the import, which its sidecar does not contain.
+    /// Add the keywords, custom values, and edits of the import, which its sidecar does not contain.
     fn add_to_new_photo(&self, photo: &NewPhoto) -> Result<(), CatalogError> {
         let id = photo.image.id;
+        self.fill_new_photo(id, &photo.added_custom_values)?;
         for names in &photo.added_keywords {
             let names = names.iter().map(String::as_str);
             if let Some(keyword) = self.keyword_with_names(None, names)? {
@@ -663,6 +666,7 @@ mod tests {
             metadata: PhotoMetadata::default(),
             has_sidecar: false,
             has_own_description: false,
+            added_custom_values: Vec::new(),
             added_keywords: Vec::new(),
             added_edits: None,
             start: StartingDetail::default(),
@@ -750,6 +754,7 @@ mod tests {
                 metadata: PhotoMetadata::default(),
                 has_sidecar: false,
                 has_own_description: false,
+                added_custom_values: Vec::new(),
                 added_keywords: Vec::new(),
                 added_edits: None,
                 start: StartingDetail::default(),

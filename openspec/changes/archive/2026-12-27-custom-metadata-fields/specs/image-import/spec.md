@@ -4,7 +4,7 @@
 
 ### Requirement: Custom Metadata Interchange Import
 
-The interchange phase SHALL map explicitly supported custom field IDs and namespaces when reading
+The system SHALL map explicitly supported custom field IDs and namespaces when reading
 XMP metadata and SHALL preserve unknown XMP properties rather than discarding them.
 
 #### Scenario: Unknown XMP preservation

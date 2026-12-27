@@ -56,6 +56,7 @@ fn new_raw_photos_can_start_with_a_corrected_lens() {
         folder: None,
         new_folder: None,
         recreate_folders: false,
+        custom_template: None,
         template: Default::default(),
         combines_pairs: true,
         adjustments: None,

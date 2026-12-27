@@ -1,11 +1,12 @@
-//! Custom metadata fields of photos, and their definitions.
+//! Custom metadata fields of photos, their definitions, and templates that fill them in.
 
 use std::collections::{HashMap, HashSet};
 
+use chrono::Datelike;
 use lumenark_catalog::{Catalog, LibraryChange, PhotoValue};
 use lumenark_core::{
     CustomFieldDefinition, CustomFieldId, CustomFieldValueChange, CustomFieldValueUpdate,
-    CustomFieldValues, ImageId, USER_NAMESPACE,
+    CustomFieldValues, CustomMetadataTemplate, CustomTemplateId, ImageId, USER_NAMESPACE,
 };
 
 use super::Library;
@@ -15,10 +16,11 @@ use crate::metadata::{CustomMetadataBatchReport, set_custom_field_values};
 /// The name of a step that can be undone.
 const STEP: &str = "Custom field";
 
-/// The definitions, and the values of all photos that have any.
+/// The definitions, the templates, and the values of all photos that have any.
 #[derive(Debug, Clone, Default)]
 pub(super) struct CustomFields {
     definitions: Vec<CustomFieldDefinition>,
+    templates: Vec<CustomMetadataTemplate>,
     values: HashMap<ImageId, CustomFieldValues>,
 }
 
@@ -26,6 +28,7 @@ impl CustomFields {
     pub fn read(catalog: &Catalog) -> Result<Self, ServiceError> {
         Ok(Self {
             definitions: catalog.custom_field_definitions()?,
+            templates: catalog.custom_metadata_templates()?,
             values: catalog.all_custom_field_values()?,
         })
     }
@@ -153,7 +156,7 @@ impl Library {
             .collect();
         if !updates.is_empty() {
             let changes = catalog.set_custom_field_values(&updates)?;
-            self.add_custom_changes(catalog, &changes);
+            self.add_custom_changes(catalog, STEP, &changes);
         }
         Ok(())
     }
@@ -165,12 +168,82 @@ impl Library {
         updates: &[CustomFieldValueUpdate],
     ) -> Result<CustomMetadataBatchReport, ServiceError> {
         let report = set_custom_field_values(catalog, updates)?;
-        self.add_custom_changes(catalog, &report.changes);
+        self.add_custom_changes(catalog, STEP, &report.changes);
         Ok(report)
     }
 
+    /// All templates, sorted by name.
+    pub fn custom_templates(&self) -> &[CustomMetadataTemplate] {
+        &self.custom_fields.templates
+    }
+
+    /// Store a new template, or replace the one with the same ID. Photos do not change.
+    pub fn save_custom_template(
+        &mut self,
+        catalog: &Catalog,
+        template: &CustomMetadataTemplate,
+    ) -> Result<(), ServiceError> {
+        if catalog.custom_template(template.id)?.is_some() {
+            catalog.replace_custom_template(template)?;
+        } else {
+            catalog.create_custom_template(template)?;
+        }
+        self.custom_fields.templates = catalog.custom_metadata_templates()?;
+        Ok(())
+    }
+
+    /// Delete a template. Photos keep their values.
+    pub fn delete_custom_template(
+        &mut self,
+        catalog: &Catalog,
+        id: CustomTemplateId,
+    ) -> Result<(), ServiceError> {
+        catalog.delete_custom_template(id)?;
+        self.custom_fields.templates = catalog.custom_metadata_templates()?;
+        Ok(())
+    }
+
+    /// Fill in the values of a template where photos have none, and none was removed. Returns the
+    /// number of photos that changed.
+    pub fn apply_custom_template(
+        &mut self,
+        catalog: &Catalog,
+        ids: &[ImageId],
+        id: CustomTemplateId,
+    ) -> Result<usize, ServiceError> {
+        let templates = self.custom_templates().iter();
+        let Some(template) = templates.into_iter().find(|template| template.id == id) else {
+            return Ok(0);
+        };
+        let mut updates = Vec::new();
+        for image in ids.iter().filter_map(|id| self.image(*id)) {
+            let known = self.custom_fields.values.get(&image.id);
+            let year = image.captured_at.map(|time| time.year());
+            let missing = template
+                .render(year)
+                .filter(|(field, _)| known.is_none_or(|known| !known.contains_key(field)));
+            updates.extend(missing.map(|(field_id, value)| CustomFieldValueUpdate {
+                image_id: image.id,
+                field_id,
+                value: Some(value),
+            }));
+        }
+        if updates.is_empty() {
+            return Ok(0);
+        }
+        let changes = catalog.fill_custom_field_values(&updates)?;
+        self.add_custom_changes(catalog, "Metadata template", &changes);
+        let changed: HashSet<_> = changes.iter().map(|change| change.image_id).collect();
+        Ok(changed.len())
+    }
+
     /// Remember changes that are in the catalog already, as one step that can be undone.
-    fn add_custom_changes(&mut self, catalog: &Catalog, changes: &[CustomFieldValueChange]) {
+    fn add_custom_changes(
+        &mut self,
+        catalog: &Catalog,
+        step: &'static str,
+        changes: &[CustomFieldValueChange],
+    ) {
         self.custom_fields.update(changes);
         let value =
             |change: &CustomFieldValueChange, value: &Option<String>| PhotoValue::CustomField {
@@ -182,13 +255,13 @@ impl Library {
             before: value(change, &change.before),
             after: value(change, &change.after),
         });
-        self.steps.record(catalog, STEP, changes.collect(), false);
+        self.steps.record(catalog, step, changes.collect(), false);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use lumenark_core::{ImageFormat, ImageRef, PhotoFilter, Place};
+    use lumenark_core::{CustomTemplateValue, ImageFormat, ImageRef, PhotoFilter, Place};
 
     use super::*;
 
@@ -271,6 +344,57 @@ mod tests {
         // The name of a field finds photos that have a text in it.
         assert_eq!(found(&library, "job"), HashSet::from([ids[1]]));
         assert!(found(&library, "client 43").is_empty());
+    }
+
+    #[test]
+    fn test_templates_only_fill_in() {
+        let (catalog, mut library, ids) = library();
+        let client = library.create_custom_field(&catalog, "Client").unwrap().id;
+        let rights = library.create_custom_field(&catalog, "Rights").unwrap().id;
+        let set = |library: &mut Library, id: ImageId, value| {
+            library
+                .set_custom_value(&catalog, &[id], client, value)
+                .unwrap();
+        };
+        set(&mut library, ids[0], "Known");
+        set(&mut library, ids[1], "Removed");
+        set(&mut library, ids[1], "");
+
+        let value = |field_id, value: &str| CustomTemplateValue {
+            field_id,
+            value: value.into(),
+        };
+        let mut template = CustomMetadataTemplate::new("Studio");
+        template.values = vec![value(client, "Acme"), value(rights, "{year}")];
+        library.save_custom_template(&catalog, &template).unwrap();
+        // None of the photos has a date, so there is no year.
+        let apply = |library: &mut Library| {
+            library
+                .apply_custom_template(&catalog, &ids, template.id)
+                .unwrap()
+        };
+        assert_eq!(apply(&mut library), 1);
+        let clients = |library: &Library| -> Vec<String> {
+            let values = ids.iter().map(|id| library.custom_value(*id, client));
+            values.map(String::from).collect()
+        };
+        assert_eq!(clients(&library), ["Known", "", "Acme"]);
+        assert_eq!(library.name_of_undo(), Some("Metadata template"));
+
+        template.name = "Office".into();
+        template.values = vec![value(rights, "© {year} Acme")];
+        library.save_custom_template(&catalog, &template).unwrap();
+        assert_eq!(library.custom_templates(), [template.clone()]);
+        assert_eq!(apply(&mut library), 3);
+        assert_eq!(library.custom_value(ids[1], rights), "© Acme");
+        library.undo(&catalog).unwrap();
+        assert_eq!(library.custom_value(ids[1], rights), "");
+
+        library
+            .delete_custom_template(&catalog, template.id)
+            .unwrap();
+        assert_eq!(apply(&mut library), 0);
+        assert_eq!(clients(&library), ["Known", "", "Acme"]);
     }
 
     #[test]
