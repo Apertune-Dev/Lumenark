@@ -28,6 +28,8 @@ pub struct HistoryEntry {
     pub graph: EditGraph,
     /// When the state was recorded.
     pub created_at: DateTime<Utc>,
+    /// Who made the edits, if they came from another computer through a Lumenark Hub.
+    pub author: Option<String>,
 }
 
 impl HistoryEntry {
@@ -38,6 +40,7 @@ impl HistoryEntry {
             name,
             graph,
             created_at: Utc::now(),
+            author: None,
         }
     }
 }
@@ -182,22 +185,56 @@ impl Catalog {
     }
 }
 
+impl Catalog {
+    /// Add edits of somebody else as the newest step, as a part of another change.
+    pub(crate) fn add_step_of(
+        &self,
+        image_id: ImageId,
+        graph: &EditGraph,
+        author: &str,
+    ) -> Result<(), CatalogError> {
+        let position = self.history_state(image_id)?.newest + 1;
+        self.write_history(
+            image_id,
+            &HistorySave {
+                based_on: None,
+                graph,
+                position,
+                new_entries: &[(position, None, graph.clone())],
+                renamed: &[],
+            },
+        )?;
+        self.conn.execute(
+            "UPDATE history_entries SET author = ?1 WHERE image_id = ?2 AND position = ?3",
+            params![author, image_id.to_string(), position],
+        )?;
+        Ok(())
+    }
+}
+
 /// Read the log of an image, ordered by position.
 fn list_history_conn(
     conn: &Connection,
     image_id: ImageId,
 ) -> Result<Vec<HistoryEntry>, CatalogError> {
     let mut stmt = conn.prepare(
-        "SELECT position, name, edit_graph, created_at FROM history_entries
+        "SELECT position, name, edit_graph, created_at, author FROM history_entries
          WHERE image_id = ?1 ORDER BY position",
     )?;
-    let rows: Vec<(i64, Option<String>, String, String)> = stmt
+    type Row = (i64, Option<String>, String, String, Option<String>);
+    let rows: Vec<Row> = stmt
         .query_map(params![image_id.to_string()], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
         })?
         .collect::<Result<_, _>>()?;
     rows.into_iter()
-        .map(|(position, name, json, created)| {
+        .map(|(position, name, json, created, author)| {
             Ok(HistoryEntry {
                 position,
                 name,
@@ -205,6 +242,7 @@ fn list_history_conn(
                 created_at: DateTime::parse_from_rfc3339(&created)
                     .map_err(invalid_text)?
                     .with_timezone(&Utc),
+                author,
             })
         })
         .collect()

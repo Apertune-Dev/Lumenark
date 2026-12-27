@@ -389,8 +389,8 @@ impl Catalog {
         self.execute_cached(sql, &key)?;
         // Another entry could have got the number of a deleted one.
         let sql = "INSERT INTO main.history_entries
-                       (image_id, position, name, edit_graph, created_at)
-                   SELECT image_id, position, name, edit_graph, created_at
+                       (image_id, position, name, edit_graph, created_at, author)
+                   SELECT image_id, position, name, edit_graph, created_at, author
                    FROM temp.removed_history_entries WHERE image_id = ?1";
         self.execute_cached(sql, &key)?;
         let sql = "INSERT INTO main.custom_field_values
@@ -605,7 +605,7 @@ mod tests {
         let catalog = Catalog::in_memory().unwrap();
         let sql = "SELECT m.name FROM main.sqlite_master m, pragma_table_info(m.name) c
                    WHERE m.type = 'table' AND c.name = 'image_id'
-                   AND m.name NOT IN ('hub_gallery_photos', 'hub_feedback') ORDER BY m.name";
+                   AND m.name NOT IN ('hub_gallery_photos', 'hub_feedback', 'hub_items') ORDER BY m.name";
         let mut statement = catalog.conn.prepare(sql).unwrap();
         let found = statement.query_map([], |row| row.get::<_, String>(0));
         let found: Vec<_> = found.unwrap().map(Result::unwrap).collect();

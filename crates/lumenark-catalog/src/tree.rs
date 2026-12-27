@@ -81,6 +81,22 @@ impl Tree {
         Ok(id.optional()?)
     }
 
+    /// The name, with a number if another node has it already.
+    pub fn free_name(
+        &self,
+        catalog: &Catalog,
+        parent: Option<i64>,
+        name: &str,
+    ) -> Result<String, CatalogError> {
+        let mut free_name = name.to_string();
+        let mut number = 2;
+        while self.find(catalog, parent, &free_name)?.is_some() {
+            free_name = format!("{name} {number}");
+            number += 1;
+        }
+        Ok(free_name)
+    }
+
     /// Fails if the node does not exist.
     pub fn parent(&self, catalog: &Catalog, id: i64) -> Result<Option<i64>, CatalogError> {
         let sql = format!("SELECT parent_id FROM {} WHERE id = ?1", self.nodes);
@@ -88,13 +104,13 @@ impl Tree {
         parent.optional()?.ok_or(CatalogError::EntryNotFound)
     }
 
-    fn name(&self, catalog: &Catalog, id: i64) -> Result<String, CatalogError> {
+    pub fn name(&self, catalog: &Catalog, id: i64) -> Result<String, CatalogError> {
         let sql = format!("SELECT name FROM {} WHERE id = ?1", self.nodes);
         let name = catalog.conn.query_row(&sql, [id], |row| row.get(0));
         name.optional()?.ok_or(CatalogError::EntryNotFound)
     }
 
-    fn children(&self, catalog: &Catalog, id: i64) -> Result<Vec<i64>, CatalogError> {
+    pub fn children(&self, catalog: &Catalog, id: i64) -> Result<Vec<i64>, CatalogError> {
         let sql = format!("SELECT id FROM {} WHERE parent_id = ?1", self.nodes);
         let mut statement = catalog.conn.prepare(&sql)?;
         let children = statement.query_map([id], |row| row.get(0))?;
@@ -133,7 +149,12 @@ impl Tree {
     }
 
     /// Whether `inner` is `outer` or somewhere inside of it.
-    fn contains(&self, catalog: &Catalog, outer: i64, inner: i64) -> Result<bool, CatalogError> {
+    pub fn contains(
+        &self,
+        catalog: &Catalog,
+        outer: i64,
+        inner: i64,
+    ) -> Result<bool, CatalogError> {
         let mut next = Some(inner);
         while let Some(id) = next {
             if id == outer {

@@ -71,8 +71,9 @@ pub use export::{
     find_export_preset, rename_export_preset, was_lossless,
 };
 pub use hub::{
-    HubCheck, HubConnection, HubSetup, HubStatus, NewConnection, PublishProgress, PublishStatus,
-    PublishWait, ReceivedFeedback, find_own_key, publish_estimate,
+    Exchange, HubCheck, HubConnection, HubExchange, HubSetup, HubStatus, NewConnection,
+    PublishProgress, PublishStatus, PublishWait, ReceivedFeedback, SyncError, find_own_key,
+    publish_estimate, sync_project,
 };
 pub use import::{
     CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,

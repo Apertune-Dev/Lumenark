@@ -1,0 +1,374 @@
+//! Requests for projects that several computers share.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use lumenark_core::{
+    MemberRights, NewSharedChange, SHARED_VALUE_VERSION, SharedChange, SharedKind, SharedOutcome,
+    SharedValue,
+};
+use reqwest::Method;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::client::{TOO_MUCH, shorten};
+use crate::{HubClient, HubError};
+
+/// Most changes that the Hub accepts at once.
+pub const MAX_CHANGES: usize = 500;
+/// Most bytes of changes to send at once. The Hub accepts 32 MiB, so that single ones with painted
+/// masks can be larger.
+pub const MAX_CHANGE_BYTES: usize = 8 * 1024 * 1024;
+/// Changes to ask for at once. Less if they are too large.
+const PAGE: usize = 200;
+/// One change can have 32 MiB.
+const MAX_PAGE_BYTES: usize = 64 * 1024 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(120);
+/// Longest name of a project that the Hub accepts, in characters.
+const MAX_NAME: usize = 200;
+
+/// A project of the Hub that the user can sync.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubProject {
+    pub id: Uuid,
+    pub name: String,
+    pub rights: MemberRights,
+    pub has_originals: bool,
+}
+
+/// Changes in the order of the Hub.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChangePage {
+    pub changes: Vec<SharedChange>,
+    /// Ask for the ones after this next.
+    pub cursor: i64,
+    pub has_more: bool,
+}
+
+#[derive(Deserialize)]
+struct Project {
+    id: Uuid,
+    name: String,
+    #[serde(default)]
+    role: String,
+    original_sync_enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct Page {
+    changes: Vec<Change>,
+    cursor: i64,
+}
+
+#[derive(Deserialize)]
+struct Change {
+    seq: i64,
+    id: Uuid,
+    record_id: Uuid,
+    record_type: String,
+    #[serde(default)]
+    field: Option<String>,
+    #[serde(default)]
+    author_display_name: String,
+    client_timestamp: DateTime<Utc>,
+    schema_version: u32,
+    #[serde(default)]
+    payload: Payload,
+    #[serde(default)]
+    tombstone: bool,
+    #[serde(default)]
+    delete_files: bool,
+}
+
+#[derive(Default, Deserialize)]
+struct Payload {
+    #[serde(default)]
+    value: Value,
+    #[serde(default)]
+    details: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct Pushed {
+    results: Vec<PushResult>,
+}
+
+#[derive(Deserialize)]
+struct PushResult {
+    id: Uuid,
+    status: String,
+    #[serde(default)]
+    seq: Option<i64>,
+    #[serde(default)]
+    message: String,
+}
+
+impl Project {
+    fn read(self) -> HubProject {
+        HubProject {
+            id: self.id,
+            name: self.name,
+            rights: match self.role.as_str() {
+                "owner" => MemberRights::Owner,
+                "edit" => MemberRights::Edit,
+                "comment+rate" => MemberRights::CommentAndRate,
+                // Also those of later versions. The Hub checks them anyway.
+                _ => MemberRights::View,
+            },
+            has_originals: self.original_sync_enabled,
+        }
+    }
+}
+
+impl Change {
+    fn read(self) -> SharedChange {
+        let kind = serde_json::from_value::<SharedKind>(self.record_type.into());
+        SharedChange {
+            id: self.id,
+            seq: self.seq,
+            record: self.record_id,
+            kind: kind.ok(),
+            field: self.field.unwrap_or_default(),
+            value: (!self.tombstone).then_some(SharedValue {
+                version: self.schema_version,
+                value: self.payload.value,
+                details: self.payload.details,
+            }),
+            author: shorten(&self.author_display_name, MAX_NAME),
+            time: self.client_timestamp,
+            deletes_files: self.delete_files,
+        }
+    }
+}
+
+fn change_json(change: &NewSharedChange) -> Value {
+    let value = change.value.as_ref();
+    let mut payload = json!({});
+    if let Some(value) = value {
+        payload["value"] = value.value.clone();
+        if let Some(details) = &value.details {
+            payload["details"] = details.clone();
+        }
+    }
+    json!({
+        "id": change.id,
+        "record_id": change.record,
+        "record_type": change.kind,
+        "field": Some(&change.field).filter(|field| !field.is_empty()),
+        "revision": change.revision,
+        "client_timestamp": change.time,
+        "schema_version": value.map_or(SHARED_VALUE_VERSION, |value| value.version),
+        "payload": payload,
+        "tombstone": value.is_none(),
+    })
+}
+
+impl HubClient {
+    /// The projects that the user has access to.
+    pub async fn projects(&self) -> Result<Vec<HubProject>, HubError> {
+        let request = self.with_auth(Method::GET, "projects")?;
+        let projects: Vec<Project> = self.ask(request).await?;
+        Ok(projects.into_iter().map(Project::read).collect())
+    }
+
+    /// Only the owner of the Hub can do this.
+    pub async fn create_project(
+        &self,
+        name: &str,
+        has_originals: bool,
+    ) -> Result<HubProject, HubError> {
+        let body = json!({
+            "name": shorten(name, MAX_NAME),
+            "original_sync_enabled": has_originals,
+            "propagate_file_deletion": false,
+        });
+        let request = self.with_auth(Method::POST, "projects")?.json(&body);
+        self.ask::<Project>(request).await.map(Project::read)
+    }
+
+    pub async fn rename_project(&self, id: Uuid, name: &str) -> Result<(), HubError> {
+        let request = self.with_auth(Method::PATCH, &format!("projects/{id}"))?;
+        let body = json!({"name": shorten(name, MAX_NAME)});
+        self.check(request.json(&body)).await
+    }
+
+    /// Stop sharing for everybody. Nothing is deleted on any computer.
+    pub async fn delete_project(&self, id: Uuid) -> Result<(), HubError> {
+        let request = self.with_auth(Method::DELETE, &format!("projects/{id}"))?;
+        self.check(request).await
+    }
+
+    /// The changes after a number.
+    pub async fn changes(&self, project: Uuid, since: i64) -> Result<ChangePage, HubError> {
+        let mut limit = PAGE;
+        loop {
+            let path = format!("projects/{project}/changes?since={since}&limit={limit}");
+            let request = self.with_auth(Method::GET, &path)?.timeout(TIMEOUT);
+            match self.ask_much::<Page>(request, MAX_PAGE_BYTES).await {
+                Ok(page) => {
+                    return Ok(ChangePage {
+                        has_more: page.changes.len() >= limit,
+                        cursor: page.cursor,
+                        changes: page.changes.into_iter().map(Change::read).collect(),
+                    });
+                }
+                Err(HubError::Hub(text)) if text == TOO_MUCH && limit > 1 => limit /= 4,
+                Err(e) => return Err(e),
+            }
+            limit = limit.max(1);
+        }
+    }
+
+    /// Send changes. `cursor` is the last one that this computer knows.
+    pub async fn send_changes(
+        &self,
+        project: Uuid,
+        cursor: i64,
+        changes: &[NewSharedChange],
+    ) -> Result<Vec<(Uuid, SharedOutcome)>, HubError> {
+        let body = json!({
+            "base_cursor": cursor,
+            "changes": changes.iter().map(change_json).collect::<Vec<_>>(),
+        });
+        let request = self.with_auth(Method::POST, &format!("projects/{project}/changes"))?;
+        let pushed: Pushed = match self.ask(request.json(&body).timeout(TIMEOUT)).await {
+            // The others can be sent without the one that is too large.
+            Err(HubError::TooLarge) => {
+                let outcome = match changes {
+                    [change] => {
+                        let problem = "This change is too large for the Hub".to_string();
+                        (change.id, SharedOutcome::Refused(problem))
+                    }
+                    _ => {
+                        let first = &changes[..changes.len().min(1)];
+                        return Box::pin(self.send_changes(project, cursor, first)).await;
+                    }
+                };
+                return Ok(vec![outcome]);
+            }
+            answer => answer?,
+        };
+        let outcomes = pushed.results.into_iter().filter_map(|result| {
+            let outcome = match result.status.as_str() {
+                "accepted" => SharedOutcome::Accepted(result.seq),
+                "duplicate" => SharedOutcome::Accepted(None),
+                "conflict" => SharedOutcome::Conflict,
+                "forbidden" => {
+                    SharedOutcome::Refused("You do not have the permission to change this".into())
+                }
+                "invalid" => SharedOutcome::Refused(shorten(&result.message, 200)),
+                _ => return None,
+            };
+            Some((result.id, outcome))
+        });
+        Ok(outcomes.collect())
+    }
+
+    /// Get told when projects have something new.
+    pub async fn events(&self) -> Result<HubEvents, HubError> {
+        let request = self.with_auth(Method::GET, "events")?;
+        // The connection stays open, so there is no limit for all of it.
+        let response = self.stream(request).await?;
+        Ok(HubEvents {
+            client: self.clone(),
+            response,
+            text: Vec::new(),
+            name: String::new(),
+        })
+    }
+}
+
+/// What the Hub says that is new. It never has the content, only where to ask for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HubEvent {
+    /// The number of the last change of a project. Comes for each one when connecting, too.
+    Changes { project: Uuid, last: i64 },
+    /// Somebody needs a file that this computer could have.
+    FileRequested { project: Uuid, request: Uuid },
+    /// A file that the user has asked for can be downloaded.
+    FileReady { project: Uuid, request: Uuid },
+    /// The user can do more or less in a project than before, or not see it any more.
+    Membership { project: Uuid },
+    /// Visitors of a gallery left something.
+    Feedback { share: Uuid },
+}
+
+#[derive(Deserialize)]
+struct EventData {
+    project_id: Option<Uuid>,
+    share_id: Option<Uuid>,
+    request_id: Option<Uuid>,
+    seq: Option<i64>,
+}
+
+impl HubEvent {
+    /// `None` for those of later versions.
+    fn read(name: &str, data: &[u8]) -> Option<Self> {
+        let data: EventData = serde_json::from_slice(data).ok()?;
+        Some(match name {
+            "head" | "changes" => Self::Changes {
+                project: data.project_id?,
+                last: data.seq?,
+            },
+            "file_requested" => Self::FileRequested {
+                project: data.project_id?,
+                request: data.request_id?,
+            },
+            "file_ready" => Self::FileReady {
+                project: data.project_id?,
+                request: data.request_id?,
+            },
+            "membership" => Self::Membership {
+                project: data.project_id?,
+            },
+            "feedback" => Self::Feedback {
+                share: data.share_id?,
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// An open connection on which the Hub says that something is new.
+pub struct HubEvents {
+    client: HubClient,
+    response: reqwest::Response,
+    /// What was received and not read yet.
+    text: Vec<u8>,
+    /// The kind of the event that is being received.
+    name: String,
+}
+
+/// Longest message of the Hub. They have two short values.
+const MAX_EVENT: usize = 64 * 1024;
+
+impl HubEvents {
+    /// Wait for the next event. Fails if the connection has ended. Events are lost until there is
+    /// a new one.
+    pub async fn next(&mut self) -> Result<HubEvent, HubError> {
+        loop {
+            while let Some(end) = self.text.iter().position(|byte| *byte == b'\n') {
+                let line: Vec<_> = self.text.drain(..=end).collect();
+                let line = line.trim_ascii();
+                // Others are comments, which only keep the connection open.
+                if line.is_empty() {
+                    self.name.clear();
+                } else if let Some(name) = line.strip_prefix(b"event:") {
+                    self.name = String::from_utf8_lossy(name.trim_ascii()).into_owned();
+                } else if let Some(data) = line.strip_prefix(b"data:")
+                    && let Some(event) = HubEvent::read(&self.name, data)
+                {
+                    return Ok(event);
+                }
+            }
+            if self.text.len() > MAX_EVENT {
+                return Err(HubError::Hub(TOO_MUCH.into()));
+            }
+            let chunk = self.response.chunk().await;
+            let chunk = chunk.map_err(|e| self.client.connection_error(&e))?;
+            let chunk = chunk.ok_or_else(|| self.client.disconnected())?;
+            self.text.extend_from_slice(&chunk);
+        }
+    }
+}

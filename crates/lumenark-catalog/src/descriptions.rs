@@ -57,32 +57,41 @@ impl Catalog {
     ) -> Result<(), CatalogError> {
         let tx = self.write_transaction()?;
         for (id, update) in times {
-            let details = update
-                .details
-                .as_ref()
-                .map(CaptureTimeDetails::to_json)
-                .transpose()?;
-            let changed = tx.execute(
-                "UPDATE images SET captured_at = ?1, has_capture_time = ?2,
-                     capture_time_details = ?3
-                 WHERE id = ?4",
-                params![
-                    update.time.format(CAPTURE_TIME).to_string(),
-                    update.is_known,
-                    details,
-                    id.to_string()
-                ],
-            )?;
-            if changed == 0 {
-                return Err(CatalogError::ImageNotFound(id.to_string()));
-            }
-            self.mark_description_as_own(*id)?;
+            self.write_capture_time(*id, update)?;
         }
         tx.commit()?;
         Ok(())
     }
 
-    fn write_description(
+    /// Like [`Self::set_capture_times`], as a part of another change.
+    pub(crate) fn write_capture_time(
+        &self,
+        id: ImageId,
+        update: &CaptureTimeUpdate,
+    ) -> Result<(), CatalogError> {
+        let details = update
+            .details
+            .as_ref()
+            .map(CaptureTimeDetails::to_json)
+            .transpose()?;
+        let changed = self.conn.execute(
+            "UPDATE images SET captured_at = ?1, has_capture_time = ?2,
+                 capture_time_details = ?3
+             WHERE id = ?4",
+            params![
+                update.time.format(CAPTURE_TIME).to_string(),
+                update.is_known,
+                details,
+                id.to_string()
+            ],
+        )?;
+        if changed == 0 {
+            return Err(CatalogError::ImageNotFound(id.to_string()));
+        }
+        self.mark_description_as_own(id)
+    }
+
+    pub(crate) fn write_description(
         &self,
         id: ImageId,
         description: &Description,

@@ -254,7 +254,7 @@ impl EditGraph {
     }
 
     /// A new photo that starts like this one.
-    fn at_start(&self) -> Self {
+    pub fn at_start(&self) -> Self {
         Self::starting_with(self.image_id, self.start).with_start_lens(self.start_lens.clone())
     }
 
