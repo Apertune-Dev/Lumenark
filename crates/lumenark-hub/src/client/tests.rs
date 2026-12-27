@@ -57,8 +57,10 @@ fn serve(
             if status == 0 {
                 continue;
             }
-            let length = body.len();
-            let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {length}\r\n{headers}");
+            let mut head = format!("HTTP/1.1 {status} X\r\n{headers}");
+            if !headers.contains("Content-Length") {
+                head += &format!("Content-Length: {}\r\n", body.len());
+            }
             // The client may have hung up, for example because there was too much.
             let _ = write!(stream, "{head}Connection: close\r\n\r\n{body}");
         }
@@ -399,7 +401,7 @@ fn test_projects_and_their_changes() {
     let edit = MemberRights::Edit;
     assert_eq!(rights, [edit, MemberRights::View, edit]);
 
-    let page = block_on(client.changes(id, 4)).unwrap();
+    let page = block_on(client.changes(id, 4, &mut 200)).unwrap();
     assert_eq!((page.cursor, page.has_more), (9, false));
     let [rating, removal, later] = &page.changes[..] else {
         panic!("{page:?}");
@@ -410,7 +412,7 @@ fn test_projects_and_their_changes() {
     assert!(removal.value.is_none() && removal.field.is_empty() && removal.deletes_files);
     assert_eq!((rating.kind, later.kind), (Some(SharedKind::Photo), None));
 
-    let ended = block_on(client.changes(id, 9));
+    let ended = block_on(client.changes(id, 9, &mut 200));
     assert_eq!(ended, Err(HubError::AccessEnded));
     received.recv().unwrap();
     let (line, ..) = received.recv().unwrap();
@@ -440,8 +442,7 @@ fn test_sent_changes() {
         |(change, status)| json!({"id": change.id, "status": status, "seq": 8, "message": "Bad"}),
     );
     let results = json!({"results": results.collect::<Vec<_>>(), "cursor": 8}).to_string();
-    let too_large = || (413, "", error("too_large", "Too much"));
-    let (client, received) = serve(vec![(200, "", results), too_large(), too_large()]);
+    let (client, received) = serve(vec![(200, "", results)]);
     let client = with_key(client);
     let outcomes = block_on(client.send_changes(project, 3, &changes)).unwrap();
     assert!(
@@ -474,10 +475,97 @@ fn test_sent_changes() {
         (&title["field"], &title["payload"]["value"]),
         (&json!("title"), &json!("Sea"))
     );
+}
 
-    // Too much at once: the first one shows whether it is that one.
-    let outcomes = block_on(client.send_changes(project, 3, &changes)).unwrap();
-    assert!(matches!(&outcomes[..], [(id, SharedOutcome::Refused(_))] if *id == changes[0].id));
+/// A Hub that accepts changes in requests up to a size, and hangs up at the end.
+fn serve_small(
+    changes: &[NewSharedChange],
+    answers: &[(u16, std::ops::Range<usize>)],
+) -> (HubClient, Receiver<(String, String, Value)>) {
+    let answers = answers.iter().map(|(status, range)| {
+        let results = changes[range.clone()].iter();
+        let results = results.map(|c| json!({"id": c.id, "status": "accepted", "seq": 8}));
+        let results = json!({"results": results.collect::<Vec<_>>()});
+        (*status, "", results.to_string())
+    });
+    let (client, received) = serve(answers.collect());
+    (with_key(client), received)
+}
+
+#[test]
+fn test_too_many_changes_are_sent_in_parts() {
+    let project = uuid::Uuid::new_v4();
+    let change = |text: &str| NewSharedChange {
+        id: uuid::Uuid::new_v4(),
+        record: project,
+        kind: SharedKind::MetadataField,
+        field: SharedField::Title.name(),
+        revision: 1,
+        value: Some(SharedValue::new(text)),
+        time: chrono::Utc::now(),
+    };
+    let mut changes: Vec<_> = (0..5).map(|_| change("Sea")).collect();
+    let send = |client: &HubClient, changes: &[NewSharedChange]| {
+        block_on(client.send_changes(project, 3, changes))
+    };
+    // The second one is too large, and the others are sent without it.
+    let answers = [
+        (413, 0..0),
+        (413, 0..0),
+        (413, 0..0),
+        (200, 0..1),
+        (413, 0..0),
+        (413, 0..0),
+        (200, 2..4),
+        (200, 4..5),
+    ];
+    let (client, received) = serve_small(&changes, &answers);
+    let outcomes = send(&client, &changes).unwrap();
+    let ids: Vec<_> = outcomes.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids, changes.iter().map(|c| c.id).collect::<Vec<_>>());
+    for (index, (_, outcome)) in outcomes.iter().enumerate() {
+        let is_refused = matches!(outcome, SharedOutcome::Refused(_));
+        assert_eq!(is_refused, index == 1, "{index}: {outcome:?}");
+    }
+    let counts = received.iter().take(8);
+    let counts = counts.map(|(_, _, body)| body["changes"].as_array().unwrap().len());
+    assert_eq!(counts.collect::<Vec<_>>(), [5, 3, 2, 1, 2, 1, 2, 1]);
+
+    // What was accepted before a problem is known.
+    let (client, _received) = serve_small(&changes, &[(413, 0..0), (200, 0..3), (0, 0..0)]);
+    assert_eq!(send(&client, &changes).unwrap().len(), 3);
+
+    // Others could not receive this one, so it is not even sent.
+    changes.truncate(1);
+    changes[0] = change(&"x".repeat(33 * 1024 * 1024));
+    let (client, _received) = serve_small(&changes, &[]);
+    let outcomes = send(&client, &changes).unwrap();
+    assert!(matches!(&outcomes[..], [(_, SharedOutcome::Refused(_))]));
+}
+
+#[test]
+fn test_pages_are_smaller_if_changes_are_large() {
+    let project = uuid::Uuid::new_v4();
+    // Only the length matters, because nothing of it is received.
+    let huge = "Content-Length: 99000000\r\n";
+    let page = json!({"changes": [], "cursor": 4}).to_string();
+    let too_much = || (200, huge, String::new());
+    let answers = vec![
+        too_much(),
+        too_much(),
+        (200, "", page.clone()),
+        (200, "", page),
+    ];
+    let (client, received) = serve(answers);
+    let client = with_key(client);
+    let mut limit = 200;
+    for _ in 0..2 {
+        block_on(client.changes(project, 4, &mut limit)).unwrap();
+    }
+    assert_eq!(limit, 48);
+    let lines = received.iter().take(4).map(|(line, ..)| line);
+    let limits = lines.map(|line| line.rsplit_once('=').unwrap().1.to_string());
+    assert_eq!(limits.collect::<Vec<_>>(), ["200", "50", "12", "24"]);
 }
 
 #[test]

@@ -1,30 +1,29 @@
 //! Requests for projects that several computers share.
 
-use std::time::Duration;
-
 use chrono::{DateTime, Utc};
 use lumenark_core::{
     MemberRights, NewSharedChange, SHARED_VALUE_VERSION, SharedChange, SharedKind, SharedOutcome,
     SharedValue,
 };
 use reqwest::Method;
+use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::client::{TOO_MUCH, normalize_code, shorten};
+use crate::client::{TOO_MUCH, normalize_code, shorten, time_to_send};
 use crate::{HubClient, HubError, PairingCode};
 
 /// Most changes that the Hub accepts at once.
 pub const MAX_CHANGES: usize = 500;
-/// Most bytes of changes to send at once. The Hub accepts 32 MiB, so that single ones with painted
-/// masks can be larger.
+/// Most bytes of changes to send at once. Single ones with painted masks can be larger.
 pub const MAX_CHANGE_BYTES: usize = 8 * 1024 * 1024;
-/// Changes to ask for at once. Less if they are too large.
-const PAGE: usize = 200;
-/// One change can have 32 MiB.
+/// Most bytes that the Hub accepts in a request with changes, unless it has another limit.
+const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
+/// Most changes to ask for at once. Less if they are too large.
+pub const MAX_PAGE: usize = 200;
+/// More than any single change, with everything around it.
 pub(crate) const MAX_PAGE_BYTES: usize = 64 * 1024 * 1024;
-pub(crate) const TIMEOUT: Duration = Duration::from_secs(120);
 /// Longest name of a project that the Hub accepts, in characters.
 const MAX_NAME: usize = 200;
 
@@ -333,29 +332,69 @@ impl HubClient {
         self.check(request).await
     }
 
-    /// The changes after a number.
-    pub async fn changes(&self, project: Uuid, since: i64) -> Result<ChangePage, HubError> {
-        let mut limit = PAGE;
+    /// The changes after a number. `limit` is how many to ask for, and is adapted to their size.
+    pub async fn changes(
+        &self,
+        project: Uuid,
+        since: i64,
+        limit: &mut usize,
+    ) -> Result<ChangePage, HubError> {
+        *limit = (*limit).clamp(1, MAX_PAGE);
         loop {
             let path = format!("projects/{project}/changes?since={since}&limit={limit}");
-            let request = self.with_auth(Method::GET, &path)?.timeout(TIMEOUT);
-            match self.ask_much::<Page>(request, MAX_PAGE_BYTES).await {
+            let request = self.with_auth(Method::GET, &path)?;
+            match self.ask_long::<Page>(request, MAX_PAGE_BYTES).await {
                 Ok(page) => {
+                    let has_more = page.changes.len() >= *limit;
+                    *limit = (*limit * 2).min(MAX_PAGE);
                     return Ok(ChangePage {
-                        has_more: page.changes.len() >= limit,
+                        has_more,
                         cursor: page.cursor,
                         changes: page.changes.into_iter().map(Change::read).collect(),
                     });
                 }
-                Err(HubError::Hub(text)) if text == TOO_MUCH && limit > 1 => limit /= 4,
+                Err(HubError::Hub(text)) if text == TOO_MUCH && *limit > 1 => {
+                    *limit = (*limit / 4).max(1);
+                }
                 Err(e) => return Err(e),
             }
-            limit = limit.max(1);
         }
     }
 
-    /// Send changes. `cursor` is the last one that this computer knows.
+    /// Send changes, in several parts if they are too large together. `cursor` is the last one that
+    /// this computer knows. After a problem, there are only outcomes for those before it.
     pub async fn send_changes(
+        &self,
+        project: Uuid,
+        cursor: i64,
+        changes: &[NewSharedChange],
+    ) -> Result<Vec<(Uuid, SharedOutcome)>, HubError> {
+        let mut outcomes = Vec::new();
+        let mut rest = changes;
+        let mut count = changes.len();
+        while !rest.is_empty() {
+            count = count.min(rest.len());
+            let (part, later) = rest.split_at(count);
+            match self.send_part(project, cursor, part).await {
+                Ok(new) => outcomes.extend(new),
+                Err(HubError::TooLarge) if count > 1 => {
+                    count = count.div_ceil(2);
+                    continue;
+                }
+                Err(HubError::TooLarge) => {
+                    let problem = "Too large for the Hub, or for a server in front of it";
+                    outcomes.push((part[0].id, SharedOutcome::Refused(problem.into())));
+                }
+                Err(e) if outcomes.is_empty() => return Err(e),
+                Err(_) => break,
+            }
+            rest = later;
+            count *= 2;
+        }
+        Ok(outcomes)
+    }
+
+    async fn send_part(
         &self,
         project: Uuid,
         cursor: i64,
@@ -365,24 +404,17 @@ impl HubClient {
             "base_cursor": cursor,
             "changes": changes.iter().map(change_json).collect::<Vec<_>>(),
         });
-        let request = self.with_auth(Method::POST, &format!("projects/{project}/changes"))?;
-        let pushed: Pushed = match self.ask(request.json(&body).timeout(TIMEOUT)).await {
-            // The others can be sent without the one that is too large.
-            Err(HubError::TooLarge) => {
-                let outcome = match changes {
-                    [change] => {
-                        let problem = "This change is too large for the Hub".to_string();
-                        (change.id, SharedOutcome::Refused(problem))
-                    }
-                    _ => {
-                        let first = &changes[..changes.len().min(1)];
-                        return Box::pin(self.send_changes(project, cursor, first)).await;
-                    }
-                };
-                return Ok(vec![outcome]);
-            }
-            answer => answer?,
-        };
+        let body = body.to_string();
+        if body.len() > MAX_REQUEST_BYTES {
+            // Others could not receive it, even if this Hub is configured to accept it.
+            return Err(HubError::TooLarge);
+        }
+        let request = self
+            .with_auth(Method::POST, &format!("projects/{project}/changes"))?
+            .header(CONTENT_TYPE, "application/json")
+            .timeout(time_to_send(body.len()))
+            .body(body);
+        let pushed: Pushed = self.ask(request).await?;
         let outcomes = pushed.results.into_iter().filter_map(|result| {
             let outcome = match result.status.as_str() {
                 "accepted" => SharedOutcome::Accepted(result.seq),

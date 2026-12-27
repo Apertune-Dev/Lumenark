@@ -4,11 +4,13 @@
 //! only then send. The Hub refuses a change of a value if somebody else has changed it after what
 //! this computer knows. So nobody replaces something that they have not seen.
 
+use std::collections::HashSet;
 use std::future::Future;
+use std::time::{Duration, Instant};
 
 use lumenark_catalog::{Catalog, CatalogError, ReceiveOptions, Received, ReceivedChanges};
 use lumenark_core::{MemberRights, NewSharedChange, SharedField, SharedOutcome};
-use lumenark_hub::{ChangePage, HubClient, HubError, MAX_CHANGE_BYTES, MAX_CHANGES};
+use lumenark_hub::{ChangePage, HubClient, HubError, MAX_CHANGE_BYTES, MAX_CHANGES, MAX_PAGE};
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -50,9 +52,23 @@ pub struct HubExchange<'a> {
     pub client: &'a HubClient,
     pub runtime: &'a Handle,
     pub cancel: &'a CancellationToken,
+    /// How long sending took.
+    pub sending: Duration,
+    /// How many changes to ask for at once.
+    page: usize,
 }
 
-impl HubExchange<'_> {
+impl<'a> HubExchange<'a> {
+    pub fn new(client: &'a HubClient, runtime: &'a Handle, cancel: &'a CancellationToken) -> Self {
+        Self {
+            client,
+            runtime,
+            cancel,
+            sending: Duration::ZERO,
+            page: MAX_PAGE,
+        }
+    }
+
     fn ask<T>(&self, request: impl Future<Output = Result<T, HubError>>) -> Result<T, SyncError> {
         self.runtime.block_on(async {
             tokio::select! {
@@ -65,7 +81,10 @@ impl HubExchange<'_> {
 
 impl Exchange for HubExchange<'_> {
     fn receive(&mut self, project: Uuid, since: i64) -> Result<ChangePage, SyncError> {
-        self.ask(self.client.changes(project, since))
+        let mut page = self.page;
+        let changes = self.ask(self.client.changes(project, since, &mut page));
+        self.page = page;
+        changes
     }
 
     fn send(
@@ -74,7 +93,10 @@ impl Exchange for HubExchange<'_> {
         cursor: i64,
         changes: &[NewSharedChange],
     ) -> Result<Vec<(Uuid, SharedOutcome)>, SyncError> {
-        self.ask(self.client.send_changes(project, cursor, changes))
+        let start = Instant::now();
+        let outcomes = self.ask(self.client.send_changes(project, cursor, changes));
+        self.sending += start.elapsed();
+        outcomes
     }
 
     fn rename(&mut self, project: Uuid, name: &str) {
@@ -112,6 +134,8 @@ fn exchange_all(
     report: &mut ReceivedChanges,
 ) -> Result<(), SyncError> {
     let mut overlap = if is_thorough { OVERLAP } else { 0 };
+    // If the user goes on with the same values meanwhile, only the last ones are sent later.
+    let mut sent = HashSet::new();
     loop {
         // The folder can be deleted at any time.
         let Some(shared) = catalog.shared_project(project)? else {
@@ -134,7 +158,7 @@ fn exchange_all(
             cursor = page.cursor;
         }
 
-        let changes = catalog.next_changes(project, MAX_CHANGES, MAX_CHANGE_BYTES)?;
+        let changes = catalog.next_changes(project, MAX_CHANGES, MAX_CHANGE_BYTES, &sent)?;
         if changes.is_empty() {
             catalog.mark_synced(project)?;
             return Ok(());
@@ -147,6 +171,13 @@ fn exchange_all(
             return Err(HubError::Hub("Its answer cannot be read".into()).into());
         }
         catalog.finish_sending(project, &outcomes)?;
+        let accepted = outcomes.iter().filter(|(_, outcome)| {
+            // The others are not finished.
+            matches!(outcome, SharedOutcome::Accepted(_))
+        });
+        let accepted: HashSet<_> = accepted.map(|(id, _)| *id).collect();
+        let accepted = changes.iter().filter(|c| accepted.contains(&c.id));
+        sent.extend(accepted.map(|change| (change.record, change.field.clone())));
 
         let name = SharedField::Name.name();
         let new_name = changes.iter().find(|change| change.field == name);

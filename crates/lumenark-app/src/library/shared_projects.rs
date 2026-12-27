@@ -6,12 +6,15 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use chrono::Utc;
 use eframe::egui;
 use lumenark_catalog::{
     AwaitedPhoto, Catalog, CatalogError, RemovedPhoto, SharedCounts, SharedProject,
 };
 use lumenark_core::{FolderId, ImageId, MemberRights, PhotoFilter, Place};
-use lumenark_services::{HubError, ProjectState, ProjectWatch, SyncReport, WatchStatus};
+use lumenark_services::{
+    FeedbackNews, HubError, ProjectState, ProjectWatch, SyncReport, WatchStatus,
+};
 use uuid::Uuid;
 
 use crate::app::{LumenarkApp, shared_files_path};
@@ -153,9 +156,15 @@ impl LumenarkApp {
         watch.set_editing(editing.filter(|_| is_editing));
         let status = watch.status();
         let reports: Vec<_> = std::iter::from_fn(|| watch.next_report()).collect();
+        let news = watch.take_feedback_news();
         if shared.status.as_ref() != Some(&status) {
             shared.is_loaded = false;
             shared.status = Some(status);
+        }
+        if news != FeedbackNews::default()
+            && self.library.feedback.tell(&news, self.galleries.list())
+        {
+            ctx.request_repaint();
         }
         for report in reports {
             self.show_sync_report(ctx, &report);
@@ -180,7 +189,7 @@ impl LumenarkApp {
         self.reload_conflicts();
     }
 
-    /// Start or stop syncing, depending on the settings and the projects.
+    /// Start or stop syncing, depending on the settings, the projects, and the galleries.
     fn run_project_watch(&mut self, ctx: &egui::Context) {
         let hub = self.hub_connection().and_then(Result::ok);
         let shared = &mut self.library.shared;
@@ -188,7 +197,11 @@ impl LumenarkApp {
         shared.can_share = hub.is_some() && !self.settings.collaboration.hub.is_guest;
         let hub = hub.filter(|hub| {
             let mut projects = shared.list.iter();
+            let mut galleries = self.galleries.list();
             projects.any(|project| project.server == hub.server() && !project.has_ended)
+                || galleries.any(|gallery| {
+                    gallery.server == hub.server() && gallery.can_have_feedback(Utc::now())
+                })
         });
         let running = shared.watch.as_ref().map(|running| running.server.as_str());
         if running == hub.as_ref().map(|hub| hub.server()) {

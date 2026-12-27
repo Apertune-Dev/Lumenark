@@ -318,8 +318,7 @@ fn ui_existing(ui: &mut egui::Ui, gallery: &Gallery) {
     });
     ui.weak(
         "Photos that are in this gallery already get their new picture and keep the comments. \
-         Browsers of visitors can show the old picture for some time. Titles and other metadata \
-         stay as they were published.",
+         Titles and other metadata stay as they were published.",
     );
 }
 
@@ -589,6 +588,6 @@ mod tests {
     #[test]
     fn test_estimate() {
         assert!(!estimate_text(2).contains("minutes"));
-        assert!(estimate_text(100).contains("20 minutes"));
+        assert!(estimate_text(1000).contains("3 minutes"));
     }
 }

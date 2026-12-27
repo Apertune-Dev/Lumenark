@@ -39,6 +39,9 @@ pub(super) struct Times {
     pub tick: Duration,
     /// Send changes after this time even if there are always new ones.
     longest_wait: Duration,
+    /// Longest break after sending. It is longer the longer sending took, so that not every stroke
+    /// of a large mask is sent, with all of the others before it.
+    longest_break: Duration,
     /// How often to ask while the Hub does not say when there is something new.
     without_events: Duration,
     /// How often to ask anyway, and also for changes that could have been missed.
@@ -58,6 +61,7 @@ pub(super) struct Times {
 const TIMES: Times = Times {
     tick: Duration::from_secs(1),
     longest_wait: Duration::from_secs(10),
+    longest_break: Duration::from_secs(30),
     without_events: Duration::from_secs(60),
     thorough: Duration::from_secs(10 * 60),
     retry: [Duration::from_secs(2), Duration::from_secs(60)],
@@ -96,6 +100,15 @@ pub struct WatchStatus {
     pub too_large: HashMap<Uuid, HashSet<ImageId>>,
 }
 
+/// What visitors of galleries did since the last time.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FeedbackNews {
+    /// Something could have been missed, because there was no connection.
+    pub is_unknown: bool,
+    /// Links of galleries with something new.
+    pub shares: HashSet<Uuid>,
+}
+
 /// What others changed in a project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncReport {
@@ -113,6 +126,7 @@ pub struct SyncReport {
 struct Shared {
     status: Mutex<WatchStatus>,
     editing: Mutex<Option<ImageId>>,
+    feedback: Mutex<FeedbackNews>,
     /// The user does not want to wait.
     syncs_now: AtomicBool,
 }
@@ -150,9 +164,15 @@ impl Output {
         let _ = self.reports.send(report);
         (self.on_change)();
     }
+
+    fn tell_feedback(&self, change: impl FnOnce(&mut FeedbackNews)) {
+        change(&mut lock(&self.shared.feedback));
+        (self.on_change)();
+    }
 }
 
-/// Syncs the shared projects of one catalog with one Hub until it is dropped.
+/// Syncs the shared projects of one catalog with one Hub until it is dropped. Also tells when
+/// visitors of galleries did something, because the Hub says both on the same connection.
 pub struct ProjectWatch {
     shared: Arc<Shared>,
     reports: mpsc::Receiver<SyncReport>,
@@ -240,6 +260,11 @@ impl ProjectWatch {
         self.reports.try_recv().ok()
     }
 
+    /// What visitors of galleries did since the last call.
+    pub fn take_feedback_news(&self) -> FeedbackNews {
+        std::mem::take(&mut lock(&self.shared.feedback))
+    }
+
     /// Do not replace the edits of this photo, because the user is changing it. Edits of others
     /// become a conflict meanwhile.
     pub fn set_editing(&self, photo: Option<ImageId>) {
@@ -308,6 +333,8 @@ struct ProjectSync {
     retry_at: Option<Instant>,
     /// The catalog when changes were left that could not be sent. They wait until it changes.
     left_at: Option<i64>,
+    /// Own changes are not sent before this.
+    break_until: Option<Instant>,
 }
 
 struct Worker {
@@ -491,6 +518,7 @@ impl Worker {
                 self.tell_files(FileMessage::Online);
                 self.set_problem(None, false);
                 self.want_all(projects);
+                self.output.tell_feedback(|news| news.is_unknown = true);
                 Ok(true)
             }
             Message::Offline(e @ (HubError::KeyRefused | HubError::Local(_))) => Err(e),
@@ -524,7 +552,12 @@ impl Worker {
                 self.tell_files(FileMessage::Ready(request));
                 Ok(false)
             }
-            Message::Event(HubEvent::Feedback { .. }) => Ok(false),
+            Message::Event(HubEvent::Feedback { share }) => {
+                self.output.tell_feedback(|news| {
+                    news.shares.insert(share);
+                });
+                Ok(false)
+            }
         }
     }
 
@@ -570,6 +603,7 @@ impl Worker {
             || (!is_online && is_older(sync.asked, times.without_events));
         let is_due = is_due
             || (is_settled
+                && sync.break_until.is_none_or(|time| now >= time)
                 && sync.left_at != Some(changes.version)
                 && catalog.has_unsent_changes(project.id)?);
         Ok(is_due.then_some(is_thorough))
@@ -583,11 +617,7 @@ impl Worker {
         is_thorough: bool,
     ) -> Result<(), SyncError> {
         self.set_state(id, ProjectState::Syncing);
-        let mut exchange = HubExchange {
-            client,
-            runtime: &self.runtime,
-            cancel: &self.cancel,
-        };
+        let mut exchange = HubExchange::new(client, &self.runtime, &self.cancel);
         let options = ReceiveOptions {
             files: &self.files.join(id.to_string()),
             editing: *lock(&self.output.shared.editing),
@@ -616,6 +646,7 @@ impl Worker {
         let now = Instant::now();
         let sync = self.syncs.entry(id).or_default();
         sync.asked = Some(now);
+        sync.break_until = Some(now + (exchange.sending * 4).min(self.times.longest_break));
         let e = match result {
             Ok(()) => {
                 sync.is_wanted = false;

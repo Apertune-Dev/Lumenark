@@ -83,11 +83,10 @@ The app adds the server address and stores the link in the catalog.
 
 The queue is in the catalog and survives a restart. Creating a photo is not repeatable in the Hub, so an unknown outcome
 (connection lost before the answer) can leave an entry without a picture. The app retries, and the Hub does not show
-photos without a rendition. For 429 it waits as long as the Hub says and continues, with the reason in the status bar. Until H2, a
-gallery of 100 photos takes about 20 minutes. The estimate is shown before starting.
+photos without a rendition. For 429 it waits as long as the Hub says and continues, with the reason in the status bar. An
+estimate is shown before starting if it takes longer than a minute.
 
-Publishing a photo again in the same gallery replaces its picture and keeps the feedback. Because of H6, visitors who
-saw the old one may still see it for some time, and the app says so. The format of a gallery stays the same, because the
+Publishing a photo again in the same gallery replaces its picture and keeps the feedback. The format of a gallery stays the same, because the
 Hub shows WebP first and an old one would hide a new JPEG. Title and metadata cannot be changed afterwards.
 
 ### Tables
@@ -106,8 +105,9 @@ another computer is listed with its share (`GET /shares`), but its feedback cann
 
 ### Feedback
 
-`GET /shares/{id}/contributions` returns everything of a gallery. There are no events for it, so the app asks when the
-window with the galleries is opened, and every 10 minutes while the app is in front, for galleries that have not ended.
+`GET /shares/{id}/contributions` returns everything of a gallery. The app asks when the Hub says that a
+gallery has something new, when the window with the galleries is opened, and every 10 minutes while the app is in front, for
+galleries that have not ended.
 
 Feedback is **not** written into `photo_comments`, ratings, or labels. That would send words of visitors into sidecars and
 exports. The Hub's specification calls this merging into the thread, with a mark that it came through the Hub. For the user it
