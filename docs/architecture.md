@@ -244,8 +244,8 @@ invalid frame.
 The app and the server are separate processes with the same catalog (ADR-055), and `lumenark mcp`
 starts the server from the program of the app. `History::save` fails instead of replacing edits that
 another process saved, the server reloads the library when SQLite reports other changes, and the app
-follows the audit log with `AssistantWatch`. Export/import/AI tools, HTTP
-authentication, remote confirmation, and the app-visible audit viewer are
+follows the audit log with `AssistantWatch`, and lists its entries in a window. Export/import/AI tools, HTTP
+authentication, and remote confirmation are
 follow-up phases. See `docs/mcp-server.md`, `docs/roadmap.md`, and
 `openspec/specs/mcp-server/spec.md`.
 

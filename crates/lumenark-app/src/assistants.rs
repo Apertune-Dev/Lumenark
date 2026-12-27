@@ -12,6 +12,10 @@ use lumenark_services::{AssistantWatch, ImageSession, ServiceError};
 use crate::app::LumenarkApp;
 use crate::toggle::ToggleUi as _;
 
+mod log;
+
+use log::AssistantLog;
+
 #[derive(Default)]
 pub(crate) struct Assistants {
     watch: Option<AssistantWatch>,
@@ -19,6 +23,7 @@ pub(crate) struct Assistants {
     has_other_edits: bool,
     /// Whether the settings that the user copies forbid changes.
     is_read_only: bool,
+    pub(crate) log: AssistantLog,
 }
 
 impl Assistants {
@@ -145,6 +150,11 @@ impl LumenarkApp {
             self.show_status("Copied the settings for your assistant");
         }
         ui.weak("Assistants can send what they see to their provider, also previews of photos.");
+        ui.add_space(4.0);
+        let hint = "What assistants did in this library";
+        if ui.button("Show changes…").on_hover_text(hint).clicked() {
+            self.assistants.log.open();
+        }
     }
 }
 

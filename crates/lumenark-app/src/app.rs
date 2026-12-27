@@ -673,6 +673,9 @@ impl LumenarkApp {
                     if ui.button("Import history…").clicked() {
                         self.import.history.open();
                     }
+                    if ui.button("Changes by assistants…").clicked() {
+                        self.assistants.log.open();
+                    }
                     if ui.button("Catalog backup…").clicked() {
                         self.open_backups();
                     }
@@ -956,6 +959,7 @@ impl eframe::App for LumenarkApp {
         }
         self.update_import_history(ctx);
         self.ui_import_history(ctx);
+        self.ui_assistant_log(ctx);
         self.ui_import_report(ctx);
         self.ui_backups(ctx);
         self.ui_sidecar_questions(ctx);
