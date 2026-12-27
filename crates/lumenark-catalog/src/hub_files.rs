@@ -3,6 +3,7 @@
 //! Files come from other computers through the Hub. `lumenark-services` transfers them.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use lumenark_core::{ImageFormat, ImageId, ImageRef, SharedFileKind};
@@ -73,6 +74,15 @@ pub struct SharedPhotoFile {
     pub has_agreed_edits: bool,
 }
 
+/// A photo that came from others, with its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceivedPhoto {
+    pub image: ImageId,
+    pub record: Uuid,
+    /// Where the original is, or would be.
+    pub path: PathBuf,
+}
+
 /// Previews show the edits up to the last change that the Hub had numbered.
 const AWAITED: &str = "
     SELECT i.image_id, i.project_id, i.record_id, i.preview_seq, COALESCE(r.seq, 0),
@@ -117,6 +127,46 @@ impl Catalog {
                 ..photo
             };
             photos.insert(image, photo);
+        }
+        Ok(photos)
+    }
+
+    /// Photos of a project that came from others. Not those that the user had already, and not those
+    /// that another shared project has as well.
+    pub fn received_photos(&self, project: Uuid) -> Result<Vec<ReceivedPhoto>, CatalogError> {
+        self.received(project, "AND (NOT is_removed OR removed_by IS NOT NULL)")
+    }
+
+    pub(crate) fn received(
+        &self,
+        project: Uuid,
+        filter: &str,
+    ) -> Result<Vec<ReceivedPhoto>, CatalogError> {
+        let sql = format!(
+            "SELECT i.image_id, i.record_id, path FROM hub_items i
+             JOIN images ON images.id = i.image_id
+             WHERE i.project_id = ?1 AND file != 'own' {filter}
+                 AND NOT EXISTS (SELECT 1 FROM hub_items o JOIN hub_projects p ON p.id = o.project_id
+                     WHERE o.image_id = i.image_id AND o.project_id != i.project_id
+                         AND NOT o.is_removed AND NOT has_ended)
+             ORDER BY path, variant"
+        );
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let rows = statement.query_map([project.to_string()], |row| {
+            Ok((
+                image_id(&row.get::<_, String>(0)?)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut photos = Vec::new();
+        for row in rows {
+            let (image, record, path) = row?;
+            photos.push(ReceivedPhoto {
+                image,
+                record: parse_id(&record)?,
+                path: path.into(),
+            });
         }
         Ok(photos)
     }

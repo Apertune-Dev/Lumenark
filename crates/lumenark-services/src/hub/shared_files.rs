@@ -453,6 +453,7 @@ impl FileWorker {
                 has_folders: false,
             },
             has_ended: false,
+            deleted: Vec::new(),
             is_files: true,
         });
         Ok(())
@@ -516,7 +517,11 @@ impl FileWorker {
 fn is_about_one(e: &HubError) -> bool {
     matches!(
         e,
-        HubError::NotFound | HubError::AccessEnded | HubError::Refused(_) | HubError::TooLarge
+        HubError::NotFound
+            | HubError::AccessEnded
+            | HubError::NotAllowed
+            | HubError::Refused(_)
+            | HubError::TooLarge
     )
 }
 

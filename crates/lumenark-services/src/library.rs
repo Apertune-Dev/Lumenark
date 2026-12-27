@@ -53,6 +53,7 @@ pub use similar_photos::{
     FoundSimilar, SimilarGroup, SimilarNewPhoto, SimilarPhoto, find_similar_photos,
 };
 pub use steps::UndoneStep;
+pub(crate) use trash::move_units_to_trash;
 pub use trash::{SystemTrash, TrashFailure, TrashMover, TrashReport};
 
 /// Everything in the catalog except for edits, kept in memory to show it quickly.

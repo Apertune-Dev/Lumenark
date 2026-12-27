@@ -17,6 +17,8 @@ struct FakeHub {
     name: String,
     /// Do what is asked, but hang up instead of answering a setup.
     loses_answers: bool,
+    /// Whether somebody joined with an invitation.
+    has_guest: bool,
     requests: Vec<String>,
 }
 
@@ -45,7 +47,28 @@ impl FakeHub {
                 let answer = json!({"key_id": id, "recovery_code": "RECOVERY"});
                 (!self.loses_answers).then_some((200, answer))
             }
+            "POST /api/v1/projects/invitations/join" => {
+                if text("code") != "G00D" {
+                    return error(403, "invalid_code");
+                }
+                let id = Uuid::new_v4();
+                self.computers.push((text("api_key"), text("label"), id));
+                self.name = text("display_name");
+                self.has_guest = true;
+                let answer = json!({"key_id": id, "project_id": Uuid::nil()});
+                (!self.loses_answers).then_some((200, answer))
+            }
             _ if !is_known => error(401, "unauthorized"),
+            "GET /api/v1/projects" => Some((
+                200,
+                json!([{"id": Uuid::nil(), "name": "Trip", "role": "view",
+                        "original_sync_enabled": true}]),
+            )),
+            _ if line.starts_with("GET /api/v1/audit") && self.has_guest => error(403, "forbidden"),
+            _ if line.starts_with("GET /api/v1/audit") => Some((200, json!([]))),
+            "DELETE /api/v1/projects/00000000-0000-0000-0000-000000000000/membership" => {
+                error(403, "membership_ended")
+            }
             "GET /api/v1/keys" => {
                 let computers = self.computers.iter().map(|(_, label, id)| {
                     json!({"id": id, "label": label, "created_at": "2026-12-27T10:00:00Z"})
@@ -262,4 +285,39 @@ fn test_own_key_is_only_guessed_if_it_is_clear() {
     assert_eq!(find_own_key(&computers, "Laptop", None), None);
     let known = Some(computers[2].id);
     assert_eq!(find_own_key(&computers, "Laptop", known), known);
+}
+
+#[test]
+fn test_joining_with_an_invitation() {
+    for loses_answers in [false, true] {
+        let (hub, address) = start();
+        let guest = computer(&address);
+        let join = |code: &str| {
+            let setup = HubSetup::Join { code: code.into() };
+            block_on(guest.set_up(setup, "Laptop", "Ben"))
+        };
+        assert!(matches!(join("BAD"), Err(HubError::InvalidCode)));
+
+        hub.lock().unwrap().loses_answers = loses_answers;
+        let mut joined = join("G00D");
+        if loses_answers {
+            // Trying again finds out that it worked.
+            assert!(joined.is_err());
+            joined = join("G00D");
+        }
+        let joined = joined.unwrap();
+        assert!(!joined.status.is_hub_owner);
+        assert_eq!(joined.recovery_code, None);
+        assert_eq!(joined.projects[0].name, "Trip");
+        assert_eq!(joined.projects[0].rights, MemberRights::View);
+        assert_eq!(hub.lock().unwrap().name, "Ben");
+        assert_eq!(hub.lock().unwrap().computers.len(), 1);
+
+        let HubCheck::Connected(status) = block_on(guest.check()).unwrap() else {
+            panic!("not connected");
+        };
+        assert!(!status.is_hub_owner);
+        // Already removed by the owner.
+        block_on(guest.leave_project(Uuid::nil())).unwrap();
+    }
 }

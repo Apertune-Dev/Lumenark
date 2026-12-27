@@ -19,4 +19,6 @@ pub use files::{FileRequests, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, OpenFileRequest
 pub use gallery::{
     CreatedShare, MAX_PICTURE_BYTES, NewPhoto, NewShare, PictureFormat, Share, SharePicture,
 };
-pub use project::{ChangePage, HubEvent, HubEvents, HubProject, MAX_CHANGE_BYTES, MAX_CHANGES};
+pub use project::{
+    ChangePage, HubEvent, HubEvents, HubMember, HubProject, MAX_CHANGE_BYTES, MAX_CHANGES,
+};

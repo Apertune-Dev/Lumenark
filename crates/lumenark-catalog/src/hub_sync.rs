@@ -16,7 +16,8 @@ use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use lumenark_core::{
-    ImageId, NewSharedChange, SharedChange, SharedField, SharedKind, SharedOutcome, SharedValue,
+    ImageId, MemberRights, NewSharedChange, SharedChange, SharedField, SharedKind, SharedOutcome,
+    SharedValue,
 };
 use rusqlite::{OptionalExtension, params, params_from_iter};
 use serde::Deserialize;
@@ -24,6 +25,7 @@ use uuid::Uuid;
 
 use crate::error::CatalogError;
 use crate::galleries::{parse_id, time};
+use crate::hub_files::ReceivedPhoto;
 use crate::hub_values::{Applied, FolderValue};
 use crate::store::{Catalog, image_id};
 use crate::tree::FOLDERS;
@@ -251,6 +253,7 @@ impl Catalog {
         drop(statement);
         let sql = "UPDATE hub_items SET values_before = NULL WHERE image_id = ?1";
         tx.execute(sql, [image.to_string()])?;
+        self.keep_file(image)?;
         tx.commit()?;
         Ok(())
     }
@@ -266,14 +269,14 @@ impl Catalog {
     }
 
     /// Put everything into the outbox that the user changed. Needs a transaction.
-    fn collect(&self, project: Uuid) -> Result<(), CatalogError> {
+    pub(crate) fn collect(&self, project: Uuid) -> Result<(), CatalogError> {
         let Some(shared) = self.shared_project(project)? else {
             return Ok(());
         };
         let id = project.to_string();
         let sql = "UPDATE hub_projects SET is_dirty = 0 WHERE id = ?1 AND is_dirty";
         if self.conn.execute(sql, [&id])? > 0 {
-            self.collect_items(project, shared.folder.0)?;
+            self.collect_items(project, shared.folder.0, shared.rights)?;
         }
         let sql = "UPDATE hub_items SET is_dirty = 0 WHERE project_id = ?1 AND is_dirty
                    RETURNING record_id, folder_id IS NULL";
@@ -287,14 +290,19 @@ impl Catalog {
         for (_, record) in records {
             let record = parse_id(&record)?;
             if let Some(item) = self.item(project, record)? {
-                self.collect_values(project, &item)?;
+                self.collect_values(project, &item, shared.rights)?;
             }
         }
         Ok(())
     }
 
     /// Find photos and folders that were added to a project or removed from it.
-    fn collect_items(&self, project: Uuid, root: i64) -> Result<(), CatalogError> {
+    fn collect_items(
+        &self,
+        project: Uuid,
+        root: i64,
+        rights: MemberRights,
+    ) -> Result<(), CatalogError> {
         let folders = self.folders_of_project(root)?;
         let photos = self.photos_in(&folders)?;
         let mut new_folders: BTreeSet<_> = folders.into_iter().collect();
@@ -329,6 +337,9 @@ impl Catalog {
             let ids = [project.to_string(), item.record.to_string()];
             self.conn.execute(&sql, ids)?;
         }
+        if !rights.may_change_all() {
+            return Ok(());
+        }
         for folder in new_folders {
             self.insert_item(project, Uuid::new_v4(), None, Some(folder), "own")?;
         }
@@ -341,7 +352,7 @@ impl Catalog {
     }
 
     /// The virtual folders of a project and the project itself, without smart folders.
-    fn folders_of_project(&self, root: i64) -> Result<Vec<i64>, CatalogError> {
+    pub(crate) fn folders_of_project(&self, root: i64) -> Result<Vec<i64>, CatalogError> {
         let mut statement = self.conn.prepare_cached(
             "WITH RECURSIVE tree (id) AS (
                  SELECT ?1
@@ -353,7 +364,15 @@ impl Catalog {
         Ok(ids.collect::<Result<_, _>>()?)
     }
 
-    fn collect_values(&self, project: Uuid, item: &Item) -> Result<(), CatalogError> {
+    fn collect_values(
+        &self,
+        project: Uuid,
+        item: &Item,
+        rights: MemberRights,
+    ) -> Result<(), CatalogError> {
+        let collect_value = |record, field: &SharedField, value, kind| {
+            self.collect_value(project, record, field, value, kind, rights)
+        };
         if item.removed_by.is_some() {
             return Ok(());
         }
@@ -362,7 +381,7 @@ impl Catalog {
         if item.folder.is_some() {
             let field = folder_field(project, record);
             let value = self.folder_value(project, item)?;
-            return self.collect_value(project, record, &field, value, SharedKind::Project);
+            return collect_value(record, &field, value, SharedKind::Project);
         }
         if item.is_removed {
             // Nobody needs its other values any more.
@@ -370,7 +389,7 @@ impl Catalog {
                 self.forget_changes(project, record, field)?;
             }
             let field = SharedField::Record;
-            return self.collect_value(project, record, &field, None, SharedKind::Photo);
+            return collect_value(record, &field, None, SharedKind::Photo);
         }
         let Some(image) = item.image else {
             return Ok(());
@@ -385,7 +404,7 @@ impl Catalog {
         fields.extend(known.into_iter().filter(is_gone));
         for field in fields {
             let value = self.photo_value(project, &photo, &field)?;
-            self.collect_value(project, record, &field, value, field.kind())?;
+            collect_value(record, &field, value, field.kind())?;
         }
         Ok(())
     }
@@ -397,6 +416,7 @@ impl Catalog {
         field: &SharedField,
         value: Option<SharedValue>,
         kind: SharedKind,
+        rights: MemberRights,
     ) -> Result<(), CatalogError> {
         let digest = field.digest(value.as_ref());
         let agreed = self.agreed(project, record, field)?;
@@ -433,7 +453,9 @@ impl Catalog {
             }
             None => {}
         }
-        if is_same {
+        // The user cannot do what the Hub would refuse. So this is something that only affects this
+        // computer, for example that a keyword has another name, or that the photo was removed.
+        if is_same || !rights.may_change(kind) {
             return Ok(());
         }
         let mut statement = self.conn.prepare_cached(
@@ -598,7 +620,11 @@ impl Catalog {
         let is_editing = *field == SharedField::Edits && options.editing == Some(image);
         let is_unchanged = mine == agreed.applied && !is_editing;
         let is_merged = matches!(field, SharedField::Comment(_));
-        if !is_unchanged && !is_merged && !field.is_presence() {
+        if !is_unchanged
+            && !is_merged
+            && !field.is_presence()
+            && (is_editing || self.can_send(project, record, field)?)
+        {
             agreed.applied = theirs;
             self.set_agreed(project, record, field, &agreed)?;
             self.forget_changes(project, record, field)?;
@@ -641,6 +667,23 @@ impl Catalog {
         Ok(())
     }
 
+    /// Whether what the user has for a value will be sent, or the Hub has refused it.
+    fn can_send(
+        &self,
+        project: Uuid,
+        record: Uuid,
+        field: &SharedField,
+    ) -> Result<bool, CatalogError> {
+        let shared = self.shared_project(project)?;
+        if shared.is_none_or(|shared| shared.rights.may_change(field.kind())) {
+            return Ok(true);
+        }
+        let sql = "SELECT 1 FROM hub_outbox
+                   WHERE project_id = ?1 AND record_id = ?2 AND field = ?3";
+        let ids = [project.to_string(), record.to_string(), field.name()];
+        Ok(self.conn.prepare_cached(sql)?.exists(ids)?)
+    }
+
     /// Somebody added or removed a photo.
     fn receive_photo(
         &self,
@@ -653,6 +696,7 @@ impl Catalog {
     ) -> Result<(), CatalogError> {
         let (record, field) = (change.record, SharedField::Record);
         agreed.applied.clone_from(&agreed.digest);
+        let has_unsent = self.has_unsent_values(project, record)?;
         self.forget_changes(project, record, &field)?;
         let Some(value) = &change.value else {
             self.set_agreed(project, record, &field, &agreed)?;
@@ -661,6 +705,13 @@ impl Catalog {
             };
             if let Some(image) = item.image.filter(|_| !item.is_removed) {
                 self.reset_photo(project, &item, image, &change.author)?;
+                if change.deletes_files && !has_unsent && options.editing != Some(image) {
+                    self.conn.execute(
+                        "UPDATE hub_items SET deletes_files = 1
+                         WHERE project_id = ?1 AND record_id = ?2 AND file != 'own'",
+                        [project.to_string(), record.to_string()],
+                    )?;
+                }
                 report.images.insert(image.0);
             }
             return Ok(());
@@ -676,10 +727,9 @@ impl Catalog {
             report.images.extend(removed.image.map(|image| image.0));
             return Ok(());
         }
-        let Some((image, has_file)) = self.insert_shared_photo(value, options.files)? else {
+        let Some((image, file)) = self.insert_shared_photo(value, options.files)? else {
             return self.set_waiting(project, change, &field.name());
         };
-        let file = if has_file { "own" } else { "missing" };
         self.insert_item(project, record, Some(image), None, file)?;
         self.set_agreed(project, record, &field, &agreed)?;
         report.images.insert(image.0);
@@ -688,6 +738,82 @@ impl Catalog {
             Some(item) => self.agree_with_all(project, &item),
             None => Ok(()),
         }
+    }
+
+    /// Whether the user has changed something about a photo that the others do not know.
+    fn has_unsent_values(&self, project: Uuid, record: Uuid) -> Result<bool, CatalogError> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM hub_outbox
+                                  WHERE project_id = ?1 AND record_id = ?2)
+                       OR EXISTS (SELECT 1 FROM hub_conflicts
+                                  WHERE project_id = ?1 AND record_id = ?2)";
+        let ids = [project.to_string(), record.to_string()];
+        let mut statement = self.conn.prepare_cached(sql)?;
+        Ok(statement.query_row(ids, |row| row.get(0))?)
+    }
+
+    /// Photos with received files that somebody removed for everyone. Not those that the user has
+    /// changed since then, which stay from now on.
+    pub fn photos_to_delete(&self, project: Uuid) -> Result<Vec<ReceivedPhoto>, CatalogError> {
+        let tx = self.write_transaction()?;
+        let marked = self.received(project, "AND deletes_files AND removed_by IS NOT NULL")?;
+        let mut photos = Vec::new();
+        for photo in marked {
+            if self.is_as_agreed(project, &photo)? {
+                photos.push(photo);
+            } else {
+                self.keep_file(photo.image)?;
+            }
+        }
+        tx.commit()?;
+        Ok(photos)
+    }
+
+    /// Whether the user has not changed a photo since it was removed.
+    fn is_as_agreed(&self, project: Uuid, photo: &ReceivedPhoto) -> Result<bool, CatalogError> {
+        let mut fields = self.photo_fields(project, photo.image)?;
+        fields.extend(self.known_fields(project, photo.record)?);
+        let image = self.image(photo.image)?;
+        for field in fields {
+            if matches!(field, SharedField::Record | SharedField::InFolder(_)) {
+                continue;
+            }
+            let agreed = self.agreed(project, photo.record, &field)?;
+            let value = self.photo_value(project, &image, &field)?;
+            if agreed.waiting.is_none() && field.digest(value.as_ref()) != agreed.applied {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Do not delete the file of a photo any more that somebody else removed.
+    fn keep_file(&self, image: ImageId) -> Result<(), CatalogError> {
+        let sql = "UPDATE hub_items SET deletes_files = 0 WHERE image_id = ?1";
+        self.conn.execute(sql, [image.to_string()])?;
+        Ok(())
+    }
+
+    /// Changes that the Hub refused stay on this computer, and are not tried again.
+    pub fn keep_refused_here(&self, project: Uuid) -> Result<(), CatalogError> {
+        let tx = self.write_transaction()?;
+        let sql = "DELETE FROM hub_outbox WHERE project_id = ?1 AND problem IS NOT NULL
+                   RETURNING record_id, field, digest";
+        let mut statement = tx.prepare(sql)?;
+        let rows = statement.query_map([project.to_string()], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        for row in rows.collect::<Result<Vec<_>, _>>()? {
+            let (record, field, digest): (String, String, Option<String>) = row;
+            if let Some(field) = SharedField::from_name(&field) {
+                let record = parse_id(&record)?;
+                let mut agreed = self.agreed(project, record, &field)?;
+                agreed.applied = digest;
+                self.set_agreed(project, record, &field, &agreed)?;
+            }
+        }
+        drop(statement);
+        tx.commit()?;
+        Ok(())
     }
 
     /// A photo with this file that somebody else removed, and that is still here.

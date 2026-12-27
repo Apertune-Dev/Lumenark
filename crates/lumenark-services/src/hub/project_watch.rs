@@ -6,14 +6,17 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use lumenark_catalog::{Catalog, CatalogError, ReceiveOptions, ReceivedChanges, SharedProject};
+use lumenark_catalog::{
+    Catalog, CatalogError, ReceiveOptions, ReceivedChanges, SharedProject, SharedSettings,
+};
 use lumenark_core::ImageId;
-use lumenark_hub::{HubClient, HubError, HubEvent};
+use lumenark_hub::{HubClient, HubError, HubEvent, HubProject};
 use lumenark_image::Renderer;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -22,9 +25,11 @@ use tracing::{debug, warn};
 use uuid::Uuid;
 
 use super::connection::HubConnection;
+use super::received_files::{DeletedPhotos, delete_received};
 use super::shared_files::{FileMessage, FileState, FileWorker};
 use super::sync::{HubExchange, SyncError, sync_project};
 use crate::error::ServiceError;
+use crate::library::{SystemTrash, TrashMover};
 
 /// How the thread waits. Tests are faster.
 #[derive(Clone, Copy)]
@@ -85,6 +90,8 @@ pub struct WatchStatus {
     pub has_stopped: bool,
     /// Why files that others sent cannot be stored.
     pub file_problem: Option<String>,
+    /// Why files that somebody removed for everyone are not in the trash, by project.
+    pub trash_problems: HashMap<Uuid, String>,
     /// Photos by project whose files the Hub does not take.
     pub too_large: HashMap<Uuid, HashSet<ImageId>>,
 }
@@ -98,12 +105,16 @@ pub struct SyncReport {
     pub has_ended: bool,
     /// Whether files of the photos arrived, and not changes.
     pub is_files: bool,
+    /// Received photos that somebody else has removed for everyone, also here.
+    pub deleted: Vec<ImageId>,
 }
 
 #[derive(Default)]
 struct Shared {
     status: Mutex<WatchStatus>,
     editing: Mutex<Option<ImageId>>,
+    /// The user does not want to wait.
+    syncs_now: AtomicBool,
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -160,8 +171,9 @@ impl ProjectWatch {
         runtime: Handle,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, ServiceError> {
+        let extras = (TIMES, Box::new(SystemTrash) as Box<_>);
         Self::start_with(
-            catalog, connection, files, renderer, runtime, on_change, TIMES,
+            catalog, connection, files, renderer, runtime, on_change, extras,
         )
     }
 
@@ -172,7 +184,7 @@ impl ProjectWatch {
         renderer: Arc<Renderer>,
         runtime: Handle,
         on_change: impl Fn() + Send + Sync + 'static,
-        times: Times,
+        (times, trash): (Times, Box<dyn TrashMover + Send>),
     ) -> Result<Self, ServiceError> {
         let path = catalog.path().to_path_buf();
         let shared = Arc::new(Shared::default());
@@ -191,9 +203,11 @@ impl ProjectWatch {
             times,
             output,
             renderer,
+            trash,
             file_messages: None,
             syncs: HashMap::new(),
             is_online: false,
+            asks_for_rights: true,
             pause: Pause::default(),
         };
         let work = move || {
@@ -230,6 +244,11 @@ impl ProjectWatch {
     /// become a conflict meanwhile.
     pub fn set_editing(&self, photo: Option<ImageId>) {
         *lock(&self.shared.editing) = photo;
+    }
+
+    /// Ask the Hub about all projects now, also after problems.
+    pub fn sync_now(&self) {
+        self.shared.syncs_now.store(true, Ordering::Relaxed);
     }
 }
 
@@ -299,11 +318,14 @@ struct Worker {
     times: Times,
     output: Output,
     renderer: Arc<Renderer>,
+    trash: Box<dyn TrashMover + Send>,
     /// To the thread for files.
     file_messages: Option<UnboundedSender<FileMessage>>,
     syncs: HashMap<Uuid, ProjectSync>,
     /// Whether the Hub says when there is something new.
     is_online: bool,
+    /// Whether the user could have other rights than the catalog says.
+    asks_for_rights: bool,
     pause: Pause,
 }
 
@@ -424,15 +446,19 @@ impl Worker {
             .collect();
         let known: HashSet<_> = projects.iter().map(|project| project.id).collect();
         self.syncs.retain(|id, _| known.contains(id));
-        let mut asks_for_rights = false;
         for message in messages {
-            asks_for_rights |= self.handle(message, &projects)?;
+            self.asks_for_rights |= self.handle(message, &projects)?;
+        }
+        if self.output.shared.syncs_now.swap(false, Ordering::Relaxed) {
+            self.want_all(&projects);
+            self.asks_for_rights = true;
         }
         if projects.is_empty() || self.pause.is_active() {
             return Ok(());
         }
-        if asks_for_rights {
+        if self.asks_for_rights {
             self.update_rights(catalog, client, &projects)?;
+            self.asks_for_rights = false;
         }
         let is_settled = changes.check(catalog, &self.times)?;
         for project in &projects {
@@ -446,21 +472,25 @@ impl Worker {
         Ok(())
     }
 
+    fn want_all(&mut self, projects: &[SharedProject]) {
+        self.pause = Pause::default();
+        for project in projects {
+            let sync = self.syncs.entry(project.id).or_default();
+            // What was missed could be anything.
+            sync.is_wanted = true;
+            sync.thorough = None;
+            sync.retry_at = None;
+        }
+    }
+
     /// Returns whether the user could have other rights.
     fn handle(&mut self, message: Message, projects: &[SharedProject]) -> Result<bool, HubError> {
         match message {
             Message::Online => {
                 self.is_online = true;
                 self.tell_files(FileMessage::Online);
-                self.pause = Pause::default();
                 self.set_problem(None, false);
-                for project in projects {
-                    let sync = self.syncs.entry(project.id).or_default();
-                    // What was missed could be anything.
-                    sync.is_wanted = true;
-                    sync.thorough = None;
-                    sync.retry_at = None;
-                }
+                self.want_all(projects);
                 Ok(true)
             }
             Message::Offline(e @ (HubError::KeyRefused | HubError::Local(_))) => Err(e),
@@ -508,11 +538,9 @@ impl Worker {
         let answer = self.runtime.block_on(request);
         for new in answer.ok_or(SyncError::Cancelled)?? {
             let known = projects.iter().find(|project| project.id == new.id);
-            let has_changed = known.is_some_and(|known| {
-                (known.rights, known.has_originals) != (new.rights, new.has_originals)
-            });
-            if has_changed {
-                catalog.update_shared_project(new.id, new.rights, new.has_originals)?;
+            let settings = shared_settings(&new);
+            if known.is_some_and(|known| known.settings() != settings) {
+                catalog.update_shared_project(new.id, settings)?;
             }
         }
         // A project that is not listed is asked for, because only that answer is a proof.
@@ -580,6 +608,7 @@ impl Worker {
                 changes,
                 has_ended,
                 is_files: false,
+                deleted: Vec::new(),
             };
             self.output.report(report);
             self.tell_files(FileMessage::Look);
@@ -598,6 +627,7 @@ impl Worker {
                 self.pause = Pause::default();
                 self.tell_files(FileMessage::Synced);
                 self.set_state(id, ProjectState::Synced);
+                self.delete_removed(catalog, id)?;
                 // Without events, this is the only sign that the Hub is there again.
                 self.set_problem(None, false);
                 return Ok(());
@@ -609,7 +639,8 @@ impl Worker {
             return Ok(());
         }
         let is_about_project = match &e {
-            SyncError::Catalog(_) | SyncError::Hub(HubError::NotFound | HubError::Refused(_)) => {
+            SyncError::Catalog(_)
+            | SyncError::Hub(HubError::NotFound | HubError::NotAllowed | HubError::Refused(_)) => {
                 true
             }
             SyncError::Hub(_) | SyncError::Cancelled => false,
@@ -622,6 +653,35 @@ impl Worker {
         sync.retry_at = Some(now + longer_wait(&self.times, sync.failures));
         sync.failures += 1;
         self.set_state(id, ProjectState::Failed(e.to_string()));
+        Ok(())
+    }
+
+    /// Move files to the trash that somebody else has removed for everyone.
+    fn delete_removed(&self, catalog: &Catalog, id: Uuid) -> Result<(), SyncError> {
+        let mut photos = catalog.photos_to_delete(id)?;
+        let editing = *lock(&self.output.shared.editing);
+        photos.retain(|photo| Some(photo.image) != editing);
+        let result = delete_received(catalog, &self.files, id, &photos, &*self.trash);
+        let deleted = result.unwrap_or_else(|e| DeletedPhotos {
+            problem: Some(e.to_string()),
+            ..DeletedPhotos::default()
+        });
+        self.output.change_status(|status| {
+            // The photos stay in the library, and this is tried again.
+            match deleted.problem {
+                Some(problem) => status.trash_problems.insert(id, problem),
+                None => status.trash_problems.remove(&id),
+            };
+        });
+        if !deleted.photos.is_empty() {
+            self.output.report(SyncReport {
+                project: id,
+                changes: ReceivedChanges::default(),
+                has_ended: false,
+                is_files: false,
+                deleted: deleted.photos,
+            });
+        }
         Ok(())
     }
 
@@ -641,6 +701,15 @@ impl Worker {
     fn stop_with(&self, e: HubError) {
         warn!(error = %e, "Shared projects are not synced any more");
         self.set_problem(Some(e), true);
+    }
+}
+
+/// What the Hub says about a project, for the catalog.
+pub fn shared_settings(project: &HubProject) -> SharedSettings {
+    SharedSettings {
+        rights: project.rights,
+        has_originals: project.has_originals,
+        deletes_files: project.deletes_files,
     }
 }
 

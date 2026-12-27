@@ -53,7 +53,7 @@ pub struct Computer {
     pub revoked: bool,
 }
 
-/// Adds another computer of the same person.
+/// Adds another computer of the same person, or somebody else to a project.
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct PairingCode {
     pub code: String,
@@ -149,6 +149,30 @@ impl HubClient {
         self.redeem("recover", computer, code).await
     }
 
+    /// Become a new user of the Hub with an invitation to a project. `name` is what others see.
+    /// Returns the ID of the key.
+    pub async fn join(&self, computer: &str, code: &str, name: &str) -> Result<Uuid, HubError> {
+        let body = json!({
+            "api_key": self.key()?.expose(),
+            "label": computer,
+            "code": normalize_code(code),
+            "display_name": clean_name(name),
+        });
+        let request = self.request(Method::POST, "projects/invitations/join");
+        let joined = self.ask::<KeyId>(request.json(&body)).await?;
+        Ok(joined.key_id)
+    }
+
+    /// Whether the user is the owner of the Hub. Only they can create projects and galleries.
+    pub async fn is_hub_owner(&self) -> Result<bool, HubError> {
+        // The Hub does not say it in any other way.
+        match self.stream(self.with_auth(Method::GET, "audit")?).await {
+            Ok(_) => Ok(true),
+            Err(HubError::NotAllowed) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     async fn redeem(&self, path: &str, computer: &str, code: &str) -> Result<Uuid, HubError> {
         let code = normalize_code(code);
         let body = json!({"api_key": self.key()?.expose(), "label": computer, "code": code});
@@ -176,8 +200,7 @@ impl HubClient {
 
     /// Change the name that others see for this person.
     pub async fn set_name(&self, name: &str) -> Result<(), HubError> {
-        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-        let body = json!({"display_name": shorten(&name, MAX_NAME)});
+        let body = json!({"display_name": clean_name(name)});
         let request = self.with_auth(Method::PATCH, "identity/display-name")?;
         self.check(request.json(&body)).await
     }
@@ -336,6 +359,7 @@ impl HubClient {
             (_, "membership_ended") => HubError::AccessEnded,
             (_, "already_enrolled") => HubError::AlreadySetUp,
             (_, "invalid_code") => HubError::InvalidCode,
+            (_, "forbidden") => HubError::NotAllowed,
             (status, _) => {
                 let mut text = message.to_string();
                 if let Some(key) = &self.key {
@@ -380,7 +404,13 @@ fn is_certificate_error(e: &reqwest::Error) -> bool {
 
 /// The Hub compares codes as they are. People write them with spaces, in lower case, and with
 /// letters that look like digits (Crockford's Base32 has no I, L, or O).
-fn normalize_code(code: &str) -> String {
+/// The name of a user as the Hub accepts it.
+fn clean_name(name: &str) -> String {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    shorten(&name, MAX_NAME)
+}
+
+pub(crate) fn normalize_code(code: &str) -> String {
     let letters = code.chars().filter(char::is_ascii_alphanumeric);
     letters
         .map(|c| match c.to_ascii_uppercase() {

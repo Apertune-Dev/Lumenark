@@ -561,3 +561,93 @@ fn test_files_of_shared_projects() {
     assert!(matches!(result, Err(HubError::Hub(_))));
     assert_eq!(block_on(client.cancel_file_request(id)), Ok(()));
 }
+
+#[test]
+fn test_invitations_and_members() {
+    let id: uuid::Uuid = ID.parse().unwrap();
+    let other = "99999999-2222-4333-8444-555555555555";
+    let member = |key: &str, name: &str| {
+        json!({"key_id": key, "user_id": ID, "key_label": "Laptop", "display_name": name,
+               "role": "comment+rate", "added_at": "2026-12-27T10:00:00Z"})
+    };
+    let project = json!({"id": ID, "name": "Trip", "role": "edit", "original_sync_enabled": false,
+                         "propagate_file_deletion": true});
+    let (client, received) = serve(vec![
+        (
+            201,
+            "",
+            json!({"code": "ABCD", "expires_in_seconds": 900}).to_string(),
+        ),
+        (201, "", json!({"key_id": ID, "project_id": ID}).to_string()),
+        (200, "", json!({"project_id": ID}).to_string()),
+        (
+            200,
+            "",
+            json!([member(other, " "), member(ID, "Ben")]).to_string(),
+        ),
+        (204, "", String::new()),
+        (204, "", String::new()),
+        (204, "", String::new()),
+        (200, "", project.to_string()),
+        (204, "", String::new()),
+        (403, "", error("invalid_code", "expired")),
+        (403, "", error("forbidden", "hub owner only")),
+        (200, "", "[]".into()),
+    ]);
+    let client = with_key(client);
+    let next = || {
+        let (line, headers, body) = received.recv().unwrap();
+        (line, headers.contains("authorization:"), body)
+    };
+
+    let code = block_on(client.invite(id, MemberRights::CommentAndRate)).unwrap();
+    assert_eq!((code.code.as_str(), code.expires_in_seconds), ("ABCD", 900));
+    let (line, _, body) = next();
+    assert_eq!(line, format!("POST /api/v1/projects/{ID}/invite-codes"));
+    assert_eq!(body, json!({"role": "comment+rate"}));
+
+    // The key is only in the content, because the Hub does not know it yet.
+    let key = block_on(client.join("Laptop", "ab-cd o", " Ben \n B ")).unwrap();
+    assert_eq!(key, id);
+    let (line, has_key, body) = next();
+    assert_eq!(line, "POST /api/v1/projects/invitations/join");
+    assert!(!has_key);
+    assert_eq!(
+        body,
+        json!({"api_key": KEY, "label": "Laptop", "code": "ABCD0", "display_name": "Ben B"})
+    );
+
+    assert_eq!(block_on(client.accept_invitation("ab cd")), Ok(id));
+    let (line, has_key, body) = next();
+    assert_eq!(line, "POST /api/v1/projects/invitations/redeem");
+    assert!(has_key && body == json!({"code": "ABCD"}));
+
+    // Two computers of the same person.
+    let members = block_on(client.members(id)).unwrap();
+    let [found] = &members[..] else {
+        panic!("{members:?}");
+    };
+    assert_eq!((found.name.as_str(), found.id), ("Laptop", id));
+    assert_eq!(found.rights, MemberRights::CommentAndRate);
+    next();
+    block_on(client.set_member_rights(id, found, MemberRights::View)).unwrap();
+    let (line, _, body) = next();
+    let path = format!("/api/v1/projects/{ID}/collaborators/{other}");
+    assert_eq!(line, format!("PATCH {path}"));
+    assert_eq!(body, json!({"role": "view"}));
+    block_on(client.remove_member(id, found)).unwrap();
+    assert_eq!(next().0, format!("DELETE {path}"));
+    block_on(client.leave_project(id)).unwrap();
+    assert_eq!(next().0, format!("DELETE /api/v1/projects/{ID}/membership"));
+
+    let project = block_on(client.project(id)).unwrap();
+    assert!(project.deletes_files && project.has_member_rights && !project.has_originals);
+    next();
+    block_on(client.set_deletes_files(id, false)).unwrap();
+    assert_eq!(next().2, json!({"propagate_file_deletion": false}));
+
+    let expired = block_on(client.accept_invitation("x"));
+    assert_eq!(expired, Err(HubError::InvalidCode));
+    assert_eq!(block_on(client.is_hub_owner()), Ok(false));
+    assert_eq!(block_on(client.is_hub_owner()), Ok(true));
+}

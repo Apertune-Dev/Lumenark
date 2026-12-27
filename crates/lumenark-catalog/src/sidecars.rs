@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use chrono::NaiveDateTime;
 use lumenark_core::{
     CaptureTimeDetails, CustomMetadataField, CustomMetadataImportReport, Description, EditGraph,
-    Flag, ImageId, Keyword, KeywordId, PhotoComment,
+    Flag, ImageId, Keyword, KeywordId, PhotoComment, SharedKind,
 };
 use rusqlite::{OptionalExtension, params};
 
@@ -172,6 +172,8 @@ impl Catalog {
         custom: &[CustomMetadataField],
     ) -> Result<CustomMetadataImportReport, CatalogError> {
         let tx = self.write_transaction()?;
+        // It can have edits.
+        self.check_may_change(&[id], SharedKind::EditGraph)?;
         tx.execute(
             "DELETE FROM keyword_images WHERE image_id = ?1",
             [id.to_string()],

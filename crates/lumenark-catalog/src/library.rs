@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use lumenark_core::{
     ColorLabel, CustomFieldId, CustomMetadataField, CustomMetadataImportReport, EditGraph, Flag,
     Folder, FolderId, ImageId, ImageRef, Keyword, KeywordId, LensProfile, MAX_RATING,
-    ProjectSettings, SmartRule, StartingDetail,
+    ProjectSettings, SharedKind, SmartRule, StartingDetail,
 };
 use rusqlite::{OptionalExtension, ToSql, params};
 
@@ -43,6 +43,7 @@ pub struct NewPhoto {
 impl Catalog {
     /// Rate photos with 0 to 5 stars.
     pub fn set_rating(&self, ids: &[ImageId], rating: u8) -> Result<(), CatalogError> {
+        self.check_may_change(ids, SharedKind::Rating)?;
         self.set_column("rating", ids, rating.min(MAX_RATING))
     }
 
@@ -51,10 +52,12 @@ impl Catalog {
         ids: &[ImageId],
         label: Option<ColorLabel>,
     ) -> Result<(), CatalogError> {
+        self.check_may_change(ids, SharedKind::ColorTag)?;
         self.set_column("label", ids, label.map(ColorLabel::as_str))
     }
 
     pub fn set_flag(&self, ids: &[ImageId], flag: Flag) -> Result<(), CatalogError> {
+        self.check_may_change(ids, SharedKind::Photo)?;
         self.set_column("flag", ids, flag.as_number())
     }
 
@@ -112,6 +115,7 @@ impl Catalog {
         name: &str,
     ) -> Result<FolderId, CatalogError> {
         let tx = self.write_transaction()?;
+        self.check_folder(parent)?;
         let id = self.insert_folder(parent, name)?;
         tx.commit()?;
         Ok(id)
@@ -270,6 +274,7 @@ impl Catalog {
 
     /// Rename a virtual folder. Fails if its parent has another folder with this name.
     pub fn rename_folder(&self, id: FolderId, name: &str) -> Result<(), CatalogError> {
+        self.check_folder_itself(id)?;
         FOLDERS.rename(self, id.0, name)
     }
 
@@ -277,6 +282,8 @@ impl Catalog {
     pub fn move_folder(&self, id: FolderId, parent: Option<FolderId>) -> Result<(), CatalogError> {
         let tx = self.write_transaction()?;
         self.check_accepts_content(parent)?;
+        self.check_folder_itself(id)?;
+        self.check_folder(parent)?;
         if parent.is_some() && self.is_project(id)? {
             return Err(CatalogError::ProjectNesting);
         }
@@ -287,6 +294,7 @@ impl Catalog {
 
     /// Delete a virtual folder and its subfolders. The photos stay in the library.
     pub fn delete_folder(&self, id: FolderId) -> Result<(), CatalogError> {
+        self.check_folder_itself(id)?;
         FOLDERS.delete(self, id.0)
     }
 
@@ -294,6 +302,7 @@ impl Catalog {
     pub fn add_to_folder(&self, folder: FolderId, ids: &[ImageId]) -> Result<(), CatalogError> {
         let tx = self.write_transaction()?;
         self.check_accepts_content(Some(folder))?;
+        self.check_folder(Some(folder))?;
         FOLDERS.link(self, folder.0, ids)?;
         tx.commit()?;
         Ok(())
@@ -305,6 +314,9 @@ impl Catalog {
         folders: &[FolderId],
         ids: &[ImageId],
     ) -> Result<(), CatalogError> {
+        for folder in folders {
+            self.check_folder(Some(*folder))?;
+        }
         let folders: Vec<_> = folders.iter().map(|id| id.0).collect();
         FOLDERS.unlink(self, &folders, ids)
     }
@@ -405,6 +417,7 @@ impl Catalog {
 
     pub fn add_keyword(&self, id: KeywordId, images: &[ImageId]) -> Result<(), CatalogError> {
         let tx = self.write_transaction()?;
+        self.check_may_change(images, SharedKind::Keyword)?;
         KEYWORDS.link(self, id.0, images)?;
         tx.commit()?;
         Ok(())
@@ -416,6 +429,7 @@ impl Catalog {
         images: &[ImageId],
     ) -> Result<(), CatalogError> {
         let keywords: Vec<_> = keywords.iter().map(|id| id.0).collect();
+        self.check_may_change(images, SharedKind::Keyword)?;
         KEYWORDS.unlink(self, &keywords, images)
     }
 
@@ -438,11 +452,15 @@ impl Catalog {
     ) -> Result<CustomMetadataImportReport, CatalogError> {
         let tx = self.write_transaction()?;
         let mut report = CustomMetadataImportReport::default();
-        // The user may have deleted the folder during the import.
+        // The user may have deleted the folder during the import, or lost the rights for it. The
+        // photos are more important.
         let folder = match folder {
-            Some(id) => match self.check_accepts_content(Some(id)) {
+            Some(id) => match self
+                .check_accepts_content(Some(id))
+                .and_then(|()| self.check_folder(Some(id)))
+            {
                 Ok(()) => Some(id),
-                Err(CatalogError::EntryNotFound) => None,
+                Err(CatalogError::EntryNotFound | CatalogError::NotAllowed) => None,
                 Err(e) => return Err(e),
             },
             None => None,

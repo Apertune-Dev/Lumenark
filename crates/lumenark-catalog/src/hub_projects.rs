@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::error::CatalogError;
 use crate::galleries::{parse_id, time};
 use crate::store::{Catalog, image_id};
+use crate::tree::FOLDERS;
 
 /// A project that other computers have as well.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,11 +25,31 @@ pub struct SharedProject {
     pub rights: MemberRights,
     /// Whether the others get originals, and not only previews.
     pub has_originals: bool,
+    /// Whether removed photos take the files with them that others received.
+    pub deletes_files: bool,
     /// The last change of the Hub that is here.
     pub cursor: i64,
     /// Whether the user has no access any more.
     pub has_ended: bool,
     pub synced_at: Option<DateTime<Utc>>,
+}
+
+/// What the Hub says about a project, and what can change at any time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SharedSettings {
+    pub rights: MemberRights,
+    pub has_originals: bool,
+    pub deletes_files: bool,
+}
+
+impl SharedProject {
+    pub fn settings(&self) -> SharedSettings {
+        SharedSettings {
+            rights: self.rights,
+            has_originals: self.has_originals,
+            deletes_files: self.deletes_files,
+        }
+    }
 }
 
 /// How much of a shared project is not synced.
@@ -65,7 +86,8 @@ pub struct SharedConflict {
     pub theirs: SharedChange,
 }
 
-const COLUMNS: &str = "id, server, folder_id, rights, has_originals, cursor, has_ended, synced_at";
+const COLUMNS: &str = "id, server, folder_id, rights, has_originals, cursor, has_ended, synced_at,
+    deletes_files";
 
 impl Catalog {
     /// All shared projects whose folder still exists.
@@ -99,7 +121,12 @@ impl Catalog {
         has_originals: bool,
     ) -> Result<(), CatalogError> {
         let tx = self.write_transaction()?;
-        self.insert_shared(folder, id, server, MemberRights::Owner, has_originals)?;
+        let settings = SharedSettings {
+            rights: MemberRights::Owner,
+            has_originals,
+            deletes_files: false,
+        };
+        self.insert_shared(folder, id, server, settings)?;
         tx.commit()?;
         Ok(())
     }
@@ -110,12 +137,11 @@ impl Catalog {
         name: &str,
         id: Uuid,
         server: &str,
-        rights: MemberRights,
-        has_originals: bool,
+        settings: SharedSettings,
     ) -> Result<FolderId, CatalogError> {
         let tx = self.write_transaction()?;
         let folder = self.insert_project(name)?;
-        self.insert_shared(folder, id, server, rights, has_originals)?;
+        self.insert_shared(folder, id, server, settings)?;
         // The name here can have a number, which is nothing that others need.
         self.keep_name(id)?;
         tx.commit()?;
@@ -127,8 +153,7 @@ impl Catalog {
         folder: FolderId,
         id: Uuid,
         server: &str,
-        rights: MemberRights,
-        has_originals: bool,
+        settings: SharedSettings,
     ) -> Result<(), CatalogError> {
         // An earlier one can be left whose folder was deleted.
         self.conn.execute(
@@ -136,11 +161,18 @@ impl Catalog {
              AND folder_id NOT IN (SELECT id FROM folders)",
             [id.to_string()],
         )?;
-        let rights = serde_json::to_string(&rights)?;
         self.conn.execute(
-            "INSERT INTO hub_projects (id, server, folder_id, rights, has_originals)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id.to_string(), server, folder.0, rights, has_originals],
+            "INSERT INTO hub_projects
+                 (id, server, folder_id, rights, has_originals, deletes_files)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                id.to_string(),
+                server,
+                folder.0,
+                serde_json::to_string(&settings.rights)?,
+                settings.has_originals,
+                settings.deletes_files
+            ],
         )?;
         self.conn.execute(
             "INSERT INTO hub_items (project_id, record_id, folder_id) VALUES (?1, ?1, ?2)",
@@ -156,6 +188,17 @@ impl Catalog {
         Ok(())
     }
 
+    /// Delete the folders of a project that was shared, if no photo is left in them.
+    pub fn delete_empty_project(&self, folder: FolderId) -> Result<(), CatalogError> {
+        let tx = self.write_transaction()?;
+        let folders = self.folders_of_project(folder.0)?;
+        if self.photos_in(&folders)?.is_empty() {
+            FOLDERS.delete(self, folder.0)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// The Hub has confirmed that the user has no access any more.
     pub fn end_shared_project(&self, id: Uuid) -> Result<(), CatalogError> {
         let sql = "UPDATE hub_projects SET has_ended = 1 WHERE id = ?1";
@@ -167,13 +210,32 @@ impl Catalog {
     pub fn update_shared_project(
         &self,
         id: Uuid,
-        rights: MemberRights,
-        has_originals: bool,
+        settings: SharedSettings,
     ) -> Result<(), CatalogError> {
-        let sql = "UPDATE hub_projects SET rights = ?2, has_originals = ?3 WHERE id = ?1";
-        let rights = serde_json::to_string(&rights)?;
-        self.conn
-            .execute(sql, params![id.to_string(), rights, has_originals])?;
+        let tx = self.write_transaction()?;
+        let Some(before) = self.shared_project(id)? else {
+            return Ok(());
+        };
+        if before.rights != settings.rights {
+            // What the user did with the earlier rights is sent, so that they hear about it if
+            // the Hub does not accept it any more.
+            self.collect(id)?;
+        }
+        tx.execute(
+            "UPDATE hub_projects SET rights = ?2, has_originals = ?3, deletes_files = ?4
+             WHERE id = ?1",
+            params![
+                id.to_string(),
+                serde_json::to_string(&settings.rights)?,
+                settings.has_originals,
+                settings.deletes_files
+            ],
+        )?;
+        if settings.rights.may_change_all() && !before.rights.may_change_all() {
+            let sql = "UPDATE hub_outbox SET problem = NULL WHERE project_id = ?1";
+            tx.execute(sql, [id.to_string()])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -308,6 +370,7 @@ struct StoredProject {
     cursor: i64,
     has_ended: bool,
     synced_at: Option<String>,
+    deletes_files: bool,
 }
 
 impl StoredProject {
@@ -321,6 +384,7 @@ impl StoredProject {
             cursor: row.get(5)?,
             has_ended: row.get(6)?,
             synced_at: row.get(7)?,
+            deletes_files: row.get(8)?,
         })
     }
 
@@ -335,6 +399,7 @@ impl StoredProject {
             folder: FolderId(self.folder),
             rights: serde_json::from_str(&self.rights)?,
             has_originals: self.has_originals,
+            deletes_files: self.deletes_files,
             cursor: self.cursor,
             has_ended: self.has_ended,
             synced_at: synced_at.transpose()?.map(|time| time.with_timezone(&Utc)),

@@ -5,7 +5,7 @@
 use chrono::NaiveDateTime;
 use lumenark_core::{
     CaptureTimeDetails, ColorLabel, CustomFieldId, DescriptionText, Flag, FolderId, ImageId,
-    KeywordId,
+    KeywordId, SharedKind,
 };
 use rusqlite::{OptionalExtension, params};
 
@@ -151,6 +151,7 @@ impl Catalog {
         let tx = self.write_transaction()?;
         let mut changed = Changed::default();
         for change in changes.iter().rev() {
+            self.check_rights_for(change)?;
             self.apply_change(change, true, &mut changed)?;
         }
         tx.commit()?;
@@ -163,11 +164,38 @@ impl Catalog {
         let tx = self.write_transaction()?;
         let mut changed = Changed::default();
         for change in changes {
+            self.check_rights_for(change)?;
             self.apply_change(change, false, &mut changed)?;
         }
         tx.commit()?;
         remove_duplicates(&mut changed.images);
         Ok(changed)
+    }
+
+    /// The rights in a shared project can be different since the change.
+    fn check_rights_for(&self, change: &LibraryChange) -> Result<(), CatalogError> {
+        match change {
+            LibraryChange::Value { image, after, .. } => {
+                let kind = match after {
+                    PhotoValue::Rating(_) => SharedKind::Rating,
+                    PhotoValue::Label(_) => SharedKind::ColorTag,
+                    PhotoValue::Flag(_) => SharedKind::Photo,
+                    PhotoValue::Text(..)
+                    | PhotoValue::Location { .. }
+                    | PhotoValue::CustomField { .. }
+                    | PhotoValue::CaptureTime { .. } => SharedKind::MetadataField,
+                };
+                self.check_may_change(&[*image], kind)
+            }
+            LibraryChange::Folder { folder, .. } => self.check_folder(Some(*folder)),
+            LibraryChange::Keyword { images, .. } => {
+                self.check_may_change(images, SharedKind::Keyword)
+            }
+            LibraryChange::Removed(_)
+            | LibraryChange::File(_)
+            | LibraryChange::Kept(_)
+            | LibraryChange::Nodes(_) => Ok(()),
+        }
     }
 
     fn apply_change(

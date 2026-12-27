@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use lumenark_core::{
     CameraInfo, CaptureTimeDetails, CaptureTimeOriginal, CaptureTimeProvenance, ColorLabel,
-    Description, EditGraph, Flag, ImageFormat, ImageId, ImageRef,
+    Description, EditGraph, Flag, FolderId, ImageFormat, ImageId, ImageRef,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
@@ -506,6 +506,15 @@ impl Catalog {
             params![image.id.to_string(), id.to_string()],
         )?;
         FOLDERS.copy_links(self, id, image.id)?;
+        // Not in projects of others that nothing can be added to.
+        for folder in FOLDERS.nodes_of(self, image.id)? {
+            if !self.may_change_folder(FolderId(folder))? {
+                tx.execute(
+                    "DELETE FROM folder_images WHERE folder_id = ?1 AND image_id = ?2",
+                    params![folder, image.id.to_string()],
+                )?;
+            }
+        }
         KEYWORDS.copy_links(self, id, image.id)?;
         tx.commit()?;
         Ok(image)

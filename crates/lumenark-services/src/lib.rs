@@ -71,10 +71,10 @@ pub use export::{
     find_export_preset, rename_export_preset, was_lossless,
 };
 pub use hub::{
-    Exchange, HubCheck, HubConnection, HubExchange, HubSetup, HubStatus, NewConnection,
-    ProjectState, ProjectWatch, PublishProgress, PublishStatus, PublishWait, ReceivedFeedback,
-    SyncError, SyncReport, WatchStatus, find_own_key, load_preview, preview_path, publish_estimate,
-    sync_project,
+    DeletedPhotos, Exchange, HubCheck, HubConnection, HubExchange, HubSetup, HubStatus,
+    NewConnection, ProjectState, ProjectWatch, PublishProgress, PublishStatus, PublishWait,
+    ReceivedFeedback, SyncError, SyncReport, WatchStatus, delete_received_photos, find_own_key,
+    load_preview, preview_path, publish_estimate, shared_settings, sync_project,
 };
 pub use import::{
     CameraFileIdentity, Destination, DuplicateAction, FailedFile, ImportCandidate,
@@ -100,7 +100,7 @@ pub use library::{
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};
 pub use lumenark_hub::{
-    Computer as HubComputer, HubAddress, HubError, HubProject, HubVersion, PairingCode,
+    Computer as HubComputer, HubAddress, HubError, HubMember, HubProject, HubVersion, PairingCode,
     Share as HubShare, split_port,
 };
 pub use lumenark_image::{
