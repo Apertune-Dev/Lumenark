@@ -1,7 +1,9 @@
 //! Writes the light of a sensor as a DNG file with floating point numbers.
 
-use std::io::{Seek, Write};
+use std::fs::OpenOptions;
+use std::io::{BufWriter, Seek, Write};
 use std::num::NonZero;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
@@ -13,6 +15,7 @@ use tiff::tags::{Tag, Type};
 use tiff::{TiffError, TiffResult};
 
 use super::{MergeError, SensorImage};
+use crate::lens::PANORAMA_LENS;
 use crate::linear_image::{LinearImage, Pixel};
 use crate::tiff_file::{MAIN_TAGS, write_bytes, write_directory, write_field};
 
@@ -20,9 +23,34 @@ use crate::tiff_file::{MAIN_TAGS, write_bytes, write_directory, write_field};
 const ROWS: u32 = 64;
 const D65: u16 = 21;
 
+/// Write a file that did not exist. If this fails, there is none again.
+pub(super) fn save(
+    photo: &SensorImage,
+    stops: f32,
+    target: &Path,
+    keep_going: &(dyn Fn(f32) -> bool + Sync),
+) -> Result<(), MergeError> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)?;
+    let mut writer = BufWriter::new(file);
+    let result = write(photo, stops, &mut writer, keep_going).and_then(|()| {
+        writer.flush()?;
+        Ok(writer.get_ref().sync_all()?)
+    });
+    if result.is_err() {
+        drop(writer);
+        if let Err(error) = std::fs::remove_file(target) {
+            tracing::warn!(%error, path = %target.display(), "An incomplete file stays behind");
+        }
+    }
+    result
+}
+
 /// Write the photo. `stops` is by how much its light was made darker, so that nothing is above 1. `keep_going`
 /// gets the progress from 0 to 1.
-pub(super) fn write(
+fn write(
     photo: &SensorImage,
     stops: f32,
     writer: impl Write + Seek,
@@ -39,6 +67,21 @@ pub(super) fn write(
             tag: exif::Tag::LensModel,
             ifd_num: In::PRIMARY,
             value: Value::Ascii(vec![lens.into_bytes()]),
+        });
+    }
+    if photo.is_panorama {
+        // Nothing of the lens is left to correct.
+        let tags = [
+            exif::Tag::LensMake,
+            exif::Tag::LensModel,
+            exif::Tag::LensSpecification,
+            exif::Tag::LensSerialNumber,
+        ];
+        fields.retain(|field| !tags.contains(&field.tag));
+        fields.push(Field {
+            tag: exif::Tag::LensModel,
+            ifd_num: In::PRIMARY,
+            value: Value::Ascii(vec![PANORAMA_LENS.into()]),
         });
     }
     // Directories must be sorted.

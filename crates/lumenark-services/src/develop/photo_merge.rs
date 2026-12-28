@@ -6,7 +6,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use lumenark_catalog::{Catalog, CatalogError};
 use lumenark_core::{DescriptionTemplate, ImageId, ImageRef};
-use lumenark_image::{HdrOptions, hdr_reference, merge_hdr};
+use lumenark_image::{
+    HdrOptions, MergeError, PanoramaOptions, hdr_reference, merge_hdr, merge_panorama,
+    panorama_reference,
+};
 use tracing::info;
 
 use crate::error::ServiceError;
@@ -36,6 +39,12 @@ impl MergeProgress {
     pub fn is_cancelled(&self) -> bool {
         self.is_cancelled.load(Ordering::Relaxed)
     }
+
+    /// Returns whether merging should go on.
+    fn update(&self, done: f32) -> bool {
+        self.done.store(done.to_bits(), Ordering::Relaxed);
+        !self.is_cancelled()
+    }
 }
 
 /// A photo that was made from others, and is in the library.
@@ -57,25 +66,64 @@ pub fn merge_photos_to_hdr(
     options: HdrOptions,
     progress: &MergeProgress,
 ) -> Result<MergedPhoto, ServiceError> {
-    // Virtual copies have the same file.
-    let mut paths: Vec<PathBuf> = photos.iter().map(|photo| photo.path.clone()).collect();
-    paths.sort();
-    paths.dedup();
-    if let Some(missing) = paths.iter().find(|path| !path.exists()) {
-        return Err(ServiceError::FileMissing(missing.clone()));
+    let paths = files(photos)?;
+    let reference = hdr_reference(&paths)?;
+    merge_next_to(catalog, photos, &reference, "HDR", |target| {
+        let report = merge_hdr(&paths, options, target, &|part| progress.update(part))?;
+        Ok(report.not_aligned)
+    })
+}
+
+/// Merge overlapping RAW photos into a wide one. The result is a new file next to the photo in the middle, and in the same folders of the
+/// library.
+///
+/// This takes seconds to minutes, and uses the catalog with a connection of its own.
+pub fn merge_photos_to_panorama(
+    catalog: &Path,
+    photos: &[ImageRef],
+    options: PanoramaOptions,
+    progress: &MergeProgress,
+) -> Result<MergedPhoto, ServiceError> {
+    // Most people turn the camera in one direction from photo to photo.
+    let mut photos = photos.to_vec();
+    photos.sort_by(|a, b| (a.captured_at, &a.path).cmp(&(b.captured_at, &b.path)));
+    let paths = files(&photos)?;
+    let reference = panorama_reference(&paths)?;
+    merge_next_to(catalog, &photos, &reference, "Pano", |target| {
+        merge_panorama(&paths, options, target, &|part| progress.update(part))?;
+        Ok(Vec::new())
+    })
+}
+
+/// The files of the photos in the same order. Virtual copies have the same file.
+fn files(photos: &[ImageRef]) -> Result<Vec<PathBuf>, ServiceError> {
+    let mut seen = HashSet::new();
+    let paths = photos.iter().map(|photo| &photo.path);
+    let paths: Vec<PathBuf> = paths.filter(|path| seen.insert(*path)).cloned().collect();
+    match paths.iter().find(|path| !path.exists()) {
+        Some(missing) => Err(ServiceError::FileMissing(missing.clone())),
+        None => Ok(paths),
     }
-    let target = free_path(&hdr_reference(&paths)?, "HDR");
-    let report = merge_hdr(&paths, options, &target, &|part| {
-        progress.done.store(part.to_bits(), Ordering::Relaxed);
-        !progress.is_cancelled()
-    })?;
-    let first = photos.iter().find(|photo| photo.path == report.reference);
-    let id = add_next_to(catalog, &target, first.map(|photo| photo.id))?;
-    info!(path = %target.display(), count = paths.len(), "Merged photos");
+}
+
+/// Write a new photo with `merge` next to `reference`, and add it to the library. `merge` returns the photos that
+/// could not be aligned.
+fn merge_next_to(
+    catalog: &Path,
+    photos: &[ImageRef],
+    reference: &Path,
+    kind: &str,
+    merge: impl FnOnce(&Path) -> Result<Vec<PathBuf>, MergeError>,
+) -> Result<MergedPhoto, ServiceError> {
+    let target = free_path(reference, kind);
+    let not_aligned = merge(&target)?;
+    let neighbor = photos.iter().find(|photo| photo.path == reference);
+    let id = add_next_to(catalog, &target, neighbor.map(|photo| photo.id))?;
+    info!(path = %target.display(), count = photos.len(), "Merged photos");
     Ok(MergedPhoto {
         id,
         path: target,
-        not_aligned: report.not_aligned,
+        not_aligned,
     })
 }
 
@@ -143,7 +191,7 @@ fn add_next_to(
 
 #[cfg(test)]
 mod tests {
-    use lumenark_image::{MergeError, Renderer};
+    use lumenark_image::Renderer;
 
     use super::*;
     use crate::open_photo::open_image;
@@ -322,8 +370,32 @@ mod tests {
         setup.photos.remove(2);
         setup.photos[0] = setup.photos[1].clone();
         let result = setup.merge(&progress);
-        assert!(matches!(result, Err(ServiceError::Merge(e)) if matches!(*e, MergeError::Count)));
+        assert!(
+            matches!(result, Err(ServiceError::Merge(e)) if matches!(*e, MergeError::Count(_)))
+        );
         assert_eq!(setup.files(), ["a.dng", "b.dng"]);
+        assert_eq!(setup.catalog.count().unwrap(), 3);
+    }
+
+    #[test]
+    fn test_panorama_of_photos_that_do_not_overlap() {
+        let setup = Setup::new();
+        let progress = MergeProgress::default();
+        let options = PanoramaOptions::default();
+        let merge = |photos: &[ImageRef]| {
+            merge_photos_to_panorama(setup.catalog.path(), photos, options, &progress)
+        };
+        // A wall without structure shows nothing that fits.
+        let result = merge(&setup.photos);
+        assert!(
+            matches!(result, Err(ServiceError::Merge(e)) if matches!(*e, MergeError::NoOverlap(_)))
+        );
+        let copy = setup.photos[0].clone();
+        let result = merge(&[copy.clone(), copy]);
+        assert!(
+            matches!(result, Err(ServiceError::Merge(e)) if matches!(*e, MergeError::Count(_)))
+        );
+        assert_eq!(setup.files(), ["a.dng", "b.dng", "c.dng"]);
         assert_eq!(setup.catalog.count().unwrap(), 3);
     }
 

@@ -72,7 +72,7 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | Adjustments and rendering | `develop`, `gpu-compute` | ADR-004, 005, 012, 014, 018, 019, 022, 023, 026; "Non-destructive editing model" in `docs/architecture.md` | image: `plan.rs`, `adjust.rs`, `gpu/`, `cpu/`; services: `develop.rs`; app: `develop.rs`, `develop/editor.rs`, `develop/adjustments_panel.rs` |
 | Color, screens, HDR | `develop`, `export` | ADR-019, 032, 033, 034, 035, 037, 039 | image: `output_color.rs`, `profile.rs`, `hdr.rs`; app: `screens.rs`; `lumenark-screen` |
 | Crop, lens, repairs | `develop` | ADR-020, 021, 024, 025, 038, 042 | core: `geometry.rs`, `lens.rs`, `repair.rs`; services: `develop/repairs.rs`, `develop/mask_moves.rs`, `add_ons/lens_profiles.rs` |
-| Merging photos | `develop`, `library` | ADR-058 | image: `merge.rs`, `merge/hdr.rs`, `merge/align.rs`, `merge/dng.rs`; services: `develop/photo_merge.rs`; app: `library/merge_window.rs` |
+| Merging photos | `develop`, `library` | ADR-058 | image: `merge.rs`, `merge/hdr.rs`, `merge/panorama.rs`, `merge/align.rs`, `merge/dng.rs`; services: `develop/photo_merge.rs`; app: `library/merge_window.rs` |
 | Layers and masks | `layers`, `masking` | ADR-013, 020, 044, 045, 050 | services: `develop/layers.rs`; app: `develop/layers_panel.rs`, `develop/mask_tools.rs` |
 | Portrait retouching, red eyes | `develop` | ADR-022, 051, 052 | image: `detail.rs`, `red_eye.rs`; people: `blemishes.rs`, `red_eyes.rs`; services: `develop/people.rs`, `develop/repair_search.rs`; app: `develop/people_tool.rs` |
 | File formats | `image-import`, `export` | ADR-016, 040, 041 | image: `raw.rs`, `decode.rs`, `encode.rs`; `lumenark-heif` |

@@ -12,7 +12,7 @@ use roxmltree::{Document, Node, ParsingOptions};
 use tracing::error;
 
 use super::name::{LensName, words};
-use super::{Shot, Warp};
+use super::{PANORAMA_LENS, Shot, Warp};
 use crate::error::ImageError;
 
 static COMPRESSED: &[u8] = include_bytes!("../../../../assets/lensfun/lensfun.xml.gz");
@@ -328,7 +328,7 @@ impl LensDatabase {
     }
 
     /// How much smaller the sensor is than 36 x 24 mm.
-    fn crop_factor(&self, shot: &Shot) -> Option<f32> {
+    pub(crate) fn crop_factor(&self, shot: &Shot) -> Option<f32> {
         let camera = self
             .camera(shot)
             .ok()
@@ -339,6 +339,9 @@ impl LensDatabase {
 
     /// The lens that a photo was taken with. `None` if it is not known for sure.
     pub fn find(&self, shot: &Shot) -> Option<&Lens> {
+        if shot.lens.as_deref() == Some(PANORAMA_LENS) {
+            return None;
+        }
         let camera = match self.camera(shot) {
             Ok(camera) => camera,
             Err(()) => return None,

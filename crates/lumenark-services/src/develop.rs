@@ -53,7 +53,7 @@ pub use layers::{
 };
 pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
 pub use people::{FoundPeople, PeopleSearch, Retouch};
-pub use photo_merge::{MergeProgress, MergedPhoto, merge_photos_to_hdr};
+pub use photo_merge::{MergeProgress, MergedPhoto, merge_photos_to_hdr, merge_photos_to_panorama};
 pub use preset::{CopiedAdjustments, DevelopPreset, rename_develop_preset};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,
