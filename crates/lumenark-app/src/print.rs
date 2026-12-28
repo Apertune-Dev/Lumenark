@@ -1,0 +1,448 @@
+//! The Print module: compose photos on a page and save as PDF.
+//!
+//! The settings panel chooses the layout, page setup, color, and
+//! sharpening. The central area shows a preview of the composed pages.
+//! "Save as PDF" renders at full print resolution and writes the file.
+
+use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Vec2};
+use lumenark_core::{ExportColor, OutputSharpening, SharpenPreset};
+use lumenark_services::{
+    Alignment, ContactSheetOptions, LayoutTemplate, Orientation, PaperSize, PrintPhoto,
+    PrintSettings, RenderedPage, SingleImageOptions, render_pages, write_pdf,
+};
+
+use crate::app::LumenarkApp;
+use crate::toggle::ToggleUi;
+
+/// DPI for the on-screen preview. Lower than the print DPI for speed.
+const PREVIEW_DPI: f64 = 72.0;
+
+/// State of the Print module.
+pub(crate) struct PrintState {
+    /// The current print settings.
+    pub settings: PrintSettings,
+    /// Preview textures, one per page, rendered at [`PREVIEW_DPI`].
+    preview_textures: Vec<TextureHandle>,
+    /// Whether the preview needs re-rendering.
+    dirty: bool,
+    /// The page shown in the preview.
+    current_page: usize,
+    /// Status message after saving.
+    status: Option<String>,
+}
+
+impl PrintState {
+    pub(crate) fn new() -> Self {
+        Self {
+            settings: PrintSettings::default(),
+            preview_textures: Vec::new(),
+            dirty: true,
+            current_page: 0,
+            status: None,
+        }
+    }
+
+    /// Mark the preview as needing re-rendering.
+    pub(crate) fn invalidate(&mut self) {
+        self.dirty = true;
+    }
+}
+
+impl LumenarkApp {
+    /// Render the Print module.
+    pub(crate) fn ui_print(&mut self, ui: &mut egui::Ui) {
+        let photos: Vec<PrintPhoto> = self
+            .session
+            .as_ref()
+            .map(|session| vec![session.print_photo()])
+            .unwrap_or_default();
+
+        if photos.is_empty() {
+            ui.centered_and_justified(|ui| {
+                ui.weak("Open a photo in Develop to print it.");
+            });
+            return;
+        }
+
+        egui::Panel::left("print_settings")
+            .default_size(260.0)
+            .size_range(200.0..=400.0)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    self.ui_print_settings(ui, &photos);
+                });
+            });
+
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.ui_print_preview(ui, &photos);
+        });
+    }
+
+    fn ui_print_settings(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) {
+        let mut changed = false;
+        changed |= self.ui_print_layout(ui);
+        changed |= self.ui_print_page_setup(ui);
+        changed |= self.ui_print_output(ui);
+
+        ui.add_space(12.0);
+        ui.separator();
+        ui.add_space(4.0);
+
+        if ui.button("Save as PDF…").clicked() {
+            self.save_print_pdf(photos);
+        }
+        if let Some(status) = &self.print_state.status {
+            ui.add_space(4.0);
+            ui.weak(status);
+        }
+
+        if changed {
+            self.print_state.invalidate();
+        }
+    }
+
+    /// Layout template and its options. Returns whether anything changed.
+    fn ui_print_layout(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        ui.strong("Layout");
+        ui.add_space(4.0);
+
+        let current_name = match &self.print_state.settings.template {
+            LayoutTemplate::SingleImage(_) => "Single Image",
+            LayoutTemplate::ContactSheet(_) => "Contact Sheet",
+            LayoutTemplate::PicturePackage(_) => "Picture Package",
+        };
+        egui::ComboBox::from_label("Template")
+            .selected_text(current_name)
+            .show_ui(ui, |ui| {
+                changed |= ui
+                    .selectable_value(
+                        &mut self.print_state.settings.template,
+                        LayoutTemplate::SingleImage(SingleImageOptions::default()),
+                        "Single Image",
+                    )
+                    .changed();
+                changed |= ui
+                    .selectable_value(
+                        &mut self.print_state.settings.template,
+                        LayoutTemplate::ContactSheet(ContactSheetOptions::default()),
+                        "Contact Sheet",
+                    )
+                    .changed();
+            });
+
+        match &mut self.print_state.settings.template {
+            LayoutTemplate::SingleImage(options) => {
+                changed |= ui
+                    .toggle(&mut options.rotate_to_fit, "Rotate to fit")
+                    .changed();
+                egui::ComboBox::from_label("Alignment")
+                    .selected_text(match options.alignment {
+                        Alignment::Center => "Center",
+                        Alignment::TopLeft => "Top left",
+                    })
+                    .show_ui(ui, |ui| {
+                        changed |= ui
+                            .selectable_value(&mut options.alignment, Alignment::Center, "Center")
+                            .changed();
+                        changed |= ui
+                            .selectable_value(
+                                &mut options.alignment,
+                                Alignment::TopLeft,
+                                "Top left",
+                            )
+                            .changed();
+                    });
+            }
+            LayoutTemplate::ContactSheet(options) => {
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut options.rows)
+                            .range(1..=10)
+                            .prefix("Rows: "),
+                    )
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut options.columns)
+                            .range(1..=10)
+                            .prefix("Columns: "),
+                    )
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut options.spacing_mm)
+                            .range(0.0..=50.0)
+                            .prefix("Spacing: ")
+                            .suffix(" mm"),
+                    )
+                    .changed();
+            }
+            LayoutTemplate::PicturePackage(_) => {
+                ui.weak("Uses the default package sizes.");
+            }
+        }
+        changed
+    }
+
+    /// Paper size, orientation, and margins. Returns whether anything changed.
+    fn ui_print_page_setup(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(4.0);
+        ui.strong("Page");
+        ui.add_space(4.0);
+
+        let paper_name = PaperSize::BUILT_IN
+            .iter()
+            .find(|(_, size)| *size == self.print_state.settings.setup.paper)
+            .map(|(name, _)| *name)
+            .unwrap_or("Custom");
+        egui::ComboBox::from_label("Paper")
+            .selected_text(paper_name)
+            .show_ui(ui, |ui| {
+                for (name, size) in PaperSize::BUILT_IN {
+                    changed |= ui
+                        .selectable_value(&mut self.print_state.settings.setup.paper, size, name)
+                        .changed();
+                }
+            });
+
+        egui::ComboBox::from_label("Orientation")
+            .selected_text(match self.print_state.settings.setup.orientation {
+                Orientation::Portrait => "Portrait",
+                Orientation::Landscape => "Landscape",
+            })
+            .show_ui(ui, |ui| {
+                changed |= ui
+                    .selectable_value(
+                        &mut self.print_state.settings.setup.orientation,
+                        Orientation::Portrait,
+                        "Portrait",
+                    )
+                    .changed();
+                changed |= ui
+                    .selectable_value(
+                        &mut self.print_state.settings.setup.orientation,
+                        Orientation::Landscape,
+                        "Landscape",
+                    )
+                    .changed();
+            });
+
+        let mut margins = self.print_state.settings.setup.margins_mm;
+        ui.horizontal(|ui| {
+            ui.label("Margins (mm):");
+            for (index, prefix) in ["T ", "R ", "B ", "L "].iter().enumerate() {
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut margins[index])
+                            .range(0.0..=50.0)
+                            .prefix(*prefix),
+                    )
+                    .changed();
+            }
+        });
+        if margins != self.print_state.settings.setup.margins_mm {
+            self.print_state.settings.setup.margins_mm = margins;
+            changed = true;
+        }
+        changed
+    }
+
+    /// DPI and print sharpening. Returns whether anything changed.
+    fn ui_print_output(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(4.0);
+        ui.strong("Output");
+        ui.add_space(4.0);
+
+        changed |= ui
+            .add(
+                egui::DragValue::new(&mut self.print_state.settings.dpi)
+                    .range(72.0..=600.0)
+                    .prefix("DPI: "),
+            )
+            .changed();
+
+        changed |= self.ui_print_sharpening(ui);
+        changed
+    }
+
+    /// Print sharpening preset and amount. Returns whether anything changed.
+    fn ui_print_sharpening(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        let current_label = match &self.print_state.settings.sharpening {
+            None => "None",
+            Some(s) if s.preset == SharpenPreset::PrintGlossy => "Print glossy",
+            Some(s) if s.preset == SharpenPreset::PrintMatte => "Print matte",
+            Some(_) => "Screen",
+        };
+
+        egui::ComboBox::from_label("Sharpening")
+            .selected_text(current_label)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(current_label == "None", "None")
+                    .clicked()
+                {
+                    self.print_state.settings.sharpening = None;
+                    changed = true;
+                }
+                for (preset, label) in [
+                    (SharpenPreset::PrintGlossy, "Print glossy"),
+                    (SharpenPreset::PrintMatte, "Print matte"),
+                ] {
+                    if ui.selectable_label(current_label == label, label).clicked() {
+                        let amount = self
+                            .print_state
+                            .settings
+                            .sharpening
+                            .map(|s| s.amount)
+                            .filter(|a| *a > 0.0)
+                            .unwrap_or(50.0);
+                        self.print_state.settings.sharpening =
+                            Some(OutputSharpening { preset, amount });
+                        changed = true;
+                    }
+                }
+            });
+
+        if let Some(sharpening) = &mut self.print_state.settings.sharpening {
+            changed |= ui
+                .add(egui::Slider::new(&mut sharpening.amount, 0.0..=100.0).text("Amount"))
+                .changed();
+        }
+        changed
+    }
+
+    fn ui_print_preview(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) {
+        if self.print_state.dirty {
+            self.render_print_preview(photos, ui.ctx());
+        }
+
+        if self.print_state.preview_textures.is_empty() {
+            ui.centered_and_justified(|ui| {
+                ui.weak("Nothing to preview.");
+            });
+            return;
+        }
+
+        let page_count = self.print_state.preview_textures.len();
+        if page_count > 1 {
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(self.print_state.current_page > 0, egui::Button::new("←"))
+                    .clicked()
+                {
+                    self.print_state.current_page -= 1;
+                }
+                ui.label(format!(
+                    "Page {} of {}",
+                    self.print_state.current_page + 1,
+                    page_count
+                ));
+                if ui
+                    .add_enabled(
+                        self.print_state.current_page + 1 < page_count,
+                        egui::Button::new("→"),
+                    )
+                    .clicked()
+                {
+                    self.print_state.current_page += 1;
+                }
+            });
+            ui.add_space(4.0);
+        }
+
+        if self.print_state.current_page >= page_count {
+            self.print_state.current_page = page_count - 1;
+        }
+
+        let texture = &self.print_state.preview_textures[self.print_state.current_page];
+        let size = texture.resolution();
+        let available = ui.available_size();
+        let scale = (available.x / size[0] as f32)
+            .min(available.y / size[1] as f32)
+            .min(1.0);
+        let display_size = Vec2::new(size[0] as f32 * scale, size[1] as f32 * scale);
+
+        ui.centered_and_justified(|ui| {
+            ui.add(
+                egui::Image::new(egui::load::SizedTexture::new(texture.id(), display_size))
+                    .fit_to_exact_size(display_size),
+            );
+        });
+    }
+
+    /// Render preview textures at screen resolution.
+    fn render_print_preview(&mut self, photos: &[PrintPhoto], ctx: &egui::Context) {
+        self.print_state.dirty = false;
+        self.print_state.preview_textures.clear();
+
+        let mut preview_settings = self.print_state.settings.clone();
+        preview_settings.dpi = PREVIEW_DPI;
+        preview_settings.color = ExportColor::default();
+
+        let Ok(pages) = render_pages(&preview_settings, photos, &self.renderer) else {
+            return;
+        };
+
+        for page in &pages {
+            if let Some(texture) = page_to_texture(page, ctx) {
+                self.print_state.preview_textures.push(texture);
+            }
+        }
+    }
+
+    /// Render at full print resolution and save as PDF.
+    fn save_print_pdf(&mut self, photos: &[PrintPhoto]) {
+        let Ok(pages) = render_pages(&self.print_state.settings, photos, &self.renderer) else {
+            self.print_state.status = Some("Rendering failed.".to_string());
+            return;
+        };
+
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name("print.pdf")
+            .add_filter("PDF", &["pdf"])
+            .save_file()
+        else {
+            return;
+        };
+
+        match write_pdf(&pages, &self.print_state.settings.color, &path) {
+            Ok(()) => {
+                self.print_state.status = Some(format!("Saved to {}", path.display()));
+            }
+            Err(error) => {
+                self.print_state.status = Some(format!("Failed: {error}"));
+            }
+        }
+    }
+}
+
+/// Convert a rendered page to an egui texture for preview.
+fn page_to_texture(page: &RenderedPage, ctx: &egui::Context) -> Option<TextureHandle> {
+    let options = lumenark_image::EncodeOptions {
+        color: lumenark_image::OutputColor::new(&ExportColor::default()).ok()?,
+        jpeg_quality: 85,
+        is_lossless: false,
+        bit_depth: lumenark_image::BitDepth::Eight,
+        is_hdr: false,
+    };
+    let jpeg = lumenark_image::encode_image_to_memory(
+        &page.image,
+        &lumenark_image::Metadata::default(),
+        lumenark_core::ImageFormat::Jpeg,
+        options,
+    )
+    .ok()?;
+
+    let decoded = image::load_from_memory(&jpeg).ok()?.to_rgba8();
+    let size = [decoded.width() as usize, decoded.height() as usize];
+    let color_image = ColorImage::from_rgba_unmultiplied(size, decoded.as_raw());
+    Some(ctx.load_texture("print-preview", color_image, TextureOptions::LINEAR))
+}

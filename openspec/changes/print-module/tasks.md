@@ -28,11 +28,11 @@
 
 ### Print module UI (lumenark-app, new module `print`)
 
-- [ ] Add `Module::Print` to the module switcher
-- [ ] Settings panel: template, page setup, color management, sharpening, DPI
-- [ ] Page preview with guides (margins, cell borders) and page navigation
-- [ ] Filmstrip of photos to print (from Library selection or open photo)
-- [ ] "Save as PDF" button
+- [x] Add `Module::Print` to the module switcher
+- [x] Settings panel: template, page setup, color management, sharpening, DPI
+- [x] Page preview with page navigation (guides deferred to Phase 4)
+- [ ] Filmstrip of photos to print (from Library selection or open photo) — deferred to Phase 4; Phase 1 uses the open photo
+- [x] "Save as PDF" button
 
 ## Phase 2 — Direct submission: Linux/macOS (IPP)
 

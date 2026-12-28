@@ -91,6 +91,7 @@ pub enum Module {
     Library,
     Develop,
     Export,
+    Print,
 }
 
 /// Main application state.
@@ -194,6 +195,8 @@ pub struct LumenarkApp {
     pub(crate) lens_panel: LensPanel,
     /// State of the Export module: the queue and the destination.
     pub(crate) export_state: crate::export::run::ExportState,
+    /// State of the Print module.
+    pub(crate) print_state: crate::print::PrintState,
     /// Adjustments copied from a photo, ready to paste.
     pub(crate) copied_adjustments: Option<lumenark_services::CopiedEdits>,
     /// Saved develop presets.
@@ -316,6 +319,7 @@ impl LumenarkApp {
             repair_sharing: RepairSharing::default(),
             lens_panel: LensPanel::load(lens_profiles_path()),
             export_state: crate::export::run::ExportState::default(),
+            print_state: crate::print::PrintState::new(),
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),
             export_presets: lumenark_services::PresetStore::load(export_presets_path()),
@@ -734,6 +738,7 @@ impl LumenarkApp {
             (Module::Library, "Library"),
             (Module::Develop, "Develop"),
             (Module::Export, "Export"),
+            (Module::Print, "Print"),
         ];
         let shown = modules.map(|(module, name)| Segment {
             name,
@@ -1014,6 +1019,7 @@ impl eframe::App for LumenarkApp {
             Module::Library => self.ui_library(ui),
             Module::Develop => self.ui_editor(ui),
             Module::Export => self.ui_export(ui),
+            Module::Print => self.ui_print(ui),
         }
         self.update_import_history(ctx);
         self.ui_import_history(ctx);

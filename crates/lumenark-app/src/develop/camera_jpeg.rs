@@ -88,7 +88,7 @@ impl LumenarkApp {
         let is_photo_shown = match self.module {
             Module::Library => self.loupe_active,
             Module::Develop => true,
-            Module::Export => false,
+            Module::Export | Module::Print => false,
         };
         let shortcuts = &self.settings.shortcuts;
         if is_photo_shown && shortcuts.consume(ShortcutAction::ShowCameraJpeg, ctx) {

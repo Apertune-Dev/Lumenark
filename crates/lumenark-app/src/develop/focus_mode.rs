@@ -63,7 +63,7 @@ impl LumenarkApp {
                     && !self.tether.is_live()
             }
             Module::Develop => self.session.is_some(),
-            Module::Export => false,
+            Module::Export | Module::Print => false,
         }
     }
 
