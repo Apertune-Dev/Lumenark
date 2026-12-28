@@ -189,6 +189,16 @@ impl PhotoList {
         Some(photos.collect())
     }
 
+    /// What a group is, like the title of its open stack.
+    pub fn group_title(&self, group: usize, localization: &Localizer) -> String {
+        let members = self.members(group);
+        Kind::new(&self.groups[group], &members).title(members.len(), localization)
+    }
+
+    pub fn is_identical(&self, group: usize) -> bool {
+        Kind::new(&self.groups[group], &self.members(group)) == Kind::Identical
+    }
+
     /// How many groups there are, and for how many of them the user decided about all photos.
     fn decided_groups(&self) -> (usize, usize) {
         let groups = self.shown_groups().map(|(group, _)| self.is_decided(group));
@@ -556,8 +566,7 @@ fn ui_panel(
         ui_choices(ui, photos, panel.group, localization, actions);
         let layout = egui::Layout::left_to_right(egui::Align::Center);
         ui.with_layout(layout, |ui| {
-            let kind = Kind::new(&photos.groups[panel.group], &panel.members);
-            ui.strong(kind.title(panel.members.len(), localization));
+            ui.strong(photos.group_title(panel.group, localization));
             let names = file_range(photos, &panel.members);
             ui.add(egui::Label::new(egui::RichText::new(names).weak()).truncate());
         });

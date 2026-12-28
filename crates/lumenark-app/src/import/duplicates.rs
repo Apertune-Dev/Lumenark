@@ -284,11 +284,16 @@ impl Side {
             }
             self.running = None;
         }
-        self.session.take_if(|(of, _)| of != source);
-        self.failed.take_if(|(of, _)| of != source);
+        self.forget_others(source);
         if self.session.is_none() && self.failed.is_none() && self.running.is_none() {
             self.running = Some((source.clone(), start(source.0.clone())));
         }
+    }
+
+    /// Do not show another photo any more.
+    pub fn forget_others(&mut self, source: &Source) {
+        self.session.take_if(|(of, _)| of != source);
+        self.failed.take_if(|(of, _)| of != source);
     }
 
     /// Whether a photo is being read.
@@ -1258,18 +1263,6 @@ mod tests {
         assert_eq!(duplicate_counts(0, 2, 0), "Replace: 2");
         assert_eq!(duplicate_counts(1, 0, 2), "Skip: 1 · Keep both: 2");
 
-        let new_counts = MessageArgs::new()
-            .with("skip", 0_usize)
-            .with("keep-both", 2_usize)
-            .with("undecided", 1_usize)
-            .with("skip-kind", "zero")
-            .with("keep-both-kind", "nonzero")
-            .with("undecided-kind", "nonzero");
-        assert_eq!(
-            localization.format(MessageId::ImportNewCounts, &new_counts),
-            "Keep both: 2 · Undecided: 1"
-        );
-
         for skip in [0, 2] {
             for replace in [0, 3] {
                 for keep_both in [0, 4] {
@@ -1284,34 +1277,6 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join(" · ");
                     assert_eq!(duplicate_counts(skip, replace, keep_both), expected);
-                }
-            }
-        }
-
-        let new_count_text = |skip: usize, keep_both: usize, undecided: usize| {
-            let args = MessageArgs::new()
-                .with("skip", skip)
-                .with("keep-both", keep_both)
-                .with("undecided", undecided)
-                .with("skip-kind", import_presence(skip))
-                .with("keep-both-kind", import_presence(keep_both))
-                .with("undecided-kind", import_presence(undecided));
-            localization.format(MessageId::ImportNewCounts, &args)
-        };
-        for skip in [0, 2] {
-            for keep_both in [0, 3] {
-                for undecided in [0, 4] {
-                    let expected = [
-                        (skip, "Skip"),
-                        (keep_both, "Keep both"),
-                        (undecided, "Undecided"),
-                    ]
-                    .into_iter()
-                    .filter(|(count, _)| *count > 0)
-                    .map(|(count, name)| format!("{name}: {count}"))
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                    assert_eq!(new_count_text(skip, keep_both, undecided), expected);
                 }
             }
         }

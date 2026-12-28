@@ -1832,6 +1832,7 @@ import-choice-description = { $choice ->
 import-badge = { $kind ->
     [replaces] Replaces
     [keep-both] Keep both
+    [keep] Keep
     [in-library] In library
     [same-shot] Same shot in library
     [similar-in-library] Similar in library
@@ -1925,51 +1926,6 @@ import-duplicate-counts = { $skip-kind ->
    *[nonzero] { " · " }
 }Keep both: { $keep-both }
 }
-
-import-new-counts = { $skip-kind ->
-    [zero] { "" }
-   *[nonzero] Skip: { $skip }
-}{ $keep-both-kind ->
-    [zero] { "" }
-   *[nonzero] { $skip-kind ->
-    [zero] { "" }
-   *[nonzero] { " · " }
-}Keep both: { $keep-both }
-}{ $undecided-kind ->
-    [zero] { "" }
-   *[nonzero] { $skip-kind ->
-    [zero] { $keep-both-kind ->
-    [zero] { "" }
-   *[nonzero] { " · " }
-}
-   *[nonzero] { " · " }
-}Undecided: { $undecided }
-}
-
-import-group-text = Group { $number } of { $total }, { $count ->
-    [one] { $count } photo
-   *[other] { $count } photos
-}
-
-import-new-review-identical = The files are identical. Only one of them is imported unless you keep both
-
-import-new-review-similar = They look similar. This can be a copy, or another photo of the same subject
-
-import-new-skip-description = Do not import the photo on the right
-
-import-new-skip-hint = The file stays where it is. Key 1
-
-import-new-keep-both-description = Import both, and do not find them together again
-
-import-new-keep-both-hint = Photos without a choice are imported as well, but the Library finds them again. Key 3
-
-import-swap-hint = Compare the others of this group with the photo on the right instead. Your choices about them stay
-
-import-swap-button = Swap: keep the right photo
-
-import-keep-others-hint = Keep all photos of this group that you did not decide about. Key 4
-
-import-keep-others-button = Keep the others
 
 import-watch-folder-with-new-photos = Folder with new photos
 
@@ -2142,3 +2098,31 @@ import-stack-keep-all = Keep all
 import-stack-keep-all-hint = Import all of them, also identical files, and do not find them together again
 import-stack-collapse = Collapse
 import-stack-collapse-hint = Show them as one stack again (Esc)
+
+# Comparing the photos of a group with the best one so far. The best photo is on
+# the left, and the photo to decide about is on the right.
+import-group-best = Best so far
+import-group-number = Group { $number } of { $total }
+import-group-counts = { $kept } kept · { $skipped } skipped · { $undecided } undecided
+import-group-previous-hint = Previous group (up arrow key)
+import-group-next-hint = Next group (down arrow key)
+import-group-skip = Skip
+import-group-skip-text = Do not import the photo on the right
+import-group-skip-hint = The file stays where it is
+import-group-keep = Keep
+import-group-keep-text = Import both, and do not find them together again
+import-group-keep-hint = Photos without a decision are imported as well, but the Library finds them again
+import-group-better = Better
+import-group-better-text = Compare the others with the photo on the right
+import-group-better-hint = It becomes the best photo so far. You decide about the previous one later
+import-group-undecided = Undecided
+import-group-skip-rest = Skip the rest
+import-group-skip-rest-hint = Import only the best photo of this group, and those that you kept
+import-group-keep-rest = Keep the rest
+import-group-keep-rest-hint = Keep all photos of this group that you did not decide about
+import-group-undo = Undo
+import-group-undo-hint = Take back the last decision (Ctrl+Z, or Cmd+Z on a Mac)
+# A button with the key that does the same, like "Skip (X)".
+import-group-with-key = { $action } ({ $key })
+import-group-identical-hint = Only one of these files is imported unless you keep more
+import-groups-all-decided = You decided about all groups

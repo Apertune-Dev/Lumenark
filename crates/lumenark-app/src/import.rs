@@ -1,7 +1,7 @@
 //! Importing photos. Settings, progress, and the result are here.
 //!
 //! In [`view`], the user chooses the photos, and in [`presets`] their first edits. [`duplicates`] and
-//! [`similar`] replace its grid to compare photos, and [`stacks`] shows similar ones as one in it. [`history`] lists earlier imports, and [`watch`]
+//! [`group_review`] replace its grid to compare photos, and [`stacks`] shows similar ones as one in it. [`history`] lists earlier imports, and [`watch`]
 //! imports from a folder while the user takes photos.
 
 use std::collections::BTreeMap;
@@ -26,6 +26,7 @@ use crate::localization::{
 use crate::tasks::{TaskError, TaskResult};
 
 pub mod duplicates;
+pub mod group_review;
 pub mod history;
 pub mod presets;
 pub mod similar;
