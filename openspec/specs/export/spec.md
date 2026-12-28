@@ -9,18 +9,25 @@ Rendering and exporting edited images to various formats, sizes, and destination
 ### Requirement: Export Formats
 
 The system SHALL support exporting to: JPEG, TIFF (8/16-bit), PNG, WebP, AVIF,
-DNG, and the original RAW format (copy). JPEG SHALL support quality 1–100 and
-progressive encoding. WebP SHALL support lossy quality 1–100 and lossless mode.
-DNG export SHALL copy the original RAW file when the source is a RAW format.
+DNG, and the original RAW format (copy). JPEG, PNG, and TIFF SHALL remain built in.
+WebP SHALL support lossy quality 1–100 and lossless mode, with metadata. DNG export SHALL
+copy the original RAW file when the source is RAW. Provider rules are stated in
+the scenarios below; standalone JPEG XL export is not added.
 
 #### Scenario: Export WebP
-- **WHEN** a user exports an image as WebP at quality 80
+- **WHEN** a user exports an image as WebP and the required providers are installed
 - **THEN** the edit graph SHALL be rendered at full resolution
-- **THEN** the output SHALL be encoded as a lossy WebP file
+- **THEN** the output SHALL be encoded with the chosen quality, or lossless, and with the selected metadata
 
-#### Scenario: Export lossless WebP
-- **WHEN** a user exports an image as WebP and turns on "Lossless"
-- **THEN** the file SHALL contain every pixel as it was rendered, no matter the quality
+#### Scenario: WebP encoder missing
+- **WHEN** libwebp or libwebpmux is unavailable and the user selects WebP directly or through a preset
+- **THEN** the export SHALL NOT start and SHALL explain what to install
+- **THEN** an existing destination file SHALL remain unchanged
+
+#### Scenario: AVIF system encoder and compatibility fallback
+- **WHEN** a user exports AVIF
+- **THEN** a capable libheif encoder SHALL be preferred
+- **THEN** operations it cannot preserve SHALL use the existing bundled fallback without dropping alpha, metadata, color, or HDR information
 
 #### Scenario: Export DNG from RAW source
 - **WHEN** a user exports a RAW photo as DNG
