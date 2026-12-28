@@ -8,9 +8,10 @@ use lumenark_services::{LightChange, add_layer, add_mask_component, set_mask_com
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::hue_wheel::HueRange;
-use crate::develop::layers_panel::{shape_name, slider};
+use crate::develop::layers_panel::{shape_name, slider_localized};
 use crate::develop::mask_tools::{CanvasTool, DragLine, MIN_RADIUS};
 use crate::develop::tabs::DevelopTab;
+use crate::localization::{MessageArgs, MessageId};
 use crate::screens::map::ScreenMap;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -139,7 +140,7 @@ impl LumenarkApp {
         let color = match session.range_color_at(position) {
             Ok(color) => color,
             Err(e) => {
-                self.show_error("Failed to pick a range color", &e);
+                self.show_service_error(MessageId::DevelopErrorRangeColorPick, &e);
                 return;
             }
         };
@@ -170,13 +171,14 @@ impl LumenarkApp {
 
     pub(super) fn change_component(&mut self, layer: LayerId, shape: MaskShape) {
         let index = self.mask_tools.component;
-        self.edit("Failed to change mask", |session| {
+        self.edit_localized(MessageId::DevelopErrorMaskChange, |session| {
             set_mask_component_shape(session, layer, index, shape)
         });
     }
 
     /// Render the settings of a color range.
     pub(crate) fn ui_color_range(&mut self, ui: &mut egui::Ui, layer: LayerId, shape: &MaskShape) {
+        let localization = self.localization.clone();
         let mut changed = shape.clone();
         let MaskShape::ColorRange {
             colors,
@@ -195,14 +197,21 @@ impl LumenarkApp {
                     ui.allocate_exact_size(egui::Vec2::splat(SWATCH), egui::Sense::click());
                 ui.painter()
                     .rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
-                if can_remove && response.on_hover_text("Click to remove").clicked() {
+                if can_remove
+                    && response
+                        .on_hover_text(localization.text(MessageId::DevelopAreasRemoveColorHint))
+                        .clicked()
+                {
                     removed = Some(index);
                 }
             }
             let is_picking = self.mask_tools.tool == CanvasTool::PickRangeColor;
             if ui
-                .selectable_label(is_picking, "Pick from photo")
-                .on_hover_text("Click on a color in the photo. Shift+click adds another color")
+                .selectable_label(
+                    is_picking,
+                    localization.text(MessageId::DevelopLayersPickFromPhoto),
+                )
+                .on_hover_text(localization.text(MessageId::DevelopAreasPickColorHint))
                 .clicked()
             {
                 self.mask_tools.tool = if is_picking {
@@ -215,8 +224,20 @@ impl LumenarkApp {
         if let Some(index) = removed {
             colors.remove(index);
         }
-        *tolerance = slider(ui, "Tolerance", *tolerance).unwrap_or(*tolerance);
-        *smoothness = slider(ui, "Smoothness", *smoothness).unwrap_or(*smoothness);
+        *tolerance = slider_localized(
+            ui,
+            &localization,
+            MessageId::DevelopAreasTolerance,
+            *tolerance,
+        )
+        .unwrap_or(*tolerance);
+        *smoothness = slider_localized(
+            ui,
+            &localization,
+            MessageId::DevelopLayersSmoothness,
+            *smoothness,
+        )
+        .unwrap_or(*smoothness);
         if changed != *shape {
             self.change_component(layer, changed);
         }
@@ -225,7 +246,7 @@ impl LumenarkApp {
     /// Add an area to the mask of a layer, or create a layer for it. Returns the layer.
     pub(crate) fn add_mask(&mut self, layer: Option<LayerId>, shape: MaskShape) -> Option<LayerId> {
         if let Some(id) = layer {
-            let index = self.edit("Failed to add mask", |session| {
+            let index = self.edit_localized(MessageId::DevelopErrorMaskAdd, |session| {
                 add_mask_component(session, id, MaskCombine::Add, shape)?;
                 let mask = session.graph().layer(id).and_then(|l| l.mask.as_ref());
                 Ok(mask.map_or(0, |mask| mask.components.len().saturating_sub(1)))
@@ -233,6 +254,8 @@ impl LumenarkApp {
             self.mask_tools.select(index);
             return Some(id);
         }
+        // The raw functional shape name is the stored layer name and stays
+        // byte-identical; only display text comes from the catalog.
         let name = shape_name(&shape);
         let mut layer = Layer::adjustments(name, Adjustments::default());
         let is_radial = matches!(shape, MaskShape::RadialGradient { .. });
@@ -251,11 +274,13 @@ impl LumenarkApp {
     /// Put a layer on top of the others and select it.
     pub(crate) fn add_new_layer(&mut self, layer: Layer) -> Option<LayerId> {
         let name = layer.name.clone();
-        let id = self.edit("Failed to add layer", |session| {
+        let id = self.edit_localized(MessageId::DevelopErrorLayerAdd, |session| {
             Ok(add_layer(session, layer))
         })?;
         self.select_layers(vec![id]);
-        self.show_status(format!("Added layer: {name}"));
+        // The raw layer name stays verbatim in its argument.
+        let args = MessageArgs::new().with("name", name.as_str());
+        self.show_message(MessageId::DevelopStatusLayerAdded, &args);
         Some(id)
     }
 
@@ -284,7 +309,7 @@ impl LumenarkApp {
         if self.mask_tools.is_drawing {
             let index = self.mask_tools.component;
             if let Some(id) = self.selection.primary() {
-                self.edit("Failed to change mask", |session| {
+                self.edit_localized(MessageId::DevelopErrorMaskChange, |session| {
                     set_mask_component_shape(session, id, index, shape)
                 });
             }
@@ -322,7 +347,10 @@ impl LumenarkApp {
             image: session.image_ref().id,
             layer: self.selection.primary(),
         };
-        self.show_status("Looking for the subject…");
+        self.show_message(
+            MessageId::DevelopStatusLookingForSubject,
+            &MessageArgs::new(),
+        );
         self.tasks.run(
             ctx,
             move || search.run(),
@@ -347,10 +375,10 @@ impl LumenarkApp {
                     if self.selection.primary() != Some(layer) {
                         self.select_layers(vec![layer]);
                     }
-                    self.show_status("Subject selected. Improve it with more boxes or the brush");
+                    self.show_message(MessageId::DevelopStatusSubjectSelected, &MessageArgs::new());
                 }
             }
-            Err(e) => self.show_error("Nothing selected", e.as_ref()),
+            Err(e) => self.show_task_error(MessageId::DevelopErrorNothingSelected, e.as_ref()),
         }
     }
 
@@ -372,7 +400,7 @@ impl LumenarkApp {
         }
         self.sky_search = Some(target);
         let search = session.sky_search();
-        self.show_status("Looking for the sky…");
+        self.show_message(MessageId::DevelopStatusLookingForSky, &MessageArgs::new());
         self.tasks.run(
             ctx,
             move || search.run(),
@@ -397,7 +425,7 @@ impl LumenarkApp {
         let shape = match result {
             Ok(shape) => shape,
             Err(e) => {
-                self.show_error("Nothing selected", e.as_ref());
+                self.show_task_error(MessageId::DevelopErrorNothingSelected, e.as_ref());
                 return;
             }
         };
@@ -410,7 +438,7 @@ impl LumenarkApp {
         let selected = match known {
             Some((id, index)) => {
                 self.mask_tools.select(index);
-                self.edit("Failed to change mask", |session| {
+                self.edit_localized(MessageId::DevelopErrorMaskChange, |session| {
                     set_mask_component_shape(session, id, index, shape)
                 })
                 .map(|()| id)
@@ -421,46 +449,45 @@ impl LumenarkApp {
             if self.selection.primary() != Some(layer) {
                 self.select_layers(vec![layer]);
             }
-            self.show_status("Sky selected. Improve it with the brush");
+            self.show_message(MessageId::DevelopStatusSkySelected, &MessageArgs::new());
         }
     }
 
     /// Tell what the tool does, in a corner of the photo.
     pub(crate) fn ui_canvas_note(&self, ui: &egui::Ui, area: Rect) {
-        let note = if self.shows_camera_jpeg() {
-            "JPEG of the camera"
+        let localization = self.localization.clone();
+        // The stable select key of the note; None draws no note.
+        let note_key = if self.shows_camera_jpeg() {
+            Some("camera-jpeg")
         } else if self.show_before {
-            "Before"
+            Some("before")
         } else {
             match self.mask_tools.tool {
-                CanvasTool::None | CanvasTool::Crop => return,
-                CanvasTool::Guides => {
-                    "Draw lines along edges that should be vertical or horizontal"
-                }
-                CanvasTool::Repair => "Click on a spot or a red eye, or paint over it",
-                CanvasTool::Brush => match self.mask_tools.dodge_burn() {
-                    Some(kind) if kind.change == LightChange::Dodge => {
-                        "Paint to make it lighter. Alt takes it back"
-                    }
-                    Some(_) => "Paint to make it darker. Alt takes it back",
-                    None => "Paint. Alt erases",
-                },
-                CanvasTool::DrawLinear => "Drag from the full effect to where it ends",
-                CanvasTool::DrawRadial => "Drag from the center to the edge",
-                CanvasTool::PickLuminance => "Click on the brightness to select",
-                CanvasTool::PickRangeColor => {
-                    "Click on the color to select. Shift+click adds another color"
-                }
-                CanvasTool::PickHue => "Click on a color, or choose it in the color wheel",
-                CanvasTool::DrawSubject => "Drag a box around the whole subject",
-                CanvasTool::PickMixerColor => "Click on the color to change",
-                CanvasTool::PickGrey => "Click on something that should be gray",
-                CanvasTool::ColorChart => "Move the corners to those of the 24 color patches",
+                CanvasTool::None | CanvasTool::Crop => None,
+                CanvasTool::Guides => Some("guides"),
+                CanvasTool::Repair => Some("repair"),
+                CanvasTool::Brush => Some(match self.mask_tools.dodge_burn() {
+                    Some(kind) if kind.change == LightChange::Dodge => "brush-dodge",
+                    Some(_) => "brush-burn",
+                    None => "brush",
+                }),
+                CanvasTool::DrawLinear => Some("linear"),
+                CanvasTool::DrawRadial => Some("radial"),
+                CanvasTool::PickLuminance => Some("luminance"),
+                CanvasTool::PickRangeColor => Some("range-color"),
+                CanvasTool::PickHue => Some("hue"),
+                CanvasTool::DrawSubject => Some("subject"),
+                CanvasTool::PickMixerColor => Some("mixer-color"),
+                CanvasTool::PickGrey => Some("grey"),
+                CanvasTool::ColorChart => Some("color-chart"),
             }
         };
+        let Some(note_key) = note_key else { return };
+        let args = MessageArgs::new().with("note", note_key);
+        let note = localization.format(MessageId::DevelopCanvasNote, &args);
         let painter = ui.painter_at(area);
         let font = FontId::proportional(13.0);
-        let text = painter.layout_no_wrap(note.into(), font, Color32::WHITE);
+        let text = painter.layout_no_wrap(note, font, Color32::WHITE);
         let corner = area.left_bottom() + vec2(10.0, -10.0);
         let place = Align2::LEFT_BOTTOM.anchor_size(corner, text.size() + vec2(16.0, 10.0));
         painter.rect_filled(place, 4.0, Color32::from_black_alpha(190));
@@ -489,5 +516,105 @@ fn gradient(tool: CanvasTool, line: &DragLine, map: &ScreenMap) -> MaskShape {
         }
     } else {
         MaskShape::LinearGradient { start, end }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::localization::Localizer;
+
+    #[test]
+    fn canvas_note_keys_match_the_previous_english() {
+        let localization = Localizer::bootstrap();
+        // Every select branch is byte-identical to the previous literal.
+        for (key, expected) in [
+            ("camera-jpeg", "JPEG of the camera"),
+            ("before", "Before"),
+            (
+                "guides",
+                "Draw lines along edges that should be vertical or horizontal",
+            ),
+            ("repair", "Click on a spot or a red eye, or paint over it"),
+            ("brush-dodge", "Paint to make it lighter. Alt takes it back"),
+            ("brush-burn", "Paint to make it darker. Alt takes it back"),
+            ("brush", "Paint. Alt erases"),
+            ("linear", "Drag from the full effect to where it ends"),
+            ("radial", "Drag from the center to the edge"),
+            ("luminance", "Click on the brightness to select"),
+            (
+                "range-color",
+                "Click on the color to select. Shift+click adds another color",
+            ),
+            ("hue", "Click on a color, or choose it in the color wheel"),
+            ("subject", "Drag a box around the whole subject"),
+            ("mixer-color", "Click on the color to change"),
+            ("grey", "Click on something that should be gray"),
+            (
+                "color-chart",
+                "Move the corners to those of the 24 color patches",
+            ),
+        ] {
+            let args = MessageArgs::new().with("note", key);
+            assert_eq!(
+                localization.format(MessageId::DevelopCanvasNote, &args),
+                expected,
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_english_for_the_area_texts_and_statuses() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (MessageId::DevelopAreasRemoveColorHint, "Click to remove"),
+            (
+                MessageId::DevelopAreasPickColorHint,
+                "Click on a color in the photo. Shift+click adds another color",
+            ),
+            (MessageId::DevelopAreasTolerance, "Tolerance"),
+            (
+                MessageId::DevelopStatusLookingForSubject,
+                "Looking for the subject…",
+            ),
+            (
+                MessageId::DevelopStatusSubjectSelected,
+                "Subject selected. Improve it with more boxes or the brush",
+            ),
+            (
+                MessageId::DevelopStatusLookingForSky,
+                "Looking for the sky…",
+            ),
+            (
+                MessageId::DevelopStatusSkySelected,
+                "Sky selected. Improve it with the brush",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+        // The raw layer name stays verbatim in its argument.
+        let args = MessageArgs::new().with("name", "Brush");
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusLayerAdded, &args),
+            "Added layer: Brush"
+        );
+    }
+
+    #[test]
+    fn color_range_defaults_stay_raw() {
+        // The stored shape and its numeric defaults are unchanged.
+        let shape = color_range(vec![[1.0, 0.0, 0.0]]);
+        let MaskShape::ColorRange {
+            colors,
+            tolerance,
+            smoothness,
+        } = shape
+        else {
+            unreachable!()
+        };
+        assert_eq!(colors, vec![[1.0, 0.0, 0.0]]);
+        assert_eq!(tolerance, 0.2);
+        assert_eq!(smoothness, 0.2);
     }
 }

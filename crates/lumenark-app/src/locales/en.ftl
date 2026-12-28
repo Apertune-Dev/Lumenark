@@ -2981,3 +2981,319 @@ develop-status-look-imported = { $kind ->
 }
 # The app-supplied filter name of the native look file dialog.
 develop-look-file-filter = Looks and camera profiles
+
+# The Layers panel, the area tools, the people tool, and the node view.
+# Layer, group, and default names, retouch and effect names, look names, and
+# diagnostics are raw values and stay verbatim. shape_name and parts_name
+# keep their raw functional names for stored layer names; the display
+# mappings here are presentation only. Unit-like readouts (exposure, opacity
+# percent) and icons stay raw. The select arguments are stable keys, never
+# display text.
+
+# The layer stack, its toolbar, and the layer menu. Rename and Delete reuse
+# develop-action-rename and develop-action-delete; "No photo is open" reuses
+# develop-no-photo-open; "Background" reuses develop-background-title.
+develop-layers-add-menu = + Layer
+develop-layers-add-question = Which area should it change?
+develop-layers-whole-photo = Whole photo
+develop-layers-add-menu-hint = Add a layer with all adjustments, for the whole photo or a part of it
+develop-layers-action-group = Group
+develop-layers-action-duplicate = Duplicate
+develop-layers-action-ungroup = Ungroup
+develop-layers-save-as-template = Save as template…
+# The toolbar button hints, combined with their shortcut by shortcut-hint.
+develop-layers-group-hint = Group the selected layers
+develop-layers-duplicate-hint = Duplicate the selected layers
+develop-layers-delete-hint = Delete the selected layers
+develop-layers-select-first-hint = Select a layer first
+develop-layers-nodes-toggle = Nodes
+develop-layers-nodes-toggle-hint = Show the layers and masks as connected nodes, to move masks between layers
+# Also the hover text of the background node in the node view.
+develop-layers-background-hint = Adjust the whole photo
+# Also the plain hover text of the eye button in the node view.
+develop-layers-show-hide = Show or hide
+# { $collapsed-kind } is a stable select key ("collapsed"/"expanded").
+develop-layers-group-visibility-hint = { $collapsed-kind ->
+    [collapsed] Show the layers in this group
+   *[expanded] Hide the layers in this group
+}
+develop-layers-color-tag-hint = Change color
+develop-layers-move-down-hint = Move down
+develop-layers-move-up-hint = Move up
+# { $modifiers } is the raw formatted command modifier of the platform. The
+# newline is byte-identical to the previous literal.
+develop-layers-name-hint = Double-click to rename, right-click for more.{ "\u000A" }{ $modifiers }+click and Shift+click select several layers.
+develop-layers-opacity = Opacity
+develop-layers-blend-mode = Blend mode
+# { $count } is the numeric number of layers in the group.
+develop-layers-group-count = Group with { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+develop-layers-add-for = Add a layer for
+
+# The mask section, the mask shape settings, and the brush settings.
+develop-layers-add-area-menu = + Area
+develop-layers-add-area-hint = Add an area to the mask of this layer
+develop-layers-show-mask = Show mask
+develop-layers-show-mask-hint = Color the masked area red. Layers without any changes always show it
+develop-layers-whole-photo-mask-note = The layer changes the whole photo.
+develop-layers-edit-mask-hint = Edit this mask
+develop-layers-remove-hint = Remove
+develop-layers-feather = Feather
+develop-layers-edge-smoothness = Edge smoothness
+develop-layers-edge-smoothness-hint = Ignore noise and fine texture in brightness and color ranges
+develop-layers-density = Density
+develop-layers-invert = Invert
+develop-layers-linear-gradient-note = Drag the handles on the photo. Full effect starts at green.
+develop-layers-radial-gradient-note = Drag the handles on the photo: green moves, red resizes, blue rotates.
+develop-layers-brush-paint = Paint
+develop-layers-brush-paint-hint = Add to the mask
+develop-layers-brush-erase = Erase
+develop-layers-brush-erase-hint = Remove from the mask (or hold Alt while painting)
+develop-layers-brush-clear = Clear
+develop-layers-darkest = Darkest
+develop-layers-brightest = Brightest
+# Also the smoothness slider of the color range in the area tools.
+develop-layers-smoothness = Smoothness
+# Also the pick label of the color range in the area tools.
+develop-layers-pick-from-photo = Pick from photo
+develop-layers-pick-luminance-hint = Click on the photo to select its brightness there
+# This text came from a Rust line-continuation literal; the whitespace is
+# byte-identical to the previous text.
+develop-layers-subject-note = Selected by color. If something is missing, draw another box with the Subject tool, or paint with the brush.
+# Also the weak note of the people mask in the people tool.
+develop-layers-sky-note = If something is missing or too much, add a brush.
+develop-layers-brush-size = Size
+develop-layers-brush-hardness = Hardness
+develop-layers-brush-strength = Strength
+develop-layers-pen-pressure = Pen pressure
+develop-layers-brush-note = Drag on the photo to paint. [ and ] change the size.
+
+# The area tools: the color range and the canvas note of the active tool.
+develop-areas-remove-color-hint = Click to remove
+develop-areas-pick-color-hint = Click on a color in the photo. Shift+click adds another color
+develop-areas-tolerance = Tolerance
+# { $note } is a stable select key of the canvas note.
+develop-canvas-note = { $note ->
+    [camera-jpeg] JPEG of the camera
+    [before] Before
+    [guides] Draw lines along edges that should be vertical or horizontal
+    [repair] Click on a spot or a red eye, or paint over it
+    [brush-dodge] Paint to make it lighter. Alt takes it back
+    [brush-burn] Paint to make it darker. Alt takes it back
+    [brush] Paint. Alt erases
+    [linear] Drag from the full effect to where it ends
+    [radial] Drag from the center to the edge
+    [luminance] Click on the brightness to select
+    [range-color] Click on the color to select. Shift+click adds another color
+    [hue] Click on a color, or choose it in the color wheel
+    [subject] Drag a box around the whole subject
+    [mixer-color] Click on the color to change
+    [grey] Click on something that should be gray
+   *[color-chart] Move the corners to those of the 24 color patches
+}
+
+# The people tool and the retouch menu. The part and retouch names that are
+# stored as layer names stay raw through parts_name and Retouch::name; these
+# selects are the display mapping with stable keys.
+# { $part } is a stable select key of a person part.
+develop-person-part-name = { $part ->
+    [person] Whole person
+    [head] Head
+    [hair] Hair
+    [clothes] Clothes
+    [face-skin] Face skin
+    [body-skin] Body skin
+    [eyes] Eyes
+    [irises] Irises
+    [eyebrows] Eyebrows
+    [lips] Lips
+   *[teeth] Teeth
+}
+# { $part } is a stable select key of a person part.
+develop-person-part-hint = { $part ->
+    [person] With clothes and what they hold
+    [head] Hair, face, hats, and glasses, without the neck
+    [hair] Also beards, if they are long
+    [clothes] Everything they wear
+    [face-skin] Without eyes, eyebrows, and the mouth, for example to smooth it
+    [body-skin] Neck, arms, hands, and legs
+    [eyes] Everything between the eyelids of both eyes
+    [irises] The colored part of both eyes, with the pupils
+    [eyebrows] Both eyebrows
+    [lips] Without the inside of the mouth
+   *[teeth] The inside of an open mouth
+}
+# Also the "People" menu button of the layers panel.
+develop-people-name = People
+develop-people-retouch-label = Retouch
+develop-people-remove-blemishes = Remove blemishes
+develop-people-remove-blemishes-hint = Repair pimples and small spots on faces. Then you can change each repair
+develop-people-remove-red-eyes = Remove red eyes
+develop-people-remove-red-eyes-hint = Make pupils dark that are red from a flash
+# { $retouch } is a stable select key. The English branches are
+# byte-identical to Retouch::name, which stays the stored layer name.
+develop-retouch-name = { $retouch ->
+    [smooth-skin] Smooth skin
+    [brighten-eyes] Brighten eyes
+   *[whiten-teeth] Whiten teeth
+}
+# { $retouch } is a stable select key, shared with develop-retouch-name. The
+# smooth-skin text came from a Rust line-continuation literal; the whitespace
+# is byte-identical.
+develop-retouch-hint = { $retouch ->
+    [smooth-skin] Add a layer that makes skin more even and keeps its pores. Change it in the Detail tab
+    [brighten-eyes] Add a layer that makes all eyes brighter and clearer
+   *[whiten-teeth] Add a layer that makes teeth brighter and less yellow
+}
+develop-people-choose = Choose people…
+develop-people-choose-hint = Find the people in this photo again, to select only some of them
+develop-people-everyone = Everyone
+develop-people-everyone-hint = Select these parts of all people
+develop-people-person-hint = Select only this person. Click on others to add them
+# { $number } is the numeric 1-based index of the portrait.
+develop-people-person-number = Person { $number }
+
+# The node view. The window title is display-only; the window keeps the
+# stable identity salt "Nodes" in node_view.rs.
+develop-nodes-title = Nodes
+develop-nodes-photo = Photo
+develop-nodes-look = Look
+develop-nodes-result = Result
+develop-nodes-mask = Mask
+develop-nodes-drag-layer-hint = Drag it onto another layer to change the order
+develop-nodes-drag-mask-hint = Drag it onto another layer to use it there. If that has a mask, they are exchanged
+# The node summary wrappers take each part as a complete message or raw value
+# in a named argument, so translations reorder the parts instead of
+# assembling fragments; a single part needs no wrapper.
+develop-nodes-summary-two = { $first } · { $second }
+develop-nodes-summary-three = { $first } · { $second } · { $third }
+# { $count } is the numeric number of layers in the group.
+develop-nodes-layer-count = { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+develop-nodes-mask-empty = Empty
+# { $shape } is the display name of the first mask component, formatted as a
+# complete message; { $count } is the numeric number of the other ones.
+develop-nodes-mask-summary = { $shape } + { $count }
+
+# Shared selects of the layers and mask UI. The English branches are
+# byte-identical to the previous Debug and literal texts.
+# { $mode } is a stable select key of a blend mode.
+develop-blend-mode-name = { $mode ->
+    [normal] Normal
+    [multiply] Multiply
+    [screen] Screen
+    [overlay] Overlay
+    [soft-light] SoftLight
+    [hard-light] HardLight
+    [color] Color
+    [luminosity] Luminosity
+    [hue] Hue
+    [saturation] Saturation
+    [difference] Difference
+    [lighter-color] LighterColor
+   *[darker-color] DarkerColor
+}
+# { $combine } is a stable select key of a mask combine mode.
+develop-mask-combine-name = { $combine ->
+    [add] Add
+    [subtract] Subtract
+   *[intersect] Intersect
+}
+# { $shape } is a stable select key of a mask shape or area tool; { $parts }
+# is the display name of the people parts, formatted as a complete message
+# and used only by the people branch. The English branches are byte-identical
+# to shape_name, which stays the stored functional name.
+develop-mask-shape-name = { $shape ->
+    [linear-gradient] Linear gradient
+    [radial-gradient] Radial gradient
+    [brightness-range] Brightness range
+    [color-range] Color range
+    [color-wheel] Color wheel
+    [brush] Brush
+    [subject] Subject
+    [people] { $parts }
+    [sky] Sky
+    [ai-subject] AI Subject
+   *[ai-sky] AI Sky
+}
+
+# Statuses of the layers, areas, people, and nodes. Counts are numeric
+# arguments with plurals or stable select keys; names are raw values.
+# { $count } is the numeric number of deleted layers.
+develop-status-layers-deleted = Deleted { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+# { $count } is the numeric number of duplicated layers.
+develop-status-layers-duplicated = Duplicated { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+# { $count } is the numeric number of grouped layers.
+develop-status-layers-grouped = Grouped { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+develop-status-group-dissolved = Group dissolved
+# { $name } is the raw name of the added layer.
+develop-status-layer-added = Added layer: { $name }
+develop-status-looking-for-subject = Looking for the subject…
+develop-status-subject-selected = Subject selected. Improve it with more boxes or the brush
+develop-status-looking-for-sky = Looking for the sky…
+develop-status-sky-selected = Sky selected. Improve it with the brush
+# Also the label while the people mask searches in the people tool.
+develop-status-looking-for-people = Looking for people…
+# { $found-kind } is a stable select key ("none"/"one"/"many"); { $count } is
+# the numeric number of faces and is used only by the many branch.
+develop-status-faces-found = { $found-kind ->
+    [none] No faces found
+    [one] One face found
+   *[many] { $count } faces found
+}
+develop-status-no-face-found = No face was found. Check whether the right things are selected
+# { $name } is the raw stored name of the selected parts.
+develop-status-parts-selected = Selected: { $name }. Choose more parts on the right
+# { $moved-kind } is a stable select key ("exchanged"/"moved").
+develop-status-mask-moved = { $moved-kind ->
+    [exchanged] Exchanged the masks of both layers
+   *[moved] Moved the mask to the other layer
+}
+
+# Errors of the layers, areas, people, and nodes. Structured service and task
+# errors map at the app boundary; unmapped diagnostics stay raw technical
+# details after the colon, byte-identical to the old contexts.
+develop-error-layers-delete = Failed to delete layers: { $technical-details }
+develop-error-layers-duplicate = Failed to duplicate layers: { $technical-details }
+develop-error-layers-toggle = Failed to toggle layers: { $technical-details }
+develop-error-layers-group = Failed to group layers: { $technical-details }
+develop-error-layers-ungroup = Failed to ungroup: { $technical-details }
+# Shared by the layers panel and the node view.
+develop-error-layer-toggle = Failed to toggle layer: { $technical-details }
+# Shared by the layers panel and the node view.
+develop-error-layer-move = Failed to move layer: { $technical-details }
+develop-error-layer-color-tag = Failed to set color tag: { $technical-details }
+develop-error-layer-thumbnail = Failed to render layer thumbnail: { $technical-details }
+develop-error-layer-rename = Failed to rename layer: { $technical-details }
+develop-error-layer-opacity = Failed to set opacity: { $technical-details }
+develop-error-layer-blend-mode = Failed to set blend mode: { $technical-details }
+develop-error-layer-adjustments = Failed to change adjustments: { $technical-details }
+develop-error-mask-combine = Failed to set combine mode: { $technical-details }
+develop-error-mask-remove = Failed to remove mask: { $technical-details }
+develop-error-mask-feather = Failed to set feather: { $technical-details }
+develop-error-mask-edge-smoothness = Failed to set edge smoothness: { $technical-details }
+develop-error-mask-density = Failed to set density: { $technical-details }
+develop-error-mask-invert = Failed to invert mask: { $technical-details }
+# Shared by the layers panel, the area tools, and the people tool.
+develop-error-mask-change = Failed to change mask: { $technical-details }
+develop-error-mask-clear-strokes = Failed to clear strokes: { $technical-details }
+develop-error-mask-add = Failed to add mask: { $technical-details }
+develop-error-layer-add = Failed to add layer: { $technical-details }
+develop-error-range-color-pick = Failed to pick a range color: { $technical-details }
+# Shared by the area tools and the people tool.
+develop-error-nothing-selected = Nothing selected: { $technical-details }
+develop-error-nothing-changed = Nothing changed: { $technical-details }
+develop-error-mask-move = Failed to move the mask: { $technical-details }

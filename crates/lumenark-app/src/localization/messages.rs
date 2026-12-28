@@ -1771,6 +1771,215 @@ define_messages! {
     DevelopStatusLookImported => "develop-status-look-imported" ["kind", "name", "camera"],
     /// The app-supplied filter name of the native look file dialog.
     DevelopLookFileFilter => "develop-look-file-filter" [],
+
+    // The Layers panel, the area tools, the people tool, and the node view.
+    // Layer, group, and default names, retouch and effect names, look names,
+    // and diagnostics are raw values and stay verbatim. shape_name and
+    // parts_name keep their raw functional names for stored layer names; the
+    // display mappings here are presentation only. Unit-like readouts
+    // (exposure, opacity percent) and icons stay raw. The select arguments
+    // (`collapsed-kind`, `found-kind`, `moved-kind`, `note`, `part`,
+    // `retouch`, `mode`, `combine`, `shape`) are stable keys, never display
+    // text.
+
+    // The layer stack, its toolbar, and the layer menu. Rename and Delete
+    // reuse DevelopActionRename and DevelopActionDelete; "No photo is open"
+    // reuses DevelopNoPhotoOpen; "Background" reuses DevelopBackgroundTitle.
+    DevelopLayersAddMenu => "develop-layers-add-menu" [],
+    DevelopLayersAddQuestion => "develop-layers-add-question" [],
+    DevelopLayersWholePhoto => "develop-layers-whole-photo" [],
+    DevelopLayersAddMenuHint => "develop-layers-add-menu-hint" [],
+    DevelopLayersActionGroup => "develop-layers-action-group" [],
+    DevelopLayersActionDuplicate => "develop-layers-action-duplicate" [],
+    DevelopLayersActionUngroup => "develop-layers-action-ungroup" [],
+    DevelopLayersSaveAsTemplate => "develop-layers-save-as-template" [],
+    /// The toolbar button hints, combined with their shortcut by ShortcutHint.
+    DevelopLayersGroupHint => "develop-layers-group-hint" [],
+    DevelopLayersDuplicateHint => "develop-layers-duplicate-hint" [],
+    DevelopLayersDeleteHint => "develop-layers-delete-hint" [],
+    DevelopLayersSelectFirstHint => "develop-layers-select-first-hint" [],
+    DevelopLayersNodesToggle => "develop-layers-nodes-toggle" [],
+    DevelopLayersNodesToggleHint => "develop-layers-nodes-toggle-hint" [],
+    /// Also the hover text of the background node in the node view.
+    DevelopLayersBackgroundHint => "develop-layers-background-hint" [],
+    /// Also the plain hover text of the eye button in the node view.
+    DevelopLayersShowHide => "develop-layers-show-hide" [],
+    /// `collapsed-kind` is a stable select key ("collapsed"/"expanded").
+    DevelopLayersGroupVisibilityHint => "develop-layers-group-visibility-hint" ["collapsed-kind"],
+    DevelopLayersColorTagHint => "develop-layers-color-tag-hint" [],
+    DevelopLayersMoveDownHint => "develop-layers-move-down-hint" [],
+    DevelopLayersMoveUpHint => "develop-layers-move-up-hint" [],
+    /// `modifiers` is the raw formatted command modifier of the platform.
+    DevelopLayersNameHint => "develop-layers-name-hint" ["modifiers"],
+    DevelopLayersOpacity => "develop-layers-opacity" [],
+    DevelopLayersBlendMode => "develop-layers-blend-mode" [],
+    /// `count` is the numeric number of layers in the group.
+    DevelopLayersGroupCount => "develop-layers-group-count" ["count"],
+    DevelopLayersAddFor => "develop-layers-add-for" [],
+
+    // The mask section, the mask shape settings, and the brush settings.
+    DevelopLayersAddAreaMenu => "develop-layers-add-area-menu" [],
+    DevelopLayersAddAreaHint => "develop-layers-add-area-hint" [],
+    DevelopLayersShowMask => "develop-layers-show-mask" [],
+    DevelopLayersShowMaskHint => "develop-layers-show-mask-hint" [],
+    DevelopLayersWholePhotoMaskNote => "develop-layers-whole-photo-mask-note" [],
+    DevelopLayersEditMaskHint => "develop-layers-edit-mask-hint" [],
+    DevelopLayersRemoveHint => "develop-layers-remove-hint" [],
+    DevelopLayersFeather => "develop-layers-feather" [],
+    DevelopLayersEdgeSmoothness => "develop-layers-edge-smoothness" [],
+    DevelopLayersEdgeSmoothnessHint => "develop-layers-edge-smoothness-hint" [],
+    DevelopLayersDensity => "develop-layers-density" [],
+    DevelopLayersInvert => "develop-layers-invert" [],
+    DevelopLayersLinearGradientNote => "develop-layers-linear-gradient-note" [],
+    DevelopLayersRadialGradientNote => "develop-layers-radial-gradient-note" [],
+    DevelopLayersBrushPaint => "develop-layers-brush-paint" [],
+    DevelopLayersBrushPaintHint => "develop-layers-brush-paint-hint" [],
+    DevelopLayersBrushErase => "develop-layers-brush-erase" [],
+    DevelopLayersBrushEraseHint => "develop-layers-brush-erase-hint" [],
+    DevelopLayersBrushClear => "develop-layers-brush-clear" [],
+    DevelopLayersDarkest => "develop-layers-darkest" [],
+    DevelopLayersBrightest => "develop-layers-brightest" [],
+    /// Also the smoothness slider of the color range in the area tools.
+    DevelopLayersSmoothness => "develop-layers-smoothness" [],
+    /// Also the pick label of the color range in the area tools.
+    DevelopLayersPickFromPhoto => "develop-layers-pick-from-photo" [],
+    DevelopLayersPickLuminanceHint => "develop-layers-pick-luminance-hint" [],
+    DevelopLayersSubjectNote => "develop-layers-subject-note" [],
+    /// Also the weak note of the people mask in the people tool.
+    DevelopLayersSkyNote => "develop-layers-sky-note" [],
+    DevelopLayersBrushSize => "develop-layers-brush-size" [],
+    DevelopLayersBrushHardness => "develop-layers-brush-hardness" [],
+    DevelopLayersBrushStrength => "develop-layers-brush-strength" [],
+    DevelopLayersPenPressure => "develop-layers-pen-pressure" [],
+    DevelopLayersBrushNote => "develop-layers-brush-note" [],
+
+    // The area tools: the color range and the canvas note of the active tool.
+    DevelopAreasRemoveColorHint => "develop-areas-remove-color-hint" [],
+    DevelopAreasPickColorHint => "develop-areas-pick-color-hint" [],
+    DevelopAreasTolerance => "develop-areas-tolerance" [],
+    /// `note` is a stable select key of the canvas note (camera-jpeg, before,
+    /// guides, repair, brush-dodge, brush-burn, brush, linear, radial,
+    /// luminance, range-color, hue, subject, mixer-color, grey, color-chart).
+    DevelopCanvasNote => "develop-canvas-note" ["note"],
+
+    // The people tool and the retouch menu. The part and retouch names that
+    // are stored as layer names stay raw through parts_name and Retouch::name;
+    // these selects are the display mapping with stable keys.
+    /// `part` is a stable select key of a person part.
+    DevelopPersonPartName => "develop-person-part-name" ["part"],
+    /// `part` is a stable select key of a person part.
+    DevelopPersonPartHint => "develop-person-part-hint" ["part"],
+    /// Also the "People" menu button of the layers panel.
+    DevelopPeopleName => "develop-people-name" [],
+    DevelopPeopleRetouchLabel => "develop-people-retouch-label" [],
+    DevelopPeopleRemoveBlemishes => "develop-people-remove-blemishes" [],
+    DevelopPeopleRemoveBlemishesHint => "develop-people-remove-blemishes-hint" [],
+    DevelopPeopleRemoveRedEyes => "develop-people-remove-red-eyes" [],
+    DevelopPeopleRemoveRedEyesHint => "develop-people-remove-red-eyes-hint" [],
+    /// `retouch` is a stable select key ("smooth-skin"/"brighten-eyes"/"whiten-teeth").
+    DevelopRetouchName => "develop-retouch-name" ["retouch"],
+    /// `retouch` is a stable select key, shared with DevelopRetouchName.
+    DevelopRetouchHint => "develop-retouch-hint" ["retouch"],
+    DevelopPeopleChoose => "develop-people-choose" [],
+    DevelopPeopleChooseHint => "develop-people-choose-hint" [],
+    DevelopPeopleEveryone => "develop-people-everyone" [],
+    DevelopPeopleEveryoneHint => "develop-people-everyone-hint" [],
+    DevelopPeoplePersonHint => "develop-people-person-hint" [],
+    /// `number` is the numeric 1-based index of the portrait.
+    DevelopPeoplePersonNumber => "develop-people-person-number" ["number"],
+
+    // The node view. The window title is display-only; the window keeps the
+    // stable identity salt "Nodes" in node_view.rs.
+    DevelopNodesTitle => "develop-nodes-title" [],
+    DevelopNodesPhoto => "develop-nodes-photo" [],
+    DevelopNodesLook => "develop-nodes-look" [],
+    DevelopNodesResult => "develop-nodes-result" [],
+    DevelopNodesMask => "develop-nodes-mask" [],
+    DevelopNodesDragLayerHint => "develop-nodes-drag-layer-hint" [],
+    DevelopNodesDragMaskHint => "develop-nodes-drag-mask-hint" [],
+    /// The node summary wrappers take each part as a complete message or raw
+    /// value in a named argument, so translations reorder the parts instead
+    /// of assembling fragments; a single part needs no wrapper.
+    DevelopNodesSummaryTwo => "develop-nodes-summary-two" ["first", "second"],
+    DevelopNodesSummaryThree => "develop-nodes-summary-three" ["first", "second", "third"],
+    /// `count` is the numeric number of layers in the group.
+    DevelopNodesLayerCount => "develop-nodes-layer-count" ["count"],
+    DevelopNodesMaskEmpty => "develop-nodes-mask-empty" [],
+    /// `shape` is the display name of the first mask component, formatted as
+    /// a complete message; `count` is the numeric number of the other ones.
+    DevelopNodesMaskSummary => "develop-nodes-mask-summary" ["shape", "count"],
+
+    // Shared selects of the layers and mask UI. The English branches are
+    // byte-identical to the previous Debug and literal texts.
+    /// `mode` is a stable select key of a blend mode.
+    DevelopBlendModeName => "develop-blend-mode-name" ["mode"],
+    /// `combine` is a stable select key of a mask combine mode.
+    DevelopMaskCombineName => "develop-mask-combine-name" ["combine"],
+    /// `shape` is a stable select key of a mask shape or area tool; `parts`
+    /// is the display name of the people parts, formatted as a complete
+    /// message and used only by the `people` branch.
+    DevelopMaskShapeName => "develop-mask-shape-name" ["shape", "parts"],
+
+    // Statuses of the layers, areas, people, and nodes. Counts are numeric
+    // arguments with plurals or stable select keys; names are raw values.
+    /// `count` is the numeric number of deleted layers.
+    DevelopStatusLayersDeleted => "develop-status-layers-deleted" ["count"],
+    /// `count` is the numeric number of duplicated layers.
+    DevelopStatusLayersDuplicated => "develop-status-layers-duplicated" ["count"],
+    /// `count` is the numeric number of grouped layers.
+    DevelopStatusLayersGrouped => "develop-status-layers-grouped" ["count"],
+    DevelopStatusGroupDissolved => "develop-status-group-dissolved" [],
+    /// `name` is the raw name of the added layer.
+    DevelopStatusLayerAdded => "develop-status-layer-added" ["name"],
+    DevelopStatusLookingForSubject => "develop-status-looking-for-subject" [],
+    DevelopStatusSubjectSelected => "develop-status-subject-selected" [],
+    DevelopStatusLookingForSky => "develop-status-looking-for-sky" [],
+    DevelopStatusSkySelected => "develop-status-sky-selected" [],
+    /// Also the label while the people mask searches in the people tool.
+    DevelopStatusLookingForPeople => "develop-status-looking-for-people" [],
+    /// `found-kind` is a stable select key ("none"/"one"/"many"); `count` is
+    /// the numeric number of faces and is used only by the `many` branch.
+    DevelopStatusFacesFound => "develop-status-faces-found" ["found-kind", "count"],
+    DevelopStatusNoFaceFound => "develop-status-no-face-found" [],
+    /// `name` is the raw stored name of the selected parts.
+    DevelopStatusPartsSelected => "develop-status-parts-selected" ["name"],
+    /// `moved-kind` is a stable select key ("exchanged"/"moved").
+    DevelopStatusMaskMoved => "develop-status-mask-moved" ["moved-kind"],
+
+    // Errors of the layers, areas, people, and nodes. Structured service and
+    // task errors map at the app boundary; unmapped diagnostics stay raw
+    // technical details after the colon, byte-identical to the old contexts.
+    DevelopErrorLayersDelete => "develop-error-layers-delete" [TECHNICAL_DETAILS],
+    DevelopErrorLayersDuplicate => "develop-error-layers-duplicate" [TECHNICAL_DETAILS],
+    DevelopErrorLayersToggle => "develop-error-layers-toggle" [TECHNICAL_DETAILS],
+    DevelopErrorLayersGroup => "develop-error-layers-group" [TECHNICAL_DETAILS],
+    DevelopErrorLayersUngroup => "develop-error-layers-ungroup" [TECHNICAL_DETAILS],
+    /// Shared by the layers panel and the node view.
+    DevelopErrorLayerToggle => "develop-error-layer-toggle" [TECHNICAL_DETAILS],
+    /// Shared by the layers panel and the node view.
+    DevelopErrorLayerMove => "develop-error-layer-move" [TECHNICAL_DETAILS],
+    DevelopErrorLayerColorTag => "develop-error-layer-color-tag" [TECHNICAL_DETAILS],
+    DevelopErrorLayerThumbnail => "develop-error-layer-thumbnail" [TECHNICAL_DETAILS],
+    DevelopErrorLayerRename => "develop-error-layer-rename" [TECHNICAL_DETAILS],
+    DevelopErrorLayerOpacity => "develop-error-layer-opacity" [TECHNICAL_DETAILS],
+    DevelopErrorLayerBlendMode => "develop-error-layer-blend-mode" [TECHNICAL_DETAILS],
+    DevelopErrorLayerAdjustments => "develop-error-layer-adjustments" [TECHNICAL_DETAILS],
+    DevelopErrorMaskCombine => "develop-error-mask-combine" [TECHNICAL_DETAILS],
+    DevelopErrorMaskRemove => "develop-error-mask-remove" [TECHNICAL_DETAILS],
+    DevelopErrorMaskFeather => "develop-error-mask-feather" [TECHNICAL_DETAILS],
+    DevelopErrorMaskEdgeSmoothness => "develop-error-mask-edge-smoothness" [TECHNICAL_DETAILS],
+    DevelopErrorMaskDensity => "develop-error-mask-density" [TECHNICAL_DETAILS],
+    DevelopErrorMaskInvert => "develop-error-mask-invert" [TECHNICAL_DETAILS],
+    /// Shared by the layers panel, the area tools, and the people tool.
+    DevelopErrorMaskChange => "develop-error-mask-change" [TECHNICAL_DETAILS],
+    DevelopErrorMaskClearStrokes => "develop-error-mask-clear-strokes" [TECHNICAL_DETAILS],
+    DevelopErrorMaskAdd => "develop-error-mask-add" [TECHNICAL_DETAILS],
+    DevelopErrorLayerAdd => "develop-error-layer-add" [TECHNICAL_DETAILS],
+    DevelopErrorRangeColorPick => "develop-error-range-color-pick" [TECHNICAL_DETAILS],
+    /// Shared by the area tools and the people tool.
+    DevelopErrorNothingSelected => "develop-error-nothing-selected" [TECHNICAL_DETAILS],
+    DevelopErrorNothingChanged => "develop-error-nothing-changed" [TECHNICAL_DETAILS],
+    DevelopErrorMaskMove => "develop-error-mask-move" [TECHNICAL_DETAILS],
 }
 
 /// One named argument value of a message request.
