@@ -844,7 +844,8 @@ fn test_folders_by_date() {
     let stored = setup.path("library/2025/03/09/a.png");
     assert_eq!(setup.catalog_paths(), std::slice::from_ref(&stored));
     let modified = std::fs::metadata(stored).unwrap().modified().unwrap();
-    assert_eq!(modified, time.into());
+    let expected: std::time::SystemTime = time.into();
+    assert_eq!(modified, expected);
 }
 
 #[test]

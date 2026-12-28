@@ -4,27 +4,27 @@
 
 ### Layout engine (lumenark-services, new module `print`)
 
-- [ ] `PageSetup` type: paper size (built-in list A4/A3/Letter/Legal + custom mm), orientation, margins
-- [ ] `LayoutTemplate` enum: `SingleImage`, `ContactSheet`, `PicturePackage`
-- [ ] `Placement { photo_index, rect_mm, rotation }` — pure geometry computed from page setup + photo aspect ratios
-- [ ] Single Image layout: scale-to-fit, rotate-to-fit, alignment options
-- [ ] Contact Sheet layout: rows × columns grid, cell spacing/padding, repeat-single-photo option
-- [ ] Picture Package layout: standard photo sizes, automatic arrangement
-- [ ] Tests: placements for each template at various paper sizes and aspect ratios; edge cases (photo larger than page, zero margins, many photos)
+- [x] `PageSetup` type: paper size (built-in list A4/A3/Letter/Legal + custom mm), orientation, margins
+- [x] `LayoutTemplate` enum: `SingleImage`, `ContactSheet`, `PicturePackage`
+- [x] `Placement { photo_index, rect_mm, rotation }` — pure geometry computed from page setup + photo aspect ratios
+- [x] Single Image layout: scale-to-fit, rotate-to-fit, alignment options
+- [x] Contact Sheet layout: rows × columns grid, cell spacing/padding, repeat-single-photo option
+- [x] Picture Package layout: standard photo sizes, automatic arrangement
+- [x] Tests: placements for each template at various paper sizes and aspect ratios; edge cases (photo larger than page, zero margins, many photos)
 
 ### Page rendering (lumenark-services `print`)
 
-- [ ] Render each placed photo through the existing `Renderer` at placement pixel size (mm × DPI / 25.4)
-- [ ] Apply print sharpening via existing `sharpen_for_export` + `OutputSharpening`
-- [ ] Convert to output color via existing `ExportColor` / `PrinterProfile` pipeline
-- [ ] Composite photo pixels onto a paper-white page raster at the placement position
-- [ ] Tests: page pixel dimensions match paper size × DPI; photo lands at expected position; margins are paper white
+- [x] Render each placed photo through the existing `Renderer` at placement pixel size (mm × DPI / 25.4)
+- [x] Apply print sharpening via existing `sharpen_for_export` + `OutputSharpening`
+- [x] Convert to output color via existing `ExportColor` / `PrinterProfile` pipeline (at PDF encode time)
+- [x] Composite photo pixels onto a paper-white page raster at the placement position
+- [x] Tests: page pixel dimensions match paper size × DPI; photo lands at expected position; margins are paper white
 
 ### PDF output (lumenark-services `print`)
 
-- [ ] Add `printpdf` dependency; update `docs/dependencies.md`
-- [ ] Write composed pages to a PDF file (one PDF page per print page, correct physical size)
-- [ ] Tests: generated PDF parses back with correct page count and page sizes
+- [x] Add `printpdf` dependency; update `docs/dependencies.md`
+- [x] Write composed pages to a PDF file (one PDF page per print page, correct physical size)
+- [x] Tests: generated PDF parses back with correct page count and page sizes
 
 ### Print module UI (lumenark-app, new module `print`)
 

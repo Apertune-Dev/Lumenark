@@ -88,7 +88,10 @@ impl LinearImage {
     }
 
     /// Copy `tile` to the position `[x, y]`, without the part that does not fit.
-    pub(crate) fn copy_tile(&mut self, tile: &Self, [x, y]: [u32; 2]) {
+    pub fn copy_tile(&mut self, tile: &Self, [x, y]: [u32; 2]) {
+        if x >= self.width || y >= self.height {
+            return;
+        }
         let start = x as usize;
         let length = tile.width.min(self.width - x) as usize;
         let rows = self.pixels.chunks_exact_mut(self.width as usize);

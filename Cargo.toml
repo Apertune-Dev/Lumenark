@@ -73,6 +73,10 @@ rfd = "0.18"
 
 # Utilities
 directories = "6"
+# PDF writing for the Print module. MIT AND BSD-3-Clause, pure Rust.
+# Only the jpeg feature: page rasters are embedded as JPEG. No default
+# features (avoids the heavy html layout engine).
+printpdf = { version = "0.14", default-features = false, features = ["jpeg"] }
 # The OS account name for the Collaboration identity (ADR-049). The app disables the default
 # features and uses only `std`.
 whoami = "2.1.3"
