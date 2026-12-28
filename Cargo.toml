@@ -64,6 +64,8 @@ ab_glyph = "0.2"
 egui = { version = "0.38", features = ["serde"] }
 eframe = { version = "0.38", features = ["wgpu"] }
 egui_dock = { version = "0.23", features = ["serde"] }
+# Slippy map widget for the Info panel (MIT). Brings its own reqwest 0.13 and HTTP cache.
+walkers = { version = "0.68", default-features = false, features = ["rustls-aws-lc-rs"] }
 # Must match eframe's wgpu version, so update egui, eframe and wgpu together.
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
@@ -73,6 +75,9 @@ rfd = "0.18"
 
 # Utilities
 directories = "6"
+# Offline reverse geocoding (city-level names) for the Info panel. MIT OR Apache-2.0;
+# the bundled GeoNames dataset is CC-BY-4.0 and needs attribution.
+reverse_geocoder = "4"
 # The OS account name for the Collaboration identity (ADR-049). The app disables the default
 # features and uses only `std`.
 whoami = "2.1.3"

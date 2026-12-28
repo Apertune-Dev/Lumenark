@@ -233,7 +233,7 @@ impl LumenarkApp {
     }
 
     /// Render what is known about the file.
-    pub(crate) fn ui_info(&self, ui: &mut egui::Ui) {
+    pub(crate) fn ui_info(&mut self, ui: &mut egui::Ui) {
         let Some(session) = &self.session else { return };
         let image = session.image_ref();
         let shot = session.shot();
@@ -242,6 +242,15 @@ impl LumenarkApp {
         let capture_time = known.unwrap_or(image);
         let size = session.size();
         let focus = session.focus();
+        let position = shot.position;
+        let place = position.and_then(lumenark_services::place_name);
+        let location = position.map(|position| {
+            let coordinates = format_position(position);
+            match &place {
+                Some(place) => format!("{coordinates} — {place}"),
+                None => coordinates,
+            }
+        });
         let rows = [
             ("File", Some(image.filename.clone())),
             ("Format", Some(image.format.as_str().to_uppercase())),
@@ -265,6 +274,7 @@ impl LumenarkApp {
             ("Aperture", shot.aperture.map(|value| format!("f/{value}"))),
             ("ISO", shot.iso.map(|value| format!("{value:.0}"))),
             ("Shutter", shot.shutter_speed.map(format_shutter_speed)),
+            ("Location", location),
             ("Focus area", focus.mode.clone()),
             (
                 "Focus distance",
@@ -280,6 +290,11 @@ impl LumenarkApp {
                 }
             }
         });
+        if let Some(position) = position {
+            ui.add_space(8.0);
+            let ctx = ui.ctx().clone();
+            self.map_panel.ui(ui, position, &ctx);
+        }
     }
 
     /// Render the history: snapshots first, then the steps. The current state
@@ -453,4 +468,17 @@ fn tab_button(
         color,
     );
     response
+}
+
+/// Coordinates as maps show them, with hemisphere letters: `60.1699° N, 24.9384° E`.
+fn format_position(position: lumenark_core::Position) -> String {
+    let lat_dir = if position.latitude >= 0.0 { 'N' } else { 'S' };
+    let lon_dir = if position.longitude >= 0.0 { 'E' } else { 'W' };
+    format!(
+        "{:.4}° {}, {:.4}° {}",
+        position.latitude.abs(),
+        lat_dir,
+        position.longitude.abs(),
+        lon_dir
+    )
 }
