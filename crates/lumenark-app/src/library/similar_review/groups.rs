@@ -17,6 +17,8 @@ pub struct Member {
     pub was_kept: bool,
     /// What happens to it. `None` before the user decides, and always for the photo that stays.
     pub choice: Option<Choice>,
+    /// Whether it is one of the sharpest photos, and others are clearly less sharp.
+    pub is_sharpest: bool,
 }
 
 impl Member {
@@ -51,9 +53,37 @@ pub struct Group {
     pub members: Vec<Member>,
     /// The photo that stays. The others are compared with it.
     pub kept: usize,
+    /// Whether the sharpness of the photos was compared.
+    pub is_measured: bool,
+    /// Whether the user decided anything here.
+    pub is_touched: bool,
 }
 
 impl Group {
+    /// Mark the sharpest photos. One of them stays if `may_change` and the user decided nothing yet.
+    pub fn set_sharpest(&mut self, are_sharpest: &[bool], may_change: bool) {
+        self.is_measured = true;
+        for (member, is_sharpest) in self.members.iter_mut().zip(are_sharpest) {
+            member.is_sharpest = *is_sharpest;
+        }
+        let best = self.members.iter().position(|member| member.is_sharpest);
+        if let Some(best) = best
+            && may_change
+            && !self.is_touched
+            && !self.members[self.kept].is_sharpest
+        {
+            self.kept = best;
+        }
+    }
+
+    /// Compare the sharpness again, because photos are gone.
+    pub fn forget_sharpest(&mut self) {
+        self.is_measured = false;
+        for member in &mut self.members {
+            member.is_sharpest = false;
+        }
+    }
+
     /// The member after or before another one, without the one that stays.
     pub fn neighbor(&self, member: usize, is_next: bool) -> Option<usize> {
         let is_other = |index: &usize| *index != self.kept;

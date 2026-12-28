@@ -887,6 +887,7 @@ library-similar-similar = Similar
 library-similar-better-hint = It stays instead of the photo on the left, and you decide about that one later
 library-similar-remove-rest = Remove the rest
 library-similar-remove-rest-hint = Remove all photos of this group that you did not decide about. Nothing happens before you apply your choices
+library-similar-measuring = Comparing the sharpness…
 library-similar-undecided-count = { $count } undecided
 library-similar-apply = Apply choices
 library-similar-apply-confirm = Apply choices…

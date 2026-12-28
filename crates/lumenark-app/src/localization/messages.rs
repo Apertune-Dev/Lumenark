@@ -660,6 +660,7 @@ define_messages! {
     LibrarySimilarBetterHint => "library-similar-better-hint" [],
     LibrarySimilarRemoveRest => "library-similar-remove-rest" [],
     LibrarySimilarRemoveRestHint => "library-similar-remove-rest-hint" [],
+    LibrarySimilarMeasuring => "library-similar-measuring" [],
     LibrarySimilarUndecidedCount => "library-similar-undecided-count" ["count"],
     LibrarySimilarApply => "library-similar-apply" [],
     LibrarySimilarApplyConfirm => "library-similar-apply-confirm" [],

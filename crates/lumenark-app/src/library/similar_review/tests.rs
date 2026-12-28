@@ -19,6 +19,7 @@ fn review(sizes: &[usize]) -> SimilarReview {
             kept: 0,
         }),
         hashes: PerceptualHashReport::default(),
+        first_sharpest: None,
         count: 10,
     };
     SimilarReview::new(found).unwrap()
@@ -267,4 +268,44 @@ fn test_keys() {
     review.groups[1].choose_rest(Choice::Skip);
     assert!(press(&review, Key::Enter, none).applies);
     assert!(!press(&review, Key::A, none).applies);
+}
+
+#[test]
+fn test_sharpest_photos_stay() {
+    let mut review = review(&[3, 3, 2, 2]);
+    let ids = |review: &SimilarReview, group: usize| -> Vec<_> {
+        let members = review.groups[group].members.iter();
+        members.map(|member| member.id).collect()
+    };
+    let kept = |review: &SimilarReview| review.groups.iter().map(|g| g.kept).collect::<Vec<_>>();
+    // The user may press a key right now, so the shown group stays as it is.
+    let photos = ids(&review, 0);
+    review.set_sharpest(&photos, &[false, true, true]);
+    assert!(review.groups[0].members[1].is_sharpest);
+    let photos = ids(&review, 1);
+    review.set_sharpest(&photos, &[false, false, true]);
+    assert_eq!(kept(&review), [0, 2, 0, 0]);
+    // Nor does one that the user decided about.
+    review.show((2, 1));
+    review.decide(Decision::Choose(Choice::KeepBoth));
+    let photos = ids(&review, 2);
+    review.set_sharpest(&photos, &[false, true]);
+    assert_eq!(kept(&review), [0, 2, 0, 0]);
+    // Undo does not forget what was measured since.
+    review.undo();
+    assert!(review.groups[2].is_measured && review.groups[2].members[1].is_sharpest);
+    assert!(!review.groups[2].is_touched);
+
+    // A failure is not repeated, and a group with fewer photos is measured again.
+    let photos = ids(&review, 3);
+    review.set_sharpest(&photos, &[]);
+    assert!(review.next_unmeasured().is_none());
+    let gone = id(&review, 0, 2);
+    assert!(review.forget_removed(|id| id != gone));
+    review.show((0, 1));
+    assert_eq!(review.next_unmeasured().unwrap().members.len(), 2);
+    assert!(!review.groups[0].members[1].is_sharpest);
+    // The result of the larger group comes too late.
+    review.set_sharpest(&[gone], &[true]);
+    assert!(!review.groups[0].is_measured);
 }
