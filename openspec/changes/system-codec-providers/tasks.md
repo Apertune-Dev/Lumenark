@@ -50,7 +50,7 @@
 - [x] Add the Codecs page and responsive provider inventory rows
 - [x] Show opening and exporting separately, including built-in/fallback/not-offered states
 - [x] Add Rescan and invalidate affected thumbnails after provider changes
-- [ ] Add page and registry presentation tests
+- [x] Add page and registry presentation tests
 
 ## 8. Documentation and distribution
 

@@ -101,3 +101,69 @@ impl LumenarkApp {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_format_has_a_photographer_friendly_name() {
+        // Names as photographers know them, not as file extensions.
+        assert_eq!(format_name(ImageFormat::Jpeg), "JPEG");
+        assert_eq!(format_name(ImageFormat::Png), "PNG");
+        assert_eq!(format_name(ImageFormat::Tiff), "TIFF");
+        assert_eq!(format_name(ImageFormat::Webp), "WebP");
+        assert_eq!(format_name(ImageFormat::Jxl), "JPEG XL");
+        assert_eq!(format_name(ImageFormat::Avif), "AVIF");
+        assert_eq!(format_name(ImageFormat::Heic), "HEIC");
+        assert_eq!(format_name(ImageFormat::Cr2), "Canon CR2");
+        assert_eq!(format_name(ImageFormat::Cr3), "Canon CR3");
+        assert_eq!(format_name(ImageFormat::Nef), "Nikon NEF");
+        assert_eq!(format_name(ImageFormat::Arw), "Sony ARW");
+        assert_eq!(format_name(ImageFormat::Dng), "DNG");
+        assert_eq!(format_name(ImageFormat::Raf), "Fujifilm RAF");
+        assert_eq!(format_name(ImageFormat::Nrw), "Nikon NRW");
+        assert_eq!(format_name(ImageFormat::Srw), "Samsung SRW");
+        assert_eq!(format_name(ImageFormat::Orf), "Olympus ORF");
+        assert_eq!(format_name(ImageFormat::Rw2), "Panasonic RW2");
+        assert_eq!(format_name(ImageFormat::Pef), "Pentax PEF");
+        assert_eq!(format_name(ImageFormat::Video), "Video");
+    }
+
+    #[test]
+    fn no_format_name_is_an_extension_or_empty() {
+        for format in [
+            ImageFormat::Jpeg,
+            ImageFormat::Png,
+            ImageFormat::Tiff,
+            ImageFormat::Webp,
+            ImageFormat::Jxl,
+            ImageFormat::Avif,
+            ImageFormat::Heic,
+            ImageFormat::Cr2,
+            ImageFormat::Cr3,
+            ImageFormat::Nef,
+            ImageFormat::Arw,
+            ImageFormat::Dng,
+            ImageFormat::Raf,
+            ImageFormat::Nrw,
+            ImageFormat::Srw,
+            ImageFormat::Orf,
+            ImageFormat::Rw2,
+            ImageFormat::Pef,
+            ImageFormat::Video,
+        ] {
+            let name = format_name(format);
+            assert!(!name.is_empty(), "{format:?} has an empty name");
+            assert!(
+                !name.starts_with('.'),
+                "{format:?} name starts with a dot: {name}"
+            );
+            // Names should not look like bare file extensions.
+            assert!(
+                !name.eq_ignore_ascii_case(format!(".{}", format.as_str()).as_str()),
+                "{format:?} name is just the extension"
+            );
+        }
+    }
+}
