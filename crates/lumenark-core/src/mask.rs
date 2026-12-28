@@ -172,6 +172,10 @@ pub struct BrushStroke {
     pub strength: f32,
     /// Whether this stroke erases (subtracts) rather than adds.
     pub erase: bool,
+    /// Whether painting over a place again makes it stronger, as in a darkroom. Otherwise, the
+    /// strongest stroke counts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub builds_up: bool,
     /// Part of the radius at each point, from 0.0 to 1.0, painted with the pressure of a pen.
     /// Empty if the whole stroke has the full radius.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

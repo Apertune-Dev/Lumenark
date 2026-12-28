@@ -5,8 +5,8 @@ use eframe::egui::{
 };
 use lumenark_core::{BrushStroke, LayerId, MaskShape};
 use lumenark_services::{
-    ImageSession, PenFactors, PenSettings, ServiceError, add_brush_stroke, extend_brush_stroke,
-    set_mask_component_shape,
+    DodgeBurn, ImageSession, PenFactors, PenSettings, ServiceError, add_brush_stroke,
+    extend_brush_stroke, set_mask_component_shape,
 };
 
 use crate::pen;
@@ -137,6 +137,19 @@ impl Default for BrushSettings {
     }
 }
 
+/// The brush for dodging and burning. It is soft and weak, because its strokes add up.
+struct SoftBrush(BrushSettings);
+
+impl Default for SoftBrush {
+    fn default() -> Self {
+        Self(BrushSettings {
+            size: 0.05,
+            hardness: 0.0,
+            strength: 0.15,
+        })
+    }
+}
+
 /// What a pen does at the moment of an event.
 struct PenState<'a> {
     window: ViewportId,
@@ -158,6 +171,12 @@ impl PenState<'_> {
 pub struct MaskTools {
     pub tool: CanvasTool,
     pub brush: BrushSettings,
+    /// The brush that is not used now: the one for dodging and burning, or the one for masks.
+    other_brush: SoftBrush,
+    /// What the brush paints, if it dodges or burns.
+    dodge_burn: Option<DodgeBurn>,
+    /// The latest choice, also after another tool was used.
+    pub last_dodge_burn: DodgeBurn,
     /// Whether strokes remove from the mask. Alt and the eraser of a pen do the same for one stroke.
     pub erase: bool,
     /// Whether to show the mask in red.
@@ -184,8 +203,22 @@ pub struct Outcome {
 }
 
 impl MaskTools {
+    /// Let the brush dodge or burn, or paint masks again. Both keep their own settings.
+    pub fn set_dodge_burn(&mut self, kind: Option<DodgeBurn>) {
+        if kind.is_some() != self.dodge_burn.is_some() {
+            std::mem::swap(&mut self.brush, &mut self.other_brush.0);
+        }
+        self.dodge_burn = kind;
+        self.last_dodge_burn = kind.unwrap_or(self.last_dodge_burn);
+    }
+
+    pub fn dodge_burn(&self) -> Option<DodgeBurn> {
+        self.dodge_burn
+    }
+
     /// Edit another component, or the mask of another layer.
     pub fn select(&mut self, component: usize) {
+        self.set_dodge_burn(None);
         self.component = component;
         self.tool = CanvasTool::None;
         self.painted_in = None;
@@ -397,6 +430,7 @@ impl MaskTools {
                     hardness: self.brush.hardness,
                     strength: self.brush.strength,
                     erase: self.erase || modifiers.alt || pen.is_eraser,
+                    builds_up: self.dodge_burn.is_some(),
                     sizes: factors.size.into_iter().collect(),
                     strengths: factors.strength.into_iter().collect(),
                 };
@@ -599,6 +633,8 @@ mod tests {
     use eframe::egui::{pos2, vec2};
     use lumenark_core::Geometry;
 
+    use lumenark_services::{LightChange, Tones};
+
     use super::*;
 
     fn map() -> ScreenMap {
@@ -668,6 +704,28 @@ mod tests {
             panic!("shape changed its type");
         };
         assert_eq!(radius, [MIN_RADIUS, 0.2]);
+    }
+
+    #[test]
+    fn test_dodging_has_its_own_brush() {
+        let mut tools = MaskTools::default();
+        tools.brush.size = 0.2;
+        let kind = DodgeBurn {
+            change: LightChange::Burn,
+            tones: Tones::Shadows,
+        };
+        tools.set_dodge_burn(Some(kind));
+        assert!(tools.brush.strength < 0.5 && tools.brush.size < 0.2);
+        tools.brush.strength = 0.3;
+        // Another kind keeps the brush.
+        tools.set_dodge_burn(Some(DodgeBurn::default()));
+        assert_eq!(tools.brush.strength, 0.3);
+        tools.select(0);
+        assert_eq!((tools.brush.size, tools.brush.strength), (0.2, 1.0));
+        assert_eq!(tools.dodge_burn(), None);
+        assert_eq!(tools.last_dodge_burn, DodgeBurn::default());
+        tools.set_dodge_burn(Some(kind));
+        assert_eq!(tools.brush.strength, 0.3);
     }
 
     #[test]

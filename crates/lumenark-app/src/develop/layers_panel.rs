@@ -713,6 +713,7 @@ impl LumenarkApp {
         ui.add_space(4.0);
         let tab = self.develop_tab();
         if tab == DevelopTab::Mask {
+            self.ui_dodge_burn(ui);
             if let Some(opacity) = slider(ui, "Opacity", layer.opacity) {
                 self.edit("Failed to set opacity", |session| {
                     set_layer_opacity(session, id, opacity)
@@ -966,27 +967,32 @@ impl LumenarkApp {
                 });
             }
         });
-        if is_painting {
-            let brush = &mut self.mask_tools.brush;
-            ui.horizontal(|ui| {
-                ui.label("Size");
-                let range = BrushSettings::SIZE_RANGE;
-                ui.add(egui::Slider::new(&mut brush.size, range).step_by(0.01));
-            });
-            if let Some(hardness) = slider(ui, "Hardness", brush.hardness) {
-                brush.hardness = hardness;
-            }
-            if let Some(strength) = slider(ui, "Strength", brush.strength) {
-                brush.strength = strength;
-            }
-            if crate::pen::was_pressure_seen(ui.ctx()) {
-                ui.horizontal(|ui| {
-                    ui.label("Pen pressure");
-                    crate::pen::settings::ui_pressure_use(ui, &mut self.settings.pen.pressure);
-                });
-            }
-            ui.weak("Drag on the photo to paint. [ and ] change the size.");
+        // The settings for dodging and burning are at the top.
+        if is_painting && !self.is_dodging() {
+            self.ui_brush_settings(ui);
         }
+    }
+
+    pub(crate) fn ui_brush_settings(&mut self, ui: &mut egui::Ui) {
+        let brush = &mut self.mask_tools.brush;
+        ui.horizontal(|ui| {
+            ui.label("Size");
+            let range = BrushSettings::SIZE_RANGE;
+            ui.add(egui::Slider::new(&mut brush.size, range).step_by(0.01));
+        });
+        if let Some(hardness) = slider(ui, "Hardness", brush.hardness) {
+            brush.hardness = hardness;
+        }
+        if let Some(strength) = slider(ui, "Strength", brush.strength) {
+            brush.strength = strength;
+        }
+        if crate::pen::was_pressure_seen(ui.ctx()) {
+            ui.horizontal(|ui| {
+                ui.label("Pen pressure");
+                crate::pen::settings::ui_pressure_use(ui, &mut self.settings.pen.pressure);
+            });
+        }
+        ui.weak("Drag on the photo to paint. [ and ] change the size.");
     }
 }
 

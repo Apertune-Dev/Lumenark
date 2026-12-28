@@ -72,7 +72,8 @@ struct Piece {
     radius: f32,
     hardness: f32,
     strength: f32,
-    erase: u32,
+    // 0 replaces weaker paint, 1 erases, and 2 adds to it.
+    change: u32,
     ends_stroke: u32,
     // Whether the parts of radius and strength at each point follow after the points.
     has_factors: u32,
@@ -473,7 +474,13 @@ fn brush_strength(component: Component, position: vec2f) -> f32 {
         }
         if piece.ends_stroke != 0u {
             let amount = stroke * piece.strength;
-            painted = select(max(painted, amount), painted * (1.0 - amount), piece.erase != 0u);
+            if piece.change == 1u {
+                painted = painted * (1.0 - amount);
+            } else if piece.change == 2u {
+                painted = painted + (1.0 - painted) * amount;
+            } else {
+                painted = max(painted, amount);
+            }
             stroke = 0.0;
         }
     }

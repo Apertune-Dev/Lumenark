@@ -337,7 +337,7 @@ Ctrl (Cmd on macOS) or Shift is excepted.
 ### Requirement: Develop Tool Bar
 
 The Develop module SHALL show a bar above the photo with buttons for moving, cropping,
-straightening, picking a neutral gray, brush, linear gradient, radial gradient, brightness range, and subject, and for
+straightening, picking a neutral gray, dodging and burning, brush, linear gradient, radial gradient, brightness range, and subject, and for
 showing the photo without edits, the mask, and the filmstrip. The active tool SHALL be
 highlighted with the accent color. What is shown SHALL be marked in another way, because several can be on. Related
 buttons SHALL be in groups. The buttons SHALL show icons only if there is no room for their names, and the bar SHALL have

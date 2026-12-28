@@ -13,6 +13,7 @@ pub mod color_chart;
 pub mod color_tools;
 pub mod crop_tool;
 pub mod denoise_tool;
+pub mod dodge_burn_tool;
 pub mod edit_presets;
 pub mod editor;
 pub mod filmstrip;

@@ -4,7 +4,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Rect, Stroke, StrokeKind, vec2
 use lumenark_core::{
     Adjustments, ImageId, Layer, LayerId, Mask, MaskCombine, MaskComponent, MaskShape,
 };
-use lumenark_services::{add_layer, add_mask_component, set_mask_component_shape};
+use lumenark_services::{LightChange, add_layer, add_mask_component, set_mask_component_shape};
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::hue_wheel::HueRange;
@@ -51,6 +51,7 @@ impl LumenarkApp {
         }
         match tool {
             CanvasTool::Brush => {
+                self.mask_tools.set_dodge_burn(None);
                 self.mask_tools.erase = false;
                 self.choose_component(MaskShape::Brush { strokes: vec![] });
             }
@@ -99,6 +100,9 @@ impl LumenarkApp {
 
     /// Create a mask if the user starts to paint and none is selected, for example after undoing.
     pub(crate) fn prepare_brush(&mut self, ui: &egui::Ui, area: Rect) {
+        if self.prepare_dodge_burn(ui, area) {
+            return;
+        }
         let shape = MaskShape::Brush { strokes: vec![] };
         if self.existing_component(&shape) == Some(self.mask_tools.component) {
             return;
@@ -434,7 +438,13 @@ impl LumenarkApp {
                     "Draw lines along edges that should be vertical or horizontal"
                 }
                 CanvasTool::Repair => "Click on a spot or a red eye, or paint over it",
-                CanvasTool::Brush => "Paint. Alt erases",
+                CanvasTool::Brush => match self.mask_tools.dodge_burn() {
+                    Some(kind) if kind.change == LightChange::Dodge => {
+                        "Paint to make it lighter. Alt takes it back"
+                    }
+                    Some(_) => "Paint to make it darker. Alt takes it back",
+                    None => "Paint. Alt erases",
+                },
                 CanvasTool::DrawLinear => "Drag from the full effect to where it ends",
                 CanvasTool::DrawRadial => "Drag from the center to the edge",
                 CanvasTool::PickLuminance => "Click on the brightness to select",

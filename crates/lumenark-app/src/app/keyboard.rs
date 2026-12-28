@@ -136,6 +136,8 @@ impl LumenarkApp {
             self.choose_tool(CanvasTool::Crop);
         } else if shortcuts.consume(ShortcutAction::ToolBrush, ctx) {
             self.choose_tool(CanvasTool::Brush);
+        } else if shortcuts.consume(ShortcutAction::ToolDodgeBurn, ctx) {
+            self.switch_dodge_burn();
         } else if shortcuts.consume(ShortcutAction::ToolRepair, ctx) {
             self.choose_tool(CanvasTool::Repair);
         } else if shortcuts.consume(ShortcutAction::ToolGrey, ctx) {

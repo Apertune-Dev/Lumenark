@@ -8,6 +8,7 @@
 mod ai_denoise;
 mod color_chart;
 mod commands;
+mod dodge_burn;
 mod edit_copy;
 pub(crate) mod history;
 mod layer_template;
@@ -34,6 +35,7 @@ pub use commands::{
     DevelopCommand, DevelopCommandOutcome, LayerParameter, NewLayer, apply_develop_command,
     apply_develop_command_detailed,
 };
+pub use dodge_burn::{DodgeBurn, LightChange, Tones};
 pub use edit_copy::{
     CopiedEdits, DevelopPresetOutcome, EditChange, apply_develop_preset,
     apply_develop_preset_detailed, change_edit_graph, change_edits, copy_edits,

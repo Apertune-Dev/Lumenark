@@ -2,7 +2,7 @@
 
 use lumenark_core::{Mask, MaskCombine, MaskShape};
 
-use crate::brush::{Piece, Prepared};
+use crate::brush::{PaintChange, Piece, Prepared};
 use crate::color::{Rgb, encode, luminance};
 use crate::grade::{GREY_SATURATION, SOFT_HUE, SOFT_SATURATION, range_position, wheel_place};
 
@@ -166,10 +166,10 @@ fn brush_strength(pieces: &[Piece], feather: f32, input: MaskInput) -> f32 {
         }
         if piece.ends_stroke {
             let amount = stroke * piece.strength;
-            painted = if piece.erase {
-                painted * (1.0 - amount)
-            } else {
-                painted.max(amount)
+            painted = match piece.change {
+                PaintChange::Replace => painted.max(amount),
+                PaintChange::Erase => painted * (1.0 - amount),
+                PaintChange::BuildUp => painted + (1.0 - painted) * amount,
             };
             stroke = 0.0;
         }
@@ -408,9 +408,34 @@ mod tests {
             hardness: 0.5,
             strength: 1.0,
             erase,
+            builds_up: false,
             sizes: Vec::new(),
             strengths: Vec::new(),
         }
+    }
+
+    #[test]
+    fn test_strokes_build_up() {
+        let weak = BrushStroke {
+            strength: 0.25,
+            builds_up: true,
+            ..stroke(vec![[0.2, 0.5], [0.8, 0.5]], false)
+        };
+        let painted = |strokes| {
+            let mask = mask(vec![(MaskCombine::Add, MaskShape::Brush { strokes })]);
+            at(&mask, 0.5, 0.5)
+        };
+        assert_close(painted(vec![weak.clone()]), 0.25);
+        assert_close(painted(vec![weak.clone(); 2]), 0.4375);
+        assert!((0.99..=1.0).contains(&painted(vec![weak.clone(); 20])));
+        // One stroke that crosses itself is even.
+        let mut crossed = weak.clone();
+        crossed.points.push([0.2, 0.5]);
+        assert_close(painted(vec![crossed]), 0.25);
+        // Others still do not add up.
+        let mut other = weak;
+        other.builds_up = false;
+        assert_close(painted(vec![other; 2]), 0.25);
     }
 
     #[test]

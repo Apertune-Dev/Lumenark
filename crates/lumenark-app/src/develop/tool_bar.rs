@@ -59,6 +59,7 @@ pub enum Icon {
     Repair,
     Grey,
     Brush,
+    DodgeBurn,
     Eraser,
     Linear,
     Radial,
@@ -204,6 +205,17 @@ impl LumenarkApp {
             for tool in whole {
                 self.ui_tool(ui, *tool, has_names, None);
             }
+            let help = self.settings.shortcuts.hint(
+                "Dodge and burn: paint parts of the photo lighter or darker, little by little",
+                ShortcutAction::ToolDodgeBurn,
+            );
+            let look = (Icon::DodgeBurn, "Dodge");
+            if tool_button(ui, look, self.is_dodging(), has_names)
+                .on_hover_text(help)
+                .clicked()
+            {
+                self.toggle_dodge_burn();
+            }
         });
         button_group(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -232,7 +244,7 @@ impl LumenarkApp {
                  selected, it creates a layer ({command}+Z removes it)."
             );
         }
-        let is_active = self.mask_tools.tool == tool;
+        let is_active = self.mask_tools.tool == tool && !self.is_dodging();
         if tool_button(ui, (icon, name), is_active, has_names)
             .on_hover_text(help)
             .clicked()
@@ -497,6 +509,7 @@ impl Icon {
                 }
             }
             Self::Brush => paint_brush(painter, rect, stroke),
+            Self::DodgeBurn => paint_dodge_burn(painter, rect, stroke),
             Self::Grey => paint_grey(painter, rect, color),
             Self::Export => paint_export(painter, rect, stroke),
             Self::Eraser => paint_eraser(painter, rect, stroke),
@@ -811,6 +824,21 @@ fn paint_brush(painter: &Painter, rect: Rect, stroke: Stroke) {
     ];
     let tip = tip.map(at).to_vec();
     painter.add(Shape::convex_polygon(tip, stroke.color, Stroke::NONE));
+}
+
+/// The paddle of a darkroom, half light and half dark.
+fn paint_dodge_burn(painter: &Painter, rect: Rect, stroke: Stroke) {
+    let at = |(x, y): (f32, f32)| rect.min + vec2(x, y) * (rect.width() / 18.0);
+    let radius = 5.0 * rect.width() / 18.0;
+    let center = at((11.0, 7.0));
+    painter.circle_stroke(center, radius, stroke);
+    let half = (0..=12).map(|step| {
+        let angle = std::f32::consts::FRAC_PI_4 + step as f32 / 12.0 * std::f32::consts::PI;
+        center + Vec2::angled(angle) * radius
+    });
+    let half = half.collect();
+    painter.add(Shape::convex_polygon(half, stroke.color, Stroke::NONE));
+    painter.line_segment([at((7.5, 10.5)), at((2.0, 16.0))], stroke);
 }
 
 /// An arrow that leaves an open box.

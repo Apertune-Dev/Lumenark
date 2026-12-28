@@ -73,6 +73,7 @@ fn stroke(points: Vec<[f32; 2]>) -> BrushStroke {
         hardness: 0.5,
         strength: 1.0,
         erase: false,
+        builds_up: false,
         sizes: Vec::new(),
         strengths: Vec::new(),
     }
