@@ -16,9 +16,6 @@ use crate::library::view::{LibraryView, paint_texture};
 use crate::tasks::{TaskError, TaskResult};
 use crate::theme;
 
-pub(crate) const NEEDS_ORIGINAL: &str =
-    "This needs the original, which is on another computer and not here yet";
-
 /// The preview that is shown large.
 pub(super) struct LargePreview {
     photo: ImageId,
@@ -90,7 +87,7 @@ impl LumenarkApp {
         self.cancel_opening();
         self.leave_focus_mode(ctx);
         if self.compare_active {
-            return self.show_status(NEEDS_ORIGINAL);
+            return self.show_needs_original();
         }
         self.library.select_photo(id);
         self.set_module(crate::app::Module::Library);

@@ -56,6 +56,10 @@ use crate::library::missing_files::MissingFiles;
 use crate::library::sidecar_writer::SidecarWriter;
 use crate::library::similar_photos::SimilarPhotos;
 use crate::library::view::LibraryView;
+use crate::localization::{
+    Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage, TECHNICAL_DETAILS,
+    preferred_languages,
+};
 use crate::pen::tablet_keys::TabletInput;
 use crate::plugin_window::PluginWindow;
 use crate::screens::colors::WindowScreen;
@@ -68,7 +72,7 @@ use crate::settings::hub_settings::HubPage;
 use crate::settings::profiles::SettingsProfiles;
 use crate::settings::theme_settings::ThemeSettings;
 use crate::settings::window::{SettingsPage, centered};
-use crate::settings::{Settings, SettingsFile};
+use crate::settings::{LanguagePreference, Settings, SettingsFile};
 use crate::shortcuts::ShortcutAction;
 use crate::tasks::{TaskResult, Tasks};
 use crate::tether::Tether;
@@ -95,6 +99,111 @@ pub enum Module {
     Develop,
     Export,
     Print,
+}
+
+impl Module {
+    /// The registered label of this module. Widget identity and serialized
+    /// values remain the stable enum, not this text.
+    pub(crate) fn label(self, localization: &Localizer) -> String {
+        let id = match self {
+            Self::Library => MessageId::ModuleLibrary,
+            Self::Develop => MessageId::ModuleDevelop,
+            Self::Export => MessageId::ModuleExport,
+            Self::Print => MessageId::ModulePrint,
+        };
+        localization.text(id)
+    }
+}
+
+/// Local state loaded once before native window creation, shared with the app.
+pub(crate) struct Startup {
+    settings_file: SettingsFile,
+    settings: Settings,
+    settings_profiles: SettingsProfiles,
+    pub(crate) localization: Arc<Localizer>,
+}
+
+impl Startup {
+    /// Load settings and apply a default profile once, then resolve the UI
+    /// language from the preserved local preference.
+    pub fn load() -> Self {
+        let (settings_file, settings) = SettingsFile::load(settings_path());
+        let settings_profiles = SettingsProfiles::load(settings_profiles_path());
+        let settings = settings_profiles.at_start(settings);
+        let localization = Arc::new(localizer_for(&settings.language));
+        Self {
+            settings_file,
+            settings,
+            settings_profiles,
+            localization,
+        }
+    }
+}
+
+/// Resolve a local preference. Only `System` reads the operating system.
+fn localizer_for(language: &LanguagePreference) -> Localizer {
+    let preferences = match language {
+        LanguagePreference::System => preferred_languages(),
+        LanguagePreference::Explicit(tag) => vec![tag.clone()],
+    };
+    Localizer::with_preferences(&preferences)
+}
+
+fn owned_text_argument(name: &str, value: &str) -> OwnedMessageArgs {
+    MessageArgs::new().with(name, value).to_owned()
+}
+
+/// The registered message and owned arguments for a service error. Structured
+/// variants are mapped here; other errors retain raw technical details.
+fn service_error_message(
+    fallback: MessageId,
+    error: &ServiceError,
+) -> (MessageId, OwnedMessageArgs) {
+    match error {
+        ServiceError::Catalog(CatalogError::EditedElsewhere) => {
+            (MessageId::ErrorEditedElsewhere, OwnedMessageArgs::default())
+        }
+        ServiceError::Catalog(CatalogError::NoOriginal) => {
+            (MessageId::StatusNeedsOriginal, OwnedMessageArgs::default())
+        }
+        ServiceError::Catalog(CatalogError::NotAllowed) => (
+            MessageId::StatusSharedPhotoReadOnly,
+            OwnedMessageArgs::default(),
+        ),
+        ServiceError::Catalog(CatalogError::ImageNotFound(image)) => (
+            MessageId::ErrorImageNotInCatalog,
+            owned_text_argument("image", image),
+        ),
+        ServiceError::FileMissing(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorFileMissing,
+                owned_text_argument("path", &path),
+            )
+        }
+        ServiceError::PhotoMissing => (MessageId::ErrorPhotoMissing, OwnedMessageArgs::default()),
+        ServiceError::FileChanged(path) => {
+            let path = path.display().to_string();
+            (
+                MessageId::ErrorFileChanged,
+                owned_text_argument("path", &path),
+            )
+        }
+        _ => {
+            let details = error.to_string();
+            (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
+        }
+    }
+}
+
+/// The main window title in the active catalog.
+pub(crate) fn window_title(localization: &Localizer) -> String {
+    let id = if lumenark_services::IS_DEVELOPMENT {
+        MessageId::MainWindowTitleDevelopment
+    } else {
+        MessageId::MainWindowTitle
+    };
+    localization.text(id)
 }
 
 /// Main application state.
@@ -141,12 +250,12 @@ pub struct LumenarkApp {
     pub(crate) histogram: HistogramView,
     /// Zoom and pan of the canvas.
     pub(crate) canvas: ImageCanvas,
-    /// Status message shown in the status bar.
-    pub(crate) status_message: String,
-    /// Whether a status message is an error.
-    pub(crate) status_is_error: bool,
+    /// Status message and its stable source, shown in the status bar.
+    status: StatusMessage,
     pub(crate) settings: Settings,
     settings_file: SettingsFile,
+    /// The active UI catalog, shared with native startup title and errors.
+    pub(crate) localization: Arc<Localizer>,
     pub(crate) step_names: crate::develop::tabs::StepNames,
     pub(crate) settings_window: crate::settings::window::SettingsWindow,
     pub(crate) ai_check: AiCheck,
@@ -253,15 +362,24 @@ pub struct LumenarkApp {
 }
 
 impl LumenarkApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> std::io::Result<Self> {
-        let (settings_file, settings) = SettingsFile::load(settings_path());
-        let settings_profiles = SettingsProfiles::load(settings_profiles_path());
-        let settings = settings_profiles.at_start(settings);
+    pub fn new(cc: &eframe::CreationContext<'_>, startup: Startup) -> std::io::Result<Self> {
+        let Startup {
+            settings_file,
+            settings,
+            settings_profiles,
+            localization,
+        } = startup;
         theme::apply(&cc.egui_ctx, &settings.theme);
 
         crate::pen::install(cc);
         let main_screen = WindowScreen::new(cc);
         let main_hdr = WindowHdr::new(cc);
+        let status = StatusMessage::localized(
+            &localization,
+            MessageId::StatusReady,
+            &MessageArgs::new(),
+            false,
+        );
         let mut app = Self {
             catalog: None,
             library: LibraryView::new(ThumbnailTextures::new(Thumbnails::new(thumbnail_path()))),
@@ -294,10 +412,10 @@ impl LumenarkApp {
             loupe: Loupe::new(cc.wgpu_render_state.clone()),
             histogram: HistogramView::default(),
             canvas: ImageCanvas::default(),
-            status_message: "Ready".to_string(),
-            status_is_error: false,
+            status,
             settings,
             settings_file,
+            localization,
             step_names: Default::default(),
             settings_window: Default::default(),
             ai_check: AiCheck::default(),
@@ -394,7 +512,7 @@ impl LumenarkApp {
                 self.renderer.set_proof(Some(proof), settings.gamut_warning);
             }
             Err(e) => {
-                self.show_error("Soft proof is off", &e);
+                self.show_message_error(MessageId::ErrorSoftProof, &e);
                 self.settings.soft_proof.enabled = false;
                 self.renderer.set_proof(None, false);
             }
@@ -402,21 +520,68 @@ impl LumenarkApp {
         self.invalidate_previews();
     }
 
+    /// Show an unmigrated raw status. New UI code uses [`Self::show_message`].
     pub(crate) fn show_status(&mut self, message: impl Into<String>) {
-        self.status_message = message.into();
-        self.status_is_error = false;
+        self.show_legacy_status(message, false);
     }
 
-    /// Log an error and show it in the status bar.
+    /// Show an unmigrated raw status with an explicit error kind.
+    pub(crate) fn show_legacy_status(&mut self, message: impl Into<String>, is_error: bool) {
+        self.status = StatusMessage::legacy(&self.localization, message.into(), is_error);
+    }
+
+    /// Show a registered status, retaining its ID and owned arguments so it
+    /// renders again if the active catalog changes.
+    pub(crate) fn show_message(&mut self, id: MessageId, args: &MessageArgs) {
+        self.status = StatusMessage::localized(&self.localization, id, args, false);
+    }
+
+    /// Present an existing status without flattening its source or error kind.
+    pub(crate) fn show_status_message(&mut self, message: StatusMessage) {
+        self.status = message;
+    }
+
+    /// Show the shared message for a photo whose original is on another computer.
+    pub(crate) fn show_needs_original(&mut self) {
+        self.show_message(MessageId::StatusNeedsOriginal, &MessageArgs::new());
+    }
+
+    /// Log an unmigrated error and show it in the status bar.
     pub(crate) fn show_error(&mut self, context: &str, e: &dyn std::error::Error) {
         error!(error = %e, "{context}");
-        self.status_message = format!("{context}: {e}");
-        self.status_is_error = true;
+        let message = format!("{context}: {e}");
+        self.status = StatusMessage::legacy(&self.localization, message, true);
+    }
+
+    /// Log a stable message ID and show its registered error with raw technical
+    /// details as a separate named argument.
+    pub(crate) fn show_message_error(&mut self, id: MessageId, e: &dyn std::error::Error) {
+        let details = e.to_string();
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, details.as_str());
+        self.show_message_error_with_args(id, &args, e);
+    }
+
+    /// Show a registered error with its mapped arguments and log the raw error.
+    pub(crate) fn show_message_error_with_args(
+        &mut self,
+        id: MessageId,
+        args: &MessageArgs,
+        e: &dyn std::error::Error,
+    ) {
+        error!(error = %e, message = %id.as_str(), "App operation failed");
+        self.status = StatusMessage::localized(&self.localization, id, args, true);
+    }
+
+    /// Map structured service errors at the app boundary. Unmapped errors use
+    /// the operation's registered wrapper with raw technical details.
+    pub(crate) fn show_service_error(&mut self, fallback: MessageId, e: &ServiceError) {
+        let (id, args) = service_error_message(fallback, e);
+        self.show_message_error_with_args(id, &args.as_args(), e);
     }
 
     /// The message in the status bar, if it is an error.
     pub(crate) fn shown_error(&self) -> Option<&str> {
-        self.status_is_error.then_some(&self.status_message)
+        self.status.is_error().then_some(self.status.text())
     }
 
     /// Show results of background tasks.
@@ -429,10 +594,10 @@ impl LumenarkApp {
                     self.finish_reading_ahead(ctx, path, result);
                 }
                 TaskResult::VideoOpened(Ok(())) => {
-                    self.show_status("The video is open in the default player");
+                    self.show_message(MessageId::StatusVideoOpened, &MessageArgs::new());
                 }
                 TaskResult::VideoOpened(Err(e)) => {
-                    self.show_error("Failed to play the video", e.as_ref());
+                    self.show_message_error(MessageId::ErrorVideoPlay, e.as_ref());
                 }
                 TaskResult::CompareLoaded { id, result } => {
                     self.finish_compare_loading(ctx, id, result);
@@ -473,7 +638,7 @@ impl LumenarkApp {
                             .set_missing(id, loaded.is_missing && !is_awaited);
                     }
                     if let Err(e) = self.library.thumbnails.finish(ctx, id, result) {
-                        self.show_error("Failed to create thumbnail", &*e);
+                        self.show_message_error(MessageId::ErrorThumbnailCreate, &*e);
                     }
                 }
                 TaskResult::AiTagged { id, result } => {
@@ -585,7 +750,7 @@ impl LumenarkApp {
             Ok(())
         });
         if let Err(e) = result {
-            self.show_error("Failed to read the catalog", &e);
+            self.show_message_error(MessageId::ErrorCatalogRead, &e);
         }
     }
 
@@ -621,10 +786,12 @@ impl LumenarkApp {
             self.unsaved_edits = false;
             let author = session.last_other_author().map(str::to_string);
             if has_others {
-                let author = author.unwrap_or_else(|| "An assistant".into());
-                self.show_status(format!(
-                    "{author} edited this photo as well. Those edits are in the history"
-                ));
+                if let Some(author) = author {
+                    let args = MessageArgs::new().with("author", author.as_str());
+                    self.show_message(MessageId::StatusOtherEdits, &args);
+                } else {
+                    self.show_message(MessageId::StatusOtherEditsAssistant, &MessageArgs::new());
+                }
             }
         }
         Ok(())
@@ -642,13 +809,15 @@ impl LumenarkApp {
         }
         let failed_before = self.save_retry_at.take().is_some();
         match self.save_edits() {
-            Ok(()) if failed_before => self.show_status("Edits are saved again"),
+            Ok(()) if failed_before => {
+                self.show_message(MessageId::StatusEditsSavedAgain, &MessageArgs::new());
+            }
             Ok(()) => {}
             Err(e) => {
                 self.save_retry_at = Some(now + SAVE_RETRY_SECONDS);
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64(SAVE_RETRY_SECONDS));
                 if !failed_before {
-                    self.show_error("Failed to save edits, trying again", &e);
+                    self.show_message_error(MessageId::ErrorEditsSaveRetry, &e);
                 }
             }
         }
@@ -657,18 +826,15 @@ impl LumenarkApp {
     /// Save edits, tell the user, and exit, because the window cannot be drawn.
     fn exit_after_device_loss(&mut self) -> ! {
         self.save_last_export_queue();
-        let saved = match self.save_edits() {
-            Ok(()) if !self.unsaved_edits => "Your edits are saved.",
-            _ => "Your latest edits could not be saved.",
+        let message = match self.save_edits() {
+            Ok(()) if !self.unsaved_edits => MessageId::DeviceLostSaved,
+            _ => MessageId::DeviceLostUnsaved,
         };
         // Drawn by the system, so it works without the graphics device.
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title("Lumenark")
-            .set_description(format!(
-                "The graphics card stopped responding, and Lumenark must close. \
-                 {saved} Please start Lumenark again."
-            ))
+            .set_title(self.localization.text(MessageId::MainWindowTitle))
+            .set_description(self.localization.text(message))
             .show();
         // A normal exit would draw another frame first, which can crash.
         std::process::exit(1)
@@ -680,8 +846,9 @@ impl LumenarkApp {
         let layout = egui::Layout::left_to_right(egui::Align::Center);
         ui.allocate_ui_with_layout(size, layout, |ui| {
             ui.set_min_size(size);
-            ui.heading("Lumenark")
-                .on_hover_text(concat!("Version ", env!("CARGO_PKG_VERSION")));
+            let version = MessageArgs::new().with("version", env!("CARGO_PKG_VERSION"));
+            ui.heading(self.localization.text(MessageId::MainWindowTitle))
+                .on_hover_text(self.localization.format(MessageId::AppVersion, &version));
 
             // Right to left, so the last module comes first.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -698,51 +865,81 @@ impl LumenarkApp {
                 ))
                 .tint(ui.visuals().text_color());
                 let shortcuts = &self.settings.shortcuts;
-                let settings_hint = shortcuts.hint("Settings", ShortcutAction::Settings);
+                let settings_hint = shortcuts.localized_hint(
+                    &self.localization,
+                    MessageId::SettingsLabel,
+                    ShortcutAction::Settings,
+                );
                 ui.menu_image_button(image, |ui| {
                     if ui
-                        .button("Settings…")
+                        .button(self.localization.text(MessageId::MenuSettings))
                         .on_hover_text(settings_hint)
                         .clicked()
                     {
                         self.settings_window.open(None);
                     }
                     self.ui_profile_menu(ui);
-                    if ui.button("Plugins…").clicked() {
+                    if ui
+                        .button(self.localization.text(MessageId::MenuPlugins))
+                        .clicked()
+                    {
                         self.settings_window.open(Some(SettingsPage::Plugins));
                     }
                     let hub = &self.settings.collaboration.hub;
                     let has_galleries =
                         (hub.is_on && !hub.is_guest) || self.galleries.list().next().is_some();
-                    if has_galleries && ui.button("Galleries…").clicked() {
+                    if has_galleries
+                        && ui
+                            .button(self.localization.text(MessageId::MenuGalleries))
+                            .clicked()
+                    {
                         self.open_galleries(ui.ctx());
                     }
                     let has_shared = self.settings.collaboration.hub.is_on
                         || !self.library.shared.list.is_empty();
-                    if has_shared && ui.button("Shared projects…").clicked() {
+                    if has_shared
+                        && ui
+                            .button(self.localization.text(MessageId::MenuSharedProjects))
+                            .clicked()
+                    {
                         self.open_shared_projects(ui.ctx());
                     }
-                    if ui.button("Import history…").clicked() {
+                    if ui
+                        .button(self.localization.text(MessageId::MenuImportHistory))
+                        .clicked()
+                    {
                         self.import.history.open();
                     }
-                    if ui.button("Changes by assistants…").clicked() {
+                    if ui
+                        .button(self.localization.text(MessageId::MenuAssistantChanges))
+                        .clicked()
+                    {
                         self.assistants.log.open();
                     }
-                    if ui.button("Catalog backup…").clicked() {
+                    if ui
+                        .button(self.localization.text(MessageId::MenuCatalogBackup))
+                        .clicked()
+                    {
                         self.open_backups();
                     }
-                    if ui.button("About…").clicked() {
+                    if ui
+                        .button(self.localization.text(MessageId::MenuAbout))
+                        .clicked()
+                    {
                         self.about_open = true;
                     }
                     ui.separator();
-                    if ui.button("Exit").clicked() {
+                    if ui
+                        .button(self.localization.text(MessageId::MenuExit))
+                        .clicked()
+                    {
                         // The normal window close, so on_exit saves settings
                         // and edits like the close button does.
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 })
                 .response
-                .on_hover_text("Menu");
+                .on_hover_text(self.localization.text(MessageId::MenuTooltip));
                 self.ui_modules(ui);
             });
         });
@@ -750,23 +947,30 @@ impl LumenarkApp {
 
     fn ui_modules(&mut self, ui: &mut egui::Ui) {
         let modules = [
-            (Module::Library, "Library"),
-            (Module::Develop, "Develop"),
-            (Module::Export, "Export"),
-            (Module::Print, "Print"),
+            Module::Library,
+            Module::Develop,
+            Module::Export,
+            Module::Print,
         ];
-        let shown = modules.map(|(module, name)| Segment {
-            name,
-            is_active: self.module == module,
-            is_enabled: module != Module::Export || self.module == module || self.can_export(),
-        });
-        let hint = if self.module == Module::Library {
-            "Select the photos to export first"
+        let labels = modules.map(|module| module.label(&self.localization));
+        let shown: Vec<_> = modules
+            .iter()
+            .zip(&labels)
+            .map(|(module, name)| Segment {
+                name: name.as_str(),
+                is_active: self.module == *module,
+                is_enabled: *module != Module::Export
+                    || self.module == *module
+                    || self.can_export(),
+            })
+            .collect();
+        let hint = self.localization.text(if self.module == Module::Library {
+            MessageId::ModuleExportHintLibrary
         } else {
-            "Open a photo first"
-        };
-        for (button, (module, _)) in segments(ui, &shown).into_iter().zip(modules) {
-            if button.on_disabled_hover_text(hint).clicked() {
+            MessageId::ModuleExportHintPhoto
+        });
+        for (button, module) in segments(ui, &shown).into_iter().zip(modules) {
+            if button.on_disabled_hover_text(hint.as_str()).clicked() {
                 match module {
                     Module::Export => self.open_export(),
                     Module::Print => self.open_print(),
@@ -803,31 +1007,56 @@ impl LumenarkApp {
         self.import_presets = lumenark_services::PresetStore::load(import_presets_path());
         self.layer_templates = LayerTemplates::load();
         self.library.layer_templates = self.layer_templates.names();
-        self.use_settings(ctx, settings).1
+        let mut problem = self.use_settings(ctx, settings).1;
+        // A backup can replace the local language preference, so resolve it again.
+        self.reload_localization(ctx);
+        if let Some(problem) = &mut problem {
+            problem.reload(&self.localization);
+        }
+        // The backup report is still a legacy raw string until that UI area is
+        // migrated; format its problem only after the new catalog is active.
+        problem.map(|problem| problem.text().to_string())
+    }
+
+    /// Re-resolve the active catalog after a local preference was replaced.
+    /// Profile-only switches and Undo deliberately do not call this method.
+    pub(crate) fn reload_localization(&mut self, ctx: &egui::Context) {
+        let localization = Arc::new(localizer_for(&self.settings.language));
+        self.status.reload(&localization);
+        self.settings_profiles.reload_problems(&localization);
+        self.import.reload_report(&localization);
+        self.localization = localization;
+        ctx.request_repaint();
     }
 
     /// Replace all settings. Returns the previous ones, and what does not work.
+    /// Localization is unchanged; callers that replace the local language must
+    /// call `reload_localization` themselves.
     pub(crate) fn use_settings(
         &mut self,
         ctx: &egui::Context,
         settings: Settings,
-    ) -> (Settings, Option<String>) {
+    ) -> (Settings, Option<StatusMessage>) {
         let previous = std::mem::replace(&mut self.settings, settings);
         self.settings_window.shortcuts.cancel();
         self.settings_window.collaboration.cancel();
         self.ai_check = AiCheck::default();
         self.key_entry = KeyEntry::default();
         theme::apply(ctx, &self.settings.theme);
-        let before = std::mem::take(&mut self.status_message);
-        let was_error = std::mem::replace(&mut self.status_is_error, false);
+        let placeholder = StatusMessage::legacy(&self.localization, String::new(), false);
+        let before = std::mem::replace(&mut self.status, placeholder);
         self.apply_screen();
         self.apply_soft_proof();
         use_starting_detail(self.settings.sharpens_new_raw);
         use_starting_lens(self.settings.corrects_lens_of_new_raw);
         self.save_settings();
-        let message = std::mem::replace(&mut self.status_message, before);
-        let has_failed = std::mem::replace(&mut self.status_is_error, was_error);
-        (previous, has_failed.then_some(message))
+        let message = std::mem::replace(&mut self.status, before);
+        let problem = if message.is_error() {
+            Some(message)
+        } else {
+            None
+        };
+        (previous, problem)
     }
 
     pub(crate) fn save_settings(&mut self) {
@@ -848,13 +1077,16 @@ impl LumenarkApp {
         }
 
         let mut open = self.about_open;
-        let window = egui::Window::new("About Lumenark")
+        let window = egui::Window::new(self.localization.text(MessageId::AboutTitle))
+            // Keep the legacy English salt so a translated title does not
+            // change the egui window identity or reset its preserved state.
+            .id(egui::Id::unique("About Lumenark"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false);
         centered(window, ctx).show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.strong("Credits");
+                ui.strong(self.localization.text(MessageId::AboutCredits));
                 for credit in crate::credits::credits() {
                     ui.horizontal(|ui| {
                         ui.strong(credit.name);
@@ -864,10 +1096,10 @@ impl LumenarkApp {
                     });
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.weak("License:");
+                        ui.weak(self.localization.text(MessageId::AboutLicense));
                         ui.hyperlink_to(credit.license, credit.license_url);
                         if let Some(url) = credit.url {
-                            ui.hyperlink_to("Home page", url);
+                            ui.hyperlink_to(self.localization.text(MessageId::AboutHomePage), url);
                         }
                     });
                     ui.add_space(6.0);
@@ -915,23 +1147,21 @@ impl LumenarkApp {
         self.unsaved_edits = false;
         match read_edits(catalog, session.image_ref().id) {
             Ok((image, graph, history)) => session.replace_graph(image, graph, history),
-            Err(e) => return self.show_error("Failed to read the edits", &e),
+            Err(e) => return self.show_message_error(MessageId::ErrorEditsRead, &e),
         }
         self.show_other_edits();
-        self.show_status(
-            "You may not edit this photo of a shared project. Create a virtual copy to edit it",
-        );
+        self.show_message(MessageId::StatusSharedPhotoReadOnly, &MessageArgs::new());
     }
 
     /// Render the status bar.
     fn ui_status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let color = if self.status_is_error {
+            let color = if self.status.is_error() {
                 ui.visuals().error_fg_color
             } else {
                 ui.visuals().weak_text_color()
             };
-            ui.colored_label(color, &self.status_message);
+            ui.colored_label(color, self.status.text());
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.tasks.is_busy() {
@@ -950,11 +1180,8 @@ impl LumenarkApp {
                     let count = self
                         .image_count
                         .max(self.library.library.count(Place::AllPhotos));
-                    ui.label(format!(
-                        "{} photo{}",
-                        count,
-                        if count == 1 { "" } else { "s" }
-                    ));
+                    let args = MessageArgs::new().with("count", count);
+                    ui.label(self.localization.format(MessageId::StatusPhotoCount, &args));
                 }
             });
         });
@@ -1070,7 +1297,8 @@ impl eframe::App for LumenarkApp {
             self.exit_after_device_loss();
         }
         if let Some(notice) = self.renderer.take_notice() {
-            self.status_message = format!("{} — {notice}", self.status_message);
+            self.status
+                .push_technical_notice(&self.localization, notice);
         }
 
         // Save when the user lets go, not on every step of a drag. That is also
@@ -1111,10 +1339,12 @@ impl eframe::App for LumenarkApp {
         self.save_settings();
         if let Err(e) = self.save_edits() {
             error!(error = %e, "Failed to save edits");
+            let details = e.to_string();
+            let args = MessageArgs::new().with(TECHNICAL_DETAILS, details.as_str());
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Error)
-                .set_title("Lumenark")
-                .set_description(format!("Your latest edits could not be saved: {e}"))
+                .set_title(self.localization.text(MessageId::MainWindowTitle))
+                .set_description(self.localization.format(MessageId::ExitSaveError, &args))
                 .show();
         }
         self.end_export();
@@ -1130,6 +1360,74 @@ impl Drop for LumenarkApp {
     fn drop(&mut self) {
         if let Err(e) = self.save_edits() {
             error!(error = %e, "Failed to save edits");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn service_errors_map_structure_and_keep_raw_fallback_details() {
+        let localization = Localizer::bootstrap();
+        let edited_elsewhere = ServiceError::Catalog(CatalogError::EditedElsewhere);
+        let (id, args) =
+            service_error_message(MessageId::ErrorAssistantReadEdits, &edited_elsewhere);
+        assert_eq!(id, MessageId::ErrorEditedElsewhere);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "The photo was edited somewhere else at the same time"
+        );
+
+        let unmapped = ServiceError::StillShared;
+        let (id, args) = service_error_message(MessageId::ErrorAssistantReadEdits, &unmapped);
+        assert_eq!(id, MessageId::ErrorAssistantReadEdits);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "Failed to read edits that were made elsewhere: The project is still shared"
+        );
+    }
+
+    #[test]
+    fn opening_service_errors_use_stable_messages_and_raw_values() {
+        let localization = Localizer::bootstrap();
+        let cases = [
+            (
+                ServiceError::FileMissing("photo.jpg".into()),
+                MessageId::ErrorFileMissing,
+                "The file is missing, or its drive is not connected: photo.jpg",
+            ),
+            (
+                ServiceError::PhotoMissing,
+                MessageId::ErrorPhotoMissing,
+                "The photo is missing, or its drive is not connected",
+            ),
+            (
+                ServiceError::FileChanged("photo.jpg".into()),
+                MessageId::ErrorFileChanged,
+                "The file was changed by another program after its import: photo.jpg",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::NoOriginal),
+                MessageId::StatusNeedsOriginal,
+                "This needs the original, which is on another computer and not here yet",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::NotAllowed),
+                MessageId::StatusSharedPhotoReadOnly,
+                "You may not edit this photo of a shared project. Create a virtual copy to edit it",
+            ),
+            (
+                ServiceError::Catalog(CatalogError::ImageNotFound("42".to_string())),
+                MessageId::ErrorImageNotInCatalog,
+                "The photo is not in the catalog: 42",
+            ),
+        ];
+        for (error, expected_id, expected) in cases {
+            let (id, args) = service_error_message(MessageId::ErrorOpenImage, &error);
+            assert_eq!(id, expected_id);
+            assert_eq!(localization.format(id, &args.as_args()), expected);
         }
     }
 }

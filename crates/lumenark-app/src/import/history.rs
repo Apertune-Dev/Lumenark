@@ -10,6 +10,7 @@ use crate::app::LumenarkApp;
 use crate::backup_window::local_time;
 use crate::import::{job_summary, ui_files};
 use crate::library::view::photo_count;
+use crate::localization::StatusMessage;
 use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -254,6 +255,8 @@ impl LumenarkApp {
                 let entry = entries.into_iter().find(|entry| entry.job.id == id);
                 let report = entry.map(|entry| (entry.summary.clone(), entry.job.report()));
                 if let Some((summary, report)) = report {
+                    // Import-job summaries remain legacy until that area is migrated.
+                    let summary = StatusMessage::legacy(&self.localization, summary, false);
                     self.import.show_report(summary, report);
                 }
                 Ok(())

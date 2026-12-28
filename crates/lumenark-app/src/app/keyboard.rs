@@ -5,6 +5,7 @@ use lumenark_services::ImageSession;
 
 use crate::app::{LumenarkApp, Module};
 use crate::develop::mask_tools::CanvasTool;
+use crate::localization::{MessageArgs, MessageId};
 use crate::shortcuts::{ShortcutAction, take_pressed};
 
 impl LumenarkApp {
@@ -168,10 +169,11 @@ impl LumenarkApp {
         };
         self.show_before = false;
         self.camera_jpeg.close();
-        self.show_status(if self.canvas.compare_position.is_some() {
-            "Before/after compare on — drag the divider"
+        let message = if self.canvas.compare_position.is_some() {
+            MessageId::StatusCompareOn
         } else {
-            "Before/after compare off"
-        });
+            MessageId::StatusCompareOff
+        };
+        self.show_message(message, &MessageArgs::new());
     }
 }

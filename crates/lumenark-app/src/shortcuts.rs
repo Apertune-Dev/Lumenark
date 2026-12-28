@@ -8,6 +8,8 @@ use eframe::egui::{self, Key, Modifiers};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use crate::localization::{Localizer, MessageArgs, MessageId};
+
 /// An action that can be triggered by a keyboard shortcut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ShortcutAction {
@@ -469,10 +471,32 @@ impl Shortcuts {
     }
 
     /// The text with the key of the action behind it, for a tooltip.
+    /// Unmigrated call sites use this legacy formatting.
     pub fn hint(&self, text: &str, action: ShortcutAction) -> String {
         match self.get(action) {
             Some(binding) => format!("{text} ({})", binding.format()),
             None => text.to_string(),
+        }
+    }
+
+    /// A registered action label with its key, formatted as one message so a
+    /// translation can change the order of the action and shortcut.
+    pub fn localized_hint(
+        &self,
+        localization: &Localizer,
+        text: MessageId,
+        action: ShortcutAction,
+    ) -> String {
+        let text = localization.text(text);
+        match self.get(action) {
+            Some(binding) => {
+                let shortcut = binding.format();
+                let args = MessageArgs::new()
+                    .with("action", text.as_str())
+                    .with("shortcut", shortcut.as_str());
+                localization.format(MessageId::ShortcutHint, &args)
+            }
+            None => text,
         }
     }
 
@@ -642,10 +666,28 @@ mod tests {
                 .hint("Undo", ShortcutAction::Undo)
                 .ends_with("+U)")
         );
+        let localization = Localizer::bootstrap();
+        assert!(
+            shortcuts
+                .localized_hint(
+                    &localization,
+                    MessageId::SettingsLabel,
+                    ShortcutAction::Undo
+                )
+                .ends_with("+U)")
+        );
 
         shortcuts.set(ShortcutAction::Undo, None);
         assert_eq!(shortcuts.get(ShortcutAction::Undo), None);
         assert_eq!(shortcuts.hint("Undo", ShortcutAction::Undo), "Undo");
+        assert_eq!(
+            shortcuts.localized_hint(
+                &localization,
+                MessageId::SettingsLabel,
+                ShortcutAction::Undo
+            ),
+            "Settings"
+        );
 
         shortcuts.set(ShortcutAction::Undo, default_binding(ShortcutAction::Undo));
         assert!(!shortcuts.is_customized(ShortcutAction::Undo));

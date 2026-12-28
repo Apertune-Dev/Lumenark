@@ -73,7 +73,16 @@ Acceptance in `about.toml` does not remove license obligations. In particular:
   to be reviewed for each distribution model. The generated notice includes its text
   and upstream repository link.
 - **CDLA-Permissive-2.0** (`webpki-roots`) and **Unicode-3.0** data terms remain
-  applicable to their respective data.
+  applicable to their respective data (`webpki-roots`, and `tinystr` 0.8.5, pulled in by `unic-langid`
+  for the localization kernel's language tags).
+- **Apache-2.0 OR GPL-2.0-only** (`self_cell` 1.3.0) was already locked through `epaint` and is now
+  also used by `fluent-bundle`. **Human review approved the Apache-2.0 election on 2026-12-28**, recorded
+  through the priority in `about.toml`; GPL-2.0-only is not elected or added as a `deny.toml` exception.
+  Both upstream license texts remain in `NOTICE`.
+- `fluent-langneg` 0.13.1 and `intl_pluralrules` 7.0.2 omit license files from their published crates.
+  Their exact canonical Apache-2.0 fallback texts and crate versions are pinned in `packaging/notices.toml`.
+  **Human review approved those exact fallbacks on 2026-12-28**; generating `NOTICE` successfully is not
+  a substitute for that recorded review.
 - **OFL-1.1** and **Ubuntu-font-1.0** font terms included through
   `epaint_default_fonts` remain applicable. The same crate also bundles Hack,
   DejaVu/Bitstream Vera, emoji-icon, and egui-icons notices; these files and the

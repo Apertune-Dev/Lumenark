@@ -111,6 +111,31 @@ safe Rust wrappers but are flagged below.
 | Interprocess writer ownership | `fs2` | MIT OR Apache-2.0 | Cross-platform advisory identity/path locks held for the headless server lifetime; coordinates catalog, settings, and preset files between MCP processes |
 | Atomic settings replacement | `tempfile` | MIT OR Apache-2.0 | Temporary sibling, file sync, and atomic persistence of headless settings |
 
+## Localization
+
+App-owned UI text uses bundled Fluent catalogs (multilingual-support change). All crates are pure Rust, and their licenses permit commercial use of works made with them. All seven packages newly added to `Cargo.lock` and all direct localization dependencies are recorded below, together with preexisting localization-related crates whose edges or licensing needed review. Preexisting shared infrastructure reached through the activated graph is not represented as newly reviewed here; the complete locked runtime inventory, notices, and attributions are in `NOTICE`.
+
+| Need | Crate | License | Authoritative source and notes |
+|---|---|---|---|
+| Message formatting with the plural rules of the supplying catalog | `fluent-bundle` 0.16.0 | Apache-2.0 OR MIT | https://github.com/projectfluent/fluent-rs, actively maintained (commits through 2026). Each catalog is formatted with its own locale, so an English fallback message uses English plural rules. Packaged Apache-2.0 and MIT texts are in `NOTICE` |
+| Catalog parsing and AST for validation | `fluent-syntax` 0.12.0 | Apache-2.0 OR MIT | https://github.com/projectfluent/fluent-rs. The kernel walks the AST to reject malformed syntax, duplicate or unknown message IDs, unsafe numeric literals, and named-argument mismatches. Packaged license texts are in `NOTICE` |
+| Unicode BCP 47 language identifiers of catalogs and preferences | `unic-langid` 0.9.6 | MIT OR Apache-2.0 | https://github.com/zbraniecki/unic-locale. Small, stable API; upstream moves slowly (last release 2025-05). Packaged license texts are in `NOTICE` |
+
+| Transitive or preexisting runtime crate | Authoritative source | License | Distribution review |
+|---|---|---|---|
+| `fluent-langneg` 0.13.1 | https://github.com/projectfluent/fluent-langneg-rs | Apache-2.0 OR MIT | Locale negotiation for `fluent-bundle`. Its published package omits license files; the exact canonical Apache-2.0 fallback is pinned in `packaging/notices.toml`. **Human review approved the exact pinned fallback on 2026-12-28** |
+| `intl-memoizer` 0.5.3 | https://github.com/projectfluent/fluent-rs | Apache-2.0 OR MIT | Formatting memoization. Packaged Apache-2.0 and MIT texts are in `NOTICE` |
+| `intl_pluralrules` 7.0.2 | https://github.com/zbraniecki/pluralrules | Apache-2.0 OR MIT | CLDR plural operands and rules. Its published package omits license files; the exact canonical Apache-2.0 fallback is pinned in `packaging/notices.toml`. **Human review approved the exact pinned fallback on 2026-12-28** |
+| `memchr` 2.8.4 | https://github.com/BurntSushi/memchr | Unlicense OR MIT | Preexisting package reached by `fluent-syntax` for byte scanning. Its packaged `COPYING` and `LICENSE-MIT` texts are in `NOTICE` |
+| `self_cell` 1.3.0 | https://github.com/Voultapher/self_cell | Apache-2.0 OR GPL-2.0-only | Already locked on `main` through `epaint` 0.38.1; `fluent-bundle` adds another user, not a new package or license text. **Human review approved the Apache-2.0 election on 2026-12-28**; GPL-2.0-only is not elected. `about.toml` records the Apache-2.0 priority, both upstream texts remain in `NOTICE`, and `deny.toml` contains no GPL exception |
+| `rustc-hash` 2.1.5 | https://github.com/rust-lang/rustc-hash | Apache-2.0 OR MIT | Hashing used by Fluent. Packaged license texts are in `NOTICE` |
+| `smallvec` 1.16.7 | https://github.com/smallvec/smallvec | MIT OR Apache-2.0 | Small-vector storage used by Fluent. Packaged license texts are in `NOTICE` |
+| `type-map` 0.5.1 | https://github.com/kardeiz/type-map | MIT OR Apache-2.0 | Preexisting package reached by `intl-memoizer` for typed memoization storage. Packaged license texts are in `NOTICE` |
+| `unic-langid-impl` 0.9.6 | https://github.com/zbraniecki/unic-locale | MIT OR Apache-2.0 | Implementation of the direct `unic-langid` dependency. Packaged license texts are in `NOTICE` |
+| `tinystr` 0.8.5 | https://github.com/unicode-org/icu4x | Unicode-3.0 | Fixed-size ASCII subtags used by `unic-langid`; the Unicode data terms and packaged license are preserved as described in `licensing.md` and `NOTICE` |
+
+OS language detection adds no packages. Linux reads the process locale directly. Windows uses the existing `windows-sys` dependency with `Win32_Globalization` for ordered UI languages and locale-name conversion. macOS uses the existing `objc2-foundation` dependency with `NSLocale` and `NSString` for `NSLocale.preferredLanguages`; their licenses and notices are recorded in the platform tables above and in `NOTICE`.
+
 ## Release Tooling
 
 | Need | Tool | License | Notes |
@@ -124,7 +149,7 @@ safe Rust wrappers but are flagged below.
 | Need | Crate | License | Notes |
 |---|---|---|---|
 | Logging | `tracing` + `tracing-subscriber` | MIT | Structured, async-aware logging |
-| Error handling (lib) | `thiserror` | MIT OR Apache-2.0 | Typed errors in libraries |
+| Error handling (lib) | `thiserror` 1.0.69 and 2.0.21, with matching `thiserror-impl` versions | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror. Typed errors in libraries, and version 2.0.21 as a direct app dependency and through `fluent-syntax`; packaged license texts are in `NOTICE` |
 | Directories | `directories` | MIT OR Apache-2.0 | Platform-correct config/cache paths |
 | OS account display name | `whoami` 2.1.3 | Apache-2.0 OR BSL-1.0 OR MIT | std-only default for the local Collaboration name, trying username then real name. Source: https://github.com/ardaku/whoami. Permissive software redistribution terms; no restriction on commercial use of user output |
 | Offline place names | `reverse_geocoder` 4 | MIT OR Apache-2.0 | City-level reverse geocoding for the Info panel, resolved locally; coordinates never leave the machine. Bundled dataset from GeoNames (CC-BY-4.0), credited in the About dialog. Source: https://github.com/gx0r/rrgeo |

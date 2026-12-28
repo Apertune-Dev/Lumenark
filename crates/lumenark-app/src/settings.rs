@@ -30,6 +30,7 @@ use crate::develop::histogram::HistogramStyle;
 use crate::develop::tabs::DevelopTab;
 use crate::import::ImportSettings;
 use crate::import::watch::WatchSettings;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::pen::tablet_bar::SecondWindowSettings;
 use crate::pen::tablet_keys::TabletKeys;
 use crate::screens::hdr::HdrSettings;
@@ -58,12 +59,25 @@ pub enum Tab {
     Layers,
 }
 
+/// The UI language chosen for this user and computer, not for a settings profile.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LanguagePreference {
+    /// Match the operating system's ordered language preferences.
+    #[default]
+    System,
+    /// Use this normalized BCP 47 tag, with catalog matching and English fallback.
+    Explicit(String),
+}
+
 /// Everything the user can set up in the app, except for edits.
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// The settings profile that was used last.
     pub active_profile: Option<String>,
+    /// The UI language, local to this user and computer and excluded from profiles.
+    pub language: LanguagePreference,
     /// What the app shows first.
     pub start_module: Module,
     pub theme: Theme,
@@ -184,12 +198,24 @@ impl SoftProofSettings {
 }
 
 /// The switch for black point compensation, which exports and soft proofs have.
-pub(crate) fn ui_black_point(ui: &mut egui::Ui, is_on: &mut bool) {
-    ui.toggle(is_on, "Black point compensation").on_hover_text(
-        "Makes shadows a little lighter, because no print is as dark as a screen. Without it, \
-         details in very dark shadows are lost. Perceptual tables of newer profiles (version 4) \
-         always do this.",
-    );
+pub(crate) fn ui_black_point(ui: &mut egui::Ui, is_on: &mut bool, localization: &Localizer) {
+    let label = localization.text(MessageId::SettingsBlackPointCompensation);
+    let hint = localization.text(MessageId::SettingsBlackPointCompensationHint);
+    ui.toggle(is_on, label).on_hover_text(hint);
+}
+
+/// Stable select key for a rendering intent; serialized enum names stay in core.
+fn rendering_intent_key(intent: RenderingIntent) -> &'static str {
+    match intent {
+        RenderingIntent::Perceptual => "perceptual",
+        RenderingIntent::RelativeColorimetric => "relative-colorimetric",
+    }
+}
+
+/// Display a rendering intent through the app catalog, not core's English name.
+fn rendering_intent_label(localization: &Localizer, intent: RenderingIntent) -> String {
+    let args = MessageArgs::new().with("intent", rendering_intent_key(intent));
+    localization.format(MessageId::RenderingIntent, &args)
 }
 
 /// Resolve which watermark applies on export: the project's when it has one,
@@ -247,6 +273,7 @@ impl Default for Settings {
             sharpens_new_raw: true,
             corrects_lens_of_new_raw: false,
             active_profile: None,
+            language: LanguagePreference::System,
             start_module: Module::Library,
             develop_tab: DevelopTab::default(),
             dock: default_dock(),
@@ -261,6 +288,7 @@ impl Settings {
     pub fn reset_interface(&mut self) {
         let Self {
             theme,
+            language,
             start_module,
             show_filmstrip,
             histogram_style,
@@ -269,6 +297,7 @@ impl Settings {
             ..
         } = Self::default();
         self.theme = theme;
+        self.language = language;
         self.start_module = start_module;
         self.show_filmstrip = show_filmstrip;
         self.histogram_style = histogram_style;
@@ -346,29 +375,35 @@ impl Settings {
     }
 
     /// Controls for soft proofing. Returns whether the user changed them.
-    pub fn ui_soft_proof(&mut self, ui: &mut egui::Ui) -> bool {
+    pub fn ui_soft_proof(&mut self, ui: &mut egui::Ui, localization: &Localizer) -> bool {
         let before = self.soft_proof.clone();
+        let enabled_label = localization.text(MessageId::SettingsSoftProofEnabled);
+        let profile_hint = localization.text(MessageId::SettingsSoftProofProfileHint);
+        let filter_label = localization.text(MessageId::FileFilterColorProfiles);
 
         ui.horizontal(|ui| {
-            ui.toggle(
-                &mut self.soft_proof.enabled,
-                "Show the photo as it would look printed",
-            );
+            ui.toggle(&mut self.soft_proof.enabled, enabled_label);
             if self.soft_proof.enabled {
-                let name = self
+                let file_name = self
                     .soft_proof
                     .profile
                     .as_ref()
                     .and_then(|p| p.file_name())
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "No profile".to_string());
+                    .map(|n| n.to_string_lossy().into_owned());
+                let profile_label = match file_name {
+                    Some(name) => {
+                        let args = MessageArgs::new().with("file-name", name.as_str());
+                        localization.format(MessageId::SettingsSoftProofProfile, &args)
+                    }
+                    None => localization.text(MessageId::SettingsSoftProofNoProfile),
+                };
                 if ui
-                    .button(format!("Profile: {name}"))
-                    .on_hover_text("The ICC profile of the printer and paper, for RGB or CMYK")
+                    .button(profile_label)
+                    .on_hover_text(profile_hint)
                     .clicked()
                 {
                     let file = rfd::FileDialog::new()
-                        .add_filter("Color profiles", &["icc", "icm", "ICC", "ICM"])
+                        .add_filter(filter_label, &["icc", "icm", "ICC", "ICM"])
                         .pick_file();
                     if let Some(path) = file {
                         self.soft_proof.profile = Some(path);
@@ -378,31 +413,47 @@ impl Settings {
         });
 
         if self.soft_proof.enabled {
+            let intent_label = localization.text(MessageId::SettingsSoftProofIntent);
+            let gamut_label = localization.text(MessageId::SettingsGamutWarning);
+            let gamut_hint = localization.text(MessageId::SettingsGamutWarningHint);
             ui.horizontal(|ui| {
-                ui.label("Intent");
+                ui.label(intent_label);
+                let selected = rendering_intent_label(localization, self.soft_proof.intent);
                 egui::ComboBox::from_id_salt("proof intent")
-                    .selected_text(self.soft_proof.intent.name())
+                    .selected_text(selected)
                     .show_ui(ui, |ui| {
                         for intent in RenderingIntent::ALL {
-                            ui.selectable_value(&mut self.soft_proof.intent, intent, intent.name());
+                            let label = rendering_intent_label(localization, intent);
+                            ui.selectable_value(&mut self.soft_proof.intent, intent, label);
                         }
                     });
-                ui.toggle(&mut self.soft_proof.gamut_warning, "Gamut warning")
-                    .on_hover_text("Highlight colors the printer cannot reproduce.");
+                ui.toggle(&mut self.soft_proof.gamut_warning, gamut_label)
+                    .on_hover_text(gamut_hint);
             });
-            ui_black_point(ui, &mut self.soft_proof.black_point_compensation);
+            ui_black_point(
+                ui,
+                &mut self.soft_proof.black_point_compensation,
+                localization,
+            );
         }
 
         self.soft_proof != before
     }
 
     /// Controls for the global watermark. Returns whether the user changed them.
-    pub fn ui_watermark(&mut self, ui: &mut egui::Ui) -> bool {
+    pub fn ui_watermark(&mut self, ui: &mut egui::Ui, localization: &Localizer) -> bool {
         let before = self.watermark.clone();
-        ui.toggle(&mut self.watermark.enabled, "Watermark on export")
-            .on_hover_text("Applied to every export. A project watermark overrides this.");
+        let label = localization.text(MessageId::SettingsWatermarkEnabled);
+        let hint = localization.text(MessageId::SettingsWatermarkEnabledHint);
+        ui.toggle(&mut self.watermark.enabled, label)
+            .on_hover_text(hint);
         if self.watermark.enabled {
-            ui_watermark_fields(ui, "global_watermark", &mut self.watermark.config);
+            ui_watermark_fields(
+                ui,
+                "global_watermark",
+                &mut self.watermark.config,
+                localization,
+            );
         }
         self.watermark != before
     }
@@ -439,34 +490,101 @@ impl Settings {
     }
 }
 
+/// Stable select key for a watermark position; serialized names stay in core.
+fn watermark_position_key(position: WatermarkPosition) -> &'static str {
+    match position {
+        WatermarkPosition::TopLeft => "top-left",
+        WatermarkPosition::TopCenter => "top-center",
+        WatermarkPosition::TopRight => "top-right",
+        WatermarkPosition::CenterLeft => "center-left",
+        WatermarkPosition::Center => "center",
+        WatermarkPosition::CenterRight => "center-right",
+        WatermarkPosition::BottomLeft => "bottom-left",
+        WatermarkPosition::BottomCenter => "bottom-center",
+        WatermarkPosition::BottomRight => "bottom-right",
+    }
+}
+
+fn watermark_position_label(localization: &Localizer, position: WatermarkPosition) -> String {
+    let args = MessageArgs::new().with("position", watermark_position_key(position));
+    localization.format(MessageId::WatermarkPosition, &args)
+}
+
+fn watermark_color_key(color: WatermarkColor) -> &'static str {
+    match color {
+        WatermarkColor::White => "white",
+        WatermarkColor::Black => "black",
+    }
+}
+
+fn watermark_color_label(localization: &Localizer, color: WatermarkColor) -> String {
+    let args = MessageArgs::new().with("color", watermark_color_key(color));
+    localization.format(MessageId::WatermarkColor, &args)
+}
+
+fn watermark_size_value(localization: &Localizer, scale: &str) -> String {
+    let args = MessageArgs::new().with("scale", scale);
+    localization.format(MessageId::SettingsWatermarkSizeValue, &args)
+}
+
 /// The editable fields of a text watermark, shared by the Settings window and
 /// the project settings dialog. `id` keeps the widget ids unique per location.
-pub(crate) fn ui_watermark_fields(ui: &mut egui::Ui, id: &str, config: &mut WatermarkConfig) {
+pub(crate) fn ui_watermark_fields<'a>(
+    ui: &mut egui::Ui,
+    id: &str,
+    config: &'a mut WatermarkConfig,
+    localization: &'a Localizer,
+) {
+    let text_label = localization.text(MessageId::SettingsWatermarkText);
     ui.horizontal(|ui| {
-        ui.label("Text");
+        ui.label(text_label);
         ui.text_edit_singleline(&mut config.text);
     });
+
+    let position_label = localization.text(MessageId::SettingsWatermarkPosition);
+    let selected = watermark_position_label(localization, config.position);
+    let positions = WatermarkPosition::ALL;
+    let labels = positions.map(|position| watermark_position_label(localization, position));
     ui.horizontal(|ui| {
-        ui.label("Position");
+        ui.label(position_label);
         egui::ComboBox::from_id_salt((id, "position"))
-            .selected_text(config.position.name())
+            .selected_text(selected)
             .show_ui(ui, |ui| {
-                for position in WatermarkPosition::ALL {
-                    ui.selectable_value(&mut config.position, position, position.name());
+                for (position, label) in positions.into_iter().zip(labels.iter()) {
+                    ui.selectable_value(&mut config.position, position, label.as_str());
                 }
             });
     });
+
+    let size_label = localization.text(MessageId::SettingsWatermarkSize);
+    let number_formatter = ui.style().number_formatter.clone();
     ui.horizontal(|ui| {
-        ui.label("Size");
-        ui.add(egui::Slider::new(&mut config.scale, 0.01..=0.15).suffix(" of width"));
+        ui.label(size_label);
+        ui.add(
+            egui::Slider::new(&mut config.scale, 0.01..=0.15).custom_formatter(
+                move |value, decimals| {
+                    let scale = number_formatter.format(value, decimals);
+                    watermark_size_value(localization, &scale)
+                },
+            ),
+        );
     });
+
+    let opacity_label = localization.text(MessageId::SettingsWatermarkOpacity);
     ui.horizontal(|ui| {
-        ui.label("Opacity");
+        ui.label(opacity_label);
         ui.add(egui::Slider::new(&mut config.opacity, 0.0..=1.0));
     });
-    let choices = [WatermarkColor::White, WatermarkColor::Black];
-    let choices = choices.map(|color| (color, color.name()));
-    choice_row(ui, "Color", &mut config.color, &choices);
+
+    let color_label = localization.text(MessageId::SettingsWatermarkColor);
+    let colors = [WatermarkColor::White, WatermarkColor::Black];
+    let labels = colors.map(|color| watermark_color_label(localization, color));
+    let choices: Vec<_> = colors
+        .into_iter()
+        .zip(labels.iter())
+        .map(|(color, label)| (color, label.as_str()))
+        .collect();
+    choice_row(ui, &color_label, &mut config.color, &choices);
 }
 
 /// Layers above the settings of the selected one.
@@ -583,6 +701,70 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rendering_intent_labels_use_stable_select_keys() {
+        let localization = Localizer::bootstrap();
+        let cases = [
+            (RenderingIntent::Perceptual, "perceptual", "Perceptual"),
+            (
+                RenderingIntent::RelativeColorimetric,
+                "relative-colorimetric",
+                "Relative colorimetric",
+            ),
+        ];
+        for (intent, key, label) in cases {
+            assert_eq!(rendering_intent_key(intent), key);
+            assert_eq!(rendering_intent_label(&localization, intent), label);
+        }
+    }
+
+    #[test]
+    fn watermark_position_labels_cover_every_variant() {
+        let localization = Localizer::bootstrap();
+        let cases = [
+            (WatermarkPosition::TopLeft, "top-left", "Top left"),
+            (WatermarkPosition::TopCenter, "top-center", "Top center"),
+            (WatermarkPosition::TopRight, "top-right", "Top right"),
+            (WatermarkPosition::CenterLeft, "center-left", "Center left"),
+            (WatermarkPosition::Center, "center", "Center"),
+            (
+                WatermarkPosition::CenterRight,
+                "center-right",
+                "Center right",
+            ),
+            (WatermarkPosition::BottomLeft, "bottom-left", "Bottom left"),
+            (
+                WatermarkPosition::BottomCenter,
+                "bottom-center",
+                "Bottom center",
+            ),
+            (
+                WatermarkPosition::BottomRight,
+                "bottom-right",
+                "Bottom right",
+            ),
+        ];
+        assert_eq!(cases.len(), WatermarkPosition::ALL.len());
+        for (position, key, label) in cases {
+            assert_eq!(watermark_position_key(position), key);
+            assert_eq!(watermark_position_label(&localization, position), label);
+        }
+    }
+
+    #[test]
+    fn watermark_color_and_size_values_keep_their_english_text() {
+        let localization = Localizer::bootstrap();
+        for (color, key, label) in [
+            (WatermarkColor::White, "white", "White"),
+            (WatermarkColor::Black, "black", "Black"),
+        ] {
+            assert_eq!(watermark_color_key(color), key);
+            assert_eq!(watermark_color_label(&localization, color), label);
+        }
+        assert_eq!(watermark_size_value(&localization, "0.03"), "0.03 of width");
+        assert_eq!(watermark_size_value(&localization, "0.10"), "0.10 of width");
+    }
+
+    #[test]
     fn test_export_presets() {
         let mut settings = Settings {
             export_format: ImageFormat::Tiff,
@@ -645,6 +827,7 @@ mod tests {
             shows_map: false,
             export_folder: Some("/prints".into()),
             active_profile: Some("Studio".into()),
+            language: LanguagePreference::Explicit("de".into()),
             ..Settings::default()
         };
         settings.collaboration.user_name = "Alice".into();
@@ -660,6 +843,7 @@ mod tests {
             ..Settings::default()
         };
         expected.collaboration.user_name = "Alice".into();
+        assert_eq!(settings.language, LanguagePreference::System);
         let json = |settings: &Settings| serde_json::to_value(settings).unwrap();
         assert_eq!(json(&settings), json(&expected));
     }
@@ -671,6 +855,7 @@ mod tests {
         let (mut file, mut settings) = SettingsFile::load(path.clone());
         settings.theme = Theme::built_in(Palette::Light);
         settings.export_quality = 75;
+        settings.language = LanguagePreference::Explicit("de-at".into());
         settings.show_filmstrip = false;
         settings.reads_ahead = false;
         assert!(settings.shows_map);
@@ -699,6 +884,10 @@ mod tests {
         let (_, restored) = SettingsFile::load(path);
         assert_eq!(restored.theme, Theme::built_in(Palette::Light));
         assert_eq!(restored.export_quality, 75);
+        assert_eq!(
+            restored.language,
+            LanguagePreference::Explicit("de-at".into())
+        );
         assert!(!restored.show_filmstrip);
         assert!(!restored.reads_ahead);
         assert!(!restored.shows_map);
@@ -818,6 +1007,34 @@ mod tests {
         // A valid stored name is kept, trimmed.
         let settings = load(r#"{"collaboration": {"user_name": "  Alice  "}}"#);
         assert_eq!(settings.collaboration.user_name, "Alice");
+    }
+
+    #[test]
+    fn test_language_preference() {
+        let load = |content: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("settings.json");
+            std::fs::write(&path, content).unwrap();
+            SettingsFile::load(path).1
+        };
+        // Older settings have no language field and keep following the OS.
+        assert_eq!(
+            load(r#"{"export_quality": 40}"#).language,
+            LanguagePreference::System
+        );
+        assert_eq!(
+            load(r#"{"language": "system"}"#).language,
+            LanguagePreference::System
+        );
+        assert_eq!(
+            load(r#"{"language": {"explicit": "de"}}"#).language,
+            LanguagePreference::Explicit("de".into())
+        );
+        // A malformed value follows the existing whole-settings recovery, not
+        // a new language-specific field recovery path.
+        let damaged = load(r#"{"export_quality": 40, "language": 42}"#);
+        assert_eq!(damaged.export_quality, 90);
+        assert_eq!(damaged.language, LanguagePreference::System);
     }
 
     #[test]

@@ -6,7 +6,6 @@ use eframe::egui;
 use lumenark_core::ImageId;
 
 use crate::app::LumenarkApp;
-use crate::library::shared_projects::NEEDS_ORIGINAL;
 use crate::library::view::LibraryMode;
 use crate::screens::map::ScreenMap;
 use crate::theme;
@@ -376,7 +375,7 @@ impl LumenarkApp {
         if mode == LibraryMode::Compare
             && current.is_some_and(|id| self.library.shared.is_awaited(id))
         {
-            self.show_status(NEEDS_ORIGINAL);
+            self.show_needs_original();
             return;
         }
         self.loupe_active = false;

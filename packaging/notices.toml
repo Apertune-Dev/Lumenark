@@ -111,7 +111,7 @@ reason = "Attribution and subset/regeneration notes for the bundled egui icons f
 [[canonical_fallbacks]]
 id = "Apache-2.0"
 text_sha256 = "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
-reason = "Canonical Apache-2.0 text emitted by cargo-about 0.9.3 for packages without a packaged license file; reviewed against the locked runtime graph. Workspace crates are also covered by the root LICENSE."
+reason = "Canonical Apache-2.0 text emitted by cargo-about 0.9.3 for packages without a packaged license file. The pre-existing crate set was reviewed against the locked runtime graph, and workspace crates are covered by the root LICENSE. fluent-langneg 0.13.1 and intl_pluralrules 7.0.2 joined with the localization kernel; their published packages omit license files and declare Apache-2.0 OR MIT. Human licensing review approved these two exact additions on 2026-12-28."
 crates = [
     "ab_glyph 0.2.33",
     "ab_glyph_rasterizer 0.1.10",
@@ -156,6 +156,7 @@ crates = [
     "fdeflate 0.3.7",
     "fearless_simd 1.4.0",
     "fearless_simd_macros 0.1.0",
+    "fluent-langneg 0.13.1",
     "glifo 0.5.0",
     "guillotiere 0.7.0",
     "half 2.7.1",
@@ -165,6 +166,7 @@ crates = [
     "ident_case 1.0.1",
     "image 0.25.10",
     "image-webp 0.2.5",
+    "intl_pluralrules 7.0.2",
     "inventory 0.3.28",
     "ipp 8.0.0",
     "itoa 1.0.19",

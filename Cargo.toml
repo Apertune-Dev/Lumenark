@@ -110,8 +110,9 @@ jxl-oxide = { version = "0.12.6", default-features = false }
 # Asks Windows whether it converts the colors of a screen, and prints (ADR-040, Print module).
 # Win32_Storage_Xps provides StartDocW/StartPage/EndPage/EndDoc (gated on Win32_Graphics_Gdi).
 windows-sys = { version = "0.61", features = [
-    "Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi",
-    "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_UI_ColorSystem",
+    "Win32_Devices_Display", "Win32_Foundation", "Win32_Globalization",
+    "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps",
+    "Win32_UI_ColorSystem",
 ] }
 # Decodes HEIC photos on Windows, same version as in wgpu (ADR-040)
 windows = { version = "0.62", default-features = false, features = [
@@ -138,7 +139,7 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
     "std", "CGColorSpace",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
-    "std", "NSArray", "NSEnumerator",
+    "std", "NSArray", "NSEnumerator", "NSLocale", "NSString",
 ] }
 # Decodes HEIC photos on macOS (ADR-040)
 objc2-image-io = { version = "0.3.2", default-features = false, features = [
@@ -179,6 +180,14 @@ wasmtime = { version = "51", default-features = false, features = ["cranelift", 
 rmcp = { version = "3.17", features = ["server", "macros", "transport-async-rw", "transport-io"] }
 # JSON Schema for MCP tool input/output types (matches rmcp's schemars).
 schemars = "1.0"
+
+# Localization of app-owned UI text with Fluent catalogs (multilingual-support).
+# Pure Rust. fluent-bundle/fluent-syntax: Apache-2.0 OR MIT, Project Fluent;
+# unic-langid: MIT OR Apache-2.0, https://github.com/zbraniecki/unic-locale.
+# fluent-bundle formats with the supplying locale; fluent-syntax validates catalogs.
+fluent-bundle = "0.16"
+fluent-syntax = "0.12"
+unic-langid = "0.9"
 
 # Build scripts
 winresource = "0.1"

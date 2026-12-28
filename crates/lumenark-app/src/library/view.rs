@@ -20,7 +20,7 @@ use crate::library::details::KeywordEditor;
 use crate::library::feedback::GalleryFeedback;
 use crate::library::merge_window::MergeKind;
 use crate::library::pairs::PairQuestion;
-use crate::library::shared_projects::{NEEDS_ORIGINAL, SharedProjects};
+use crate::library::shared_projects::SharedProjects;
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::loupe::NOT_FOR_VIDEOS;
 use crate::library::view::removing::retain_pending_removals;
@@ -556,7 +556,7 @@ impl LumenarkApp {
             return self.open_from_library(ctx, id);
         };
         if self.library.shared.is_awaited(id) {
-            return self.show_status(NEEDS_ORIGINAL);
+            return self.show_needs_original();
         }
         let path = image.path.clone();
         self.show_status(format!("Opening {} in the video player…", image.filename));
@@ -602,7 +602,7 @@ impl LumenarkApp {
             }
             ids = self.library.with_originals(ids);
             if ids.is_empty() {
-                return self.show_status(NEEDS_ORIGINAL);
+                return self.show_needs_original();
             }
         }
         match action {

@@ -523,7 +523,11 @@ impl LumenarkApp {
                      off. Profiles without tables always do the latter.",
                 );
         });
-        ui_black_point(ui, &mut profile.black_point_compensation);
+        ui_black_point(
+            ui,
+            &mut profile.black_point_compensation,
+            &self.localization,
+        );
     }
 
     fn choose_export_profile(&mut self) {
@@ -704,7 +708,7 @@ impl LumenarkApp {
         if self.export_project_watermark().is_some() {
             ui.weak("The project of these photos has its own watermark, which is used instead.");
         } else {
-            self.settings.ui_watermark(ui);
+            self.settings.ui_watermark(ui, &self.localization);
         }
     }
 

@@ -15,6 +15,7 @@ mod export;
 mod icon;
 mod import;
 mod library;
+mod localization;
 mod pen;
 mod plugin_window;
 mod print;
@@ -34,6 +35,8 @@ use std::sync::Arc;
 
 use eframe::egui_wgpu;
 use tracing_subscriber::EnvFilter;
+
+use localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 
 fn graphics_setup() -> egui_wgpu::WgpuConfiguration {
     // Let textures be as large as the graphics card allows, instead of 8192 pixels.
@@ -70,13 +73,6 @@ fn present_mode() -> wgpu::PresentMode {
     }
 }
 
-/// Tells development builds apart, which have their own catalog and settings.
-const TITLE: &str = if lumenark_services::IS_DEVELOPMENT {
-    "Lumenark (development)"
-} else {
-    "Lumenark"
-};
-
 fn main() -> ExitCode {
     let mut arguments = std::env::args().skip(1);
     if arguments.next().as_deref() == Some("mcp") {
@@ -92,7 +88,13 @@ fn main() -> ExitCode {
         )
         .init();
 
+    // Load local settings and apply a default profile once before creating the
+    // native title. The app shares this localizer and these exact settings.
+    let startup = app::Startup::load();
+    let localization = startup.localization.clone();
+
     tracing::info!("Starting Lumenark v{}", env!("CARGO_PKG_VERSION"));
+    tracing::debug!(catalog = %localization.active_tag(), "Active UI catalog");
 
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu, // ADR-004
@@ -100,7 +102,7 @@ fn main() -> ExitCode {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(screens::start_size::START_SIZE)
             .with_min_inner_size([800.0, 600.0])
-            .with_title(TITLE)
+            .with_title(app::window_title(&localization))
             .with_app_id(icon::APP_ID)
             .with_icon(icon::load()),
         ..Default::default()
@@ -109,11 +111,11 @@ fn main() -> ExitCode {
     let result = eframe::run_native(
         "Lumenark",
         options,
-        Box::new(|cc| Ok(Box::new(app::LumenarkApp::new(cc)?))),
+        Box::new(move |cc| Ok(Box::new(app::LumenarkApp::new(cc, startup)?))),
     );
     if let Err(e) = &result {
         tracing::error!(error = %e, "Failed to start");
-        show_start_error(&e.to_string());
+        show_start_error(&localization, &e.to_string());
     }
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -122,12 +124,19 @@ fn main() -> ExitCode {
 }
 
 /// Apps have no visible log on Windows and macOS, so nothing would seem to happen.
-fn show_start_error(error: &str) {
+///
+/// The title and the message wrapper are app-owned and localized; the raw
+/// diagnostic is passed as technical details and is not claimed as translated.
+/// Native buttons and window chrome keep following the operating system.
+fn show_start_error(localization: &Localizer, error: &str) {
     if cfg!(any(windows, target_os = "macos")) {
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title("Lumenark")
-            .set_description(format!("Lumenark had to close: {error}"))
+            .set_title(localization.format(MessageId::StartupErrorTitle, &MessageArgs::new()))
+            .set_description(localization.format(
+                MessageId::StartupErrorDescription,
+                &MessageArgs::new().with(TECHNICAL_DETAILS, error),
+            ))
             .show();
     }
 }

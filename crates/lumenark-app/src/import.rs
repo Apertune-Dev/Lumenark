@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::LumenarkApp;
 use crate::import::history::ImportHistory;
 use crate::import::view::ImportView;
+use crate::localization::{Localizer, StatusMessage};
 use crate::tasks::{TaskError, TaskResult};
 
 pub mod duplicates;
@@ -74,8 +75,8 @@ pub(crate) struct Import {
     /// Open while the user chooses photos.
     pub view: Option<ImportView>,
     running: Option<Running>,
-    /// Result of an import with its summary, if it has something the user should know.
-    report: Option<(String, ImportReport)>,
+    /// Result of an import with its summary descriptor, if the user should know it.
+    report: Option<(StatusMessage, ImportReport)>,
     pub history: ImportHistory,
 }
 
@@ -95,8 +96,15 @@ impl Import {
         self.view.is_some()
     }
 
-    pub fn show_report(&mut self, summary: String, report: ImportReport) {
+    pub fn show_report(&mut self, summary: StatusMessage, report: ImportReport) {
         self.report = Some((summary, report));
+    }
+
+    /// Re-render an open report summary after the active catalog changes.
+    pub fn reload_report(&mut self, localization: &Localizer) {
+        if let Some((summary, _)) = &mut self.report {
+            summary.reload(localization);
+        }
     }
 
     /// Prepare for the end of the app. Imported photos stay, and the rest can be imported later.
@@ -218,8 +226,9 @@ impl LumenarkApp {
             && report.comment_issues.is_empty()
             && report.foreign_edits.is_empty()
             && report.develop.iter().all(|result| result.issues.is_empty());
+        let summary = StatusMessage::legacy(&self.localization, summary, false);
         self.import.report = (!is_complete).then(|| (summary.clone(), report));
-        self.show_status(summary);
+        self.show_status_message(summary);
     }
 
     /// Open the photo again if it was open before its file was replaced.
@@ -241,12 +250,14 @@ impl LumenarkApp {
             return;
         };
         let mut is_open = true;
+        // The window title and section bodies remain legacy until the Import
+        // area migration; only the summary descriptor is localized here.
         egui::Window::new("Import report")
             .open(&mut is_open)
             .collapsible(false)
             .default_width(480.0)
             .show(ctx, |ui| {
-                ui.label(summary);
+                ui.label(summary.text());
                 egui::ScrollArea::vertical()
                     .max_height(320.0)
                     .show(ui, |ui| {
