@@ -10,6 +10,7 @@
 //! for foreign functions.
 
 #![cfg(windows)]
+#![allow(unsafe_code)] // Only calls of the Windows API, see above.
 
 use std::ffi::c_void;
 use std::ptr;
@@ -63,7 +64,8 @@ impl PrintBackend for GdiBackend {
             return Err(PrintError::NoPrinters);
         }
 
-        let mut buffer = vec![0u8; needed as usize];
+        // The structs at its start have pointers, which must be aligned.
+        let mut buffer = vec![0u64; (needed as usize).div_ceil(size_of::<u64>())];
         // SAFETY: `buffer` is valid for `needed` bytes. The other pointers
         // are valid stack references.
         let ok = unsafe {
@@ -71,7 +73,7 @@ impl PrintBackend for GdiBackend {
                 PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS,
                 ptr::null(),
                 4,
-                buffer.as_mut_ptr(),
+                buffer.as_mut_ptr().cast(),
                 needed,
                 &mut needed,
                 &mut returned,
@@ -85,10 +87,10 @@ impl PrintBackend for GdiBackend {
 
         // SAFETY: `buffer` contains `returned` PRINTER_INFO_4W structs,
         // as written by EnumPrintersW. The alignment is correct because
-        // the buffer is u8-aligned and PRINTER_INFO_4W only contains
-        // pointers and u32 (all 8-byte aligned on 64-bit).
+        // the buffer has that of u64, and PRINTER_INFO_4W only contains
+        // pointers and u32.
         let infos = unsafe {
-            std::slice::from_raw_parts(buffer.as_ptr() as *const PRINTER_INFO_4W, returned as usize)
+            std::slice::from_raw_parts(buffer.as_ptr().cast::<PRINTER_INFO_4W>(), returned as usize)
         };
 
         let mut printers = Vec::with_capacity(infos.len());
