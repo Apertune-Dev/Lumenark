@@ -11,23 +11,35 @@ use lumenark_services::{
 
 use crate::app::LumenarkApp;
 use crate::controls::section;
-use crate::develop::look_panel::profile_hint;
 use crate::develop::preset_dialog::{PresetChange, ui_manage_presets};
+use crate::develop::profile_text::{imported_profile_hint, profile_hint, profile_name};
 use crate::develop::tool_bar::{Icon, tool_button};
-use crate::library::sidebar::ui_confirm;
-use crate::library::view::{LibraryView, PhotoAction, photo_count};
+use crate::library::sidebar::ui_confirm_localized;
+use crate::library::view::{LibraryView, PhotoAction};
+use crate::localization::{Localizer, MessageArgs, MessageId, OwnedMessageArgs};
 use crate::shortcuts::ShortcutAction;
 use crate::tasks::{TaskError, TaskResult};
 
-const COPY_HINT: &str = "Copy the adjustments, the look, and the camera profile of this photo. \
-                         Not its layers, crop, lens correction, and repairs";
+/// The operation behind a change of edits. It is owned and presentation-neutral,
+/// so the result status renders again in a new catalog without recomputing the
+/// change. Names are raw values and stay verbatim.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PendingOperation {
+    /// Paste copied adjustments with this many settings.
+    Paste { settings: usize },
+    /// Use the camera profile with this raw name.
+    Profile { name: String },
+    /// Apply the develop preset with this raw name.
+    Preset { name: String },
+    /// Remove all edits.
+    Reset,
+}
 
 /// Edits that wait until it is known which photos can use their camera profile.
 pub struct PendingEdits {
     ids: Vec<ImageId>,
     change: EditChange,
-    /// The start of the message afterwards.
-    what: String,
+    operation: PendingOperation,
 }
 
 pub(crate) enum PresetWindow {
@@ -41,28 +53,81 @@ pub(crate) enum PresetWindow {
     },
 }
 
-fn setting_count(count: usize) -> String {
-    format!("{count} setting{}", if count == 1 { "" } else { "s" })
+/// The stable select key for whether a count is zero, for the result messages.
+pub(crate) fn presence(count: usize) -> &'static str {
+    if count == 0 { "zero" } else { "nonzero" }
+}
+
+/// The complete result message of a change of edits, with owned arguments so
+/// the status renders again after a language change. `changed`, `unfit`, and
+/// `failed` are numeric arguments with their own plurals; the `*-kind`
+/// arguments are stable select keys that include or omit the complete clauses.
+/// No preformatted count or translated clause is embedded.
+pub(crate) fn change_result_message(
+    operation: &PendingOperation,
+    changed: usize,
+    unfit: usize,
+    failed: usize,
+) -> (MessageId, OwnedMessageArgs) {
+    if changed == 0 {
+        // This shape does not name the operation.
+        let args = MessageArgs::new()
+            .with("unfit-kind", presence(unfit))
+            .with("unfit", unfit)
+            .with("failed-kind", presence(failed))
+            .with("failed", failed);
+        return (MessageId::DevelopStatusNothingChanged, args.to_owned());
+    }
+    let args = MessageArgs::new()
+        .with("changed", changed)
+        .with("unfit-kind", presence(unfit))
+        .with("unfit", unfit)
+        .with("failed-kind", presence(failed))
+        .with("failed", failed);
+    let (id, args) = match operation {
+        PendingOperation::Paste { settings } => (
+            MessageId::DevelopStatusPasted,
+            args.with("settings", *settings),
+        ),
+        PendingOperation::Profile { name } => (
+            MessageId::DevelopStatusProfileUsed,
+            args.with("name", name.as_str()),
+        ),
+        PendingOperation::Preset { name } => (
+            MessageId::DevelopStatusPresetUsed,
+            args.with("name", name.as_str()),
+        ),
+        PendingOperation::Reset => (MessageId::DevelopStatusReset, args),
+    };
+    (id, args.to_owned())
 }
 
 impl LumenarkApp {
     /// Render the buttons in the toolbar of Develop.
     pub(crate) fn ui_copy_buttons(&mut self, ui: &mut egui::Ui, has_names: bool) {
+        let localization = self.localization.clone();
         let shortcuts = &self.settings.shortcuts;
-        let copy_hint = shortcuts.hint(COPY_HINT, ShortcutAction::CopyAdjustments);
-        let paste_hint = shortcuts.hint(
-            "Use the copied adjustments for this photo",
+        let copy_hint = shortcuts.localized_hint(
+            &localization,
+            MessageId::DevelopCopyEditsHint,
+            ShortcutAction::CopyAdjustments,
+        );
+        let paste_hint = shortcuts.localized_hint(
+            &localization,
+            MessageId::DevelopPasteEditsHint,
             ShortcutAction::PasteAdjustments,
         );
-        let copy = tool_button(ui, (Icon::Copy, "Copy edits"), false, has_names);
+        let copy_label = localization.text(MessageId::DevelopCopyEdits);
+        let copy = tool_button(ui, (Icon::Copy, &copy_label), false, has_names);
         if copy.on_hover_text(copy_hint).clicked() {
             self.copy_adjustments(ui.ctx());
         }
         ui.add_enabled_ui(self.copied_adjustments.is_some(), |ui| {
-            let paste = tool_button(ui, (Icon::Paste, "Paste edits"), false, has_names);
-            let paste = paste
-                .on_hover_text(paste_hint)
-                .on_disabled_hover_text("Copy the edits of another photo first");
+            let paste_label = localization.text(MessageId::DevelopPasteEdits);
+            let paste = tool_button(ui, (Icon::Paste, &paste_label), false, has_names);
+            let paste = paste.on_hover_text(paste_hint).on_disabled_hover_text(
+                localization.text(MessageId::DevelopPasteEditsDisabledHint),
+            );
             if paste.clicked() {
                 self.paste_adjustments(ui.ctx());
             }
@@ -81,14 +146,17 @@ impl LumenarkApp {
         };
         match copied {
             Ok(Some(copied)) => {
-                self.show_status(format!("Copied {}", setting_count(copied.count())));
+                let args = MessageArgs::new().with("count", copied.count());
+                self.show_message(MessageId::DevelopStatusCopiedSettings, &args);
                 self.copied_adjustments = Some(copied);
                 self.library.can_paste_edits = true;
                 // The key for pasting does not reach the app if the clipboard is empty.
                 ctx.copy_text("Lumenark adjustments".into());
             }
-            Ok(None) => self.show_status("This photo has no adjustments to copy"),
-            Err(e) => self.show_error("Failed to copy the adjustments", &e),
+            Ok(None) => {
+                self.show_message(MessageId::DevelopStatusNothingToCopy, &MessageArgs::new());
+            }
+            Err(e) => self.show_service_error(MessageId::DevelopErrorCopyEdits, &e),
         }
     }
 
@@ -110,10 +178,12 @@ impl LumenarkApp {
 
     pub(crate) fn paste_adjustments_to(&mut self, ctx: &egui::Context, ids: &[ImageId]) {
         let Some(copied) = self.copied_adjustments.clone() else {
-            return self.show_status("Nothing to paste. Copy the edits of a photo first");
+            return self.show_message(MessageId::DevelopStatusNothingToPaste, &MessageArgs::new());
         };
-        let what = format!("Pasted {} into", setting_count(copied.count()));
-        self.start_change(ctx, ids, EditChange::Paste(Box::new(copied)), what);
+        let operation = PendingOperation::Paste {
+            settings: copied.count(),
+        };
+        self.start_change(ctx, ids, EditChange::Paste(Box::new(copied)), operation);
     }
 
     /// Use a camera profile for all photos that can use it.
@@ -123,9 +193,12 @@ impl LumenarkApp {
         profile: CameraProfile,
         ids: &[ImageId],
     ) {
-        let what = format!("Used the camera profile “{}” for", profile.name());
+        // The stored profile name is a raw value and stays verbatim.
+        let operation = PendingOperation::Profile {
+            name: profile.name().to_string(),
+        };
         let change = EditChange::Paste(Box::new(CopiedEdits::only_profile(profile)));
-        self.start_change(ctx, ids, change, what);
+        self.start_change(ctx, ids, change, operation);
     }
 
     /// Change edits, after checking which photos can use the camera profile if there is one.
@@ -134,29 +207,29 @@ impl LumenarkApp {
         ctx: &egui::Context,
         ids: &[ImageId],
         change: EditChange,
-        what: String,
+        operation: PendingOperation,
     ) {
         let check = match (change.profile(), &self.catalog) {
             (Some(profile), Some(catalog)) => ProfileCheck::new(catalog, profile.clone(), ids),
-            (None, _) => return self.change_edits_of(ids, &change, &what),
+            (None, _) => return self.change_edits_of(ids, &change, &operation),
             // Without a library, nobody knows whether it fits.
-            (_, None) => return self.change_fitting(ids, &change, &what, Some(&HashSet::new())),
+            (_, None) => {
+                return self.change_fitting(ids, &change, &operation, Some(&HashSet::new()));
+            }
         };
         let check = match check {
             Ok(check) => check,
-            Err(e) => return self.show_error("Failed to change the edits", &e),
+            Err(e) => return self.show_service_error(MessageId::DevelopErrorChangeEdits, &e),
         };
         let pending = PendingEdits {
             ids: ids.to_vec(),
             change,
-            what,
+            operation,
         };
         if check.is_slow() {
             let pending = Box::new(pending);
-            self.show_status(format!(
-                "Checking the camera profile for {}…",
-                photo_count(ids.len())
-            ));
+            let args = MessageArgs::new().with("count", ids.len());
+            self.show_message(MessageId::DevelopStatusCheckingProfile, &args);
             let done = |fitting| TaskResult::ProfileChecked { pending, fitting };
             self.tasks.run(ctx, move || Ok(check.run()), done);
         } else {
@@ -169,24 +242,36 @@ impl LumenarkApp {
         pending: &PendingEdits,
         fitting: Result<HashSet<ImageId>, TaskError>,
     ) {
-        let PendingEdits { ids, change, what } = pending;
+        let PendingEdits {
+            ids,
+            change,
+            operation,
+        } = pending;
         let fitting = match fitting {
             Ok(fitting) => fitting,
-            Err(e) => return self.show_error("Failed to check the camera profile", &*e),
+            Err(e) => return self.show_task_error(MessageId::DevelopErrorCheckProfile, e.as_ref()),
         };
-        self.change_fitting(ids, change, what, Some(&fitting));
+        self.change_fitting(ids, change, operation, Some(&fitting));
     }
 
     pub(crate) fn apply_preset_to(&mut self, ctx: &egui::Context, name: &str, ids: &[ImageId]) {
         if let Some(preset) = self.preset_store.find(name) {
             let change = EditChange::Paste(Box::new(preset.to_copied().into()));
-            self.start_change(ctx, ids, change, format!("Used “{name}” for"));
+            let operation = PendingOperation::Preset {
+                name: name.to_string(),
+            };
+            self.start_change(ctx, ids, change, operation);
         }
     }
 
-    /// Change the edits of photos as one step of their history. The message starts with `what`.
-    fn change_edits_of(&mut self, ids: &[ImageId], change: &EditChange, what: &str) {
-        self.change_fitting(ids, change, what, None);
+    /// Change the edits of photos as one step of their history.
+    fn change_edits_of(
+        &mut self,
+        ids: &[ImageId],
+        change: &EditChange,
+        operation: &PendingOperation,
+    ) {
+        self.change_fitting(ids, change, operation, None);
     }
 
     /// Photos that are not in `fitting` do not get the camera profile.
@@ -194,7 +279,7 @@ impl LumenarkApp {
         &mut self,
         ids: &[ImageId],
         change: &EditChange,
-        what: &str,
+        operation: &PendingOperation,
         fitting: Option<&HashSet<ImageId>>,
     ) {
         let without_profile = change.without_profile();
@@ -230,18 +315,8 @@ impl LumenarkApp {
             // It is loaded again with the new edits.
             self.compare_session = None;
         }
-        let mut message = match changed {
-            0 if unfit > 0 => "Nothing changed".to_string(),
-            0 => "Nothing changed. The photos already look like that".to_string(),
-            _ => format!("{what} {}", photo_count(changed)),
-        };
-        if unfit > 0 {
-            message += &format!(". {} cannot use the camera profile", photo_count(unfit));
-        }
-        if failed > 0 {
-            message += &format!(". {} failed", photo_count(failed));
-        }
-        self.show_status(message);
+        let (id, args) = change_result_message(operation, changed, unfit, failed);
+        self.show_message(id, &args.as_args());
     }
 
     /// Ask before all edits of photos are removed.
@@ -250,15 +325,18 @@ impl LumenarkApp {
         if ids.is_empty() {
             return;
         }
-        let title = format!("Reset the edits of {}?", photo_count(ids.len()));
-        let text = "Adjustments, layers, crop, and repairs are removed. The history of each photo \
-                    in Develop keeps the earlier edits.";
-        let Some(is_confirmed) = ui_confirm(ctx, &title, text, "Reset edits") else {
+        let localization = self.localization.clone();
+        let args = MessageArgs::new().with("count", ids.len());
+        let title = localization.format(MessageId::DevelopResetQuestion, &args);
+        let text = localization.text(MessageId::DevelopResetText);
+        let accept = localization.text(MessageId::DevelopResetAccept);
+        let Some(is_confirmed) = ui_confirm_localized(ctx, &localization, &title, &text, &accept)
+        else {
             return;
         };
         let ids = std::mem::take(&mut self.library.photos_to_reset);
         if is_confirmed {
-            self.change_edits_of(&ids, &EditChange::Reset, "Reset");
+            self.change_edits_of(&ids, &EditChange::Reset, &PendingOperation::Reset);
         }
     }
 
@@ -267,38 +345,52 @@ impl LumenarkApp {
         let Some(session) = &self.session else { return };
         let id = session.image_ref().id;
         let can_save = CopiedAdjustments::from_graph(session.graph()).is_some();
-        section(ui, "presets_section", "Presets", false, false, |ui| {
-            ui.horizontal(|ui| {
-                let save = ui
-                    .add_enabled(can_save, egui::Button::new("Save as preset…"))
-                    .on_hover_text("Save the adjustments and the look for other photos")
-                    .on_disabled_hover_text("This photo has no adjustments to save");
-                if save.clicked() {
-                    self.preset_window = Some(PresetWindow::Save {
-                        name: String::new(),
-                        has_focus: false,
-                    });
+        let localization = self.localization.clone();
+        section(
+            ui,
+            "presets_section",
+            localization.text(MessageId::DevelopPresetsTitle),
+            false,
+            false,
+            |ui| {
+                ui.horizontal(|ui| {
+                    let save = ui
+                        .add_enabled(
+                            can_save,
+                            egui::Button::new(localization.text(MessageId::DevelopSaveAsPreset)),
+                        )
+                        .on_hover_text(localization.text(MessageId::DevelopSaveAsPresetHint))
+                        .on_disabled_hover_text(
+                            localization.text(MessageId::DevelopSaveAsPresetDisabledHint),
+                        );
+                    if save.clicked() {
+                        self.preset_window = Some(PresetWindow::Save {
+                            name: String::new(),
+                            has_focus: false,
+                        });
+                    }
+                    let manage =
+                        egui::Button::new(localization.text(MessageId::DevelopRenameOrDelete));
+                    let has_presets = !self.preset_store.presets().is_empty();
+                    if ui.add_enabled(has_presets, manage).clicked() {
+                        self.preset_window = Some(PresetWindow::Manage { renamed: None });
+                    }
+                });
+                ui.add_space(4.0);
+                let mut chosen = None;
+                for preset in self.preset_store.presets() {
+                    if ui.button(&preset.name).clicked() {
+                        chosen = Some(preset.name.clone());
+                    }
                 }
-                let manage = egui::Button::new("Rename or delete…");
-                let has_presets = !self.preset_store.presets().is_empty();
-                if ui.add_enabled(has_presets, manage).clicked() {
-                    self.preset_window = Some(PresetWindow::Manage { renamed: None });
+                if self.preset_store.presets().is_empty() {
+                    ui.weak(localization.text(MessageId::DevelopNoPresets));
                 }
-            });
-            ui.add_space(4.0);
-            let mut chosen = None;
-            for preset in self.preset_store.presets() {
-                if ui.button(&preset.name).clicked() {
-                    chosen = Some(preset.name.clone());
+                if let Some(name) = chosen {
+                    self.apply_preset_to(ui.ctx(), &name, &[id]);
                 }
-            }
-            if self.preset_store.presets().is_empty() {
-                ui.weak("No saved presets");
-            }
-            if let Some(name) = chosen {
-                self.apply_preset_to(ui.ctx(), &name, &[id]);
-            }
-        });
+            },
+        );
         ui.add_space(4.0);
     }
 
@@ -307,6 +399,7 @@ impl LumenarkApp {
         let Some(window) = &mut self.preset_window else {
             return;
         };
+        let localization = self.localization.clone();
         let store = &self.preset_store;
         let mut saved = None;
         let mut change = None;
@@ -315,9 +408,10 @@ impl LumenarkApp {
             ui.set_width(380.0);
             match window {
                 PresetWindow::Save { name, has_focus } => {
-                    ui.heading("Save as preset");
+                    ui.heading(localization.text(MessageId::DevelopSavePresetTitle));
                     ui.add_space(8.0);
-                    let field = egui::TextEdit::singleline(name).hint_text("Name");
+                    let field = egui::TextEdit::singleline(name)
+                        .hint_text(localization.text(MessageId::DevelopPresetNameHint));
                     let field = ui.add(field.desired_width(f32::INFINITY));
                     if !std::mem::replace(has_focus, true) {
                         field.request_focus();
@@ -327,27 +421,38 @@ impl LumenarkApp {
                     let name = name.trim();
                     let is_known = store.find(name).is_some();
                     if is_known {
-                        let text = "This replaces the preset with the same name";
+                        let text = localization.text(MessageId::DevelopPresetReplaceWarning);
                         ui.colored_label(ui.visuals().warn_fg_color, text);
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        let label = if is_known { "Replace" } else { "Save" };
+                        let label = if is_known {
+                            localization.text(MessageId::DevelopActionReplace)
+                        } else {
+                            localization.text(MessageId::DevelopActionSave)
+                        };
                         let button = ui.add_enabled(!name.is_empty(), egui::Button::new(label));
                         if button.clicked() || (is_enter && !name.is_empty()) {
                             saved = Some(name.to_string());
                         }
-                        is_done = ui.button("Cancel").clicked();
+                        is_done = ui
+                            .button(localization.text(MessageId::DialogCancel))
+                            .clicked();
                     });
                 }
                 PresetWindow::Manage { renamed } => {
-                    ui.heading("Presets");
+                    ui.heading(localization.text(MessageId::DevelopPresetsTitle));
                     ui.add_space(8.0);
-                    change = ui_manage_presets(ui, store, renamed, |preset| {
-                        setting_count(preset.to_copied().count())
+                    change = ui_manage_presets(ui, &localization, store, renamed, |preset| {
+                        // A standalone count label beside the name, formatted for
+                        // this widget; it is never embedded in a status sentence.
+                        let args = MessageArgs::new().with("count", preset.to_copied().count());
+                        localization.format(MessageId::DevelopSettingCount, &args)
                     });
                     ui.add_space(8.0);
-                    is_done = ui.button("Close").clicked();
+                    is_done = ui
+                        .button(localization.text(MessageId::DevelopActionClose))
+                        .clicked();
                 }
             }
         });
@@ -365,9 +470,13 @@ impl LumenarkApp {
     fn save_preset(&mut self, name: String) {
         let Some(session) = &self.session else { return };
         if let Some(preset) = DevelopPreset::from_graph(name, session.graph()) {
-            let message = format!("Saved the preset “{}”", preset.name);
+            // The raw preset name is an owned argument, so the saved status
+            // renders again after a language change.
+            let args = MessageArgs::new()
+                .with("name", preset.name.as_str())
+                .to_owned();
             self.preset_store.upsert(preset);
-            self.save_presets(message);
+            self.save_presets(MessageId::DevelopStatusPresetSaved, &args.as_args());
         }
     }
 
@@ -376,15 +485,24 @@ impl LumenarkApp {
             PresetChange::Rename { from, to } => {
                 let (store, catalog) = (&mut self.preset_store, self.catalog.as_ref());
                 match rename_develop_preset(store, catalog, &from, &to) {
-                    Ok(true) => self.show_status(format!("Renamed the preset to “{to}”")),
-                    Ok(false) => self.show_status("There already is a preset with this name"),
-                    Err(e) => self.show_error("Failed to rename the preset", &e),
+                    Ok(true) => {
+                        let args = MessageArgs::new().with("name", to.as_str());
+                        self.show_message(MessageId::DevelopStatusPresetRenamed, &args);
+                    }
+                    Ok(false) => {
+                        self.show_message(
+                            MessageId::DevelopStatusPresetNameTaken,
+                            &MessageArgs::new(),
+                        );
+                    }
+                    Err(e) => self.show_service_error(MessageId::DevelopErrorPresetRename, &e),
                 }
                 self.rename_starting_edits(&from, &to);
             }
             PresetChange::Delete(name) => {
                 self.preset_store.remove(&name);
-                self.save_presets(format!("Deleted the preset “{name}”"));
+                let args = MessageArgs::new().with("name", name.as_str());
+                self.save_presets(MessageId::DevelopStatusPresetDeleted, &args);
             }
         }
     }
@@ -399,14 +517,14 @@ impl LumenarkApp {
             self.import_presets.upsert(ImportPreset { edits, ..preset });
         }
         if let Err(e) = self.import_presets.save() {
-            self.show_error("Failed to save the import presets", &e);
+            self.show_message_error(MessageId::DevelopErrorImportPresetsSave, &e);
         }
     }
 
-    fn save_presets(&mut self, message: String) {
+    fn save_presets(&mut self, id: MessageId, args: &MessageArgs) {
         match self.preset_store.save() {
-            Ok(()) => self.show_status(message),
-            Err(e) => self.show_error("Failed to save the presets", &e),
+            Ok(()) => self.show_message(id, args),
+            Err(e) => self.show_message_error(MessageId::DevelopErrorPresetsSave, &e),
         }
     }
 
@@ -432,7 +550,12 @@ fn change_session(session: &mut ImageSession, change: &EditChange) -> bool {
 
 impl LibraryView {
     /// Menu to choose the camera profile of the selected photos.
-    fn ui_profile_choice(&self, ui: &mut egui::Ui, action: &mut Option<PhotoAction>) {
+    fn ui_profile_choice(
+        &self,
+        ui: &mut egui::Ui,
+        localization: &Localizer,
+        action: &mut Option<PhotoAction>,
+    ) {
         let mut images = self
             .selection
             .ids
@@ -440,47 +563,75 @@ impl LibraryView {
             .filter_map(|id| self.library.image(*id));
         let has_raw = images.any(|image| image.format.is_raw());
         let menu = ui.add_enabled_ui(has_raw, |ui| {
-            ui.menu_button("Camera profile", |ui| {
-                let mut choose = |ui: &mut egui::Ui, profile: &CameraProfile, hint: &str| {
-                    if ui.button(profile.name()).on_hover_text(hint).clicked() {
-                        *action = Some(PhotoAction::UseProfile(profile.clone()));
+            ui.menu_button(
+                localization.text(MessageId::DevelopCameraProfileMenu),
+                |ui| {
+                    let mut choose = |ui: &mut egui::Ui, profile: &CameraProfile, hint: &str| {
+                        if ui
+                            .button(profile_name(localization, profile))
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            *action = Some(PhotoAction::UseProfile(profile.clone()));
+                        }
+                    };
+                    for profile in &CameraProfile::BUILT_IN {
+                        choose(ui, profile, &profile_hint(localization, profile));
                     }
-                };
-                for profile in &CameraProfile::BUILT_IN {
-                    choose(ui, profile, profile_hint(profile));
-                }
-                let embedded = CameraProfile::Embedded;
-                choose(ui, &embedded, profile_hint(&embedded));
-                if !self.camera_profiles.is_empty() {
-                    ui.separator();
-                }
-                for (profile, camera) in &self.camera_profiles {
-                    let camera = camera.as_deref().unwrap_or("any camera");
-                    choose(ui, profile, &format!("An imported profile for {camera}"));
-                }
-            });
+                    let embedded = CameraProfile::Embedded;
+                    choose(ui, &embedded, &profile_hint(localization, &embedded));
+                    if !self.camera_profiles.is_empty() {
+                        ui.separator();
+                    }
+                    for (profile, camera) in &self.camera_profiles {
+                        choose(
+                            ui,
+                            profile,
+                            &imported_profile_hint(localization, camera.as_deref()),
+                        );
+                    }
+                },
+            );
         });
         menu.response
-            .on_disabled_hover_text("Only RAW photos have a camera profile");
+            .on_disabled_hover_text(localization.text(MessageId::DevelopCameraProfileDisabledHint));
     }
 
     /// Render what can be done with the edits of the selected photos.
-    pub(crate) fn ui_edit_actions(&self, ui: &mut egui::Ui, action: &mut Option<PhotoAction>) {
-        if ui.button("Copy edits").on_hover_text(COPY_HINT).clicked() {
+    pub(crate) fn ui_edit_actions(
+        &self,
+        ui: &mut egui::Ui,
+        localization: &Localizer,
+        action: &mut Option<PhotoAction>,
+    ) {
+        if ui
+            .button(localization.text(MessageId::DevelopCopyEdits))
+            .on_hover_text(localization.text(MessageId::DevelopCopyEditsHint))
+            .clicked()
+        {
             *action = Some(PhotoAction::CopyEdits);
         }
         let paste = ui
-            .add_enabled(self.can_paste_edits, egui::Button::new("Paste edits"))
-            .on_hover_text("Use the copied edits for all selected photos")
-            .on_disabled_hover_text("Copy the edits of a photo first");
+            .add_enabled(
+                self.can_paste_edits,
+                egui::Button::new(localization.text(MessageId::DevelopPasteEdits)),
+            )
+            .on_hover_text(localization.text(MessageId::DevelopPasteEditsHintSelection))
+            .on_disabled_hover_text(
+                localization.text(MessageId::DevelopPasteEditsDisabledHintSelection),
+            );
         if paste.clicked() {
             *action = Some(PhotoAction::PasteEdits);
         }
-        if self.can_paste_repairs && ui.button("Paste repairs").clicked() {
+        if self.can_paste_repairs
+            && ui
+                .button(localization.text(MessageId::DevelopPasteRepairs))
+                .clicked()
+        {
             *action = Some(PhotoAction::PasteRepairs);
         }
         if !self.develop_presets.is_empty() {
-            ui.menu_button("Use preset", |ui| {
+            ui.menu_button(localization.text(MessageId::DevelopUsePresetMenu), |ui| {
                 for name in &self.develop_presets {
                     if ui.button(name).clicked() {
                         *action = Some(PhotoAction::ApplyPreset(name.clone()));
@@ -488,10 +639,367 @@ impl LibraryView {
                 }
             });
         }
-        self.ui_profile_choice(ui, action);
-        self.ui_template_choice(ui, action);
-        if ui.button("Reset edits…").clicked() {
+        self.ui_profile_choice(ui, localization, action);
+        self.ui_template_choice(ui, localization, action);
+        if ui
+            .button(localization.text(MessageId::DevelopResetEdits))
+            .clicked()
+        {
             *action = Some(PhotoAction::AskToReset);
         }
+    }
+}
+
+/// Test fixtures live here, not in production catalogs.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use crate::localization::{
+        CatalogEntry, CatalogMetadata, CatalogRegistry, Direction, Localizer, Origin, Review,
+        Technical, app_message_registry,
+    };
+
+    /// A partial Synthetic test catalog with reordered arguments. Messages it
+    /// does not contain fall back to English per message. It is an AI-generated
+    /// test fixture of this batch, not a production catalog.
+    /// Synthetic formatting tokens, not a natural-language translation.
+    /// The independent parent review technically validated this fixture on
+    /// 2026-12-28; native review remains unreviewed. This is not a production
+    /// catalog and creates no translation batch or rights claim.
+    const SYNTHETIC: &str = r#"# lumenark: tag = de
+# lumenark: autonym = Synthetic
+# lumenark: script = Latn
+# lumenark: direction = ltr
+# lumenark: origin = ai-assisted
+# lumenark: review = unreviewed
+# lumenark: technical = validated
+
+develop-profile-name = { $profile ->
+    [standard] profile-standard
+    [neutral] profile-neutral
+    [flat] profile-flat
+    [linear] profile-linear
+    [embedded] profile-embedded
+   *[file] { $name }
+}
+develop-profile-hint = { $profile ->
+    [standard] hint-standard
+    [neutral] hint-neutral
+    [flat] hint-flat
+    [linear] hint-linear
+    [embedded] hint-embedded
+   *[file] hint-file
+}
+develop-profile-imported-hint = { $camera-kind ->
+    [known] imported-known:{ $camera }
+   *[any] imported-any
+}
+develop-status-pasted = { $changed ->
+    [one] C1={ $changed };
+   *[other] C={ $changed };
+} { $settings ->
+    [one] S1={ $settings }
+   *[other] S={ $settings }
+}{ $unfit-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }U={ $unfit }
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }F={ $failed }
+}
+develop-status-nothing-changed = { $unfit-kind ->
+    [zero] N0
+   *[nonzero] N={ $unfit }
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }F={ $failed }
+}
+develop-status-preset-saved = saved:{ $name }
+develop-status-template-saved = template:{ $name }
+develop-status-checking-profile = check:{ $count }…
+develop-status-templates-imported = import:{ $count }:{ $path }{ $renamed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }R={ $names }
+}{ $mask-check-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }M
+}
+develop-mask-doubt-hint = { $doubt ->
+    [painted] D-painted
+    [found-subject] D-found
+   *[missing-subject] D-missing
+}.{ "\u000A" }D-click
+"#;
+
+    /// A localizer whose active catalog is the synthetic formatting fixture
+    /// above, with the complete English source catalog as the fallback.
+    pub(crate) fn synthetic_localizer() -> Localizer {
+        let entry =
+            |tag: &str, autonym: &str, origin: Origin, review: Review, source: &'static str| {
+                CatalogEntry {
+                    metadata: CatalogMetadata {
+                        tag: tag.to_string(),
+                        autonym: autonym.to_string(),
+                        script: "Latn".to_string(),
+                        variant: None,
+                        direction: Direction::Ltr,
+                        origin,
+                        review,
+                        technical: Technical::Validated,
+                    },
+                    aliases: &[],
+                    source,
+                }
+            };
+        let registry = CatalogRegistry::new(vec![
+            entry(
+                "en",
+                "English",
+                Origin::EnglishSource,
+                Review::Reviewed,
+                include_str!("../locales/en.ftl"),
+            ),
+            entry(
+                "de",
+                "Synthetic",
+                Origin::AiAssisted,
+                Review::Unreviewed,
+                SYNTHETIC,
+            ),
+        ])
+        .unwrap();
+        Localizer::load(&registry, app_message_registry(), &["de"])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tests_support::synthetic_localizer;
+    use super::*;
+
+    fn result(operation: &PendingOperation, changed: usize, unfit: usize, failed: usize) -> String {
+        let localization = Localizer::bootstrap();
+        let (id, args) = change_result_message(operation, changed, unfit, failed);
+        localization.format(id, &args.as_args())
+    }
+
+    #[test]
+    fn exact_english_for_every_operation_result() {
+        let paste = PendingOperation::Paste { settings: 2 };
+        assert_eq!(result(&paste, 3, 0, 0), "Pasted 2 settings into 3 photos");
+        assert_eq!(result(&paste, 1, 0, 0), "Pasted 2 settings into 1 photo");
+        let one = PendingOperation::Paste { settings: 1 };
+        assert_eq!(result(&one, 1, 0, 0), "Pasted 1 setting into 1 photo");
+        assert_eq!(
+            result(&paste, 3, 1, 0),
+            "Pasted 2 settings into 3 photos. 1 photo cannot use the camera profile"
+        );
+        assert_eq!(
+            result(&paste, 3, 2, 0),
+            "Pasted 2 settings into 3 photos. 2 photos cannot use the camera profile"
+        );
+        assert_eq!(
+            result(&paste, 3, 0, 1),
+            "Pasted 2 settings into 3 photos. 1 photo failed"
+        );
+        assert_eq!(
+            result(&paste, 3, 0, 2),
+            "Pasted 2 settings into 3 photos. 2 photos failed"
+        );
+        assert_eq!(
+            result(&paste, 3, 2, 1),
+            "Pasted 2 settings into 3 photos. 2 photos cannot use the camera profile. 1 photo failed"
+        );
+
+        let profile = PendingOperation::Profile {
+            name: "Standard".to_string(),
+        };
+        assert_eq!(
+            result(&profile, 1, 0, 0),
+            "Used the camera profile “Standard” for 1 photo"
+        );
+        assert_eq!(
+            result(&profile, 2, 1, 2),
+            "Used the camera profile “Standard” for 2 photos. 1 photo cannot use the camera profile. 2 photos failed"
+        );
+
+        let preset = PendingOperation::Preset {
+            name: "Portrait".to_string(),
+        };
+        assert_eq!(result(&preset, 2, 0, 0), "Used “Portrait” for 2 photos");
+        assert_eq!(result(&preset, 1, 0, 0), "Used “Portrait” for 1 photo");
+
+        assert_eq!(result(&PendingOperation::Reset, 1, 0, 0), "Reset 1 photo");
+        assert_eq!(result(&PendingOperation::Reset, 3, 0, 0), "Reset 3 photos");
+        assert_eq!(
+            result(&PendingOperation::Reset, 2, 0, 1),
+            "Reset 2 photos. 1 photo failed"
+        );
+    }
+
+    #[test]
+    fn exact_english_for_every_nothing_changed_shape() {
+        let paste = PendingOperation::Paste { settings: 2 };
+        assert_eq!(
+            result(&paste, 0, 0, 0),
+            "Nothing changed. The photos already look like that"
+        );
+        assert_eq!(
+            result(&paste, 0, 0, 1),
+            "Nothing changed. The photos already look like that. 1 photo failed"
+        );
+        assert_eq!(
+            result(&paste, 0, 0, 2),
+            "Nothing changed. The photos already look like that. 2 photos failed"
+        );
+        assert_eq!(
+            result(&paste, 0, 1, 0),
+            "Nothing changed. 1 photo cannot use the camera profile"
+        );
+        assert_eq!(
+            result(&paste, 0, 2, 0),
+            "Nothing changed. 2 photos cannot use the camera profile"
+        );
+        assert_eq!(
+            result(&paste, 0, 2, 1),
+            "Nothing changed. 2 photos cannot use the camera profile. 1 photo failed"
+        );
+        // The operation does not appear in this shape.
+        assert_eq!(
+            result(&PendingOperation::Reset, 0, 0, 0),
+            "Nothing changed. The photos already look like that"
+        );
+    }
+
+    #[test]
+    fn the_pending_descriptor_rerenders_reordered_after_a_language_change() {
+        let pending = PendingEdits {
+            ids: vec![ImageId::new()],
+            change: EditChange::Reset,
+            operation: PendingOperation::Paste { settings: 2 },
+        };
+        let ids_before = pending.ids.clone();
+        let change_before = pending.change.clone();
+        let (id, args) = change_result_message(&pending.operation, 3, 0, 0);
+
+        let english = Localizer::bootstrap();
+        assert_eq!(
+            english.format(id, &args.as_args()),
+            "Pasted 2 settings into 3 photos"
+        );
+        // The same descriptor and owned arguments render reordered in Synthetic.
+        let synthetic = synthetic_localizer();
+        assert_eq!(synthetic.active_tag(), "de");
+        assert_eq!(synthetic.format(id, &args.as_args()), "C=3; S=2");
+        // Neither the pending ids, the change, nor the descriptor changed.
+        assert_eq!(pending.ids, ids_before);
+        assert_eq!(pending.change, change_before);
+        assert_eq!(pending.operation, PendingOperation::Paste { settings: 2 });
+        let (id_again, args_again) = change_result_message(&pending.operation, 3, 0, 0);
+        assert_eq!(id, id_again);
+        assert_eq!(
+            english.format(id_again, &args_again.as_args()),
+            "Pasted 2 settings into 3 photos"
+        );
+    }
+
+    #[test]
+    fn raw_names_stay_verbatim_in_every_catalog() {
+        let synthetic = synthetic_localizer();
+        let profile = PendingOperation::Profile {
+            name: "My Camera Profile".to_string(),
+        };
+        let (id, args) = change_result_message(&profile, 1, 0, 0);
+        // The profile message falls back to English and keeps the raw name.
+        assert_eq!(
+            synthetic.format(id, &args.as_args()),
+            "Used the camera profile “My Camera Profile” for 1 photo"
+        );
+        let preset = PendingOperation::Preset {
+            name: "Meine Vorlage".to_string(),
+        };
+        let (id, args) = change_result_message(&preset, 2, 0, 0);
+        assert_eq!(
+            synthetic.format(id, &args.as_args()),
+            "Used “Meine Vorlage” for 2 photos"
+        );
+    }
+
+    #[test]
+    fn the_checking_progress_status_takes_a_direct_count() {
+        let localization = Localizer::bootstrap();
+        let one = MessageArgs::new().with("count", 1_usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusCheckingProfile, &one),
+            "Checking the camera profile for 1 photo…"
+        );
+        let many = MessageArgs::new().with("count", 3_usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopStatusCheckingProfile, &many),
+            "Checking the camera profile for 3 photos…"
+        );
+        let synthetic = synthetic_localizer();
+        assert_eq!(
+            synthetic.format(MessageId::DevelopStatusCheckingProfile, &many),
+            "check:3…"
+        );
+    }
+
+    #[test]
+    fn exact_english_for_the_continued_literal_texts() {
+        // These came from Rust line-continuation literals; the whitespace must
+        // be byte-identical to the previous text.
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            localization.text(MessageId::DevelopCopyEditsHint),
+            "Copy the adjustments, the look, and the camera profile of this photo. Not its layers, crop, lens correction, and repairs"
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopResetText),
+            "Adjustments, layers, crop, and repairs are removed. The history of each photo in Develop keeps the earlier edits."
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopResetAccept),
+            "Reset edits"
+        );
+        let args = MessageArgs::new().with("count", 2_usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopResetQuestion, &args),
+            "Reset the edits of 2 photos?"
+        );
+        let one = MessageArgs::new().with("count", 1_usize);
+        assert_eq!(
+            localization.format(MessageId::DevelopResetQuestion, &one),
+            "Reset the edits of 1 photo?"
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopStatusNothingToPaste),
+            "Nothing to paste. Copy the edits of a photo first"
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopPasteEditsDisabledHint),
+            "Copy the edits of another photo first"
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopPasteEditsDisabledHintSelection),
+            "Copy the edits of a photo first"
+        );
+    }
+
+    #[test]
+    fn the_saved_preset_status_keeps_its_source_for_a_language_change() {
+        let english = Localizer::bootstrap();
+        let synthetic = synthetic_localizer();
+        let args = MessageArgs::new().with("name", "Portrait");
+        let mut status = crate::localization::StatusMessage::localized(
+            &english,
+            MessageId::DevelopStatusPresetSaved,
+            &args,
+            false,
+        );
+        assert_eq!(status.text(), "Saved the preset “Portrait”");
+        status.reload(&synthetic);
+        assert_eq!(status.text(), "saved:Portrait");
+        // The raw name stays verbatim in both.
+        assert!(status.text().contains("Portrait"));
     }
 }

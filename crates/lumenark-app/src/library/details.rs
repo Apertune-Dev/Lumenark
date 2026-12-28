@@ -208,7 +208,7 @@ impl LumenarkApp {
                 *action = Some(PhotoAction::Export);
             }
             ui.menu_button(localization.text(MessageId::LibraryEditsMenuButton), |ui| {
-                self.library.ui_edit_actions(ui, action);
+                self.library.ui_edit_actions(ui, localization, action);
             })
             .response
             .on_hover_text(localization.text(MessageId::LibraryEditsMenuHint));

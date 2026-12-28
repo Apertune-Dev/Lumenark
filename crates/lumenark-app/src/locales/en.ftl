@@ -2533,3 +2533,316 @@ develop-error-chart-profile = { $kind ->
 }
 # Raw fallback when a non-chart ServiceError has no shared structured mapping.
 develop-error-chart-profile-fallback = Failed to make the profile: { $technical-details }
+
+# Develop presets, layer templates, and shared camera-profile text. Preset,
+# template, and profile names, camera names, paths, and diagnostics are raw
+# values and stay verbatim. The *-kind arguments are stable select keys
+# ("zero"/"nonzero"), so each status is one complete message whose clauses a
+# translation can reorder; no preformatted count or translated clause is
+# embedded in a cached status.
+
+# Shared camera-profile presentation (develop/profile_text.rs). { $profile } is
+# a stable select key; { $name } is the raw stored name, shown verbatim by the
+# file branch so an imported profile is never mislabeled as a built-in one.
+develop-profile-name = { $profile ->
+    [standard] Standard
+    [neutral] Neutral
+    [flat] Flat
+    [linear] Linear
+    [embedded] From the photo
+   *[file] { $name }
+}
+develop-profile-hint = { $profile ->
+    [standard] The colors and contrast that fit to the camera
+    [neutral] Less contrast, with more details in dark and bright areas
+    [flat] Little contrast, as a start for your own edits
+    [linear] The light as it was measured, which looks dark
+    [embedded] The profile that the camera or another application stored
+   *[file] An imported profile
+}
+# { $camera-kind } is "known" with the raw camera name in { $camera }, or "any".
+develop-profile-imported-hint = { $camera-kind ->
+    [known] An imported profile for { $camera }
+   *[any] An imported profile for any camera
+}
+
+# Copy, paste, reset, and profile choice in the Develop toolbar and the Library
+# edits menu. RAW is a technical token.
+develop-copy-edits = Copy edits
+develop-copy-edits-hint = Copy the adjustments, the look, and the camera profile of this photo. Not its layers, crop, lens correction, and repairs
+develop-paste-edits = Paste edits
+develop-paste-edits-hint = Use the copied adjustments for this photo
+develop-paste-edits-disabled-hint = Copy the edits of another photo first
+develop-paste-edits-hint-selection = Use the copied edits for all selected photos
+develop-paste-edits-disabled-hint-selection = Copy the edits of a photo first
+develop-paste-repairs = Paste repairs
+develop-use-preset-menu = Use preset
+develop-reset-edits = Reset edits…
+develop-camera-profile-menu = Camera profile
+develop-camera-profile-disabled-hint = Only RAW photos have a camera profile
+# { $count } is the numeric number of copied settings.
+develop-status-copied-settings = Copied { $count ->
+    [one] { $count } setting
+   *[other] { $count } settings
+}
+develop-status-nothing-to-copy = This photo has no adjustments to copy
+develop-error-copy-edits = Failed to copy the adjustments: { $technical-details }
+develop-status-nothing-to-paste = Nothing to paste. Copy the edits of a photo first
+develop-error-change-edits = Failed to change the edits: { $technical-details }
+# { $count } is the numeric number of photos being checked.
+develop-status-checking-profile = Checking the camera profile for { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}…
+develop-error-check-profile = Failed to check the camera profile: { $technical-details }
+
+# The result of a change of edits, mapped from the owned PendingOperation
+# descriptor in edit_presets.rs. { $changed }, { $unfit }, and { $failed } are
+# numeric arguments with their own plurals; { $unfit-kind } and { $failed-kind }
+# are stable select keys ("zero"/"nonzero") that include or omit the complete
+# clauses. { $settings } is the numeric number of pasted settings; { $name } is
+# the raw camera-profile or preset name.
+develop-status-pasted = Pasted { $settings ->
+    [one] { $settings } setting
+   *[other] { $settings } settings
+} into { $changed ->
+    [one] { $changed } photo
+   *[other] { $changed } photos
+}{ $unfit-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $unfit ->
+        [one] { $unfit } photo
+       *[other] { $unfit } photos
+    } cannot use the camera profile
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+develop-status-profile-used = Used the camera profile “{ $name }” for { $changed ->
+    [one] { $changed } photo
+   *[other] { $changed } photos
+}{ $unfit-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $unfit ->
+        [one] { $unfit } photo
+       *[other] { $unfit } photos
+    } cannot use the camera profile
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+develop-status-preset-used = Used “{ $name }” for { $changed ->
+    [one] { $changed } photo
+   *[other] { $changed } photos
+}{ $unfit-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $unfit ->
+        [one] { $unfit } photo
+       *[other] { $unfit } photos
+    } cannot use the camera profile
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+develop-status-reset = Reset { $changed ->
+    [one] { $changed } photo
+   *[other] { $changed } photos
+}{ $unfit-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $unfit ->
+        [one] { $unfit } photo
+       *[other] { $unfit } photos
+    } cannot use the camera profile
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+# When nothing changed, the operation does not appear. { $unfit-kind } chooses
+# between the two bases; the failed clause follows either.
+develop-status-nothing-changed = { $unfit-kind ->
+    [zero] Nothing changed. The photos already look like that
+   *[nonzero] Nothing changed. { $unfit ->
+        [one] { $unfit } photo
+       *[other] { $unfit } photos
+    } cannot use the camera profile
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+
+# The reset confirmation, with complete title, text, and accept messages.
+# { $count } is the numeric number of photos to reset.
+develop-reset-question = Reset the edits of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}?
+develop-reset-text = Adjustments, layers, crop, and repairs are removed. The history of each photo in Develop keeps the earlier edits.
+develop-reset-accept = Reset edits
+
+# The presets panel and its save and manage dialogs. DialogCancel is shared;
+# the action labels are scoped to the Develop dialogs.
+develop-presets-title = Presets
+develop-save-as-preset = Save as preset…
+develop-save-as-preset-hint = Save the adjustments and the look for other photos
+develop-save-as-preset-disabled-hint = This photo has no adjustments to save
+develop-rename-or-delete = Rename or delete…
+develop-no-presets = No saved presets
+develop-save-preset-title = Save as preset
+develop-preset-name-hint = Name
+develop-preset-replace-warning = This replaces the preset with the same name
+develop-action-save = Save
+develop-action-replace = Replace
+develop-action-rename = Rename
+develop-action-delete = Delete
+develop-action-close = Close
+develop-action-import = Import…
+develop-action-export = Export…
+develop-action-export-all = Export all…
+# { $name } is the raw preset name.
+develop-status-preset-saved = Saved the preset “{ $name }”
+# { $name } is the raw new preset name.
+develop-status-preset-renamed = Renamed the preset to “{ $name }”
+develop-status-preset-name-taken = There already is a preset with this name
+develop-error-preset-rename = Failed to rename the preset: { $technical-details }
+# { $name } is the raw deleted preset name.
+develop-status-preset-deleted = Deleted the preset “{ $name }”
+develop-error-import-presets-save = Failed to save the import presets: { $technical-details }
+develop-error-presets-save = Failed to save the presets: { $technical-details }
+# A standalone count label beside a preset name in the manage list, formatted
+# immediately for that widget, never embedded in a status sentence.
+develop-setting-count = { $count ->
+    [one] { $count } setting
+   *[other] { $count } settings
+}
+
+# The shared manage list of preset_dialog.rs.
+develop-manage-empty = Nothing is saved
+develop-rename-disabled-hint = Enter a name that is not used yet
+
+# Layer templates: the toolbar menu, the dialogs, the reports, and the
+# mask-doubt signs. Template names and paths are raw values; raw name lists are
+# joined only as raw list values when the status is rendered.
+develop-add-layer-template-menu = Add layer template
+develop-templates-menu = Templates
+develop-templates-menu-hint = Use the same layers in several photos
+develop-no-templates = No templates yet
+develop-save-as-template = Save as template…
+develop-save-as-template-hint = Save the layers with their masks to use them in other photos
+develop-save-as-template-disabled-hint = This photo has no layers
+develop-manage-templates = Manage templates…
+# { $count } is the numeric number of layers the template adds.
+develop-template-add-hint = Add { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+# A standalone count label beside a template name in the manage list, formatted
+# immediately for that widget, never embedded in a status sentence.
+develop-layer-count = { $count ->
+    [one] { $count } layer
+   *[other] { $count } layers
+}
+# { $doubt } is a stable select key of the mask doubt; the click instruction is
+# part of the complete hint message, after the line break.
+develop-mask-doubt-hint = { $doubt ->
+    [painted] This mask was painted for another photo. Check whether it fits
+    [found-subject] This was searched for again in this photo. Check whether it is the right area
+   *[missing-subject] Nothing suitable was found in this photo, so the layer is hidden. Choose its area, then show the layer
+}.{ "\u000A" }Click to remove this sign.
+# { $added } and { $missing } are numeric; { $missing-kind } and { $check-kind }
+# are stable select keys ("zero"/"nonzero") for the complete clauses.
+develop-status-layers-added = Added { $added ->
+    [one] { $added } layer
+   *[other] { $added } layers
+}{ $missing-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $missing ->
+        [one] { $missing } layer without a matching area is hidden
+       *[other] { $missing } layers without a matching area are hidden
+    }
+}{ $check-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }Check the masks marked with ⚠
+}
+develop-layer-templates-title = Layer templates
+# { $name } is the raw template name.
+develop-status-template-saved = Saved the template “{ $name }”
+# { $name } is the raw new template name.
+develop-status-template-renamed = Renamed the template to “{ $name }”
+# { $name } is the raw deleted template name.
+develop-status-template-deleted = Deleted the template “{ $name }”
+develop-status-no-layers-to-save = There are no layers to save
+develop-error-template-save = Failed to save the template: { $technical-details }
+develop-error-templates-save = Failed to save the templates: { $technical-details }
+develop-error-templates-import = Failed to import layer templates: { $technical-details }
+# { $count } is the numeric number of imported templates; { $path } is the raw
+# path; { $renamed-kind } and { $mask-check-kind } are stable select keys;
+# { $names } are the raw final template names, joined only at render.
+develop-status-templates-imported = Imported { $count ->
+    [one] { $count } template
+   *[other] { $count } templates
+} from { $path }{ $renamed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }Conflicts renamed; final names: { $names }
+}{ $mask-check-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }Check masks marked ⚠ after applying them
+}
+develop-status-template-gone = A template is not saved any more
+# { $count } is the numeric number of exported templates; { $path } is raw.
+develop-status-templates-exported = Exported { $count ->
+    [one] { $count } template
+   *[other] { $count } templates
+} to { $path }
+develop-error-templates-export = Failed to export layer templates: { $technical-details }
+# { $name } is the raw template name.
+develop-status-adding-template = Adding “{ $name }”…
+# { $name } is the raw template name; { $count } is the numeric photo count.
+develop-status-adding-template-to = Adding “{ $name }” to { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}…
+develop-error-add-layers = Failed to add the layers: { $technical-details }
+# { $changed }, { $check }, and { $failed } are numeric; { $check-kind } and
+# { $failed-kind } are stable select keys ("zero"/"nonzero").
+develop-status-templates-added = Added layers to { $changed ->
+    [one] { $changed } photo
+   *[other] { $changed } photos
+}{ $check-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }Check the masks of { $check ->
+        [one] { $check } photo
+       *[other] { $check } photos
+    } in Develop, marked with ⚠
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}
+# The app-supplied filter name of the native template file dialogs. The default
+# filename payloads stay unchanged raw values.
+develop-template-file-filter = Layer templates
+develop-save-template-title = Save layers as a template
+develop-template-name-hint = Name, like Portrait
+# { $count } is the raw numeric number of selected layers.
+develop-template-only-selected = Only the selected ones ({ $count })
+# { $count } is the raw numeric number of all layers.
+develop-template-whole-stack = The whole stack ({ $count })
+develop-template-masks-note = Masks are saved as well. Subjects, people, and the sky are searched for again in every photo.
+develop-template-replace-warning = This replaces the template with the same name

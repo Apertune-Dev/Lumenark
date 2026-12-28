@@ -1514,6 +1514,167 @@ define_messages! {
     /// Fallback for a non-chart profile-creation error whose structured
     /// ServiceError variant has no shared mapping; raw diagnostic only.
     DevelopErrorChartProfileFallback => "develop-error-chart-profile-fallback" [TECHNICAL_DETAILS],
+
+    // Develop presets, layer templates, and shared camera-profile text.
+    // Preset, template, and profile names, camera names, paths, and diagnostics
+    // are raw values and stay verbatim. The `*-kind` arguments are stable
+    // select keys ("zero"/"nonzero"), so each status is one complete message
+    // whose clauses a translation can reorder; no preformatted count or
+    // translated clause is embedded in a cached status.
+
+    // Shared camera-profile presentation, from develop::profile_text.
+    /// `profile` is a stable select key of the camera profile; `name` is the
+    /// raw stored name, shown verbatim by the `file` branch so an imported
+    /// profile is never mislabeled as a built-in one.
+    DevelopProfileName => "develop-profile-name" ["profile", "name"],
+    /// `profile` is a stable select key of the camera profile.
+    DevelopProfileHint => "develop-profile-hint" ["profile"],
+    /// `camera-kind` is "known" with the raw camera name in `camera`, or "any".
+    DevelopProfileImportedHint => "develop-profile-imported-hint" ["camera-kind", "camera"],
+
+    // Copy, paste, reset, and profile choice in the Develop toolbar and the
+    // Library edits menu.
+    DevelopCopyEdits => "develop-copy-edits" [],
+    DevelopCopyEditsHint => "develop-copy-edits-hint" [],
+    DevelopPasteEdits => "develop-paste-edits" [],
+    /// The toolbar paste hint, combined with its shortcut by ShortcutHint.
+    DevelopPasteEditsHint => "develop-paste-edits-hint" [],
+    DevelopPasteEditsDisabledHint => "develop-paste-edits-disabled-hint" [],
+    /// The Library menu paste hint for all selected photos.
+    DevelopPasteEditsHintSelection => "develop-paste-edits-hint-selection" [],
+    DevelopPasteEditsDisabledHintSelection => "develop-paste-edits-disabled-hint-selection" [],
+    DevelopPasteRepairs => "develop-paste-repairs" [],
+    DevelopUsePresetMenu => "develop-use-preset-menu" [],
+    DevelopResetEdits => "develop-reset-edits" [],
+    DevelopCameraProfileMenu => "develop-camera-profile-menu" [],
+    DevelopCameraProfileDisabledHint => "develop-camera-profile-disabled-hint" [],
+    /// `count` is the numeric number of copied settings.
+    DevelopStatusCopiedSettings => "develop-status-copied-settings" ["count"],
+    DevelopStatusNothingToCopy => "develop-status-nothing-to-copy" [],
+    DevelopErrorCopyEdits => "develop-error-copy-edits" [TECHNICAL_DETAILS],
+    DevelopStatusNothingToPaste => "develop-status-nothing-to-paste" [],
+    DevelopErrorChangeEdits => "develop-error-change-edits" [TECHNICAL_DETAILS],
+    /// `count` is the numeric number of photos being checked.
+    DevelopStatusCheckingProfile => "develop-status-checking-profile" ["count"],
+    DevelopErrorCheckProfile => "develop-error-check-profile" [TECHNICAL_DETAILS],
+
+    // The result of a change of edits, mapped from the owned PendingOperation
+    // descriptor in edit_presets.rs. `changed`, `unfit`, and `failed` are
+    // numeric arguments with their own plurals; `unfit-kind` and `failed-kind`
+    // are stable select keys that include or omit the complete clauses.
+    /// Nothing changed; this shape does not name the operation.
+    DevelopStatusNothingChanged => "develop-status-nothing-changed" ["unfit-kind", "unfit", "failed-kind", "failed"],
+    /// `settings` is the numeric number of pasted settings.
+    DevelopStatusPasted => "develop-status-pasted" ["settings", "changed", "unfit-kind", "unfit", "failed-kind", "failed"],
+    /// `name` is the raw camera-profile name.
+    DevelopStatusProfileUsed => "develop-status-profile-used" ["name", "changed", "unfit-kind", "unfit", "failed-kind", "failed"],
+    /// `name` is the raw preset name.
+    DevelopStatusPresetUsed => "develop-status-preset-used" ["name", "changed", "unfit-kind", "unfit", "failed-kind", "failed"],
+    DevelopStatusReset => "develop-status-reset" ["changed", "unfit-kind", "unfit", "failed-kind", "failed"],
+
+    // The reset confirmation, with complete title, text, and accept messages.
+    /// `count` is the numeric number of photos to reset.
+    DevelopResetQuestion => "develop-reset-question" ["count"],
+    DevelopResetText => "develop-reset-text" [],
+    DevelopResetAccept => "develop-reset-accept" [],
+
+    // The presets panel and its save and manage dialogs. DialogCancel is
+    // shared; the action labels are scoped to the Develop dialogs.
+    DevelopPresetsTitle => "develop-presets-title" [],
+    DevelopSaveAsPreset => "develop-save-as-preset" [],
+    DevelopSaveAsPresetHint => "develop-save-as-preset-hint" [],
+    DevelopSaveAsPresetDisabledHint => "develop-save-as-preset-disabled-hint" [],
+    DevelopRenameOrDelete => "develop-rename-or-delete" [],
+    DevelopNoPresets => "develop-no-presets" [],
+    DevelopSavePresetTitle => "develop-save-preset-title" [],
+    DevelopPresetNameHint => "develop-preset-name-hint" [],
+    DevelopPresetReplaceWarning => "develop-preset-replace-warning" [],
+    DevelopActionSave => "develop-action-save" [],
+    DevelopActionReplace => "develop-action-replace" [],
+    DevelopActionRename => "develop-action-rename" [],
+    DevelopActionDelete => "develop-action-delete" [],
+    DevelopActionClose => "develop-action-close" [],
+    DevelopActionImport => "develop-action-import" [],
+    DevelopActionExport => "develop-action-export" [],
+    DevelopActionExportAll => "develop-action-export-all" [],
+    /// `name` is the raw preset name.
+    DevelopStatusPresetSaved => "develop-status-preset-saved" ["name"],
+    /// `name` is the raw new preset name.
+    DevelopStatusPresetRenamed => "develop-status-preset-renamed" ["name"],
+    DevelopStatusPresetNameTaken => "develop-status-preset-name-taken" [],
+    DevelopErrorPresetRename => "develop-error-preset-rename" [TECHNICAL_DETAILS],
+    /// `name` is the raw deleted preset name.
+    DevelopStatusPresetDeleted => "develop-status-preset-deleted" ["name"],
+    DevelopErrorImportPresetsSave => "develop-error-import-presets-save" [TECHNICAL_DETAILS],
+    DevelopErrorPresetsSave => "develop-error-presets-save" [TECHNICAL_DETAILS],
+    /// A standalone count label beside a preset name in the manage list,
+    /// formatted immediately for that widget, never embedded in a status.
+    DevelopSettingCount => "develop-setting-count" ["count"],
+
+    // The shared manage list of preset_dialog.rs.
+    DevelopManageEmpty => "develop-manage-empty" [],
+    DevelopRenameDisabledHint => "develop-rename-disabled-hint" [],
+
+    // Layer templates: the toolbar menu, the dialogs, the reports, and the
+    // mask-doubt signs. Template names and paths are raw values; raw name lists
+    // are joined only as raw list values when the status is rendered.
+    DevelopAddLayerTemplateMenu => "develop-add-layer-template-menu" [],
+    DevelopTemplatesMenu => "develop-templates-menu" [],
+    DevelopTemplatesMenuHint => "develop-templates-menu-hint" [],
+    DevelopNoTemplates => "develop-no-templates" [],
+    DevelopSaveAsTemplate => "develop-save-as-template" [],
+    DevelopSaveAsTemplateHint => "develop-save-as-template-hint" [],
+    DevelopSaveAsTemplateDisabledHint => "develop-save-as-template-disabled-hint" [],
+    DevelopManageTemplates => "develop-manage-templates" [],
+    /// `count` is the numeric number of layers the template adds.
+    DevelopTemplateAddHint => "develop-template-add-hint" ["count"],
+    /// A standalone count label beside a template name in the manage list,
+    /// formatted immediately for that widget, never embedded in a status.
+    DevelopLayerCount => "develop-layer-count" ["count"],
+    /// `doubt` is a stable select key of the mask doubt (painted/found-subject/
+    /// missing-subject); the click instruction is part of the complete hint.
+    DevelopMaskDoubtHint => "develop-mask-doubt-hint" ["doubt"],
+    /// `added` and `missing` are numeric; `missing-kind` and `check-kind` are
+    /// stable select keys ("zero"/"nonzero").
+    DevelopStatusLayersAdded => "develop-status-layers-added" ["added", "missing-kind", "missing", "check-kind"],
+    DevelopLayerTemplatesTitle => "develop-layer-templates-title" [],
+    /// `name` is the raw template name.
+    DevelopStatusTemplateSaved => "develop-status-template-saved" ["name"],
+    /// `name` is the raw new template name.
+    DevelopStatusTemplateRenamed => "develop-status-template-renamed" ["name"],
+    /// `name` is the raw deleted template name.
+    DevelopStatusTemplateDeleted => "develop-status-template-deleted" ["name"],
+    DevelopStatusNoLayersToSave => "develop-status-no-layers-to-save" [],
+    DevelopErrorTemplateSave => "develop-error-template-save" [TECHNICAL_DETAILS],
+    DevelopErrorTemplatesSave => "develop-error-templates-save" [TECHNICAL_DETAILS],
+    DevelopErrorTemplatesImport => "develop-error-templates-import" [TECHNICAL_DETAILS],
+    /// `count` is the numeric number of imported templates; `path` is the raw
+    /// path; `renamed-kind` and `mask-check-kind` are stable select keys;
+    /// `names` are the raw final template names, joined only at render.
+    DevelopStatusTemplatesImported => "develop-status-templates-imported" ["count", "path", "renamed-kind", "names", "mask-check-kind"],
+    DevelopStatusTemplateGone => "develop-status-template-gone" [],
+    /// `count` is the numeric number of exported templates; `path` is raw.
+    DevelopStatusTemplatesExported => "develop-status-templates-exported" ["count", "path"],
+    DevelopErrorTemplatesExport => "develop-error-templates-export" [TECHNICAL_DETAILS],
+    /// `name` is the raw template name.
+    DevelopStatusAddingTemplate => "develop-status-adding-template" ["name"],
+    /// `name` is the raw template name; `count` is the numeric photo count.
+    DevelopStatusAddingTemplateTo => "develop-status-adding-template-to" ["name", "count"],
+    DevelopErrorAddLayers => "develop-error-add-layers" [TECHNICAL_DETAILS],
+    /// `changed`, `check`, and `failed` are numeric; `check-kind` and
+    /// `failed-kind` are stable select keys ("zero"/"nonzero").
+    DevelopStatusTemplatesAdded => "develop-status-templates-added" ["changed", "check-kind", "check", "failed-kind", "failed"],
+    /// The app-supplied filter name of the native template file dialogs. The
+    /// default filename payloads stay unchanged raw values.
+    DevelopTemplateFileFilter => "develop-template-file-filter" [],
+    DevelopSaveTemplateTitle => "develop-save-template-title" [],
+    DevelopTemplateNameHint => "develop-template-name-hint" [],
+    /// `count` is the raw numeric number of selected layers.
+    DevelopTemplateOnlySelected => "develop-template-only-selected" ["count"],
+    /// `count` is the raw numeric number of all layers.
+    DevelopTemplateWholeStack => "develop-template-whole-stack" ["count"],
+    DevelopTemplateMasksNote => "develop-template-masks-note" [],
+    DevelopTemplateReplaceWarning => "develop-template-replace-warning" [],
 }
 
 /// One named argument value of a message request.

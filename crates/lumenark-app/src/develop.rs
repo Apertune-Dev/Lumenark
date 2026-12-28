@@ -36,6 +36,7 @@ pub mod node_view;
 pub mod people_tool;
 pub mod preset_dialog;
 pub mod preview;
+pub mod profile_text;
 pub mod ready_photos;
 pub mod repair_search;
 pub mod repair_tool;
