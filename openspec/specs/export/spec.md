@@ -9,18 +9,25 @@ Rendering and exporting edited images to various formats, sizes, and destination
 ### Requirement: Export Formats
 
 The system SHALL support exporting to: JPEG, TIFF (8/16-bit), PNG, WebP, AVIF,
-DNG, and the original RAW format (copy). JPEG SHALL support quality 1–100 and
-progressive encoding. WebP SHALL support lossy quality 1–100 and lossless mode.
-DNG export SHALL copy the original RAW file when the source is a RAW format.
+DNG, and the original RAW format (copy). JPEG, PNG, and TIFF SHALL remain built in.
+WebP SHALL support lossy quality 1–100 and lossless mode, with metadata. DNG export SHALL
+copy the original RAW file when the source is RAW. Provider rules are stated in
+the scenarios below; standalone JPEG XL export is not added.
 
 #### Scenario: Export WebP
-- **WHEN** a user exports an image as WebP at quality 80
+- **WHEN** a user exports an image as WebP and the required providers are installed
 - **THEN** the edit graph SHALL be rendered at full resolution
-- **THEN** the output SHALL be encoded as a lossy WebP file
+- **THEN** the output SHALL be encoded with the chosen quality, or lossless, and with the selected metadata
 
-#### Scenario: Export lossless WebP
-- **WHEN** a user exports an image as WebP and turns on "Lossless"
-- **THEN** the file SHALL contain every pixel as it was rendered, no matter the quality
+#### Scenario: WebP encoder missing
+- **WHEN** libwebp or libwebpmux is unavailable and the user selects WebP directly or through a preset
+- **THEN** the export SHALL NOT start and SHALL explain what to install
+- **THEN** an existing destination file SHALL remain unchanged
+
+#### Scenario: AVIF system encoder and compatibility fallback
+- **WHEN** a user exports AVIF
+- **THEN** a capable libheif encoder SHALL be preferred
+- **THEN** operations it cannot preserve SHALL use the existing bundled fallback without dropping alpha, metadata, color, or HDR information
 
 #### Scenario: Export DNG from RAW source
 - **WHEN** a user exports a RAW photo as DNG
@@ -564,3 +571,25 @@ photos were sent.
 #### Scenario: Publish a photo again
 - **WHEN** a user publishes a photo in a gallery that already has it
 - **THEN** its picture SHALL be replaced, and the feedback SHALL be kept
+
+### Requirement: Comment Metadata in Exports
+
+The system SHALL offer active photo comments as an independent embedded-XMP metadata choice.
+All SHALL include them, None SHALL exclude them, and Custom SHALL provide a Comments checkbox.
+Deletion tombstones SHALL NOT be exported. Exporting comments SHALL NOT change the catalog or the
+original file, and DNG/original-copy export SHALL remain byte-identical.
+
+#### Scenario: Comments travel
+- **WHEN** a user exports a commented photo with metadata All or Custom Comments enabled
+- **THEN** the exported XMP SHALL contain every active comment with its author, body, ID, and revision
+- **THEN** importing that export as a new photo SHALL restore the active thread
+
+#### Scenario: Comments excluded
+- **WHEN** a user exports with metadata None or Custom Comments disabled
+- **THEN** the exported file SHALL NOT contain the Lumenark comment envelope
+- **THEN** the catalog thread SHALL remain unchanged
+
+#### Scenario: Deleted comments stay private
+- **WHEN** a thread contains deletion tombstones
+- **THEN** exported XMP SHALL contain only active comments
+- **THEN** sidecar synchronization SHALL retain the tombstones separately

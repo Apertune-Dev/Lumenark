@@ -70,7 +70,7 @@ version is negotiated at runtime rather than hard-coded to one libwebp release.
 Encoded buffers are released with the matching library allocator. If either
 required library is unavailable, WebP export is disabled with guidance; there
 is no bundled WebP fallback in this change. A quality for lossy files was added
-later ([change](../archive/2026-12-27-export-gaps/)).
+later ([change](../2026-12-27-export-gaps/)).
 
 ## Standalone JPEG XL
 
