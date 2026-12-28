@@ -115,8 +115,61 @@ impl LumenarkApp {
         ui.toggle(fingers_move, "Fingers move and zoom the photo")
             .on_hover_text("Otherwise, they paint. The palm is ignored while a pen is used.");
 
+        next_title(ui, "Found tablets");
+        self.ui_found_tablets(ui);
+
         next_title(ui, "Keys and dial of the tablet");
         self.ui_tablet_keys(ui);
+    }
+
+    /// Show the pens and tablets that the desktop reports, and the current pen state.
+    fn ui_found_tablets(&mut self, ui: &mut egui::Ui) {
+        let devices = pen::devices(ui.ctx());
+        let state = pen::pen_state(ui.ctx());
+
+        if devices.is_empty() {
+            ui.weak(no_tablets_help());
+        } else {
+            egui::Grid::new("found_tablets")
+                .num_columns(2)
+                .spacing([16.0, 4.0])
+                .show(ui, |ui| {
+                    for device in &devices {
+                        ui.label(&device.name);
+                        let mut capabilities = Vec::new();
+                        if device.has_pressure {
+                            capabilities.push("pressure");
+                        }
+                        if device.has_tilt {
+                            capabilities.push("tilt");
+                        }
+                        if device.is_eraser {
+                            capabilities.push("eraser");
+                        }
+                        if capabilities.is_empty() {
+                            ui.weak("no capabilities reported");
+                        } else {
+                            ui.weak(capabilities.join(", "));
+                        }
+                        ui.end_row();
+                    }
+                });
+        }
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label("Pen now:");
+            if !state.is_near {
+                ui.weak("away");
+            } else {
+                let end = if state.is_eraser { "eraser" } else { "tip" };
+                ui.label(end);
+                if !state.buttons.is_empty() {
+                    let names: Vec<_> = state.buttons.iter().map(|b| b.name()).collect();
+                    ui.weak(format!("({})", names.join(", ")));
+                }
+            }
+        });
     }
 }
 
@@ -232,6 +285,20 @@ fn no_pressure_help() -> &'static str {
         "This was a mouse, or a pen without pressure. Lumenark reads the pressure on Wayland, not \
          on X11 yet. If the desktop shows no tablet in its settings, the driver may present the pen \
          as a mouse."
+    }
+}
+
+/// Likely reasons why no tablets are found.
+fn no_tablets_help() -> &'static str {
+    if cfg!(windows) {
+        "No tablets found. Pens work like a mouse on Windows; pressure needs \"Windows Ink\" in the \
+         tablet driver."
+    } else if cfg!(target_os = "macos") {
+        "No tablets found. On macOS, Lumenark cannot read pens yet; they work like a mouse."
+    } else {
+        "No tablets found. On Wayland, the desktop must support the tablet protocol. On X11, pens \
+         work like a mouse. If the desktop shows no tablet in its settings, the driver may present \
+         the pen as a mouse."
     }
 }
 

@@ -26,7 +26,7 @@
 ## 5. Settings
 - [x] Page "Pen and tablet" with the settings of the brush and a field to try the pen
 - [x] Second window and touch on this page
-- [ ] Found tablets, eraser and buttons of the pen on this page
+- [x] Found tablets, eraser and buttons of the pen on this page
 - [x] Pressure choice in the Mask tab, after a pen with pressure was used
 - [x] Keys, dials, rings, and strips of tablets on Wayland
 
