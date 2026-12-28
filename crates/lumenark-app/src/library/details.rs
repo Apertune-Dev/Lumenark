@@ -4,10 +4,11 @@ use eframe::egui;
 use lumenark_core::{ColorLabel, Flag, ImageId, ImageRef, Place, SharedKind};
 
 use crate::app::LumenarkApp;
-use crate::library::capture_time_dialog::capture_time_description;
-use crate::library::filter::{ui_label_button, ui_stars};
+use crate::library::capture_time_dialog::capture_time_description_localized;
+use crate::library::filter::{ui_label_button_localized, ui_stars};
 use crate::library::sidebar::Node;
-use crate::library::view::{LibraryView, PhotoAction, file_count};
+use crate::library::view::{LibraryView, PhotoAction, file_count_localized};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::shortcuts::ShortcutAction;
 use crate::toggle::Toggle;
 
@@ -34,6 +35,7 @@ impl LumenarkApp {
     /// Render what is known about the selected photos, and controls to change it.
     pub(crate) fn ui_details(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
+        let localization = self.localization.clone();
         let ids = self.library.selected();
         self.finish_descriptions(&ids);
         if let [photo] = ids[..] {
@@ -42,8 +44,8 @@ impl LumenarkApp {
         let library = &self.library.library;
         let images: Vec<_> = ids.iter().filter_map(|id| library.image(*id)).collect();
         let Some(&first) = images.first() else {
-            ui.weak("Select a photo to rate it or to add it to folders.");
-            ui.weak("Double-click a photo to edit it, or a video to play it.");
+            ui.weak(localization.text(MessageId::LibrarySelectPhotoHint));
+            ui.weak(localization.text(MessageId::LibraryDoubleClickHint));
             return;
         };
 
@@ -53,26 +55,13 @@ impl LumenarkApp {
             ui.strong(&first.filename);
         } else {
             let videos = images.iter().filter(|image| image.format.is_video());
-            ui.strong(file_count(images.len(), videos.count()));
+            ui.strong(file_count_localized(
+                &localization,
+                images.len(),
+                videos.count(),
+            ));
         }
-        ui.horizontal(|ui| {
-            let hint = self.library.open_hint(first.id);
-            if ui.button("Open").on_hover_text(hint).clicked() {
-                action = Some(PhotoAction::Open);
-            }
-            if !has_photos {
-                return;
-            }
-            let hint = "Export the selected photos";
-            if ui.button("Export…").on_hover_text(hint).clicked() {
-                action = Some(PhotoAction::Export);
-            }
-            ui.menu_button("Edits ⏷", |ui| {
-                self.library.ui_edit_actions(ui, &mut action);
-            })
-            .response
-            .on_hover_text("Copy and paste edits, use presets, or reset");
-        });
+        self.ui_details_actions(ui, first, has_photos, &localization, &mut action);
 
         // Shows a value only if all photos have it.
         let same = |equal: &dyn Fn(&&lumenark_core::ImageRef) -> bool| images.iter().all(equal);
@@ -81,7 +70,7 @@ impl LumenarkApp {
         let flag = same(&|i| i.flag == first.flag).then_some(first.flag);
         let rights = self.library.shared.rights_for_all(&ids);
         if ids.len() > 1 && !rights.may_change_all() {
-            ui.weak("You may not edit some of these photos of shared projects.");
+            ui.weak(localization.text(MessageId::LibrarySharedNoEdit));
         }
         let can_rate = rights.may_change(SharedKind::Rating);
         let can_edit = rights.may_change_all();
@@ -90,23 +79,7 @@ impl LumenarkApp {
         let new_rating = ui
             .add_enabled_ui(can_rate, |ui| ui.horizontal(stars).inner)
             .inner;
-        let mut new_flag = None;
-        ui.horizontal(|ui| {
-            if !can_edit {
-                ui.disable();
-            }
-            for (value, name, shortcut) in [
-                (Flag::Pick, "Pick", ShortcutAction::FlagPick),
-                (Flag::None, "No flag", ShortcutAction::FlagNone),
-                (Flag::Reject, "Reject", ShortcutAction::FlagReject),
-            ] {
-                let button = ui.selectable_label(flag == Some(value), name);
-                let hint = self.settings.shortcuts.hint(name, shortcut);
-                if button.on_hover_text(hint).clicked() {
-                    new_flag = Some(value);
-                }
-            }
-        });
+        let new_flag = self.ui_flag_buttons(ui, flag, can_edit, &localization);
         let mut new_label = None;
         ui.horizontal(|ui| {
             if !can_rate {
@@ -114,7 +87,7 @@ impl LumenarkApp {
             }
             for value in ColorLabel::ALL {
                 let is_on = label == Some(Some(value));
-                if ui_label_button(ui, value, is_on) {
+                if ui_label_button_localized(ui, value, is_on, &localization) {
                     new_label = Some((!is_on).then_some(value));
                 }
             }
@@ -128,20 +101,25 @@ impl LumenarkApp {
         ui.separator();
         let config = egui::containers::menu::MenuConfig::new()
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        egui::containers::menu::MenuButton::new("Folders ⏷")
-            .config(config)
-            .ui(ui, |ui| {
-                self.library.ui_folder_choice(ui, &ids, &mut action)
-            });
-        self.library.ui_remove_from_folder(ui, &mut action);
+        egui::containers::menu::MenuButton::new(
+            localization.text(MessageId::LibraryFoldersMenuButton),
+        )
+        .config(config)
+        .ui(ui, |ui| {
+            self.library
+                .ui_folder_choice(ui, &ids, &localization, &mut action)
+        });
+        self.library
+            .ui_remove_from_folder(ui, &localization, &mut action);
         ui.separator();
         let mut editor = std::mem::take(&mut self.library.keyword_editor);
         ui.add_enabled_ui(can_edit, |ui| {
-            self.library.ui_keywords(ui, &mut editor, &ids, &mut action);
+            self.library
+                .ui_keywords(ui, &mut editor, &ids, &localization, &mut action);
         });
         self.library.keyword_editor = editor;
-        let hint = "Let AI find keywords for the selected photos";
-        let suggest = egui::Button::new("Suggest keywords");
+        let hint = localization.text(MessageId::LibrarySuggestKeywordsHint);
+        let suggest = egui::Button::new(localization.text(MessageId::LibrarySuggestKeywords));
         if has_photos
             && ui
                 .add_enabled(can_edit, suggest)
@@ -163,17 +141,26 @@ impl LumenarkApp {
 
         ui.separator();
         if ui
-            .add_enabled(can_edit, egui::Button::new("Change capture time…"))
-            .on_hover_text("If the clock of the camera was wrong")
+            .add_enabled(
+                can_edit,
+                egui::Button::new(localization.text(MessageId::LibraryChangeCaptureTime)),
+            )
+            .on_hover_text(localization.text(MessageId::LibraryChangeCaptureTimeHint))
             .clicked()
         {
             action = Some(PhotoAction::AskForTime);
         }
-        self.library.ui_merge_action(ui, &ids, &mut action);
-        self.library.ui_missing_actions(ui, &ids, &mut action);
-        crate::library::sidecar_writer::ui_sidecar_actions(ui, &mut action);
-        self.library.ui_pair_actions(ui, &ids, &mut action);
-        if ui.button("Remove from the library…").clicked() {
+        self.library
+            .ui_merge_action(ui, &ids, &localization, &mut action);
+        self.library
+            .ui_missing_actions(ui, &ids, &localization, &mut action);
+        crate::library::sidecar_writer::ui_sidecar_actions(ui, &localization, &mut action);
+        self.library
+            .ui_pair_actions(ui, &ids, &localization, &mut action);
+        if ui
+            .button(localization.text(MessageId::LibraryRemoveFromLibrary))
+            .clicked()
+        {
             action = Some(PhotoAction::AskToRemove);
         }
 
@@ -191,27 +178,111 @@ impl LumenarkApp {
         }
     }
 
+    /// The open, export, and edits buttons of the details.
+    fn ui_details_actions(
+        &self,
+        ui: &mut egui::Ui,
+        first: &ImageRef,
+        has_photos: bool,
+        localization: &Localizer,
+        action: &mut Option<PhotoAction>,
+    ) {
+        ui.horizontal(|ui| {
+            let hint = localization.text(self.library.open_hint(first.id));
+            if ui
+                .button(localization.text(MessageId::LibraryOpen))
+                .on_hover_text(hint)
+                .clicked()
+            {
+                *action = Some(PhotoAction::Open);
+            }
+            if !has_photos {
+                return;
+            }
+            let hint = localization.text(MessageId::LibraryExportHint);
+            if ui
+                .button(localization.text(MessageId::LibraryExport))
+                .on_hover_text(hint)
+                .clicked()
+            {
+                *action = Some(PhotoAction::Export);
+            }
+            ui.menu_button(localization.text(MessageId::LibraryEditsMenuButton), |ui| {
+                self.library.ui_edit_actions(ui, action);
+            })
+            .response
+            .on_hover_text(localization.text(MessageId::LibraryEditsMenuHint));
+        });
+    }
+
+    /// The flag buttons of the details. Returns the one that was clicked.
+    fn ui_flag_buttons(
+        &self,
+        ui: &mut egui::Ui,
+        flag: Option<Flag>,
+        can_edit: bool,
+        localization: &Localizer,
+    ) -> Option<Flag> {
+        let mut new_flag = None;
+        ui.horizontal(|ui| {
+            if !can_edit {
+                ui.disable();
+            }
+            for (value, name, shortcut) in [
+                (
+                    Flag::Pick,
+                    MessageId::LibraryFlagPick,
+                    ShortcutAction::FlagPick,
+                ),
+                (
+                    Flag::None,
+                    MessageId::LibraryFlagNone,
+                    ShortcutAction::FlagNone,
+                ),
+                (
+                    Flag::Reject,
+                    MessageId::LibraryFlagReject,
+                    ShortcutAction::FlagReject,
+                ),
+            ] {
+                let button = ui.selectable_label(flag == Some(value), localization.text(name));
+                let hint = self
+                    .settings
+                    .shortcuts
+                    .localized_hint(localization, name, shortcut);
+                if button.on_hover_text(hint).clicked() {
+                    new_flag = Some(value);
+                }
+            }
+        });
+        new_flag
+    }
+
     /// Render what is known about the file of a photo.
     fn ui_file(&self, ui: &mut egui::Ui, image: &ImageRef) {
+        let localization = &self.localization;
         if self.library.is_missing(image.id) {
-            ui.colored_label(ui.visuals().error_fg_color, "The file is missing");
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                localization.text(MessageId::LibraryFileMissing),
+            );
         }
-        ui.weak("File");
-        if let Some((_, note)) = self.library.shared.file_note(image.id) {
-            ui.label(note);
+        ui.weak(localization.text(MessageId::LibraryFile));
+        if let Some((_, long)) = self.library.shared.file_note(image.id) {
+            ui.label(localization.text(long));
         } else {
             ui.label(image.path.display().to_string());
         }
         if let Some(companion) = &image.companion {
-            ui.weak("JPEG");
+            ui.weak(localization.text(MessageId::LibraryJpeg));
             ui.label(companion.display().to_string());
         }
-        if let Some(time) = capture_time_description(image) {
-            ui.weak("Taken");
+        if let Some(time) = capture_time_description_localized(image, localization) {
+            ui.weak(localization.text(MessageId::LibraryTaken));
             ui.label(time);
         }
         if image.width > 0 {
-            ui.weak("Size");
+            ui.weak(localization.text(MessageId::LibrarySize));
             ui.label(format!("{}×{}", image.width, image.height));
         }
     }
@@ -224,6 +295,7 @@ impl LibraryView {
         ui: &mut egui::Ui,
         editor: &mut KeywordEditor,
         ids: &[ImageId],
+        localization: &Localizer,
         action: &mut Option<PhotoAction>,
     ) {
         // Slow for many photos, so not in every frame.
@@ -237,17 +309,20 @@ impl LibraryView {
             editor.photos = Some(ids.to_vec());
         }
 
-        ui.strong("Keywords");
+        ui.strong(localization.text(MessageId::LibraryKeywords));
         ui.horizontal_wrapped(|ui| {
             for &(node, count) in &editor.keywords {
                 let path = self.keywords.path(node);
                 let name = path.rsplit('/').next().unwrap_or_default();
                 let text = if count == ids.len() {
-                    format!("{name} ✖")
+                    let args = MessageArgs::new().with("name", name);
+                    localization.format(MessageId::LibraryKeywordRemovable, &args)
                 } else {
-                    format!("{name} ({count}) ✖")
+                    let args = MessageArgs::new().with("name", name).with("count", count);
+                    localization.format(MessageId::LibraryKeywordRemovableCount, &args)
                 };
-                let hint = format!("{path}\nClick to remove");
+                let args = MessageArgs::new().with("path", path.as_str());
+                let hint = localization.format(MessageId::LibraryKeywordRemoveHint, &args);
                 if ui.small_button(text).on_hover_text(hint).clicked() {
                     *action = Some(PhotoAction::RemoveFrom(node));
                 }
@@ -261,7 +336,10 @@ impl LibraryView {
             let field = ui.add(field);
             let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let text = editor.text.trim();
-            let add = ui.add_enabled(!text.is_empty(), egui::Button::new("Add"));
+            let add = ui.add_enabled(
+                !text.is_empty(),
+                egui::Button::new(localization.text(MessageId::ActionAdd)),
+            );
             if (add.clicked() || is_entered) && !text.is_empty() {
                 *action = Some(PhotoAction::AddKeyword(text.to_string()));
                 editor.text.clear();
@@ -291,6 +369,7 @@ impl LibraryView {
         &self,
         ui: &mut egui::Ui,
         ids: &[ImageId],
+        localization: &Localizer,
         action: &mut Option<PhotoAction>,
     ) {
         egui::ScrollArea::vertical()
@@ -299,7 +378,10 @@ impl LibraryView {
         if !self.library.folders().is_empty() {
             ui.separator();
         }
-        if ui.button("+ New folder").clicked() {
+        if ui
+            .button(localization.text(MessageId::LibraryNewFolderButton))
+            .clicked()
+        {
             *action = Some(PhotoAction::AddToNewFolder);
             ui.close();
         }
@@ -341,13 +423,14 @@ impl LibraryView {
     pub(crate) fn ui_remove_from_folder(
         &self,
         ui: &mut egui::Ui,
+        localization: &Localizer,
         action: &mut Option<PhotoAction>,
     ) {
         if let Place::Folder(id) = self.place
             && self.library.rule_of(self.place).is_none()
             && ui
-                .button("Remove from this folder")
-                .on_hover_text("The photo stays in the library and in its other folders")
+                .button(localization.text(MessageId::LibraryRemoveFromFolder))
+                .on_hover_text(localization.text(MessageId::LibraryRemoveFromFolderHint))
                 .clicked()
         {
             *action = Some(PhotoAction::RemoveFrom(Node::Folder(id)));

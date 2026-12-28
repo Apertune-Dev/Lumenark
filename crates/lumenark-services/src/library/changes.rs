@@ -8,7 +8,7 @@ use lumenark_catalog::{
 };
 use lumenark_core::{FolderId, ImageId, ImageRef, KeywordId};
 
-use super::{Library, UndoneStep};
+use super::{Library, LibraryStepKind, UndoneStep};
 use crate::error::ServiceError;
 
 impl Library {
@@ -47,14 +47,14 @@ impl Library {
     pub(super) fn change_folders<T>(
         &mut self,
         catalog: &Catalog,
-        name: &'static str,
+        kind: LibraryStepKind,
         change: impl FnOnce() -> Result<T, CatalogError>,
     ) -> Result<T, ServiceError> {
         let before = catalog.tree_nodes(TreeKind::Folders)?;
         let result = change()?;
         self.folders = catalog.folders()?;
         let changes = node_changes(catalog, TreeKind::Folders, before)?;
-        self.steps.record(catalog, name, changes, false);
+        self.steps.record(catalog, kind, changes, false);
         Ok(result)
     }
 
@@ -62,7 +62,7 @@ impl Library {
     pub(super) fn change_keywords(
         &mut self,
         catalog: &Catalog,
-        name: &'static str,
+        kind: LibraryStepKind,
         change: impl FnOnce() -> Result<(), CatalogError>,
     ) -> Result<(), ServiceError> {
         let before = catalog.tree_nodes(TreeKind::Keywords)?;
@@ -75,7 +75,7 @@ impl Library {
         let mut changes = keyword_changes(removed, false);
         changes.extend(keyword_changes(added, true));
         changes.extend(node_changes(catalog, TreeKind::Keywords, before)?);
-        self.steps.record(catalog, name, changes, false);
+        self.steps.record(catalog, kind, changes, false);
         Ok(())
     }
 

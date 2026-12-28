@@ -1,13 +1,15 @@
-use super::removing::{
-    remove_from_grid, trash_confirmation_text, trash_failure_text, trash_status_text,
-};
+use super::removing::{remove_from_grid, trash_args, trash_failure_text};
 use super::*;
 
 #[test]
 fn test_counting_photos_and_videos() {
-    assert_eq!(file_count(2, 0), "2 photos");
-    assert_eq!(file_count(1, 1), "1 video");
-    assert_eq!(file_count(5, 2), "3 photos and 2 videos");
+    let localization = Localizer::bootstrap();
+    assert_eq!(file_count_localized(&localization, 2, 0), "2 photos");
+    assert_eq!(file_count_localized(&localization, 1, 1), "1 video");
+    assert_eq!(
+        file_count_localized(&localization, 5, 2),
+        "3 photos and 2 videos"
+    );
 }
 
 #[test]
@@ -81,7 +83,9 @@ fn failed_reload_remains_outdated_for_a_later_retry() {
 
 #[test]
 fn trash_confirmation_explains_scope_and_recovery() {
-    let text = trash_confirmation_text();
+    let localization = Localizer::bootstrap();
+    let args = MessageArgs::new().with("note-kind", "zero");
+    let text = localization.format(MessageId::LibraryTrashText, &args);
     for expected in [
         "OS trash/recycle bin",
         "not permanently erased",
@@ -93,35 +97,54 @@ fn trash_confirmation_explains_scope_and_recovery() {
     ] {
         assert!(text.contains(expected), "missing {expected:?}");
     }
+    // The note about others is part of the same message.
+    let args = MessageArgs::new().with("note-kind", "told");
+    let text = localization.format(MessageId::LibraryTrashText, &args);
+    assert!(
+        text.ends_with(" Others with a shared project are told, and their files stay as well.")
+    );
 }
 
 #[test]
 fn trash_status_distinguishes_partial_success() {
+    let localization = Localizer::bootstrap();
+    let text = |removed, failed, files| {
+        let args = trash_args(removed, failed, files, None);
+        localization.format(MessageId::StatusTrash, &args)
+    };
+    assert_eq!(text(2, 0, 4), "Moved 2 photos to the trash (4 files)");
+    assert_eq!(text(1, 2, 3), "Moved 1 photo to the trash; 2 photos failed");
     assert_eq!(
-        trash_status_text(2, 0, 4),
-        "Moved 2 photos to the trash (4 files)"
-    );
-    assert_eq!(
-        trash_status_text(1, 2, 3),
-        "Moved 1 photo to the trash; 2 photos failed"
-    );
-    assert_eq!(
-        trash_status_text(0, 1, 0),
+        text(0, 1, 0),
         "No photos removed from the library; 1 photo failed"
+    );
+    let args = trash_args(1, 1, 2, Some("permission denied"));
+    assert_eq!(
+        localization.format(MessageId::StatusTrash, &args),
+        "Moved 1 photo to the trash; 1 photo failed: permission denied"
     );
 }
 
 #[test]
 fn trash_report_includes_files_already_moved() {
+    let localization = Localizer::bootstrap();
     let failure = TrashFailure {
         ids: Vec::new(),
         path: "/photos/a.jpg".into(),
         reason: "permission denied".into(),
         moved: vec!["/photos/a.jpg.xmp".into()],
     };
-    let text = trash_failure_text(&failure);
-    assert!(text.contains("/photos/a.jpg"));
-    assert!(text.contains("permission denied"));
-    assert!(text.contains("Already moved to trash:"));
-    assert!(text.contains("/photos/a.jpg.xmp"));
+    let text = trash_failure_text(&failure, &localization);
+    assert_eq!(
+        text,
+        "/photos/a.jpg\nTechnical details: permission denied\nAlready moved to trash:\n• /photos/a.jpg.xmp"
+    );
+    let failure = TrashFailure {
+        moved: Vec::new(),
+        ..failure
+    };
+    assert_eq!(
+        trash_failure_text(&failure, &localization),
+        "/photos/a.jpg\nTechnical details: permission denied"
+    );
 }

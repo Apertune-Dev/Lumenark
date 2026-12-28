@@ -575,6 +575,17 @@ impl LumenarkApp {
         self.show_message_error_with_args(id, &args, e);
     }
 
+    /// Map a background task error and show it with owned arguments. Unknown
+    /// error types retain their raw text as technical details.
+    pub(crate) fn show_task_error(
+        &mut self,
+        fallback: MessageId,
+        e: &(dyn std::error::Error + Send + Sync + 'static),
+    ) {
+        let (id, args) = task_error_message(fallback, e);
+        self.show_message_error_with_args(id, &args.as_args(), e);
+    }
+
     /// Show a registered error with its mapped arguments and log the raw error.
     pub(crate) fn show_message_error_with_args(
         &mut self,

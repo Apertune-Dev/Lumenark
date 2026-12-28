@@ -13,13 +13,14 @@ use lumenark_services::{
 use crate::app::LumenarkApp;
 use crate::background::Background;
 use crate::import::duplicates::{
-    Choice, FACTS_SPACING, Facts, GAP, Placeholder, STRIP_CELL, Side, edits_text, facts_row,
-    file_size, paint_cell, ui_choice, ui_compared_side,
+    Choice, FACTS_SPACING, Facts, GAP, LocalizedPlaceholder, STRIP_CELL, Side,
+    edits_text_localized, facts_row, file_size, paint_cell, ui_choice, ui_compared_side_localized,
 };
 use crate::import::ui_files;
-use crate::library::sidebar::{ui_confirm, ui_confirm_with};
+use crate::library::sidebar::{ui_confirm_localized, ui_confirm_with_localized};
 use crate::library::similar_photos::SimilarSearch;
-use crate::library::view::{paint_badge, photo_count};
+use crate::library::view::paint_badge;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 
 /// A photo of a group.
 struct Member {
@@ -37,11 +38,23 @@ impl Member {
         self.choice.is_none() && !self.was_kept
     }
 
-    fn badge(&self) -> (&'static str, Color32) {
+    fn badge(&self, localization: &Localizer) -> (String, Color32) {
         match self.choice {
-            Some(choice) => (name(choice), choice.color()),
-            None if self.was_kept => ("Kept before", Color32::from_gray(190)),
-            None => ("Undecided", Color32::from_gray(190)),
+            Some(choice) => {
+                let args = MessageArgs::new().with("choice", choice_key(choice));
+                (
+                    localization.format(MessageId::LibrarySimilarChoiceName, &args),
+                    choice.color(),
+                )
+            }
+            None if self.was_kept => (
+                localization.text(MessageId::LibrarySimilarKeptBefore),
+                Color32::from_gray(190),
+            ),
+            None => (
+                localization.text(MessageId::LibrarySimilarUndecided),
+                Color32::from_gray(190),
+            ),
         }
     }
 }
@@ -355,55 +368,33 @@ impl SimilarReview {
     }
 }
 
-fn name(choice: Choice) -> &'static str {
+/// The stable app-side key of a choice for the select messages.
+const fn choice_key(choice: Choice) -> &'static str {
     match choice {
-        Choice::Skip => "Remove",
-        Choice::Replace => "Replace",
-        Choice::KeepBoth => "Keep both",
+        Choice::Skip => "skip",
+        Choice::Replace => "replace",
+        Choice::KeepBoth => "keep-both",
     }
 }
 
-fn description(choice: Choice) -> &'static str {
-    match choice {
-        Choice::Skip => "Keep only the photo on the left",
-        Choice::Replace => "Use the file on the right, with the edits and rating of the left",
-        Choice::KeepBoth => "Both photos stay, and are not found together again",
-    }
-}
-
-fn hint(choice: Choice) -> &'static str {
-    match choice {
-        Choice::Skip => "The photo on the right is removed from the library when you apply it. ",
-        Choice::Replace => {
-            "The left photo keeps everything but its file. The entry on the right is removed with \
-             its own edits. The previous file stays on disk. "
-        }
-        Choice::KeepBoth => "Until one of them gets another file. ",
-    }
-}
-
-/// What applying the decisions does.
-fn question_text(decisions: &Decisions) -> String {
-    let mut parts = Vec::new();
-    if !decisions.replaced.is_empty() {
-        parts.push(format!(
-            "{} will use another file and keep the edits.",
-            photo_count(decisions.replaced.len())
-        ));
-    }
-    if !decisions.removed.is_empty() {
-        parts.push(format!(
-            "{} will be removed, with virtual copies, edits, ratings, and keywords.",
-            photo_count(decisions.removed.len())
-        ));
-    }
-    if !decisions.kept.is_empty() {
-        parts.push(format!(
-            "{} will be kept, and not found as similar again.",
-            photo_count(decisions.kept_count())
-        ));
-    }
-    parts.join(" ")
+/// The arguments of the applied and question texts of the decisions. The sep-*
+/// arguments say whether a previous part exists, so the message adds the
+/// separator only then.
+fn decision_args(decisions: &Decisions) -> MessageArgs<'static> {
+    let kind = |count: usize| if count == 0 { "zero" } else { "nonzero" };
+    let yes_no = |yes: bool| if yes { "yes" } else { "no" };
+    let replaced = decisions.replaced.len();
+    let removed = decisions.removed.len();
+    let kept = decisions.kept_count();
+    MessageArgs::new()
+        .with("replaced-kind", kind(replaced))
+        .with("replaced", replaced)
+        .with("removed-kind", kind(removed))
+        .with("removed", removed)
+        .with("sep-removed", yes_no(replaced > 0))
+        .with("kept-kind", kind(kept))
+        .with("kept", kept)
+        .with("sep-kept", yes_no(replaced > 0 || removed > 0))
 }
 
 impl LumenarkApp {
@@ -466,9 +457,10 @@ impl LumenarkApp {
         let mut closes = false;
         let mut shows_kept = false;
         let mut next = None;
+        let localization = self.localization.clone();
         egui::Panel::top("similar_top").show(ui, |ui| {
             ui.add_space(4.0);
-            (closes, next) = ui_top(ui, &review, &mut shows_kept);
+            (closes, next) = ui_top(ui, &review, &localization, &mut shows_kept);
             ui.add_space(4.0);
         });
         egui::Panel::bottom("similar_bottom").show(ui, |ui| {
@@ -500,6 +492,7 @@ impl LumenarkApp {
 
     /// Render the choices for the shown photo, and the button to apply all.
     fn ui_decisions(&self, ui: &mut egui::Ui, review: &mut SimilarReview) {
+        let localization = self.localization.clone();
         let library = &self.library.library;
         let can_replace = review.can_replace(library);
         let chosen = review.group().members[review.shown.1].choice;
@@ -507,22 +500,40 @@ impl LumenarkApp {
         ui.horizontal(|ui| {
             for (number, choice) in (1..).zip(Choice::ALL) {
                 let is_enabled = choice != Choice::Replace || can_replace;
-                let texts = [name(choice), description(choice)];
-                let response = ui_choice(ui, width, texts, Some(choice) == chosen, is_enabled)
-                    .on_hover_text(format!("{}Key {number}", hint(choice)))
-                    .on_disabled_hover_text(
-                        "A RAW file and another format cannot replace each other, and neither can \
-                         photos that consist of a RAW and a JPEG file",
-                    );
+                let key = choice_key(choice);
+                let name = {
+                    let args = MessageArgs::new().with("choice", key);
+                    localization.format(MessageId::LibrarySimilarChoiceName, &args)
+                };
+                let description = {
+                    let args = MessageArgs::new().with("choice", key);
+                    localization.format(MessageId::LibrarySimilarChoiceDescription, &args)
+                };
+                let hint = {
+                    let args = MessageArgs::new()
+                        .with("choice", key)
+                        .with("number", i64::from(number));
+                    localization.format(MessageId::LibrarySimilarChoiceKeyHint, &args)
+                };
+                let response = ui_choice(
+                    ui,
+                    width,
+                    [name.as_str(), description.as_str()],
+                    Some(choice) == chosen,
+                    is_enabled,
+                )
+                .on_hover_text(hint)
+                .on_disabled_hover_text(
+                    localization.text(MessageId::LibrarySimilarChoiceDisabledHint),
+                );
                 if response.clicked() {
                     review.choose(choice, library);
                 }
             }
         });
         ui.horizontal(|ui| {
-            let hint = "Compare the others of this group with the photo on the right instead. This \
-                        resets the choices of the group";
-            let button = ui.button("Swap: keep the right photo");
+            let hint = localization.text(MessageId::LibrarySimilarSwapHint);
+            let button = ui.button(localization.text(MessageId::LibrarySimilarSwap));
             if button.on_hover_text(hint).clicked() {
                 let (group, member) = review.shown;
                 let previous = review.groups[group].kept;
@@ -530,28 +541,37 @@ impl LumenarkApp {
                 review.show((group, previous));
             }
             let group = &mut review.groups[review.shown.0];
-            let hint = "Keep all photos of this group that you did not decide about. Key 4";
-            let button = ui.add_enabled(group.has_open(), egui::Button::new("Keep the others"));
+            let hint = localization.text(MessageId::LibrarySimilarKeepOthersHint);
+            let button = ui.add_enabled(
+                group.has_open(),
+                egui::Button::new(localization.text(MessageId::LibrarySimilarKeepOthers)),
+            );
             if button.on_hover_text(hint).clicked() {
                 group.keep_all();
             }
             let decisions = review.decisions();
-            let (removed, replaced) = (decisions.removed.len(), decisions.replaced.len());
-            let kept = decisions.kept_count();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Keeping photos needs no confirmation.
                 let asks = decisions.has_changes();
-                let text = ["Apply choices", "Apply choices…"][usize::from(asks)];
+                let text = if asks {
+                    localization.text(MessageId::LibrarySimilarApplyConfirm)
+                } else {
+                    localization.text(MessageId::LibrarySimilarApply)
+                };
                 let button = egui::Button::new(text);
                 let button = ui
                     .add_enabled(decisions.len() > 0, button)
-                    .on_disabled_hover_text("There are no choices yet. Undecided photos stay");
+                    .on_disabled_hover_text(
+                        localization.text(MessageId::LibrarySimilarApplyDisabledHint),
+                    );
                 if button.clicked() {
                     review.question = Some(Question::Apply);
                 }
-                ui.weak(format!(
-                    "Remove: {removed} · Replace: {replaced} · Keep: {kept}"
-                ));
+                let args = MessageArgs::new()
+                    .with("removed", decisions.removed.len())
+                    .with("replaced", decisions.replaced.len())
+                    .with("kept", decisions.kept_count());
+                ui.weak(localization.format(MessageId::LibrarySimilarDecisionsSummary, &args));
             });
         });
     }
@@ -562,6 +582,7 @@ impl LumenarkApp {
         ui: &mut egui::Ui,
         review: &mut SimilarReview,
     ) -> Option<(usize, usize)> {
+        let localization = self.localization.clone();
         let step = STRIP_CELL.x + GAP;
         let (shown_group, shown_member) = review.shown;
         let scrolls = std::mem::take(&mut review.scrolls);
@@ -599,13 +620,16 @@ impl LumenarkApp {
                     let is_bright = member.choice != Some(Choice::Skip);
                     paint_cell(ui, rect, texture, is_shown, is_bright);
                     let (text, color) = if is_kept {
-                        ("Stays", Color32::WHITE)
+                        (
+                            localization.text(MessageId::LibrarySimilarStays),
+                            Color32::WHITE,
+                        )
                     } else {
-                        member.badge()
+                        member.badge(&localization)
                     };
                     let corner = rect.left_bottom() + vec2(4.0, -4.0);
                     let painter = ui.painter_at(rect);
-                    paint_badge(&painter, corner, Align2::LEFT_BOTTOM, text, color);
+                    paint_badge(&painter, corner, Align2::LEFT_BOTTOM, &text, color);
                     if response.on_hover_text(file).clicked() && !is_kept {
                         clicked = Some((shown_group, position));
                     }
@@ -617,6 +641,7 @@ impl LumenarkApp {
 
     /// Render the photo that stays next to another one of the group.
     fn ui_similar_photos(&mut self, ui: &mut egui::Ui, review: &mut SimilarReview) {
+        let localization = self.localization.clone();
         let ids = [review.kept_id(), review.other_id()];
         let images = ids.map(|id| self.library.library.image(id).cloned());
         let [Some(kept), Some(other)] = images else {
@@ -627,7 +652,7 @@ impl LumenarkApp {
             if !image.format.is_video() {
                 let start = |path| Background::start(ui.ctx(), self.loading_work(path));
                 let source = (image.path.clone(), Some(image.id));
-                side.load(&source, self.catalog.as_ref(), start);
+                side.load_localized(&source, self.catalog.as_ref(), start, &localization);
             }
         }
 
@@ -638,41 +663,59 @@ impl LumenarkApp {
         let facts_height = 6.0 * (facts_row(ui) + FACTS_SPACING) + GAP;
         let height = (area.height() - facts_height).max(80.0);
         let facts = [
-            similar_facts(&kept, &review.kept),
-            similar_facts(&other, &review.other),
+            similar_facts(&kept, &review.kept, &localization),
+            similar_facts(&other, &review.other, &localization),
         ];
         let sides = [
             (left, &kept, &mut review.kept, &mut self.preview_before),
             (right, &other, &mut review.other, &mut self.compare_preview),
         ];
         for (index, (area, image, side, preview)) in sides.into_iter().enumerate() {
-            let placeholder = Placeholder {
-                title: ["Stays", "Similar"][index],
+            let title = localization.text(if index == 0 {
+                MessageId::LibrarySimilarStays
+            } else {
+                MessageId::LibrarySimilarSimilar
+            });
+            let note = localization.text(MessageId::LibrarySimilarVideo);
+            let placeholder = LocalizedPlaceholder {
+                id: ["Stays", "Similar"][index],
+                title,
                 texture: self.library.thumbnails.get(image.id),
-                note: "Video",
+                note,
             };
             let photo = Rect::from_min_size(area.min, vec2(area.width(), height));
-            ui_compared_side(ui, photo, side, preview, &self.renderer, &placeholder);
+            ui_compared_side_localized(
+                ui,
+                photo,
+                side,
+                preview,
+                &self.renderer,
+                &placeholder,
+                &localization,
+            );
             let below = area.with_min_y(photo.bottom() + GAP);
             ui.scope_builder(egui::UiBuilder::new().max_rect(below), |ui| {
                 let id = ["kept_facts", "similar_facts"][index];
-                facts[index].ui(ui, id, &facts[1 - index]);
+                facts[index].ui_localized(ui, id, &facts[1 - index], &localization);
             });
         }
         review.synchronize();
     }
 
     fn ui_similar_question(&mut self, ctx: &egui::Context, question: Question) {
+        let localization = self.localization.clone();
         let Some(review) = &mut self.similar.review else {
             return;
         };
         let decisions = review.decisions();
-        let count = decisions.len();
-        let plural = if count == 1 { "" } else { "s" };
+        let args = MessageArgs::new().with("count", decisions.len());
         if question == Question::Discard {
-            let title = format!("Close without applying {count} choice{plural}?");
-            let text = "All photos stay as they are.";
-            let Some(is_confirmed) = ui_confirm(ctx, &title, text, "Close") else {
+            let title = localization.format(MessageId::LibrarySimilarCloseQuestion, &args);
+            let text = localization.text(MessageId::LibrarySimilarCloseText);
+            let accept = localization.text(MessageId::ActionClose);
+            let Some(is_confirmed) =
+                ui_confirm_localized(ctx, &localization, &title, &text, &accept)
+            else {
                 return;
             };
             review.question = None;
@@ -686,27 +729,37 @@ impl LumenarkApp {
             review.question = None;
             return self.apply_similar(&decisions, false);
         }
-        let title = format!("Apply {count} choice{plural}?");
-        let text = question_text(&decisions);
+        let title = localization.format(MessageId::LibrarySimilarApplyQuestion, &args);
+        let text = {
+            let args = decision_args(&decisions);
+            localization.format(MessageId::LibrarySimilarQuestionText, &args)
+        };
+        let accept = localization.text(MessageId::ActionApply);
         let trashes_files = &mut review.trashes_files;
-        let answer = ui_confirm_with(ctx, &title, &text, "Apply", |ui| {
+        let answer = ui_confirm_with_localized(ctx, &localization, &title, &text, &accept, |ui| {
             if decisions.removed.is_empty() {
-                ui.label("You can undo this until you close Lumenark.");
+                ui.label(localization.text(MessageId::LibrarySimilarUndoHint));
                 return;
             }
             ui.add_space(4.0);
-            ui.radio_value(trashes_files, false, "Keep the removed files on disk")
-                .on_hover_text("You can undo this until you close Lumenark");
-            ui.radio_value(trashes_files, true, "Move the removed files to the trash");
+            ui.radio_value(
+                trashes_files,
+                false,
+                localization.text(MessageId::LibrarySimilarKeepFiles),
+            )
+            .on_hover_text(localization.text(MessageId::LibrarySimilarUndoHoverHint));
+            ui.radio_value(
+                trashes_files,
+                true,
+                localization.text(MessageId::LibrarySimilarTrashFiles),
+            );
             if *trashes_files {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
-                    "⚠ Originals, XMP sidecars, and JPEG files of RAW photos leave their folders. \
-                     You cannot undo this, and earlier changes of the library cannot be undone \
-                     afterwards either",
+                    localization.text(MessageId::LibrarySimilarTrashWarning),
                 );
             } else {
-                ui.weak("You can undo this until you close Lumenark.");
+                ui.weak(localization.text(MessageId::LibrarySimilarUndoHint));
             }
         });
         let Some(is_confirmed) = answer else {
@@ -723,13 +776,13 @@ impl LumenarkApp {
         let is_reading = (self.similar.review.as_ref())
             .is_some_and(|review| review.kept.is_loading() || review.other.is_loading());
         if trashes_files && is_reading {
-            return self.show_status("Wait until both photos are loaded, then try again");
+            return self.show_message(MessageId::StatusSimilarWaitLoaded, &MessageArgs::new());
         }
         if trashes_files && !self.may_trash_files() {
             return;
         }
         if let Err(e) = self.save_edits() {
-            return self.show_error("Nothing changed, because saving the edits failed", &e);
+            return self.show_service_error(MessageId::ErrorSimilarSaveEdits, &e);
         }
 
         let Decisions {
@@ -748,7 +801,8 @@ impl LumenarkApp {
             let Some(gone) = result else { return };
             self.forget_removed_photos(&gone);
             self.reload_changed_files(&kept);
-            self.show_status(format!("Similar photos: {}", applied_text(decisions)));
+            let args = decision_args(decisions);
+            self.show_message(MessageId::StatusSimilarApplied, &args);
         }
         if trashes_files {
             let ids = self.library.library.with_copies(removed);
@@ -771,24 +825,11 @@ impl LumenarkApp {
     }
 }
 
-fn applied_text(decisions: &Decisions) -> String {
-    let counts = [
-        ("replaced", decisions.replaced.len()),
-        ("removed", decisions.removed.len()),
-        ("kept", decisions.kept_count()),
-    ];
-    let parts = counts.iter().filter(|(_, count)| *count > 0);
-    let parts: Vec<_> = parts
-        .map(|(name, count)| format!("{count} {name}"))
-        .collect();
-    parts.join(", ")
-}
-
-fn similar_facts(image: &ImageRef, side: &Side) -> Facts {
+fn similar_facts(image: &ImageRef, side: &Side, localization: &Localizer) -> Facts {
     let session = side.session().filter(|s| s.image_ref().id == image.id);
     let edits = session.map(|session| {
         let is_edited = !ImageSession::graph(session).is_unedited();
-        edits_text(image, is_edited)
+        edits_text_localized(image, is_edited, localization)
     });
     let size = file_size(&image.path);
     Facts::new(Some(image), &image.path, size, edits.unwrap_or_default())
@@ -798,59 +839,67 @@ fn similar_facts(image: &ImageRef, side: &Side) -> Facts {
 fn ui_top(
     ui: &mut egui::Ui,
     review: &SimilarReview,
+    localization: &Localizer,
     shows_kept: &mut bool,
 ) -> (bool, Option<(usize, usize)>) {
     let (mut closes, mut next) = (false, None);
     ui.horizontal(|ui| {
-        let help = "Back to all photos (Esc)";
-        closes = ui.button("All photos").on_hover_text(help).clicked();
+        let help = localization.text(MessageId::LibrarySimilarAllPhotosHint);
+        closes = ui
+            .button(localization.text(MessageId::LibrarySimilarAllPhotos))
+            .on_hover_text(help)
+            .clicked();
         ui.separator();
         for (name, help, is_next) in [
-            ("⏴", "Previous photo (left arrow key)", false),
-            ("⏵", "Next photo (right arrow key)", true),
+            ("⏴", MessageId::LibraryPreviousPhoto, false),
+            ("⏵", MessageId::LibraryNextPhoto, true),
         ] {
             let target = review.neighbor(is_next);
             let button = ui.add_enabled(target.is_some(), egui::Button::new(name));
-            if button.on_hover_text(help).clicked() {
+            if button.on_hover_text(localization.text(help)).clicked() {
                 next = target;
             }
         }
         let (group, member) = review.shown;
         let members = &review.group().members;
-        ui.label(format!(
-            "Group {} of {}, {}",
-            group + 1,
-            review.groups.len(),
-            photo_count(members.len())
-        ));
+        let args = MessageArgs::new()
+            .with("group", group + 1)
+            .with("groups", review.groups.len())
+            .with("count", members.len());
+        ui.label(localization.format(MessageId::LibrarySimilarGroupOf, &args));
         ui.separator();
         // Files with the same content are next to each other, but there can be several contents.
         let is_same =
             members[member].has_same_content && members.iter().all(|m| m.has_same_content);
-        ui.strong(if is_same && members.len() == 2 {
-            "The files are identical"
+        let text = if is_same && members.len() == 2 {
+            localization.text(MessageId::LibrarySimilarIdentical)
         } else {
-            "They look similar. This can be a copy, or another photo of the same subject"
-        });
+            localization.text(MessageId::LibrarySimilarLookAlike)
+        };
+        ui.strong(text);
         if review.left_out > 0 {
-            let text = format!("Show {} kept before…", review.left_out);
-            let hint = "Search again, with similar photos that you wanted to keep";
+            let args = MessageArgs::new().with("count", review.left_out);
+            let text = localization.format(MessageId::LibrarySimilarShowKeptButton, &args);
+            let hint = localization.text(MessageId::LibrarySimilarShowKeptHint);
             let has_choices = review.decisions().len() > 0;
             *shows_kept = ui
                 .add_enabled(!has_choices, egui::Button::new(text))
                 .on_hover_text(hint)
-                .on_disabled_hover_text("Apply your choices first")
+                .on_disabled_hover_text(localization.text(MessageId::LibrarySimilarApplyFirst))
                 .clicked();
         }
         let left_out = review.missing + review.failed.len();
         if left_out > 0 {
-            let text = format!("Not compared: {}", photo_count(left_out));
+            let args = MessageArgs::new().with("count", left_out);
+            let text = localization.format(MessageId::LibrarySimilarNotCompared, &args);
             ui.colored_label(ui.visuals().warn_fg_color, text)
                 .on_hover_ui(|ui| {
                     if review.missing > 0 {
-                        ui.label(format!("Files that are missing: {}", review.missing));
+                        let args = MessageArgs::new().with("count", review.missing);
+                        ui.label(localization.format(MessageId::LibrarySimilarMissingFiles, &args));
                     }
-                    ui_files(ui, "Not read", &review.failed);
+                    let title = localization.text(MessageId::LibrarySimilarNotRead);
+                    ui_files(ui, &title, &review.failed, localization);
                 });
         }
     });
@@ -886,6 +935,12 @@ mod tests {
 
     fn id(review: &SimilarReview, group: usize, member: usize) -> ImageId {
         review.groups[group].members[member].id
+    }
+
+    fn applied_text(decisions: &Decisions) -> String {
+        let localization = Localizer::bootstrap();
+        let args = decision_args(decisions);
+        localization.format(MessageId::StatusSimilarApplied, &args)
     }
 
     #[test]
@@ -924,7 +979,10 @@ mod tests {
             kept: Vec::new(),
         };
         assert_eq!(review.decisions(), expected);
-        assert_eq!(applied_text(&expected), "1 replaced, 2 removed");
+        assert_eq!(
+            applied_text(&expected),
+            "Similar photos: 1 replaced, 2 removed"
+        );
         assert!(!review.may_close());
 
         // The photo that stays is never removed.
@@ -950,7 +1008,10 @@ mod tests {
         };
         let decisions = review.decisions();
         assert_eq!(decisions.kept, [kept(vec![ids(0, 0), ids(0, 2)])]);
-        assert_eq!(applied_text(&decisions), "1 removed, 1 kept");
+        assert_eq!(
+            applied_text(&decisions),
+            "Similar photos: 1 removed, 1 kept"
+        );
         let all = kept(vec![ids(0, 0), ids(0, 2), ids(0, 3)]);
 
         review.groups[0].keep_all();

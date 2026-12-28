@@ -1,7 +1,9 @@
 //! The layout of the grid, and what is painted on photos.
 
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Vec2, pos2, vec2};
-use lumenark_core::{ColorLabel, MissingCodec};
+use lumenark_core::{ColorLabel, MissingCodec, MissingCodecKind};
+
+use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 
 /// Space between photos in the grid.
 const GAP: f32 = 8.0;
@@ -60,19 +62,25 @@ pub(crate) fn paint_texture(
     painter.image(texture.id(), photo, whole, tint);
 }
 
+/// Legacy English "No preview" for call sites outside the Library migration
+/// (Import and Export); they keep this signature until they migrate.
 pub(crate) fn paint_no_preview(painter: &egui::Painter, area: Rect, color: Color32) {
-    let font = FontId::proportional(12.0);
-    painter.text(
-        area.center(),
-        Align2::CENTER_CENTER,
-        "No preview",
-        font,
-        color,
-    );
+    paint_no_preview_text(painter, area, color, "No preview");
 }
 
-/// Paint the sign that the codec of a photo is missing: a puzzle piece with the name of the
-/// format, and the recovery hint on hover. `id` separates the hover from the photo around it.
+/// Paint the sign that there is no preview, with the given text.
+pub(crate) fn paint_no_preview_text(
+    painter: &egui::Painter,
+    area: Rect,
+    color: Color32,
+    text: &str,
+) {
+    let font = FontId::proportional(12.0);
+    painter.text(area.center(), Align2::CENTER_CENTER, text, font, color);
+}
+
+/// Paint the sign that the codec of a photo is missing, with its legacy raw hint.
+/// Callers outside this increment retain this wrapper until their own migration.
 pub(crate) fn paint_missing_codec(
     ui: &egui::Ui,
     painter: &egui::Painter,
@@ -80,6 +88,56 @@ pub(crate) fn paint_missing_codec(
     color: Color32,
     id: egui::Id,
     missing: &MissingCodec,
+) {
+    paint_missing_codec_with_hint(ui, painter, area, color, id, missing, &missing.hint);
+}
+
+/// Paint the missing-codec sign with recovery guidance in the active catalog.
+pub(crate) fn paint_missing_codec_localized(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    area: Rect,
+    color: Color32,
+    id: egui::Id,
+    missing: &MissingCodec,
+    localization: &Localizer,
+) {
+    let hint = missing_codec_hint(missing, localization);
+    paint_missing_codec_with_hint(ui, painter, area, color, id, missing, &hint);
+}
+
+/// Format app-owned recovery guidance from stable domain data, never by matching its English text.
+fn missing_codec_hint(missing: &MissingCodec, localization: &Localizer) -> String {
+    let id = match missing.kind {
+        MissingCodecKind::HeicDecode => MessageId::LibraryMissingCodecHeic,
+        MissingCodecKind::AvifDecode => MessageId::LibraryMissingCodecAvif,
+        MissingCodecKind::JxlDecode => MessageId::LibraryMissingCodecJxl,
+        MissingCodecKind::WebpDecode => MessageId::LibraryMissingCodecWebpDecode,
+        MissingCodecKind::WebpExport => MessageId::LibraryMissingCodecWebpExport,
+        MissingCodecKind::Custom => {
+            let args = MessageArgs::new().with(TECHNICAL_DETAILS, missing.hint.as_str());
+            return localization.format(MessageId::TechnicalDetails, &args);
+        }
+    };
+    let os = match std::env::consts::OS {
+        "linux" => "linux",
+        "windows" => "windows",
+        "macos" => "macos",
+        _ => "other",
+    };
+    let args = MessageArgs::new().with("os", os);
+    localization.format(id, &args)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_missing_codec_with_hint(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    area: Rect,
+    color: Color32,
+    id: egui::Id,
+    missing: &MissingCodec,
+    hint: &str,
 ) {
     let center = area.center();
     let side = (area.width().min(area.height()) * 0.3).clamp(16.0, 42.0);
@@ -105,7 +163,7 @@ pub(crate) fn paint_missing_codec(
         pos2(body.right() + knob, body.bottom()),
     );
     ui.interact(icon.union(text), id, egui::Sense::hover())
-        .on_hover_text(&missing.hint);
+        .on_hover_text(hint);
 }
 
 /// Paint the sign for playing on top of the picture of a video, or instead of it.
@@ -150,5 +208,100 @@ pub(crate) fn label_color(label: ColorLabel) -> Color32 {
         ColorLabel::Blue => Color32::from_rgb(75, 130, 225),
         ColorLabel::Purple => Color32::from_rgb(145, 95, 215),
         ColorLabel::Magenta => Color32::from_rgb(215, 85, 175),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lumenark_core::{CodecOperation, ImageFormat};
+
+    use super::*;
+
+    #[test]
+    fn missing_codec_guidance_preserves_the_exact_english_text() {
+        let localization = Localizer::bootstrap();
+        let heic = match std::env::consts::OS {
+            "linux" => {
+                "HEIC photos need libheif with a decoder for HEVC. On Fedora, install libheif-freeworld from RPM Fusion; on Ubuntu and Debian, libheif1 and libheif-plugin-libde265. Then restart the app"
+            }
+            "windows" => {
+                "HEIC photos need “HEIF Image Extensions” and “HEVC Video Extensions” from the Microsoft Store. Then restart the app"
+            }
+            "macos" => "HEIC photos need a system HEVC decoder. Then restart the app",
+            _ => "HEIC photos cannot be opened on this system",
+        };
+        let avif = if cfg!(target_os = "linux") {
+            "AVIF photos need libheif with an AV1 decoder. Install libheif and its AV1 decoder plugin (package names differ by distribution). Then restart the app"
+        } else {
+            "AVIF photos need libheif with an AV1 decoder installed. Then restart the app"
+        };
+        let jxl = if cfg!(target_os = "linux") {
+            "JPEG XL photos need libjxl. On Fedora, install libjxl; on Ubuntu and Debian, libjxl0.7 or libjxl0.11. Then restart the app"
+        } else {
+            "JPEG XL photos need libjxl. Install the JPEG XL library for your operating system, for example with Homebrew on macOS. Then restart the app"
+        };
+        let webp = if cfg!(target_os = "linux") {
+            "WebP photos need libwebp. On Fedora, install libwebp; on Ubuntu and Debian, libwebp7. Then restart the app"
+        } else {
+            "WebP photos need libwebp. Install the WebP library for your operating system, for example with Homebrew on macOS. Then restart the app"
+        };
+        let webp_export = if cfg!(target_os = "linux") {
+            "WebP export needs libwebp and libwebpmux. On Fedora, install libwebp; on Ubuntu and Debian, libwebp7 and libwebpmux3. Then restart the app"
+        } else {
+            "WebP export needs libwebp and libwebpmux. Install both WebP libraries for your operating system, for example with Homebrew on macOS. Then restart the app"
+        };
+        let cases = [
+            (
+                ImageFormat::Heic,
+                CodecOperation::Open,
+                MissingCodecKind::HeicDecode,
+                heic,
+            ),
+            (
+                ImageFormat::Avif,
+                CodecOperation::Open,
+                MissingCodecKind::AvifDecode,
+                avif,
+            ),
+            (
+                ImageFormat::Jxl,
+                CodecOperation::Open,
+                MissingCodecKind::JxlDecode,
+                jxl,
+            ),
+            (
+                ImageFormat::Webp,
+                CodecOperation::Open,
+                MissingCodecKind::WebpDecode,
+                webp,
+            ),
+            (
+                ImageFormat::Webp,
+                CodecOperation::Export,
+                MissingCodecKind::WebpExport,
+                webp_export,
+            ),
+        ];
+        for (format, operation, kind, expected) in cases {
+            let missing =
+                MissingCodec::new(format, operation, "provider", "raw hint").with_kind(kind);
+            assert_eq!(missing_codec_hint(&missing, &localization), expected);
+        }
+    }
+
+    #[test]
+    fn custom_codec_guidance_remains_labeled_technical_details() {
+        let localization = Localizer::bootstrap();
+        let missing = MissingCodec::new(
+            ImageFormat::Avif,
+            CodecOperation::Open,
+            "provider",
+            "raw diagnostic",
+        );
+        assert_eq!(missing.kind, MissingCodecKind::Custom);
+        assert_eq!(
+            missing_codec_hint(&missing, &localization),
+            "Technical details: raw diagnostic"
+        );
     }
 }

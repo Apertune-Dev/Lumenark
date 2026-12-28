@@ -20,7 +20,7 @@ use crate::import::presets::NewPhotoChoice;
 use crate::import::ui_files;
 use crate::import::view::{FolderChoice, import_service_error, ui_folder_field_localized};
 use crate::library::sidebar::NodeTree;
-use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage};
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
 use crate::toggle::ToggleUi;
 
 /// Choices that are suggested the next time.
@@ -523,11 +523,13 @@ impl LumenarkApp {
                 error,
                 localization.format(MessageId::ImportWatchNotImported, &args),
             )
-            .on_hover_ui(|ui| ui_files(ui, &title, &running.failed));
+            .on_hover_ui(|ui| ui_files(ui, &title, &running.failed, localization));
         }
         if let Some(problem) = &running.problem {
+            let args = MessageArgs::new().with(TECHNICAL_DETAILS, problem.as_str());
+            let hover = localization.format(MessageId::TechnicalDetails, &args);
             ui.colored_label(error, localization.text(MessageId::ImportWatchUnavailable))
-                .on_hover_text(problem);
+                .on_hover_text(hover);
         }
         let name = running
             .folder

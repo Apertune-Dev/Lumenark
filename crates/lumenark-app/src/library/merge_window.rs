@@ -11,7 +11,8 @@ use lumenark_services::{
 };
 
 use crate::app::{LumenarkApp, Module};
-use crate::library::view::{LibraryView, PhotoAction, photo_count};
+use crate::library::view::{LibraryView, PhotoAction};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi as _;
 
@@ -23,10 +24,11 @@ pub(crate) enum MergeKind {
 }
 
 impl MergeKind {
-    const fn name(self) -> &'static str {
+    /// The stable app-side key for the merge-kind select messages.
+    const fn key(self) -> &'static str {
         match self {
-            Self::Hdr => "HDR",
-            Self::Panorama => "a panorama",
+            Self::Hdr => "hdr",
+            Self::Panorama => "panorama",
         }
     }
 
@@ -70,20 +72,21 @@ impl PhotoMerge {
 }
 
 /// Why these photos cannot be merged, as far as the library knows.
-fn problem(kind: MergeKind, photos: &[ImageRef]) -> Option<String> {
+fn problem(kind: MergeKind, photos: &[ImageRef], localization: &Localizer) -> Option<String> {
     let camera = |photo: &ImageRef| {
         let camera = photo.camera.as_ref();
         camera.and_then(|camera| camera.model.clone())
     };
     if photos.iter().any(|photo| !photo.format.is_raw()) {
-        Some("Only RAW photos can be merged".into())
+        Some(localization.text(MessageId::LibraryMergeProblemRawOnly))
     } else if photos.len() > kind.most() {
-        Some(format!("Select at most {} photos", kind.most()))
+        let args = MessageArgs::new().with("max", kind.most());
+        Some(localization.format(MessageId::LibraryMergeProblemTooMany, &args))
     } else if photos
         .iter()
         .any(|photo| camera(photo) != camera(&photos[0]))
     {
-        Some("The photos are from different cameras".into())
+        Some(localization.text(MessageId::LibraryMergeProblemCameras))
     } else {
         None
     }
@@ -95,20 +98,23 @@ impl LibraryView {
         &self,
         ui: &mut egui::Ui,
         ids: &[ImageId],
+        localization: &Localizer,
         action: &mut Option<PhotoAction>,
     ) {
         if ids.len() < 2 {
             return;
         }
-        let hint = "Makes one photo from RAW photos of the same scene with different exposures. It has details in \
-                    bright and dark parts, and can be edited like a RAW photo";
-        if ui.button("Merge to HDR…").on_hover_text(hint).clicked() {
+        let hint = localization.text(MessageId::LibraryMergeToHdrHint);
+        if ui
+            .button(localization.text(MessageId::LibraryMergeToHdr))
+            .on_hover_text(hint)
+            .clicked()
+        {
             *action = Some(PhotoAction::Merge(MergeKind::Hdr));
         }
-        let hint =
-            "Makes one wide photo from RAW photos that overlap. It can be edited like a RAW photo";
+        let hint = localization.text(MessageId::LibraryMergeToPanoramaHint);
         if ui
-            .button("Merge to Panorama…")
+            .button(localization.text(MessageId::LibraryMergeToPanorama))
             .on_hover_text(hint)
             .clicked()
         {
@@ -120,7 +126,7 @@ impl LibraryView {
 impl LumenarkApp {
     pub(crate) fn ask_to_merge(&mut self, kind: MergeKind, ids: &[ImageId]) {
         if self.merge.is_running() {
-            return self.show_status("Wait until the other photos are merged");
+            return self.show_message(MessageId::StatusMergeWait, &MessageArgs::new());
         }
         let library = &self.library.library;
         let mut photos: Vec<ImageRef> = ids
@@ -132,7 +138,7 @@ impl LumenarkApp {
         photos.sort_by(|a, b| a.path.cmp(&b.path));
         photos.dedup_by(|a, b| a.path == b.path);
         if photos.len() < 2 {
-            return self.show_status("Select at least two different photos");
+            return self.show_message(MessageId::StatusMergeSelectTwo, &MessageArgs::new());
         }
         self.merge.asks = Some((kind, photos));
     }
@@ -142,29 +148,37 @@ impl LumenarkApp {
             return;
         };
         let kind = *kind;
+        let localization = self.localization.clone();
         let (mut is_confirmed, mut is_done) = (false, false);
         let modal = egui::Modal::new(egui::Id::unique("merge photos")).show(ctx, |ui| {
             ui.set_width(400.0);
-            ui.heading(format!(
-                "Merge {} to {}",
-                photo_count(photos.len()),
-                kind.name()
-            ));
+            let args = MessageArgs::new()
+                .with("count", photos.len())
+                .with("kind", kind.key());
+            ui.heading(localization.format(MessageId::LibraryMergeTitle, &args));
             match kind {
-                MergeKind::Hdr => ui_hdr_options(ui, &mut self.merge.hdr),
-                MergeKind::Panorama => ui_panorama_options(ui, &mut self.merge.panorama),
+                MergeKind::Hdr => ui_hdr_options(ui, &mut self.merge.hdr, &localization),
+                MergeKind::Panorama => {
+                    ui_panorama_options(ui, &mut self.merge.panorama, &localization)
+                }
             }
             ui.add_space(8.0);
-            ui.weak("It is saved as a DNG file next to the photos. They stay as they are.");
-            let problem = problem(kind, photos);
+            ui.weak(localization.text(MessageId::LibraryMergeSavedAs));
+            let problem = problem(kind, photos, &localization);
             if let Some(problem) = &problem {
                 ui.colored_label(ui.visuals().error_fg_color, problem);
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let button = ui.add_enabled(problem.is_none(), egui::Button::new("Merge"));
+                let button = ui.add_enabled(
+                    problem.is_none(),
+                    egui::Button::new(localization.text(MessageId::ActionMerge)),
+                );
                 is_confirmed = button.clicked();
-                is_done = is_confirmed || ui.button("Cancel").clicked();
+                is_done = is_confirmed
+                    || ui
+                        .button(localization.text(MessageId::DialogCancel))
+                        .clicked();
             });
         });
         if (is_done || modal.should_close())
@@ -186,7 +200,7 @@ impl LumenarkApp {
             MergeKind::Panorama => merge_photos_to_panorama(&path, &photos, panorama, &progress),
         };
         self.tasks.run(ctx, work, TaskResult::Merged);
-        self.show_status("Merging photos…");
+        self.show_message(MessageId::StatusMerging, &MessageArgs::new());
     }
 
     pub(crate) fn finish_merging(&mut self, result: Result<MergedPhoto, TaskError>) {
@@ -194,9 +208,9 @@ impl LumenarkApp {
         let merged = match result {
             Ok(merged) => merged,
             Err(_) if progress.is_some_and(|progress| progress.is_cancelled()) => {
-                return self.show_status("Merging was stopped");
+                return self.show_message(MessageId::StatusMergingStopped, &MessageArgs::new());
             }
-            Err(e) => return self.show_error("Failed to merge the photos", e.as_ref()),
+            Err(e) => return self.show_task_error(MessageId::ErrorMerge, e.as_ref()),
         };
         self.refresh_catalog_info();
         self.reload_library();
@@ -204,7 +218,14 @@ impl LumenarkApp {
         if self.module == Module::Library && self.library.visible.contains(&merged.id) {
             self.library.select_photo(merged.id);
         }
-        self.show_status(merged_text(&merged));
+        let name = merged
+            .path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let args = merged_args(&name, merged.not_aligned.len());
+        self.show_message(MessageId::StatusMerged, &args);
     }
 
     /// Render the progress in the status bar.
@@ -212,73 +233,87 @@ impl LumenarkApp {
         let Some(progress) = &self.merge.running else {
             return;
         };
+        let localization = self.localization.clone();
         if progress.is_cancelled() {
-            ui.label("Stopping…");
-        } else if ui.small_button("Stop").clicked() {
+            ui.label(localization.text(MessageId::LibraryStopping));
+        } else if ui
+            .small_button(localization.text(MessageId::ActionStop))
+            .clicked()
+        {
             progress.cancel();
         }
         let bar = egui::ProgressBar::new(progress.done())
             .desired_width(160.0)
-            .text("Merging photos");
+            .text(localization.text(MessageId::LibraryMergeProgress));
         ui.add(bar);
         ui.ctx().request_repaint_after(Duration::from_millis(200));
     }
 }
 
-fn ui_hdr_options(ui: &mut egui::Ui, options: &mut HdrOptions) {
-    ui.label(
-        "The new photo looks like the one with the middle exposure, but keeps details in bright and dark \
-         parts. In Develop, lower Exposure and raise Shadows to show them.",
-    );
+fn ui_hdr_options(ui: &mut egui::Ui, options: &mut HdrOptions, localization: &Localizer) {
+    ui.label(localization.text(MessageId::LibraryHdrDescription));
     ui.add_space(8.0);
-    ui.toggle(&mut options.align, "Align photos")
-        .on_hover_text("For photos that were taken without a tripod");
-    ui.toggle(&mut options.remove_movement, "Remove movement")
-        .on_hover_text("Uses only one photo where something moved, for example people or leaves");
+    ui.toggle(
+        &mut options.align,
+        localization.text(MessageId::LibraryHdrAlign),
+    )
+    .on_hover_text(localization.text(MessageId::LibraryHdrAlignHint));
+    ui.toggle(
+        &mut options.remove_movement,
+        localization.text(MessageId::LibraryHdrRemoveMovement),
+    )
+    .on_hover_text(localization.text(MessageId::LibraryHdrRemoveMovementHint));
 }
 
-fn ui_panorama_options(ui: &mut egui::Ui, options: &mut PanoramaOptions) {
-    ui.label(
-        "The photos must overlap, best by a third, and be taken from the same place. Their order does not matter.",
-    );
+fn ui_panorama_options(ui: &mut egui::Ui, options: &mut PanoramaOptions, localization: &Localizer) {
+    ui.label(localization.text(MessageId::LibraryPanoramaDescription));
     ui.add_space(8.0);
+    let name = |projection: Projection| {
+        let args = MessageArgs::new().with("projection", projection_key(projection));
+        localization.format(MessageId::LibraryProjectionName, &args)
+    };
+    let hint = |projection: Projection| {
+        let args = MessageArgs::new().with("projection", projection_key(projection));
+        localization.format(MessageId::LibraryProjectionHint, &args)
+    };
     ui.horizontal(|ui| {
-        ui.label("Projection");
+        ui.label(localization.text(MessageId::LibraryProjection));
         egui::ComboBox::from_id_salt("projection")
-            .selected_text(options.projection.name())
+            .selected_text(name(options.projection))
             .show_ui(ui, |ui| {
                 for projection in Projection::ALL {
-                    ui.selectable_value(&mut options.projection, projection, projection.name())
-                        .on_hover_text(projection_hint(projection));
+                    ui.selectable_value(&mut options.projection, projection, name(projection))
+                        .on_hover_text(hint(projection));
                 }
             });
     });
-    ui.weak(projection_hint(options.projection));
-    ui.toggle(&mut options.crop, "Crop empty edges")
-        .on_hover_text(
-            "The edges of a panorama are not straight. Without this, the parts around it are black",
-        );
+    ui.weak(hint(options.projection));
+    ui.toggle(
+        &mut options.crop,
+        localization.text(MessageId::LibraryPanoramaCrop),
+    )
+    .on_hover_text(localization.text(MessageId::LibraryPanoramaCropHint));
 }
 
-const fn projection_hint(projection: Projection) -> &'static str {
+/// The stable app-side key for the projection select messages.
+const fn projection_key(projection: Projection) -> &'static str {
     match projection {
-        Projection::Automatic => "Chooses the projection by how much the photos show",
-        Projection::Perspective => "All straight lines stay straight. For narrow views",
-        Projection::Cylinder => "Upright lines stay straight. For wide views",
-        Projection::Sphere => "For views that are wide and high, up to all around",
+        Projection::Automatic => "automatic",
+        Projection::Perspective => "perspective",
+        Projection::Cylinder => "cylinder",
+        Projection::Sphere => "sphere",
     }
 }
 
-fn merged_text(merged: &MergedPhoto) -> String {
-    let name = merged.path.file_name().unwrap_or_default();
-    let mut text = format!("Merged to {}", name.to_string_lossy());
-    if !merged.not_aligned.is_empty() {
-        text += &format!(
-            ". {} could not be aligned",
-            photo_count(merged.not_aligned.len())
-        );
-    }
-    text
+/// The arguments of the merged-photo status. `name` is the raw file name.
+fn merged_args<'a>(name: &'a str, not_aligned: usize) -> MessageArgs<'a> {
+    MessageArgs::new()
+        .with("name", name)
+        .with(
+            "not-aligned-kind",
+            if not_aligned == 0 { "zero" } else { "nonzero" },
+        )
+        .with("not-aligned", not_aligned)
 }
 
 #[cfg(test)]
@@ -298,8 +333,9 @@ mod tests {
 
     #[test]
     fn test_problems_that_the_library_knows() {
+        let localization = Localizer::bootstrap();
         let raw = |camera| photo("a.dng", ImageFormat::Dng, camera);
-        let problem = |photos: &[ImageRef]| problem(MergeKind::Hdr, photos);
+        let problem = |photos: &[ImageRef]| problem(MergeKind::Hdr, photos, &localization);
         assert_eq!(problem(&[raw("A"), raw("A")]), None);
         assert!(problem(&[raw("A"), raw("B")]).unwrap().contains("cameras"));
         let jpeg = photo("a.jpg", ImageFormat::Jpeg, "A");
@@ -307,19 +343,36 @@ mod tests {
         let many = vec![raw("A"); 10];
         assert!(problem(&many).unwrap().contains("at most 9"));
         // A panorama can have more.
-        assert_eq!(super::problem(MergeKind::Panorama, &many), None);
+        assert_eq!(
+            super::problem(MergeKind::Panorama, &many, &localization),
+            None
+        );
     }
 
     #[test]
     fn test_tells_what_was_not_aligned() {
+        let localization = Localizer::bootstrap();
         let mut merged = MergedPhoto {
             id: ImageId::new(),
             path: "/photos/a-HDR.dng".into(),
             not_aligned: Vec::new(),
         };
-        assert_eq!(merged_text(&merged), "Merged to a-HDR.dng");
+        let text = |merged: &MergedPhoto| {
+            let name = merged
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let args = merged_args(&name, merged.not_aligned.len());
+            localization.format(MessageId::StatusMerged, &args)
+        };
+        assert_eq!(text(&merged), "Merged to a-HDR.dng");
         merged.not_aligned.push("/photos/b.dng".into());
         let expected = "Merged to a-HDR.dng. 1 photo could not be aligned";
-        assert_eq!(merged_text(&merged), expected);
+        assert_eq!(text(&merged), expected);
+        merged.not_aligned.push("/photos/c.dng".into());
+        let expected = "Merged to a-HDR.dng. 2 photos could not be aligned";
+        assert_eq!(text(&merged), expected);
     }
 }

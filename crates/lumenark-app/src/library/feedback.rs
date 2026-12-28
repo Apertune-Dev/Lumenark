@@ -16,7 +16,8 @@ use lumenark_services::{FeedbackNews, HubError, ReceivedFeedback};
 use uuid::Uuid;
 
 use crate::app::LumenarkApp;
-use crate::library::view::{LibraryView, label_color, photo_count};
+use crate::library::view::{LibraryView, label_color};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::settings::hub_settings::to_hub_error;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -120,7 +121,7 @@ fn is_due(is_told: bool, asked: Option<Duration>, is_in_front: bool) -> bool {
 
 impl LibraryView {
     /// Render a line about photos with new feedback, if there are any.
-    pub(crate) fn ui_feedback_filter(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn ui_feedback_filter(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
         let library = &self.library;
         let new = self.feedback.new.keys().copied();
         let new: HashSet<_> = new.filter(|id| library.image(*id).is_some()).collect();
@@ -129,11 +130,12 @@ impl LibraryView {
             return;
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!(
-                "New feedback from galleries: {}",
-                photo_count(new.len())
-            ));
-            if ui.selectable_label(is_on, "Show only these").clicked() {
+            let args = MessageArgs::new().with("count", new.len());
+            ui.label(localization.format(MessageId::LibraryFeedbackNew, &args));
+            if ui
+                .selectable_label(is_on, localization.text(MessageId::LibraryShowOnlyThese))
+                .clicked()
+            {
                 self.feedback.filter = (!is_on).then_some(new);
                 if !is_on {
                     // They can be anywhere.
@@ -215,7 +217,7 @@ impl LumenarkApp {
             FeedbackResult::Received(Ok(received)) => self.receive_feedback(received),
             FeedbackResult::Received(Err(e)) => {
                 self.library.feedback.wait_until = Some(Instant::now() + RETRY);
-                self.show_error("Failed to ask for the feedback of galleries", e.as_ref());
+                self.show_task_error(MessageId::ErrorFeedbackAsk, e.as_ref());
             }
             FeedbackResult::Hidden {
                 id,
@@ -225,22 +227,27 @@ impl LumenarkApp {
                 let catalog = self.catalog.as_ref();
                 let stored = catalog.map(|catalog| catalog.set_feedback_hidden(id, is_hidden));
                 if let Some(Err(e)) = stored {
-                    self.show_error("Failed to store a change", &e);
+                    self.show_message_error(MessageId::ErrorFeedbackStore, &e);
                 }
                 self.reload_shown_feedback();
                 self.galleries.check();
-                self.show_status(if is_hidden {
-                    "Visitors do not see it any more"
+                let id = if is_hidden {
+                    MessageId::StatusFeedbackHidden
                 } else {
-                    "Visitors see it again"
-                });
+                    MessageId::StatusFeedbackShown
+                };
+                self.show_message(id, &MessageArgs::new());
             }
             FeedbackResult::Hidden { result: Err(e), .. } => {
-                let e = match to_hub_error(e) {
-                    HubError::NotFound => HubError::Refused("The Hub does not know it".into()),
-                    e => e,
-                };
-                self.show_error("Failed to change what visitors see", &e);
+                let e = to_hub_error(e);
+                if e == HubError::NotFound {
+                    self.show_message(
+                        MessageId::ErrorFeedbackChangeVisibleNotFound,
+                        &MessageArgs::new(),
+                    );
+                } else {
+                    self.show_message_error(MessageId::ErrorFeedbackChangeVisible, &e);
+                }
                 self.follow_lost_access(&e);
             }
         }
@@ -262,9 +269,12 @@ impl LumenarkApp {
         };
         match received.store(catalog) {
             Ok(0) => {}
-            Ok(1) => self.show_status("One new comment or rating in your galleries"),
-            Ok(new) => self.show_status(format!("{new} new comments or ratings in your galleries")),
-            Err(e) => self.show_error("Failed to store the feedback of a gallery", &e),
+            Ok(1) => self.show_message(MessageId::StatusFeedbackOneNew, &MessageArgs::new()),
+            Ok(new) => {
+                let args = MessageArgs::new().with("count", new);
+                self.show_message(MessageId::StatusFeedbackNew, &args);
+            }
+            Err(e) => self.show_message_error(MessageId::ErrorFeedbackStoreGallery, &e),
         }
         self.load_new_feedback();
         self.reload_shown_feedback();
@@ -288,7 +298,7 @@ impl LumenarkApp {
         };
         match catalog.photos_with_new_feedback() {
             Ok(new) => self.library.feedback.new = new,
-            Err(e) => self.show_error("Failed to read the feedback of galleries", &e),
+            Err(e) => self.show_message_error(MessageId::ErrorFeedbackRead, &e),
         }
     }
 
@@ -308,7 +318,7 @@ impl LumenarkApp {
             return;
         };
         let feedback = catalog.feedback(photo).unwrap_or_else(|e| {
-            self.show_error("Failed to read the feedback of galleries", &e);
+            self.show_message_error(MessageId::ErrorFeedbackRead, &e);
             Vec::new()
         });
         let unseen = feedback.iter().filter(|one| one.is_new);
@@ -359,7 +369,7 @@ impl LumenarkApp {
         }
         let catalog = self.catalog.as_ref();
         if let Some(Err(e)) = catalog.map(|catalog| catalog.mark_feedback_seen(&new)) {
-            self.show_error("Failed to store what you have seen", &e);
+            self.show_message_error(MessageId::ErrorFeedbackStoreSeen, &e);
         }
         self.load_new_feedback();
     }
@@ -388,7 +398,7 @@ impl LumenarkApp {
     fn hide_feedback(&mut self, ctx: &egui::Context, id: Uuid, is_hidden: bool) {
         if self.library.feedback.is_busy {
             // An answer that is on its way does not know the change.
-            self.show_status("Lumenark is asking the Hub. Try again in a moment");
+            self.show_message(MessageId::StatusFeedbackBusy, &MessageArgs::new());
             return;
         }
         let shown = self.library.feedback.shown.iter();
@@ -398,7 +408,7 @@ impl LumenarkApp {
         };
         let kind = entry.feedback.value.kind();
         let Some(Ok(hub)) = self.hub_connection() else {
-            self.show_status("Connect to the Hub first, in Settings on the page Collaboration");
+            self.show_message(MessageId::StatusFeedbackConnectHub, &MessageArgs::new());
             return;
         };
         self.library.feedback.is_busy = true;
@@ -420,6 +430,7 @@ impl LumenarkApp {
 
     /// Render the stars and color marks of visitors.
     pub(crate) fn ui_visitor_ratings(&mut self, ui: &mut egui::Ui, photo: ImageId) {
+        let localization = self.localization.clone();
         let entries = self.feedback_of(photo);
         let is_rating =
             |entry: &&VisitorEntry| !matches!(entry.feedback.value, FeedbackValue::Comment(_));
@@ -435,9 +446,14 @@ impl LumenarkApp {
         let mut seen = Vec::new();
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.weak("From galleries");
+            ui.weak(localization.text(MessageId::LibraryFeedbackFromGalleries));
             if let Some((average, count)) = average_rating(&entries) {
-                ui.weak(format!("★ {average:.1} from {count} visitors"));
+                // The average keeps its exact one-decimal format as raw text.
+                let average = format!("{average:.1}");
+                let args = MessageArgs::new()
+                    .with("average", average.as_str())
+                    .with("count", count);
+                ui.weak(localization.format(MessageId::LibraryFeedbackAverage, &args));
             }
         });
         for entry in entries {
@@ -461,23 +477,26 @@ impl LumenarkApp {
                     // The buttons stay in place, no matter how long the name is.
                     let right = egui::Layout::right_to_left(egui::Align::Center);
                     ui.with_layout(right, |ui| {
-                        if let Some(chosen) = entry.ui_hide(ui) {
+                        if let Some(chosen) = entry.ui_hide(ui, &localization) {
                             action = Some(chosen);
                         }
                         if !entry.feedback.is_hidden {
-                            let button = egui::Button::new("Use").small();
+                            let button =
+                                egui::Button::new(localization.text(MessageId::ActionUse)).small();
                             if ui
                                 .add_enabled(!is_used, button)
-                                .on_hover_text("Give the photo the same yourself")
-                                .on_disabled_hover_text("The photo has the same from you")
+                                .on_hover_text(localization.text(MessageId::LibraryFeedbackUseHint))
+                                .on_disabled_hover_text(
+                                    localization.text(MessageId::LibraryFeedbackUsedHint),
+                                )
                                 .clicked()
                             {
                                 action = Some(used);
                             }
                         }
-                        entry.ui_new(ui);
+                        entry.ui_new(ui, &localization);
                         let left = egui::Layout::left_to_right(egui::Align::Center);
-                        ui.with_layout(left, |ui| entry.ui_author(ui));
+                        ui.with_layout(left, |ui| entry.ui_author(ui, &localization));
                     });
                 });
                 if ui.is_rect_visible(row.response.rect) {
@@ -494,19 +513,21 @@ impl LumenarkApp {
 
 impl VisitorEntry {
     /// Render who said it, and where.
-    pub fn ui_author(&self, ui: &mut egui::Ui) {
+    pub fn ui_author(&self, ui: &mut egui::Ui, localization: &Localizer) {
         let feedback = &self.feedback;
+        let fallback = localization.text(MessageId::LibraryFeedbackVisitor);
         let author = if feedback.author.is_empty() {
-            "Visitor"
+            fallback.as_str()
         } else {
-            &feedback.author
+            feedback.author.as_str()
         };
-        let time = feedback.time.format("%Y-%m-%d %H:%M UTC");
+        let time = feedback.time.format("%Y-%m-%d %H:%M UTC").to_string();
+        let args = MessageArgs::new()
+            .with("author", author)
+            .with("gallery", self.gallery.as_str())
+            .with("time", time.as_str());
         ui.add(egui::Label::new(self.text(author).strong()).truncate())
-            .on_hover_text(format!(
-                "“{author}”, a visitor of the gallery “{}”, {time}",
-                self.gallery
-            ));
+            .on_hover_text(localization.format(MessageId::LibraryFeedbackAuthorHint, &args));
     }
 
     /// Text that is crossed out if visitors do not see it.
@@ -519,32 +540,39 @@ impl VisitorEntry {
         }
     }
 
-    pub fn ui_new(&self, ui: &mut egui::Ui) {
+    pub fn ui_new(&self, ui: &mut egui::Ui, localization: &Localizer) {
         if self.feedback.is_new {
-            ui.label(RichText::new("New").color(ui.visuals().selection.bg_fill));
+            let badge = localization.text(MessageId::LibraryFeedbackNewBadge);
+            ui.label(RichText::new(badge).color(ui.visuals().selection.bg_fill));
         }
     }
 
     /// Render the gallery that a comment is from.
-    pub fn ui_gallery(&self, ui: &mut egui::Ui) {
-        ui.add(
-            egui::Label::new(RichText::new(format!("Gallery “{}”", self.gallery)).weak()).wrap(),
-        );
+    pub fn ui_gallery(&self, ui: &mut egui::Ui, localization: &Localizer) {
+        let args = MessageArgs::new().with("gallery", self.gallery.as_str());
+        let gallery = localization.format(MessageId::LibraryFeedbackGallery, &args);
+        ui.add(egui::Label::new(RichText::new(gallery).weak()).wrap());
     }
 
     /// Render the button for hiding it, or for showing it again.
-    pub fn ui_hide(&self, ui: &mut egui::Ui) -> Option<FeedbackAction> {
+    pub fn ui_hide(&self, ui: &mut egui::Ui, localization: &Localizer) -> Option<FeedbackAction> {
         let is_hidden = self.feedback.is_hidden;
         if !self.can_hide {
             if is_hidden {
-                ui.weak("Hidden");
+                ui.weak(localization.text(MessageId::LibraryFeedbackHidden));
             }
             return None;
         }
         let (text, hint) = if is_hidden {
-            ("Show again", "All visitors of the gallery see it again")
+            (
+                localization.text(MessageId::ActionShowAgain),
+                localization.text(MessageId::LibraryFeedbackShowAgainHint),
+            )
         } else {
-            ("Hide", "No visitor of the gallery sees it any more")
+            (
+                localization.text(MessageId::ActionHide),
+                localization.text(MessageId::LibraryFeedbackHideHint),
+            )
         };
         let button = ui.small_button(text).on_hover_text(hint);
         let action = FeedbackAction::SetHidden(self.feedback.id, !is_hidden);

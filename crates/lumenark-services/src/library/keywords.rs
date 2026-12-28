@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use lumenark_catalog::{Catalog, TreeKind};
 use lumenark_core::{ImageId, KeywordId};
 
-use super::Library;
 use super::changes::{keyword_changes, node_changes, photos_in, photos_without, remove};
+use super::{Library, LibraryStepKind};
 use crate::error::ServiceError;
 
 /// The final keyword and any hierarchy levels created by one path operation.
@@ -97,8 +97,8 @@ impl Library {
         ids: &[ImageId],
         has_step: &mut bool,
     ) -> Result<KeywordId, ServiceError> {
-        let name = "Adding a keyword";
-        let (id, is_new) = self.find_or_create_keyword(catalog, (None, path), name, *has_step)?;
+        let kind = LibraryStepKind::AddKeyword;
+        let (id, is_new) = self.find_or_create_keyword(catalog, (None, path), kind, *has_step)?;
         *has_step |= is_new;
         *has_step |= self.link_keyword(catalog, id, ids, *has_step)?;
         Ok(id)
@@ -111,8 +111,8 @@ impl Library {
         parent: Option<KeywordId>,
         path: &str,
     ) -> Result<KeywordId, ServiceError> {
-        let name = "Creating a keyword";
-        let (id, _) = self.find_or_create_keyword(catalog, (parent, path), name, false)?;
+        let kind = LibraryStepKind::CreateKeyword;
+        let (id, _) = self.find_or_create_keyword(catalog, (parent, path), kind, false)?;
         Ok(id)
     }
 
@@ -121,14 +121,14 @@ impl Library {
         &mut self,
         catalog: &Catalog,
         (parent, path): (Option<KeywordId>, &str),
-        name: &'static str,
+        kind: LibraryStepKind,
         joins_last: bool,
     ) -> Result<(KeywordId, bool), ServiceError> {
         let before = catalog.tree_nodes(TreeKind::Keywords)?;
         let id = catalog.create_keyword(parent, path)?;
         self.keywords = catalog.keywords()?;
         let changes = node_changes(catalog, TreeKind::Keywords, before)?;
-        let is_new = self.steps.record(catalog, name, changes, joins_last);
+        let is_new = self.steps.record(catalog, kind, changes, joins_last);
         Ok((id, is_new))
     }
 
@@ -156,7 +156,7 @@ impl Library {
         let changes = keyword_changes([(id, images)], true);
         let is_step = self
             .steps
-            .record(catalog, "Adding a keyword", changes, joins_last);
+            .record(catalog, LibraryStepKind::AddKeyword, changes, joins_last);
         Ok(is_step)
     }
 
@@ -173,7 +173,7 @@ impl Library {
         remove(&mut self.keyword_contents, &keywords, ids);
         let changes = keyword_changes(images, false);
         self.steps
-            .record(catalog, "Removing a keyword", changes, false);
+            .record(catalog, LibraryStepKind::RemoveKeyword, changes, false);
         Ok(())
     }
 
@@ -183,7 +183,7 @@ impl Library {
         id: KeywordId,
         name: &str,
     ) -> Result<(), ServiceError> {
-        self.change_keywords(catalog, "Renaming a keyword", || {
+        self.change_keywords(catalog, LibraryStepKind::RenameKeyword, || {
             catalog.rename_keyword(id, name)
         })
     }
@@ -194,7 +194,7 @@ impl Library {
         id: KeywordId,
         parent: Option<KeywordId>,
     ) -> Result<(), ServiceError> {
-        self.change_keywords(catalog, "Moving a keyword", || {
+        self.change_keywords(catalog, LibraryStepKind::MoveKeyword, || {
             catalog.move_keyword(id, parent)
         })
     }
@@ -206,13 +206,15 @@ impl Library {
         from: KeywordId,
         into: KeywordId,
     ) -> Result<(), ServiceError> {
-        self.change_keywords(catalog, "Merging keywords", || {
+        self.change_keywords(catalog, LibraryStepKind::MergeKeywords, || {
             catalog.merge_keyword(from, into)
         })
     }
 
     /// Delete a keyword and all keywords inside of it. The photos stay.
     pub fn delete_keyword(&mut self, catalog: &Catalog, id: KeywordId) -> Result<(), ServiceError> {
-        self.change_keywords(catalog, "Deleting a keyword", || catalog.delete_keyword(id))
+        self.change_keywords(catalog, LibraryStepKind::DeleteKeyword, || {
+            catalog.delete_keyword(id)
+        })
     }
 }

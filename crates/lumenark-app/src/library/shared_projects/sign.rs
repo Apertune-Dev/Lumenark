@@ -5,7 +5,7 @@ use eframe::egui::{self, Color32, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use lumenark_catalog::{SharedCounts, SharedProject};
 use lumenark_services::{ProjectState, WatchStatus};
 
-use crate::library::view::photo_count;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 
 pub(crate) const SIGN_SIZE: Vec2 = vec2(20.0, 14.0);
 
@@ -21,59 +21,68 @@ pub(crate) enum Sign {
 }
 
 impl Sign {
-    fn name(self) -> &'static str {
+    /// The message of the accessible name of the sign.
+    fn name_id(self) -> MessageId {
         match self {
-            Self::Synced => "Shared, synced",
-            Self::Busy => "Shared, syncing",
-            Self::Off => "Shared, offline",
-            Self::Attention => "Shared, needs attention",
+            Self::Synced => MessageId::LibrarySignSynced,
+            Self::Busy => MessageId::LibrarySignBusy,
+            Self::Off => MessageId::LibrarySignOff,
+            Self::Attention => MessageId::LibrarySignAttention,
         }
     }
 }
 
-fn things(count: usize) -> String {
-    match count {
-        1 => "One change".into(),
-        count => format!("{count} changes"),
-    }
-}
-
-/// `status` is `None` while the Hub is off.
+/// `status` is `None` while the Hub is off. Problems are raw service texts.
 pub(super) fn sign_of(
     project: &SharedProject,
     counts: SharedCounts,
     status: Option<&WatchStatus>,
+    localization: &Localizer,
 ) -> (Sign, String) {
     if project.has_ended {
-        let text = "You have no access to this project any more. It stays on this computer until you \
-                    delete it";
-        return (Sign::Attention, text.into());
+        return (
+            Sign::Attention,
+            localization.text(MessageId::LibrarySignEnded),
+        );
     }
     if counts.conflicts > 0 {
         let text = match counts.conflicts {
-            1 => "You and somebody else changed the same value. Click to decide".into(),
-            count => format!("You and others changed the same {count} values. Click to decide"),
+            1 => localization.text(MessageId::LibrarySignConflictOne),
+            count => {
+                let args = MessageArgs::new().with("count", count);
+                localization.format(MessageId::LibrarySignConflicts, &args)
+            }
         };
         return (Sign::Attention, text);
     }
     if counts.refused > 0 {
-        let text = format!(
-            "The Hub did not accept {}",
-            things(counts.refused).to_lowercase()
-        );
+        let args = MessageArgs::new().with("count", counts.refused);
+        let text = localization.format(MessageId::LibrarySignRefused, &args);
         return (Sign::Attention, text);
     }
     if counts.too_new > 0 {
-        let text = "Somebody edited photos with a newer version of Lumenark. Update it to see them";
-        return (Sign::Attention, text.into());
+        return (
+            Sign::Attention,
+            localization.text(MessageId::LibrarySignTooNew),
+        );
     }
-    let waiting = match counts.waiting {
-        0 => String::new(),
-        1 => ". One photo or folder waits for being sent".into(),
-        count => format!(". {count} photos or folders wait for being sent"),
+    // The suffix about photos or folders that wait for being sent.
+    let (waiting_kind, waiting) = match counts.waiting {
+        0 => ("zero", 0),
+        1 => ("one", 1),
+        count => ("many", count),
+    };
+    let with_waiting = |id: MessageId, problem: Option<&str>| {
+        let mut args = MessageArgs::new()
+            .with("waiting-kind", waiting_kind)
+            .with("waiting", waiting);
+        if let Some(problem) = problem {
+            args = args.with("problem", problem);
+        }
+        localization.format(id, &args)
     };
     let Some(status) = status else {
-        let text = format!("The Lumenark Hub is off, or this project is on another one{waiting}");
+        let text = with_waiting(MessageId::LibrarySignHubOff, None);
         return (Sign::Off, text);
     };
     if let Some(problem) = &status.problem {
@@ -82,31 +91,44 @@ pub(super) fn sign_of(
         } else {
             Sign::Off
         };
-        return (sign, format!("{problem}{waiting}"));
+        let problem = problem.to_string();
+        let text = with_waiting(MessageId::LibrarySignProblem, Some(&problem));
+        return (sign, text);
     }
     if let Some(problem) = &status.file_problem {
-        return (Sign::Attention, format!("{problem}{waiting}"));
+        let text = with_waiting(MessageId::LibrarySignProblem, Some(problem));
+        return (Sign::Attention, text);
     }
     if let Some(problem) = status.trash_problems.get(&project.id) {
-        let text = format!("Somebody removed photos for everyone, but {problem}");
+        let args = MessageArgs::new().with("problem", problem.as_str());
+        let text = localization.format(MessageId::LibrarySignTrashProblem, &args);
         return (Sign::Attention, text);
     }
     match status.projects.get(&project.id) {
-        Some(ProjectState::Failed(problem)) => (Sign::Attention, format!("{problem}{waiting}")),
+        Some(ProjectState::Failed(problem)) => {
+            let text = with_waiting(MessageId::LibrarySignProblem, Some(problem));
+            (Sign::Attention, text)
+        }
         Some(ProjectState::Synced) if counts.waiting == 0 && counts.files > 0 => {
-            let photos = photo_count(counts.files);
-            let text = format!("Shared. Waiting for the files of {photos} from another computer");
+            let args = MessageArgs::new().with("count", counts.files);
+            let text = localization.format(MessageId::LibrarySignWaitingFiles, &args);
             (Sign::Busy, text)
         }
         Some(ProjectState::Synced) if counts.waiting == 0 => {
             let time = project
                 .synced_at
                 .map(|time| time.with_timezone(&chrono::Local));
-            let time = time.map(|time| time.format(", last at %Y-%m-%d %H:%M").to_string());
-            let time = time.unwrap_or_default();
-            (Sign::Synced, format!("Shared. Everything is synced{time}"))
+            let time = time.map(|time| time.format("%Y-%m-%d %H:%M").to_string());
+            let args = MessageArgs::new()
+                .with("time-kind", if time.is_some() { "nonzero" } else { "zero" })
+                .with("time", time.as_deref().unwrap_or(""));
+            let text = localization.format(MessageId::LibrarySignSyncedTime, &args);
+            (Sign::Synced, text)
         }
-        _ => (Sign::Busy, format!("Shared. Syncing{waiting}")),
+        _ => {
+            let text = with_waiting(MessageId::LibrarySignSyncing, None);
+            (Sign::Busy, text)
+        }
     }
 }
 
@@ -118,6 +140,7 @@ pub(crate) fn ui_sign(
     id: egui::Id,
     (sign, text): (Sign, &str),
     [color, background]: [Color32; 2],
+    localization: &Localizer,
 ) -> egui::Response {
     let response = ui.interact(rect, id, Sense::click());
     let painter = ui.painter_at(rect.expand(1.0));
@@ -148,7 +171,10 @@ pub(crate) fn ui_sign(
             painter.circle_filled(place(10.0, 11.3), 1.2, background);
         }
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, sign.name()));
+    response.widget_info(|| {
+        let name = localization.text(sign.name_id());
+        egui::WidgetInfo::labeled(egui::Role::Button, true, name)
+    });
     response.on_hover_text(text)
 }
 
@@ -162,6 +188,7 @@ mod tests {
 
     #[test]
     fn test_signs() {
+        let localization = Localizer::bootstrap();
         let project = SharedProject {
             id: Uuid::new_v4(),
             server: "https://hub.example.com".into(),
@@ -173,7 +200,9 @@ mod tests {
             has_ended: false,
             synced_at: None,
         };
-        let sign = |counts, status: Option<&WatchStatus>| sign_of(&project, counts, status).0;
+        let sign = |counts, status: Option<&WatchStatus>| {
+            sign_of(&project, counts, status, &localization).0
+        };
         let none = SharedCounts::default();
         let mut status = WatchStatus::default();
         assert_eq!(sign(none, None), Sign::Off);
@@ -183,7 +212,7 @@ mod tests {
         let waiting = SharedCounts { waiting: 2, ..none };
         assert_eq!(sign(waiting, Some(&status)), Sign::Busy);
         assert!(
-            sign_of(&project, waiting, None)
+            sign_of(&project, waiting, None, &localization)
                 .1
                 .contains("2 photos or folders")
         );
@@ -208,6 +237,9 @@ mod tests {
             has_ended: true,
             ..project.clone()
         };
-        assert_eq!(sign_of(&ended, none, None).0, Sign::Attention);
+        assert_eq!(
+            sign_of(&ended, none, None, &localization).0,
+            Sign::Attention
+        );
     }
 }

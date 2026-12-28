@@ -257,7 +257,7 @@ impl LumenarkApp {
                         ui.separator();
                     }
                     let title = localization.text(MessageId::ImportHistoryUnreadable);
-                    ui_files(ui, &title, &history.unreadable);
+                    ui_files(ui, &title, &history.unreadable, localization);
                 });
         });
         self.import.history.is_open = is_open;
@@ -459,13 +459,53 @@ mod tests {
         assert_eq!(entries[0].summary_language, "en");
         assert_eq!(entries[1].summary(&localization), "Import stopped: 0 added");
 
-        let german_source = "# lumenark: tag = de\n\
-             # lumenark: autonym = Deutsch\n\
-             # lumenark: script = Latn\n\
-             # lumenark: direction = ltr\n\
-             # lumenark: origin = ai-assisted\n\
-             # lumenark: review = unreviewed\n\
-             # lumenark: technical = validated\n";
+        let german_source = r#"# lumenark: tag = de
+# lumenark: autonym = Deutsch
+# lumenark: script = Latn
+# lumenark: direction = ltr
+# lumenark: origin = ai-assisted
+# lumenark: review = unreviewed
+# lumenark: technical = validated
+
+import-summary = { $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { $failed } fehlgeschlagen{ "; " }
+}{ $state ->
+    [pending] Import nicht gestartet
+    [running] Import läuft
+    [interrupted] Import unterbrochen
+    [failed] Import fehlgeschlagen
+    [cancelled] Import angehalten
+   *[completed] Import abgeschlossen
+}: { $added } hinzugefügt{ $combined-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $combined } JPEG mit RAW kombiniert
+}{ $duplicates-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $duplicates } bereits in der Bibliothek
+}{ $found-again-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $found-again } wiedergefunden
+}{ $replaced-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $replaced } ersetzt
+}{ $with-sidecar-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $with-sidecar } mit XMP-Sidecar
+}{ $unsupported-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $unsupported } in anderen Formaten übersprungen
+}{ $not-removed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $not-removed } nicht von der Quelle entfernt
+}{ $developed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $developed } mit fremden Develop-Zuordnungen
+}{ $left-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $left } übrig
+}
+"#;
         let catalog =
             |tag: &'static str, autonym: &'static str, origin: Origin, source: &'static str| {
                 let review = match origin {
@@ -500,7 +540,7 @@ mod tests {
         let german = Localizer::load(&registry, app_message_registry(), &["de"]);
         assert_eq!(
             entries[0].summary(&german),
-            "Import finished: 0 added, 1 failed"
+            "1 fehlgeschlagen; Import abgeschlossen: 0 hinzugefügt"
         );
         assert_eq!(entries[0].summary_language, "de");
 

@@ -13,6 +13,7 @@ use lumenark_services::{load_preview, preview_path};
 use super::{SharedProjects, SharedResult};
 use crate::app::{LumenarkApp, shared_files_path};
 use crate::library::view::{LibraryView, paint_texture};
+use crate::localization::MessageId;
 use crate::tasks::{TaskError, TaskResult};
 use crate::theme;
 
@@ -24,31 +25,31 @@ pub(super) struct LargePreview {
     texture: Option<egui::TextureHandle>,
 }
 
-/// What the user should know about the file of such a photo, in short and in long.
-pub(super) fn describe(photo: &AwaitedPhoto) -> (&'static str, &'static str) {
+/// What the user should know about the file of such a photo, in short and in
+/// long, as message descriptors that are formatted where they are shown.
+pub(super) fn describe(photo: &AwaitedPhoto) -> (MessageId, MessageId) {
     if photo.is_video && !photo.gets_original {
-        let text = "This video is on another computer. Only previews of photos are shared in this \
-                    project";
-        return ("Not on this computer", text);
+        return (
+            MessageId::LibraryAwaitedVideoShort,
+            MessageId::LibraryAwaitedVideoLong,
+        );
     }
     match (photo.has_preview, photo.is_outdated, photo.gets_original) {
         (false, ..) => (
-            "File not here yet",
-            "The file is on another computer. It arrives when Lumenark is open there",
+            MessageId::LibraryAwaitedNoFileShort,
+            MessageId::LibraryAwaitedNoFileLong,
         ),
         (true, true, _) => (
-            "Waiting for a new preview",
-            "Somebody edited this photo after the preview was made. A new one arrives when Lumenark \
-             is open on a computer with the original",
+            MessageId::LibraryAwaitedOutdatedShort,
+            MessageId::LibraryAwaitedOutdatedLong,
         ),
         (true, false, true) => (
-            "Preview",
-            "The original is on its way. You can edit the photo when it is here",
+            MessageId::LibraryAwaitedPreviewShort,
+            MessageId::LibraryAwaitedPreviewOriginalLong,
         ),
         (true, false, false) => (
-            "Preview",
-            "Only previews are shared in this project. You can rate and describe the photo, but \
-             not edit it",
+            MessageId::LibraryAwaitedPreviewShort,
+            MessageId::LibraryAwaitedPreviewOnlyLong,
         ),
     }
 }
@@ -60,7 +61,7 @@ impl SharedProjects {
     }
 
     /// The note about the file of a photo, in short and in long. `None` if the original is here.
-    pub fn file_note(&self, photo: ImageId) -> Option<(&'static str, &'static str)> {
+    pub fn file_note(&self, photo: ImageId) -> Option<(MessageId, MessageId)> {
         self.awaited.get(&photo).map(describe)
     }
 
@@ -109,10 +110,11 @@ impl LumenarkApp {
         if let Some(texture) = texture.or_else(|| self.library.thumbnails.get(id)) {
             paint_texture(&painter, texture, area.shrink(8.0), Color32::WHITE);
         }
-        if let Some((_, text)) = shared.file_note(id) {
+        if let Some((_, long)) = shared.file_note(id) {
+            let text = self.localization.text(long);
             let color = theme::canvas_text_color(ui.ctx());
             let font = FontId::proportional(13.0);
-            let galley = painter.layout(text.into(), font, color, area.width() - 32.0);
+            let galley = painter.layout(text, font, color, area.width() - 32.0);
             let top = area.center_top() + egui::vec2(0.0, 12.0);
             let place = Align2::CENTER_TOP.anchor_size(top, galley.size());
             let background = theme::canvas_color(ui.ctx()).gamma_multiply(0.85);
@@ -198,18 +200,21 @@ mod tests {
 
     #[test]
     fn test_notes_about_files() {
+        let localization = crate::localization::Localizer::bootstrap();
         let photo = |has_preview, is_outdated, gets_original| {
             let mut photo = AwaitedPhoto::new(uuid::Uuid::nil(), uuid::Uuid::nil(), gets_original);
             (photo.has_preview, photo.is_outdated) = (has_preview, is_outdated);
             photo
         };
-        assert_eq!(describe(&photo(false, false, true)).0, "File not here yet");
-        assert!(describe(&photo(true, false, true)).1.contains("on its way"));
-        assert!(describe(&photo(true, false, false)).1.contains("not edit"));
+        let short = |photo: &AwaitedPhoto| localization.text(describe(photo).0);
+        let long = |photo: &AwaitedPhoto| localization.text(describe(photo).1);
+        assert_eq!(short(&photo(false, false, true)), "File not here yet");
+        assert!(long(&photo(true, false, true)).contains("on its way"));
+        assert!(long(&photo(true, false, false)).contains("not edit"));
         let outdated = photo(true, true, false);
-        assert_eq!(describe(&outdated).0, "Waiting for a new preview");
+        assert_eq!(short(&outdated), "Waiting for a new preview");
         let mut video = photo(false, false, false);
         video.is_video = true;
-        assert_eq!(describe(&video).0, "Not on this computer");
+        assert_eq!(short(&video), "Not on this computer");
     }
 }

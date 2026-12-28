@@ -7,9 +7,10 @@ use crate::app::LumenarkApp;
 use crate::library::sidebar::ui_drag_label;
 use crate::library::view::{
     DraggedPhotos, FOOTER, GridLayout, LibraryView, PhotoAction, REJECT_COLOR, label_color,
-    paint_badge, paint_missing_codec, paint_no_preview, paint_pair_badge, paint_texture,
-    paint_video, photo_count,
+    paint_badge, paint_missing_codec, paint_missing_codec_localized, paint_no_preview_text,
+    paint_pair_badge, paint_texture, paint_video, photo_count_localized,
 };
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::thumbnail_textures::ThumbnailFailure;
 
 impl LumenarkApp {
@@ -20,6 +21,7 @@ impl LumenarkApp {
             return;
         }
         let mut action = None;
+        let localization = self.localization.clone();
         let view = &mut self.library;
         let layout = GridLayout::new(ui.available_width(), view.cell_width, view.visible.len());
         view.columns = layout.columns;
@@ -39,33 +41,46 @@ impl LumenarkApp {
                 }
                 for index in layout.shown(viewport) {
                     shown.push(view.visible[index]);
-                    view.ui_photo(ui, index, layout.rect(origin, index), &mut action);
+                    view.ui_photo(
+                        ui,
+                        index,
+                        layout.rect(origin, index),
+                        &localization,
+                        &mut action,
+                    );
                 }
             });
         self.request_thumbnails(ui.ctx(), &shown);
-        ui_dragged_photos(ui.ctx());
+        ui_dragged_photos(ui.ctx(), &localization);
         if let Some(action) = action {
             self.apply_photo_action(ui.ctx(), action);
         }
     }
 
     fn ui_empty_grid(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() * 0.35);
             if self.catalog.is_none() {
-                ui.label("The library is not available. You can still open single photos.");
+                ui.label(localization.text(MessageId::LibraryNotAvailable));
                 ui.add_space(8.0);
-                if ui.button("Open photo…").clicked() {
+                if ui
+                    .button(localization.text(MessageId::LibraryOpenPhoto))
+                    .clicked()
+                {
                     self.open_with_dialog(ui.ctx());
                 }
             } else if self.library.filter.is_active() || self.library.shows_only_missing {
-                ui.label("No photo matches the filter.");
+                ui.label(localization.text(MessageId::LibraryNoMatch));
             } else if self.library.counts.all > 0 {
-                ui.label("No photos here. Drag some onto a folder to add them.");
+                ui.label(localization.text(MessageId::LibraryNoPhotosHere));
             } else {
-                ui.heading("Your library is empty");
+                ui.heading(localization.text(MessageId::LibraryEmpty));
                 ui.add_space(8.0);
-                if ui.button("Import photos…").clicked() {
+                if ui
+                    .button(localization.text(MessageId::LibraryImportPhotos))
+                    .clicked()
+                {
                     self.open_import_view(ui.ctx(), None);
                 }
             }
@@ -80,6 +95,7 @@ impl LibraryView {
         ui: &mut egui::Ui,
         index: usize,
         rect: Rect,
+        localization: &Localizer,
         action: &mut Option<PhotoAction>,
     ) {
         let id = self.visible[index];
@@ -96,7 +112,7 @@ impl LibraryView {
         let area = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - FOOTER));
         let area = area.shrink(4.0);
         let weak = visuals.weak_text_color();
-        self.paint_photo(ui, &painter, id, area, weak);
+        self.paint_photo_localized(ui, &painter, id, area, weak, localization);
 
         // Badges on top of the photo.
         let badge = |position, align, text: &str, color| {
@@ -108,7 +124,8 @@ impl LibraryView {
             Flag::None => {}
         }
         if image.variant > 0 {
-            let text = format!("Copy {}", image.variant);
+            let args = MessageArgs::new().with("variant", u64::from(image.variant));
+            let text = localization.format(MessageId::LibraryCopyBadge, &args);
             badge(area.right_top(), Align2::RIGHT_TOP, &text, Color32::WHITE);
         }
         if image.companion.is_some() {
@@ -117,15 +134,18 @@ impl LibraryView {
         let mut corner = area.right_bottom();
         let new = self.feedback.new_count(id);
         if new > 0 {
-            let text = format!("💬 {new} new");
+            let args = MessageArgs::new().with("count", new);
+            let text = localization.format(MessageId::LibraryNewFeedbackBadge, &args);
             let align = Align2::RIGHT_BOTTOM;
             let rect = paint_badge(&painter, corner, align, &text, highlight);
             corner.y = rect.top() - 2.0;
         }
         if self.is_missing(id) {
-            badge(corner, Align2::RIGHT_BOTTOM, "Missing", REJECT_COLOR);
-        } else if let Some((note, _)) = self.shared.file_note(id) {
-            badge(corner, Align2::RIGHT_BOTTOM, note, Color32::WHITE);
+            let text = localization.text(MessageId::LibraryMissing);
+            badge(corner, Align2::RIGHT_BOTTOM, &text, REJECT_COLOR);
+        } else if let Some((short, _)) = self.shared.file_note(id) {
+            let text = localization.text(short);
+            badge(corner, Align2::RIGHT_BOTTOM, &text, Color32::WHITE);
         }
 
         // The line below the photo.
@@ -164,10 +184,14 @@ impl LibraryView {
             painter.rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
         }
 
-        self.handle_photo_input(ui, &response, id, action);
+        self.handle_photo_input(ui, &response, id, localization, action);
     }
 
     /// Paint the thumbnail of a photo, as large as it fits.
+    ///
+    /// Legacy English "No preview" text; callers in the Library migration use
+    /// [`Self::paint_photo_localized`]. The signature stays for call sites
+    /// outside this increment (the Develop filmstrip).
     pub fn paint_photo(
         &self,
         ui: &egui::Ui,
@@ -175,6 +199,34 @@ impl LibraryView {
         id: ImageId,
         area: Rect,
         weak: Color32,
+    ) {
+        self.paint_photo_with_text(ui, painter, id, area, weak, "No preview", None);
+    }
+
+    /// Like [`Self::paint_photo`], with the "No preview" text in the active
+    /// catalog.
+    pub(crate) fn paint_photo_localized(
+        &self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        id: ImageId,
+        area: Rect,
+        weak: Color32,
+        localization: &Localizer,
+    ) {
+        let text = localization.text(MessageId::LibraryNoPreview);
+        self.paint_photo_with_text(ui, painter, id, area, weak, &text, Some(localization));
+    }
+
+    fn paint_photo_with_text(
+        &self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        id: ImageId,
+        area: Rect,
+        weak: Color32,
+        no_preview: &str,
+        localization: Option<&Localizer>,
     ) {
         if let Some(texture) = self.thumbnails.get(id) {
             let tint = match self.library.image(id).map(|image| image.flag) {
@@ -186,9 +238,23 @@ impl LibraryView {
             match self.thumbnails.failure(id) {
                 Some(ThumbnailFailure::MissingCodec(missing)) => {
                     let hover = ui.scope_id().with((id, "missing_codec"));
-                    paint_missing_codec(ui, painter, area, weak, hover, missing);
+                    if let Some(localization) = localization {
+                        paint_missing_codec_localized(
+                            ui,
+                            painter,
+                            area,
+                            weak,
+                            hover,
+                            missing,
+                            localization,
+                        );
+                    } else {
+                        paint_missing_codec(ui, painter, area, weak, hover, missing);
+                    }
                 }
-                Some(ThumbnailFailure::Failed) => paint_no_preview(painter, area, weak),
+                Some(ThumbnailFailure::Failed) => {
+                    paint_no_preview_text(painter, area, weak, no_preview);
+                }
                 None => {}
             }
         }
@@ -197,14 +263,14 @@ impl LibraryView {
         }
     }
 
-    /// What opening does.
-    pub(crate) fn open_hint(&self, id: ImageId) -> &'static str {
+    /// What opening does, as a message for the active catalog.
+    pub(crate) fn open_hint(&self, id: ImageId) -> MessageId {
         if self.is_video(id) {
-            "Play this video in the default player of the system"
+            MessageId::LibraryOpenHintVideo
         } else if self.shared.is_awaited(id) {
-            "Show the preview of this photo"
+            MessageId::LibraryOpenHintAwaited
         } else {
-            "Edit this photo"
+            MessageId::LibraryOpenHintEdit
         }
     }
 
@@ -213,6 +279,7 @@ impl LibraryView {
         ui: &egui::Ui,
         response: &egui::Response,
         id: ImageId,
+        localization: &Localizer,
         action: &mut Option<PhotoAction>,
     ) {
         if response.double_clicked() {
@@ -239,34 +306,48 @@ impl LibraryView {
         }
         response.context_menu(|ui| {
             let ids = self.selected();
-            let open = ui.button("Open");
-            if open.on_hover_text(self.open_hint(id)).clicked() {
+            let open = ui.button(localization.text(MessageId::LibraryOpen));
+            let hint = localization.text(self.open_hint(id));
+            if open.on_hover_text(hint).clicked() {
                 *action = Some(PhotoAction::Open);
             }
             if ids.iter().any(|id| !self.is_video(*id)) {
-                if ui.button("Export…").clicked() {
+                if ui
+                    .button(localization.text(MessageId::LibraryExport))
+                    .clicked()
+                {
                     *action = Some(PhotoAction::Export);
                 }
-                self.ui_merge_action(ui, &ids, action);
-                ui.menu_button("Edits", |ui| self.ui_edit_actions(ui, action));
+                self.ui_merge_action(ui, &ids, localization, action);
+                let edits = localization.text(MessageId::LibraryEditsMenu);
+                ui.menu_button(edits, |ui| self.ui_edit_actions(ui, action));
             }
-            ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));
-            self.ui_remove_from_folder(ui, action);
-            if ui.button("Change capture time…").clicked() {
+            let folders = localization.text(MessageId::LibraryFoldersMenu);
+            ui.menu_button(folders, |ui| {
+                self.ui_folder_choice(ui, &ids, localization, action);
+            });
+            self.ui_remove_from_folder(ui, localization, action);
+            if ui
+                .button(localization.text(MessageId::LibraryChangeCaptureTime))
+                .clicked()
+            {
                 *action = Some(PhotoAction::AskForTime);
             }
-            self.ui_missing_actions(ui, &ids, action);
-            crate::library::sidecar_writer::ui_sidecar_actions(ui, action);
-            self.ui_pair_actions(ui, &ids, action);
-            if ui.button("Remove from the library…").clicked() {
+            self.ui_missing_actions(ui, &ids, localization, action);
+            crate::library::sidecar_writer::ui_sidecar_actions(ui, localization, action);
+            self.ui_pair_actions(ui, &ids, localization, action);
+            if ui
+                .button(localization.text(MessageId::LibraryRemoveFromLibrary))
+                .clicked()
+            {
                 *action = Some(PhotoAction::AskToRemove);
             }
             ui.separator();
-            let warning = egui::RichText::new("⚠ Delete from disk…")
+            let warning = egui::RichText::new(localization.text(MessageId::LibraryDeleteFromDisk))
                 .color(ui.visuals().warn_fg_color);
             if ui
                 .button(warning)
-                .on_hover_text("Move originals, XMP sidecars, and RAW+JPEG companions to the OS trash. This is not catalog-only removal")
+                .on_hover_text(localization.text(MessageId::LibraryDeleteFromDiskHint))
                 .clicked()
             {
                 *action = Some(PhotoAction::AskToTrash);
@@ -283,8 +364,8 @@ impl LibraryView {
 }
 
 /// Show the number of dragged photos next to the pointer.
-fn ui_dragged_photos(ctx: &egui::Context) {
+fn ui_dragged_photos(ctx: &egui::Context, localization: &Localizer) {
     if let Some(photos) = egui::DragAndDrop::payload::<DraggedPhotos>(ctx) {
-        ui_drag_label(ctx, &photo_count(photos.0.len()));
+        ui_drag_label(ctx, &photo_count_localized(localization, photos.0.len()));
     }
 }

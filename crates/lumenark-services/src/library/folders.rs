@@ -3,10 +3,10 @@
 use lumenark_catalog::{Catalog, TreeKind};
 use lumenark_core::{Folder, FolderId, ImageId, Place, ProjectSettings, SmartRule};
 
-use super::Library;
 use super::changes::{
     differences, folder_changes, node_changes, photos_in, photos_without, remove,
 };
+use super::{Library, LibraryStepKind};
 use crate::error::ServiceError;
 
 impl Library {
@@ -32,7 +32,7 @@ impl Library {
         self.contents.entry(folder).or_default().extend(ids);
         let changes = folder_changes([(folder, images)], true);
         self.steps
-            .record(catalog, "Adding to a folder", changes, joins_last);
+            .record(catalog, LibraryStepKind::AddToFolder, changes, joins_last);
         Ok(())
     }
 
@@ -50,7 +50,7 @@ impl Library {
         remove(&mut self.contents, &folders, ids);
         let changes = folder_changes(images, false);
         self.steps
-            .record(catalog, "Removing from a folder", changes, false);
+            .record(catalog, LibraryStepKind::RemoveFromFolder, changes, false);
         Ok(())
     }
 
@@ -61,7 +61,7 @@ impl Library {
         parent: Option<FolderId>,
         name: &str,
     ) -> Result<FolderId, ServiceError> {
-        self.change_folders(catalog, "Creating a folder", || {
+        self.change_folders(catalog, LibraryStepKind::CreateFolder, || {
             catalog.create_folder(parent, name)
         })
     }
@@ -88,7 +88,7 @@ impl Library {
         rule: &SmartRule,
     ) -> Result<FolderId, ServiceError> {
         self.check_rule(rule)?;
-        self.change_folders(catalog, "Creating a smart folder", || {
+        self.change_folders(catalog, LibraryStepKind::CreateSmartFolder, || {
             catalog.create_smart_folder(None, name, rule)
         })
     }
@@ -99,7 +99,7 @@ impl Library {
         catalog: &Catalog,
         name: &str,
     ) -> Result<FolderId, ServiceError> {
-        self.change_folders(catalog, "Creating a project", || {
+        self.change_folders(catalog, LibraryStepKind::CreateProject, || {
             catalog.create_project(name)
         })
     }
@@ -128,7 +128,7 @@ impl Library {
         id: FolderId,
         settings: &ProjectSettings,
     ) -> Result<(), ServiceError> {
-        self.change_folders(catalog, "Project settings", || {
+        self.change_folders(catalog, LibraryStepKind::ProjectSettings, || {
             catalog.set_project_settings(id, settings)
         })
     }
@@ -168,7 +168,7 @@ impl Library {
         rule: &SmartRule,
     ) -> Result<(), ServiceError> {
         self.check_rule(rule)?;
-        self.change_folders(catalog, "Changing a smart folder", || {
+        self.change_folders(catalog, LibraryStepKind::ChangeSmartFolder, || {
             catalog.set_rule(id, rule)
         })
     }
@@ -187,7 +187,7 @@ impl Library {
         id: FolderId,
         parent: Option<FolderId>,
     ) -> Result<(), ServiceError> {
-        self.change_folders(catalog, "Moving a folder", || {
+        self.change_folders(catalog, LibraryStepKind::MoveFolder, || {
             catalog.move_folder(id, parent)
         })
     }
@@ -198,7 +198,7 @@ impl Library {
         id: FolderId,
         name: &str,
     ) -> Result<(), ServiceError> {
-        self.change_folders(catalog, "Renaming a folder", || {
+        self.change_folders(catalog, LibraryStepKind::RenameFolder, || {
             catalog.rename_folder(id, name)
         })
     }
@@ -215,7 +215,7 @@ impl Library {
         let mut changes = folder_changes(removed, false);
         changes.extend(node_changes(catalog, TreeKind::Folders, before)?);
         self.steps
-            .record(catalog, "Deleting a folder", changes, false);
+            .record(catalog, LibraryStepKind::DeleteFolder, changes, false);
         Ok(())
     }
 }

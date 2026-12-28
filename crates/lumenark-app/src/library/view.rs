@@ -22,8 +22,8 @@ use crate::library::merge_window::MergeKind;
 use crate::library::pairs::PairQuestion;
 use crate::library::shared_projects::SharedProjects;
 use crate::library::sidebar::{Node, NodeTree};
-use crate::library::view::loupe::NOT_FOR_VIDEOS;
 use crate::library::view::removing::retain_pending_removals;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::settings::custom_fields::CustomFieldEditor;
 use crate::settings::custom_templates::CustomTemplateEditor;
 use crate::tasks::{TaskError, TaskResult};
@@ -39,7 +39,8 @@ mod tests;
 
 pub(crate) use painting::{
     FOOTER, GridLayout, REJECT_COLOR, label_color, paint_badge, paint_missing_codec,
-    paint_no_preview, paint_pair_badge, paint_texture, paint_video,
+    paint_missing_codec_localized, paint_no_preview, paint_no_preview_text, paint_pair_badge,
+    paint_texture, paint_video,
 };
 
 /// Width of a photo in the grid at first.
@@ -442,7 +443,7 @@ impl LumenarkApp {
             && let Some(catalog) = &self.catalog
             && let Err(e) = self.library.reload(catalog)
         {
-            self.show_error("Failed to read the library", &e);
+            self.show_service_error(MessageId::ErrorLibraryRead, &e);
         }
     }
 
@@ -543,7 +544,7 @@ impl LumenarkApp {
         match result {
             Ok(value) => Some(value),
             Err(e) => {
-                self.show_error("Failed to change the library", &e);
+                self.show_service_error(MessageId::ErrorLibraryChange, &e);
                 None
             }
         }
@@ -559,7 +560,10 @@ impl LumenarkApp {
             return self.show_needs_original();
         }
         let path = image.path.clone();
-        self.show_status(format!("Opening {} in the video player…", image.filename));
+        // Owned, so the arguments do not borrow the library across the call.
+        let filename = image.filename.clone();
+        let args = MessageArgs::new().with("filename", filename.as_str());
+        self.show_message(MessageId::StatusOpeningVideo, &args);
         self.tasks.run(
             ctx,
             move || lumenark_services::play_video(&path),
@@ -598,7 +602,7 @@ impl LumenarkApp {
         if !action.works_with_videos() {
             ids = self.library.without_videos(ids);
             if ids.is_empty() {
-                return self.show_status(NOT_FOR_VIDEOS);
+                return self.show_message(MessageId::LibraryNotForVideos, &MessageArgs::new());
             }
             ids = self.library.with_originals(ids);
             if ids.is_empty() {
@@ -620,11 +624,12 @@ impl LumenarkApp {
                     Node::Keyword(id) => library.remove_keyword(catalog, id, &ids),
                 });
                 if result.is_some() {
-                    let what = match node {
-                        Node::Folder(_) => "Removed from the folder",
-                        Node::Keyword(_) => "Keyword removed",
+                    let id = match node {
+                        Node::Folder(_) => MessageId::StatusRemovedFromFolder,
+                        Node::Keyword(_) => MessageId::StatusKeywordRemoved,
                     };
-                    self.show_status(format!("{what}: {}", photo_count(ids.len())));
+                    let args = MessageArgs::new().with("count", ids.len());
+                    self.show_message(id, &args);
                 }
             }
             PhotoAction::AddKeyword(path) => {
@@ -673,16 +678,34 @@ impl LumenarkApp {
     }
 }
 
-pub(crate) fn photo_count(count: usize) -> String {
-    format!("{count} photo{}", if count == 1 { "" } else { "s" })
+/// A photo count in the active catalog.
+pub(crate) fn photo_count_localized(localization: &Localizer, count: usize) -> String {
+    let args = MessageArgs::new().with("count", count);
+    localization.format(MessageId::StatusPhotoCount, &args)
 }
 
-/// Like [`photo_count`], if `videos` of the files are not photos.
-pub(crate) fn file_count(count: usize, videos: usize) -> String {
-    let video_count = |count| format!("{count} {}", if count == 1 { "video" } else { "videos" });
+/// Like [`photo_count_localized`], if `videos` of the files are not photos.
+pub(crate) fn file_count_localized(
+    localization: &Localizer,
+    count: usize,
+    videos: usize,
+) -> String {
     match (count - videos, videos) {
-        (photos, 0) => photo_count(photos),
-        (0, videos) => video_count(videos),
-        (photos, videos) => format!("{} and {}", photo_count(photos), video_count(videos)),
+        (photos, 0) => photo_count_localized(localization, photos),
+        (0, videos) => {
+            let args = MessageArgs::new().with("count", videos);
+            localization.format(MessageId::StatusVideoCount, &args)
+        }
+        (photos, videos) => {
+            let args = MessageArgs::new()
+                .with("photos", photos)
+                .with("videos", videos);
+            localization.format(MessageId::StatusPhotoAndVideoCount, &args)
+        }
     }
+}
+
+/// Legacy English photo count for cross-area owners that have not migrated yet.
+pub(crate) fn photo_count(count: usize) -> String {
+    format!("{count} photo{}", if count == 1 { "" } else { "s" })
 }

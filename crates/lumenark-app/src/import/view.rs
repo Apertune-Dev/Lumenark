@@ -21,8 +21,8 @@ use crate::import::similar::{NewGroup, NewReview};
 use crate::import::{ImportSettings, ui_files};
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::{
-    FOOTER, GridLayout, paint_badge, paint_missing_codec, paint_no_preview, paint_pair_badge,
-    paint_texture, paint_video,
+    FOOTER, GridLayout, paint_badge, paint_missing_codec_localized, paint_no_preview_text,
+    paint_pair_badge, paint_texture, paint_video,
 };
 use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
 use crate::tasks::{TaskError, TaskResult};
@@ -92,34 +92,6 @@ pub(crate) fn import_task_error(
         import_raw_error(localization, error)
     } else {
         StatusMessage::localized(localization, id, &args.as_args(), true)
-    }
-}
-
-/// Format a standalone photo count. Sentence call sites pass numeric args to
-/// their complete Fluent message instead of embedding this formatted phrase.
-#[allow(dead_code)]
-pub(crate) fn import_photo_count(count: usize, localization: &Localizer) -> String {
-    let args = MessageArgs::new().with("count", count);
-    localization.format(MessageId::StatusPhotoCount, &args)
-}
-
-/// Format a standalone photo/video count. This temporary Import-local helper
-/// is deduplicated with the Library increment during parent integration.
-#[allow(dead_code)]
-pub(crate) fn import_file_count(count: usize, videos: usize, localization: &Localizer) -> String {
-    let photos = count.saturating_sub(videos);
-    match (photos, videos) {
-        (photos, 0) => import_photo_count(photos, localization),
-        (0, videos) => {
-            let args = MessageArgs::new().with("count", videos);
-            localization.format(MessageId::StatusVideoCount, &args)
-        }
-        (photos, videos) => {
-            let args = MessageArgs::new()
-                .with("photos", photos)
-                .with("videos", videos);
-            localization.format(MessageId::StatusPhotoAndVideoCount, &args)
-        }
     }
 }
 
@@ -757,7 +729,7 @@ impl ImportView {
                 let text = localization.format(MessageId::ImportUnreadableFolders, &args);
                 let title = localization.text(MessageId::ImportNotRead);
                 ui.colored_label(color, text)
-                    .on_hover_ui(|ui| ui_files(ui, &title, &self.failed));
+                    .on_hover_ui(|ui| ui_files(ui, &title, &self.failed, localization));
             }
         });
         compared
@@ -931,9 +903,22 @@ fn ui_photo(
         match &item.failure {
             Some(ThumbnailFailure::MissingCodec(missing)) => {
                 let hover = ui.scope_id().with((index, "missing_codec"));
-                paint_missing_codec(ui, &painter, area, weak, hover, missing);
+                paint_missing_codec_localized(
+                    ui,
+                    &painter,
+                    area,
+                    weak,
+                    hover,
+                    missing,
+                    localization,
+                );
             }
-            Some(ThumbnailFailure::Failed) => paint_no_preview(&painter, area, weak),
+            Some(ThumbnailFailure::Failed) => paint_no_preview_text(
+                &painter,
+                area,
+                weak,
+                &localization.text(MessageId::LibraryNoPreview),
+            ),
             None => {}
         }
     }
@@ -1515,25 +1500,6 @@ import-folder-missing = Fehlender Ordner: { $path }
         list.click(1, false);
         list.click(2, true);
         assert_eq!(selected(&list), ["a", "b", "c"]);
-    }
-
-    #[test]
-    fn standalone_counts_preserve_english_plurals_and_video_mixes() {
-        let localization = Localizer::bootstrap();
-        assert_eq!(import_photo_count(1, &localization), "1 photo");
-        assert_eq!(import_photo_count(2, &localization), "2 photos");
-        assert_eq!(import_file_count(0, 0, &localization), "0 photos");
-        assert_eq!(import_file_count(1, 0, &localization), "1 photo");
-        assert_eq!(import_file_count(1, 1, &localization), "1 video");
-        assert_eq!(import_file_count(2, 2, &localization), "2 videos");
-        assert_eq!(
-            import_file_count(2, 1, &localization),
-            "1 photo and 1 video"
-        );
-        assert_eq!(
-            import_file_count(3, 1, &localization),
-            "2 photos and 1 video"
-        );
     }
 
     #[test]

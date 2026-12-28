@@ -658,8 +658,8 @@ fn test_decide_about_similar_photos() {
     assert_eq!((step.removed.len(), step.changed.len()), (3, 4));
     assert_eq!(library.image(small).unwrap().path, Path::new("/large.png"));
     assert_eq!(
-        library.name_of_undo(),
-        Some("Deciding about similar photos")
+        library.kind_of_undo(),
+        Some(LibraryStepKind::ResolveSimilar)
     );
 }
 
@@ -682,96 +682,101 @@ fn test_undo_and_redo_every_change() {
     };
 
     type Change = Box<dyn Fn(&mut Library, &Catalog, &[ImageId])>;
-    let changes: Vec<(&str, Change)> = vec![
+    let changes: Vec<(LibraryStepKind, Change)> = vec![
         (
-            "Rating",
+            LibraryStepKind::Rating,
             Box::new(|l, c, ids| l.set_rating(c, &ids[1..], 4).unwrap()),
         ),
         (
-            "Rating",
+            LibraryStepKind::Rating,
             Box::new(|l, c, ids| l.set_rating(c, ids, 2).unwrap()),
         ),
         (
-            "Label",
+            LibraryStepKind::Label,
             Box::new(|l, c, ids| l.set_label(c, ids, Some(ColorLabel::Red)).unwrap()),
         ),
         (
-            "Flag",
+            LibraryStepKind::Flag,
             Box::new(|l, c, ids| l.set_flag(c, &ids[..1], Flag::Reject).unwrap()),
         ),
         (
-            "Title",
+            LibraryStepKind::Title,
             Box::new(|l, c, ids| {
                 let text = DescriptionText::Title;
                 l.set_text(c, &ids[..2], text, "Rome").unwrap();
             }),
         ),
         (
-            "Location",
+            LibraryStepKind::Location,
             Box::new(|l, c, ids| l.set_location(c, ids, Some([41.9, 12.5])).unwrap()),
         ),
         (
-            "Location",
+            LibraryStepKind::Location,
             Box::new(|l, c, ids| l.set_location(c, &ids[..1], None).unwrap()),
         ),
         (
-            "Creator and copyright",
+            LibraryStepKind::CreatorAndCopyright,
             Box::new(move |l, c, ids| {
                 l.apply_template(c, ids, &template).unwrap();
             }),
         ),
         (
-            "Adding to a folder",
+            LibraryStepKind::AddToFolder,
             Box::new(move |l, c, ids| l.add_to_folder(c, folder, &ids[..2]).unwrap()),
         ),
         (
-            "Adding to a folder",
+            LibraryStepKind::AddToFolder,
             Box::new(move |l, c, ids| l.add_to_folder(c, inner, &ids[1..]).unwrap()),
         ),
         (
-            "Removing from a folder",
+            LibraryStepKind::RemoveFromFolder,
             Box::new(move |l, c, ids| l.remove_from_folder(c, folder, &ids[1..]).unwrap()),
         ),
         (
-            "Adding a keyword",
+            LibraryStepKind::AddKeyword,
             Box::new(move |l, c, ids| l.add_keyword(c, rome, ids).unwrap()),
         ),
         (
-            "Adding a keyword",
+            LibraryStepKind::AddKeyword,
             Box::new(|l, c, ids| {
                 assert_eq!(l.add_keyword_paths(c, &["Sea", "Italy", "Boat"], ids), 3);
             }),
         ),
         (
-            "Removing a keyword",
+            LibraryStepKind::RemoveKeyword,
             Box::new(move |l, c, ids| l.remove_keyword(c, italy, &ids[..2]).unwrap()),
         ),
         (
-            "Removing from the library",
+            LibraryStepKind::RemoveFromLibrary,
             Box::new(|l, c, ids| l.remove_photos(c, &ids[1..]).unwrap()),
         ),
     ];
 
     let mut states = vec![state(&library, &catalog)];
-    for (name, change) in &changes {
+    for (kind, change) in &changes {
         change(&mut library, &catalog, &ids);
-        assert_eq!(library.name_of_undo(), Some(*name));
+        assert_eq!(library.kind_of_undo(), Some(*kind));
         states.push(state(&library, &catalog));
     }
     for _ in 0..2 {
-        for (index, (name, _)) in changes.iter().enumerate().rev() {
+        for (index, (kind, _)) in changes.iter().enumerate().rev() {
             let step = library.undo(&catalog).unwrap().unwrap();
-            assert_eq!(step.name, *name);
+            assert_eq!(step.kind, *kind);
             assert!(!step.changed.is_empty());
-            assert!(state(&library, &catalog) == states[index], "undo {name}");
+            assert!(
+                state(&library, &catalog) == states[index],
+                "undo {}",
+                kind.key()
+            );
         }
         assert_eq!(library.undo(&catalog).unwrap(), None);
-        for (index, (name, _)) in changes.iter().enumerate() {
+        for (index, (kind, _)) in changes.iter().enumerate() {
             let step = library.redo(&catalog).unwrap().unwrap();
-            assert_eq!(step.name, *name);
+            assert_eq!(step.kind, *kind);
             assert!(
                 state(&library, &catalog) == states[index + 1],
-                "redo {name}"
+                "redo {}",
+                kind.key()
             );
         }
         assert_eq!(library.redo(&catalog).unwrap(), None);
@@ -787,13 +792,13 @@ fn test_steps() {
     let (catalog, mut library, ids) = library(&["a.jpg"]);
     // This changes nothing.
     library.set_rating(&catalog, &ids, 0).unwrap();
-    assert_eq!(library.name_of_undo(), None);
+    assert_eq!(library.kind_of_undo(), None);
 
     library.set_rating(&catalog, &ids, 1).unwrap();
     library.undo(&catalog).unwrap();
     library.set_flag(&catalog, &ids, Flag::Pick).unwrap();
     // A new change clears what could be redone.
-    assert_eq!(library.name_of_redo(), None);
+    assert_eq!(library.kind_of_redo(), None);
 
     for step in 0..150 {
         library.set_rating(&catalog, &ids, step % 5).unwrap();
@@ -813,43 +818,46 @@ fn test_undo_and_redo_changes_of_folders_and_keywords() {
     let (catalog, mut library, ids) = library(&["a.jpg", "b.jpg", "c.jpg"]);
     let mut states = vec![(None, tree_state(&library, &catalog))];
     macro_rules! step {
-        ($name:literal, $change:expr) => {{
+        ($kind:expr, $change:expr) => {{
             let result = $change.unwrap();
-            assert_eq!(library.name_of_undo(), Some($name));
+            assert_eq!(library.kind_of_undo(), Some($kind));
             let state = tree_state(&library, &catalog);
-            assert!(states.last().unwrap().1 != state, "{}", $name);
-            states.push((Some($name), state));
+            assert!(states.last().unwrap().1 != state, "{}", $kind.key());
+            states.push((Some($kind), state));
             result
         }};
     }
     let c = &catalog;
-    let work = step!("Creating a project", library.create_project(c, "Work"));
+    let work = step!(
+        LibraryStepKind::CreateProject,
+        library.create_project(c, "Work")
+    );
     let settings = ProjectSettings {
         watermark: Some("mark".into()),
         ..Default::default()
     };
     step!(
-        "Project settings",
+        LibraryStepKind::ProjectSettings,
         library.set_project_settings(c, work, &settings)
     );
     let trips = step!(
-        "Creating a folder",
+        LibraryStepKind::CreateFolder,
         library.create_folder(c, None, "New folder")
     );
     step!(
-        "Renaming a folder",
+        LibraryStepKind::RenameFolder,
         library.rename_folder(c, trips, "Trips")
     );
     step!(
-        "Adding to a folder",
+        LibraryStepKind::AddToFolder,
         library.add_to_folder(c, trips, &ids[..2])
     );
     let rome = step!(
-        "Creating a folder",
+        LibraryStepKind::CreateFolder,
         library.create_folder(c, Some(trips), "Rome")
     );
     step!(
-        "Adding to a folder",
+        LibraryStepKind::AddToFolder,
         library.add_to_folder(c, rome, &ids[1..])
     );
     let mut rule = SmartRule {
@@ -857,61 +865,84 @@ fn test_undo_and_redo_changes_of_folders_and_keywords() {
         filter: PhotoFilter::default(),
     };
     let smart = step!(
-        "Creating a smart folder",
+        LibraryStepKind::CreateSmartFolder,
         library.create_smart_folder(c, "Good", &rule)
     );
     rule.filter.min_rating = 3;
-    step!("Changing a smart folder", library.set_rule(c, smart, &rule));
-    step!("Moving a folder", library.move_folder(c, trips, Some(work)));
-    step!("Deleting a folder", library.delete_folder(c, work));
+    step!(
+        LibraryStepKind::ChangeSmartFolder,
+        library.set_rule(c, smart, &rule)
+    );
+    step!(
+        LibraryStepKind::MoveFolder,
+        library.move_folder(c, trips, Some(work))
+    );
+    step!(
+        LibraryStepKind::DeleteFolder,
+        library.delete_folder(c, work)
+    );
 
     step!(
-        "Adding a keyword",
+        LibraryStepKind::AddKeyword,
         library.add_keyword_path(c, "Italy/Rome", &ids[..2])
     );
     let italy = library.create_keyword(c, None, "Italy").unwrap();
     let roma = step!(
-        "Adding a keyword",
+        LibraryStepKind::AddKeyword,
         library.add_keyword_path(c, "Italia/Rome", &ids[1..])
     );
     step!(
-        "Renaming a keyword",
+        LibraryStepKind::RenameKeyword,
         library.rename_keyword(c, roma, "Roma")
     );
     step!(
-        "Renaming a keyword",
+        LibraryStepKind::RenameKeyword,
         library.rename_keyword(c, roma, "rome")
     );
     let italia = library.create_keyword(c, None, "Italia").unwrap();
-    step!("Merging keywords", library.merge_keyword(c, italia, italy));
-    let sea = step!("Creating a keyword", library.create_keyword(c, None, "Sea"));
     step!(
-        "Moving a keyword",
+        LibraryStepKind::MergeKeywords,
+        library.merge_keyword(c, italia, italy)
+    );
+    let sea = step!(
+        LibraryStepKind::CreateKeyword,
+        library.create_keyword(c, None, "Sea")
+    );
+    step!(
+        LibraryStepKind::MoveKeyword,
         library.move_keyword(c, sea, Some(italy))
     );
     // Restoring photos needs folders and keywords that are deleted later.
     step!(
-        "Creating a folder",
+        LibraryStepKind::CreateFolder,
         library.add_to_new_folder(c, "Best", &ids)
     );
     step!(
-        "Removing from the library",
+        LibraryStepKind::RemoveFromLibrary,
         library.remove_photos(c, &ids[..1])
     );
-    step!("Deleting a keyword", library.delete_keyword(c, italy));
+    step!(
+        LibraryStepKind::DeleteKeyword,
+        library.delete_keyword(c, italy)
+    );
 
     for _ in 0..2 {
         for index in (1..states.len()).rev() {
             let step = library.undo(c).unwrap().unwrap();
-            assert_eq!(Some(step.name), states[index].0);
+            assert_eq!(Some(step.kind), states[index].0);
             let state = tree_state(&library, c);
-            assert_eq!(state, states[index - 1].1, "undo {}", step.name);
+            assert_eq!(state, states[index - 1].1, "undo {}", step.kind.key());
         }
         assert_eq!(library.undo(c).unwrap(), None);
-        for (name, expected) in &states[1..] {
+        for (kind, expected) in &states[1..] {
             let step = library.redo(c).unwrap().unwrap();
-            assert_eq!(Some(step.name), *name);
-            assert_eq!(tree_state(&library, c), *expected, "redo {}", step.name);
+            assert_eq!(Some(step.kind), *kind);
+            assert_eq!(
+                tree_state(&library, c),
+                *expected,
+                "redo {}",
+                step.kind.key()
+            );
         }
         assert_eq!(library.redo(c).unwrap(), None);
     }

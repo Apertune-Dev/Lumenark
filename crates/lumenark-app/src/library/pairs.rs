@@ -2,11 +2,14 @@
 
 use eframe::egui;
 use lumenark_core::ImageId;
-use lumenark_services::{Pair, PairChoice, combine_pairs, find_pairs, separate_pairs};
+use lumenark_services::{
+    Pair, PairChoice, SeparateReport, combine_pairs, find_pairs, separate_pairs,
+};
 
 use crate::app::LumenarkApp;
-use crate::library::sidebar::ui_confirm_with;
-use crate::library::view::{LibraryView, PhotoAction, photo_count};
+use crate::library::sidebar::ui_confirm_with_localized;
+use crate::library::view::{LibraryView, PhotoAction};
+use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 
 /// Pairs where both photos have different metadata or edits.
 pub(crate) struct PairQuestion {
@@ -20,22 +23,20 @@ impl LibraryView {
         &self,
         ui: &mut egui::Ui,
         ids: &[ImageId],
+        localization: &Localizer,
         action: &mut Option<PhotoAction>,
     ) {
         let mut images = ids.iter().filter_map(|id| self.library.image(*id));
         if ids.len() > 1 {
-            let hint = "Selected RAW and JPEG or HEIC photos with the same name become one photo, if they \
-                        are in the same folder or were taken at the same time. The files stay \
-                        where they are";
-            let button = ui.button("Combine RAW and JPEG");
+            let hint = localization.text(MessageId::LibraryCombinePairsHint);
+            let button = ui.button(localization.text(MessageId::LibraryCombinePairs));
             if button.on_hover_text(hint).clicked() {
                 *action = Some(PhotoAction::CombinePairs);
             }
         }
         if images.any(|image| image.companion.is_some()) {
-            let hint = "The JPEG becomes a photo of its own, with the same metadata but without \
-                        edits";
-            let button = ui.button("Separate RAW and JPEG");
+            let hint = localization.text(MessageId::LibrarySeparatePairsHint);
+            let button = ui.button(localization.text(MessageId::LibrarySeparatePairs));
             if button.on_hover_text(hint).clicked() {
                 *action = Some(PhotoAction::SeparatePairs);
             }
@@ -54,16 +55,17 @@ impl LumenarkApp {
         let Some(catalog) = &self.catalog else { return };
         let found = match find_pairs(catalog, ids) {
             Ok(found) => found,
-            Err(e) => return self.show_error("Failed to find RAW and JPEG pairs", &e),
+            Err(e) => return self.show_service_error(MessageId::ErrorFindPairs, &e),
         };
         let (unclear, clear): (Vec<_>, Vec<_>) =
             found.pairs.into_iter().partition(|pair| pair.has_conflict);
         if clear.is_empty() && unclear.is_empty() {
-            self.show_status(if found.with_copies > 0 {
-                "Not combined, because the JPEG has virtual copies. Remove them first"
+            let id = if found.with_copies > 0 {
+                MessageId::StatusPairsNotCombinedCopies
             } else {
-                "No RAW and JPEG photos with the same name are selected"
-            });
+                MessageId::StatusPairsNoneSelected
+            };
+            self.show_message(id, &MessageArgs::new());
             return;
         }
         if !clear.is_empty() {
@@ -95,41 +97,43 @@ impl LumenarkApp {
         self.refresh_catalog_info();
         self.show_changed_edits(ctx);
         match result {
-            Ok(()) => self.show_status(format!(
-                "RAW and JPEG combined: {}",
-                photo_count(pairs.len())
-            )),
-            Err(e) => self.show_error("Failed to combine RAW and JPEG", &e),
+            Ok(()) => {
+                let args = MessageArgs::new().with("count", pairs.len());
+                self.show_message(MessageId::StatusPairsCombined, &args);
+            }
+            Err(e) => self.show_service_error(MessageId::ErrorCombinePairs, &e),
         }
     }
 
     /// Ask which photo wins if both have different metadata or edits.
     pub(crate) fn ui_pair_question(&mut self, ctx: &egui::Context) {
+        let localization = self.localization.clone();
         let Some(question) = &mut self.library.pair_question else {
             return;
         };
-        let count = photo_count(question.pairs.len());
-        let title = format!("Combine RAW and JPEG of {count}?");
-        let text = "The RAW and the JPEG photo have different ratings, labels, flags, or texts, or \
-                    the JPEG has edits. Which ones do you want to keep? Keywords and folders of \
-                    both are kept.";
-        let answer = ui_confirm_with(ctx, &title, text, "Combine", |ui| {
+        let args = MessageArgs::new().with("count", question.pairs.len());
+        let title = localization.format(MessageId::LibraryPairQuestionTitle, &args);
+        let text = localization.text(MessageId::LibraryPairQuestionText);
+        let accept = localization.text(MessageId::ActionCombine);
+        let answer = ui_confirm_with_localized(ctx, &localization, &title, &text, &accept, |ui| {
             ui.add_space(4.0);
-            for (choice, name, hint) in [
+            for (choice, key, name, hint) in [
                 (
                     PairChoice::Raw,
-                    "Those of the RAW photo",
-                    "Edits of the JPEG photo are deleted. This cannot be undone.",
+                    "pair-choice-raw",
+                    MessageId::LibraryPairRawChoice,
+                    MessageId::LibraryPairRawHint,
                 ),
                 (
                     PairChoice::Jpeg,
-                    "Those of the JPEG photo",
-                    "If it has edits, they replace those of the RAW photo, which stay in the \
-                     history. They can look different on a RAW photo.",
+                    "pair-choice-jpeg",
+                    MessageId::LibraryPairJpegChoice,
+                    MessageId::LibraryPairJpegHint,
                 ),
             ] {
-                ui.radio_value(&mut question.choice, choice, name);
-                ui.indent(name, |ui| ui.weak(hint));
+                ui.radio_value(&mut question.choice, choice, localization.text(name));
+                // A stable key, not the localized name, identifies the indent.
+                ui.indent(key, |ui| ui.weak(localization.text(hint)));
             }
         });
         let Some(is_confirmed) = answer else { return };
@@ -147,16 +151,62 @@ impl LumenarkApp {
         self.refresh_catalog_info();
         let report = match result {
             Ok(report) => report,
-            Err(e) => return self.show_error("Failed to separate RAW and JPEG", &e),
+            Err(e) => return self.show_service_error(MessageId::ErrorSeparatePairs, &e),
         };
-        let text = format!("RAW and JPEG separated: {}", photo_count(report.separated));
         match report.failed.first() {
             Some(first) => {
                 let name = first.path.file_name().unwrap_or_default().display();
-                let reason = std::io::Error::other(format!("{name}: {}", first.reason));
-                self.show_error(&format!("{text}, {} failed", report.failed.len()), &reason);
+                let details = format!("{name}: {}", first.reason);
+                let args = separated_args(&report, Some(&details));
+                let error = std::io::Error::other(details.clone());
+                self.show_message_error_with_args(MessageId::StatusPairsSeparated, &args, &error);
             }
-            None => self.show_status(text),
+            None => {
+                let args = separated_args(&report, None);
+                self.show_message(MessageId::StatusPairsSeparated, &args);
+            }
         }
+    }
+}
+
+/// The arguments of the separated-pairs status. `details` is the raw reason of
+/// the first file that could not be read, if any.
+fn separated_args<'a>(report: &SeparateReport, details: Option<&'a str>) -> MessageArgs<'a> {
+    let failed = report.failed.len();
+    MessageArgs::new()
+        .with("count", report.separated)
+        .with("failed-kind", if failed == 0 { "zero" } else { "nonzero" })
+        .with("failed", failed)
+        .with(
+            "details-kind",
+            if details.is_some() { "nonzero" } else { "zero" },
+        )
+        .with(TECHNICAL_DETAILS, details.unwrap_or(""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_separated_text() {
+        let localization = Localizer::bootstrap();
+        let text = |report: &SeparateReport, details: Option<&str>| {
+            let args = separated_args(report, details);
+            localization.format(MessageId::StatusPairsSeparated, &args)
+        };
+        let mut report = SeparateReport {
+            separated: 1,
+            ..Default::default()
+        };
+        assert_eq!(text(&report, None), "RAW and JPEG separated: 1 photo");
+        report.separated = 3;
+        assert_eq!(text(&report, None), "RAW and JPEG separated: 3 photos");
+        report.failed.push(lumenark_services::FailedFile {
+            path: "/photos/a.dng".into(),
+            reason: "disk failure".into(),
+        });
+        let expected = "RAW and JPEG separated: 3 photos, 1 failed: a.dng: disk failure";
+        assert_eq!(text(&report, Some("a.dng: disk failure")), expected);
     }
 }

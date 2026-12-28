@@ -12,7 +12,8 @@ use uuid::Uuid;
 
 use crate::app::LumenarkApp;
 use crate::library::shared_projects::{SIGN_SIZE, ui_sign};
-use crate::library::view::{DraggedPhotos, LibraryView, ProjectSettingsDialog, photo_count};
+use crate::library::view::{DraggedPhotos, LibraryView, ProjectSettingsDialog};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::theme;
 use crate::toggle::ToggleUi;
 
@@ -192,28 +193,26 @@ impl LumenarkApp {
     /// Render the places, folders, and keywords.
     pub(crate) fn ui_sidebar(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
+        let localization = self.localization.clone();
         ui.add_space(6.0);
         ui.add_enabled_ui(self.catalog.is_some(), |ui| {
-            let button = egui::Button::new("Import photos…");
+            let button = egui::Button::new(localization.text(MessageId::LibraryImportPhotos));
             if ui.add_sized([ui.available_width(), 26.0], button).clicked() {
                 action = Some(Action::Import(self.library.folder_for_import()));
             }
             if !self.watch.is_running() {
                 self.ui_tether_button(ui);
-                let button = egui::Button::new("Watch a folder…");
+                let button = egui::Button::new(localization.text(MessageId::LibraryWatchFolder));
                 let button = ui.add_sized([ui.available_width(), 22.0], button);
-                let hint = "Import new photos as soon as they appear in a folder, for example \
-                            while taking photos with a connected camera";
+                let hint = localization.text(MessageId::LibraryWatchFolderHint);
                 if button.on_hover_text(hint).clicked() {
                     action = Some(Action::Watch);
                 }
             }
-            let hint = "Compares how the photos that are shown now look, for example to find \
-                        smaller copies. This reads each photo once, which can take long, but \
-                        nothing changes until you decide";
+            let hint = localization.text(MessageId::LibraryFindSimilarHint);
             let can_search = !self.similar.is_running() && self.library.visible.len() > 1;
             ui.add_enabled_ui(can_search, |ui| {
-                let button = egui::Button::new("Find similar photos…");
+                let button = egui::Button::new(localization.text(MessageId::LibraryFindSimilar));
                 let button = ui.add_sized([ui.available_width(), 22.0], button);
                 if button.on_hover_text(hint).clicked() {
                     action = Some(Action::FindSimilar);
@@ -224,11 +223,19 @@ impl LumenarkApp {
 
         let view = &mut self.library;
         for (place, name, count) in [
-            (Place::AllPhotos, "All photos", view.counts.all),
-            (Place::Unsorted, "In no folder", view.counts.unsorted),
+            (
+                Place::AllPhotos,
+                localization.text(MessageId::LibraryAllPhotos),
+                view.counts.all,
+            ),
+            (
+                Place::Unsorted,
+                localization.text(MessageId::LibraryUnsorted),
+                view.counts.unsorted,
+            ),
         ] {
             let row = Row::new(ui, 0, view.place == place, Sense::click());
-            if row.paint(ui, name, count, false).0.clicked() {
+            if row.paint(ui, &name, count, false).0.clicked() {
                 action = Some(Action::Show(place));
             }
         }
@@ -238,25 +245,66 @@ impl LumenarkApp {
             .show(ui, |ui| {
                 let folders = Rc::clone(&view.folders);
                 // Projects section: top-level folders with is_project = true.
+                // The salt keeps the widget identity stable across languages.
                 let create = Action::CreateProject;
-                view.ui_header(ui, &folders, "Projects", create, &mut action);
-                view.ui_nodes(ui, &folders, None, 0, &mut action, Some(true));
+                view.ui_header(
+                    ui,
+                    &folders,
+                    &localization,
+                    MessageId::LibraryProjects,
+                    "Projects",
+                    create,
+                    &mut action,
+                );
+                view.ui_nodes(
+                    ui,
+                    &folders,
+                    None,
+                    0,
+                    &localization,
+                    &mut action,
+                    Some(true),
+                );
                 if folders.children(None).iter().all(|e| !e.is_project) {
-                    ui.weak("Create a project to group a body of work.");
+                    ui.weak(localization.text(MessageId::LibraryProjectsEmpty));
                 }
                 // Folders section: top-level folders with is_project = false.
                 let create = Action::CreateFolder(None);
-                view.ui_header(ui, &folders, "Folders", create, &mut action);
-                view.ui_nodes(ui, &folders, None, 0, &mut action, Some(false));
+                view.ui_header(
+                    ui,
+                    &folders,
+                    &localization,
+                    MessageId::LibraryFolders,
+                    "Folders",
+                    create,
+                    &mut action,
+                );
+                view.ui_nodes(
+                    ui,
+                    &folders,
+                    None,
+                    0,
+                    &localization,
+                    &mut action,
+                    Some(false),
+                );
                 if folders.children(None).iter().all(|e| e.is_project) {
-                    ui.weak("Create a folder, then drag photos onto it.");
+                    ui.weak(localization.text(MessageId::LibraryFoldersEmpty));
                 }
                 let keywords = Rc::clone(&view.keywords);
                 let create = Action::CreateKeyword(None);
-                view.ui_header(ui, &keywords, "Keywords", create, &mut action);
-                view.ui_nodes(ui, &keywords, None, 0, &mut action, None);
+                view.ui_header(
+                    ui,
+                    &keywords,
+                    &localization,
+                    MessageId::LibraryKeywords,
+                    "Keywords",
+                    create,
+                    &mut action,
+                );
+                view.ui_nodes(ui, &keywords, None, 0, &localization, &mut action, None);
                 if keywords.children(None).is_empty() {
-                    ui.weak("Select photos to add keywords to them.");
+                    ui.weak(localization.text(MessageId::LibraryKeywordsEmpty));
                 }
             });
         ui_dragged_node(ui.ctx(), view);
@@ -398,34 +446,37 @@ impl LumenarkApp {
             let Some(dialog) = &mut self.library.project_settings_dialog else {
                 return;
             };
-            egui::Window::new("Project settings")
+            egui::Window::new(localization.text(MessageId::LibraryProjectSettingsTitle))
+                // The title is display-only; this salt preserves the window
+                // identity when its translation changes.
+                .id(egui::Id::unique("Project settings"))
                 .collapsible(false)
                 .resizable(false)
                 .open(&mut open)
                 .show(ctx, |ui| {
-                    ui.label("Default develop preset");
+                    ui.label(localization.text(MessageId::LibraryDefaultDevelopPreset));
                     ui_optional_choice(
                         ui,
                         "develop_preset",
                         &mut dialog.develop_preset,
                         &develop_presets,
+                        &localization,
                     )
-                    .on_hover_text(
-                        "Applied when a photo without edits is opened within this project",
-                    );
-                    ui.label("Export preset");
+                    .on_hover_text(localization.text(MessageId::LibraryDefaultDevelopPresetHint));
+                    ui.label(localization.text(MessageId::LibraryExportPreset));
                     ui_optional_choice(
                         ui,
                         "export_preset",
                         &mut dialog.export_preset,
                         &export_presets,
+                        &localization,
                     )
-                    .on_hover_text("Applied when photos of this project are exported");
+                    .on_hover_text(localization.text(MessageId::LibraryExportPresetHint));
 
                     ui.separator();
                     ui.toggle(
                         &mut dialog.watermark_enabled,
-                        localization.text(crate::localization::MessageId::SettingsWatermarkEnabled),
+                        localization.text(MessageId::SettingsWatermarkEnabled),
                     );
                     if dialog.watermark_enabled {
                         crate::settings::ui_watermark_fields(
@@ -438,10 +489,16 @@ impl LumenarkApp {
 
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Save").clicked() {
+                        if ui
+                            .button(localization.text(MessageId::ActionSave))
+                            .clicked()
+                        {
                             save = true;
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui
+                            .button(localization.text(MessageId::DialogCancel))
+                            .clicked()
+                        {
                             cancel = true;
                         }
                     });
@@ -485,12 +542,23 @@ impl LumenarkApp {
             Node::Keyword(id) => library.add_keyword(catalog, id, ids),
         });
         if result.is_some() {
-            let name = self.library.tree_of(node).name(node).unwrap_or_default();
-            let message = match ids.len() - existing {
-                0 => format!("Already in {name}"),
-                added => format!("Added {} to {name}", photo_count(added)),
-            };
-            self.show_status(message);
+            // Owned, so the arguments do not borrow the library across the call.
+            let name = self
+                .library
+                .tree_of(node)
+                .name(node)
+                .unwrap_or_default()
+                .to_string();
+            let added = ids.len() - existing;
+            if added == 0 {
+                let args = MessageArgs::new().with("name", name.as_str());
+                self.show_message(MessageId::StatusAlreadyInNode, &args);
+            } else {
+                let args = MessageArgs::new()
+                    .with("count", added)
+                    .with("name", name.as_str());
+                self.show_message(MessageId::StatusAddedToNode, &args);
+            }
         }
     }
 
@@ -499,30 +567,38 @@ impl LumenarkApp {
         let Some(node) = self.library.node_to_delete else {
             return;
         };
+        let localization = self.localization.clone();
         let name = self.library.tree_of(node).name(node).unwrap_or_default();
-        let (title, text) = match node {
+        let is_shared = self.is_shared_node(node);
+        let shared = if is_shared { "yes" } else { "no" };
+        let (title_id, text_id) = match node {
             Node::Folder(id) if self.library.library.rule_of(Place::Folder(id)).is_some() => (
-                format!("Delete the smart folder {name}?"),
-                "All photos stay in the library.",
+                MessageId::LibraryDeleteSmartFolderTitle,
+                MessageId::LibraryDeleteSmartFolderText,
             ),
             Node::Folder(_) => (
-                format!("Delete the folder {name}?"),
-                "Its subfolders are deleted as well. All photos stay in the library.",
+                MessageId::LibraryDeleteFolderTitle,
+                MessageId::LibraryDeleteFolderText,
             ),
             Node::Keyword(_) => (
-                format!("Delete the keyword {name}?"),
-                "It is removed from all photos, with the keywords inside of it. \
-                 The photos stay in the library.",
+                MessageId::LibraryDeleteKeywordTitle,
+                MessageId::LibraryDeleteKeywordText,
             ),
         };
-        let is_shared = self.is_shared_node(node);
-        let shared = if is_shared {
-            " It is not synced here any more, but stays in the Hub and on other computers."
-        } else {
-            ""
+        let title = {
+            let args = MessageArgs::new().with("name", name);
+            localization.format(title_id, &args)
         };
-        let text = format!("{text}{shared} You can undo this until you close Lumenark.");
-        if let Some(is_confirmed) = ui_confirm(ctx, &title, &text, "Delete") {
+        let text = match text_id {
+            MessageId::LibraryDeleteKeywordText => localization.text(text_id),
+            _ => {
+                let args = MessageArgs::new().with("shared", shared);
+                localization.format(text_id, &args)
+            }
+        };
+        let accept = localization.text(MessageId::ActionDelete);
+        if let Some(is_confirmed) = ui_confirm_localized(ctx, &localization, &title, &text, &accept)
+        {
             self.library.node_to_delete = None;
             if is_confirmed {
                 self.change_library(|library, catalog| match node {
@@ -581,24 +657,27 @@ impl LibraryView {
     }
 
     /// Render the title of a tree with its buttons. Nodes that are dropped on it
-    /// move to the top level.
+    /// move to the top level. `salt` is the legacy English title and keeps the
+    /// widget identity stable when the translated title changes.
     fn ui_header(
         &self,
         ui: &mut egui::Ui,
         tree: &NodeTree,
-        title: &str,
+        localization: &Localizer,
+        title_id: MessageId,
+        salt: &'static str,
         create: Action,
         action: &mut Option<Action>,
     ) {
         ui.add_space(8.0);
         let is_folders = matches!(create, Action::CreateFolder(_));
         let row = ui.horizontal(|ui| {
-            ui.strong(title).on_hover_text(if is_folders {
-                "Folders exist only in Lumenark. A photo can be in several of them, \
-                 and its file is never moved"
+            let hint = if is_folders {
+                localization.text(MessageId::LibraryFoldersHint)
             } else {
-                "A photo with a keyword is also found by the keywords around it"
-            });
+                localization.text(MessageId::LibraryKeywordsHint)
+            };
+            ui.strong(localization.text(title_id)).on_hover_text(hint);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let selected = Node::of_place(self.place);
                 let selected = selected.filter(|node| node.is_folder() == is_folders);
@@ -606,17 +685,19 @@ impl LibraryView {
                 ui.add_enabled_ui(entry.is_some(), |ui| {
                     ui.menu_button("…", |ui| {
                         if let Some(entry) = entry {
-                            self.ui_entry_menu(ui, tree, entry, action);
+                            self.ui_entry_menu(ui, tree, entry, localization, action);
                         }
                     })
                     .response
-                    .on_hover_text("Change what is selected below")
-                    .on_disabled_hover_text("Select something below first");
+                    .on_hover_text(localization.text(MessageId::LibraryHeaderMenuHint))
+                    .on_disabled_hover_text(
+                        localization.text(MessageId::LibraryHeaderMenuDisabledHint),
+                    );
                 });
                 let hint = if is_folders {
-                    "New folder"
+                    localization.text(MessageId::LibraryNewFolderHint)
                 } else {
-                    "New keyword"
+                    localization.text(MessageId::LibraryNewKeywordHint)
                 };
                 if ui.button("+").on_hover_text(hint).clicked() {
                     *action = Some(create);
@@ -625,7 +706,7 @@ impl LibraryView {
         });
         let target = ui.interact(
             row.response.rect,
-            ui.scope_id().with(("header", title)),
+            ui.scope_id().with(("header", salt)),
             Sense::hover(),
         );
         if let Some(dragged) = target.dnd_hover_payload::<DraggedNode>()
@@ -645,6 +726,7 @@ impl LibraryView {
         tree: &NodeTree,
         parent: Option<Node>,
         depth: usize,
+        localization: &Localizer,
         action: &mut Option<Action>,
         root_project_filter: Option<bool>,
     ) {
@@ -667,10 +749,10 @@ impl LibraryView {
                     self.renamed_node = None;
                 }
             } else {
-                self.ui_node(ui, tree, entry, depth, action);
+                self.ui_node(ui, tree, entry, depth, localization, action);
             }
             if !self.closed_nodes.contains(&node) {
-                self.ui_nodes(ui, tree, Some(node), depth + 1, action, None);
+                self.ui_nodes(ui, tree, Some(node), depth + 1, localization, action, None);
             }
         }
     }
@@ -681,6 +763,7 @@ impl LibraryView {
         tree: &NodeTree,
         entry: &Entry,
         depth: usize,
+        localization: &Localizer,
         action: &mut Option<Action>,
     ) {
         let node = entry.node;
@@ -700,9 +783,9 @@ impl LibraryView {
         let name = format!("{mark}{}", entry.name);
         let (response, sign) = row.paint(ui, &name, count, shared.is_some());
         if let (Some(project), Some((rect, colors))) = (shared, sign) {
-            let (sign, text) = self.shared.sign_of(project);
+            let (sign, text) = self.shared.sign_of(project, localization);
             let id = ui.scope_id().with(("shared", node));
-            if ui_sign(ui, rect, id, (sign, &text), colors).clicked() {
+            if ui_sign(ui, rect, id, (sign, &text), colors, localization).clicked() {
                 *action = Some(Action::OpenShared(project.id));
             }
         }
@@ -741,7 +824,7 @@ impl LibraryView {
             }
         }
         response.context_menu(|ui| {
-            self.ui_entry_menu(ui, tree, entry, action);
+            self.ui_entry_menu(ui, tree, entry, localization, action);
         });
     }
 
@@ -751,28 +834,38 @@ impl LibraryView {
         ui: &mut egui::Ui,
         tree: &NodeTree,
         entry: &Entry,
+        localization: &Localizer,
         action: &mut Option<Action>,
     ) {
-        self.ui_share(ui, entry, action);
+        self.ui_share(ui, entry, localization, action);
         let mut is_locked = false;
         if let Node::Folder(id) = entry.node {
             is_locked = !self.may_add_to(id);
             // The user can still call the project itself something else, or delete it here.
             if is_locked && self.shared.of_folder(id).is_none() {
-                ui.weak("You may not change this shared project");
+                ui.weak(localization.text(MessageId::LibrarySharedProjectLocked));
                 return;
             }
         }
-        ui_node_menu(ui, tree, entry, is_locked, action);
+        ui_node_menu(ui, tree, entry, is_locked, localization, action);
     }
 
     /// Render what can be done to share a project.
-    fn ui_share(&self, ui: &mut egui::Ui, entry: &Entry, action: &mut Option<Action>) {
+    fn ui_share(
+        &self,
+        ui: &mut egui::Ui,
+        entry: &Entry,
+        localization: &Localizer,
+        action: &mut Option<Action>,
+    ) {
         let Node::Folder(id) = entry.node else {
             return;
         };
         if let Some(project) = self.shared.of_folder(id) {
-            if ui.button("Shared project…").clicked() {
+            if ui
+                .button(localization.text(MessageId::LibrarySharedProjectMenu))
+                .clicked()
+            {
                 *action = Some(Action::OpenShared(project.id));
             }
             if project.has_ended {
@@ -780,25 +873,39 @@ impl LibraryView {
             }
             let is_owner = project.rights == MemberRights::Owner;
             let people = if is_owner {
-                "Invite and members…"
+                localization.text(MessageId::LibraryInviteMembers)
             } else {
-                "Members…"
+                localization.text(MessageId::LibraryMembers)
             };
             if ui.button(people).clicked() {
                 *action = Some(Action::Members(project.id));
             }
-            if ui.button("Sync now").clicked() {
+            if ui
+                .button(localization.text(MessageId::LibrarySyncNow))
+                .clicked()
+            {
                 *action = Some(Action::SyncNow(project.id));
             }
             if is_owner {
-                if ui.button("Stop sharing…").clicked() {
+                if ui
+                    .button(localization.text(MessageId::LibraryStopSharing))
+                    .clicked()
+                {
                     *action = Some(Action::StopSharing(project.id));
                 }
-            } else if ui.button("Leave…").clicked() {
+            } else if ui
+                .button(localization.text(MessageId::LibraryLeave))
+                .clicked()
+            {
                 *action = Some(Action::Leave(project.id));
             }
             ui.separator();
-        } else if entry.is_project && self.shared.can_share() && ui.button("Share…").clicked() {
+        } else if entry.is_project
+            && self.shared.can_share()
+            && ui
+                .button(localization.text(MessageId::LibraryShare))
+                .clicked()
+        {
             *action = Some(Action::Share(id));
         }
     }
@@ -889,16 +996,18 @@ fn ui_optional_choice(
     id: &str,
     value: &mut String,
     choices: &[impl AsRef<str>],
+    localization: &Localizer,
 ) -> egui::Response {
+    let none = localization.text(MessageId::LibraryNoneChoice);
     let text = if value.is_empty() {
-        "— none —".to_string()
+        none.clone()
     } else {
         value.clone()
     };
     egui::ComboBox::from_id_salt(id)
         .selected_text(text)
         .show_ui(ui, |ui| {
-            ui.selectable_value(value, String::new(), "— none —");
+            ui.selectable_value(value, String::new(), none);
             for choice in choices {
                 let name = choice.as_ref();
                 ui.selectable_value(value, name.to_string(), name);
@@ -913,37 +1022,62 @@ fn ui_node_menu(
     tree: &NodeTree,
     entry: &Entry,
     is_locked: bool,
+    localization: &Localizer,
     action: &mut Option<Action>,
 ) {
     let node = entry.node;
     match node {
         Node::Folder(id) if entry.is_smart => {
-            if ui.button("Edit rule").clicked() {
+            if ui
+                .button(localization.text(MessageId::LibraryEditRule))
+                .clicked()
+            {
                 *action = Some(Action::EditRule(id));
             }
         }
         Node::Folder(id) => {
-            if entry.is_project && ui.button("Project settings…").clicked() {
+            if entry.is_project
+                && ui
+                    .button(localization.text(MessageId::LibraryProjectSettingsMenu))
+                    .clicked()
+            {
                 *action = Some(Action::ProjectSettings(id));
             }
-            if !is_locked && ui.button("Import into folder…").clicked() {
+            if !is_locked
+                && ui
+                    .button(localization.text(MessageId::LibraryImportIntoFolder))
+                    .clicked()
+            {
                 *action = Some(Action::Import(Some(id)));
             }
-            if !is_locked && ui.button("New subfolder").clicked() {
+            if !is_locked
+                && ui
+                    .button(localization.text(MessageId::LibraryNewSubfolder))
+                    .clicked()
+            {
                 *action = Some(Action::CreateFolder(Some(id)));
             }
         }
         Node::Keyword(id) => {
-            if ui.button("New keyword inside").clicked() {
+            if ui
+                .button(localization.text(MessageId::LibraryNewKeywordInside))
+                .clicked()
+            {
                 *action = Some(Action::CreateKeyword(Some(id)));
             }
         }
     }
-    if ui.button("Rename").clicked() {
+    if ui
+        .button(localization.text(MessageId::ActionRename))
+        .clicked()
+    {
         *action = Some(Action::StartRenaming(node));
     }
-    ui.menu_button("Move to", |ui| {
-        if ui.button("Top level").clicked() {
+    ui.menu_button(localization.text(MessageId::LibraryMoveTo), |ui| {
+        if ui
+            .button(localization.text(MessageId::LibraryTopLevel))
+            .clicked()
+        {
             *action = Some(Action::Move(node, None));
         }
         if let Some(target) = ui_target_choice(ui, tree, node) {
@@ -951,15 +1085,18 @@ fn ui_node_menu(
         }
     });
     if let Node::Keyword(id) = node {
-        ui.menu_button("Merge into", |ui| {
+        ui.menu_button(localization.text(MessageId::LibraryMergeInto), |ui| {
             if let Some(Node::Keyword(target)) = ui_target_choice(ui, tree, node) {
                 *action = Some(Action::Merge(id, target));
             }
         })
         .response
-        .on_hover_text("Replace this keyword by another one on all photos");
+        .on_hover_text(localization.text(MessageId::LibraryMergeIntoHint));
     }
-    if ui.button("Delete…").clicked() {
+    if ui
+        .button(localization.text(MessageId::LibraryDeleteMenu))
+        .clicked()
+    {
         *action = Some(Action::AskToDelete(node));
     }
 }
@@ -1032,6 +1169,9 @@ pub(crate) fn ui_drag_label(ctx: &egui::Context, text: &str) {
 }
 
 /// Ask the user for a confirmation. Returns the answer once there is one.
+///
+/// Legacy English "Cancel" button; call sites outside the Library migration
+/// (Backup, Develop, Export) keep this signature until they migrate.
 pub(crate) fn ui_confirm(
     ctx: &egui::Context,
     title: &str,
@@ -1042,11 +1182,48 @@ pub(crate) fn ui_confirm(
 }
 
 /// Like [`ui_confirm`], with more controls between the text and the buttons.
+/// Legacy English "Cancel" button, as [`ui_confirm`].
 pub(crate) fn ui_confirm_with(
     ctx: &egui::Context,
     title: &str,
     text: &str,
     accept: &str,
+    ui_more: impl FnOnce(&mut egui::Ui),
+) -> Option<bool> {
+    ui_confirm_impl(ctx, title, text, accept, "Cancel", ui_more)
+}
+
+/// Ask the user for a confirmation, with the buttons in the active catalog.
+pub(crate) fn ui_confirm_localized(
+    ctx: &egui::Context,
+    localization: &Localizer,
+    title: &str,
+    text: &str,
+    accept: &str,
+) -> Option<bool> {
+    ui_confirm_with_localized(ctx, localization, title, text, accept, |_| {})
+}
+
+/// Like [`ui_confirm_localized`], with more controls between the text and the
+/// buttons.
+pub(crate) fn ui_confirm_with_localized(
+    ctx: &egui::Context,
+    localization: &Localizer,
+    title: &str,
+    text: &str,
+    accept: &str,
+    ui_more: impl FnOnce(&mut egui::Ui),
+) -> Option<bool> {
+    let cancel = localization.text(MessageId::DialogCancel);
+    ui_confirm_impl(ctx, title, text, accept, &cancel, ui_more)
+}
+
+fn ui_confirm_impl(
+    ctx: &egui::Context,
+    title: &str,
+    text: &str,
+    accept: &str,
+    cancel: &str,
     ui_more: impl FnOnce(&mut egui::Ui),
 ) -> Option<bool> {
     let mut answer = None;
@@ -1060,7 +1237,7 @@ pub(crate) fn ui_confirm_with(
             if ui.button(accept).clicked() {
                 answer = Some(true);
             }
-            if ui.button("Cancel").clicked() {
+            if ui.button(cancel).clicked() {
                 answer = Some(false);
             }
         });

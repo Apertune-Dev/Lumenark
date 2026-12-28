@@ -13,7 +13,8 @@ use lumenark_services::{
 };
 
 use crate::app::{LumenarkApp, Module};
-use crate::library::view::{LibraryView, PhotoAction, photo_count};
+use crate::library::view::{LibraryView, PhotoAction};
+use crate::localization::{Localizer, MessageArgs, MessageId, TECHNICAL_DETAILS};
 use crate::tasks::{TaskError, TaskResult};
 
 pub(crate) struct MissingFiles {
@@ -75,52 +76,60 @@ impl LibraryView {
         &self,
         ui: &mut egui::Ui,
         ids: &[ImageId],
+        localization: &Localizer,
         action: &mut Option<PhotoAction>,
     ) {
         if !ids.iter().any(|id| self.is_missing(*id)) {
             return;
         }
         if ids.len() == 1 {
-            let hint = "Choose where the file is now. Other missing photos that were moved in the \
-                        same way are found as well";
-            let button = ui.button("Find missing file…").on_hover_text(hint);
+            let hint = localization.text(MessageId::LibraryFindMissingFileHint);
+            let button = ui
+                .button(localization.text(MessageId::LibraryFindMissingFile))
+                .on_hover_text(hint);
             if button.clicked() {
                 *action = Some(PhotoAction::FindFile);
             }
         }
-        if ui_search_button(ui) {
+        if ui_search_button(ui, localization) {
             *action = Some(PhotoAction::SearchFolder);
         }
     }
 
     /// Render a line about photos without a file, if there are any. Returns whether the user wants
     /// to search for them.
-    pub(crate) fn ui_missing_filter(&mut self, ui: &mut egui::Ui) -> bool {
+    pub(crate) fn ui_missing_filter(
+        &mut self,
+        ui: &mut egui::Ui,
+        localization: &Localizer,
+    ) -> bool {
         if self.missing.is_empty() {
             return false;
         }
         let mut is_searching = false;
         ui.horizontal_wrapped(|ui| {
-            let text = format!("Missing files: {}", self.missing_count);
-            let hint =
-                "Their files were moved, renamed, or deleted, or their disk is not connected";
+            let args = MessageArgs::new().with("count", self.missing_count);
+            let text = localization.format(MessageId::LibraryMissingFiles, &args);
+            let hint = localization.text(MessageId::LibraryMissingFilesHint);
             ui.colored_label(ui.visuals().error_fg_color, text)
                 .on_hover_text(hint);
-            let button = ui.selectable_label(self.shows_only_missing, "Show only these");
+            let button = ui.selectable_label(
+                self.shows_only_missing,
+                localization.text(MessageId::LibraryShowOnlyThese),
+            );
             if button.clicked() {
                 self.shows_only_missing = !self.shows_only_missing;
                 self.refresh();
             }
-            is_searching = ui_search_button(ui);
+            is_searching = ui_search_button(ui, localization);
         });
         is_searching
     }
 }
 
-fn ui_search_button(ui: &mut egui::Ui) -> bool {
-    let hint = "Looks for all missing files of the library in a folder and its subfolders, by \
-                name and content";
-    let button = ui.button("Search a folder for missing files…");
+fn ui_search_button(ui: &mut egui::Ui, localization: &Localizer) -> bool {
+    let hint = localization.text(MessageId::LibrarySearchFolderHint);
+    let button = ui.button(localization.text(MessageId::LibrarySearchFolderButton));
     button.on_hover_text(hint).clicked()
 }
 
@@ -151,7 +160,7 @@ impl LumenarkApp {
         self.missing_files.is_checking = false;
         let missing = match result {
             Ok(missing) => missing,
-            Err(e) => return self.show_error("Failed to check the files", e.as_ref()),
+            Err(e) => return self.show_task_error(MessageId::ErrorCheckFiles, e.as_ref()),
         };
         // Those that were found again have no thumbnail yet.
         for id in self.library.missing.difference(&missing) {
@@ -168,21 +177,23 @@ impl LumenarkApp {
         let Some(image) = self.library.library.image(photo) else {
             return;
         };
-        if let Some(path) = choose_file(&image.path) {
+        let localization = self.localization.clone();
+        if let Some(path) = choose_file(&image.path, &localization) {
             self.search_files(ctx, FileSearch::File { photo, path });
         }
     }
 
     /// Ask for a folder with missing files.
     pub(crate) fn search_folder(&mut self, ctx: &egui::Context) {
-        if let Some(folder) = choose_folder() {
+        let localization = self.localization.clone();
+        if let Some(folder) = choose_folder(&localization) {
             self.search_files(ctx, FileSearch::Folder(folder));
         }
     }
 
     fn search_files(&mut self, ctx: &egui::Context, search: FileSearch) {
         if self.missing_files.search.is_some() || self.import.is_running() {
-            self.show_status("Wait until the current search or import is finished");
+            self.show_message(MessageId::StatusWaitSearchImport, &MessageArgs::new());
             return;
         }
         let Some(catalog) = &self.catalog else { return };
@@ -195,7 +206,7 @@ impl LumenarkApp {
             find_missing_files(&catalog, &search, &progress)
         };
         self.tasks.run(ctx, work, TaskResult::FilesFound);
-        self.show_status("Looking for missing files…");
+        self.show_message(MessageId::StatusLookingForMissing, &MessageArgs::new());
     }
 
     pub(crate) fn finish_finding_files(
@@ -209,21 +220,24 @@ impl LumenarkApp {
         self.refresh_catalog_info();
         let report = match result {
             Ok(report) => report,
-            Err(e) => return self.show_error("No file was found again", e.as_ref()),
+            Err(e) => return self.show_task_error(MessageId::ErrorNoFileFound, e.as_ref()),
         };
         for id in &report.found {
             self.library.missing.remove(id);
             self.library.thumbnails.invalidate(*id);
         }
         self.reopen_found(ctx, &report.found);
-        let text = found_text(&report);
         match report.failed.first() {
             Some(first) => {
                 let reason = format!("{}: {}", first.path.display(), first.reason);
-                let text = format!("{text}, {} not read", report.failed.len());
-                self.show_error(&text, &std::io::Error::other(reason));
+                let args = found_args(&report, Some(&reason));
+                let error = std::io::Error::other(reason.clone());
+                self.show_message_error_with_args(MessageId::StatusSearchResult, &args, &error);
             }
-            None => self.show_status(text),
+            None => {
+                let args = found_args(&report, None);
+                self.show_message(MessageId::StatusSearchResult, &args);
+            }
         }
     }
 
@@ -250,47 +264,65 @@ impl LumenarkApp {
         let Some(progress) = &self.missing_files.search else {
             return;
         };
+        let localization = self.localization.clone();
         if progress.is_cancelled() {
-            ui.label("Stopping…");
-        } else if ui.small_button("Stop search").clicked() {
+            ui.label(localization.text(MessageId::LibraryStopping));
+        } else if ui
+            .small_button(localization.text(MessageId::LibraryStopSearch))
+            .clicked()
+        {
             progress.cancel();
         }
         let (done, total) = progress.files();
+        let args = MessageArgs::new().with("done", done).with("total", total);
         let bar = egui::ProgressBar::new(done as f32 / total.max(1) as f32)
             .desired_width(160.0)
-            .text(format!("{done} of {total}"));
+            .text(localization.format(MessageId::LibraryProgressOf, &args));
         ui.add(bar);
         ui.ctx().request_repaint_after(Duration::from_millis(200));
     }
 }
 
-fn found_text(report: &FileSearchReport) -> String {
-    let start = if report.is_cancelled {
-        "Search stopped"
-    } else {
-        "Search finished"
-    };
-    let mut text = format!("{start}: {} found again", photo_count(report.found_files));
-    if report.found_companions > 0 {
-        text += &format!(", {} JPEG of RAW photos", report.found_companions);
-    }
-    if report.still_missing > 0 {
-        text += &format!(", {} still missing", report.still_missing);
-    }
-    text
+/// The arguments of the search-result status. `details` is the raw reason of
+/// the first file that could not be read, if any.
+fn found_args<'a>(report: &FileSearchReport, details: Option<&'a str>) -> MessageArgs<'a> {
+    let kind = |count: usize| if count == 0 { "zero" } else { "nonzero" };
+    MessageArgs::new()
+        .with(
+            "state",
+            if report.is_cancelled {
+                "stopped"
+            } else {
+                "finished"
+            },
+        )
+        .with("found", report.found_files)
+        .with("companions-kind", kind(report.found_companions))
+        .with("companions", report.found_companions)
+        .with("missing-kind", kind(report.still_missing))
+        .with("missing", report.still_missing)
+        .with("failed-kind", kind(report.failed.len()))
+        .with("failed", report.failed.len())
+        .with(
+            "details-kind",
+            if details.is_some() { "nonzero" } else { "zero" },
+        )
+        .with(TECHNICAL_DETAILS, details.unwrap_or(""))
 }
 
-fn choose_file(old: &Path) -> Option<PathBuf> {
-    let name = old.file_name().unwrap_or_default().display();
-    let mut dialog = rfd::FileDialog::new().set_title(format!("Find {name}"));
+fn choose_file(old: &Path, localization: &Localizer) -> Option<PathBuf> {
+    let name = format!("{}", old.file_name().unwrap_or_default().display());
+    let args = MessageArgs::new().with("name", name.as_str());
+    let title = localization.format(MessageId::LibraryFindFileDialogTitle, &args);
+    let mut dialog = rfd::FileDialog::new().set_title(title);
     if let Some(folder) = old.ancestors().skip(1).find(|folder| folder.is_dir()) {
         dialog = dialog.set_directory(folder);
     }
     dialog.pick_file()
 }
 
-fn choose_folder() -> Option<PathBuf> {
-    let title = "Search a folder for missing files";
+fn choose_folder(localization: &Localizer) -> Option<PathBuf> {
+    let title = localization.text(MessageId::LibrarySearchFolderDialogTitle);
     rfd::FileDialog::new().set_title(title).pick_folder()
 }
 
@@ -300,15 +332,29 @@ mod tests {
 
     #[test]
     fn test_found_text() {
+        let localization = Localizer::bootstrap();
+        let text = |report: &FileSearchReport, details: Option<&str>| {
+            let args = found_args(report, details);
+            localization.format(MessageId::StatusSearchResult, &args)
+        };
         let mut report = FileSearchReport {
             found_files: 1,
             ..Default::default()
         };
-        assert_eq!(found_text(&report), "Search finished: 1 photo found again");
+        assert_eq!(text(&report, None), "Search finished: 1 photo found again");
         report.found_companions = 2;
         report.still_missing = 3;
         let expected =
             "Search finished: 1 photo found again, 2 JPEG of RAW photos, 3 still missing";
-        assert_eq!(found_text(&report), expected);
+        assert_eq!(text(&report, None), expected);
+        report.is_cancelled = true;
+        assert!(text(&report, None).starts_with("Search stopped: 1 photo found again"));
+        report.failed.push(lumenark_services::FailedFile {
+            path: "/photos/a.dng".into(),
+            reason: "disk failure".into(),
+        });
+        let expected = "Search stopped: 1 photo found again, 2 JPEG of RAW photos, 3 still \
+                        missing, 1 not read: /photos/a.dng: disk failure";
+        assert_eq!(text(&report, Some("/photos/a.dng: disk failure")), expected);
     }
 }

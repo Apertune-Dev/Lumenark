@@ -9,12 +9,12 @@ use lumenark_core::{
     CustomFieldValues, CustomMetadataTemplate, CustomTemplateId, ImageId, USER_NAMESPACE,
 };
 
-use super::Library;
+use super::{Library, LibraryStepKind};
 use crate::error::ServiceError;
 use crate::metadata::{CustomMetadataBatchReport, set_custom_field_values};
 
-/// The name of a step that can be undone.
-const STEP: &str = "Custom field";
+/// The kind of step that can be undone.
+const STEP: LibraryStepKind = LibraryStepKind::CustomField;
 
 /// The definitions, the templates, and the values of all photos that have any.
 #[derive(Debug, Clone, Default)]
@@ -232,7 +232,7 @@ impl Library {
             return Ok(0);
         }
         let changes = catalog.fill_custom_field_values(&updates)?;
-        self.add_custom_changes(catalog, "Metadata template", &changes);
+        self.add_custom_changes(catalog, LibraryStepKind::MetadataTemplate, &changes);
         let changed: HashSet<_> = changes.iter().map(|change| change.image_id).collect();
         Ok(changed.len())
     }
@@ -241,7 +241,7 @@ impl Library {
     fn add_custom_changes(
         &mut self,
         catalog: &Catalog,
-        step: &'static str,
+        kind: LibraryStepKind,
         changes: &[CustomFieldValueChange],
     ) {
         self.custom_fields.update(changes);
@@ -255,7 +255,7 @@ impl Library {
             before: value(change, &change.before),
             after: value(change, &change.after),
         });
-        self.steps.record(catalog, step, changes.collect(), false);
+        self.steps.record(catalog, kind, changes.collect(), false);
     }
 }
 
@@ -379,7 +379,10 @@ mod tests {
             values.map(String::from).collect()
         };
         assert_eq!(clients(&library), ["Known", "", "Acme"]);
-        assert_eq!(library.name_of_undo(), Some("Metadata template"));
+        assert_eq!(
+            library.kind_of_undo(),
+            Some(LibraryStepKind::MetadataTemplate)
+        );
 
         template.name = "Office".into();
         template.values = vec![value(rights, "© {year} Acme")];

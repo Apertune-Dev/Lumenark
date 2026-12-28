@@ -18,10 +18,8 @@ use crate::background::Background;
 use crate::backup_window::size_text;
 use crate::develop::canvas::ImageCanvas;
 use crate::develop::preview::PreviewTexture;
-use crate::import::view::{
-    ImportView, Item, PhotoList, import_presence, import_task_error, with_english_localizer,
-};
-use crate::library::view::{paint_badge, paint_no_preview, paint_texture};
+use crate::import::view::{ImportView, Item, PhotoList, import_presence, import_task_error};
+use crate::library::view::{paint_badge, paint_no_preview_text, paint_texture};
 use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage};
 use crate::tasks::TaskError;
 use crate::theme;
@@ -252,18 +250,6 @@ impl Side {
         }
     }
 
-    /// Compatibility entry point for the not-yet-migrated Library review.
-    pub fn load(
-        &mut self,
-        source: &Source,
-        catalog: Option<&Catalog>,
-        start: impl FnOnce(PathBuf) -> Background<Box<LoadedPhoto>>,
-    ) {
-        with_english_localizer(|localization| {
-            self.load_localized(source, catalog, start, localization);
-        });
-    }
-
     /// Load a photo unless it is there. One after the other, because each needs much memory.
     pub fn load_localized(
         &mut self,
@@ -448,11 +434,6 @@ impl Facts {
         ])
     }
 
-    /// Compatibility entry point for the not-yet-migrated Library review.
-    pub fn ui(&self, ui: &mut egui::Ui, id: &str, other: &Self) {
-        with_english_localizer(|localization| self.ui_localized(ui, id, other, localization));
-    }
-
     /// Render the values. Those that differ from the `other` photo stand out.
     pub fn ui_localized(
         &self,
@@ -493,11 +474,6 @@ pub(crate) fn facts_row(ui: &egui::Ui) -> f32 {
     ui.text_style_height(&egui::TextStyle::Body)
 }
 
-/// What the user did to a photo in the library.
-pub(crate) fn edits_text(image: &ImageRef, is_edited: bool) -> String {
-    with_english_localizer(|localization| edits_text_localized(image, is_edited, localization))
-}
-
 /// Format the edit summary with the active catalog.
 pub(crate) fn edits_text_localized(
     image: &ImageRef,
@@ -515,41 +491,12 @@ pub(crate) fn edits_text_localized(
     localization.format(MessageId::ImportEditsText, &args)
 }
 
-/// What to show instead of a photo that is not loaded. This is the original
-/// Library-facing shape, retained until that view is migrated.
-pub(crate) struct Placeholder<'a> {
-    pub title: &'a str,
-    pub texture: Option<&'a egui::TextureHandle>,
-    /// Why only the small picture is there, unless it is loading or failed.
-    pub note: &'a str,
-}
-
 /// Localized Import placeholder with a stable, separate egui scope identity.
 pub(crate) struct LocalizedPlaceholder<'a> {
     pub id: &'a str,
     pub title: String,
     pub texture: Option<&'a egui::TextureHandle>,
     pub note: String,
-}
-
-/// Compatibility entry point for the not-yet-migrated Library review.
-pub(crate) fn ui_compared_side(
-    ui: &mut egui::Ui,
-    area: Rect,
-    side: &mut Side,
-    preview: &mut PreviewTexture,
-    renderer: &Arc<Renderer>,
-    placeholder: &Placeholder,
-) {
-    with_english_localizer(|localization| {
-        let localized = LocalizedPlaceholder {
-            id: placeholder.title,
-            title: placeholder.title.to_string(),
-            texture: placeholder.texture,
-            note: placeholder.note.to_string(),
-        };
-        ui_compared_side_localized(ui, area, side, preview, renderer, &localized, localization);
-    });
 }
 
 /// Render one of two photos to compare with the active catalog.
@@ -593,7 +540,12 @@ pub(crate) fn ui_compared_side_localized(
         painter.rect_filled(area, 0.0, theme::canvas_color(&ctx));
         match placeholder.texture {
             Some(texture) => paint_texture(&painter, texture, area, Color32::WHITE),
-            None => paint_no_preview(&painter, area, color),
+            None => paint_no_preview_text(
+                &painter,
+                area,
+                color,
+                &localization.text(MessageId::LibraryNoPreview),
+            ),
         }
         let note = match &mut side.failed {
             Some((_, error)) => {

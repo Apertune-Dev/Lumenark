@@ -282,13 +282,13 @@ impl LumenarkApp {
                     .max_height(320.0)
                     .show(ui, |ui| {
                         let title = localization.text(MessageId::ImportReportNotImported);
-                        ui_files(ui, &title, &report.failed);
+                        ui_files(ui, &title, &report.failed, localization);
                         let title = localization.text(MessageId::ImportReportNotRemoved);
-                        ui_files(ui, &title, &report.not_removed);
+                        ui_files(ui, &title, &report.not_removed, localization);
                         let title = localization.text(MessageId::ImportReportFailedSidecars);
-                        ui_files(ui, &title, &report.failed_sidecars);
+                        ui_files(ui, &title, &report.failed_sidecars, localization);
                         let title = localization.text(MessageId::ImportReportCommentIssues);
-                        ui_files(ui, &title, &report.comment_issues);
+                        ui_files(ui, &title, &report.comment_issues, localization);
                         ui_foreign_edits(ui, localization, &report.foreign_edits);
                         ui_develop_reports(ui, localization, &report.develop);
                     });
@@ -299,7 +299,12 @@ impl LumenarkApp {
     }
 }
 
-pub(crate) fn ui_files(ui: &mut egui::Ui, title: &str, files: &[FailedFile]) {
+pub(crate) fn ui_files(
+    ui: &mut egui::Ui,
+    title: &str,
+    files: &[FailedFile],
+    localization: &Localizer,
+) {
     if files.is_empty() {
         return;
     }
@@ -307,7 +312,8 @@ pub(crate) fn ui_files(ui: &mut egui::Ui, title: &str, files: &[FailedFile]) {
     ui.strong(title);
     for file in files {
         ui.label(file.path.display().to_string());
-        ui.weak(&file.reason);
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, file.reason.as_str());
+        ui.weak(localization.format(MessageId::TechnicalDetails, &args));
     }
 }
 

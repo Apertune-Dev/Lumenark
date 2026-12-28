@@ -5,7 +5,7 @@ use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use lumenark_core::{CodecOperation, ImageFormat, MissingCodec};
+use lumenark_core::{CodecOperation, ImageFormat, MissingCodec, MissingCodecKind};
 use lumenark_heif::{Cicp, HeifError, HeifPhoto, check_avif_decoder, check_heic_decoder};
 
 use crate::decode::{DecodedImage, PhotoInfo, size_and_focus, to_text};
@@ -126,7 +126,8 @@ fn with_file<T>(
                     CodecOperation::Open,
                     "the system HEIC decoder",
                     hint,
-                ),
+                )
+                .with_kind(MissingCodecKind::HeicDecode),
             ),
             HeifError::MissingAv1Decoder(hint) => ImageError::missing_codec_at(
                 path,
@@ -135,7 +136,8 @@ fn with_file<T>(
                     CodecOperation::Open,
                     "libheif with an AV1 decoder",
                     hint,
-                ),
+                )
+                .with_kind(MissingCodecKind::AvifDecode),
             ),
             source => ImageError::Heif {
                 path: path.to_path_buf(),

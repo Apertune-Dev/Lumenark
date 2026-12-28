@@ -56,13 +56,6 @@ pub enum SidecarNaming {
 
 impl SidecarNaming {
     pub const ALL: [Self; 2] = [Self::WithExtension, Self::WithoutExtension];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::WithExtension => "photo.cr3.xmp (darktable, digiKam)",
-            Self::WithoutExtension => "photo.xmp (Lightroom, Capture One)",
-        }
-    }
 }
 
 /// What writing sidecars did.

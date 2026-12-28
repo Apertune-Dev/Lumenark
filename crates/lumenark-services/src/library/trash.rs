@@ -1086,10 +1086,10 @@ mod tests {
         let image = setup.photo("a.jpg", ImageFormat::Jpeg);
         let mut library = setup.library();
         library.set_rating(&setup.catalog, &[image.id], 4).unwrap();
-        assert!(library.name_of_undo().is_some());
+        assert!(library.kind_of_undo().is_some());
         let report = setup.move_photos(&mut library, &[image.id]);
         assert_eq!(report.removed, [image.id]);
-        assert!(library.name_of_undo().is_none());
-        assert!(library.name_of_redo().is_none());
+        assert!(library.kind_of_undo().is_none());
+        assert!(library.kind_of_redo().is_none());
     }
 }

@@ -10,7 +10,7 @@ use std::io::Read;
 use std::path::Path;
 
 use image::{DynamicImage, RgbaImage};
-use lumenark_core::{CodecOperation, ImageFormat, MissingCodec};
+use lumenark_core::{CodecOperation, ImageFormat, MissingCodec, MissingCodecKind};
 
 use crate::decode::{DecodedImage, PhotoInfo, size_and_focus, to_text};
 use crate::error::ImageError;
@@ -36,10 +36,17 @@ fn provider(operation: CodecOperation) -> &'static str {
 
 fn map_error(path: &Path, operation: CodecOperation, error: ffi::FfiError) -> ImageError {
     match error {
-        ffi::FfiError::Missing(hint) => ImageError::missing_codec_at(
-            path,
-            MissingCodec::new(ImageFormat::Webp, operation, provider(operation), hint),
-        ),
+        ffi::FfiError::Missing(hint) => {
+            let kind = match operation {
+                CodecOperation::Open => MissingCodecKind::WebpDecode,
+                CodecOperation::Export => MissingCodecKind::WebpExport,
+            };
+            ImageError::missing_codec_at(
+                path,
+                MissingCodec::new(ImageFormat::Webp, operation, provider(operation), hint)
+                    .with_kind(kind),
+            )
+        }
         ffi::FfiError::Failure(message) => ImageError::Codec {
             path: path.to_path_buf(),
             format: ImageFormat::Webp,
@@ -235,7 +242,17 @@ mod tests {
         let missing = error.missing_codec().unwrap();
         assert_eq!(missing.format, ImageFormat::Webp);
         assert_eq!(missing.operation, CodecOperation::Open);
+        assert_eq!(missing.kind, MissingCodecKind::WebpDecode);
         assert!(error.to_string().contains("libwebp"));
+        let export = map_error(
+            Path::new("a.webp"),
+            CodecOperation::Export,
+            ffi::FfiError::Missing(ffi::EXPORT_MISSING),
+        );
+        assert_eq!(
+            export.missing_codec().unwrap().kind,
+            MissingCodecKind::WebpExport
+        );
     }
 
     #[test]

@@ -13,7 +13,8 @@ use uuid::Uuid;
 
 use super::SharedResult;
 use crate::app::LumenarkApp;
-use crate::library::sidebar::ui_confirm;
+use crate::library::sidebar::ui_confirm_localized;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -38,46 +39,62 @@ pub(super) struct ConflictWindow {
     question: Option<bool>,
 }
 
-/// The name of a value for the user.
-fn field_name(field: &SharedField) -> &'static str {
+/// The stable app-side key of a field for the select message.
+fn field_key(field: &SharedField) -> &'static str {
     match field {
-        SharedField::Edits => "Edits",
-        SharedField::Rating => "Rating",
-        SharedField::Color => "Color label",
-        SharedField::Flag => "Flag",
-        SharedField::Title => "Title",
-        SharedField::Caption => "Caption",
-        SharedField::Creator => "Creator",
-        SharedField::Copyright => "Copyright",
-        SharedField::Location => "Location",
-        SharedField::CaptureTime => "Capture time",
-        SharedField::Custom(_) => "Custom field",
-        SharedField::Name => "Name",
+        SharedField::Edits => "edits",
+        SharedField::Rating => "rating",
+        SharedField::Color => "color",
+        SharedField::Flag => "flag",
+        SharedField::Title => "title",
+        SharedField::Caption => "caption",
+        SharedField::Creator => "creator",
+        SharedField::Copyright => "copyright",
+        SharedField::Location => "location",
+        SharedField::CaptureTime => "capture-time",
+        SharedField::Custom(_) => "custom",
+        SharedField::Name => "name",
         SharedField::Record
         | SharedField::Folder
         | SharedField::Keyword(_)
         | SharedField::Comment(_)
-        | SharedField::InFolder(_) => "Value",
+        | SharedField::InFolder(_) => "value",
     }
 }
 
-fn value_text(field: &SharedField, value: Option<&SharedValue>) -> String {
+/// The name of a field for the user.
+fn field_name(field: &SharedField, localization: &Localizer) -> String {
+    let args = MessageArgs::new().with("field", field_key(field));
+    localization.format(MessageId::LibraryConflictField, &args)
+}
+
+fn value_text(
+    field: &SharedField,
+    value: Option<&SharedValue>,
+    localization: &Localizer,
+) -> String {
     let Some(value) = value else {
-        return "None".into();
+        return localization.text(MessageId::LibraryConflictValueNone);
     };
     match (field, &value.value) {
-        (SharedField::Rating, value) => format!("{value} of 5 stars"),
-        (SharedField::Flag, value) if value.as_i64().is_some_and(|flag| flag < 0) => {
-            "Rejected".into()
+        (SharedField::Rating, value) => {
+            let value = value.to_string();
+            let args = MessageArgs::new().with("value", value.as_str());
+            localization.format(MessageId::LibraryConflictValueRating, &args)
         }
-        (SharedField::Flag, _) => "Picked".into(),
+        (SharedField::Flag, value) if value.as_i64().is_some_and(|flag| flag < 0) => {
+            localization.text(MessageId::LibraryConflictValueRejected)
+        }
+        (SharedField::Flag, _) => localization.text(MessageId::LibraryConflictValuePicked),
         (SharedField::Location, Value::Array(place)) => {
+            // Raw coordinates.
             let place: Vec<_> = place.iter().filter_map(Value::as_f64).collect();
             let place: Vec<_> = place.iter().map(|angle| format!("{angle:.5}")).collect();
             place.join(", ")
         }
-        (SharedField::Location, _) => "Removed".into(),
+        (SharedField::Location, _) => localization.text(MessageId::LibraryConflictValueRemoved),
         (SharedField::Color, Value::String(text)) => {
+            // The stored color name, with a capital first letter.
             let mut letters = text.chars();
             let first = letters.next().map(char::to_uppercase);
             first.into_iter().flatten().chain(letters).collect()
@@ -116,7 +133,7 @@ impl LumenarkApp {
         }
         let list = match catalog.shared_conflicts() {
             Ok(list) => list,
-            Err(e) => return self.show_error("Failed to read what you have to decide", &e),
+            Err(e) => return self.show_message_error(MessageId::ErrorReadConflicts, &e),
         };
         let window = &mut self.library.shared.conflicts;
         // The user can have edited a photo while the window is open.
@@ -143,18 +160,17 @@ impl LumenarkApp {
             return;
         }
         self.compare_next_edits(ctx);
+        let localization = self.localization.clone();
         let mut is_open = true;
         let mut decision = None;
         let mut question = None;
-        let window = egui::Window::new("Changed by you and others")
+        let window = egui::Window::new(localization.text(MessageId::LibraryConflictsTitle))
+            .id(egui::Id::unique("Changed by you and others"))
             .open(&mut is_open)
             .collapsible(false)
             .default_width(PICTURE * 2.0 + 60.0);
         centered(window, ctx).show(ctx, |ui| {
-            ui.label(
-                "You and somebody else changed these values at the same time. Your photos keep \
-                 your values until you decide, and others keep theirs.",
-            );
+            ui.label(localization.text(MessageId::LibraryConflictsText));
             let conflicts = &self.library.shared.conflicts;
             egui::ScrollArea::vertical()
                 .max_height(ctx.content_rect().height() * 0.6)
@@ -171,10 +187,16 @@ impl LumenarkApp {
             if conflicts.shown().count() > 1 {
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.button("Keep all of mine…").clicked() {
+                    if ui
+                        .button(localization.text(MessageId::LibraryConflictsKeepMine))
+                        .clicked()
+                    {
                         question = Some(false);
                     }
-                    if ui.button("Use all of theirs…").clicked() {
+                    if ui
+                        .button(localization.text(MessageId::LibraryConflictsUseTheirs))
+                        .clicked()
+                    {
                         question = Some(true);
                     }
                 });
@@ -194,15 +216,27 @@ impl LumenarkApp {
 
     /// Returns whether to use the value of the other person, once the user decided.
     fn ui_conflict(&self, ui: &mut egui::Ui, conflict: &SharedConflict) -> Option<bool> {
+        let localization = self.localization.clone();
         let image = self.library.library.image(conflict.image);
         let name = image.map_or("", |image| image.filename.as_str());
-        ui.strong(format!("{} of {name}", field_name(&conflict.field)));
+        let heading = {
+            let field = field_name(&conflict.field, &localization);
+            let args = MessageArgs::new()
+                .with("field", field.as_str())
+                .with("name", name);
+            localization.format(MessageId::LibraryConflictsFieldOf, &args)
+        };
+        ui.strong(heading);
         let theirs = &conflict.theirs;
         let time = theirs.time.with_timezone(&chrono::Local);
+        // The author and the time are raw values.
         let title = format!("{}, {}", theirs.author, time.format("%Y-%m-%d %H:%M"));
+        let you = localization.text(MessageId::LibraryConflictsYou);
+        let keep_mine = localization.text(MessageId::LibraryConflictsKeepMineButton);
+        let use_theirs = localization.text(MessageId::LibraryConflictsUseTheirsButton);
         let sides = [
-            ("You", conflict.mine.as_ref(), "Keep mine"),
-            (&*title, theirs.value.as_ref(), "Use theirs"),
+            (you.as_str(), conflict.mine.as_ref(), keep_mine.as_str()),
+            (title.as_str(), theirs.value.as_ref(), use_theirs.as_str()),
         ];
         let pictures = self.library.shared.conflicts.pictures.get(&theirs.id);
         let mut decision = None;
@@ -211,14 +245,14 @@ impl LumenarkApp {
                 ui.weak(title);
                 match pictures {
                     _ if conflict.field != SharedField::Edits => {
-                        ui.label(value_text(&conflict.field, value));
+                        ui.label(value_text(&conflict.field, value, &localization));
                     }
                     Some(Pictures::Ready(pictures)) => {
                         let picture = egui::Image::new(&pictures[index]);
                         ui.add(picture.max_size(egui::vec2(PICTURE, PICTURE)));
                     }
                     Some(Pictures::Failed) => {
-                        ui.weak("No preview");
+                        ui.weak(localization.text(MessageId::LibraryNoPreview));
                     }
                     Some(Pictures::Loading) | None => {
                         ui.spinner();
@@ -236,21 +270,24 @@ impl LumenarkApp {
         let Some(takes_theirs) = self.library.shared.conflicts.question else {
             return;
         };
+        let localization = self.localization.clone();
         let count = self.library.shared.conflicts.shown().count();
         let (title, text) = if takes_theirs {
+            let args = MessageArgs::new().with("count", count);
             (
-                format!("Use {count} values of others?"),
-                "Yours are replaced. Your edits stay in the history of the photos, but your \
-                 ratings, labels, and descriptions cannot be brought back.",
+                localization.format(MessageId::LibraryConflictsUseAllQuestion, &args),
+                localization.text(MessageId::LibraryConflictsUseAllText),
             )
         } else {
+            let args = MessageArgs::new().with("count", count);
             (
-                format!("Keep {count} of your values?"),
-                "They replace those of others on all computers. Edits stay in the history of the \
-                 photos.",
+                localization.format(MessageId::LibraryConflictsKeepAllQuestion, &args),
+                localization.text(MessageId::LibraryConflictsKeepAllText),
             )
         };
-        if let Some(is_confirmed) = ui_confirm(ctx, &title, text, "Use for all") {
+        let accept = localization.text(MessageId::LibraryConflictsUseForAll);
+        if let Some(is_confirmed) = ui_confirm_localized(ctx, &localization, &title, &text, &accept)
+        {
             self.library.shared.conflicts.question = None;
             if is_confirmed {
                 let all: Vec<_> = self.library.shared.conflicts.shown().cloned().collect();
@@ -262,7 +299,7 @@ impl LumenarkApp {
     fn resolve_conflicts(&mut self, conflicts: &[SharedConflict], takes_theirs: bool) {
         // They must be in the history before others replace them.
         if let Err(e) = self.save_edits() {
-            return self.show_error("Failed to save the edits", &e);
+            return self.show_service_error(MessageId::ErrorSaveEdits, &e);
         }
         let Some(catalog) = &self.catalog else {
             return;
@@ -279,7 +316,7 @@ impl LumenarkApp {
         }
         self.show_changes_of_others(&photos);
         if let Err(e) = result {
-            self.show_error("Failed to store your decision", &e);
+            self.show_message_error(MessageId::ErrorStoreDecision, &e);
         }
     }
 
@@ -352,8 +389,10 @@ mod tests {
 
     #[test]
     fn test_value_texts() {
-        let text = |field, value: Value| value_text(&field, Some(&SharedValue::new(value)));
-        assert_eq!(value_text(&SharedField::Title, None), "None");
+        let localization = Localizer::bootstrap();
+        let text =
+            |field, value: Value| value_text(&field, Some(&SharedValue::new(value)), &localization);
+        assert_eq!(value_text(&SharedField::Title, None, &localization), "None");
         assert_eq!(text(SharedField::Title, "Sea".into()), "Sea");
         assert_eq!(text(SharedField::Rating, 4.into()), "4 of 5 stars");
         assert_eq!(text(SharedField::Color, "red".into()), "Red");
