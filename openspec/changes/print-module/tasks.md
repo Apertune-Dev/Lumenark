@@ -31,7 +31,7 @@
 - [x] Add `Module::Print` to the module switcher
 - [x] Settings panel: template, page setup, color management, sharpening, DPI
 - [x] Page preview with page navigation (guides deferred to Phase 4)
-- [ ] Filmstrip of photos to print (from Library selection or open photo) — deferred to Phase 4; Phase 1 uses the open photo
+- [x] Filmstrip of photos to print (from Library selection or open photo) — implemented in Phase 4
 - [x] "Save as PDF" button
 
 ## Phase 2 — Direct submission: Linux/macOS (IPP)
@@ -60,7 +60,7 @@
 - [x] Picture Package configuration UI — add/remove cells, choose standard sizes, set counts and spacing
 - [x] Page preview guides — margin rectangle and cell borders, toggleable
 - [ ] Caption below the photo (Single Image layout) — needs text rendering in the pipeline
-- [ ] Filmstrip of photos to print (from Library selection or open photo) — needs catalog photo loading
+- [x] Filmstrip of photos to print (from Library selection or open photo) — `open_print()` collects IDs, `load_print_photos()` loads from catalog, filmstrip UI with thumbnails and click-to-navigate
 - [x] `docs/roadmap.md` status updated
 - [x] `docs/feature-comparison.md` print module row updated
 

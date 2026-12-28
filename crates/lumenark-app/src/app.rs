@@ -755,10 +755,10 @@ impl LumenarkApp {
         };
         for (button, (module, _)) in segments(ui, &shown).into_iter().zip(modules) {
             if button.on_disabled_hover_text(hint).clicked() {
-                if module == Module::Export {
-                    self.open_export();
-                } else {
-                    self.set_module(module);
+                match module {
+                    Module::Export => self.open_export(),
+                    Module::Print => self.open_print(),
+                    _ => self.set_module(module),
                 }
             }
         }

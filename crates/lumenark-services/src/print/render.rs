@@ -13,6 +13,7 @@ use crate::error::ServiceError;
 use crate::print::layout::{LayoutTemplate, MM_PER_INCH, PageSetup, Placement, compute_placements};
 
 /// One photo to print, with everything needed to render it.
+#[derive(Clone)]
 pub struct PrintPhoto {
     pub photo: Arc<Photo>,
     pub graph: EditGraph,

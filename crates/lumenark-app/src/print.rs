@@ -2,18 +2,21 @@
 //!
 //! The settings panel chooses the layout, page setup, color, and
 //! sharpening. The central area shows a preview of the composed pages.
-//! "Save as PDF" renders at full print resolution and writes the file.
+//! A filmstrip at the bottom shows the photos to print, from the Library
+//! selection or the open photo in Develop. "Save as PDF" renders at full
+//! print resolution and writes the file.
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Vec2};
-use lumenark_core::{ExportColor, OutputSharpening, SharpenPreset};
+use lumenark_core::{ExportColor, ImageId, OutputSharpening, SharpenPreset};
 use lumenark_services::{
     Alignment, ContactSheetOptions, LayoutTemplate, Orientation, PaperSize, PhotoSize,
     PicturePackageOptions, PrintBackend, PrintJob, PrintPhoto, PrintPreset, PrintSettings,
     PrinterInfo, RenderedPage, SingleImageOptions, builtin_print_presets, compute_placements,
-    find_print_preset, page_to_print_page, platform_backend, render_pages, write_pdf,
+    find_print_preset, load_photo, open_loaded, page_to_print_page, platform_backend, render_pages,
+    write_pdf,
 };
 
-use crate::app::LumenarkApp;
+use crate::app::{LumenarkApp, Module};
 use crate::toggle::ToggleUi;
 
 /// DPI for the on-screen preview. Lower than the print DPI for speed.
@@ -62,6 +65,12 @@ pub(crate) struct PrintState {
     preset_dialog: Option<PrintPresetDialog>,
     /// Whether to draw margin and cell guides on the preview.
     show_guides: bool,
+    /// IDs of the photos to print, from the Library selection or the open photo.
+    photo_ids: Vec<ImageId>,
+    /// Loaded photos, cached to avoid reloading on every frame.
+    loaded_photos: Vec<PrintPhoto>,
+    /// Whether the loaded photos match `photo_ids`.
+    photos_current: bool,
 }
 
 impl PrintState {
@@ -79,6 +88,9 @@ impl PrintState {
             preset: None,
             preset_dialog: None,
             show_guides: true,
+            photo_ids: Vec::new(),
+            loaded_photos: Vec::new(),
+            photos_current: false,
         }
     }
 
@@ -86,20 +98,92 @@ impl PrintState {
     pub(crate) fn invalidate(&mut self) {
         self.dirty = true;
     }
+
+    /// Set the photos to print and mark them as needing loading.
+    pub(crate) fn set_photo_ids(&mut self, ids: Vec<ImageId>) {
+        if self.photo_ids != ids {
+            self.photo_ids = ids;
+            self.photos_current = false;
+            self.dirty = true;
+            self.current_page = 0;
+        }
+    }
 }
 
 impl LumenarkApp {
+    /// Switch to the Print module, loading photos from the Library selection
+    /// or the open photo in Develop.
+    pub(crate) fn open_print(&mut self) {
+        if self.module == Module::Print {
+            return;
+        }
+        let ids = if self.module == Module::Library {
+            let selected = self.library.with_originals(self.library.selected());
+            selected
+                .into_iter()
+                .filter(|id| !self.library.is_missing(*id))
+                .collect()
+        } else if let Some(session) = &self.session {
+            vec![session.image_ref().id]
+        } else {
+            Vec::new()
+        };
+        self.print_state.set_photo_ids(ids);
+        self.set_module(Module::Print);
+    }
+
+    /// Load the photos to print from the catalog, caching them in the state.
+    fn load_print_photos(&mut self) {
+        if self.print_state.photos_current {
+            return;
+        }
+        self.print_state.loaded_photos.clear();
+        self.print_state.photos_current = true;
+
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+
+        for &id in &self.print_state.photo_ids {
+            // Use the open session if it matches, to avoid reloading.
+            if let Some(session) = &self.session
+                && session.image_ref().id == id
+            {
+                self.print_state.loaded_photos.push(session.print_photo());
+                continue;
+            }
+            // Load from the catalog.
+            let Ok((image, _graph)) = catalog.get_image(id) else {
+                continue;
+            };
+            if !image.path.exists() {
+                continue;
+            }
+            match load_photo(&self.renderer, &image.path)
+                .and_then(|loaded| open_loaded(Some(catalog), loaded, Some(id)))
+            {
+                Ok(session) => {
+                    self.print_state.loaded_photos.push(session.print_photo());
+                }
+                Err(error) => {
+                    tracing::warn!(%error, ?id, "Failed to load photo for printing");
+                }
+            }
+        }
+    }
+
     /// Render the Print module.
     pub(crate) fn ui_print(&mut self, ui: &mut egui::Ui) {
-        let photos: Vec<PrintPhoto> = self
-            .session
-            .as_ref()
-            .map(|session| vec![session.print_photo()])
-            .unwrap_or_default();
+        self.load_print_photos();
+        let photos = self.print_state.loaded_photos.clone();
 
         if photos.is_empty() {
             ui.centered_and_justified(|ui| {
-                ui.weak("Open a photo in Develop to print it.");
+                if self.print_state.photo_ids.is_empty() {
+                    ui.weak("Select photos in the Library or open one in Develop to print.");
+                } else {
+                    ui.weak("Could not load the selected photos.");
+                }
             });
             return;
         }
@@ -115,7 +199,108 @@ impl LumenarkApp {
 
         egui::CentralPanel::default().show(ui, |ui| {
             self.ui_print_preview(ui, &photos);
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(4.0);
+            self.ui_print_filmstrip(ui);
         });
+    }
+
+    /// Filmstrip of the photos to print, with thumbnails.
+    fn ui_print_filmstrip(&mut self, ui: &mut egui::Ui) {
+        let ids = self.print_state.photo_ids.clone();
+        if ids.is_empty() {
+            return;
+        }
+
+        ui.horizontal(|ui| {
+            ui.strong("Photos to print:");
+            ui.label(format!("{}", ids.len()));
+        });
+        ui.add_space(4.0);
+
+        let thumb_size = 64.0;
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (index, &id) in ids.iter().enumerate() {
+                    let is_current =
+                        self.photo_index_for_page(self.print_state.current_page) == Some(index);
+                    let available = ui.available_size();
+                    let size = Vec2::new(thumb_size, thumb_size.min(available.y));
+
+                    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+
+                    // Draw the thumbnail or a placeholder.
+                    if let Some(texture) = self.library.thumbnails.get(id) {
+                        ui.painter().image(
+                            texture.id(),
+                            rect,
+                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            egui::Color32::WHITE,
+                        );
+                    } else {
+                        ui.painter()
+                            .rect_filled(rect, 2.0, ui.visuals().widgets.inactive.bg_fill);
+                    }
+
+                    // Highlight the current photo.
+                    if is_current {
+                        ui.painter().rect_stroke(
+                            rect,
+                            2.0,
+                            egui::Stroke::new(2.0, ui.visuals().selection.bg_fill),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+
+                    if response.clicked() {
+                        // Find the page that contains this photo.
+                        if let Some(page) = self.page_for_photo(index) {
+                            self.print_state.current_page = page;
+                        }
+                    }
+                    if response.hovered() {
+                        response.show_tooltip_ui(|ui| {
+                            ui.label(format!("Photo {}", index + 1));
+                        });
+                    }
+                }
+            });
+        });
+
+        // Request thumbnails for visible photos.
+        self.request_thumbnails(ui.ctx(), &ids);
+    }
+
+    /// Which photo index is shown on the given page, for filmstrip highlighting.
+    fn photo_index_for_page(&self, page: usize) -> Option<usize> {
+        let settings = &self.print_state.settings;
+        let aspects: Vec<(u32, u32)> = self
+            .print_state
+            .loaded_photos
+            .iter()
+            .map(|p| p.dimensions())
+            .collect();
+        let pages = compute_placements(&settings.template, &settings.setup, &aspects);
+        pages
+            .get(page)
+            .and_then(|placements| placements.first())
+            .map(|p| p.photo_index)
+    }
+
+    /// Which page contains the given photo index, for filmstrip navigation.
+    fn page_for_photo(&self, photo_index: usize) -> Option<usize> {
+        let settings = &self.print_state.settings;
+        let aspects: Vec<(u32, u32)> = self
+            .print_state
+            .loaded_photos
+            .iter()
+            .map(|p| p.dimensions())
+            .collect();
+        let pages = compute_placements(&settings.template, &settings.setup, &aspects);
+        pages
+            .iter()
+            .position(|placements| placements.iter().any(|p| p.photo_index == photo_index))
     }
 
     fn ui_print_settings(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) {
