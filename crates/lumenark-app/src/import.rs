@@ -451,6 +451,10 @@ pub(crate) fn job_summary(job: &StoredImportJob) -> OwnedMessageArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::localization::{
+        CatalogEntry, CatalogMetadata, CatalogRegistry, Direction, Origin, Review, Technical,
+        app_message_registry,
+    };
 
     fn render(state: ImportJobState, done: usize, total: usize, report: &ImportReport) -> String {
         let localization = Localizer::bootstrap();
@@ -476,6 +480,84 @@ mod tests {
         assert_eq!(
             render(ImportJobState::Running, 2, 5, &report),
             "Import running: 3 added, 2 already in the library, 3 left"
+        );
+    }
+
+    fn catalog(
+        tag: &'static str,
+        autonym: &'static str,
+        origin: Origin,
+        source: &'static str,
+    ) -> CatalogEntry {
+        let review = match origin {
+            Origin::EnglishSource => Review::Reviewed,
+            _ => Review::Unreviewed,
+        };
+        CatalogEntry {
+            metadata: CatalogMetadata {
+                tag: tag.to_string(),
+                autonym: autonym.to_string(),
+                script: "Latn".to_string(),
+                variant: None,
+                direction: Direction::Ltr,
+                origin,
+                review,
+                technical: Technical::Validated,
+            },
+            aliases: &[],
+            source,
+        }
+    }
+
+    #[test]
+    fn report_translation_reorders_arguments_and_rerenders_owned_status() {
+        const GERMAN: &str = r#"# lumenark: tag = de
+# lumenark: autonym = Deutsch
+# lumenark: script = Latn
+# lumenark: direction = ltr
+# lumenark: origin = ai-assisted
+# lumenark: review = unreviewed
+# lumenark: technical = validated
+
+import-report-develop-summary = { $source }: { $image }; Mapping { $mapping-version }; Prozess { $process-kind ->
+    [version] { $process }
+    [assumed-2012] angenommener Process 2012
+   *[unknown] unbekannt
+}
+"#;
+        let registry = CatalogRegistry::new(vec![
+            catalog(
+                "en",
+                "English",
+                Origin::EnglishSource,
+                include_str!("locales/en.ftl"),
+            ),
+            catalog("de", "Deutsch", Origin::AiAssisted, GERMAN),
+        ])
+        .unwrap();
+        let english = Localizer::load(&registry, app_message_registry(), &["en"]);
+        let german = Localizer::load(&registry, app_message_registry(), &["de"]);
+        let args = MessageArgs::new()
+            .with("image", "image-1")
+            .with("source", "Lightroom or Camera Raw")
+            .with("mapping-version", 7_u64)
+            .with("process-kind", "version")
+            .with("process", "13");
+        let mut status = StatusMessage::localized(
+            &english,
+            MessageId::ImportReportDevelopSummary,
+            &args,
+            false,
+        );
+        assert_eq!(
+            status.text(),
+            "image-1 — Lightroom or Camera Raw (mapping v7, process 13)"
+        );
+
+        status.reload(&german);
+        assert_eq!(
+            status.text(),
+            "Lightroom or Camera Raw: image-1; Mapping 7; Prozess 13"
         );
     }
 }
