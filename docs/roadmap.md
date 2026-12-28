@@ -213,6 +213,7 @@ Fixed gaps are removed from this list. The linked changes describe them.
 | Purple or green things at strong edges lose color as well if fringes are removed. The correction cannot be limited to a part of the photo | Unassigned |
 | Finding dust also repairs a few small dark details that are not dust, and misses very weak dust in noisy photos | Unassigned |
 | Finding blemishes can take hairs of a beard and dark lines for spots, and misses faint or large ones. Small faces are not searched. Smooth skin also weakens wrinkles, freckles, and makeup, and the glow of glossy skin stays | Unassigned |
+| Similar photos are not compared by their faces: photos with a blurred face or closed eyes have no hint | Only the requirements exist ([change](../openspec/changes/faces-and-eyes/)). It starts after the simple hint about sharpness was tried with real bursts |
 | Finding red eyes misses weak ones and those in very small faces, which need a click. The shining eyes of animals are not corrected | Unassigned |
 | Very large repairs take a moment to calculate, so moving them is not smooth | Unassigned |
 | Without a graphics card, exports with sharpening and noise reduction take several seconds | Unassigned |
