@@ -15,7 +15,7 @@ const FORMAT: &str = "lumenark-settings-profile";
 const VERSION: u32 = 1;
 
 /// Settings that only make sense on one computer or user. Files do not contain them.
-const LOCAL: [&str; 3] = ["backup", "screens", "collaboration"];
+const LOCAL: [&str; 4] = ["backup", "screens", "collaboration", "language"];
 
 /// Where settings contain files or folders: the path, what to replace if it does not exist, and what
 /// it is for.
@@ -211,8 +211,8 @@ fn to_map(settings: &impl Serialize) -> Result<Map<String, Value>, ServiceError>
     }
 }
 
-/// Remove what belongs to one user and computer: backups, the collaboration name, references to
-/// API keys, and the permission to send photos to others.
+/// Remove what belongs to one user and computer: backups, the collaboration name and UI language,
+/// references to API keys, and the permission to send photos to others.
 fn remove_private(settings: &mut Map<String, Value>) {
     settings.retain(|key, _| !LOCAL.contains(&key.as_str()));
     let Some(Value::Object(ai)) = settings.get_mut("ai") else {
@@ -388,6 +388,27 @@ mod tests {
         std::fs::write(&file, content).unwrap();
         let (imported, _) = SettingsProfile::import(&file, &Settings::default()).unwrap();
         assert!(!imported.settings.contains_key("collaboration"));
+        assert_eq!(imported.settings.get("theme"), Some(&json!("light")));
+    }
+
+    #[test]
+    fn test_language_is_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.lumprofile");
+        // Exporting removes the local UI language.
+        let saved = profile(json!({"theme": "dark", "language": {"explicit": "de"}}));
+        assert!(saved.settings.contains_key("language"));
+        saved.export(&file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("language"));
+
+        // Importing removes it too, even if somebody added it to the file.
+        let content = format!(
+            r#"{{"format": "{FORMAT}", "version": {VERSION}, "name": "A", "settings": {{"theme": "light", "language": {{"explicit": "fr"}}}}}}"#
+        );
+        std::fs::write(&file, content).unwrap();
+        let (imported, _) = SettingsProfile::import(&file, &Settings::default()).unwrap();
+        assert!(!imported.settings.contains_key("language"));
         assert_eq!(imported.settings.get("theme"), Some(&json!("light")));
     }
 

@@ -123,7 +123,7 @@ the app and the window around the modules. Each module is shown by the view of i
 | `pen` | Pens and keys of drawing tablets |
 
 What all areas use is directly in `src/`, such as `tasks.rs` and `background.rs` for work on other threads,
-`shortcuts.rs`, and `theme.rs`.
+`shortcuts.rs`, `theme.rs`, and `localization.rs` with its `localization/` modules and bundled `locales/` catalogs.
 
 ## Key Architectural Decisions
 

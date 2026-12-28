@@ -34,7 +34,19 @@ Catalogs SHALL support Unicode, translator context, named arguments, and plural/
 
 ### Requirement: Language Selection
 
-The General page of Settings SHALL provide a Language selector with **System default**, English, and every loadable translation catalog. **System default** SHALL be the default choice. Language names SHALL be shown as autonyms, and the selector SHALL show the effective language whenever automatic matching or fallback differs from the stored choice.
+The General page of Settings SHALL provide a Language selector with **System default**, English, and every technically validated, loadable translation catalog. **System default** SHALL be the default choice. Language names SHALL be shown as autonyms, and the selector SHALL show the effective language whenever automatic matching or fallback differs from the stored choice. Selector labels SHALL follow this complete origin/review/technical matrix:
+
+| Origin | Review | Technical | Selector treatment |
+|---|---|---|---|
+| `english-source` | `reviewed` | `validated` | Show **Source** |
+| `ai-assisted` | `unreviewed` | `validated` | Show **AI draft** |
+| `ai-assisted` | `reviewed` | `validated` | Show **AI-assisted · reviewed** |
+| `human` | `unreviewed` | `validated` | Show **Unreviewed** |
+| `human` | `reviewed` | `validated` | Show **Reviewed** |
+| any | any | `unvalidated` | Hide as technically unavailable |
+| `english-source` | any other combination | any | Invalid; reject the metadata |
+
+Native review SHALL NOT control technical availability, and no unreviewed catalog SHALL be presented as reviewed or production-ready.
 
 An explicit language choice SHALL apply immediately and persist across restarts. Selecting **System default** SHALL restore automatic OS-language matching immediately and for subsequent startups. The preference SHALL be local to the current user/computer and SHALL NOT be captured or applied by settings profiles, including a default profile.
 
@@ -44,6 +56,25 @@ The effective catalog SHALL be resolved at startup, after backup restoration, af
 - **WHEN** no language preference has been saved, including when upgrading from an older settings file
 - **THEN** **System default** SHALL be selected
 - **AND** the OS-language matching requirement SHALL determine the effective language
+
+#### Scenario: AI-assisted draft catalog
+- **WHEN** a user opens the Language selector and chooses a technically validated catalog marked as an AI-assisted draft
+- **THEN** the selector SHALL display **AI draft** with that catalog's autonym
+- **AND** the application SHALL NOT claim that the catalog was native-reviewed
+
+#### Scenario: AI-assisted catalog completes native review
+- **WHEN** a technically validated AI-assisted catalog completes native review
+- **THEN** its label SHALL change to **AI-assisted · reviewed** and its AI-assisted origin SHALL remain visible
+- **AND** its technical availability SHALL NOT change
+
+#### Scenario: Technically unvalidated catalog
+- **WHEN** a catalog is unvalidated or broken
+- **THEN** it SHALL NOT appear in the selector
+- **AND** its native-review status SHALL NOT make it available
+
+#### Scenario: Source and human review labels
+- **WHEN** the selector contains the English source and a technically validated human catalog that is unreviewed or reviewed
+- **THEN** English SHALL be labeled **Source** and the human catalog SHALL be labeled **Unreviewed** or **Reviewed** according to its current review status
 
 #### Scenario: Explicit override
 - **WHEN** a user selects a language different from the OS language
@@ -75,7 +106,7 @@ The effective catalog SHALL be resolved at startup, after backup restoration, af
 
 With **System default**, the application SHALL read the operating system's preferred UI language or ordered language list on Linux, macOS, and Windows. Locale identifiers SHALL be normalized to BCP 47 tags and matched case-insensitively against available catalogs.
 
-For each OS preference in order, matching SHALL try the complete tag and then progressively less specific tags by removing the rightmost subtag. The first OS preference with a matching catalog SHALL win. English SHALL be the final fallback only after every OS preference fails; it SHALL NOT short-circuit the list after each unsupported preference.
+For each OS preference in order, matching SHALL try registered aliases and the complete tag, then progressively less specific tags by removing the rightmost subtag and repeating the alias and catalog lookup. The first OS preference with a matching catalog SHALL win. English SHALL be the final fallback only after every OS preference fails; it SHALL NOT short-circuit the list after each unsupported preference.
 
 #### Scenario: Exact regional match
 - **WHEN** the OS prefers `pt-BR` and a `pt-BR` catalog is available
@@ -84,6 +115,10 @@ For each OS preference in order, matching SHALL try the complete tag and then pr
 #### Scenario: Less specific match
 - **WHEN** the OS prefers `de-AT` and no `de-AT` catalog exists but a `de` catalog is available
 - **THEN** the `de` catalog SHALL be used
+
+#### Scenario: Registered language alias
+- **WHEN** the OS prefers `no`, `cmn`, or `mo` and the corresponding registered alias targets `nb`, `zh`, or `ro`
+- **THEN** the aliased catalog SHALL be used before less specific matching or English fallback
 
 #### Scenario: Ordered OS preferences with English installed
 - **WHEN** the OS prefers unsupported `fr-CA` followed by `de-DE`, a `de` catalog is available, and English is also installed
@@ -103,7 +138,7 @@ For each OS preference in order, matching SHALL try the complete tag and then pr
 
 A complete English source catalog SHALL be bundled with the application. Every registered UI message SHALL have an English entry. Other catalogs MAY be incomplete and SHALL use per-message English fallback.
 
-Each catalog SHALL declare a valid BCP 47 tag and an autonym. Automated checks SHALL reject malformed catalogs, duplicate or unknown message IDs, missing English entries for registered messages, and named-argument mismatches. Plural categories MAY differ when required by the target language's rules.
+Each catalog SHALL declare a valid BCP 47 tag, an autonym, its Unicode script, any variant such as Shahmukhi, its text direction, permanent origin, current review status, and technical status. AI-assisted origin SHALL remain recorded after review, and an unreviewed AI-assisted catalog SHALL carry its draft marker in both registry metadata and the catalog file header. Automated checks SHALL reject malformed catalogs, duplicate or unknown message IDs, missing English entries for registered messages, named-argument mismatches, missing origin, review, technical, script, variant, or direction metadata, and origin/review/technical combinations outside the selector matrix, including `english-source` without `reviewed` + `validated`. Plural categories MAY differ when required by the target language's rules.
 
 #### Scenario: New UI message
 - **WHEN** a developer registers a UI message without adding its English catalog entry
@@ -117,6 +152,16 @@ Each catalog SHALL declare a valid BCP 47 tag and an autonym. Automated checks S
 #### Scenario: Invalid translated message
 - **WHEN** a present translation omits a required named argument or contains an unknown message ID
 - **THEN** the automated catalog check SHALL fail
+
+#### Scenario: Missing catalog metadata
+- **WHEN** a catalog lacks required origin, review, technical, script, variant, or direction metadata, or an unreviewed AI-assisted catalog lacks its draft marker
+- **THEN** the automated catalog check SHALL fail
+- **AND** the catalog SHALL NOT be presented as reviewed or supported
+
+#### Scenario: Invalid source metadata
+- **WHEN** an `english-source` catalog is not both `reviewed` and `validated`, or any origin/review/technical combination is outside the selector matrix
+- **THEN** the automated catalog check SHALL fail
+- **AND** the invalid catalog SHALL NOT be shown as a source or reviewed catalog
 
 #### Scenario: Broken catalog at startup
 - **WHEN** a non-English catalog cannot be parsed or loaded
@@ -146,6 +191,38 @@ Translated labels SHALL NOT become widget or scroll-area identities. Translating
 - **WHEN** the language changes while a settings page is scrolled
 - **THEN** the same page and scroll position SHALL remain selected
 - **AND** widget identities SHALL NOT depend on the translated labels
+
+### Requirement: Right-to-Left Layout and Bidirectional Text
+
+Catalogs SHALL declare their text direction. For a right-to-left catalog, app-owned text SHALL use the correct reading direction and appropriate settings navigation and other non-fixed app-owned layouts SHALL be mirrored without changing stable widget identities or open work. Existing fixed geometry SHALL remain unchanged: docked panel positions, the module switcher's top-right location and order, and switch knob/text placement SHALL NOT be mirrored by this change.
+
+App-message paragraphs SHALL use the supplying catalog's direction. User-content paragraphs SHALL use first-strong automatic direction, falling back to the active UI direction when no strong character exists. Neutral characters SHALL follow UAX #9 N1/N2 rules. Paths, URLs, endpoints, and technical identifiers SHALL use presentation-only left-to-right isolates; user-text arguments SHALL use first-strong isolates; ordinary numbers SHALL follow paragraph bidi rules. Isolate controls SHALL NOT be persisted.
+
+Bidirectional display and text input SHALL preserve mixed left-to-right and right-to-left content, including file names, paths, numbers, and named arguments. Photo pixels, crop and mask coordinates, layer geometry, canvas content, exported images, catalog data, and automation payloads SHALL NOT be mirrored. An affected catalog SHALL NOT be presented as supported until its shaping, fonts, direction, layout, and native-review checks pass.
+
+#### Scenario: RTL settings
+- **WHEN** a user selects a right-to-left catalog while Settings is open
+- **THEN** app-owned text and appropriate navigation SHALL use right-to-left reading order
+- **AND** the selected page, scroll position, and open work SHALL be preserved
+
+#### Scenario: Fixed geometry is preserved
+- **WHEN** a right-to-left catalog is active
+- **THEN** docked panel positions, the module switcher's top-right location and order, and switch knob/text placement SHALL remain unchanged
+
+#### Scenario: Mixed-direction input
+- **WHEN** a user edits text containing Arabic, Urdu, Egyptian Arabic, or Shahmukhi Punjabi together with a Latin file name, path, number, or named argument
+- **THEN** each run of text SHALL retain its correct direction and character shaping
+- **AND** the values SHALL remain associated with the correct message arguments
+
+#### Scenario: Logical isolate mapping
+- **WHEN** an RTL paragraph contains the logical segments `[Arabic A][LRI "photo.jpg" PDI][Arabic B]`
+- **THEN** visual runs SHALL place A at the right, the unchanged left-to-right `photo.jpg` isolate in the middle, and B at the left
+- **AND** caret and selection mapping SHALL preserve the original logical text and argument boundaries
+
+#### Scenario: Photo content is not mirrored
+- **WHEN** a right-to-left UI language is active and a user views or edits a photo
+- **THEN** the photo pixels, crop and mask coordinates, layer geometry, and exported image SHALL remain unchanged
+- **AND** only appropriate app-owned navigation and text SHALL change direction
 
 ### Requirement: Localization Boundary
 

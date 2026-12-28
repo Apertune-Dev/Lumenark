@@ -191,8 +191,8 @@ impl LumenarkApp {
             return;
         }
         let (text, is_error) = search.summary();
-        self.show_status(text);
-        self.status_is_error = is_error;
+        // AI statuses are migrated with that UI area.
+        self.show_legacy_status(text, is_error);
     }
 
     /// Show which provider looks for keywords, and how far it is.

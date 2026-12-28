@@ -8,13 +8,50 @@ use lumenark_services::{ImageSession, ImportReport, LoadedPhoto, open_loaded, ph
 use tracing::error;
 
 use crate::app::{LumenarkApp, Module};
-use crate::library::shared_projects::NEEDS_ORIGINAL;
+use crate::localization::{LoadedPhotoStatus, Localizer, MessageArgs, MessageId, StatusMessage};
 use crate::tasks::{TaskError, TaskResult};
 
 /// A photo that the user wants to open.
 pub(crate) struct OpenRequest {
     pub path: PathBuf,
     pub variant: Option<ImageId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OpeningReportKind {
+    Develop,
+    Combined,
+    Comments,
+}
+
+impl OpeningReportKind {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Develop => "develop",
+            Self::Combined => "combined",
+            Self::Comments => "comments",
+        }
+    }
+}
+
+fn opening_report_kind(develop: bool, comments: bool) -> Option<OpeningReportKind> {
+    match (develop, comments) {
+        (true, true) => Some(OpeningReportKind::Combined),
+        (true, false) => Some(OpeningReportKind::Develop),
+        (false, true) => Some(OpeningReportKind::Comments),
+        (false, false) => None,
+    }
+}
+
+fn opening_report_status(
+    localization: &Localizer,
+    kind: OpeningReportKind,
+    filename: &str,
+) -> StatusMessage {
+    let args = MessageArgs::new()
+        .with("report-kind", kind.key())
+        .with("filename", filename);
+    StatusMessage::localized(localization, MessageId::OpeningReportTitle, &args, false)
 }
 
 impl LumenarkApp {
@@ -25,7 +62,10 @@ impl LumenarkApp {
         let upper = lower.clone().map(|extension| extension.to_uppercase());
         let extensions = [lower, upper].concat();
         let file = rfd::FileDialog::new()
-            .add_filter("Photos", &extensions)
+            .add_filter(
+                self.localization.text(MessageId::FileFilterPhotos),
+                &extensions,
+            )
             .pick_file();
 
         if let Some(path) = file {
@@ -48,7 +88,7 @@ impl LumenarkApp {
         let path = match &self.catalog {
             Some(catalog) if variant.is_none() => match photo_path(catalog, path) {
                 Ok(path) => path,
-                Err(e) => return self.show_error("Failed to open the photo", &e),
+                Err(e) => return self.show_service_error(MessageId::ErrorOpenPhoto, &e),
             },
             _ => path,
         };
@@ -77,7 +117,9 @@ impl LumenarkApp {
         self.is_outdated_load = false;
         self.requested_variant = variant;
         self.next_photos.start_waiting(ctx);
-        self.show_status(format!("Opening {}…", path.display()));
+        let path_text = path.display().to_string();
+        let args = MessageArgs::new().with("path", path_text.as_str());
+        self.show_message(MessageId::StatusOpeningPhoto, &args);
 
         self.start_loading(ctx, path);
     }
@@ -107,7 +149,7 @@ impl LumenarkApp {
             return;
         };
         if self.library.shared.is_awaited(id) {
-            return self.show_status(NEEDS_ORIGINAL);
+            return self.show_needs_original();
         }
         let path = image.path.clone();
         self.compare_photo_id = Some(id);
@@ -132,35 +174,33 @@ impl LumenarkApp {
             return;
         }
         if std::mem::take(&mut self.is_outdated_load) {
-            self.show_status("Ready");
+            self.show_message(MessageId::StatusReady, &MessageArgs::new());
             return;
         }
         self.opening = None;
         let photo = match result {
             Ok(photo) => photo,
-            Err(e) => return self.show_error("Failed to open image", e.as_ref()),
+            Err(e) => return self.show_message_error(MessageId::ErrorOpenImage, e.as_ref()),
         };
         self.keep_for_later(&photo);
         // Saves edits first, in case it is the same photo.
         if !self.may_close_session() {
-            self.show_status("Ready");
+            self.show_message(MessageId::StatusReady, &MessageArgs::new());
             return;
         }
-        let foreign = self.catalog.as_ref().map(|c| photo.foreign_edits(c));
+        let foreign_fields: Vec<String> = self
+            .catalog
+            .as_ref()
+            .map(|catalog| photo.foreign_edits(catalog))
+            .unwrap_or_default()
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
         let comment_issues = self
             .catalog
             .as_ref()
             .map(|catalog| photo.comment_issues(catalog).to_vec())
             .unwrap_or_default();
-        let note = match foreign {
-            Some(names) if !names.is_empty() => {
-                format!(
-                    ". Foreign edits found: {}. Supported global fields are imported when compatible",
-                    names.join(", ")
-                )
-            }
-            _ => String::new(),
-        };
         match open_loaded(self.catalog.as_ref(), *photo, self.requested_variant) {
             Ok(session) => {
                 let info = session.image_ref();
@@ -168,33 +208,35 @@ impl LumenarkApp {
                     comment_issues,
                     ..Default::default()
                 };
-                let mut summary = None;
+                let mut has_develop_report = false;
                 if let Some(report) = session.develop_report() {
                     let applied = report.applicable && report.has_mapped_fields();
                     import_report.develop.push(report.summary(info.id, applied));
-                    summary = Some(format!("Develop compatibility for {}", info.filename));
+                    has_develop_report = true;
                 }
-                if !import_report.comment_issues.is_empty() {
-                    summary = Some(if summary.is_some() {
-                        format!("Import reports for {}", info.filename)
-                    } else {
-                        format!("Comment import problems for {}", info.filename)
-                    });
-                }
-                if let Some(summary) = summary {
+                let report_kind = opening_report_kind(
+                    has_develop_report,
+                    !import_report.comment_issues.is_empty(),
+                );
+                if let Some(kind) = report_kind {
+                    let summary = opening_report_status(&self.localization, kind, &info.filename);
                     self.import.show_report(summary, import_report);
                 }
-                self.show_status(format!(
-                    "Loaded: {} ({}x{}){note}",
-                    info.filename, info.width, info.height
-                ));
+                let loaded = LoadedPhotoStatus::new(
+                    info.filename.clone(),
+                    info.width,
+                    info.height,
+                    foreign_fields,
+                );
+                let status = StatusMessage::loaded_photo(&self.localization, loaded);
+                self.show_status_message(status);
                 self.show_session(session);
                 self.apply_project_develop_preset();
                 if self.shows_in_develop(self.requested_variant) {
                     self.set_module(Module::Develop);
                 }
             }
-            Err(e) => self.show_error("Failed to open image", &e),
+            Err(e) => self.show_service_error(MessageId::ErrorOpenImage, &e),
         }
     }
 
@@ -225,7 +267,8 @@ impl LumenarkApp {
         preset.apply_to_graph(session.graph_mut());
         session.finish_step();
         self.mark_edits_dirty();
-        self.show_status(format!("Applied project preset \"{preset_name}\""));
+        let args = MessageArgs::new().with("preset-name", preset_name.as_str());
+        self.show_message(MessageId::StatusProjectPresetApplied, &args);
     }
 
     /// Show a photo loaded for the compare view's right side.
@@ -242,14 +285,16 @@ impl LumenarkApp {
         self.compare_loading = false;
         let photo = match result {
             Ok(photo) => photo,
-            Err(e) => return self.show_error("Failed to open compare photo", e.as_ref()),
+            Err(e) => {
+                return self.show_message_error(MessageId::ErrorOpenComparePhoto, e.as_ref());
+            }
         };
         match open_loaded(self.catalog.as_ref(), *photo, Some(id)) {
             Ok(session) => {
                 self.compare_canvas.reset_view();
                 self.compare_session = Some(session);
             }
-            Err(e) => self.show_error("Failed to open compare photo", &e),
+            Err(e) => self.show_service_error(MessageId::ErrorOpenComparePhoto, &e),
         }
     }
 
@@ -302,16 +347,71 @@ impl LumenarkApp {
             return true;
         };
         error!(error = %e, "Failed to save edits");
+        let details = e.to_string();
+        let args =
+            MessageArgs::new().with(crate::localization::TECHNICAL_DETAILS, details.as_str());
+        let description = self
+            .localization
+            .format(MessageId::DialogEditsSaveConfirm, &args);
         let answer = rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Warning)
-            .set_title("Lumenark")
-            .set_description(format!(
-                "Your latest edits could not be saved: {e}\n\nContinue and lose them?"
-            ))
+            .set_title(self.localization.text(MessageId::MainWindowTitle))
+            .set_description(description)
             .set_buttons(rfd::MessageButtons::YesNo)
             .show();
         let may_close = answer == rfd::MessageDialogResult::Yes;
         self.unsaved_edits = !may_close;
         may_close
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_report_titles_cover_every_report_combination() {
+        let localization = Localizer::bootstrap();
+        let cases = [
+            (false, false, None, None),
+            (
+                true,
+                false,
+                Some(OpeningReportKind::Develop),
+                Some("Develop compatibility for photo.jpg"),
+            ),
+            (
+                false,
+                true,
+                Some(OpeningReportKind::Comments),
+                Some("Comment import problems for photo.jpg"),
+            ),
+            (
+                true,
+                true,
+                Some(OpeningReportKind::Combined),
+                Some("Import reports for photo.jpg"),
+            ),
+        ];
+        for (develop, comments, expected_kind, expected_text) in cases {
+            let kind = opening_report_kind(develop, comments);
+            assert_eq!(kind, expected_kind);
+            if let (Some(kind), Some(expected)) = (kind, expected_text) {
+                assert_eq!(
+                    opening_report_status(&localization, kind, "photo.jpg").text(),
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn save_confirmation_preserves_the_two_newlines() {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new().with(crate::localization::TECHNICAL_DETAILS, "disk failure");
+        assert_eq!(
+            localization.format(MessageId::DialogEditsSaveConfirm, &args),
+            "Your latest edits could not be saved: disk failure\n\nContinue and lose them?"
+        );
     }
 }

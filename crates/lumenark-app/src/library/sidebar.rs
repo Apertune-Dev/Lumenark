@@ -388,6 +388,7 @@ impl LumenarkApp {
         let mut export_presets = lumenark_services::builtin_presets();
         export_presets.extend_from_slice(self.export_presets.presets());
         let export_presets: Vec<String> = export_presets.into_iter().map(|p| p.name).collect();
+        let localization = self.localization.clone();
 
         let mut open = true;
         let mut save = false;
@@ -422,12 +423,16 @@ impl LumenarkApp {
                     .on_hover_text("Applied when photos of this project are exported");
 
                     ui.separator();
-                    ui.toggle(&mut dialog.watermark_enabled, "Watermark on export");
+                    ui.toggle(
+                        &mut dialog.watermark_enabled,
+                        localization.text(crate::localization::MessageId::SettingsWatermarkEnabled),
+                    );
                     if dialog.watermark_enabled {
                         crate::settings::ui_watermark_fields(
                             ui,
                             "project_watermark",
                             &mut dialog.watermark,
+                            &localization,
                         );
                     }
 

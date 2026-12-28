@@ -9,20 +9,62 @@ use lumenark_services::{
 use tracing::warn;
 
 use crate::app::LumenarkApp;
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage};
 use crate::settings::Settings;
 use crate::settings::window::SettingsPage;
 use crate::toggle::ToggleUi;
 
+const LANGUAGE_KEY: &str = "language";
 /// Not a part of profiles.
-const WITHOUT: [&str; 5] = [
+const WITHOUT: [&str; 6] = [
     "active_profile",
     "second_screen",
     "tablet_keys",
     "collaboration",
     "shows_map",
+    LANGUAGE_KEY,
 ];
 /// Changes all the time while working, which is no reason to update a profile.
 const IGNORED: [&str; 3] = ["dock", "develop_tab", "show_filmstrip"];
+
+/// Remove the local language from legacy or hand-edited profile data before
+/// applying it or checking whether the profile changed. New profiles already
+/// exclude it through `WITHOUT`; this wrapper protects every app apply path.
+fn filtered_profile(profile: &SettingsProfile) -> SettingsProfile {
+    let mut filtered = profile.clone();
+    filtered
+        .settings
+        .retain(|key, _| key.as_str() != LANGUAGE_KEY);
+    filtered
+}
+
+fn apply_profile(
+    profile: &SettingsProfile,
+    current: &Settings,
+) -> Result<(Settings, Vec<String>), lumenark_services::ServiceError> {
+    filtered_profile(profile).apply(current)
+}
+
+fn profile_is_used(profile: &SettingsProfile, settings: &Settings, ignored: &[&str]) -> bool {
+    filtered_profile(profile).is_used_in(settings, ignored)
+}
+
+/// Remove legacy language keys when the profile store is next written. Until
+/// then they remain inert through `filtered_profile` on every apply path.
+fn scrub_stored_languages(store: &mut PresetStore<SettingsProfile>) {
+    for profile in store.presets().to_vec() {
+        let filtered = filtered_profile(&profile);
+        if filtered.settings != profile.settings {
+            store.upsert(filtered);
+        }
+    }
+}
+
+/// Undo restores the other settings, but never an older local language choice.
+fn with_current_language(current: &Settings, mut snapshot: Settings) -> Settings {
+    snapshot.language = current.language.clone();
+    snapshot
+}
 
 pub(crate) struct SettingsProfiles {
     store: PresetStore<SettingsProfile>,
@@ -30,8 +72,9 @@ pub(crate) struct SettingsProfiles {
     naming: Option<Naming>,
     /// The settings before the last switch, to get them back.
     previous: Option<Box<Settings>>,
-    /// What does not work on this computer.
-    problems: Vec<String>,
+    /// What does not work on this computer. Localized problems retain their
+    /// message and arguments; service-provided raw problems remain explicit legacy text.
+    problems: Vec<StatusMessage>,
 }
 
 struct Naming {
@@ -64,12 +107,19 @@ impl SettingsProfiles {
         }
     }
 
+    /// Re-render cached problems after the active UI catalog changes.
+    pub(crate) fn reload_problems(&mut self, localization: &Localizer) {
+        for problem in &mut self.problems {
+            problem.reload(localization);
+        }
+    }
+
     /// The settings to start with.
     pub fn at_start(&self, settings: Settings) -> Settings {
         let Some(profile) = self.store.presets().iter().find(|p| p.is_default) else {
             return settings;
         };
-        match profile.apply(&settings) {
+        match apply_profile(profile, &settings) {
             Ok((applied, rejected)) => {
                 if !rejected.is_empty() {
                     warn!(?rejected, "Settings of the profile cannot be used");
@@ -91,7 +141,9 @@ impl LumenarkApp {
     /// Render the profiles in the app menu.
     pub(crate) fn ui_profile_menu(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
-        ui.menu_button("Settings profile", |ui| {
+        let title = self.localization.text(MessageId::SettingsProfilesTitle);
+        let save_as = self.localization.text(MessageId::ProfileSaveAsMenu);
+        ui.menu_button(title, |ui| {
             let active = self.settings.active_profile.as_deref();
             for profile in self.settings_profiles.store.presets() {
                 let is_active = active == Some(&profile.name);
@@ -102,7 +154,7 @@ impl LumenarkApp {
             if !self.settings_profiles.store.presets().is_empty() {
                 ui.separator();
             }
-            if ui.button("Save as profile…").clicked() {
+            if ui.button(save_as).clicked() {
                 self.settings_window.open(Some(SettingsPage::General));
                 action = Some(ProfileAction::AskToSave);
             }
@@ -114,19 +166,24 @@ impl LumenarkApp {
     pub(crate) fn ui_settings_profiles(&mut self, ui: &mut egui::Ui) {
         let active = self.settings.active_profile.clone();
         let profile = active.and_then(|name| self.settings_profiles.store.find(&name));
-        let is_changed = profile.is_some_and(|p| !p.is_used_in(&self.settings, &IGNORED));
+        let is_changed = profile.is_some_and(|p| !profile_is_used(p, &self.settings, &IGNORED));
+        let selected_text = match profile {
+            Some(profile) if is_changed => {
+                let args = MessageArgs::new().with("name", profile.name.as_str());
+                self.localization
+                    .format(MessageId::ProfileSelectedChanged, &args)
+            }
+            Some(profile) => profile.name.clone(),
+            None => self.localization.text(MessageId::ProfileNone),
+        };
         let mut action = None;
         ui.horizontal_wrapped(|ui| {
-            let mut text = profile.map_or("None", |profile| &profile.name).to_string();
-            if is_changed {
-                text += " (changed)";
-            }
             egui::ComboBox::from_id_salt("settings profile")
-                .selected_text(text)
+                .selected_text(selected_text)
                 .show_ui(ui, |ui| {
                     let all = self.settings_profiles.store.presets();
                     if all.is_empty() {
-                        ui.weak("No profiles yet");
+                        ui.weak(self.localization.text(MessageId::ProfileNoProfiles));
                     }
                     for other in all {
                         let is_active = profile.is_some_and(|profile| profile.name == other.name);
@@ -136,26 +193,27 @@ impl LumenarkApp {
                     }
                 });
             if ui
-                .button("Save as…")
-                .on_hover_text("Save all settings and the layout of the panels under a name")
+                .button(self.localization.text(MessageId::ProfileSaveAs))
+                .on_hover_text(self.localization.text(MessageId::ProfileSaveAsHint))
                 .clicked()
             {
                 action = Some(ProfileAction::AskToSave);
             }
             if let Some(profile) = profile {
-                action = ui_profile_buttons(ui, profile, is_changed).or(action.take());
+                action = ui_profile_buttons(ui, &self.localization, profile, is_changed)
+                    .or(action.take());
             }
             if ui
-                .button("Import…")
-                .on_hover_text("Add a profile from a file, and use it")
+                .button(self.localization.text(MessageId::ProfileImport))
+                .on_hover_text(self.localization.text(MessageId::ProfileImportHint))
                 .clicked()
             {
                 action = Some(ProfileAction::Import);
             }
             if self.settings_profiles.previous.is_some()
                 && ui
-                    .button("Undo switch")
-                    .on_hover_text("Get the settings back that you had before")
+                    .button(self.localization.text(MessageId::ProfileUndoSwitch))
+                    .on_hover_text(self.localization.text(MessageId::ProfileUndoSwitchHint))
                     .clicked()
             {
                 action = Some(ProfileAction::Undo);
@@ -163,8 +221,8 @@ impl LumenarkApp {
         });
         if let Some(profile) = profile {
             let mut is_default = profile.is_default;
-            let text = "Always start with this profile";
-            let hint = "Changes of the settings are then only kept if you update the profile";
+            let text = self.localization.text(MessageId::ProfileAlwaysStart);
+            let hint = self.localization.text(MessageId::ProfileAlwaysStartHint);
             if ui
                 .toggle(&mut is_default, text)
                 .on_hover_text(hint)
@@ -176,19 +234,22 @@ impl LumenarkApp {
         }
         action = self.ui_profile_name(ui).or(action);
         for problem in &self.settings_profiles.problems {
-            ui.colored_label(ui.visuals().warn_fg_color, problem);
+            // Raw service-provided problems stay legacy inside StatusMessage.
+            ui.colored_label(ui.visuals().warn_fg_color, problem.text());
         }
         self.run_profile_action(ui.ctx(), action);
     }
 
     /// Render the field for a name, if one is needed.
     fn ui_profile_name(&mut self, ui: &mut egui::Ui) -> Option<ProfileAction> {
+        let localization = &self.localization;
         let SettingsProfiles { store, naming, .. } = &mut self.settings_profiles;
         let dialog = naming.as_mut()?;
         let mut action = None;
         let mut is_done = false;
         ui.horizontal(|ui| {
-            let field = egui::TextEdit::singleline(&mut dialog.name).hint_text("Name");
+            let field = egui::TextEdit::singleline(&mut dialog.name)
+                .hint_text(localization.text(MessageId::ProfileNameHint));
             let field = ui.add(field.desired_width(160.0));
             if !std::mem::replace(&mut dialog.has_focus, true) {
                 field.request_focus();
@@ -197,9 +258,12 @@ impl LumenarkApp {
             let exists = store.find(name).is_some();
             let is_enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let (label, is_allowed) = match &dialog.renamed {
-                Some(old) => ("Rename", !exists || old == name),
-                None if exists => ("Replace", true),
-                None => ("Save", true),
+                Some(old) => (
+                    localization.text(MessageId::ProfileRename),
+                    !exists || old == name,
+                ),
+                None if exists => (localization.text(MessageId::ProfileReplace), true),
+                None => (localization.text(MessageId::ProfileSave), true),
             };
             let is_allowed = is_allowed && !name.is_empty();
             let button = ui.add_enabled(is_allowed, egui::Button::new(label));
@@ -209,7 +273,9 @@ impl LumenarkApp {
                     None => ProfileAction::Save(name.to_string()),
                 });
             }
-            is_done = ui.button("Cancel").clicked();
+            is_done = ui
+                .button(localization.text(MessageId::DialogCancel))
+                .clicked();
         });
         if action.is_some() || is_done {
             *naming = None;
@@ -235,8 +301,17 @@ impl LumenarkApp {
             }
             ProfileAction::Undo => {
                 if let Some(previous) = profiles.previous.take() {
-                    self.use_settings(ctx, *previous);
-                    self.show_status("The previous settings are back");
+                    let previous = with_current_language(&self.settings, *previous);
+                    let (_, problem) = self.use_settings(ctx, previous);
+                    if let Some(problem) = problem {
+                        self.show_status_message(problem.clone());
+                        self.settings_profiles.problems.push(problem);
+                    } else {
+                        self.show_message(
+                            MessageId::StatusProfilePreviousRestored,
+                            &MessageArgs::new(),
+                        );
+                    }
                 }
             }
             ProfileAction::AskToSave => profiles.naming = Some(ask("", None)),
@@ -249,31 +324,41 @@ impl LumenarkApp {
                     if self.settings.active_profile.as_ref() == Some(&old) {
                         self.settings.active_profile = Some(new.clone());
                     }
-                    self.save_profiles(format!("Renamed the profile to “{new}”"));
+                    let args = MessageArgs::new().with("name", new.as_str());
+                    self.save_profiles(MessageId::StatusProfileRenamed, args, true);
                 }
             }
             ProfileAction::Delete(name) => {
                 profiles.store.remove(&name);
                 // The settings stay as they are.
                 self.settings.active_profile = None;
-                self.save_profiles(format!("Deleted the profile “{name}”"));
+                let args = MessageArgs::new().with("name", name.as_str());
+                self.save_profiles(MessageId::StatusProfileDeleted, args, true);
             }
             ProfileAction::StartWith(name) => {
                 set_default_profile(&mut profiles.store, name.as_deref());
-                self.save_profiles(match name {
-                    Some(name) => format!("Lumenark starts with the profile “{name}”"),
-                    None => "Lumenark starts with the last settings".into(),
-                });
+                if let Some(name) = name {
+                    let args = MessageArgs::new().with("name", name.as_str());
+                    self.save_profiles(MessageId::StatusProfileStartWith, args, true);
+                } else {
+                    self.save_profiles(MessageId::StatusProfileStartLast, MessageArgs::new(), true);
+                }
             }
             ProfileAction::Export(name) => self.export_profile(&name),
             ProfileAction::Import => self.import_profile(ctx),
         }
     }
 
-    fn switch_profile(&mut self, ctx: &egui::Context, profile: &SettingsProfile) {
-        let (settings, rejected) = match profile.apply(&self.settings) {
+    /// Apply a profile and show its result. Returns whether application
+    /// succeeded without an apply error, so a composite Import action does not
+    /// overwrite that error with a later success status.
+    fn switch_profile(&mut self, ctx: &egui::Context, profile: &SettingsProfile) -> bool {
+        let (settings, rejected) = match apply_profile(profile, &self.settings) {
             Ok(applied) => applied,
-            Err(e) => return self.show_error("Failed to use the profile", &e),
+            Err(e) => {
+                self.show_message_error(MessageId::ErrorProfileUse, &e);
+                return false;
+            }
         };
         let settings = Settings {
             active_profile: Some(profile.name.clone()),
@@ -281,34 +366,55 @@ impl LumenarkApp {
         };
         let (previous, problem) = self.use_settings(ctx, settings);
         self.settings_profiles.previous = Some(Box::new(previous));
-        self.settings_profiles.problems.extend(problem);
+        let has_problem = problem.is_some();
+        if let Some(problem) = problem {
+            self.settings_profiles.problems.push(problem.clone());
+            self.show_status_message(problem);
+        }
         if !rejected.is_empty() {
-            let names = rejected.join(", ").replace('_', " ");
-            let problem = format!("This version of Lumenark cannot use: {names}");
+            // Setting keys are stable technical identifiers, not translated text.
+            let names = rejected.join(", ");
+            let args = MessageArgs::new().with("names", names.as_str());
+            let problem = StatusMessage::localized(
+                &self.localization,
+                MessageId::ProfileRejectedSettings,
+                &args,
+                true,
+            );
             self.settings_profiles.problems.push(problem);
         }
-        self.show_status(format!("Settings of “{}” are used", profile.name));
+        if !has_problem {
+            let args = MessageArgs::new().with("name", profile.name.as_str());
+            self.show_message(MessageId::StatusProfileApplied, &args);
+        }
+        !has_problem
     }
 
     /// Save the current settings, and replace a profile with the same name.
     fn save_profile(&mut self, name: String) {
         let mut profile = match SettingsProfile::new(name, &self.settings, &WITHOUT) {
             Ok(profile) => profile,
-            Err(e) => return self.show_error("Failed to save the profile", &e),
+            Err(e) => return self.show_message_error(MessageId::ErrorProfileSave, &e),
         };
         let store = &mut self.settings_profiles.store;
         profile.is_default = store.find(&profile.name).is_some_and(|old| old.is_default);
         self.settings.active_profile = Some(profile.name.clone());
-        let message = format!("Saved the profile “{}”", profile.name);
+        let name = profile.name.clone();
         store.upsert(profile);
-        self.save_profiles(message);
+        let args = MessageArgs::new().with("name", name.as_str());
+        self.save_profiles(MessageId::StatusProfileSaved, args, true);
     }
 
-    fn save_profiles(&mut self, message: String) {
+    fn save_profiles(&mut self, id: MessageId, args: MessageArgs<'_>, show_success: bool) {
+        scrub_stored_languages(&mut self.settings_profiles.store);
         self.save_settings();
         match self.settings_profiles.store.save() {
-            Ok(()) => self.show_status(message),
-            Err(e) => self.show_error("Failed to save the profiles", &e),
+            Ok(()) => {
+                if show_success {
+                    self.show_message(id, &args);
+                }
+            }
+            Err(e) => self.show_message_error(MessageId::ErrorProfilesSave, &e),
         }
     }
 
@@ -316,64 +422,97 @@ impl LumenarkApp {
         let Some(profile) = self.settings_profiles.store.find(name) else {
             return;
         };
-        let Some(path) = choose_new_file(name) else {
+        let Some(path) = choose_new_file(&self.localization, name) else {
             return;
         };
         match profile.export(&path) {
-            Ok(()) => self.show_status(format!("Exported to {}", path.display())),
-            Err(e) => self.show_error("Failed to export the profile", &e),
+            Ok(()) => {
+                let path = path.display().to_string();
+                let args = MessageArgs::new().with("path", path.as_str());
+                self.show_message(MessageId::StatusProfileExported, &args);
+            }
+            Err(e) => self.show_message_error(MessageId::ErrorProfileExport, &e),
         }
     }
 
     /// Add a profile from a file, and use it.
     fn import_profile(&mut self, ctx: &egui::Context) {
-        let Some(path) = choose_file() else { return };
+        let Some(path) = choose_file(&self.localization) else {
+            return;
+        };
         let (mut profile, missing) = match SettingsProfile::import(&path, &self.settings) {
             Ok(imported) => imported,
-            Err(e) => return self.show_error("Failed to import the profile", &e),
+            Err(e) => return self.show_message_error(MessageId::ErrorProfileImport, &e),
         };
         let store = &mut self.settings_profiles.store;
         profile.name = free_profile_name(store, &profile.name);
         store.upsert(profile.clone());
-        let message = format!("Imported the profile “{}”", profile.name);
-        self.switch_profile(ctx, &profile);
+        let applied = self.switch_profile(ctx, &profile);
         if !missing.is_empty() {
-            let problems = &mut self.settings_profiles.problems;
-            problems.push("Not on this computer, so your own setting stays:".into());
-            problems.extend(missing);
+            let localization = self.localization.clone();
+            let header = StatusMessage::localized(
+                &localization,
+                MessageId::ProfileImportMissingHeader,
+                &MessageArgs::new(),
+                true,
+            );
+            let mut problems = vec![header];
+            // Missing paths and setting problems from services remain raw until
+            // their presentation-neutral descriptor migration.
+            problems.extend(
+                missing
+                    .into_iter()
+                    .map(|problem| StatusMessage::legacy(&localization, problem, true)),
+            );
+            self.settings_profiles.problems.extend(problems);
         }
-        self.save_profiles(message);
+        let args = MessageArgs::new().with("name", profile.name.as_str());
+        self.save_profiles(MessageId::StatusProfileImported, args, applied);
     }
 }
 
 /// Render what can be done with the active profile.
 fn ui_profile_buttons(
     ui: &mut egui::Ui,
+    localization: &Localizer,
     profile: &SettingsProfile,
     is_changed: bool,
 ) -> Option<ProfileAction> {
     let name = &profile.name;
     let mut action = None;
+    let update_hint = {
+        let args = MessageArgs::new().with("name", name.as_str());
+        localization.format(MessageId::ProfileUpdateHint, &args)
+    };
     if ui
-        .add_enabled(is_changed, egui::Button::new("Update"))
-        .on_hover_text(format!("Save the current settings in “{name}”"))
-        .on_disabled_hover_text("The settings are the same as in the profile")
+        .add_enabled(
+            is_changed,
+            egui::Button::new(localization.text(MessageId::ProfileUpdate)),
+        )
+        .on_hover_text(update_hint)
+        .on_disabled_hover_text(localization.text(MessageId::ProfileUpdateDisabledHint))
         .clicked()
     {
         action = Some(ProfileAction::Save(name.clone()));
     }
-    ui.menu_button("More", |ui| {
-        if ui.button("Rename…").clicked() {
+    ui.menu_button(localization.text(MessageId::ProfileMore), |ui| {
+        if ui
+            .button(localization.text(MessageId::ProfileRenameMenu))
+            .clicked()
+        {
             action = Some(ProfileAction::AskToRename(name.clone()));
         }
-        let hint = "Save it as a file for another computer. It contains your creator and \
-                    copyright texts, and the names of folders, but not the settings for backups";
-        if ui.button("Export…").on_hover_text(hint).clicked() {
+        let hint = localization.text(MessageId::ProfileExportHint);
+        if ui
+            .button(localization.text(MessageId::ProfileExportMenu))
+            .on_hover_text(hint)
+            .clicked()
+        {
             action = Some(ProfileAction::Export(name.clone()));
         }
         if ui
-            .button("Delete")
-            .on_hover_text("The current settings stay as they are")
+            .button(localization.text(MessageId::ProfileDelete))
+            .on_hover_text(localization.text(MessageId::ProfileDeleteHint))
             .clicked()
         {
             action = Some(ProfileAction::Delete(name.clone()));
@@ -382,13 +521,16 @@ fn ui_profile_buttons(
     action
 }
 
-fn choose_file() -> Option<PathBuf> {
+fn choose_file(localization: &Localizer) -> Option<PathBuf> {
     rfd::FileDialog::new()
-        .add_filter("Settings profiles", &[PROFILE_EXTENSION])
+        .add_filter(
+            localization.text(MessageId::ProfileFileFilter),
+            &[PROFILE_EXTENSION],
+        )
         .pick_file()
 }
 
-fn choose_new_file(name: &str) -> Option<PathBuf> {
+fn choose_new_file(localization: &Localizer, name: &str) -> Option<PathBuf> {
     // Names can have characters that are not allowed in files.
     let is_safe = |c: char| c.is_alphanumeric() || " -_".contains(c);
     let name: String = name
@@ -396,7 +538,10 @@ fn choose_new_file(name: &str) -> Option<PathBuf> {
         .map(|c| if is_safe(c) { c } else { '_' })
         .collect();
     rfd::FileDialog::new()
-        .add_filter("Settings profiles", &[PROFILE_EXTENSION])
+        .add_filter(
+            localization.text(MessageId::ProfileFileFilter),
+            &[PROFILE_EXTENSION],
+        )
         .set_file_name(format!("{name}.{PROFILE_EXTENSION}"))
         .save_file()
 }
@@ -404,6 +549,9 @@ fn choose_new_file(name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use lumenark_services::theme::{Palette, Theme};
+    use serde_json::json;
+
+    use crate::settings::LanguagePreference;
 
     use super::*;
 
@@ -415,10 +563,16 @@ mod tests {
             theme: Theme::built_in(Palette::Light),
             export_quality: 61,
             active_profile: Some("Other".into()),
+            language: LanguagePreference::Explicit("fr".into()),
             ..Settings::default()
         };
-        let profile = SettingsProfile::new("Light".into(), &saved, &WITHOUT).unwrap();
-        assert!(profile.is_used_in(&saved, &IGNORED));
+        let mut profile = SettingsProfile::new("Light".into(), &saved, &WITHOUT).unwrap();
+        assert!(!profile.settings.contains_key(LANGUAGE_KEY));
+        // Simulate a legacy store entry; startup must ignore it after reload.
+        profile
+            .settings
+            .insert(LANGUAGE_KEY.into(), json!({"explicit": "fr"}));
+        assert!(profile_is_used(&profile, &saved, &IGNORED));
         profiles.store.upsert(profile);
         let started = profiles.at_start(Settings::default());
         assert_eq!(started.export_quality, Settings::default().export_quality);
@@ -426,12 +580,22 @@ mod tests {
         set_default_profile(&mut profiles.store, Some("Light"));
         profiles.store.save().unwrap();
         let profiles = SettingsProfiles::load(dir.path().join("profiles.json"));
-        let started = profiles.at_start(Settings::default());
+        let stored = Settings {
+            language: LanguagePreference::Explicit("de".into()),
+            ..Settings::default()
+        };
+        let started = profiles.at_start(stored);
         assert_eq!(started.export_quality, 61);
         assert!(started.theme == Theme::built_in(Palette::Light));
         assert_eq!(started.active_profile.as_deref(), Some("Light"));
+        // The default profile changes profile settings, not the stored language.
+        assert_eq!(started.language, LanguagePreference::Explicit("de".into()));
         // Also after reading it from the file.
-        assert!(profiles.store.presets()[0].is_used_in(&started, &IGNORED));
+        assert!(profile_is_used(
+            &profiles.store.presets()[0],
+            &started,
+            &IGNORED
+        ));
     }
 
     /// The collaboration name is personal: profiles neither contain nor switch it.
@@ -446,12 +610,65 @@ mod tests {
         let mut other = Settings::default();
         other.collaboration.user_name = "Bob".into();
         // A different name does not mark the profile as changed.
-        assert!(profile.is_used_in(&other, &IGNORED));
+        assert!(profile_is_used(&profile, &other, &IGNORED));
         // Applying the profile keeps the current name.
-        let (applied, rejected) = profile.apply(&other).unwrap();
+        let (applied, rejected) = apply_profile(&profile, &other).unwrap();
         assert!(rejected.is_empty());
         assert_eq!(applied.collaboration.user_name, "Bob");
         assert_eq!(applied.collaboration.hub.server, "");
+    }
+
+    /// Language is local even when old or hand-edited profile data contains it.
+    #[test]
+    fn test_language_is_local_to_user_and_computer() {
+        let saved = Settings {
+            language: LanguagePreference::Explicit("de".into()),
+            ..Settings::default()
+        };
+        let profile = SettingsProfile::new("A".into(), &saved, &WITHOUT).unwrap();
+        assert!(!profile.settings.contains_key(LANGUAGE_KEY));
+        let mut legacy = profile.clone();
+        legacy
+            .settings
+            .insert(LANGUAGE_KEY.into(), json!({"explicit": "fr"}));
+        let current = Settings {
+            language: LanguagePreference::Explicit("it".into()),
+            ..Settings::default()
+        };
+
+        // Changed-profile checks and apply both ignore the stored value.
+        assert!(profile_is_used(&legacy, &current, &IGNORED));
+        let (applied, rejected) = apply_profile(&legacy, &current).unwrap();
+        assert!(rejected.is_empty());
+        assert_eq!(applied.language, LanguagePreference::Explicit("it".into()));
+
+        // Even a malformed legacy value is filtered before deserialization.
+        legacy.settings.insert(LANGUAGE_KEY.into(), json!(42));
+        let (applied, rejected) = apply_profile(&legacy, &current).unwrap();
+        assert!(rejected.is_empty());
+        assert_eq!(applied.language, LanguagePreference::Explicit("it".into()));
+
+        // Undo restores other fields but not an older language choice.
+        let snapshot = Settings {
+            export_quality: 61,
+            language: LanguagePreference::Explicit("de".into()),
+            ..Settings::default()
+        };
+        let restored = with_current_language(&current, snapshot);
+        assert_eq!(restored.export_quality, 61);
+        assert_eq!(restored.language, LanguagePreference::Explicit("it".into()));
+
+        // The next profile-store write physically removes legacy keys.
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = PresetStore::load(dir.path().join("profiles.json"));
+        store.upsert(legacy);
+        scrub_stored_languages(&mut store);
+        assert!(
+            store
+                .presets()
+                .iter()
+                .all(|profile| !profile.settings.contains_key(LANGUAGE_KEY))
+        );
     }
 
     /// A profile must not turn on a connection to the internet that the user turned off.
@@ -464,8 +681,8 @@ mod tests {
             shows_map: false,
             ..Settings::default()
         };
-        assert!(profile.is_used_in(&without_map, &IGNORED));
-        let (applied, _) = profile.apply(&without_map).unwrap();
+        assert!(profile_is_used(&profile, &without_map, &IGNORED));
+        let (applied, _) = apply_profile(&profile, &without_map).unwrap();
         assert!(!applied.shows_map);
     }
 
@@ -501,9 +718,9 @@ mod tests {
         let (profile, missing) = SettingsProfile::import(&file, &current).unwrap();
         assert_eq!(missing.len(), expected);
         assert!(!profile.settings.contains_key("backup"));
-        let (applied, rejected) = profile.apply(&current).unwrap();
+        let (applied, rejected) = apply_profile(&profile, &current).unwrap();
         assert!(rejected.is_empty());
         assert!(!applied.soft_proof.enabled && applied.ai.allowed_servers.is_empty());
-        assert!(profile.is_used_in(&current, &["ai", "dock"]));
+        assert!(profile_is_used(&profile, &current, &["ai", "dock"]));
     }
 }

@@ -3,15 +3,18 @@
 use eframe::egui;
 use lumenark_services::{use_starting_detail, use_starting_lens};
 
-use crate::app::{LumenarkApp, Module};
+use crate::app::{LumenarkApp, Module, window_title};
 use crate::controls::{choice_row, segmented};
 use crate::develop::histogram::HistogramStyle;
+use crate::localization::{CatalogMetadata, Localizer, MatchKind, MessageArgs, MessageId};
+use crate::settings::LanguagePreference;
 use crate::settings::collaboration::CollaborationEditor;
 use crate::settings::default_dock;
 use crate::settings::shortcut_settings::ShortcutEditor;
 use crate::toggle::ToggleUi;
 
-const PAGE_LIST_WIDTH: f32 = 130.0;
+const MIN_PAGE_LIST_WIDTH: f32 = 130.0;
+const MAX_PAGE_LIST_WIDTH: f32 = 240.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum SettingsPage {
@@ -48,21 +51,97 @@ impl SettingsPage {
         Self::Shortcuts,
     ];
 
-    fn name(self) -> &'static str {
+    fn message_id(self) -> MessageId {
         match self {
-            Self::General => "General",
-            Self::Appearance => "Appearance",
-            Self::Import => "Import",
-            Self::Metadata => "Metadata",
-            Self::Collaboration => "Collaboration",
-            Self::Color => "Screen and print",
-            Self::Pen => "Pen and tablet",
-            Self::Export => "Export",
-            Self::Codecs => "Codecs",
-            Self::Backup => "Backup",
-            Self::Ai => "AI",
-            Self::Plugins => "Plugins",
-            Self::Shortcuts => "Shortcuts",
+            Self::General => MessageId::SettingsPageGeneral,
+            Self::Appearance => MessageId::SettingsPageAppearance,
+            Self::Import => MessageId::SettingsPageImport,
+            Self::Metadata => MessageId::SettingsPageMetadata,
+            Self::Collaboration => MessageId::SettingsPageCollaboration,
+            Self::Color => MessageId::SettingsPageColor,
+            Self::Pen => MessageId::SettingsPagePen,
+            Self::Export => MessageId::SettingsPageExport,
+            Self::Codecs => MessageId::SettingsPageCodecs,
+            Self::Backup => MessageId::SettingsPageBackup,
+            Self::Ai => MessageId::SettingsPageAi,
+            Self::Plugins => MessageId::SettingsPagePlugins,
+            Self::Shortcuts => MessageId::SettingsPageShortcuts,
+        }
+    }
+
+    /// Stable identity for widgets and scroll state, independent of the label.
+    fn id(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Appearance => "appearance",
+            Self::Import => "import",
+            Self::Metadata => "metadata",
+            Self::Collaboration => "collaboration",
+            Self::Color => "color",
+            Self::Pen => "pen",
+            Self::Export => "export",
+            Self::Codecs => "codecs",
+            Self::Backup => "backup",
+            Self::Ai => "ai",
+            Self::Plugins => "plugins",
+            Self::Shortcuts => "shortcuts",
+        }
+    }
+}
+
+fn catalog_label(localization: &Localizer, metadata: &CatalogMetadata) -> String {
+    match metadata.selector_label_id() {
+        Some(id) => {
+            let args = MessageArgs::new().with("autonym", metadata.autonym.as_str());
+            localization.format(id, &args)
+        }
+        None => metadata.autonym.clone(),
+    }
+}
+
+fn should_reload_language(choice: &LanguagePreference, current: &LanguagePreference) -> bool {
+    // Re-selecting System default intentionally reads the OS again.
+    matches!(choice, LanguagePreference::System) || choice != current
+}
+
+fn effective_language_note(
+    localization: &Localizer,
+    preference: &LanguagePreference,
+    active_tag: &str,
+    active_name: &str,
+    match_kind: MatchKind,
+) -> Option<String> {
+    match preference {
+        LanguagePreference::Explicit(tag)
+            if tag == active_tag && match_kind == MatchKind::Exact =>
+        {
+            None
+        }
+        LanguagePreference::Explicit(tag) if tag == active_tag => {
+            let args = MessageArgs::new().with("requested", tag.as_str());
+            Some(localization.format(MessageId::LanguageCatalogNotLoaded, &args))
+        }
+        LanguagePreference::Explicit(tag) => {
+            let id = match match_kind {
+                MatchKind::FinalFallback => MessageId::LanguageExplicitFallback,
+                _ => MessageId::LanguageExplicitMatched,
+            };
+            let args = MessageArgs::new()
+                .with("requested", tag.as_str())
+                .with("active-name", active_name)
+                .with("active-tag", active_tag);
+            Some(localization.format(id, &args))
+        }
+        LanguagePreference::System => {
+            let id = if match_kind == MatchKind::FinalFallback {
+                MessageId::LanguageSystemFallback
+            } else {
+                MessageId::LanguageSystemEffective
+            };
+            let args = MessageArgs::new()
+                .with("active-name", active_name)
+                .with("active-tag", active_tag);
+            Some(localization.format(id, &args))
         }
     }
 }
@@ -142,7 +221,10 @@ impl LumenarkApp {
         let mut is_open = true;
         let space = ctx.content_rect().size();
         let size = egui::vec2(700.0, 540.0).min(space - egui::vec2(40.0, 90.0));
-        let window = egui::Window::new("Settings")
+        let window = egui::Window::new(self.localization.text(MessageId::SettingsWindowTitle))
+            // The title is display-only; this permanent salt preserves window
+            // position and state when its translation changes.
+            .id(egui::Id::unique("Settings"))
             .open(&mut is_open)
             .collapsible(false)
             .resizable(true)
@@ -152,18 +234,23 @@ impl LumenarkApp {
             // Content must not widen the window, or it would grow with every frame.
             let area = ui.available_rect_before_wrap();
             ui.allocate_rect(area, egui::Sense::hover());
-            let (list, content) = area.split_left_right_at_x(area.left() + PAGE_LIST_WIDTH);
+            let page_list_width =
+                (area.width() * 0.30).clamp(MIN_PAGE_LIST_WIDTH, MAX_PAGE_LIST_WIDTH);
+            let (list, content) = area.split_left_right_at_x(area.left() + page_list_width);
             let content = content.with_min_x(content.left() + 16.0);
             let layout = egui::Layout::top_down_justified(egui::Align::Min);
             let mut left = ui.new_child(egui::UiBuilder::new().max_rect(list).layout(layout));
-            self.ui_page_list(&mut left);
+            egui::ScrollArea::vertical()
+                .id_salt("settings-page-list")
+                .auto_shrink(false)
+                .show(&mut left, |ui| self.ui_page_list(ui));
             let line = ui.visuals().widgets.noninteractive.bg_stroke;
             ui.painter()
                 .vline(content.left() - 8.0, area.y_range(), line);
             let mut right = ui.new_child(egui::UiBuilder::new().max_rect(content));
             let page = self.settings_window.page;
             egui::ScrollArea::vertical()
-                .id_salt(page.name())
+                .id_salt(page.id())
                 .auto_shrink(false)
                 .show(&mut right, |ui| {
                     self.ui_settings_page(ui, page);
@@ -184,10 +271,17 @@ impl LumenarkApp {
     }
 
     fn ui_page_list(&mut self, ui: &mut egui::Ui) {
-        let window = &mut self.settings_window;
         for page in SettingsPage::ALL {
-            let button = egui::Button::selectable(window.page == page, page.name());
-            if ui.add(button.min_size(egui::vec2(0.0, 26.0))).clicked() {
+            let label = self.localization.text(page.message_id());
+            let window = &mut self.settings_window;
+            let clicked = ui
+                .push_id(page.id(), |ui| {
+                    let button = egui::Button::selectable(window.page == page, label)
+                        .wrap_mode(egui::TextWrapMode::Wrap);
+                    ui.add(button.min_size(egui::vec2(0.0, 26.0))).clicked()
+                })
+                .inner;
+            if clicked {
                 window.page = page;
                 window.reset = ResetQuestion::None;
                 window.shortcuts.cancel();
@@ -203,18 +297,34 @@ impl LumenarkApp {
             SettingsPage::Appearance => self.ui_appearance_page(ui),
             SettingsPage::Import => self.ui_import_page(ui),
             SettingsPage::Metadata => {
-                title(ui, "Creator and copyright");
+                title(
+                    ui,
+                    &self.localization.text(MessageId::SettingsMetadataCreator),
+                );
                 self.ui_template_settings(ui);
-                next_title(ui, "Custom fields");
+                next_title(
+                    ui,
+                    &self
+                        .localization
+                        .text(MessageId::SettingsMetadataCustomFields),
+                );
                 self.ui_custom_fields(ui);
-                next_title(ui, "Templates for custom fields");
+                next_title(
+                    ui,
+                    &self
+                        .localization
+                        .text(MessageId::SettingsMetadataCustomTemplates),
+                );
                 self.ui_custom_templates(ui);
-                next_title(ui, "XMP sidecars");
+                next_title(
+                    ui,
+                    &self.localization.text(MessageId::SettingsMetadataSidecars),
+                );
                 self.ui_sidecar_settings(ui);
             }
             SettingsPage::Collaboration => self.ui_collaboration_page(ui),
             SettingsPage::Color => {
-                title(ui, "Colors of the screen");
+                title(ui, &self.localization.text(MessageId::SettingsColorScreen));
                 let mut screens = vec![self.main_screen.screen().clone()];
                 if self.has_second_window() {
                     screens.push(self.second_window.screen.screen().clone());
@@ -223,12 +333,15 @@ impl LumenarkApp {
                 if self.settings.ui_screens(ui, &screens) {
                     self.apply_screen();
                 }
-                next_title(ui, "High dynamic range");
+                next_title(ui, &self.localization.text(MessageId::SettingsColorHdr));
                 if self.ui_hdr_settings(ui) {
                     self.save_settings();
                 }
-                next_title(ui, "Soft proof");
-                if self.settings.ui_soft_proof(ui) {
+                next_title(
+                    ui,
+                    &self.localization.text(MessageId::SettingsColorSoftProof),
+                );
+                if self.settings.ui_soft_proof(ui, &self.localization) {
                     self.apply_soft_proof();
                     self.save_settings();
                 }
@@ -236,8 +349,8 @@ impl LumenarkApp {
             SettingsPage::Pen => self.ui_pen_page(ui),
             SettingsPage::Export => {
                 ui.weak(
-                    "These are the same choices as in Export. They are used for every photo that \
-                     is exported without a preset.",
+                    self.localization
+                        .text(MessageId::SettingsExportDefaultsHint),
                 );
                 ui.add_space(8.0);
                 self.ui_export_choices(ui);
@@ -254,81 +367,164 @@ impl LumenarkApp {
         }
     }
 
+    fn ui_language_setting(&mut self, ui: &mut egui::Ui) {
+        let mut catalogs: Vec<CatalogMetadata> = self.localization.catalogs().cloned().collect();
+        catalogs.sort_by(|a, b| a.autonym.cmp(&b.autonym).then_with(|| a.tag.cmp(&b.tag)));
+        let selected_tag = match &self.settings.language {
+            LanguagePreference::System => None,
+            LanguagePreference::Explicit(tag) => Some(tag.as_str()),
+        };
+        let system_default = self.localization.text(MessageId::LanguageSystemDefault);
+        let selected_text = match &self.settings.language {
+            LanguagePreference::System => system_default.clone(),
+            LanguagePreference::Explicit(tag) => catalogs
+                .iter()
+                .find(|metadata| metadata.tag == *tag)
+                .map(|metadata| catalog_label(&self.localization, metadata))
+                .unwrap_or_else(|| tag.clone()),
+        };
+        let catalog_labels: Vec<String> = catalogs
+            .iter()
+            .map(|metadata| catalog_label(&self.localization, metadata))
+            .collect();
+        let mut choice = None;
+        egui::ComboBox::from_id_salt("language-preference")
+            .selected_text(selected_text)
+            .wrap_mode(egui::TextWrapMode::Wrap)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(selected_tag.is_none(), system_default)
+                    .clicked()
+                {
+                    choice = Some(LanguagePreference::System);
+                }
+                for (metadata, label) in catalogs.iter().zip(catalog_labels) {
+                    if ui
+                        .selectable_label(selected_tag == Some(metadata.tag.as_str()), label)
+                        .clicked()
+                    {
+                        choice = Some(LanguagePreference::Explicit(metadata.tag.clone()));
+                    }
+                }
+            });
+        if let Some(choice) = choice
+            && should_reload_language(&choice, &self.settings.language)
+        {
+            self.settings.language = choice;
+            let ctx = ui.ctx().clone();
+            self.reload_localization(&ctx);
+            let title = window_title(&self.localization);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+            self.save_settings();
+        }
+
+        let active_name = self
+            .localization
+            .active_metadata()
+            .map(|metadata| metadata.autonym.clone())
+            .unwrap_or_else(|| self.localization.active_tag().to_string());
+        if let Some(note) = effective_language_note(
+            &self.localization,
+            &self.settings.language,
+            self.localization.active_tag(),
+            &active_name,
+            self.localization.match_kind(),
+        ) {
+            ui.weak(note);
+        }
+    }
+
     fn ui_general_page(&mut self, ui: &mut egui::Ui) {
-        title(ui, "Settings profile");
-        ui.weak("Different sets of settings, for example for home and for a studio.");
+        title(ui, &self.localization.text(MessageId::LanguageTitle));
+        self.ui_language_setting(ui);
+
+        next_title(
+            ui,
+            &self.localization.text(MessageId::SettingsProfilesTitle),
+        );
+        ui.weak(
+            self.localization
+                .text(MessageId::SettingsProfilesDescription),
+        );
         self.ui_settings_profiles(ui);
 
-        next_title(ui, "Start with");
+        next_title(ui, &self.localization.text(MessageId::SettingsStartWith));
+        let library = Module::Library.label(&self.localization);
+        let develop = Module::Develop.label(&self.localization);
         ui.horizontal(|ui| {
-            let start = &mut self.settings.start_module;
-            let choices = [(Module::Library, "Library"), (Module::Develop, "Develop")];
-            segmented(ui, start, &choices);
+            let choices = [
+                (Module::Library, library.as_str()),
+                (Module::Develop, develop.as_str()),
+            ];
+            segmented(ui, &mut self.settings.start_module, &choices);
         });
 
-        next_title(ui, "Develop");
-        let text = "Show the filmstrip below the photo";
+        next_title(ui, &self.localization.text(MessageId::ModuleDevelop));
+        let text = self.localization.text(MessageId::SettingsShowFilmstrip);
         ui.toggle(&mut self.settings.show_filmstrip, text);
-        let text = "Read the next and previous photo in advance";
+        let text = self.localization.text(MessageId::SettingsReadAhead);
+        let hint = self.localization.text(MessageId::SettingsReadAheadHint);
         ui.toggle(&mut self.settings.reads_ahead, text)
-            .on_hover_text("They open faster, but need up to 1 GB of memory");
-        let choices = HistogramStyle::choices();
-        choice_row(
-            ui,
-            "Histogram",
-            &mut self.settings.histogram_style,
-            &choices,
-        );
-        let text = "Show a map in the Info tab for photos with a location";
+            .on_hover_text(hint);
+        let histogram = self.localization.text(MessageId::SettingsHistogram);
+        let brightness = self.localization.text(MessageId::HistogramBrightness);
+        let choices = [
+            (HistogramStyle::Colors, "RGB"),
+            (HistogramStyle::Brightness, brightness.as_str()),
+        ];
+        choice_row(ui, &histogram, &mut self.settings.histogram_style, &choices);
+        let text = self.localization.text(MessageId::SettingsShowMap);
         if ui.toggle(&mut self.settings.shows_map, text).changed() {
             if !self.settings.shows_map {
                 self.map_panel.stop();
             }
             self.save_settings();
         }
-        ui.weak(
-            "The map comes from OpenStreetMap, which can see which area you look at. Without the \
-             map, Lumenark does not contact it, and still shows the coordinates and the place.",
-        );
-        let hint = "Put the panels beside the photo back to where they were at first";
+        ui.weak(self.localization.text(MessageId::SettingsMapPrivacy));
+        let hint = self
+            .localization
+            .text(MessageId::SettingsRestorePanelLayoutHint);
         if ui
-            .button("Restore panel layout")
+            .button(
+                self.localization
+                    .text(MessageId::SettingsRestorePanelLayout),
+            )
             .on_hover_text(hint)
             .clicked()
         {
             self.settings.dock = default_dock();
-            self.show_status("The panels are back at their first places");
+            self.show_message(MessageId::StatusPanelsRestored, &MessageArgs::new());
         }
 
-        next_title(ui, "Interface");
+        next_title(
+            ui,
+            &self.localization.text(MessageId::SettingsInterfaceTitle),
+        );
         self.ui_reset_interface(ui);
     }
 
     /// Render the button that resets the interface, or the question before it.
     fn ui_reset_interface(&mut self, ui: &mut egui::Ui) {
-        let reset = &mut self.settings_window.reset;
-        if *reset == ResetQuestion::None {
-            let hint = "Go back to how Lumenark looked when you started it for the first time";
-            if ui.button("Reset interface…").on_hover_text(hint).clicked() {
-                *reset = ResetQuestion::Asked;
+        if self.settings_window.reset == ResetQuestion::None {
+            let hint = self
+                .localization
+                .text(MessageId::SettingsResetInterfaceHint);
+            let label = self.localization.text(MessageId::SettingsResetInterface);
+            if ui.button(label).on_hover_text(hint).clicked() {
+                self.settings_window.reset = ResetQuestion::Asked;
             }
             return;
         }
-        ui.label(
-            "This resets the theme, the text size, the panels and their sizes, the filmstrip, the \
-             histogram, the size of thumbnails, and what Lumenark starts with. Changes of the \
-             theme that you did not save are lost.",
-        );
-        ui.weak(
-            "Photos, edits, saved themes, settings profiles, shortcuts, and all other settings \
-             stay.",
-        );
+        ui.label(self.localization.text(MessageId::SettingsResetConfirmation));
+        ui.weak(self.localization.text(MessageId::SettingsResetPreserved));
+        let reset = self.localization.text(MessageId::SettingsResetConfirm);
+        let cancel = self.localization.text(MessageId::DialogCancel);
         ui.horizontal(|ui| {
-            if ui.button("Reset").clicked() {
-                *reset = ResetQuestion::Confirmed;
+            if ui.button(reset).clicked() {
+                self.settings_window.reset = ResetQuestion::Confirmed;
             }
-            if ui.button("Cancel").clicked() {
-                *reset = ResetQuestion::None;
+            if ui.button(cancel).clicked() {
+                self.settings_window.reset = ResetQuestion::None;
             }
         });
     }
@@ -336,6 +532,7 @@ impl LumenarkApp {
     fn reset_interface(&mut self, ctx: &egui::Context) {
         self.settings_window.reset = ResetQuestion::None;
         self.settings.reset_interface();
+        self.reload_localization(ctx);
         self.library.reset_layout();
         self.node_view_open = false;
         // The sizes of panels, open sections, and the places of windows.
@@ -346,41 +543,135 @@ impl LumenarkApp {
         // This is stored there as well.
         self.use_theme(ctx, self.settings.theme.clone());
         self.save_settings();
-        self.show_status("The interface looks as it did at first");
+        self.show_message(MessageId::StatusInterfaceReset, &MessageArgs::new());
     }
 
     fn ui_import_page(&mut self, ui: &mut egui::Ui) {
-        ui.weak("What is suggested when you import photos. You can change it every time.");
+        ui.weak(self.localization.text(MessageId::SettingsImportDescription));
         ui.add_space(8.0);
-        title(ui, "Import photos");
+        title(ui, &self.localization.text(MessageId::SettingsImportPhotos));
         self.settings.import.ui(ui);
-        next_title(ui, "New RAW photos");
-        let text = "Start with sharpening and noise reduction";
-        let hint = "Cameras do the same to their JPEG photos. The noise reduction depends on the \
-                    ISO value. Photos that are in the library already do not change.";
+        next_title(ui, &self.localization.text(MessageId::SettingsNewRaw));
+        let text = self.localization.text(MessageId::SettingsSharpenNewRaw);
+        let hint = self.localization.text(MessageId::SettingsSharpenNewRawHint);
         let choice = ui.toggle(&mut self.settings.sharpens_new_raw, text);
         if choice.on_hover_text(hint).changed() {
             use_starting_detail(self.settings.sharpens_new_raw);
         }
-        let hint = "Uses the lens database, or what the camera stored in the photo. Photos that \
-                    are in the library already do not change.";
+        let hint = self
+            .localization
+            .text(MessageId::SettingsCorrectLensNewRawHint);
+        let text = self.localization.text(MessageId::SettingsCorrectLensNewRaw);
         let corrects_lens = &mut self.settings.corrects_lens_of_new_raw;
-        let choice = ui.toggle(corrects_lens, "Start with a corrected lens");
+        let choice = ui.toggle(corrects_lens, text);
         if choice.on_hover_text(hint).changed() {
             use_starting_lens(self.settings.corrects_lens_of_new_raw);
         }
-        next_title(ui, "Watched folder");
+        next_title(
+            ui,
+            &self.localization.text(MessageId::SettingsWatchedFolder),
+        );
         self.settings.watch.ui_source(ui);
         ui.add_space(4.0);
-        ui.label("Files");
+        ui.label(self.localization.text(MessageId::SettingsFiles));
         self.settings.watch.ui_files(ui);
         ui.add_space(4.0);
         // Tethered sessions use this as well.
         self.settings.watch.ui_shows_photos(ui);
         #[cfg(not(windows))]
         {
-            next_title(ui, "Tethered sessions");
+            next_title(
+                ui,
+                &self.localization.text(MessageId::SettingsTetheredSessions),
+            );
             self.settings.tether.ui(ui);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn settings_page_ids_are_stable_and_unique() {
+        let ids: HashSet<&str> = SettingsPage::ALL.iter().map(|page| page.id()).collect();
+        assert_eq!(ids.len(), SettingsPage::ALL.len());
+        assert_eq!(SettingsPage::General.id(), "general");
+        assert_eq!(
+            SettingsPage::General.message_id().as_str(),
+            "settings-page-general"
+        );
+        assert_eq!(
+            Localizer::bootstrap().text(SettingsPage::General.message_id()),
+            "General"
+        );
+    }
+
+    #[test]
+    fn catalog_label_formats_the_autonym_and_review_state_together() {
+        let localization = Localizer::bootstrap();
+        let metadata = localization.active_metadata().unwrap();
+        assert_eq!(catalog_label(&localization, metadata), "English · Source");
+    }
+
+    #[test]
+    fn system_reselection_reloads_but_same_explicit_tag_does_not() {
+        let system = LanguagePreference::System;
+        let german = LanguagePreference::Explicit("de".into());
+        let french = LanguagePreference::Explicit("fr".into());
+        assert!(should_reload_language(&system, &system));
+        assert!(should_reload_language(&system, &german));
+        assert!(!should_reload_language(&german, &german));
+        assert!(should_reload_language(&french, &german));
+    }
+
+    #[test]
+    fn language_notes_distinguish_matching_and_final_fallback() {
+        let localization = Localizer::bootstrap();
+        let exact = LanguagePreference::Explicit("de".into());
+        assert!(
+            effective_language_note(&localization, &exact, "de", "Deutsch", MatchKind::Exact)
+                .is_none()
+        );
+        let regional = LanguagePreference::Explicit("de-at".into());
+        let note = effective_language_note(
+            &localization,
+            &regional,
+            "de",
+            "Deutsch",
+            MatchKind::Truncated,
+        )
+        .unwrap();
+        assert_eq!(note, "“de-at” is matched by Deutsch (de).");
+        let note = effective_language_note(
+            &localization,
+            &regional,
+            "en",
+            "English",
+            MatchKind::FinalFallback,
+        )
+        .unwrap();
+        assert_eq!(note, "“de-at” is unavailable; using English (en).");
+
+        let system = LanguagePreference::System;
+        let note =
+            effective_language_note(&localization, &system, "de", "Deutsch", MatchKind::Exact)
+                .unwrap();
+        assert_eq!(note, "Effective language: Deutsch (de).");
+        let note = effective_language_note(
+            &localization,
+            &system,
+            "en",
+            "English",
+            MatchKind::FinalFallback,
+        )
+        .unwrap();
+        assert_eq!(
+            note,
+            "No system language matches an installed catalog; using English (en)."
+        );
     }
 }

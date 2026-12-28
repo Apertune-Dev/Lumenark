@@ -10,6 +10,7 @@ use lumenark_catalog::CatalogError;
 use lumenark_services::{AssistantWatch, ImageSession, ServiceError};
 
 use crate::app::LumenarkApp;
+use crate::localization::{MessageArgs, MessageId};
 use crate::toggle::ToggleUi as _;
 
 mod log;
@@ -42,6 +43,19 @@ impl Assistants {
 /// Whether another program edited the photo since it was read.
 pub(crate) fn is_edited_elsewhere(e: &ServiceError) -> bool {
     matches!(e, ServiceError::Catalog(CatalogError::EditedElsewhere))
+}
+
+/// The complete status and arguments for an assistant change count. English
+/// has no numeric zero plural category, so zero has its own message.
+fn assistant_change_status(count: usize) -> (MessageId, MessageArgs<'static>) {
+    if count == 0 {
+        (MessageId::StatusAssistantChangedLibrary, MessageArgs::new())
+    } else {
+        (
+            MessageId::StatusAssistantChanged,
+            MessageArgs::new().with("count", count),
+        )
+    }
 }
 
 /// What users add to the settings of their assistant.
@@ -92,11 +106,8 @@ impl LumenarkApp {
                 photos.extend(change.photos);
             }
             self.refresh_catalog_info();
-            self.show_status(match photos.len() {
-                0 => "An assistant changed the library".to_string(),
-                1 => "An assistant changed a photo".to_string(),
-                count => format!("An assistant changed {count} photos"),
-            });
+            let (message, args) = assistant_change_status(photos.len());
+            self.show_message(message, &args);
         }
         // Not while the user moves a slider. Saving that finds the other edits.
         if self.assistants.has_other_edits
@@ -124,47 +135,82 @@ impl LumenarkApp {
         match open {
             Ok(true) => {
                 self.show_other_edits();
-                let session = self.session.as_ref();
-                let author = session.and_then(ImageSession::author);
-                let author = author.unwrap_or("An assistant").to_string();
-                self.show_status(format!("{author} edited this photo. You can undo it"));
+                let author = self
+                    .session
+                    .as_ref()
+                    .and_then(ImageSession::author)
+                    .map(str::to_string);
+                if let Some(author) = author {
+                    let args = MessageArgs::new().with("author", author.as_str());
+                    self.show_message(MessageId::StatusAssistantEditedPhoto, &args);
+                } else {
+                    self.show_message(
+                        MessageId::StatusAssistantEditedPhotoDefault,
+                        &MessageArgs::new(),
+                    );
+                }
             }
             Ok(false) => {}
-            Err(e) => self.show_error("Failed to read edits that were made elsewhere", &e),
+            Err(e) => self.show_service_error(MessageId::ErrorAssistantReadEdits, &e),
         }
         match compared {
             Ok(true) => self.compare_preview.invalidate(),
             Ok(false) => {}
-            Err(e) => self.show_error("Failed to read edits that were made elsewhere", &e),
+            Err(e) => self.show_service_error(MessageId::ErrorAssistantReadEdits, &e),
         }
     }
 
     /// Render how to connect an assistant.
     pub(crate) fn ui_assistant_settings(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Assistants");
+        ui.strong(self.localization.text(MessageId::SettingsAssistantsTitle));
         ui.label(
-            "Assistants with MCP, such as Claude, can search your library, rate photos, and edit \
-             them. This also works while Lumenark is open.",
+            self.localization
+                .text(MessageId::SettingsAssistantsDescription),
         );
         let mut may_change = !self.assistants.is_read_only;
-        ui.toggle(&mut may_change, "Allow changes")
-            .on_hover_text("Assistants can never delete photos or change the original files");
+        ui.toggle(
+            &mut may_change,
+            self.localization
+                .text(MessageId::SettingsAssistantsAllowChanges),
+        )
+        .on_hover_text(
+            self.localization
+                .text(MessageId::SettingsAssistantsAllowChangesHint),
+        );
         self.assistants.is_read_only = !may_change;
         let Some(program) = program() else { return };
         let settings = client_settings(&program.to_string_lossy(), !may_change);
-        ui.weak("Add this to the MCP settings of your assistant, and start it again:");
+        ui.weak(
+            self.localization
+                .text(MessageId::SettingsAssistantsInstallInstructions),
+        );
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.add(egui::Label::new(egui::RichText::new(&settings).monospace()).wrap());
         });
-        if ui.button("Copy").clicked() {
+        if ui
+            .button(self.localization.text(MessageId::ActionCopy))
+            .clicked()
+        {
             ui.copy_text(settings);
-            self.show_status("Copied the settings for your assistant");
+            self.show_message(
+                MessageId::StatusAssistantSettingsCopied,
+                &MessageArgs::new(),
+            );
         }
-        ui.weak("Assistants can send what they see to their provider, also previews of photos.");
+        ui.weak(self.localization.text(MessageId::SettingsAssistantsPrivacy));
         ui.add_space(4.0);
-        let hint = "What assistants did in this library";
-        if ui.button("Show changes…").on_hover_text(hint).clicked() {
+        let hint = self
+            .localization
+            .text(MessageId::SettingsAssistantsShowChangesHint);
+        if ui
+            .button(
+                self.localization
+                    .text(MessageId::SettingsAssistantsShowChanges),
+            )
+            .on_hover_text(hint)
+            .clicked()
+        {
             self.assistants.log.open();
         }
     }
@@ -173,6 +219,21 @@ impl LumenarkApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::localization::Localizer;
+
+    #[test]
+    fn assistant_change_counts_use_complete_correct_plurals() {
+        let localization = Localizer::bootstrap();
+        for (count, expected) in [
+            (0, "An assistant changed the library"),
+            (1, "An assistant changed a photo"),
+            (2, "An assistant changed 2 photos"),
+            (1000, "An assistant changed 1000 photos"),
+        ] {
+            let (message, args) = assistant_change_status(count);
+            assert_eq!(localization.format(message, &args), expected);
+        }
+    }
 
     #[test]
     fn test_client_settings() {

@@ -30,7 +30,6 @@ mod window;
 use conflicts::ConflictWindow;
 use members::MemberWindow;
 use preview::LargePreview;
-pub(crate) use preview::NEEDS_ORIGINAL;
 pub(crate) use sign::{SIGN_SIZE, Sign, ui_sign};
 use window::ProjectWindow;
 pub use window::SharedResult;

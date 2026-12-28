@@ -2,7 +2,7 @@
 
 ## Scope and recorded assumptions
 
-This change makes the desktop UI translatable and supplies the complete English source catalog. It does not claim that any additional production translation exists until a reviewed catalog is added. Test catalogs may demonstrate matching and fallback without being presented as production languages.
+This change makes the desktop UI translatable and supplies the complete English source catalog plus 54 AI-assisted, unreviewed draft catalogs. The approved scope is 54 languages in 55 catalogs: 39 European national languages and the top 15 non-European languages by total speakers, with separate Norwegian Bokmål and Nynorsk catalogs. `tasks.md` records the exact countries, ranking source, tags, autonyms, script choices, and draft status. Drafts must be labeled **AI draft** in Settings and must not be represented as native-reviewed or production-ready. Test catalogs may additionally demonstrate matching and fallback without being presented as production languages.
 
 The language preference is local to the current user/computer. It stays in the local settings file but is excluded from settings profiles and `.lumprofile` files. A default profile therefore cannot override the stored explicit choice or undo the stored reset. Local backup restoration is an explicit language re-resolution point.
 
@@ -31,11 +31,24 @@ Use Fluent (`.ftl`) syntax for catalogs. It provides stable message IDs, Unicode
 
 Each available catalog has a registry entry containing:
 
-- a normalized BCP 47 language tag;
+- a normalized BCP 47 language tag and any explicit aliases, such as `no` → `nb`, `cmn` → `zh`, and `mo` → `ro`;
 - the language's autonym for the selector;
-- its bundled catalog source.
+- its Unicode script, optional variant (for example `Arab` / `Shahmukhi` for `pnb`), and text direction (`ltr` or `rtl`);
+- permanent origin (`english-source`, `ai-assisted`, or `human`), current review status (`unreviewed` or `reviewed`), technical status (`unvalidated` or `validated`), and bundled catalog source.
 
-English (`en`) is always registered. Adding a translation requires a catalog and its registry metadata, not changes to panels or services.
+English (`en`) has exact metadata `origin = english-source`, `review = reviewed`, and `technical = validated`, with selector label **Source**. The complete origin/review/technical state matrix is:
+
+| Origin | Review | Technical | Selector treatment |
+|---|---|---|---|
+| `english-source` | `reviewed` | `validated` | Show **Source** |
+| `ai-assisted` | `unreviewed` | `validated` | Show **AI draft** |
+| `ai-assisted` | `reviewed` | `validated` | Show **AI-assisted · reviewed** |
+| `human` | `unreviewed` | `validated` | Show **Unreviewed** |
+| `human` | `reviewed` | `validated` | Show **Reviewed** |
+| any | any | `unvalidated` | Hide as technically unavailable |
+| `english-source` | any other review/technical combination | any | Invalid; reject the catalog metadata |
+
+Native review changes only review status; it does not control technical availability. An unvalidated or broken catalog is unavailable and is not shown, even if reviewed. File headers record origin, review status, and technical status so provenance survives later review. Adding a translation requires a catalog and its registry metadata, not changes to panels or services. Initial script choices and aliases are recorded in `tasks.md` and remain subject to native review.
 
 Lookup uses the active catalog first and the English catalog second, independently for each message. A partially translated catalog is therefore usable. The catalog that supplies the text also supplies its formatting locale: an English fallback message uses English plural/select rules, even when the active catalog uses different rules.
 
@@ -58,10 +71,10 @@ For **System default**, use this algorithm:
 
 1. Read the OS preferred UI languages in preference order.
 2. Normalize each tag: replace `_` with `-`, remove codeset and modifier suffixes, and compare case-insensitively. Ignore `C` and `POSIX`.
-3. For each preferred tag in order, try the complete tag and then remove its rightmost subtag until a registered catalog matches. English is not inserted as a candidate after every preference; it can match normally when truncation reaches `en`, such as for `en-US`.
+3. For each preferred tag in order, try its registered aliases and the complete tag, then remove its rightmost subtag and repeat until a registered catalog matches. English is not inserted as a candidate after every preference; it can match normally when truncation reaches `en`, such as for `en-US`.
 4. Only after every OS preference fails, use `en` as the final fallback.
 
-For example, `de-AT` tries `de-AT` and then `de`. If the first OS preference is unsupported and the second is `de-DE`, the second can still select `de`; the always-installed English catalog does not short-circuit the list. An explicit choice bypasses OS detection. Re-selecting **System default** resolves immediately; otherwise an OS language change is picked up at the next startup.
+For example, `de-AT` tries `de-AT` and then `de`; `no` uses its registered alias to `nb`; `cmn` uses its alias to `zh`; and `ro-MD` truncates to `ro`. If the first OS preference is unsupported and the second is `de-DE`, the second can still select `de`; the always-installed English catalog does not short-circuit the list. An explicit choice bypasses OS detection. Re-selecting **System default** resolves immediately; otherwise an OS language change is picked up at the next startup.
 
 ## Operating-system sources
 
@@ -99,7 +112,35 @@ Translation is a layout input, not only a text substitution:
 - Settings navigation becomes adaptive, wrapped, or scrollable. Its buttons use stable page IDs and localized labels, and a language change preserves the selected page and scroll state.
 - Every shipped catalog must have font coverage for its script. A new font is an asset dependency and needs the normal licensing and NOTICE review.
 - Shortcut storage remains based on stable action IDs. Translation changes labels only and must not change the key or gesture that invokes an action.
-- Right-to-left mirroring and regional number/date formatting are explicitly not claimed until a follow-up design defines them.
+- Regional number, date, and collation formatting remains a separate design.
+
+## Right-to-left layout and bidirectional text
+
+Catalog direction is explicit metadata, not inferred from a translated string. App-message paragraphs use the direction and locale of the catalog that supplied the text, including English fallback. Selecting an `rtl` catalog mirrors appropriate settings navigation and other app-owned layouts that do not have fixed-position requirements, while preserving stable widget IDs, selected pages, scroll positions, and open work.
+
+Existing fixed geometry is intentionally exempt from mirroring in this change: docked panel positions, the module switcher's top-right location and order, and switch knob/text placement remain as the current UI spec requires. This avoids simultaneously requiring and forbidding the same geometry. User-arranged docks and photo-content controls are not reset by a language change.
+
+For user-content paragraphs, base direction is automatic: the first strong character determines the paragraph level under UAX #9 P2/P3; if there is no strong character, the active UI direction is the fallback. Neutral characters resolve by the normal UAX #9 N1/N2 rules, never by blanket reversal. Paths, URLs, endpoints, and technical identifiers use presentation-only left-to-right isolates. Named arguments are formatted as logical segments before bidi analysis: user text uses first-strong isolates, technical identifiers use left-to-right isolates, and ordinary numbers follow the paragraph's UAX #9 rules. Isolate controls are presentation-only and are never persisted into metadata, catalog values, or automation payloads.
+
+For example, in an RTL paragraph, logical segments `[Arabic A][LRI "photo.jpg" PDI][Arabic B]` produce visual runs from right to left: A at the right, the unchanged left-to-right `photo.jpg` isolate in the middle, and B at the left. Caret positions before and after the isolate map to its visual boundaries, and selecting it selects the original logical `photo.jpg` bytes. In an LTR paragraph, an Arabic first-strong isolate keeps the paragraph's left-to-right order while the Arabic run itself displays right-to-left. Tests compare level runs and logical↔visual caret/selection maps with `unicode-bidi`, rather than expecting reversed UTF-8 strings.
+
+Photo pixels, crop and mask coordinates, layer geometry, canvas content, exported images, catalog data, and automation payloads must never be mirrored. Directional icons are mirrored only when their meaning is directional and no fixed-position requirement says otherwise; symmetric tools and photo-content controls keep their meaning. A root visual transform is forbidden because it does not transform pointer input.
+
+Static inspection of egui/epaint 0.38.1 found HarfRust shaping but no paragraph UAX #9 layout, no direction/locale in `LayoutJob`, and left-to-right cursor, selection, IME, and AccessKit mappings. Full RTL therefore requires an upstream-first central `epaint`/`egui` patch, with `egui_dock` and menu patches where their hardcoded layout requires them. A temporary vendor patch is allowed only if upstream cannot land the change, must remain compatible with the existing `vendor/egui-wgpu` HDR fork, and must be recorded with its upstream status. Reversing strings, using `reorder_line` as display text, a custom `TextEdit::layouter` alone, or a layout-direction flip does not satisfy this requirement.
+
+The text patch must add direct `unicode-bidi` level/visual-run processing and script itemization, retain HarfRust/Skrifa/vello shaping and atlases, pass the supplying catalog's language and script into shaping, preserve Arabic joining across style/font runs, and include direction/locale/script in galley cache keys. Logical UTF-8 text and cursor state must remain intact while visual-run metadata drives glyph placement, caret affinity, hit-testing, selection, IME, copy/paste, and AccessKit geometry.
+
+Bidirectional display and editing must be tested with real Arabic, Urdu, Egyptian Arabic, and Shahmukhi Punjabi strings, including mixed left-to-right file names, paths, numbers, and named arguments. All four use the Unicode `Arab` script; Shahmukhi is the required variant label for `pnb`, not a separate Unicode script or a reason to substitute Gurmukhi. Deterministic font assets must cover every recorded script, including Arabic/Shahmukhi, Devanagari, Bengali, Telugu, Cyrillic, Greek, Chinese, and Japanese. Noto Arabic and possibly Noto Nastaliq Urdu are candidates only after cmap, GSUB/GPOS, metrics, and license review.
+
+Land RTL in increments: metadata and font preparation; Settings navigation and other non-fixed chrome; then a no-wrap label and logical `TextEdit` text-engine slice with pointer selection, arrows, copy/paste/undo, IME, and AccessKit tests. Fixed docks, the module switcher, and switch geometry remain unchanged. Expose `ar` as technically validated after that slice passes, still labeled **AI draft**. Keep `ur`, `arz`, and `pnb` technically unvalidated and unavailable until their own shaping, font, mixed-input, and layout checks pass; native review is a separate gate before changing their review status, not a reason to hide a technically validated draft. No increment may be called full RTL support before all four pass technical and native review at the 800×600 minimum window and 200% text size.
+
+## Provenance, licensing, and credits
+
+No AI-generated catalog or toolkit/font asset may be bundled until its redistribution and commercial-output rights are recorded. For each translation batch, record the AI provider, model and version, generation date, source-message revision, output terms, and the Apache-2.0/commercial-output review result. Do not send private user data to a provider. Record catalog provenance and the license under which each draft is distributed; unclear output rights block bundling.
+
+Review the Nations Online country/language list and the Wikipedia/Ethnologue ranking for source provenance and any required attribution, even though they are used to select the manifest rather than as photo content. Determine whether the About dialog needs credits for those sources, AI output, fonts, or toolkit patches and add every required credit. Record temporary vendor code's upstream URL, revision, license, local changes, and upstream-submission status.
+
+Every new crate, font, catalog asset, and vendor component needs its authoritative source and distribution terms in `docs/dependencies.md` and `docs/licensing.md` as applicable, plus NOTICE regeneration and verification. Existing platform requirements for commercial output, bundled-asset NOTICE, and About credits remain blocking gates for every production batch and for archiving this change.
 
 ## Migration order
 
@@ -114,8 +155,11 @@ This order keeps each step reviewable; the change is complete only when all app-
 
 ## Testing
 
-- Unit-test normalization, exact and regional matching, ordered OS preferences with English installed, final-only English fallback, unsupported languages, `C`/`POSIX`, conflicting Linux variables, and detection failure.
-- Test complete English coverage, duplicate/unknown IDs, argument mismatches, valid target-language plural categories, source-locale formatting for fallback messages, partial catalogs, and broken-catalog startup behavior.
+- Unit-test normalization, registered aliases (`no`, `cmn`, and `mo`), exact and regional matching, ordered OS preferences with English installed, final-only English fallback, unsupported languages, `C`/`POSIX`, conflicting Linux variables, and detection failure.
+- Test complete English coverage, duplicate/unknown IDs, argument mismatches, valid target-language plural categories, source-locale formatting for fallback messages, partial catalogs, broken-catalog startup behavior, and rejection of missing draft/direction metadata.
+- Verify all 55 approved registry entries and that selector labels match origin, review status, and technical status: **AI draft**, **AI-assisted · reviewed**, or **Reviewed** as applicable; unvalidated catalogs are hidden and no unreviewed catalog is represented as reviewed.
+- Audit every batch and vendor/font asset for provider/output terms, provenance, redistribution and commercial-output rights, required About credits, dependency documentation, and NOTICE freshness before bundling or archiving.
+- Test RTL navigation and mixed-direction text input with Arabic, Urdu, Egyptian Arabic, and Shahmukhi Punjabi; verify that photo pixels, crop/mask coordinates, exports, and automation payloads are unchanged.
 - Test missing-field defaults, existing damaged-settings recovery, explicit-choice persistence, unavailable saved catalogs, and profile export/import/save exclusion.
 - Test apply-time filtering for legacy/default profiles and direct `Settings` callers, changed-profile checks, and Undo after a language change.
 - Test a conflicting default profile, explicit-choice restart, reset followed by restart, and the direct reset re-resolution path. Separate an OS change before an in-process profile-only switch (current catalog preserved) from one before restart (normal System-default resolution).

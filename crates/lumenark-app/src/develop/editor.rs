@@ -153,8 +153,8 @@ impl LumenarkApp {
             Ok((image_ref, graph, history)) => {
                 let variant = image_ref.variant;
                 session.replace_graph(image_ref, graph, history);
-                self.status_message = format!("Shown: {}", copy_name(variant));
-                self.status_is_error = false;
+                // Develop statuses are migrated with that UI area.
+                self.show_status(format!("Shown: {}", copy_name(variant)));
                 // The photo is the same, so there is no need to load it again.
                 self.show_other_edits();
             }
