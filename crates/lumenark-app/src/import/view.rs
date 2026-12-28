@@ -34,18 +34,6 @@ const MAX_KEPT: usize = 600;
 /// Photos that are not imported are darker.
 const UNSELECTED: Color32 = Color32::from_gray(90);
 
-// Tether still uses the old folder/preset entry points. Keep those entry points
-// compiling with the English source catalog until their owner migrates them;
-// Import's own call sites use the active localizer below.
-thread_local! {
-    static ENGLISH_LOCALIZER: Localizer = Localizer::bootstrap();
-}
-
-/// Run a compatibility wrapper with the English source catalog.
-pub(crate) fn with_english_localizer<T>(f: impl FnOnce(&Localizer) -> T) -> T {
-    ENGLISH_LOCALIZER.with(f)
-}
-
 /// Build a cached error with an app-owned wrapper and raw technical details.
 pub(crate) fn import_error(
     localization: &Localizer,
@@ -302,11 +290,6 @@ impl FolderChoice {
     pub fn new_name(&self) -> Option<String> {
         let name = self.new_folder.as_ref();
         name.map(|name| name.trim().to_string())
-    }
-
-    /// Compatibility entry point for the not-yet-migrated Tether view.
-    pub fn ui(&mut self, ui: &mut egui::Ui, folders: &NodeTree) {
-        with_english_localizer(|localization| self.ui_localized(ui, folders, localization));
     }
 
     /// Render the folder choice with the active catalog.
@@ -977,13 +960,6 @@ fn ui_photo(
         }
     });
     (response, badge)
-}
-
-/// Render a field for the path of a folder, with a button to choose it. Returns whether the user
-/// is typing.
-/// Compatibility entry point for the not-yet-migrated Tether settings.
-pub(crate) fn ui_folder_field(ui: &mut egui::Ui, path: &mut String, hint: &str) -> bool {
-    with_english_localizer(|localization| ui_folder_field_text(ui, path, hint, localization))
 }
 
 /// Render a folder field with a registered hint and the active catalog.

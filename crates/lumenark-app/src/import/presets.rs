@@ -9,7 +9,7 @@ use lumenark_services::{
     parse_keywords,
 };
 
-use crate::import::view::{import_error, with_english_localizer};
+use crate::import::view::import_error;
 use crate::localization::{Localizer, MessageId, StatusMessage};
 
 /// What new photos get. Not remembered, because keywords of another client would be easy to miss.
@@ -72,27 +72,6 @@ impl NewPhotoChoice {
         };
         let preset = presets.presets().iter().find(is_current)?;
         Some(preset.name.clone())
-    }
-
-    /// Compatibility entry point for the not-yet-migrated Tether view.
-    pub fn ui(
-        &mut self,
-        ui: &mut egui::Ui,
-        develop_presets: &PresetStore<DevelopPreset>,
-        import_presets: &mut PresetStore<ImportPreset>,
-        templates: &[CustomMetadataTemplate],
-        is_watched: bool,
-    ) {
-        with_english_localizer(|localization| {
-            self.ui_localized(
-                ui,
-                develop_presets,
-                import_presets,
-                templates,
-                is_watched,
-                localization,
-            );
-        });
     }
 
     /// `is_watched` is whether there can be a previous photo.

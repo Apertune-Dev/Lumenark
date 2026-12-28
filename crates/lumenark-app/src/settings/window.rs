@@ -584,7 +584,7 @@ impl LumenarkApp {
                 ui,
                 &self.localization.text(MessageId::SettingsTetheredSessions),
             );
-            self.settings.tether.ui(ui);
+            self.settings.tether.ui(ui, &self.localization);
         }
     }
 }

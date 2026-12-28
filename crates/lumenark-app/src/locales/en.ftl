@@ -2030,3 +2030,78 @@ import-watch-unavailable = Watched folder not available
 import-watch-session-count = { $name }: { $count } new
 
 import-watch-folder-count = Watching { $name }: { $count } new
+
+# Tethered sessions. Session names, camera models, firmware versions, setting
+# values of the camera, and raw diagnostics are values and remain verbatim.
+# Select keys are stable app values, not English text. The storage keys match
+# the stable capturetarget values of the camera contract.
+import-tether-folder-hint = Folder for all sessions
+import-tether-subfolders = { $subfolders ->
+    [none] No subfolders
+    [by-hour] A subfolder for each hour
+   *[by-shot-number] A subfolder for every 100 shots
+}
+import-tether-missing-library = Install libgphoto2 first
+import-tether-missing-session-name = Enter a name for the session first
+import-tether-missing-folder = Choose where to save the photos first
+import-tether-install-macos = Install it with Homebrew: brew install libgphoto2
+import-tether-install-linux = Install the package libgphoto2 (Fedora) or libgphoto2-6 (Debian and Ubuntu)
+import-tether-library-missing = Controlling cameras needs the free library libgphoto2, which was not found.
+import-tether-error-library-missing = libgphoto2 is not installed: { $technical-details }
+import-tether-error-in-use = Another program uses the camera. Close programs that show its photos
+import-tether-error-disconnected = The connection to the camera was lost
+import-tether-error-busy = The camera is busy
+import-tether-error-not-supported = The camera does not support this
+import-tether-check-again = Check again
+import-tether-watch-works = “Watch a folder…” works without it.
+import-tether-description = The photos of a session are saved in a folder of their own, and imported.
+import-tether-session-label = Session
+import-tether-session-name-hint = Name of the session
+import-tether-save-folder-in = Save its folder in
+import-tether-session-exists = This session exists already, and is continued.
+import-tether-session-title = Tethered session
+import-tether-start-session = Start session
+import-tether-next-photos-title = Next photos
+import-tether-next-photos-description = What the next photos of this session get when they are imported.
+import-tether-use-for-next = Use for next photos
+import-tether-setting-name = { $kind ->
+    [shutter-speed] Shutter speed
+    [aperture] Aperture
+    [iso] ISO
+    [exposure-compensation] Exposure compensation
+    [white-balance] White balance
+    [focus-mode] Focus mode
+   *[storage] Save photos on
+}
+import-tether-setting-short-name = { $kind ->
+    [iso] ISO
+    [exposure-compensation] ±
+    [white-balance] WB
+    [focus-mode] Focus
+   *[storage] Save on
+}
+import-tether-setting-fixed-hint = { $name }, chosen by the camera
+import-tether-storage-choice = { $storage ->
+    [internal-ram] This computer only
+   *[memory-card] Also the memory card
+}
+import-tether-capturing = Capturing…
+import-tether-capture = Capture
+import-tether-take-photo = Take a photo
+import-tether-firmware = Firmware { $version }
+import-tether-firmware-unknown = Firmware not known
+import-tether-live-view = Live view
+import-tether-connecting = Connecting…
+import-tether-disconnect = Disconnect
+import-tether-session-ellipsis = Tethered session…
+import-tether-button-hint = Control a camera that is connected by USB, and import its photos at once
+import-tether-session-started = Started “{ $name }”
+import-tether-camera-lost = { $model }: { $technical-details }
+import-tether-saving = Saving the last photos…
+import-tether-connect-hint = Connect a camera with a USB cable, and switch it on.
+import-tether-connect-camera = Connect { $model }
+import-tether-next-photos-hint = Choose the edits and keywords that the next photos get
+import-tether-next-photos-ellipsis = Next photos…
+import-tether-end-session = End session
+import-tether-live-view-of = Live view of { $model }
+import-tether-close-live-view = Close live view
