@@ -19,6 +19,7 @@ safe Rust wrappers but are flagged below.
 | Windows with a high dynamic range | `egui-wgpu` with changes, in `vendor/egui-wgpu/` | MIT OR Apache-2.0 | A copy, because `egui` only has windows with 8 bits (ADR-037). Update it together with `egui` |
 | Dynamic range of screens on Wayland | `wayland-client`, `wayland-protocols` | MIT | Already used by `winit`. Pure Rust |
 | Native file dialogs | `rfd` | MIT | Async, cross-platform |
+| Map widget | `walkers` 0.68 | MIT | Slippy map for the Info panel, with OpenStreetMap tiles. Brings its own `reqwest` 0.13 and HTTP cache (`http-cache-reqwest`). Tile cache on disk; attribution on the map |
 
 ## Image Processing & Rendering
 
@@ -124,6 +125,7 @@ safe Rust wrappers but are flagged below.
 | Error handling (lib) | `thiserror` | MIT OR Apache-2.0 | Typed errors in libraries |
 | Directories | `directories` | MIT OR Apache-2.0 | Platform-correct config/cache paths |
 | OS account display name | `whoami` 2.1.3 | Apache-2.0 OR BSL-1.0 OR MIT | std-only default for the local Collaboration name, trying username then real name. Source: https://github.com/ardaku/whoami. Permissive software redistribution terms; no restriction on commercial use of user output |
+| Offline place names | `reverse_geocoder` 4 | MIT OR Apache-2.0 | City-level reverse geocoding for the Info panel, resolved locally; coordinates never leave the machine. Bundled dataset from GeoNames (CC-BY-4.0), credited in the About dialog. Source: https://github.com/gx0r/rrgeo |
 | UUID | `uuid` | MIT OR Apache-2.0 | Image IDs, job IDs |
 | Date/time | `chrono` | MIT OR Apache-2.0 | EXIF dates, catalog timestamps |
 | Same file under another path | `same-file` | Unlicense OR MIT | Export protection, model-download identity checks, and MCP lock identities: detects links, hard-link aliases, and replacements on all platforms without unsafe code |

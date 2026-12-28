@@ -1,5 +1,7 @@
 //! Lens correction: finding the lens of a photo, and what has to move where.
 
+use lumenark_core::Position;
+
 mod database;
 mod embedded;
 mod moved;
@@ -40,6 +42,8 @@ pub struct Shot {
     pub shutter_speed: Option<f32>,
     /// How much smaller the sensor is than 36 x 24 mm, according to the camera.
     pub crop_factor: Option<f32>,
+    /// Where the photo was taken, from the GPS tags.
+    pub position: Option<Position>,
 }
 
 #[cfg(test)]

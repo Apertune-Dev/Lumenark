@@ -8,7 +8,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 use image::ImageDecoder;
 use image::metadata::Orientation as FileOrientation;
 use lumenark_core::{
-    CaptureTimeDetails, CaptureTimeProvenance, FocusInfo, LensProfile, MetadataParts,
+    CaptureTimeDetails, CaptureTimeProvenance, FocusInfo, LensProfile, MetadataParts, Position,
     format_utc_offset, is_same_location, parse_utc_offset,
 };
 
@@ -216,7 +216,7 @@ impl Metadata {
         result
     }
 
-    /// The camera and the lens.
+    /// The camera, the lens, and where the photo was taken.
     pub fn shot(&self) -> Shot {
         let fields = self.fields();
         let find = |tag| fields.iter().find(|field| field.tag == tag);
@@ -238,6 +238,23 @@ impl Metadata {
             };
             (value.is_finite() && value > 0.0).then_some(value)
         };
+        // GPS coordinates are rationals of degrees, minutes, and seconds.
+        let degrees = |tag, direction, negative| {
+            let exif::Value::Rational(values) = &find(tag)?.value else {
+                return None;
+            };
+            let units = values.iter().zip([1.0, 60.0, 3600.0]);
+            let value: f64 = units.map(|(value, unit)| value.to_f64() / unit).sum();
+            let is_negative = text(direction)?.eq_ignore_ascii_case(negative);
+            Some(if is_negative { -value } else { value })
+        };
+        let position = degrees(exif::Tag::GPSLatitude, exif::Tag::GPSLatitudeRef, "S")
+            .zip(degrees(
+                exif::Tag::GPSLongitude,
+                exif::Tag::GPSLongitudeRef,
+                "W",
+            ))
+            .and_then(|(latitude, longitude)| Position::new(latitude, longitude));
         let focal_length = number(exif::Tag::FocalLength);
         let equivalent = number(exif::Tag::FocalLengthIn35mmFilm);
         Shot {
@@ -249,6 +266,7 @@ impl Metadata {
             iso: number(exif::Tag::PhotographicSensitivity),
             shutter_speed: number(exif::Tag::ExposureTime),
             crop_factor: equivalent.zip(focal_length).map(|(e, focal)| e / focal),
+            position,
         }
     }
 
@@ -986,5 +1004,60 @@ mod tests {
         let shot = Metadata::with_exif(None).shot();
         assert_eq!(shot.iso, None);
         assert_eq!(shot.shutter_speed, None);
+    }
+
+    /// EXIF with a GPS IFD. `lat_ref` and `lon_ref` are "N"/"S" and "E"/"W".
+    /// The coordinates are 48°30'18" and 2°15'36".
+    fn exif_with_gps(lat_ref: u8, lon_ref: u8) -> Vec<u8> {
+        let mut exif = b"MM\0\x2a\0\0\0\x08".to_vec();
+        // IFD0 with one entry: the GPS pointer (tag 0x8825) to offset 26.
+        exif.extend([0, 1]);
+        exif.extend([0x88, 0x25, 0, 4, 0, 0, 0, 1, 0, 0, 0, 26]);
+        exif.extend([0, 0, 0, 0]); // No next IFD.
+        // GPS IFD at offset 26 with four entries.
+        exif.extend([0, 4]);
+        // GPSLatitudeRef (tag 1, ASCII, count 2, inline).
+        exif.extend([0, 1, 0, 2, 0, 0, 0, 2, lat_ref, 0, 0, 0]);
+        // GPSLatitude (tag 2, RATIONAL, count 3, data at offset 80).
+        exif.extend([0, 2, 0, 5, 0, 0, 0, 3, 0, 0, 0, 80]);
+        // GPSLongitudeRef (tag 3, ASCII, count 2, inline).
+        exif.extend([0, 3, 0, 2, 0, 0, 0, 2, lon_ref, 0, 0, 0]);
+        // GPSLongitude (tag 4, RATIONAL, count 3, data at offset 104).
+        exif.extend([0, 4, 0, 5, 0, 0, 0, 3, 0, 0, 0, 104]);
+        exif.extend([0, 0, 0, 0]); // No next IFD.
+        // Latitude rationals at offset 80: 48/1, 30/1, 18/1.
+        exif.extend([0, 0, 0, 48, 0, 0, 0, 1]);
+        exif.extend([0, 0, 0, 30, 0, 0, 0, 1]);
+        exif.extend([0, 0, 0, 18, 0, 0, 0, 1]);
+        // Longitude rationals at offset 104: 2/1, 15/1, 36/1.
+        exif.extend([0, 0, 0, 2, 0, 0, 0, 1]);
+        exif.extend([0, 0, 0, 15, 0, 0, 0, 1]);
+        exif.extend([0, 0, 0, 36, 0, 0, 0, 1]);
+        exif
+    }
+
+    #[test]
+    fn test_shot_gps_position() {
+        // 48°30'18" N, 2°15'36" E = 48.505, 2.26
+        let shot = Metadata::with_exif(Some(exif_with_gps(b'N', b'E'))).shot();
+        let position = shot.position.expect("GPS position");
+        assert!((position.latitude - 48.505).abs() < 1e-6);
+        assert!((position.longitude - 2.26).abs() < 1e-6);
+
+        // Southern and western hemispheres flip the sign.
+        let shot = Metadata::with_exif(Some(exif_with_gps(b'S', b'W'))).shot();
+        let position = shot.position.expect("GPS position");
+        assert!((position.latitude - (-48.505)).abs() < 1e-6);
+        assert!((position.longitude - (-2.26)).abs() < 1e-6);
+
+        // Mixed hemispheres.
+        let shot = Metadata::with_exif(Some(exif_with_gps(b'S', b'E'))).shot();
+        let position = shot.position.expect("GPS position");
+        assert!((position.latitude - (-48.505)).abs() < 1e-6);
+        assert!((position.longitude - 2.26).abs() < 1e-6);
+
+        // Without GPS tags, the position is missing.
+        let shot = Metadata::with_exif(None).shot();
+        assert_eq!(shot.position, None);
     }
 }

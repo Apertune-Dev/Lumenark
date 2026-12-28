@@ -45,6 +45,11 @@ impl Tool {
         }
     }
 
+    /// The buttons that are currently held down.
+    pub fn held_buttons(&self) -> Vec<PenButton> {
+        self.held.clone()
+    }
+
     /// The changes are complete. Returns what happened.
     pub fn finish(&mut self) -> Vec<PenEvent> {
         if self.is_leaving {

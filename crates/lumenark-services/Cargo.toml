@@ -31,6 +31,7 @@ open = { workspace = true }
 pollster = { workspace = true }
 printpdf = { workspace = true }
 reqwest = { workspace = true }
+reverse_geocoder = { workspace = true }
 same-file = { workspace = true }
 roxmltree = { workspace = true }
 serde = { workspace = true }

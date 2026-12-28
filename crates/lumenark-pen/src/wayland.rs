@@ -40,7 +40,10 @@ mod pads;
 
 use self::pads::PadState;
 use crate::tool::Tool;
-use crate::{Pad, PadEvent, PenButton, PenCursor, PenError, PenEvent, PenWindow};
+use crate::{
+    Pad, PadEvent, PenAction, PenButton, PenCursor, PenDevice, PenError, PenEvent, PenState,
+    PenWindow,
+};
 
 /// Numbers of buttons in Linux.
 const BTN_STYLUS: u32 = 0x14b;
@@ -54,6 +57,8 @@ struct Shared {
     events: Vec<PenEvent>,
     pad_events: Vec<PadEvent>,
     pads: Vec<Pad>,
+    devices: Vec<PenDevice>,
+    pen_state: PenState,
     cursor: PenCursor,
     /// Changes the cursor of the pen that is near. Needs the number of its arrival.
     device: Option<(WpCursorShapeDeviceV1, u32)>,
@@ -163,6 +168,14 @@ impl Reader {
 
     pub fn pads(&self) -> Vec<Pad> {
         lock(&self.shared).pads.clone()
+    }
+
+    pub fn devices(&self) -> Vec<PenDevice> {
+        lock(&self.shared).devices.clone()
+    }
+
+    pub fn pen_state(&self) -> PenState {
+        lock(&self.shared).pen_state.clone()
     }
 
     pub fn set_cursor(&self, cursor: PenCursor) {
@@ -299,11 +312,62 @@ impl State {
             return;
         };
         let events = tool.finish();
-        if let Some(event) = events.first() {
-            let window = event.window;
-            lock(&self.shared).events.extend(events);
-            (self.wake)(window);
+        let Some(first) = events.first() else {
+            return;
+        };
+        let window = first.window;
+        let is_eraser = first.is_eraser;
+        let is_leaving = events.iter().any(|e| e.action == PenAction::Left);
+        let mut shared = lock(&self.shared);
+        shared.events.extend(events);
+        // Update the current pen state from the latest event.
+        if is_leaving {
+            shared.pen_state.is_near = false;
+            shared.pen_state.buttons.clear();
+        } else {
+            shared.pen_state.is_near = true;
+            shared.pen_state.is_eraser = is_eraser;
         }
+        drop(shared);
+        (self.wake)(window);
+    }
+
+    /// Rebuild the list of devices in the shared state from the current tools and tablets.
+    fn sync_devices(&mut self) {
+        let mut devices = Vec::new();
+        // Add tablets by name.
+        for name in self.tablets.values() {
+            devices.push(PenDevice {
+                name: name.clone(),
+                has_pressure: false,
+                has_tilt: false,
+                is_eraser: false,
+            });
+        }
+        // Add pen tools with their capabilities.
+        for (tool, _) in self.tools.values() {
+            devices.push(PenDevice {
+                name: if tool.is_eraser {
+                    "Pen (eraser)".into()
+                } else {
+                    "Pen".into()
+                },
+                has_pressure: tool.has_pressure,
+                has_tilt: tool.has_tilt,
+                is_eraser: tool.is_eraser,
+            });
+        }
+        lock(&self.shared).devices = devices;
+    }
+
+    /// Update the pen state from a tool's current held buttons.
+    fn sync_pen_state(&mut self, id: &ObjectId) {
+        let Some((tool, _)) = self.tools.get(id) else {
+            return;
+        };
+        let mut shared = lock(&self.shared);
+        shared.pen_state.is_eraser = tool.is_eraser;
+        shared.pen_state.buttons = tool.held_buttons();
     }
 }
 
@@ -330,34 +394,50 @@ impl Dispatch<ZwpTabletToolV2, ()> for State {
             (Tool::default(), device)
         });
         match event {
-            Event::Type { tool_type } => tool.is_eraser = tool_type == WEnum::Value(Type::Eraser),
+            Event::Type { tool_type } => {
+                tool.is_eraser = tool_type == WEnum::Value(Type::Eraser);
+            }
             Event::Capability { capability } => match capability {
                 WEnum::Value(Capability::Pressure) => tool.has_pressure = true,
                 WEnum::Value(Capability::Tilt) => tool.has_tilt = true,
                 _ => {}
             },
-            Event::Done => tracing::info!(
-                pressure = tool.has_pressure,
-                tilt = tool.has_tilt,
-                eraser = tool.is_eraser,
-                "Found a pen"
-            ),
+            Event::Done => {
+                tracing::info!(
+                    pressure = tool.has_pressure,
+                    tilt = tool.has_tilt,
+                    eraser = tool.is_eraser,
+                    "Found a pen"
+                );
+                state.sync_devices();
+            }
             Event::ProximityIn { serial, .. } => {
                 tool.enter(window);
                 let mut shared = lock(&state.shared);
                 // The window library takes care of the cursor on title bars only for the mouse.
                 shared.device = device.clone().map(|device| (device, serial));
+                shared.pen_state.is_near = true;
+                shared.pen_state.is_eraser = tool.is_eraser;
                 shared.show_cursor();
             }
             Event::ProximityOut => {
                 tool.leave();
-                lock(&state.shared).device = None;
+                let mut shared = lock(&state.shared);
+                shared.device = None;
+                shared.pen_state.is_near = false;
+                shared.pen_state.buttons.clear();
             }
             Event::Motion { x, y } => tool.position = [x as f32, y as f32],
             Event::Pressure { pressure } => tool.pressure = pressure as f32 / FULL_PRESSURE,
             Event::Tilt { tilt_x, tilt_y } => tool.tilt = [tilt_x as f32, tilt_y as f32],
-            Event::Down { .. } => tool.press(PenButton::Tip),
-            Event::Up => tool.release(PenButton::Tip),
+            Event::Down { .. } => {
+                tool.press(PenButton::Tip);
+                state.sync_pen_state(&id);
+            }
+            Event::Up => {
+                tool.release(PenButton::Tip);
+                state.sync_pen_state(&id);
+            }
             Event::Button {
                 button,
                 state: button_state,
@@ -373,6 +453,7 @@ impl Dispatch<ZwpTabletToolV2, ()> for State {
                 } else {
                     tool.release(button);
                 }
+                state.sync_pen_state(&id);
             }
             Event::Frame { .. } => state.finish(&id),
             Event::Removed => {
@@ -380,6 +461,7 @@ impl Dispatch<ZwpTabletToolV2, ()> for State {
                 let device = device.take();
                 state.finish(&id);
                 state.tools.remove(&id);
+                state.sync_devices();
                 if let Some(device) = device {
                     let mut shared = lock(&state.shared);
                     shared.device.take_if(|(shown, _)| *shown == device);
@@ -441,9 +523,11 @@ impl Dispatch<ZwpTabletV2, ()> for State {
             zwp_tablet_v2::Event::Name { name } => {
                 tracing::info!(name, "Found a tablet");
                 state.tablets.insert(tablet.id(), name);
+                state.sync_devices();
             }
             zwp_tablet_v2::Event::Removed => {
                 state.tablets.remove(&tablet.id());
+                state.sync_devices();
                 tablet.destroy();
             }
             _ => {}

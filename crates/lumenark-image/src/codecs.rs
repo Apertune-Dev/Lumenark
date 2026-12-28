@@ -286,4 +286,61 @@ mod tests {
             CodecAvailability::BuiltIn
         );
     }
+
+    #[test]
+    fn every_capability_has_a_presentable_provider_and_status() {
+        for row in codec_registry() {
+            for capability in [&row.opening, &row.exporting] {
+                // The provider name is never empty; "—" marks not-offered.
+                assert!(
+                    !capability.provider.is_empty(),
+                    "{:?} has an empty provider",
+                    row.format
+                );
+                // The status has a display name.
+                assert!(
+                    !capability.status.name().is_empty(),
+                    "{:?} has an empty status name",
+                    row.format
+                );
+                // Missing and fallback states carry guidance for the user.
+                if matches!(
+                    capability.status,
+                    CodecAvailability::Missing | CodecAvailability::Fallback
+                ) {
+                    assert!(
+                        !capability.detail.is_empty(),
+                        "{:?} {:?} needs guidance",
+                        row.format,
+                        capability.status
+                    );
+                }
+                // Not-offered states explain why.
+                if capability.status == CodecAvailability::NotOffered {
+                    assert!(
+                        !capability.detail.is_empty(),
+                        "{:?} not-offered needs an explanation",
+                        row.format
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn built_in_capabilities_say_they_are_always_available() {
+        for row in codec_registry() {
+            for capability in [&row.opening, &row.exporting] {
+                if capability.status == CodecAvailability::BuiltIn {
+                    assert!(
+                        capability.detail.contains("Always available")
+                            || capability.detail.contains("original file"),
+                        "{:?} built-in has unexpected detail: {}",
+                        row.format,
+                        capability.detail
+                    );
+                }
+            }
+        }
+    }
 }

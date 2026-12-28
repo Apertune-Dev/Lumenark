@@ -25,13 +25,10 @@ and folder trees (recursive) into the catalog.
 
 ### Requirement: Supported Input Formats
 
-The system SHALL support importing the following formats:
-
-- **RAW:** CR2/CR3 (Canon), NEF/NRW (Nikon), ARW (Sony), SRW (Samsung), RAF
-  (Fujifilm), DNG (Adobe), ORF (Olympus), RW2 (Panasonic), PEF (Pentax)
-- **Raster:** JPEG, TIFF (8/16-bit), PNG, WebP, HEIF/HEIC, PSD (flattened)
-
-RAW files SHALL be developed with the white balance that the camera chose.
+The system SHALL import RAW formats (CR2, CR3, NEF, NRW, ARW, SRW, RAF, DNG,
+ORF, RW2, PEF) with built-in `flashraw` and the camera's white balance; built-in
+JPEG, TIFF (8/16-bit), and PNG; and provider-dependent WebP, HEIF/HEIC, AVIF,
+and standalone JPEG XL when their installed decoder is available.
 
 #### Scenario: Import RAW file
 - **WHEN** a user imports a .CR3 file
@@ -50,6 +47,12 @@ RAW files SHALL be developed with the white balance that the camera chose.
 #### Scenario: Import unsupported format
 - **WHEN** a user attempts to import an unsupported file type
 - **THEN** the file SHALL be skipped with a clear warning in the import report
+
+#### Scenario: Missing additional-format decoder
+- **WHEN** a user imports WebP, HEIC, AVIF, or standalone JPEG XL and its required decoder is not installed
+- **THEN** the import report SHALL name the format and explain what to install
+- **THEN** the file SHALL NOT be added to the catalog as a successfully decoded photo
+- **THEN** other importable files SHALL continue
 
 ### Requirement: Import from Camera
 
@@ -425,6 +428,9 @@ Ultra HDR, ISO 21496-1, and that of iPhones. The original file SHALL NOT change.
 
 The system SHALL open and import photos in HEIC files (`.heic`, `.heif`, `.hif`) and AVIF files, with
 their metadata, color profile, and all bits per channel. The original file SHALL NOT change.
+HEIC SHALL use its existing system provider. AVIF pixels SHALL use dynamically loaded libheif
+with an AV1 decoder, while Lumenark SHALL retain container, metadata, orientation, color,
+alpha, grid, and gain-map handling.
 
 #### Scenario: Photo of an iPhone
 - **WHEN** a user imports a HEIC photo that was taken upright
@@ -432,10 +438,10 @@ their metadata, color profile, and all bits per channel. The original file SHALL
 - **THEN** its brighter highlights SHALL be visible while HDR is on
 
 #### Scenario: Missing decoder
-- **WHEN** the system cannot decode HEIC photos
-- **THEN** the import report SHALL say what to install
-- **THEN** the photo SHALL NOT be added to the library
-- **THEN** AVIF photos SHALL still open
+- **WHEN** the system cannot decode HEIC or AVIF photos
+- **THEN** the import report SHALL say what to install for the affected format
+- **THEN** the affected photo SHALL NOT be added to the library
+- **THEN** formats with an available provider SHALL still open
 
 #### Scenario: RAW and HEIC
 - **WHEN** a RAW and a HEIC file with the same name are imported from the same folder, and pairs are combined
@@ -444,6 +450,50 @@ their metadata, color profile, and all bits per channel. The original file SHALL
 #### Scenario: Photo with light above white
 - **WHEN** a photo is stored in HDR10 or HLG
 - **THEN** light above white SHALL be kept, and SHALL be recoverable by making the photo darker
+
+### Requirement: WebP and Standalone JPEG XL Photos
+
+The system SHALL open and import still WebP and standalone JPEG XL (`.jxl`) photos when
+their installed providers are available, preserving dimensions, orientation, ICC color,
+EXIF, and XMP metadata as stored by the format. WebP pixels SHALL use libwebp. JPEG XL
+pixels SHALL use libjxl; `jxl-oxide` SHALL be used only for header and metadata parsing.
+The original file SHALL NOT change.
+
+#### Scenario: Installed WebP provider
+- **WHEN** a user imports a still WebP photo and libwebp is installed
+- **THEN** the photo SHALL be decoded with its metadata and orientation
+- **THEN** its thumbnail SHALL be generated
+
+#### Scenario: Installed JPEG XL provider
+- **WHEN** a user imports a supported still JPEG XL photo and libjxl is installed
+- **THEN** libjxl SHALL decode the pixels and the photo SHALL retain its color and metadata
+- **THEN** ProRAW decoding SHALL remain independent through `flashraw`
+
+#### Scenario: Missing provider
+- **WHEN** the required libwebp or libjxl provider is unavailable
+- **THEN** the import SHALL report the missing provider and recovery guidance
+- **THEN** the photo SHALL NOT be silently replaced by another decoder or preview
+
+#### Scenario: Unsupported JPEG XL variant
+- **WHEN** a JPEG XL file is animated, uses an unsupported color model, or requests JPEG reconstruction
+- **THEN** the import SHALL explain the unsupported variant rather than presenting a partial image
+
+### Requirement: Codec Provider Inventory
+
+The system SHALL maintain an inventory of supported image formats and their opening and
+exporting providers. Each capability SHALL independently report built-in, available system
+provider, compatibility fallback, not offered, or missing, with provider details and recovery
+guidance where applicable. Provider detection SHALL be refreshable without confusing a missing
+codec with a damaged file or missing photo.
+
+#### Scenario: Independent capabilities
+- **WHEN** a format has a decoder but no encoder, or an encoder only through compatibility fallback
+- **THEN** opening and exporting SHALL report their different states independently
+
+#### Scenario: Rescan after installation
+- **WHEN** the user installs a codec and requests a provider rescan
+- **THEN** the inventory SHALL use a fresh provider snapshot
+- **THEN** affected previews SHALL be retried
 
 ### Requirement: Processed RAW Photos
 
@@ -610,3 +660,87 @@ XMP metadata and SHALL preserve unknown XMP properties rather than discarding th
   duplicate entries for a current stable ID
 - **THEN** the affected entries SHALL be reported and the sidecar SHALL NOT be replaced
 - **THEN** original photo and source sidecar bytes SHALL remain unchanged during import
+
+### Requirement: Comment Import and Re-import
+
+The system SHALL read valid Lumenark comment envelopes during initial import and explicit sidecar
+re-import. Initial import SHALL store comments atomically with the photo and standard metadata.
+Explicit re-import SHALL merge rather than replace the thread. Invalid comment data SHALL be
+reported without discarding valid standard metadata or modifying original images.
+
+#### Scenario: New photo with a thread
+- **WHEN** a user imports a photo whose sidecar contains active comments and tombstones
+- **THEN** the new catalog entry SHALL contain the complete synchronization projection
+- **THEN** the Library SHALL show only the active comments
+
+#### Scenario: Merge two catalogs
+- **WHEN** the catalog and sidecar contain different comments and different revisions of a shared ID
+- **THEN** explicit re-import SHALL preserve comments unique to either side
+- **THEN** stable IDs, revisions, deletion state, and deterministic tie-breaks SHALL select the winner
+
+#### Scenario: Existing path
+- **WHEN** an imported path is already in the catalog
+- **THEN** the import SHALL NOT silently replace its thread with sidecar content
+- **THEN** explicit re-import SHALL remain the way to merge that sidecar
+### Requirement: Versioned Foreign Develop Import
+
+The system SHALL import only an explicitly versioned subset of global Lightroom/Camera Raw develop settings from XMP. The mapping SHALL record source, mapping-version, process-version, and application-version provenance. Unsupported process versions SHALL fail closed, and unsupported fields SHALL be reported per property rather than guessed.
+
+#### Scenario: Supported global settings on initial import
+- **WHEN** a new photo has Camera Raw Process-2012 global settings and no native Lumenark edit graph
+- **THEN** every supported valid field SHALL be mapped into the new photo's edit graph as an import history transition
+- **THEN** the import report SHALL identify the mapping provenance and each unsupported or invalid field
+
+#### Scenario: Single photo opened directly
+- **WHEN** a new photo is opened directly instead of through a batch import
+- **THEN** the same supported global mapping and catalog-wins rules SHALL apply
+- **THEN** the application SHALL show the same per-field compatibility report
+
+#### Scenario: Native Lumenark graph exists
+- **WHEN** the selected XMP source contains a native Lumenark edit graph and foreign develop settings
+- **THEN** the native graph SHALL be used and the foreign mapping SHALL NOT be applied
+- **THEN** the foreign settings SHALL remain in the source XMP and be reported as not applied
+
+#### Scenario: Older or unknown process version
+- **WHEN** a sidecar declares a process version outside the supported mapping subset
+- **THEN** no foreign develop value SHALL be applied
+- **THEN** the compatibility report SHALL identify the process-version issue
+
+#### Scenario: Duplicate import of a catalog photo
+- **WHEN** a photo already in the catalog is imported again without an explicit re-import action
+- **THEN** its catalog metadata and edit graph SHALL remain unchanged
+- **THEN** no foreign setting SHALL silently overwrite catalog work
+
+### Requirement: Explicit Re-import Preview and Confirmation
+
+The system SHALL show mapped before/after values and per-field compatibility issues before an explicit sidecar re-import changes foreign develop settings. Confirmation SHALL be bound to the previewed sidecar content, catalog graph, and standard/custom catalog metadata.
+
+#### Scenario: Preview before confirmation
+- **WHEN** a user requests re-import for a photo with supported and unsupported foreign develop fields
+- **THEN** the confirmation view SHALL list each mapped before/after value and each unsupported or invalid property
+- **THEN** cancelling SHALL leave the catalog, original photo, and sidecar unchanged
+
+#### Scenario: Confirmed field-level merge
+- **WHEN** the user confirms a current preview for a photo without a native sidecar graph
+- **THEN** only the supported mapped global controls SHALL change in the catalog graph
+- **THEN** unrelated layers, geometry, repairs, lens corrections, profiles, looks, and other edits SHALL be preserved
+- **THEN** the change SHALL be recorded in the existing edit history
+
+#### Scenario: Stale preview
+- **WHEN** the sidecar content, current catalog graph, standard catalog metadata, or custom metadata values or definitions change after the preview and before confirmation
+- **THEN** the confirmed action SHALL be rejected before any selected photo is changed
+- **THEN** the user SHALL be asked to preview the re-import again
+
+### Requirement: Foreign XMP and Original-File Preservation
+
+Third-party develop import SHALL NOT modify original image files or remove unsupported foreign XMP. Later Lumenark sidecar writes SHALL preserve foreign properties and unknown namespaces.
+
+#### Scenario: Unsupported content survives import and write-back
+- **WHEN** a sidecar contains unsupported fields, structured foreign XML, and an unknown namespace
+- **THEN** import SHALL leave the original photo and source sidecar bytes unchanged
+- **THEN** a later Lumenark sidecar write SHALL preserve the unsupported fields, structured XML, and unknown namespace
+
+#### Scenario: Virtual copy re-import
+- **WHEN** a user requests sidecar re-import for a virtual copy
+- **THEN** the virtual copy SHALL retain its own catalog graph and values
+- **THEN** no base-variant sidecar mapping SHALL be collapsed into that virtual copy

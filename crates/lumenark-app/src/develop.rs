@@ -26,6 +26,7 @@ pub mod layers_panel;
 pub mod lens_panel;
 pub mod look_panel;
 pub mod loupe;
+pub mod map_panel;
 pub mod mask_tools;
 pub mod node_view;
 pub mod people_tool;

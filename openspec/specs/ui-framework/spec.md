@@ -855,3 +855,95 @@ the owner of the Hub.
 - **WHEN** a user opens the window for shared projects while the Hub is on
 - **THEN** it SHALL list the projects of this computer, and those that are only in the Hub
 - **AND** it SHALL offer to join one with the code of an invitation
+
+### Requirement: Missing Codec Previews
+
+The application SHALL distinguish a missing codec from a damaged photo, an unsupported
+edit, and a missing file. When a photo already in the catalog or a photo being considered
+for import cannot be decoded because its provider is unavailable, its preview SHALL show
+a dedicated missing-codec icon and format label instead of the photo or generic no-preview
+placeholder. Hover or details text SHALL provide recovery guidance.
+
+#### Scenario: Missing codec in the Library
+- **WHEN** a catalog photo requires an additional-format codec that is not installed
+- **THEN** its Library thumbnail, filmstrip cell, and export-queue preview SHALL show the missing-codec icon
+- **THEN** any stale photo texture SHALL NOT remain visible
+- **THEN** its missing-file and damaged-file indicators SHALL NOT be substituted for the codec state
+
+#### Scenario: Missing codec during import selection
+- **WHEN** an import preview cannot be created because a provider is missing
+- **THEN** the preview SHALL show the missing-codec icon and recovery guidance
+- **THEN** the actual import SHALL still follow the import report and catalog safety rules
+
+#### Scenario: Provider becomes available
+- **WHEN** the user rescans providers after installing a codec
+- **THEN** affected previews SHALL be requested again and SHALL show the photo if decoding succeeds
+
+#### Scenario: Open photo fails
+- **WHEN** opening a photo fails because its codec is missing
+- **THEN** the previously open photo SHALL remain open
+- **THEN** the application SHALL show the missing-codec error and recovery guidance
+
+### Requirement: Codecs Settings Page
+
+Settings SHALL include a **Codecs** page listing all supported image formats and whether
+opening and exporting are built in, available through an installed provider, available only
+through compatibility fallback, not offered, or missing. The page SHALL show provider details
+and installation guidance where relevant, explain that ProRAW uses `flashraw` independently
+of standalone JPEG XL, and provide a **Rescan** action.
+
+#### Scenario: Inspect codec availability
+- **WHEN** a user opens Settings and selects Codecs
+- **THEN** every supported image format SHALL be listed
+- **THEN** opening and exporting availability SHALL be shown separately with provider details
+
+#### Scenario: Rescan codecs
+- **WHEN** the user chooses Rescan on the Codecs page
+- **THEN** provider status SHALL be detected again
+- **THEN** changed availability SHALL be reflected in export choices and affected previews
+
+### Requirement: Photo Comment Editor
+
+The Library details panel SHALL show a comment editor when exactly one non-video photo is selected.
+It SHALL list author, UTC creation time, and multiline body, oldest first, and provide controls to
+add, edit, and confirm deletion. The editor SHALL identify the current Collaboration name, reload
+on selection and library changes, validate blank input, and explain that multiple selection and
+videos are not editable in this increment.
+
+#### Scenario: Read and add
+- **WHEN** a user selects one commented photo and enters a new multiline comment
+- **THEN** the thread SHALL show existing comments and the current Collaboration name
+- **THEN** Add SHALL persist the new comment and display it in the thread
+
+#### Scenario: Edit and confirmed delete
+- **WHEN** a user chooses Edit or Delete on a comment
+- **THEN** editing SHALL provide Save and Cancel controls for the body
+- **THEN** deletion SHALL require inline confirmation before changing the thread
+
+#### Scenario: Selection changes
+- **WHEN** the selection changes to another photo, several photos, or a video
+- **THEN** the editor SHALL load the newly selected photo's thread or explain that editing is unavailable
+- **THEN** a draft or error from the previous photo SHALL NOT be applied to the new selection
+
+### Requirement: Collaboration Identity Settings
+
+The Settings window SHALL provide a Collaboration page where the user edits the display name used
+for new comments. The initial value SHALL come from the OS account name with a nonempty fallback.
+The page SHALL provide validated Save name and Reset to OS name actions. Changing the name SHALL
+NOT rewrite existing comments, and the identity SHALL be excluded from settings profiles and
+exported profile files. The name SHALL be attribution, not an authenticated identity.
+
+#### Scenario: Default and reset
+- **WHEN** no Collaboration name has been saved or the user chooses Reset to OS name
+- **THEN** the name SHALL default to the available OS account name or a nonempty fallback
+- **THEN** new comments SHALL use that name
+
+#### Scenario: Edit identity
+- **WHEN** a user saves a valid different name
+- **THEN** the trimmed name SHALL persist across application restarts
+- **THEN** existing comment authors SHALL remain unchanged and new comments SHALL use the new name
+
+#### Scenario: Invalid or shared identity
+- **WHEN** a user tries to save a blank, overlong, or control-character name
+- **THEN** the previous valid name SHALL remain active and the draft SHALL show the validation error
+- **THEN** settings profiles and exported profile files SHALL NOT contain the Collaboration identity

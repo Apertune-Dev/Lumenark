@@ -18,6 +18,7 @@ mod import;
 mod library;
 mod metadata;
 mod open_photo;
+mod places;
 mod preset_store;
 mod preview;
 mod print;
@@ -124,6 +125,7 @@ pub use metadata::{
     set_custom_field_values, write_sidecars,
 };
 pub use open_photo::{LoadedPhoto, load_photo, open_image, open_loaded, photo_path, read_photo};
+pub use places::place_name;
 pub use preset_store::{Preset, PresetStore, PresetStoreError};
 pub use preview::{
     DEFAULT_JPEG_QUALITY, DEFAULT_PREVIEW_EDGE, EncodedPreview, MAX_PREVIEW_BYTES,
