@@ -29,6 +29,7 @@
 
 - [x] Photos with GPS data show a "Location" row (coordinates + place name) after "Shutter" and the map below the grid; photos without GPS data are unchanged
   - Location row shows `60.1699° N, 24.9384° E — Helsinki, FI` format. Map appears below the grid only when GPS data exists.
+- [x] A switch in **Settings > General** turns the map off. Nothing is requested then, and settings profiles do not change it
 - [ ] Manual check on a real photo with GPS data: coordinates, place name, map, marker, and attribution are correct; cached tiles work offline
 
 ## 5. Review

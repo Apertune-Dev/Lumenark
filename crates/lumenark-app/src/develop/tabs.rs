@@ -291,7 +291,7 @@ impl LumenarkApp {
                 }
             }
         });
-        if let Some(position) = position {
+        if let Some(position) = position.filter(|_| self.settings.shows_map) {
             ui.add_space(8.0);
             let ctx = ui.ctx().clone();
             self.map_panel.ui(ui, position, &ctx);

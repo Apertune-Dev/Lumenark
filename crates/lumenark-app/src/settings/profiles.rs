@@ -14,11 +14,12 @@ use crate::settings::window::SettingsPage;
 use crate::toggle::ToggleUi;
 
 /// Not a part of profiles.
-const WITHOUT: [&str; 4] = [
+const WITHOUT: [&str; 5] = [
     "active_profile",
     "second_screen",
     "tablet_keys",
     "collaboration",
+    "shows_map",
 ];
 /// Changes all the time while working, which is no reason to update a profile.
 const IGNORED: [&str; 3] = ["dock", "develop_tab", "show_filmstrip"];
@@ -451,6 +452,21 @@ mod tests {
         assert!(rejected.is_empty());
         assert_eq!(applied.collaboration.user_name, "Bob");
         assert_eq!(applied.collaboration.hub.server, "");
+    }
+
+    /// A profile must not turn on a connection to the internet that the user turned off.
+    #[test]
+    fn test_profiles_do_not_turn_on_the_map() {
+        let profile = SettingsProfile::new("A".into(), &Settings::default(), &WITHOUT).unwrap();
+        assert!(!profile.settings.contains_key("shows_map"));
+
+        let without_map = Settings {
+            shows_map: false,
+            ..Settings::default()
+        };
+        assert!(profile.is_used_in(&without_map, &IGNORED));
+        let (applied, _) = profile.apply(&without_map).unwrap();
+        assert!(!applied.shows_map);
     }
 
     /// Exporting relies on the names of settings.

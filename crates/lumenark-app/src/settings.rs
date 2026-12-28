@@ -126,6 +126,9 @@ pub struct Settings {
     /// Whether the photos next to the open one are read before the user opens them.
     pub reads_ahead: bool,
     pub histogram_style: HistogramStyle,
+    /// Whether the Info tab shows a map, which asks OpenStreetMap for the area. Not a part of
+    /// settings profiles, so that switching them never turns it on again.
+    pub shows_map: bool,
     /// Whether new RAW photos start with sharpening and noise reduction.
     pub sharpens_new_raw: bool,
     /// Whether new RAW photos start with a corrected lens, if its profile is known.
@@ -237,6 +240,7 @@ impl Default for Settings {
             show_filmstrip: true,
             reads_ahead: true,
             histogram_style: HistogramStyle::default(),
+            shows_map: true,
             sharpens_new_raw: true,
             corrects_lens_of_new_raw: false,
             active_profile: None,
@@ -633,6 +637,7 @@ mod tests {
             dock: DockState::new(vec![Tab::Layers, Tab::Tools]),
             export_quality: 61,
             reads_ahead: false,
+            shows_map: false,
             export_folder: Some("/prints".into()),
             active_profile: Some("Studio".into()),
             ..Settings::default()
@@ -644,6 +649,7 @@ mod tests {
         let mut expected = Settings {
             export_quality: 61,
             reads_ahead: false,
+            shows_map: false,
             export_folder: Some("/prints".into()),
             active_profile: Some("Studio".into()),
             ..Settings::default()
@@ -662,6 +668,8 @@ mod tests {
         settings.export_quality = 75;
         settings.show_filmstrip = false;
         settings.reads_ahead = false;
+        assert!(settings.shows_map);
+        settings.shows_map = false;
         settings.develop_tab = DevelopTab::Lens;
         settings.export_color_space = ExportColor::Standard(ColorSpace::AdobeRgb);
         settings.export_sharpen_preset = Some(SharpenPreset::PrintMatte);
@@ -688,6 +696,7 @@ mod tests {
         assert_eq!(restored.export_quality, 75);
         assert!(!restored.show_filmstrip);
         assert!(!restored.reads_ahead);
+        assert!(!restored.shows_map);
         assert_eq!(restored.develop_tab, DevelopTab::Lens);
         assert_eq!(restored.export_color_space, settings.export_color_space);
         assert_eq!(

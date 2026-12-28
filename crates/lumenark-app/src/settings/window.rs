@@ -279,6 +279,17 @@ impl LumenarkApp {
             &mut self.settings.histogram_style,
             &choices,
         );
+        let text = "Show a map in the Info tab for photos with a location";
+        if ui.toggle(&mut self.settings.shows_map, text).changed() {
+            if !self.settings.shows_map {
+                self.map_panel.stop();
+            }
+            self.save_settings();
+        }
+        ui.weak(
+            "The map comes from OpenStreetMap, which can see which area you look at. Without the \
+             map, Lumenark does not contact it, and still shows the coordinates and the place.",
+        );
         let hint = "Put the panels beside the photo back to where they were at first";
         if ui
             .button("Restore panel layout")
