@@ -2130,3 +2130,158 @@ import-group-sharpest = { $title } · Sharper
 import-sharpest-hint = Clearly sharper than other photos of this group. Check faces yourself, because a sharp background counts as well
 import-group-identical-hint = Only one of these files is imported unless you keep more
 import-groups-all-decided = You decided about all groups
+# Develop shell: the tool tabs beside the photo. Widget and scroll identities
+# use the stable DevelopTab key, never these labels.
+develop-tab-light = Light
+develop-tab-color = Color
+develop-tab-detail = Detail
+develop-tab-mask = Mask
+develop-tab-lens = Lens
+develop-tab-crop = Crop
+develop-tab-info = Info
+develop-tab-history = History
+develop-tab-light-help = Exposure, contrast, and curves
+develop-tab-color-help = White balance, saturation, black and white, single colors, and color grading
+develop-tab-detail-help = Sharpening, noise reduction, smooth skin, vignette, and grain
+develop-tab-mask-help = Opacity, blend mode, and area of the selected layer
+develop-tab-lens-help = Correct distortion, color fringes, and dark corners
+develop-tab-crop-help = Crop, straighten, correct perspective, turn, or flip the photo
+develop-tab-info-help = File and camera
+develop-tab-history-help = Snapshots and edit steps
+
+# Develop info tab. The values are raw data: filenames, camera and lens
+# metadata, coordinates, and dimensions stay verbatim.
+develop-info-file = File
+develop-info-format = Format
+develop-info-size = Size
+develop-info-cropped = Cropped
+develop-info-hdr = HDR
+# { $stops } is the raw number of stops, formatted by the app.
+develop-info-hdr-value = Highlights up to { $stops } stops above white
+develop-info-taken = Taken
+develop-info-camera = Camera
+develop-info-lens = Lens
+develop-info-focal-length = Focal length
+develop-info-aperture = Aperture
+develop-info-iso = ISO
+develop-info-shutter = Shutter
+develop-info-location = Location
+develop-info-focus-area = Focus area
+develop-info-focus-distance = Focus distance
+
+# Develop history panel chrome.
+develop-history-snapshot-name-hint = Snapshot name
+develop-history-new-snapshot = New snapshot
+develop-history-rename-snapshot = Rename snapshot
+develop-history-snapshots-section = Snapshots
+develop-history-steps-section = Steps
+
+# Develop history step descriptors. Services deliver presentation-neutral
+# descriptors, and these complete messages format them. Snapshot names, author
+# names, look names, and layer names are raw values and stay verbatim in their
+# arguments. Summaries take each part as a complete message in a named
+# argument, so translations can reorder them.
+develop-history-unedited = Unedited
+develop-history-first-edits = First edits
+develop-history-back = Back to an earlier step
+develop-history-one-part = { $part }
+develop-history-two-parts = { $first }, { $second }
+develop-history-count = { $count ->
+    [one] { $count } change
+   *[other] { $count } changes
+}
+develop-history-author = { $author }: { $step }
+develop-history-part-camera-profile = Camera profile
+develop-history-part-ai-noise-removal = AI noise removal
+develop-history-part-repair = Repair
+develop-history-part-lens-correction = Lens correction
+develop-history-part-crop = Crop
+# { $kind } is a stable select key of the adjustment group, not display text.
+# Shared with the adjustments panels through the same stable mapping.
+develop-adjustment-name = { $kind ->
+    [noise-reduction] Noise reduction
+    [skin] Skin
+    [white-balance] White balance
+    [light] Light
+    [curves] Curves
+    [mixer] Color mixer
+    [black-white] Black & white
+    [color] Color
+    [grading] Color grading
+    [sharpening] Sharpening
+    [vignette] Vignette
+   *[grain] Grain
+}
+# { $slider } is a stable select key of the light slider, not display text.
+develop-light-slider-name = { $slider ->
+    [exposure] Exposure
+    [brightness] Brightness
+    [contrast] Contrast
+    [highlights] Highlights
+    [shadows] Shadows
+    [whites] Whites
+   *[blacks] Blacks
+}
+# { $name } is the raw look name.
+develop-history-part-look = Look “{ $name }”
+develop-history-part-no-look = No look
+# { $name } is the raw layer name.
+develop-history-part-layer-added-one = Add “{ $name }”
+develop-history-part-layer-added-count = { $count ->
+    [one] Add { $count } layer
+   *[other] Add { $count } layers
+}
+develop-history-part-layer-removed-one = Delete “{ $name }”
+develop-history-part-layer-removed-count = { $count ->
+    [one] Delete { $count } layer
+   *[other] Delete { $count } layers
+}
+develop-history-part-layers-changed = Layers
+develop-history-part-layer-one = Layer “{ $name }”
+develop-history-part-layer-order = Order of layers
+
+# Develop editor shell: dock titles, the variant selector, and statuses.
+# Variant numbers, missing add-on names, and diagnostics are raw values and
+# stay verbatim in their arguments. Mixer colors use stable select keys.
+develop-dock-layers = Layers
+develop-variant-original = Original
+develop-variant-copy = Copy { $number }
+develop-variant-new-copy = New virtual copy
+develop-variant-new-copy-hint = Edit the same photo in another way. The file is not copied
+develop-status-variant-created = Created virtual copy { $number }
+develop-error-variant-create = Failed to create a virtual copy: { $technical-details }
+# { $kind } is a stable select key, not display text; { $number } is the raw
+# variant number, supplied for both branches. The status keeps only these
+# stable values, so it rerenders after a language change.
+develop-status-variant-shown = { $kind ->
+    [original] Shown: Original
+   *[copy] Shown: Copy { $number }
+}
+develop-error-variant-open = Failed to open the copy: { $technical-details }
+develop-error-histogram = Failed to calculate histogram: { $technical-details }
+develop-no-photo-open = No photo is open
+develop-background-title = Background
+develop-background-hint = Changes the whole photo. Add a layer to change a part of it.
+develop-dust-repair-count = { $count ->
+    [one] { $count } repair
+   *[other] { $count } repairs
+}
+develop-error-preview-update = Failed to update preview: { $technical-details }
+develop-error-preview-before-update = Failed to update before preview: { $technical-details }
+develop-error-mask-edit = Failed to edit mask: { $technical-details }
+develop-status-no-mixer-color = There is no color to change. Click on something less gray
+develop-error-mixer-color-pick = Failed to pick a mixer color: { $technical-details }
+# { $color } is a stable select key of the mixer color, not display text, so
+# the whole status is localized.
+develop-status-mixer-color-chosen = { $color ->
+    [red] Red chosen in the color mixer
+    [orange] Orange chosen in the color mixer
+    [yellow] Yellow chosen in the color mixer
+    [green] Green chosen in the color mixer
+    [aqua] Aqua chosen in the color mixer
+    [blue] Blue chosen in the color mixer
+    [purple] Purple chosen in the color mixer
+   *[magenta] Magenta chosen in the color mixer
+}
+# { $names } are the raw missing add-on names, joined only at render.
+develop-missing-add-ons-warning = This photo looks different where it was edited. Not on this computer: { $names }

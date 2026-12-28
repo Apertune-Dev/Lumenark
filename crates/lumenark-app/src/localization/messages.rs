@@ -1213,6 +1213,127 @@ define_messages! {
     ImportSharpestHint => "import-sharpest-hint" [],
     ImportGroupIdenticalHint => "import-group-identical-hint" [],
     ImportGroupsAllDecided => "import-groups-all-decided" [],
+
+    // Develop shell: the tool tabs, the info tab, and the history panel
+    // chrome. Tab identities use the stable DevelopTab key, never these labels.
+    DevelopTabLight => "develop-tab-light" [],
+    DevelopTabColor => "develop-tab-color" [],
+    DevelopTabDetail => "develop-tab-detail" [],
+    DevelopTabMask => "develop-tab-mask" [],
+    DevelopTabLens => "develop-tab-lens" [],
+    DevelopTabCrop => "develop-tab-crop" [],
+    DevelopTabInfo => "develop-tab-info" [],
+    DevelopTabHistory => "develop-tab-history" [],
+    DevelopTabLightHelp => "develop-tab-light-help" [],
+    DevelopTabColorHelp => "develop-tab-color-help" [],
+    DevelopTabDetailHelp => "develop-tab-detail-help" [],
+    DevelopTabMaskHelp => "develop-tab-mask-help" [],
+    DevelopTabLensHelp => "develop-tab-lens-help" [],
+    DevelopTabCropHelp => "develop-tab-crop-help" [],
+    DevelopTabInfoHelp => "develop-tab-info-help" [],
+    DevelopTabHistoryHelp => "develop-tab-history-help" [],
+
+    // Develop info tab. Filenames, camera and lens metadata, coordinates, and
+    // dimensions are raw values and stay verbatim in their arguments.
+    DevelopInfoFile => "develop-info-file" [],
+    DevelopInfoFormat => "develop-info-format" [],
+    DevelopInfoSize => "develop-info-size" [],
+    DevelopInfoCropped => "develop-info-cropped" [],
+    DevelopInfoHdr => "develop-info-hdr" [],
+    /// The HDR value sentence; `stops` is the raw number, formatted by the app.
+    DevelopInfoHdrValue => "develop-info-hdr-value" ["stops"],
+    DevelopInfoTaken => "develop-info-taken" [],
+    DevelopInfoCamera => "develop-info-camera" [],
+    DevelopInfoLens => "develop-info-lens" [],
+    DevelopInfoFocalLength => "develop-info-focal-length" [],
+    DevelopInfoAperture => "develop-info-aperture" [],
+    DevelopInfoIso => "develop-info-iso" [],
+    DevelopInfoShutter => "develop-info-shutter" [],
+    DevelopInfoLocation => "develop-info-location" [],
+    DevelopInfoFocusArea => "develop-info-focus-area" [],
+    DevelopInfoFocusDistance => "develop-info-focus-distance" [],
+
+    // Develop history panel chrome.
+    DevelopHistorySnapshotNameHint => "develop-history-snapshot-name-hint" [],
+    DevelopHistoryNewSnapshot => "develop-history-new-snapshot" [],
+    DevelopHistoryRenameSnapshot => "develop-history-rename-snapshot" [],
+    DevelopHistorySnapshotsSection => "develop-history-snapshots-section" [],
+    DevelopHistoryStepsSection => "develop-history-steps-section" [],
+
+    // Develop history step descriptors. Services deliver presentation-neutral
+    // descriptors; these complete messages format them in the active catalog.
+    // Snapshot names, author names, look names, and layer names are raw values.
+    DevelopHistoryUnedited => "develop-history-unedited" [],
+    DevelopHistoryFirstEdits => "develop-history-first-edits" [],
+    /// A step that returned to an earlier state (no changed parts).
+    DevelopHistoryBack => "develop-history-back" [],
+    /// A summary of one changed part; `part` is a complete part message.
+    DevelopHistoryOnePart => "develop-history-one-part" ["part"],
+    /// A summary of two changed parts; each is a complete part message.
+    DevelopHistoryTwoParts => "develop-history-two-parts" ["first", "second"],
+    /// More changes than are listed, as a count.
+    DevelopHistoryCount => "develop-history-count" ["count"],
+    /// The author wrapper; `author` is a raw name, `step` a complete message.
+    DevelopHistoryAuthor => "develop-history-author" ["author", "step"],
+    DevelopHistoryPartCameraProfile => "develop-history-part-camera-profile" [],
+    DevelopHistoryPartAiNoiseRemoval => "develop-history-part-ai-noise-removal" [],
+    DevelopHistoryPartRepair => "develop-history-part-repair" [],
+    DevelopHistoryPartLensCorrection => "develop-history-part-lens-correction" [],
+    DevelopHistoryPartCrop => "develop-history-part-crop" [],
+    /// An adjustment group name; `kind` is a stable select key. Shared with
+    /// the adjustments panels through `history_format::adjustment_key`.
+    DevelopAdjustmentName => "develop-adjustment-name" ["kind"],
+    /// One light slider name; `slider` is a stable select key from
+    /// `LightSliderKind::key`. Shared with the adjustments panels.
+    DevelopLightSliderName => "develop-light-slider-name" ["slider"],
+    /// `name` is the raw look name.
+    DevelopHistoryPartLook => "develop-history-part-look" ["name"],
+    DevelopHistoryPartNoLook => "develop-history-part-no-look" [],
+    /// One added layer; `name` is the raw layer name.
+    DevelopHistoryPartLayerAddedOne => "develop-history-part-layer-added-one" ["name"],
+    /// Several added layers, as a count.
+    DevelopHistoryPartLayerAddedCount => "develop-history-part-layer-added-count" ["count"],
+    /// One removed layer; `name` is the raw layer name.
+    DevelopHistoryPartLayerRemovedOne => "develop-history-part-layer-removed-one" ["name"],
+    /// Several removed layers, as a count.
+    DevelopHistoryPartLayerRemovedCount => "develop-history-part-layer-removed-count" ["count"],
+    /// Several layers changed, or layers were added and removed.
+    DevelopHistoryPartLayersChanged => "develop-history-part-layers-changed" [],
+    /// One changed layer; `name` is the raw layer name.
+    DevelopHistoryPartLayerOne => "develop-history-part-layer-one" ["name"],
+    DevelopHistoryPartLayerOrder => "develop-history-part-layer-order" [],
+
+    // Develop editor shell: dock titles, the variant selector, and statuses.
+    DevelopDockLayers => "develop-dock-layers" [],
+    DevelopVariantOriginal => "develop-variant-original" [],
+    /// `number` is the raw variant number.
+    DevelopVariantCopy => "develop-variant-copy" ["number"],
+    DevelopVariantNewCopy => "develop-variant-new-copy" [],
+    DevelopVariantNewCopyHint => "develop-variant-new-copy-hint" [],
+    /// `number` is the raw variant number.
+    DevelopStatusVariantCreated => "develop-status-variant-created" ["number"],
+    DevelopErrorVariantCreate => "develop-error-variant-create" [TECHNICAL_DETAILS],
+    /// `kind` is a stable select key (original/copy), and `number` is the raw
+    /// variant number, supplied for both branches. The cached status keeps
+    /// only these stable values, never a preformatted name, so it rerenders
+    /// after a language change.
+    DevelopStatusVariantShown => "develop-status-variant-shown" ["kind", "number"],
+    DevelopErrorVariantOpen => "develop-error-variant-open" [TECHNICAL_DETAILS],
+    DevelopErrorHistogram => "develop-error-histogram" [TECHNICAL_DETAILS],
+    DevelopNoPhotoOpen => "develop-no-photo-open" [],
+    DevelopBackgroundTitle => "develop-background-title" [],
+    DevelopBackgroundHint => "develop-background-hint" [],
+    DevelopDustRepairCount => "develop-dust-repair-count" ["count"],
+    DevelopErrorPreviewUpdate => "develop-error-preview-update" [TECHNICAL_DETAILS],
+    DevelopErrorPreviewBeforeUpdate => "develop-error-preview-before-update" [TECHNICAL_DETAILS],
+    DevelopErrorMaskEdit => "develop-error-mask-edit" [TECHNICAL_DETAILS],
+    DevelopStatusNoMixerColor => "develop-status-no-mixer-color" [],
+    DevelopErrorMixerColorPick => "develop-error-mixer-color-pick" [TECHNICAL_DETAILS],
+    /// `color` is a stable select key of the mixer color, so the whole status
+    /// is localized; it is not raw text.
+    DevelopStatusMixerColorChosen => "develop-status-mixer-color-chosen" ["color"],
+    /// `names` are the raw missing add-on names, joined only at render.
+    DevelopMissingAddOnsWarning => "develop-missing-add-ons-warning" ["names"],
 }
 
 /// One named argument value of a message request.

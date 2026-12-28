@@ -4,14 +4,18 @@ use eframe::egui::{self, Align2, FontId, Rect, Sense, Vec2, pos2, vec2};
 use lumenark_core::{
     AdjustmentKind, Adjustments, ImageId, Layer, LayerType, MaskShape, PersonPart,
 };
-use lumenark_services::{HistoryEntry, format_shutter_speed, step_names};
+use lumenark_services::{
+    HistoryEntry, HistoryStepDescriptor, format_shutter_speed, step_descriptors,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::app::LumenarkApp;
 use crate::controls::{button_group, text_width};
+use crate::develop::history_format::format_step_descriptor;
 use crate::develop::mask_tools::CanvasTool;
 use crate::develop::tool_bar::Icon;
-use crate::library::capture_time_dialog::capture_time_description;
+use crate::library::capture_time_dialog::capture_time_description_localized;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
 
@@ -45,7 +49,11 @@ impl DevelopTab {
         Self::History,
     ];
 
-    pub fn name(self) -> &'static str {
+    /// The stable, non-localized identity key of the tab. Scroll areas and
+    /// other identities use this, never the translated label. The values equal
+    /// the original English names, so existing identities do not change; they
+    /// must never change or be translated.
+    pub fn key(self) -> &'static str {
         match self {
             Self::Light => "Light",
             Self::Color => "Color",
@@ -58,6 +66,44 @@ impl DevelopTab {
         }
     }
 
+    /// The registered message of the tab name.
+    fn label_id(self) -> MessageId {
+        match self {
+            Self::Light => MessageId::DevelopTabLight,
+            Self::Color => MessageId::DevelopTabColor,
+            Self::Detail => MessageId::DevelopTabDetail,
+            Self::Mask => MessageId::DevelopTabMask,
+            Self::Lens => MessageId::DevelopTabLens,
+            Self::Crop => MessageId::DevelopTabCrop,
+            Self::Info => MessageId::DevelopTabInfo,
+            Self::History => MessageId::DevelopTabHistory,
+        }
+    }
+
+    /// The registered message of the tab help.
+    fn help_id(self) -> MessageId {
+        match self {
+            Self::Light => MessageId::DevelopTabLightHelp,
+            Self::Color => MessageId::DevelopTabColorHelp,
+            Self::Detail => MessageId::DevelopTabDetailHelp,
+            Self::Mask => MessageId::DevelopTabMaskHelp,
+            Self::Lens => MessageId::DevelopTabLensHelp,
+            Self::Crop => MessageId::DevelopTabCropHelp,
+            Self::Info => MessageId::DevelopTabInfoHelp,
+            Self::History => MessageId::DevelopTabHistoryHelp,
+        }
+    }
+
+    /// The localized display name. Widget identity never derives from it.
+    pub fn label(self, localization: &Localizer) -> String {
+        localization.text(self.label_id())
+    }
+
+    /// The localized help text.
+    pub fn help(self, localization: &Localizer) -> String {
+        localization.text(self.help_id())
+    }
+
     fn icon(self) -> Icon {
         match self {
             Self::Light => Icon::Brightness,
@@ -68,21 +114,6 @@ impl DevelopTab {
             Self::Crop => Icon::Crop,
             Self::Info => Icon::Info,
             Self::History => Icon::History,
-        }
-    }
-
-    fn help(self) -> &'static str {
-        match self {
-            Self::Light => "Exposure, contrast, and curves",
-            Self::Color => {
-                "White balance, saturation, black and white, single colors, and color grading"
-            }
-            Self::Detail => "Sharpening, noise reduction, smooth skin, vignette, and grain",
-            Self::Mask => "Opacity, blend mode, and area of the selected layer",
-            Self::Lens => "Correct distortion, color fringes, and dark corners",
-            Self::Crop => "Crop, straighten, correct perspective, turn, or flip the photo",
-            Self::Info => "File and camera",
-            Self::History => "Snapshots and edit steps",
         }
     }
 
@@ -161,24 +192,32 @@ impl LumenarkApp {
         let is_repairing = self.mask_tools.tool == CanvasTool::Repair;
         let current = (!is_repairing).then(|| self.develop_tab());
         let count = DevelopTab::ALL.len() as f32;
+        let localization = self.localization.clone();
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             button_group(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     // Long names need more room than short ones.
-                    let widths = DevelopTab::ALL.map(|tab| text_width(ui, tab.name(), NAME_FONT));
+                    let widths = DevelopTab::ALL
+                        .map(|tab| text_width(ui, &tab.label(&localization), NAME_FONT));
                     let space = (ui.available_width() - widths.iter().sum::<f32>()) / count;
                     for (tab, width) in DevelopTab::ALL.into_iter().zip(widths) {
                         let is_edited = self.is_tab_edited(tab);
                         let size = vec2(width + space, theme::sized(ui.ctx(), 44.0, 37.0));
-                        let mut help = tab.help().to_string();
-                        if tab == DevelopTab::Crop {
-                            help = self
-                                .settings
-                                .shortcuts
-                                .hint(&help, ShortcutAction::ToolCrop);
-                        }
-                        let button = tab_button(ui, tab, size, Some(tab) == current, is_edited);
+                        let help = if tab == DevelopTab::Crop {
+                            // The registered shortcut-hint message composes the
+                            // help and the key, so a translation can reorder them.
+                            self.settings.shortcuts.localized_hint(
+                                &localization,
+                                tab.help_id(),
+                                ShortcutAction::ToolCrop,
+                            )
+                        } else {
+                            tab.help(&localization)
+                        };
+                        let name = tab.label(&localization);
+                        let button =
+                            tab_button(ui, tab, size, Some(tab) == current, is_edited, &name);
                         if button.on_hover_text(help).clicked() {
                             self.choose_tab(tab);
                         }
@@ -245,6 +284,7 @@ impl LumenarkApp {
         let focus = session.focus();
         let position = shot.position;
         let place = position.and_then(lumenark_services::place_name);
+        // Coordinates and place names are raw values and stay verbatim.
         let location = position.map(|position| {
             let coordinates = format_position(position);
             match &place {
@@ -252,40 +292,61 @@ impl LumenarkApp {
                 None => coordinates,
             }
         });
+        let localization = self.localization.clone();
+        let hdr = session.brighter_stops().map(|stops| {
+            // The number is a raw value, formatted by the app.
+            let stops = format!("{stops:.1}");
+            let args = MessageArgs::new().with("stops", stops.as_str());
+            localization.format(MessageId::DevelopInfoHdrValue, &args)
+        });
         let rows = [
-            ("File", Some(image.filename.clone())),
-            ("Format", Some(image.format.as_str().to_uppercase())),
-            ("Size", Some(format!("{} × {}", image.width, image.height))),
+            (MessageId::DevelopInfoFile, Some(image.filename.clone())),
             (
-                "Cropped",
+                MessageId::DevelopInfoFormat,
+                Some(image.format.as_str().to_uppercase()),
+            ),
+            (
+                MessageId::DevelopInfoSize,
+                Some(format!("{} × {}", image.width, image.height)),
+            ),
+            (
+                MessageId::DevelopInfoCropped,
                 (size != session.photo_size()).then(|| format!("{} × {}", size[0], size[1])),
             ),
+            (MessageId::DevelopInfoHdr, hdr),
             (
-                "HDR",
-                (session.brighter_stops())
-                    .map(|stops| format!("Highlights up to {stops:.1} stops above white")),
+                MessageId::DevelopInfoTaken,
+                capture_time_description_localized(capture_time, &localization),
             ),
-            ("Taken", capture_time_description(capture_time)),
-            ("Camera", shot.camera.clone()),
-            ("Lens", shot.lens.clone()),
+            (MessageId::DevelopInfoCamera, shot.camera.clone()),
+            (MessageId::DevelopInfoLens, shot.lens.clone()),
             (
-                "Focal length",
+                MessageId::DevelopInfoFocalLength,
                 shot.focal_length.map(|value| format!("{value} mm")),
             ),
-            ("Aperture", shot.aperture.map(|value| format!("f/{value}"))),
-            ("ISO", shot.iso.map(|value| format!("{value:.0}"))),
-            ("Shutter", shot.shutter_speed.map(format_shutter_speed)),
-            ("Location", location),
-            ("Focus area", focus.mode.clone()),
             (
-                "Focus distance",
+                MessageId::DevelopInfoAperture,
+                shot.aperture.map(|value| format!("f/{value}")),
+            ),
+            (
+                MessageId::DevelopInfoIso,
+                shot.iso.map(|value| format!("{value:.0}")),
+            ),
+            (
+                MessageId::DevelopInfoShutter,
+                shot.shutter_speed.map(format_shutter_speed),
+            ),
+            (MessageId::DevelopInfoLocation, location),
+            (MessageId::DevelopInfoFocusArea, focus.mode.clone()),
+            (
+                MessageId::DevelopInfoFocusDistance,
                 focus.distance.map(|meters| format!("{meters:.2} m")),
             ),
         ];
         egui::Grid::new("info").num_columns(2).show(ui, |ui| {
-            for (name, value) in rows {
+            for (label, value) in rows {
                 if let Some(value) = value {
-                    ui.weak(name);
+                    ui.weak(localization.text(label));
                     ui.add(egui::Label::new(value).wrap());
                     ui.end_row();
                 }
@@ -308,15 +369,15 @@ impl LumenarkApp {
             };
             let history = session.history();
             let current = history.current_position();
-            let names = self.step_names.get(session.image_ref().id, history.log());
+            let descriptors = self.step_names.get(session.image_ref().id, history.log());
             let rows = history
                 .log()
                 .iter()
-                .zip(names)
-                .map(|(entry, step)| HistoryRow {
+                .zip(descriptors)
+                .map(|(entry, descriptor)| HistoryRow {
                     position: entry.position,
-                    label: entry.name.clone().unwrap_or_else(|| step.clone()),
-                    named: entry.name.is_some(),
+                    name: entry.name.clone(),
+                    descriptor: descriptor.clone(),
                     current: entry.position == current,
                     dimmed: history.is_dimmed(entry.position),
                     time: entry.created_at.format("%Y-%m-%d %H:%M").to_string(),
@@ -329,16 +390,18 @@ impl LumenarkApp {
             (rows, current_named)
         };
 
+        let localization = self.localization.clone();
         let mut create_snapshot = None;
         ui.horizontal(|ui| {
             // The field would widen the whole panel otherwise.
             let width = (ui.available_width() - 120.0).max(60.0);
+            let hint = localization.text(MessageId::DevelopHistorySnapshotNameHint);
             let field = egui::TextEdit::singleline(&mut self.snapshot_name);
-            ui.add(field.hint_text("Snapshot name").desired_width(width));
+            ui.add(field.hint_text(hint).desired_width(width));
             let label = if current_named {
-                "Rename snapshot"
+                localization.text(MessageId::DevelopHistoryRenameSnapshot)
             } else {
-                "New snapshot"
+                localization.text(MessageId::DevelopHistoryNewSnapshot)
             };
             if ui.button(label).clicked() && !self.snapshot_name.trim().is_empty() {
                 create_snapshot = Some(self.snapshot_name.trim().to_string());
@@ -358,10 +421,18 @@ impl LumenarkApp {
             .id_salt("history")
             .auto_shrink(false)
             .show(ui, |ui| {
-                let snapshots: Vec<&HistoryRow> = rows.iter().filter(|row| row.named).collect();
-                let steps: Vec<&HistoryRow> = rows.iter().filter(|row| !row.named).collect();
-                history_section(ui, "Snapshots", &snapshots, &mut revert_to);
-                history_section(ui, "Steps", &steps, &mut revert_to);
+                let snapshots: Vec<&HistoryRow> = rows.iter().filter(|row| row.named()).collect();
+                let steps: Vec<&HistoryRow> = rows.iter().filter(|row| !row.named()).collect();
+                let snapshots_title = localization.text(MessageId::DevelopHistorySnapshotsSection);
+                let steps_title = localization.text(MessageId::DevelopHistoryStepsSection);
+                history_section(
+                    ui,
+                    &localization,
+                    &snapshots_title,
+                    &snapshots,
+                    &mut revert_to,
+                );
+                history_section(ui, &localization, &steps_title, &steps, &mut revert_to);
             });
 
         if let Some(position) = revert_to
@@ -374,38 +445,60 @@ impl LumenarkApp {
 }
 
 /// What the steps of the open photo changed. Finding that out takes too long for every frame.
+///
+/// The cache holds presentation-neutral descriptors, not formatted strings, so
+/// a language change re-renders the visible history without recomputing it.
 #[derive(Default)]
 pub(crate) struct StepNames {
     /// The photo, and the length and the last position of its history.
     known: Option<(ImageId, usize, i64)>,
-    names: Vec<String>,
+    descriptors: Vec<HistoryStepDescriptor>,
 }
 
 impl StepNames {
-    fn get(&mut self, image: ImageId, log: &[HistoryEntry]) -> &[String] {
+    fn get(&mut self, image: ImageId, log: &[HistoryEntry]) -> &[HistoryStepDescriptor] {
         let last = log.last().map_or(0, |entry| entry.position);
         let known = Some((image, log.len(), last));
         if self.known != known {
             self.known = known;
-            self.names = step_names(log);
+            self.descriptors = step_descriptors(log);
         }
-        &self.names
+        &self.descriptors
     }
 }
 
 /// One row of the history panel.
 struct HistoryRow {
     position: i64,
-    label: String,
-    named: bool,
+    /// The raw snapshot name, or `None` for a plain step. It bypasses
+    /// descriptor formatting and stays verbatim.
+    name: Option<String>,
+    /// What a plain step changed. It is formatted at render time, never cached
+    /// as a translated string across language changes.
+    descriptor: HistoryStepDescriptor,
     current: bool,
     dimmed: bool,
     time: String,
 }
 
+impl HistoryRow {
+    fn named(&self) -> bool {
+        self.name.is_some()
+    }
+
+    /// The visible label in the active catalog.
+    fn label(&self, localization: &Localizer) -> String {
+        match &self.name {
+            Some(name) => name.clone(),
+            None => format_step_descriptor(localization, &self.descriptor),
+        }
+    }
+}
+
 /// Render one section of the history panel. Clicking a row reverts to it.
 fn history_section(
     ui: &mut egui::Ui,
+    localization: &Localizer,
     title: &str,
     rows: &[&HistoryRow],
     revert_to: &mut Option<i64>,
@@ -415,10 +508,11 @@ fn history_section(
     }
     ui.strong(title);
     for row in rows {
+        let label = row.label(localization);
         let text = if row.dimmed {
-            egui::RichText::new(&row.label).weak()
+            egui::RichText::new(&label).weak()
         } else {
-            egui::RichText::new(&row.label)
+            egui::RichText::new(&label)
         };
         let response = ui
             .selectable_label(row.current, text)
@@ -429,17 +523,20 @@ fn history_section(
     }
 }
 
-/// An icon above its name. A dot marks tabs with changes.
+/// An icon above its name. A dot marks tabs with changes. `name` is the
+/// localized display text for painting and accessibility; identity never
+/// derives from it.
 fn tab_button(
     ui: &mut egui::Ui,
     tab: DevelopTab,
     size: Vec2,
     is_active: bool,
     is_edited: bool,
+    name: &str,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_active, tab.name())
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_active, name)
     });
     let visuals = ui.visuals();
     let is_hot = response.hovered() || response.has_focus();
@@ -464,7 +561,7 @@ fn tab_button(
     painter.text(
         pos2(rect.center().x, rect.bottom() - 4.0),
         Align2::CENTER_BOTTOM,
-        tab.name(),
+        name,
         NAME_FONT,
         color,
     );
@@ -472,6 +569,7 @@ fn tab_button(
 }
 
 /// Coordinates as maps show them, with hemisphere letters: `60.1699° N, 24.9384° E`.
+/// This is a raw coordinate value, not translatable text.
 fn format_position(position: lumenark_core::Position) -> String {
     let lat_dir = if position.latitude >= 0.0 { 'N' } else { 'S' };
     let lon_dir = if position.longitude >= 0.0 { 'E' } else { 'W' };
@@ -482,4 +580,86 @@ fn format_position(position: lumenark_core::Position) -> String {
         position.longitude.abs(),
         lon_dir
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use lumenark_core::EditGraph;
+    use lumenark_services::HistoryChangeDescriptor;
+
+    use super::*;
+    use crate::develop::history_format::tests_support::german_localizer;
+
+    fn log() -> (ImageId, Vec<HistoryEntry>) {
+        let image = ImageId::new();
+        let start = EditGraph::new(image);
+        let mut edited = start.clone();
+        edited.base.light.exposure = 1.0;
+        let log = vec![
+            HistoryEntry::new(0, None, start),
+            HistoryEntry::new(1, None, edited),
+        ];
+        (image, log)
+    }
+
+    #[test]
+    fn the_cache_holds_descriptors_that_rerender_after_a_language_change() {
+        let (image, log) = log();
+        let mut cache = StepNames::default();
+        // The history is computed once; the descriptors are cached.
+        let descriptors = cache.get(image, &log).to_vec();
+        assert_eq!(descriptors.len(), 2);
+        assert_eq!(descriptors[0].change, HistoryChangeDescriptor::Unedited);
+
+        let english = Localizer::bootstrap();
+        let labels: Vec<String> = descriptors
+            .iter()
+            .map(|descriptor| format_step_descriptor(&english, descriptor))
+            .collect();
+        assert_eq!(labels, ["Unedited", "Exposure"]);
+
+        // The same cached descriptors format in another catalog, without
+        // recomputing the history.
+        let german = german_localizer();
+        let labels: Vec<String> = descriptors
+            .iter()
+            .map(|descriptor| format_step_descriptor(&german, descriptor))
+            .collect();
+        assert_eq!(labels, ["Unbearbeitet", "Belichtung"]);
+
+        // An unchanged log keeps the cached descriptors.
+        let cached_again = cache.get(image, &log);
+        assert_eq!(cached_again, descriptors.as_slice());
+    }
+
+    #[test]
+    fn a_snapshot_name_is_raw_and_bypasses_descriptor_formatting() {
+        let (image, log) = log();
+        let mut cache = StepNames::default();
+        let descriptor = cache.get(image, &log)[1].clone();
+        let row = HistoryRow {
+            position: 1,
+            name: Some("My snapshot".to_string()),
+            descriptor,
+            current: false,
+            dimmed: false,
+            time: String::new(),
+        };
+        let german = german_localizer();
+        assert_eq!(row.label(&german), "My snapshot");
+        let plain = HistoryRow { name: None, ..row };
+        assert_eq!(plain.label(&german), "Belichtung");
+    }
+
+    #[test]
+    fn tab_identities_use_the_stable_key_not_the_label() {
+        let localization = Localizer::bootstrap();
+        for tab in DevelopTab::ALL {
+            // The key equals the original English name, so existing egui
+            // identities are unchanged, and it never comes from the catalog.
+            assert_eq!(tab.key(), tab.label(&localization));
+        }
+        assert_eq!(DevelopTab::Light.key(), "Light");
+        assert_eq!(DevelopTab::History.key(), "History");
+    }
 }

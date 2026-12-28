@@ -424,17 +424,6 @@ struct ProvenanceText {
     legacy: String,
 }
 
-/// Legacy English description. Temporary wrapper for the Develop call site
-/// outside this increment; removed once it uses the localized variant.
-pub(crate) fn capture_time_description(image: &ImageRef) -> Option<String> {
-    let words = ProvenanceText {
-        estimated: "estimated from file modification".to_string(),
-        edited: "edited".to_string(),
-        legacy: "legacy".to_string(),
-    };
-    capture_time_description_with(image, &words)
-}
-
 pub(crate) fn capture_time_description_localized(
     image: &ImageRef,
     localization: &Localizer,
