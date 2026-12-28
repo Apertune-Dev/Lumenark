@@ -1,4 +1,5 @@
-//! `lumenark-mcp` — the MCP server without the app, for computers without a screen.
+//! `lumenark-mcp` — the MCP server without the app, for development and tests. Releases only contain
+//! `lumenark mcp`.
 //!
 //! Usage: `lumenark-mcp --catalog /path/to/catalog.lumcat`
 

@@ -15,9 +15,10 @@ import check_package_notices as package_check
 
 ROOT = Path(__file__).resolve().parents[1]
 DISTRIB = ROOT / "target" / "distrib"
-# Keep this release inventory explicit so a missing second application cannot be
+# Keep this release inventory explicit so a missing application cannot be
 # silently ignored. Additional generated applications are checked automatically.
-REQUIRED_APPLICATIONS = ("lumenark-app", "lumenark-mcp")
+# The MCP server is part of the app (ADR-062).
+REQUIRED_APPLICATIONS = ("lumenark-app",)
 
 SHELL_MARKER = """    ignore rm -rf \"$_install_temp\" \"$_lib_install_temp\"
 
@@ -168,7 +169,7 @@ def application_names(distrib: Path) -> list[str]:
 
 
 def customize_all(distrib: Path = DISTRIB, check: bool = False) -> list[Path]:
-    """Customize every generated installer, requiring both current applications."""
+    """Customize every generated installer, requiring all current applications."""
     changed: list[Path] = []
     for app in application_names(distrib):
         editors = (

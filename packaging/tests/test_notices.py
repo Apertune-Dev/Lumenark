@@ -606,7 +606,7 @@ class InstallerCustomizeTestCase(unittest.TestCase):
         )
 
     def test_missing_required_application_is_fatal(self) -> None:
-        (self.root / "lumenark-app-installer.sh").write_text("", encoding="utf-8")
+        (self.root / "other-installer.sh").write_text("", encoding="utf-8")
         with self.assertRaises(installer_customize.CustomizeError):
             installer_customize.application_names(self.root)
 
@@ -651,10 +651,10 @@ class InstallerCustomizeTestCase(unittest.TestCase):
             bundle.writestr("Lumenark.app/Contents/Resources/LICENSE", b"license\n")
             bundle.writestr("Lumenark.app/Contents/Resources/NOTICE", b"notice\n")
         add_tar(distrib / "source.tar.gz", "lumenark-app-0.1.0", "gz")
-        self.assertEqual(len(installer_customize.customize_all(distrib)), 6)
+        self.assertEqual(len(installer_customize.customize_all(distrib)), 3)
         self.assertEqual(installer_customize.customize_all(distrib, check=True), [])
         self.assertEqual(
-            installer_customize.verify_global_artifacts(distrib, repository), 8
+            installer_customize.verify_global_artifacts(distrib, repository), 5
         )
 
     def test_npm_archive_requires_exact_package_root(self) -> None:

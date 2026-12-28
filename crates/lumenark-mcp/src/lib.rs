@@ -1,7 +1,7 @@
 //! Reusable `rmcp` server for a Lumenark catalog.
 //!
 //! [`run`] is the program, with stdio as transport. `lumenark mcp` is this server inside of the
-//! app, and `lumenark-mcp` the same without a user interface, for computers without a screen.
+//! app, and `lumenark-mcp` the same for development and tests. Releases only contain the first one.
 //! Both can use a catalog that is open in the app (ADR-055).
 
 mod command;

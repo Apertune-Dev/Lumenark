@@ -19,7 +19,9 @@ the current project status is in [`docs/roadmap.md`](roadmap.md).
 ```
 
 `lumenark mcp` is the server. It opens no window and uses the catalog of the app, which must have been started once.
-`lumenark-mcp --catalog <path>` is the same server without a user interface, for computers without a screen:
+It also works on computers without a screen, with `--catalog <path>` for another catalog. Releases have no separate package for it
+([ADR-062](decisions/062-releases-contain-the-mcp-server-only-in-the-app.md)). The program `lumenark-mcp` is the same server for development
+and tests:
 
 ```bash
 cargo run -p lumenark-app -- mcp
