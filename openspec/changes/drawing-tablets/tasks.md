@@ -33,4 +33,4 @@
 ## 6. Check by hand
 - [ ] Artist Ultra 16 on Fedora (GNOME and KDE), Ubuntu, Windows, and macOS
 - [ ] A Wacom or Huion tablet, and one without a screen
-- [ ] Guide for users with drivers and known problems
+- [x] Guide for users with drivers and known problems — `docs/tablets.md`
