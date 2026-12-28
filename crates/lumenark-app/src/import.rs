@@ -581,7 +581,7 @@ mod tests {
                 technical: Technical::Validated,
             },
             aliases: &[],
-            source,
+            source: source.as_bytes(),
         }
     }
 

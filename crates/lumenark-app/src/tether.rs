@@ -915,7 +915,8 @@ import-tether-error-disconnected = Die Verbindung zur Kamera wurde unterbrochen
 error-photo-missing = Das Foto fehlt, oder seine Festplatte ist nicht verbunden
 "#
             .to_string()
-            .into_boxed_str(),
+            .into_bytes()
+            .into_boxed_slice(),
         );
         entries.push(CatalogEntry {
             metadata: CatalogMetadata {

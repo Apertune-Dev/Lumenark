@@ -120,12 +120,19 @@ Every entry in this second table is an **AI draft — unreviewed**. Mandarin use
 
 ## 4. Catalog safety and validation
 
-- [ ] Add automated checks for malformed syntax, duplicate/unknown IDs, missing English registry entries, named-argument mismatches, and missing origin, review, technical, script, variant, or direction metadata
-- [ ] Require permanent origin and current review/technical markers in registry metadata and file headers; show **AI draft** only for unreviewed AI-assisted catalogs and **AI-assisted · reviewed** after native review
-- [ ] Validate the complete origin/review/technical matrix, including English as `english-source` + `reviewed` + `validated` with label **Source**, validated human-unreviewed as **Unreviewed**, hidden unvalidated catalogs, and rejection of every other English-source combination
-- [ ] Allow valid target-language plural categories and incomplete non-English catalogs
-- [ ] Make a broken non-English catalog unavailable without preventing startup; log the problem and retain English
-- [ ] Test that adding a catalog requires no widget or service changes
+- [x] Select `crates/lumenark-app/src/locales/` and Fluent `.ftl` as the bundled catalog location and format, and define every catalog as untrusted input
+- [x] Define the AI catalog provider as the producing agent, require its provenance report through `provenance.md` and `AGENTS.md`, and keep unclear model/output rights as a bundling blocker
+- [x] Reject malicious literal and Fluent-escaped control, format, private-use, unassigned, noncharacter, separator, and bidi input with the contextual lexer before parsing, and reject malformed or over-limit ASTs before bundle construction, while preserving legitimate Unicode and ZWNJ/ZWJ shaping
+- [x] Enforce the normative raw-source, UTF-8, nesting, AST-pattern, ABNF canonical-header, tag/autonym/metadata, identifier, and bounded-diagnostic limits in `design.md`; reject a malicious optional catalog as a whole and retain English
+- [x] Apply the raw byte limit before source `String` allocation, use `include_bytes!` with fallible UTF-8 decoding and one `FluentResource` parse, and validate the same runtime AST added to the bundle; bound parser allocation dimensions and parser/AST/resolver recursion as specified
+- [x] Add adversarial rejection tests and legitimate non-Latin/combining-mark/emoji/CJK/ZWNJ/ZWJ acceptance tests, including exact limit/limit-plus-one cases, backslash parity, `\{` and unknown escapes, malformed hex, surrogates, out-of-range scalars, no recursive decoding, bounded diagnostics, and proof that rejected catalogs never become available
+- [x] Differential-test every accepted escape form against actual `FluentBundle` formatting so parser/runtime decoder disagreement or U+FFFD substitution can never pass as valid text
+- [x] Add automated checks for malformed syntax, duplicate/unknown IDs, missing English registry entries, named-argument mismatches, and missing origin, review, technical, script, variant, or direction metadata
+- [x] Require permanent origin and current review/technical markers in registry metadata and file headers; show **AI draft** only for unreviewed AI-assisted catalogs and **AI-assisted · reviewed** after native review
+- [x] Validate the complete origin/review/technical matrix, including English as `english-source` + `reviewed` + `validated` with label **Source**, validated human-unreviewed as **Unreviewed**, hidden unvalidated catalogs, and rejection of every other English-source combination
+- [x] Allow valid target-language plural categories and incomplete non-English catalogs
+- [x] Make a broken non-English catalog unavailable without preventing startup; log the problem and retain English
+- [x] Test that adding a catalog requires no widget or service changes
 
 ## 5. Migrate desktop UI areas and generated text
 
@@ -157,16 +164,18 @@ Every entry in this second table is an **AI draft — unreviewed**. Mandarin use
 
 ## 7. Production catalogs
 
-- [ ] Before using an AI provider, review and record its provider, model/version, output terms, commercial-output and redistribution rights, and privacy constraints; do not send private user data
-- [ ] Record every translation batch's provider/model/version, generation date, source-message revision, catalog provenance, and distribution license; unclear output rights block bundling
+- [ ] For every AI translation batch, record a unique batch ID, the producing agent as provider, its model/version or an explicit unresolved-identity blocker, generation date, immutable source-message revision, per-file SHA-256, output terms, commercial-output and redistribution rights, distribution license, and privacy constraints; do not send private user data
+- [ ] Record every translation batch and artifact version in `provenance.md`; unclear output rights or model identity block bundling, and the producing agent cannot approve its own output, technical status, or native review
+- [ ] Require producer output to start only as `ai-assisted + unreviewed + unvalidated` outside the bundled catalog directory; an independent safety validator records technical validation, an independent rights reviewer approves distribution, and an independent native reviewer changes review status, each with identity and date linked to the batch and exact artifact-version hashes
+- [ ] Version and re-hash every content or status transition; after the last status edit, repeat independent safety validation and rights approval against the exact final per-file hashes before promotion or replacement in `locales/`
 - [ ] Review Nations Online, Wikipedia/Ethnologue, catalog, font, and toolkit-source provenance and required attribution; add every required About credit
 - [ ] Complete `docs/dependencies.md`, `docs/licensing.md`, and NOTICE review/regeneration for every crate, font, catalog asset, and vendor component before bundling or archiving
-- [ ] Add registry entries and catalog files for all 55 approved tags, with autonyms, aliases, Unicode scripts, optional variants, directions, permanent origins, current review statuses, and technical statuses exactly as listed above
-- [ ] Stabilize the complete English message registry before generating drafts; record the source revision used for each translation batch
-- [ ] Generate AI-assisted drafts in batches after the corresponding UI messages are migrated and licensing gates pass; record permanent `ai-assisted` origin, current `unreviewed` review status, and technical status in every file header and registry entry
-- [ ] Validate every catalog for message coverage, named arguments, plural/select behavior, script, direction, and per-message English fallback
-- [ ] Record each completed batch below; do not mark the approved catalog scope complete until all 54 non-English drafts exist and pass validation
-- [ ] Keep native-language review and review of initial script/variant choices as separate unchecked follow-up for every draft
+- [ ] Add registry entries and catalog files for all 55 approved tags only after their independent gates pass, with autonyms, aliases, Unicode scripts, optional variants, directions, permanent origins, current review statuses, and technical statuses exactly as listed above
+- [ ] Stabilize the complete English message registry before generating drafts; record the immutable source revision used for each translation batch
+- [ ] Instruct each producing AI agent with `provenance.md` and generate AI-assisted drafts in batches only after the corresponding UI messages are migrated and catalog-safety checks pass; the producer records only permanent `ai-assisted` origin, current `unreviewed` review status, and `unvalidated` technical status
+- [ ] Obtain independent safety validation of every catalog for message coverage, named arguments, plural/select behavior, script, direction, safety limits, and per-message English fallback, plus independent rights approval before promotion into `locales/`
+- [ ] Record each completed batch below; do not mark the approved catalog scope complete until all 54 non-English drafts exist, pass independent validation, and have distribution rights approval
+- [ ] Keep native-language review and review of initial script/variant choices as separate independent follow-up for every draft
 
 ### Batch log
 
@@ -194,6 +203,12 @@ Every entry in this second table is an **AI draft — unreviewed**. Mandarin use
 
 ## Implementation log
 
+- **2026-12-28 — Catalog safety and AI-catalog provenance accepted by focused independent reviews.** Kept bundled catalogs in `crates/lumenark-app/src/locales/` as Fluent `.ftl`, added `provenance.md` and mandatory `AGENTS.md` producer instructions, and defined every catalog as untrusted input. The producing AI agent reports batch/model/source/privacy/terms facts and starts only as `ai-assisted + unreviewed + unvalidated`; independent safety, rights, and native reviewers record separate approvals. Every content or status transition is versioned and re-hashed, with final safety and rights approvals tied to the exact final bytes. No production output rights are approved by this policy alone.
+  - **Implementation:** added bounded raw-byte and fallible UTF-8 loading through `include_bytes!`, a contextual pre-parser Fluent scanner, literal and escaped Unicode/bidi/noncharacter policy, depth-32 parser/AST/resolver bounds, canonical ABNF metadata headers shared with registry validation, bounded control-safe diagnostics, and fail-closed optional-catalog fallback. The loader parses one `FluentResource`, checks its runtime AST and lexer/parser string-literal agreement, then adds that same resource to the bundle. Accepted escapes are differential-tested against actual formatting; parser-accepted but runtime-ambiguous `\{`, unknown escapes, invalid scalars, and U+FFFD substitution are rejected. Direct `unicode-general-category` 1.1.0 pins the Unicode 16.0.0 data and is recorded in the dependency/licensing documents; NOTICE was already current.
+  - **Review:** final specification review reported **Blockers: none**. Focused kernel review found one registry-side metadata gap for technically unvalidated entries; shared registry/header value validation and direct dangerous-value regression tests fixed it, and re-review reported **Blockers: none**.
+  - **Verification:** formatting, workspace Clippy with warnings denied, documentation checks, NOTICE freshness, and `git diff --check` passed. Stable and Rust 1.100.1 each passed **319 app tests**; `cargo +1.100.1 check --workspace --all-targets` passed. The final serial workspace run passed **24 suites with 1,905 passed, 0 failed, and 2 ignored**. The registry/English audit found **1,051/1,051 unique IDs with an exact 1:1 match**. This includes 9 focused scanner tests and 28 focused catalog tests.
+  - **Parallel-test caveat:** the default parallel workspace command is not claimed as passing because of known timing-sensitive, untouched `lumenark-services` tests; the complete serial workspace command above is the verification used for this increment.
+  - **Not completed by this increment:** Develop, Export/Print, remaining Settings/dialogs and the complete English-registry migration; production generation of the 54 non-English catalogs and their independent batch safety/rights/native approvals; RTL/bidi layout and fonts; long/non-Latin layout and native review; roadmap completion and OpenSpec archiving. **No production non-English translation batch was generated or bundled.**
 - **2026-12-28 — Localization kernel vertical slice accepted by independent code review.** Implemented the typed registry for exactly four startup messages, named arguments, catalog metadata and file-header cross-checks, strict automated registry validation, startup skipping of invalid optional catalogs without losing English, Fluent loading and formatting, per-message active-catalog → English fallback with the supplying catalog's plural rules, Unicode language-tag validation, aliases, ordered preferences, rightmost-subtag truncation, and final English fallback. The main window title and app-owned startup error use this kernel, with current English output byte-identical to the previous literals. Numeric literals and numeric variant keys are rejected until a checked formatting path exists; Fluent formatting errors fall back instead of exposing partial text.
   - **Not completed by this increment:** the complete English UI message registry, Settings language preference and selector, OS language adapters, production non-English catalogs, RTL/bidi layout, and the approved 55-catalog scope. Broad tasks above remain unchecked.
   - **Review and licensing:** three independent review rounds found no remaining technical blockers in the final diff. The user explicitly approved the Apache-2.0 election for `self_cell` 1.3.0 and the exact canonical Apache-2.0 fallbacks for `fluent-langneg` 0.13.1 and `intl_pluralrules` 7.0.2 on 2026-12-28; the approvals are recorded in the dependency, licensing, and packaging files.

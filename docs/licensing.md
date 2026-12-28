@@ -79,6 +79,10 @@ Acceptance in `about.toml` does not remove license obligations. In particular:
   also used by `fluent-bundle`. **Human review approved the Apache-2.0 election on 2026-12-28**, recorded
   through the priority in `about.toml`; GPL-2.0-only is not elected or added as a `deny.toml` exception.
   Both upstream license texts remain in `NOTICE`.
+- `unicode-general-category` 1.1.0 is Apache-2.0 and supplies the Unicode 16.0.0
+  general-category data used to validate untrusted catalogs. It was already locked
+  through the UI text stack and its license text is already in `NOTICE`; direct app
+  use adds no new license family or distribution obligation.
 - `fluent-langneg` 0.13.1 and `intl_pluralrules` 7.0.2 omit license files from their published crates.
   Their exact canonical Apache-2.0 fallback texts and crate versions are pinned in `packaging/notices.toml`.
   **Human review approved those exact fallbacks on 2026-12-28**; generating `NOTICE` successfully is not

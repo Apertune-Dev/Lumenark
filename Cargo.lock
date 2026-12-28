@@ -3929,6 +3929,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unic-langid",
+ "unicode-general-category",
  "uuid",
  "walkers",
  "wgpu 30.0.2",

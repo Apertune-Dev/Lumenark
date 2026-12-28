@@ -524,7 +524,7 @@ import-summary = { $failed-kind ->
                         technical: Technical::Validated,
                     },
                     aliases: &[],
-                    source,
+                    source: source.as_bytes(),
                 }
             };
         let registry = CatalogRegistry::new(vec![

@@ -25,6 +25,7 @@
 //! formatting path that cannot panic on extreme precision.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource};
@@ -33,9 +34,20 @@ use unic_langid::LanguageIdentifier;
 
 use super::messages::{ArgValue, MessageArgs, MessageId, MessageRegistry};
 use super::resolve::{SOURCE_TAG, normalize_tag, valid_subtags};
+use super::safety::{
+    AstContext, SafetyError, ScannedSource, catalog_error, decode_source, scan_error, scan_source,
+    validate_metadata_value,
+};
 
 /// The prefix of catalog metadata lines in a `.ftl` file.
 const HEADER_PREFIX: &str = "# lumenark:";
+const HEADER_LINE_PREFIX: &str = "# lumenark: ";
+const MAX_HEADER_LINE_BYTES: usize = 512;
+const MAX_HEADER_FIELDS: usize = 16;
+const MAX_TAG_BYTES: usize = 64;
+const MAX_AUTONYM_SCALARS: usize = 128;
+const MAX_AUTONYM_BYTES: usize = 256;
+const MAX_METADATA_VALUE_BYTES: usize = 64;
 
 /// The text direction a catalog declares.
 ///
@@ -52,6 +64,7 @@ pub enum Direction {
 
 impl Direction {
     /// The metadata value of the direction.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn as_str(self) -> &'static str {
         match self {
             Direction::Ltr => "ltr",
@@ -85,6 +98,7 @@ pub enum Origin {
 
 impl Origin {
     /// The metadata value of the origin.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn as_str(self) -> &'static str {
         match self {
             Origin::EnglishSource => "english-source",
@@ -208,6 +222,38 @@ pub enum MetadataError {
         /// The catalog tag.
         tag: String,
     },
+    /// A metadata value exceeds its byte limit.
+    #[error("catalog metadata `{field}` is {actual} bytes; the limit is {limit}")]
+    ValueTooLong {
+        /// The metadata field.
+        field: &'static str,
+        /// The measured raw value size.
+        actual: usize,
+        /// The normative limit.
+        limit: usize,
+    },
+    /// The autonym exceeds its Unicode scalar limit.
+    #[error("catalog autonym has {actual} Unicode scalar values; the limit is {limit}")]
+    AutonymTooLong {
+        /// The measured scalar count.
+        actual: usize,
+        /// The normative limit.
+        limit: usize,
+    },
+    /// A metadata value contains forbidden Unicode.
+    #[error("catalog metadata `{field}` is unsafe: {reason}")]
+    InvalidValue {
+        /// The metadata field.
+        field: &'static str,
+        /// A bounded reason containing no raw value.
+        reason: String,
+    },
+    /// A metadata value has forbidden surrounding whitespace.
+    #[error("catalog metadata `{field}` has non-canonical whitespace")]
+    NonCanonicalValue {
+        /// The metadata field.
+        field: &'static str,
+    },
     /// The English source with a review or technical status other than
     /// `reviewed` and `validated`.
     #[error(
@@ -223,18 +269,71 @@ pub enum MetadataError {
     },
 }
 
+/// Render at most 32 scalar values with every non-ASCII/control value escaped.
+/// This bounds registry-side diagnostics even when a caller constructed invalid
+/// metadata programmatically rather than through the catalog loader.
+fn diagnostic_text(value: &str) -> String {
+    let mut output = String::new();
+    for character in value.chars().take(32) {
+        if character.is_ascii() && !character.is_ascii_control() {
+            output.push(character);
+        } else if write!(output, "\\u{{{:x}}}", character as u32).is_err() {
+            break;
+        }
+    }
+    output
+}
+
+fn validate_registry_value(field: &'static str, value: &str) -> Result<(), MetadataError> {
+    validate_metadata_value(field, value, 0).map_err(|error| match error {
+        SafetyError::NonCanonicalMetadata { .. } => MetadataError::NonCanonicalValue { field },
+        other => MetadataError::InvalidValue {
+            field,
+            reason: other.to_string(),
+        },
+    })
+}
+
 impl CatalogMetadata {
-    /// Check the metadata: a normalized, valid tag, a non-empty autonym, an
-    /// ISO 15924 script code, and a non-empty variant when present. Direction,
-    /// origin, review, and technical status are typed and always present.
+    /// Check normalized tags, canonical raw values, and all normative metadata
+    /// limits. Direction, origin, review, and technical status are typed.
     pub fn validate(&self) -> Result<(), MetadataError> {
+        if self.tag.len() > MAX_TAG_BYTES {
+            return Err(MetadataError::ValueTooLong {
+                field: "tag",
+                actual: self.tag.len(),
+                limit: MAX_TAG_BYTES,
+            });
+        }
         let normalized = normalize_tag(&self.tag);
         if normalized.as_deref() != Some(self.tag.as_str()) || !valid_subtags(&self.tag) {
-            return Err(MetadataError::InvalidTag(self.tag.clone()));
+            return Err(MetadataError::InvalidTag(diagnostic_text(&self.tag)));
+        }
+        if self.autonym.len() > MAX_AUTONYM_BYTES {
+            return Err(MetadataError::ValueTooLong {
+                field: "autonym",
+                actual: self.autonym.len(),
+                limit: MAX_AUTONYM_BYTES,
+            });
+        }
+        let autonym_scalars = self.autonym.chars().count();
+        if autonym_scalars > MAX_AUTONYM_SCALARS {
+            return Err(MetadataError::AutonymTooLong {
+                actual: autonym_scalars,
+                limit: MAX_AUTONYM_SCALARS,
+            });
         }
         if self.autonym.trim().is_empty() {
             return Err(MetadataError::EmptyAutonym {
                 tag: self.tag.clone(),
+            });
+        }
+        validate_registry_value("autonym", &self.autonym)?;
+        if self.script.len() > MAX_METADATA_VALUE_BYTES {
+            return Err(MetadataError::ValueTooLong {
+                field: "script",
+                actual: self.script.len(),
+                limit: MAX_METADATA_VALUE_BYTES,
             });
         }
         if self.script.len() != 4 || !self.script.chars().all(|c| c.is_ascii_alphabetic()) {
@@ -242,12 +341,21 @@ impl CatalogMetadata {
                 tag: self.tag.clone(),
             });
         }
-        if let Some(variant) = &self.variant
-            && variant.trim().is_empty()
-        {
-            return Err(MetadataError::EmptyVariant {
-                tag: self.tag.clone(),
-            });
+        validate_registry_value("script", &self.script)?;
+        if let Some(variant) = &self.variant {
+            if variant.len() > MAX_METADATA_VALUE_BYTES {
+                return Err(MetadataError::ValueTooLong {
+                    field: "variant",
+                    actual: variant.len(),
+                    limit: MAX_METADATA_VALUE_BYTES,
+                });
+            }
+            if variant.trim().is_empty() {
+                return Err(MetadataError::EmptyVariant {
+                    tag: self.tag.clone(),
+                });
+            }
+            validate_registry_value("variant", variant)?;
         }
         // The English source is exactly reviewed and validated; any other
         // review or technical combination is invalid, not merely hidden.
@@ -301,8 +409,9 @@ pub struct CatalogEntry {
     pub metadata: CatalogMetadata,
     /// Registered aliases that resolve to this catalog, e.g. `no` for `nb`.
     pub aliases: &'static [&'static str],
-    /// The bundled catalog, embedded with `include_str!`.
-    pub source: &'static str,
+    /// The bundled catalog bytes, embedded with `include_bytes!` so invalid
+    /// UTF-8 is a runtime rejection rather than a compilation failure.
+    pub source: &'static [u8],
 }
 
 /// Errors of a catalog registry.
@@ -314,6 +423,16 @@ pub enum CatalogRegistryError {
     /// An entry's metadata is invalid.
     #[error("catalog metadata: {0}")]
     Metadata(#[from] MetadataError),
+    /// An alias exceeds the normative byte limit.
+    #[error("alias of catalog `{tag}` is {actual} bytes; the limit is {limit}")]
+    AliasTooLong {
+        /// The catalog tag.
+        tag: String,
+        /// The measured alias size.
+        actual: usize,
+        /// The normative limit.
+        limit: usize,
+    },
     /// An alias is not normalized.
     #[error("alias `{alias}` of catalog `{tag}` is not a normalized language tag")]
     InvalidAlias {
@@ -383,10 +502,17 @@ impl CatalogRegistry {
         for entry in &entries {
             let tag = &entry.metadata.tag;
             for alias in entry.aliases {
+                if alias.len() > MAX_TAG_BYTES {
+                    return Err(CatalogRegistryError::AliasTooLong {
+                        tag: tag.clone(),
+                        actual: alias.len(),
+                        limit: MAX_TAG_BYTES,
+                    });
+                }
                 if normalize_tag(alias).as_deref() != Some(*alias) || !valid_subtags(alias) {
                     return Err(CatalogRegistryError::InvalidAlias {
                         tag: tag.clone(),
-                        alias: (*alias).to_string(),
+                        alias: diagnostic_text(alias),
                     });
                 }
                 if *alias == tag.as_str() {
@@ -451,20 +577,18 @@ impl CatalogRegistry {
 #[derive(Debug, thiserror::Error)]
 pub enum CatalogError {
     /// The registry metadata is invalid.
-    #[error("catalog `{tag}`: {source}")]
+    #[error("invalid catalog metadata: {source}")]
     InvalidMetadata {
-        /// The catalog tag.
-        tag: String,
         /// The metadata error.
         source: MetadataError,
     },
     /// A metadata header line is malformed.
-    #[error("catalog `{tag}`: malformed metadata header line `{line}`")]
+    #[error("catalog `{tag}`: malformed metadata header at byte {offset}")]
     MalformedHeader {
         /// The catalog tag.
         tag: String,
-        /// The line.
-        line: String,
+        /// The raw line offset.
+        offset: usize,
     },
     /// A required metadata field is missing from the file header.
     #[error("catalog `{tag}`: the file header lacks the `{field}` metadata")]
@@ -475,12 +599,12 @@ pub enum CatalogError {
         field: &'static str,
     },
     /// The file header declares an unknown metadata field.
-    #[error("catalog `{tag}`: the file header declares the unknown metadata `{field}`")]
+    #[error("catalog `{tag}`: unknown metadata field at byte {offset}")]
     UnknownHeaderField {
         /// The catalog tag.
         tag: String,
-        /// The field.
-        field: String,
+        /// The raw line offset.
+        offset: usize,
     },
     /// The file header declares one metadata field twice.
     #[error("catalog `{tag}`: the file header declares `{field}` twice")]
@@ -491,28 +615,22 @@ pub enum CatalogError {
         field: String,
     },
     /// A metadata field has an invalid value.
-    #[error("catalog `{tag}`: invalid value `{value}` for the metadata `{field}`")]
+    #[error("catalog `{tag}`: invalid value for metadata `{field}` at byte {offset}")]
     InvalidHeaderValue {
         /// The catalog tag.
         tag: String,
         /// The field.
         field: &'static str,
-        /// The value.
-        value: String,
+        /// The raw line offset.
+        offset: usize,
     },
     /// A metadata field differs between the registry and the file header.
-    #[error(
-        "catalog `{tag}`: metadata `{field}` differs: registry `{registry}`, header `{header}`"
-    )]
+    #[error("catalog `{tag}`: metadata `{field}` differs between registry and header")]
     MetadataMismatch {
         /// The catalog tag.
         tag: String,
         /// The field.
         field: &'static str,
-        /// The registry value.
-        registry: String,
-        /// The header value.
-        header: String,
     },
     /// The Fluent syntax is malformed.
     #[error("catalog `{tag}`: malformed Fluent syntax: {reason}")]
@@ -600,6 +718,14 @@ pub enum CatalogError {
         /// The reason.
         reason: String,
     },
+    /// Untrusted source failed a bounded safety check.
+    #[error("catalog `{tag}`: safety validation failed: {reason}")]
+    Safety {
+        /// The catalog tag.
+        tag: String,
+        /// A bounded reason containing no raw catalog input.
+        reason: String,
+    },
 }
 
 /// A catalog that passed validation and is available for formatting.
@@ -658,47 +784,162 @@ struct Header {
     metadata: CatalogMetadata,
 }
 
-/// Parse the `# lumenark: key = value` lines of a catalog file.
-fn parse_header(tag: &str, source: &str) -> Result<Header, CatalogError> {
-    let mut fields: HashMap<String, String> = HashMap::new();
-    for line in source.lines() {
-        let Some(rest) = line.trim_start().strip_prefix(HEADER_PREFIX) else {
+fn known_header_field(key: &str) -> Option<&'static str> {
+    match key {
+        "tag" => Some("tag"),
+        "autonym" => Some("autonym"),
+        "script" => Some("script"),
+        "variant" => Some("variant"),
+        "direction" => Some("direction"),
+        "origin" => Some("origin"),
+        "review" => Some("review"),
+        "technical" => Some("technical"),
+        _ => None,
+    }
+}
+
+fn malformed_header(tag: &str, offset: usize) -> CatalogError {
+    CatalogError::MalformedHeader {
+        tag: tag.to_string(),
+        offset,
+    }
+}
+
+/// Iterate raw lines with their byte offsets, excluding LF/CRLF terminators
+/// from the line measurement required by the canonical header grammar.
+fn raw_header_lines(source: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut offset = 0;
+    source.split_inclusive('\n').map(move |line| {
+        let start = offset;
+        offset += line.len();
+        let content = line.strip_suffix('\n').unwrap_or(line);
+        let content = content.strip_suffix('\r').unwrap_or(content);
+        (start, content)
+    })
+}
+
+/// Collect and bound metadata candidates before key or duplicate validation.
+/// At most 17 lines are retained before the deterministic fail-fast error.
+fn header_candidate_lines<'a>(
+    tag: &str,
+    source: &'a str,
+) -> Result<Vec<(usize, &'a str, bool)>, CatalogError> {
+    let mut lines = Vec::new();
+    for (offset, line) in raw_header_lines(source) {
+        let content = line.trim_start_matches([' ', '\t']);
+        let indented_lookalike = content.len() != line.len() && content.starts_with(HEADER_PREFIX);
+        if !line.starts_with(HEADER_PREFIX) && !indented_lookalike {
             continue;
+        }
+        if line.len() > MAX_HEADER_LINE_BYTES {
+            return Err(catalog_error(
+                tag,
+                super::safety::SafetyError::HeaderLineTooLong {
+                    offset,
+                    actual: line.len(),
+                    limit: MAX_HEADER_LINE_BYTES,
+                },
+            ));
+        }
+        lines.push((offset, line, indented_lookalike));
+        if lines.len() > MAX_HEADER_FIELDS {
+            return Err(catalog_error(
+                tag,
+                super::safety::SafetyError::TooManyHeaderFields {
+                    limit: MAX_HEADER_FIELDS,
+                },
+            ));
+        }
+    }
+    Ok(lines)
+}
+
+/// Validate one raw header value without trimming or copying it into errors.
+fn validate_header_value(
+    tag: &str,
+    field: &'static str,
+    value: &str,
+    offset: usize,
+) -> Result<(), CatalogError> {
+    if value.is_empty() {
+        return Err(CatalogError::InvalidHeaderValue {
+            tag: tag.to_string(),
+            field,
+            offset,
+        });
+    }
+    validate_metadata_value(field, value, offset).map_err(|error| catalog_error(tag, error))?;
+    let limit = match field {
+        "tag" => MAX_TAG_BYTES,
+        "autonym" => MAX_AUTONYM_BYTES,
+        _ => MAX_METADATA_VALUE_BYTES,
+    };
+    if value.len() > limit {
+        return Err(catalog_error(
+            tag,
+            super::safety::SafetyError::MetadataTooLong {
+                field,
+                actual: value.len(),
+                limit,
+            },
+        ));
+    }
+    if field == "autonym" {
+        let scalars = value.chars().count();
+        if scalars > MAX_AUTONYM_SCALARS {
+            return Err(catalog_error(
+                tag,
+                super::safety::SafetyError::MetadataScalarsTooLong {
+                    field,
+                    actual: scalars,
+                    limit: MAX_AUTONYM_SCALARS,
+                },
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Parse the canonical `# lumenark: key = value` lines without trimming or
+/// echoing untrusted input. Raw literal Unicode has already been validated.
+fn parse_header(tag: &str, source: &str) -> Result<Header, CatalogError> {
+    let lines = header_candidate_lines(tag, source)?;
+    let mut fields: HashMap<&'static str, (String, usize)> = HashMap::new();
+    for (offset, line, indented_lookalike) in lines {
+        if indented_lookalike {
+            return Err(malformed_header(tag, offset));
+        }
+        let Some(rest) = line.strip_prefix(HEADER_LINE_PREFIX) else {
+            return Err(malformed_header(tag, offset));
         };
-        let Some((key, value)) = rest.split_once('=') else {
-            return Err(CatalogError::MalformedHeader {
-                tag: tag.to_string(),
-                line: line.trim().to_string(),
-            });
+        let Some((key, value)) = rest.split_once(" = ") else {
+            return Err(malformed_header(tag, offset));
         };
-        let key = key.trim();
-        if !matches!(
-            key,
-            "tag"
-                | "autonym"
-                | "script"
-                | "variant"
-                | "direction"
-                | "origin"
-                | "review"
-                | "technical"
-        ) {
+        if key.is_empty()
+            || key.len() > MAX_TAG_BYTES
+            || !key
+                .bytes()
+                .all(|byte| byte.is_ascii_alphabetic() || byte == b'-')
+        {
+            return Err(malformed_header(tag, offset));
+        }
+        let Some(field) = known_header_field(key) else {
             return Err(CatalogError::UnknownHeaderField {
                 tag: tag.to_string(),
-                field: key.to_string(),
+                offset,
             });
-        }
-        if fields
-            .insert(key.to_string(), value.trim().to_string())
-            .is_some()
-        {
+        };
+        let value_offset = offset + line.len() - value.len();
+        validate_header_value(tag, field, value, value_offset)?;
+        if fields.insert(field, (value.to_string(), offset)).is_some() {
             return Err(CatalogError::DuplicateHeaderField {
                 tag: tag.to_string(),
-                field: key.to_string(),
+                field: field.to_string(),
             });
         }
     }
-    let field = |name: &'static str| -> Result<String, CatalogError> {
+
+    let field = |name: &'static str| -> Result<(String, usize), CatalogError> {
         fields
             .get(name)
             .cloned()
@@ -707,43 +948,44 @@ fn parse_header(tag: &str, source: &str) -> Result<Header, CatalogError> {
                 field: name,
             })
     };
-    let invalid = |name: &'static str, value: String| CatalogError::InvalidHeaderValue {
+    let invalid = |name: &'static str, offset: usize| CatalogError::InvalidHeaderValue {
         tag: tag.to_string(),
         field: name,
-        value,
+        offset,
     };
-    let header_tag = field("tag")?;
+    let (header_tag, tag_offset) = field("tag")?;
     if normalize_tag(&header_tag).as_deref() != Some(header_tag.as_str())
         || !valid_subtags(&header_tag)
     {
-        return Err(invalid("tag", header_tag));
+        return Err(invalid("tag", tag_offset));
     }
-    let autonym = field("autonym")?;
+    let (autonym, autonym_offset) = field("autonym")?;
     if autonym.is_empty() {
-        return Err(invalid("autonym", autonym));
+        return Err(invalid("autonym", autonym_offset));
     }
-    let script = field("script")?;
+    let (script, script_offset) = field("script")?;
     if script.len() != 4 || !script.chars().all(|c| c.is_ascii_alphabetic()) {
-        return Err(invalid("script", script));
+        return Err(invalid("script", script_offset));
     }
     // The variant is optional; an orthography that is not a Unicode script,
     // such as Shahmukhi, is declared here rather than as the script.
-    let variant = fields.get("variant").cloned();
+    let variant = fields.get("variant").map(|(value, _)| value.clone());
     if let Some(variant) = &variant
         && variant.is_empty()
     {
-        return Err(invalid("variant", variant.clone()));
+        let offset = fields.get("variant").map_or(0, |(_, offset)| *offset);
+        return Err(invalid("variant", offset));
     }
-    let direction = field("direction")?;
+    let (direction, direction_offset) = field("direction")?;
     let direction =
-        Direction::parse(&direction).ok_or_else(|| invalid("direction", direction.clone()))?;
-    let origin = field("origin")?;
-    let origin = Origin::parse(&origin).ok_or_else(|| invalid("origin", origin.clone()))?;
-    let review = field("review")?;
-    let review = Review::parse(&review).ok_or_else(|| invalid("review", review.clone()))?;
-    let technical = field("technical")?;
+        Direction::parse(&direction).ok_or_else(|| invalid("direction", direction_offset))?;
+    let (origin, origin_offset) = field("origin")?;
+    let origin = Origin::parse(&origin).ok_or_else(|| invalid("origin", origin_offset))?;
+    let (review, review_offset) = field("review")?;
+    let review = Review::parse(&review).ok_or_else(|| invalid("review", review_offset))?;
+    let (technical, technical_offset) = field("technical")?;
     let technical =
-        Technical::parse(&technical).ok_or_else(|| invalid("technical", technical.clone()))?;
+        Technical::parse(&technical).ok_or_else(|| invalid("technical", technical_offset))?;
     Ok(Header {
         metadata: CatalogMetadata {
             tag: header_tag,
@@ -758,54 +1000,27 @@ fn parse_header(tag: &str, source: &str) -> Result<Header, CatalogError> {
     })
 }
 
-/// Cross-check the file header against the registry metadata. The header must
-/// preserve the origin, review, and technical metadata, so any drift between
-/// the two declarations fails the catalog.
+/// Cross-check the file header against the registry metadata without copying
+/// untrusted values into an error message.
 fn cross_check(entry: &CatalogEntry, header: &Header) -> Result<(), CatalogError> {
     let tag = &entry.metadata.tag;
     let registry = &entry.metadata;
     let declared = &header.metadata;
-    let fields: [(&'static str, String, String); 8] = [
-        ("tag", registry.tag.clone(), declared.tag.clone()),
-        (
-            "autonym",
-            registry.autonym.clone(),
-            declared.autonym.clone(),
-        ),
-        ("script", registry.script.clone(), declared.script.clone()),
-        (
-            "variant",
-            registry.variant.clone().unwrap_or_default(),
-            declared.variant.clone().unwrap_or_default(),
-        ),
-        (
-            "direction",
-            registry.direction.as_str().to_string(),
-            declared.direction.as_str().to_string(),
-        ),
-        (
-            "origin",
-            registry.origin.as_str().to_string(),
-            declared.origin.as_str().to_string(),
-        ),
-        (
-            "review",
-            registry.review.as_str().to_string(),
-            declared.review.as_str().to_string(),
-        ),
-        (
-            "technical",
-            registry.technical.as_str().to_string(),
-            declared.technical.as_str().to_string(),
-        ),
+    let fields: [(&'static str, bool); 8] = [
+        ("tag", registry.tag == declared.tag),
+        ("autonym", registry.autonym == declared.autonym),
+        ("script", registry.script == declared.script),
+        ("variant", registry.variant == declared.variant),
+        ("direction", registry.direction == declared.direction),
+        ("origin", registry.origin == declared.origin),
+        ("review", registry.review == declared.review),
+        ("technical", registry.technical == declared.technical),
     ];
-    for (field, registry_value, header_value) in fields {
-        if registry_value != header_value {
+    for (field, matches) in fields {
+        if !matches {
             return Err(CatalogError::MetadataMismatch {
                 tag: tag.clone(),
                 field,
-                registry: registry_value,
-                header: header_value,
             });
         }
     }
@@ -819,10 +1034,17 @@ fn collect_arguments(
     message: &str,
     pattern: &ast::Pattern<&str>,
     referenced: &mut HashSet<String>,
+    context: &mut AstContext<'_, '_>,
+    depth: usize,
 ) -> Result<(), CatalogError> {
     for element in &pattern.elements {
-        if let ast::PatternElement::Placeable { expression } = element {
-            collect_expression(tag, message, expression, referenced)?;
+        match element {
+            ast::PatternElement::TextElement { value } => context.text(value)?,
+            ast::PatternElement::Placeable { expression } => {
+                let child_depth = depth + 1;
+                context.depth(child_depth)?;
+                collect_expression(tag, message, expression, referenced, context, child_depth)?;
+            }
         }
     }
     Ok(())
@@ -833,11 +1055,15 @@ fn collect_expression(
     message: &str,
     expression: &ast::Expression<&str>,
     referenced: &mut HashSet<String>,
+    context: &mut AstContext<'_, '_>,
+    depth: usize,
 ) -> Result<(), CatalogError> {
     match expression {
-        ast::Expression::Inline(inline) => collect_inline(tag, message, inline, referenced),
+        ast::Expression::Inline(inline) => {
+            collect_inline(tag, message, inline, referenced, context, depth)
+        }
         ast::Expression::Select { selector, variants } => {
-            collect_inline(tag, message, selector, referenced)?;
+            collect_inline(tag, message, selector, referenced, context, depth)?;
             if variants.iter().filter(|variant| variant.default).count() != 1 {
                 return Err(CatalogError::InvalidSelect {
                     tag: tag.to_string(),
@@ -845,13 +1071,16 @@ fn collect_expression(
                 });
             }
             for variant in variants {
-                if matches!(&variant.key, ast::VariantKey::NumberLiteral { .. }) {
-                    return Err(CatalogError::UnsupportedEntry {
-                        tag: tag.to_string(),
-                        what: "numeric literals",
-                    });
+                match &variant.key {
+                    ast::VariantKey::Identifier { name } => context.variant_identifier(name)?,
+                    ast::VariantKey::NumberLiteral { .. } => {
+                        return Err(CatalogError::UnsupportedEntry {
+                            tag: tag.to_string(),
+                            what: "numeric literals",
+                        });
+                    }
                 }
-                collect_arguments(tag, message, &variant.value, referenced)?;
+                collect_arguments(tag, message, &variant.value, referenced, context, depth)?;
             }
             Ok(())
         }
@@ -863,16 +1092,21 @@ fn collect_inline(
     message: &str,
     inline: &ast::InlineExpression<&str>,
     referenced: &mut HashSet<String>,
+    context: &mut AstContext<'_, '_>,
+    depth: usize,
 ) -> Result<(), CatalogError> {
     match inline {
         ast::InlineExpression::VariableReference { id } => {
+            context.argument_identifier(id.name)?;
             referenced.insert(id.name.to_string());
             Ok(())
         }
         ast::InlineExpression::Placeable { expression } => {
-            collect_expression(tag, message, expression, referenced)
+            let child_depth = depth + 1;
+            context.depth(child_depth)?;
+            collect_expression(tag, message, expression, referenced, context, child_depth)
         }
-        ast::InlineExpression::StringLiteral { .. } => Ok(()),
+        ast::InlineExpression::StringLiteral { value } => context.string(value),
         // fluent-bundle 0.16 derives plural operands from numeric literals with
         // infallible conversions internally. Extreme precision can overflow or
         // panic there, so the kernel rejects every numeric literal until it has
@@ -898,17 +1132,21 @@ fn collect_inline(
 
 /// Validate the messages of a parsed catalog against the registry, and return
 /// the IDs the catalog contains.
-fn validate_messages(
+fn validate_messages<'a>(
     tag: &str,
-    body: &[ast::Entry<&str>],
+    body: impl IntoIterator<Item = &'a ast::Entry<&'a str>>,
     messages: &MessageRegistry,
     source_catalog: bool,
+    scanned: &ScannedSource<'_>,
 ) -> Result<HashSet<String>, CatalogError> {
     let mut present = HashSet::new();
+    let mut context = AstContext::new(tag, scanned);
     for entry in body {
         match entry {
             ast::Entry::Message(message) => {
                 let id = message.id.name;
+                context.start_message();
+                context.message_identifier(id)?;
                 if !present.insert(id.to_string()) {
                     return Err(CatalogError::DuplicateMessageId {
                         tag: tag.to_string(),
@@ -934,7 +1172,7 @@ fn validate_messages(
                     });
                 };
                 let mut referenced = HashSet::new();
-                collect_arguments(tag, id, pattern, &mut referenced)?;
+                collect_arguments(tag, id, pattern, &mut referenced, &mut context, 0)?;
                 for argument in &referenced {
                     if !shape.arguments.contains(argument) {
                         return Err(CatalogError::UnknownArgument {
@@ -960,10 +1198,10 @@ fn validate_messages(
                     what: "terms",
                 });
             }
-            ast::Entry::Junk { content } => {
+            ast::Entry::Junk { .. } => {
                 return Err(CatalogError::MalformedFluent {
                     tag: tag.to_string(),
-                    reason: format!("invalid syntax near `{content}`"),
+                    reason: "parser produced an invalid entry".to_string(),
                 });
             }
             _ => {}
@@ -979,6 +1217,7 @@ fn validate_messages(
             }
         }
     }
+    context.finish_catalog()?;
     Ok(present)
 }
 
@@ -991,47 +1230,41 @@ pub fn load_catalog(
     messages: &MessageRegistry,
 ) -> Result<LoadedCatalog, CatalogError> {
     let tag = entry.metadata.tag.clone();
-    entry
-        .metadata
-        .validate()
-        .map_err(|source| CatalogError::InvalidMetadata {
-            tag: tag.clone(),
-            source,
-        })?;
-    let header = parse_header(&tag, entry.source)?;
+    if let Err(source) = entry.metadata.validate() {
+        return Err(CatalogError::InvalidMetadata { source });
+    }
+    // The raw byte limit and UTF-8/Unicode checks run before any source String
+    // allocation or recursive parser call.
+    let source = decode_source(entry.source).map_err(|error| catalog_error(&tag, error))?;
+    let scanned = scan_source(source).map_err(|error| scan_error(&tag, error))?;
+    let header = parse_header(&tag, source)?;
     cross_check(entry, &header)?;
-    let ast = match fluent_syntax::parser::parse(entry.source) {
-        Ok(ast) => ast,
-        Err((_, errors)) => {
-            let reason = errors
-                .iter()
-                .map(|error| format!("{error:?}"))
-                .collect::<Vec<_>>()
-                .join("; ");
-            return Err(CatalogError::MalformedFluent {
-                tag: tag.clone(),
-                reason,
-            });
+
+    // Parse exactly once. The validated runtime AST below belongs to this same
+    // resource, which is then moved into the bundle.
+    let resource = FluentResource::try_new(source.to_string()).map_err(|(_, errors)| {
+        let reason = errors.first().map_or_else(
+            || "parser rejected the catalog".to_string(),
+            |error| format!("parser rejected syntax at byte {}", error.pos.start),
+        );
+        CatalogError::MalformedFluent {
+            tag: tag.clone(),
+            reason,
         }
-    };
+    })?;
     let present = validate_messages(
         &tag,
-        &ast.body,
+        resource.entries(),
         messages,
         entry.metadata.origin == Origin::EnglishSource,
+        &scanned,
     )?;
     let langid = tag
         .parse::<LanguageIdentifier>()
-        .map_err(|error| CatalogError::Bundle {
+        .map_err(|_| CatalogError::Bundle {
             tag: tag.clone(),
-            reason: format!("invalid language tag: {error}"),
+            reason: "invalid language identifier".to_string(),
         })?;
-    let resource = FluentResource::try_new(entry.source.to_string()).map_err(|(_, errors)| {
-        CatalogError::MalformedFluent {
-            tag: tag.clone(),
-            reason: format!("{errors:?}"),
-        }
-    })?;
     let mut bundle = FluentBundle::new_concurrent(vec![langid]);
     // No Unicode isolation marks around arguments: the English output stays
     // byte-identical to the previous literals. Bidirectional isolation belongs
@@ -1039,9 +1272,9 @@ pub fn load_catalog(
     bundle.set_use_isolating(false);
     bundle
         .add_resource(resource)
-        .map_err(|errors| CatalogError::Bundle {
+        .map_err(|_| CatalogError::Bundle {
             tag: tag.clone(),
-            reason: format!("{errors:?}"),
+            reason: "bundle rejected the validated resource".to_string(),
         })?;
     Ok(LoadedCatalog {
         metadata: entry.metadata.clone(),
@@ -1066,7 +1299,7 @@ fn app_catalog_entries() -> Vec<CatalogEntry> {
             technical: Technical::Validated,
         },
         aliases: &[],
-        source: include_str!("../locales/en.ftl"),
+        source: include_bytes!("../locales/en.ftl"),
     }]
 }
 
@@ -1086,6 +1319,7 @@ pub(super) fn app_catalog_registry_for_startup() -> Result<CatalogRegistry, Cata
 mod tests {
     use super::*;
     use crate::localization::messages::{MessageId, MessageShape};
+    use crate::localization::safety::{MAX_DEPTH, MAX_IDENTIFIER_BYTES, MAX_PATTERN_BYTES};
 
     /// Test fixtures live here, not in production catalogs.
     fn messages() -> MessageRegistry {
@@ -1138,10 +1372,10 @@ mod tests {
         header
     }
 
-    /// Test fixtures are built at runtime; leaking them keeps the `&'static str`
+    /// Test fixtures are built at runtime; leaking them keeps the byte slice
     /// of a bundled catalog. Test processes are short-lived.
-    fn source(text: String) -> &'static str {
-        Box::leak(text.into_boxed_str())
+    fn source(text: String) -> &'static [u8] {
+        Box::leak(text.into_bytes().into_boxed_slice())
     }
 
     fn make_entry(meta: CatalogMetadata, body: &str) -> CatalogEntry {
@@ -1822,5 +2056,381 @@ mod tests {
         for id in MessageId::ALL {
             assert!(catalog.has_message(id.as_str()), "missing {}", id.as_str());
         }
+    }
+
+    fn assert_bounded_display(error: &impl std::fmt::Display) {
+        let display = error.to_string();
+        assert!(display.len() <= 512, "unbounded error: {display}");
+        assert!(
+            !display.chars().any(char::is_control),
+            "control character in error: {display:?}"
+        );
+    }
+
+    fn nested_body(depth: usize) -> String {
+        let mut body = String::from("fixture-hello = ");
+        for _ in 0..depth {
+            body.push_str("{ ");
+        }
+        body.push_str("\"x\"");
+        for _ in 0..depth {
+            body.push_str(" }");
+        }
+        body.push('\n');
+        body
+    }
+
+    #[test]
+    fn accepted_escapes_match_actual_fluent_formatting() {
+        let cases = [
+            (r#"fixture-hello = { "\u0041" }"#, "A"),
+            (r#"fixture-hello = { "\U01F600" }"#, "😀"),
+            (r#"fixture-hello = { "\\u0041" }"#, r"\u0041"),
+            (r#"fixture-hello = { "a\\b\"c" }"#, r#"a\b"c"#),
+            (r#"fixture-hello = { "a\u000Ab" }"#, "a\nb"),
+            (r#"fixture-hello = { "a\u0009b" }"#, "a\tb"),
+            (r#"fixture-hello = { "\u200C\u200D" }"#, "\u{200c}\u{200d}"),
+        ];
+        for (body, expected) in cases {
+            let catalog = load_catalog(&make_entry(draft_meta("de"), body), &messages()).unwrap();
+            assert_eq!(
+                catalog
+                    .format("fixture-hello", &MessageArgs::new())
+                    .as_deref(),
+                Some(expected),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn pattern_and_identifier_limits_are_exact() {
+        let accepted = format!("fixture-hello = {}\n", "a".repeat(MAX_PATTERN_BYTES));
+        assert!(load_catalog(&make_entry(draft_meta("de"), &accepted), &messages()).is_ok());
+        let oversized = format!("fixture-hello = {}\n", "a".repeat(MAX_PATTERN_BYTES + 1));
+        let error = load_catalog(&make_entry(draft_meta("de"), &oversized), &messages())
+            .err()
+            .unwrap();
+        assert!(
+            matches!(&error, CatalogError::Safety { reason, .. } if reason.contains("static pattern"))
+        );
+        assert_bounded_display(&error);
+
+        let identifier = "a".repeat(MAX_IDENTIFIER_BYTES);
+        let body = format!("{identifier} = Hello\n");
+        let error = load_catalog(&make_entry(draft_meta("de"), &body), &messages())
+            .err()
+            .unwrap();
+        assert!(
+            matches!(&error, CatalogError::UnknownMessageId { message, .. } if message == &identifier)
+        );
+        let identifier = "a".repeat(MAX_IDENTIFIER_BYTES + 1);
+        let body = format!("{identifier} = Hello\n");
+        let error = load_catalog(&make_entry(draft_meta("de"), &body), &messages())
+            .err()
+            .unwrap();
+        assert!(
+            matches!(&error, CatalogError::Safety { reason, .. } if reason.contains("identifier"))
+        );
+
+        let argument = "a".repeat(MAX_IDENTIFIER_BYTES);
+        let body = format!("fixture-hello = {{ ${argument} }}\n");
+        let error = load_catalog(&make_entry(draft_meta("de"), &body), &messages())
+            .err()
+            .unwrap();
+        assert!(
+            matches!(&error, CatalogError::UnknownArgument { argument: found, .. } if found == &argument)
+        );
+        let argument = "a".repeat(MAX_IDENTIFIER_BYTES + 1);
+        let body = format!("fixture-hello = {{ ${argument} }}\n");
+        let error = load_catalog(&make_entry(draft_meta("de"), &body), &messages())
+            .err()
+            .unwrap();
+        assert!(
+            matches!(&error, CatalogError::Safety { reason, .. } if reason.contains("identifier"))
+        );
+
+        let variant = "a".repeat(MAX_IDENTIFIER_BYTES);
+        let body =
+            format!("fixture-count = {{ $count ->\n    [{variant}] One\n   *[other] Other\n}}\n");
+        assert!(load_catalog(&make_entry(draft_meta("de"), &body), &messages()).is_ok());
+        let variant = "a".repeat(MAX_IDENTIFIER_BYTES + 1);
+        let body =
+            format!("fixture-count = {{ $count ->\n    [{variant}] One\n   *[other] Other\n}}\n");
+        let error = load_catalog(&make_entry(draft_meta("de"), &body), &messages())
+            .err()
+            .unwrap();
+        assert!(
+            matches!(&error, CatalogError::Safety { reason, .. } if reason.contains("identifier"))
+        );
+    }
+
+    #[test]
+    fn depth_limit_applies_to_loading_and_formatting() {
+        let catalog = load_catalog(
+            &make_entry(draft_meta("de"), &nested_body(MAX_DEPTH)),
+            &messages(),
+        )
+        .unwrap();
+        assert_eq!(
+            catalog
+                .format("fixture-hello", &MessageArgs::new())
+                .as_deref(),
+            Some("x")
+        );
+        let error = load_catalog(
+            &make_entry(draft_meta("de"), &nested_body(MAX_DEPTH + 1)),
+            &messages(),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(&error, CatalogError::Safety { reason, .. } if reason.contains("depth")));
+        assert_bounded_display(&error);
+    }
+
+    #[test]
+    fn metadata_limits_and_surrounding_whitespace_are_enforced() {
+        let tag64 = format!(
+            "de-{}-{}-{}-{}-{}-{}-{}",
+            "aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd", "eeeeeeee", "ffffffff", "ggggggg"
+        );
+        assert_eq!(tag64.len(), MAX_TAG_BYTES);
+        let mut meta = draft_meta("de");
+        meta.tag = tag64.clone();
+        assert!(meta.validate().is_ok());
+        meta.tag = format!("{tag64}g");
+        assert!(matches!(
+            meta.validate(),
+            Err(MetadataError::ValueTooLong { field: "tag", .. })
+        ));
+
+        let mut meta = draft_meta("de");
+        meta.autonym = "a".repeat(MAX_AUTONYM_SCALARS);
+        assert!(meta.validate().is_ok());
+        meta.autonym = "a".repeat(MAX_AUTONYM_SCALARS + 1);
+        assert!(matches!(
+            meta.validate(),
+            Err(MetadataError::AutonymTooLong { .. })
+        ));
+        meta.autonym = format!("{}a", "€".repeat(85));
+        assert_eq!(meta.autonym.len(), MAX_AUTONYM_BYTES);
+        assert!(meta.validate().is_ok());
+        meta.autonym.push('a');
+        assert!(matches!(
+            meta.validate(),
+            Err(MetadataError::ValueTooLong {
+                field: "autonym",
+                ..
+            })
+        ));
+        for autonym in [" English", "English "] {
+            meta.autonym = autonym.to_string();
+            assert!(matches!(
+                meta.validate(),
+                Err(MetadataError::NonCanonicalValue { field: "autonym" })
+            ));
+        }
+        meta.autonym = "Norsk bokmål".to_string();
+        assert!(meta.validate().is_ok());
+        meta.variant = Some("v".repeat(MAX_METADATA_VALUE_BYTES));
+        assert!(meta.validate().is_ok());
+        meta.variant = Some("v".repeat(MAX_METADATA_VALUE_BYTES + 1));
+        assert!(matches!(
+            meta.validate(),
+            Err(MetadataError::ValueTooLong {
+                field: "variant",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn canonical_header_grammar_and_boundaries_are_enforced() {
+        let malformed = [
+            " # lumenark: tag = en\n",
+            "\t# lumenark: tag = en\n",
+            "# lumenark:  tag = en\n",
+            "# lumenark: tag  = en\n",
+            "# lumenark: tag =  en\n",
+            "# lumenark: tag = en \n",
+            "# lumenark: tag = en\t\n",
+            "# lumenark: tag = \n",
+            "# lumenark: tag/en\n",
+        ];
+        for line in malformed {
+            let error = parse_header("en", line).err().unwrap();
+            assert_bounded_display(&error);
+        }
+
+        let prefix = "# lumenark: colour = ";
+        let line = format!("{prefix}{}\n", "x".repeat(512 - prefix.len()));
+        assert!(matches!(
+            parse_header("en", &line),
+            Err(CatalogError::UnknownHeaderField { .. })
+        ));
+        let line = format!("{prefix}{}\n", "x".repeat(513 - prefix.len()));
+        let error = parse_header("en", &line).err().unwrap();
+        assert!(
+            matches!(&error, CatalogError::Safety { reason, .. } if reason.contains("metadata header line"))
+        );
+        assert_bounded_display(&error);
+
+        let line = "# lumenark: tag = en\n";
+        assert!(matches!(
+            parse_header("en", &line.repeat(MAX_HEADER_FIELDS)),
+            Err(CatalogError::DuplicateHeaderField { .. })
+        ));
+        let error = parse_header("en", &line.repeat(MAX_HEADER_FIELDS + 1))
+            .err()
+            .unwrap();
+        assert!(
+            matches!(&error, CatalogError::Safety { reason, .. } if reason.contains("more than 16"))
+        );
+
+        let mut meta = draft_meta("de");
+        meta.autonym = format!("{}a", "€".repeat(85));
+        assert!(parse_header("de", &header(&meta)).is_ok());
+        meta.autonym.push('a');
+        let error = parse_header("de", &header(&meta)).err().unwrap();
+        assert!(
+            matches!(&error, CatalogError::Safety { reason, .. } if reason.contains("autonym"))
+        );
+        assert_bounded_display(&error);
+    }
+
+    #[test]
+    fn registry_metadata_rejects_unsafe_values_even_when_unvalidated() {
+        let dangerous = [
+            "a\tb",
+            "a\nb",
+            "a\rb",
+            "a\u{202e}b",
+            "a\u{e000}b",
+            "a\u{378}b",
+            "a\u{fdd0}b",
+        ];
+        for technical in [Technical::Validated, Technical::Unvalidated] {
+            for field in ["autonym", "variant"] {
+                for value in dangerous {
+                    let mut meta =
+                        metadata("de", Origin::AiAssisted, Review::Unreviewed, technical);
+                    if field == "autonym" {
+                        meta.autonym = value.to_string();
+                    } else {
+                        meta.variant = Some(value.to_string());
+                    }
+                    let error = meta.validate().err().unwrap();
+                    assert_bounded_display(&error);
+                    let entry = make_entry(meta, "fixture-hello = Hello\n");
+                    let error = CatalogRegistry::new(vec![en_entry(COMPLETE_BODY), entry])
+                        .err()
+                        .unwrap();
+                    assert_bounded_display(&error);
+                }
+            }
+        }
+
+        let mut legitimate = draft_meta("de");
+        legitimate.autonym = "فارسی\u{200c}आزمایش\u{200d}".to_string();
+        legitimate.variant = Some("Shahmukhi".to_string());
+        assert!(legitimate.validate().is_ok());
+    }
+
+    #[test]
+    fn alias_limit_is_exact_and_its_error_is_bounded() {
+        let tag64 = format!(
+            "de-{}-{}-{}-{}-{}-{}-{}",
+            "aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd", "eeeeeeee", "ffffffff", "ggggggg"
+        );
+        let alias64: &'static str = Box::leak(tag64.clone().into_boxed_str());
+        let aliases: &'static [&'static str] = Box::leak(vec![alias64].into_boxed_slice());
+        let mut entry = make_entry(draft_meta("de"), "fixture-hello = Hallo\n");
+        entry.aliases = aliases;
+        assert!(CatalogRegistry::new(vec![en_entry(COMPLETE_BODY), entry]).is_ok());
+
+        let alias65: &'static str = Box::leak(format!("{tag64}g").into_boxed_str());
+        let aliases: &'static [&'static str] = Box::leak(vec![alias65].into_boxed_slice());
+        let mut entry = make_entry(draft_meta("de"), "fixture-hello = Hallo\n");
+        entry.aliases = aliases;
+        let error = CatalogRegistry::new(vec![en_entry(COMPLETE_BODY), entry])
+            .err()
+            .unwrap();
+        assert!(matches!(error, CatalogRegistryError::AliasTooLong { .. }));
+        assert_bounded_display(&error);
+    }
+
+    #[test]
+    fn diagnostics_do_not_echo_untrusted_values() {
+        let mut declared = en_meta();
+        declared.autonym = "HeaderSecret".to_string();
+        let mut entry = make_entry(en_meta(), COMPLETE_BODY);
+        entry.source = source(format!("{}{COMPLETE_BODY}", header(&declared)));
+        let error = load_catalog(&entry, &messages()).err().unwrap();
+        assert!(matches!(
+            &error,
+            CatalogError::MetadataMismatch {
+                field: "autonym",
+                ..
+            }
+        ));
+        let display = error.to_string();
+        assert!(!display.contains("HeaderSecret"));
+        assert!(!display.contains("Autonym en"));
+        assert_bounded_display(&error);
+
+        let mut meta = draft_meta("de");
+        meta.tag = "\u{202e}".repeat(16);
+        let entry = make_entry(meta, "fixture-hello = Hello\n");
+        let error = load_catalog(&entry, &messages()).err().unwrap();
+        let display = error.to_string();
+        assert!(!display.contains('\u{202e}'));
+        assert!(display.contains("\\u{202e}"));
+        assert_bounded_display(&error);
+
+        let prefix = "# lumenark: direction = ";
+        let line = format!("{prefix}{}\n", "X".repeat(1024));
+        let error = parse_header("en", &line).err().unwrap();
+        assert!(!error.to_string().contains(&"X".repeat(64)));
+        assert_bounded_display(&error);
+    }
+
+    #[test]
+    fn invalid_utf8_is_a_runtime_catalog_error() {
+        let mut entry = make_entry(draft_meta("de"), "fixture-hello = Hallo\n");
+        entry.source = &[0xff];
+        let error = load_catalog(&entry, &messages()).err().unwrap();
+        assert!(matches!(&error, CatalogError::Safety { reason, .. } if reason.contains("UTF-8")));
+        assert_bounded_display(&error);
+    }
+
+    #[test]
+    fn legitimate_mixed_script_crlf_and_select_prose_load_unchanged() {
+        let body = r#"fixture-count = { $count ->
+    [one] One
+   *[other] He said "hello \u0041" and { "nested" } plus \u0000
+}
+"#;
+        let catalog = load_catalog(&make_entry(draft_meta("de"), body), &messages()).unwrap();
+        let args = MessageArgs::new().with("count", 2_i64);
+        assert_eq!(
+            catalog.format("fixture-count", &args).as_deref(),
+            Some(r#"He said "hello \u0041" and nested plus \u0000"#)
+        );
+
+        let mut entry = make_entry(
+            draft_meta("de"),
+            "fixture-hello = سلام five ا\u{200c} क्ष e\u{301} 写真 ❤️\n",
+        );
+        let text = String::from_utf8(entry.source.to_vec())
+            .unwrap()
+            .replace('\n', "\r\n");
+        entry.source = source(text);
+        let catalog = load_catalog(&entry, &messages()).unwrap();
+        assert_eq!(
+            catalog
+                .format("fixture-hello", &MessageArgs::new())
+                .as_deref(),
+            Some("سلام five ا\u{200c} क्ष e\u{301} 写真 ❤️")
+        );
     }
 }

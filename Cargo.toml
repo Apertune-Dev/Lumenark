@@ -183,11 +183,13 @@ schemars = "1.0"
 
 # Localization of app-owned UI text with Fluent catalogs (multilingual-support).
 # Pure Rust. fluent-bundle/fluent-syntax: Apache-2.0 OR MIT, Project Fluent;
-# unic-langid: MIT OR Apache-2.0, https://github.com/zbraniecki/unic-locale.
+# unic-langid: MIT OR Apache-2.0, https://github.com/zbraniecki/unic-locale;
+# unicode-general-category: Apache-2.0, Unicode 16.0.0, YesLogic.
 # fluent-bundle formats with the supplying locale; fluent-syntax validates catalogs.
 fluent-bundle = "0.16"
 fluent-syntax = "0.12"
 unic-langid = "0.9"
+unicode-general-category = "=1.1.0"
 
 # Build scripts
 winresource = "0.1"

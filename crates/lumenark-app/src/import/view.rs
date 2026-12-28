@@ -1412,7 +1412,8 @@ mod tests {
 import-folder-missing = Fehlender Ordner: { $path }
 "#
             .to_string()
-            .into_boxed_str(),
+            .into_bytes()
+            .into_boxed_slice(),
         );
         entries.push(CatalogEntry {
             metadata: CatalogMetadata {
