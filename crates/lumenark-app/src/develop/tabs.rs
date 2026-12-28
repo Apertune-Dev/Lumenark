@@ -200,7 +200,8 @@ impl LumenarkApp {
         if layer.is_none() && tab == DevelopTab::Detail {
             // What a RAW photo started with is not an edit.
             let edited = graph.edited_categories();
-            return edited.iter().any(|kind| tab.adjustments().contains(kind));
+            return graph.ai_denoise.is_some()
+                || edited.iter().any(|kind| tab.adjustments().contains(kind));
         }
         let adjustments = match layer.map(|layer| &layer.layer_type) {
             None => &graph.base,

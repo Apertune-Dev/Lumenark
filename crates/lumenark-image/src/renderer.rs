@@ -112,6 +112,14 @@ impl Photo {
         }
     }
 
+    /// Everything of this photo except for its pixels, which are replaced.
+    pub(crate) fn with_image(&self, image: LinearImage) -> Self {
+        Self {
+            gain_map: self.gain_map.clone(),
+            ..Self::with_source(Arc::new(Source::new(image)), self.look.clone())
+        }
+    }
+
     /// Add brighter highlights, which only a high dynamic range shows.
     pub fn with_gain_map(mut self, gain_map: Option<GainMap>) -> Self {
         self.gain_map = gain_map.map(Arc::new);

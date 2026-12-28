@@ -74,8 +74,9 @@ impl RenderJob {
 }
 
 impl ImageSession {
+    /// Stays the same when the noise of the photo is removed, so that previews do not disappear meanwhile.
     pub fn photo_key(&self) -> PhotoKey {
-        PhotoKey(Arc::downgrade(&self.photo))
+        PhotoKey(Arc::downgrade(&self.denoising.original))
     }
 
     /// Everything that is needed to render the current edits.
@@ -100,8 +101,13 @@ impl ImageSession {
             self.graph.clone()
         };
         graph.geometry = shown.geometry;
+        let photo = if shown.is_unedited {
+            &self.denoising.original
+        } else {
+            &self.photo
+        };
         RenderJob {
-            photo: Arc::clone(&self.photo),
+            photo: Arc::clone(photo),
             graph,
             mask,
             display: None,

@@ -5,6 +5,7 @@
 //! other photos. [`photo_merge`] makes a new photo from several. [`commands`] does the same without a window, for the MCP server. New RAW photos
 //! begin with [`starting_detail`] and [`starting_lens`]. Pixels are calculated in `lumenark-image`.
 
+mod ai_denoise;
 mod color_chart;
 mod commands;
 mod edit_copy;
@@ -26,6 +27,7 @@ mod step_name;
 mod upright;
 mod validation;
 
+pub use ai_denoise::{DenoiseJob, DenoiseProgress, DenoisedPhoto};
 pub use color_chart::{ChartSearch, ChartUse};
 pub use commands::{
     DevelopCommand, DevelopCommandOutcome, LayerParameter, NewLayer, apply_develop_command,

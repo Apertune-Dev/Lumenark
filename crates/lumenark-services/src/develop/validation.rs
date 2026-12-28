@@ -27,6 +27,9 @@ pub(crate) fn validate_template_edit_graph(graph: &EditGraph) -> Result<(), Serv
 fn validate_graph(graph: &EditGraph, allow_large_mask_radius: bool) -> Result<(), ServiceError> {
     validate_adjustments(&graph.base)?;
     validate_look(graph.look.as_ref())?;
+    if let Some(denoise) = graph.ai_denoise {
+        check(denoise.amount, STRENGTH_RANGE, "ai_denoise.amount")?;
+    }
     for layer in &graph.layers {
         validate_layer(layer, allow_large_mask_radius)?;
     }

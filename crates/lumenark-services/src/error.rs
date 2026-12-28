@@ -172,6 +172,12 @@ pub enum ServiceError {
     #[error("This import was stored by another version of the app (format {0})")]
     JobVersion(u32),
 
+    #[error("The noise could not be removed: {0}")]
+    Denoise(String),
+
+    #[error("The noise of this photo was removed with a newer version of the app")]
+    UnknownDenoiseNetwork,
+
     #[error("Cancelled")]
     Cancelled,
 

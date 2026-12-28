@@ -17,3 +17,4 @@ pub(in crate::ai) mod provider;
 mod runtime;
 
 pub use provider::OnnxProvider;
+pub(crate) use runtime::{PreparedModel, RuntimeChoice, has_graphics_card, prepare_bytes};
