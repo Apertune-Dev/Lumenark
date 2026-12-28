@@ -13,6 +13,7 @@ use lumenark_image::{
     Renderer, Shot,
 };
 
+use crate::develop::ai_denoise::Denoising;
 use crate::develop::history::{History, read_edits};
 use crate::develop::mask_moves::MasksBefore;
 use crate::error::ServiceError;
@@ -23,7 +24,8 @@ use crate::error::ServiceError;
 pub struct ImageSession {
     pub(crate) image_ref: ImageRef,
     pub(crate) graph: EditGraph,
-    /// Shared with exports that run in the background.
+    /// Without noise if the edits ask for it and it is ready. Shared with exports that run in the
+    /// background.
     pub(crate) photo: Arc<Photo>,
     /// Metadata of the file, for exports.
     pub(crate) metadata: Arc<Metadata>,
@@ -36,6 +38,7 @@ pub struct ImageSession {
     develop_report: Option<DevelopCompatibilityReport>,
     /// Lets masks follow the lens correction.
     masks_before: MasksBefore,
+    pub(crate) denoising: Denoising,
 }
 
 /// What a preview shows.
@@ -95,14 +98,16 @@ impl ImageSession {
         detected_lens: Option<String>,
         history: History,
     ) -> Self {
+        let photo = Arc::new(photo);
         Self {
+            denoising: Denoising::new(Arc::clone(&photo)),
             shot: metadata.shot(),
             detected_lens,
             history,
             develop_report: None,
             image_ref,
             graph,
-            photo: Arc::new(photo),
+            photo,
             metadata: Arc::new(metadata),
             masks_before: MasksBefore::default(),
         }

@@ -12,3 +12,4 @@ mod onnx;
 
 pub use builtin_denoise::BuiltinDenoiseProvider;
 pub use onnx::OnnxProvider;
+pub(crate) use onnx::{PreparedModel, RuntimeChoice, has_graphics_card, prepare_bytes};

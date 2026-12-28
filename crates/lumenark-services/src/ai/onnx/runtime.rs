@@ -258,6 +258,17 @@ fn select_runtime(choice: RuntimeChoice) -> Result<SelectedRuntime, AiError> {
     }
 }
 
+/// Whether models can run on a graphics card that is not only emulated.
+pub(crate) fn has_graphics_card() -> bool {
+    wgpu_runtime().is_ok() && {
+        let kind = tract_wgpu::wgpu_context()
+            .device()
+            .adapter_info()
+            .device_type;
+        format!("{kind:?}") != "Cpu"
+    }
+}
+
 fn wgpu_runtime() -> Result<(&'static dyn Runtime, String, String), AiError> {
     let runtime = runtime_named("wgpu")?;
     runtime

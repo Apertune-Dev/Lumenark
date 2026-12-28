@@ -32,6 +32,7 @@ use crate::develop::camera_jpeg::CameraJpeg;
 use crate::develop::canvas::ImageCanvas;
 use crate::develop::color_chart::ChartTool;
 use crate::develop::crop_tool::CropTool;
+use crate::develop::denoise_tool::DenoiseTool;
 use crate::develop::focus_mode::{FocusMode, show_panel};
 use crate::develop::focus_points::FocusPoints;
 use crate::develop::histogram::HistogramView;
@@ -190,6 +191,7 @@ pub struct LumenarkApp {
     pub(crate) crop_tool: CropTool,
     pub(crate) repair_tool: RepairTool,
     pub(crate) repair_sharing: RepairSharing,
+    pub(crate) denoise_tool: DenoiseTool,
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
     /// State of the Export module: the queue and the destination.
@@ -314,6 +316,7 @@ impl LumenarkApp {
             crop_tool: CropTool::default(),
             repair_tool: RepairTool::default(),
             repair_sharing: RepairSharing::default(),
+            denoise_tool: DenoiseTool::default(),
             lens_panel: LensPanel::load(lens_profiles_path()),
             export_state: crate::export::run::ExportState::default(),
             copied_adjustments: None,
@@ -408,6 +411,7 @@ impl LumenarkApp {
         while let Some(result) = self.tasks.next_result() {
             match result {
                 TaskResult::Loaded(result) => self.finish_loading(ctx, result),
+                TaskResult::Denoised(result) => self.finish_denoise(result),
                 TaskResult::ReadAhead { path, result } => {
                     self.finish_reading_ahead(ctx, path, result);
                 }
@@ -1055,6 +1059,7 @@ impl eframe::App for LumenarkApp {
             if let Some(session) = &mut self.session {
                 session.finish_step();
             }
+            self.update_denoise(ctx);
             self.save_automatically(ctx);
             self.write_sidecars_automatically(ctx);
             self.check_files(ctx);
@@ -1075,6 +1080,7 @@ impl eframe::App for LumenarkApp {
             self.watch.stop();
         }
         self.missing_files.cancel();
+        self.denoise_tool.cancel();
         self.similar.cancel();
         if let Some(search) = &self.keyword_search {
             search.cancel();
