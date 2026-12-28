@@ -96,7 +96,7 @@ const AWAITED: &str = "
 
 fn awaited_from_row(row: &Row) -> rusqlite::Result<(ImageId, String, String, AwaitedPhoto)> {
     let (shown, newest): (Option<i64>, i64) = (row.get(3)?, row.get(4)?);
-    let is_removed = row.get(7)?;
+    let is_removed: bool = row.get(7)?;
     let format = ImageFormat::from_extension(&row.get::<_, String>(6)?);
     let photo = AwaitedPhoto {
         has_preview: shown.is_some(),
