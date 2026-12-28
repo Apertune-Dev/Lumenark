@@ -68,7 +68,7 @@ egui_dock = { version = "0.23", features = ["serde"] }
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 open = "5.4"
-pollster = "0.4"
+pollster = "1.0"
 rfd = "0.18"
 
 # Utilities
