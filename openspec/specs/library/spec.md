@@ -324,6 +324,14 @@ because of its perceptual hash without a decision of the user.
 - **THEN** it SHALL say how many photos of the stack are imported
 - **THEN** a stack SHALL NOT change which photos are imported
 
+#### Scenario: Compare a group before an import
+- **WHEN** the user compares the photos of a group and decides about one
+- **THEN** the next photo without a decision SHALL be shown, and then the next group
+- **THEN** a photo that the user calls better SHALL become the one that others are compared with,
+  and the user SHALL be asked about the previous one again
+- **THEN** skipping or keeping the rest of a group SHALL NOT change earlier decisions
+- **THEN** the user SHALL be able to take back each decision until the comparison is closed
+
 #### Scenario: Import compared photos
 - **WHEN** new photos were compared with the library before their import
 - **THEN** the import SHALL store their perceptual hashes, also if it continues

@@ -1,7 +1,7 @@
 //! Reads the photos next to the open one in the background, and shows a thumbnail of photos that
 //! are not ready yet.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -36,6 +36,11 @@ impl NextPhotos {
     /// Free the memory.
     pub fn clear(&mut self) {
         self.ready.clear();
+    }
+
+    /// Whether this photo is being read in advance.
+    pub fn is_reading(&self, path: &Path) -> bool {
+        self.ready.is_reading(path)
     }
 
     /// Whether a read-ahead worker is still running.
@@ -138,7 +143,21 @@ impl LumenarkApp {
                 size: [image.width, image.height],
             })
             .collect();
-        if let Some(path) = self.next_photos.ready.next(&open.path, &candidates) {
+        let open = open.path.clone();
+        self.read_ahead_of(ctx, &open, &candidates);
+    }
+
+    /// Read the photos that are probably opened after the `open` one, the most likely one first.
+    pub(crate) fn read_ahead_of(
+        &mut self,
+        ctx: &egui::Context,
+        open: &Path,
+        candidates: &[Candidate],
+    ) {
+        if !self.settings.reads_ahead {
+            return;
+        }
+        if let Some(path) = self.next_photos.ready.next(open, candidates) {
             let of = path.clone();
             self.tasks.run(
                 ctx,

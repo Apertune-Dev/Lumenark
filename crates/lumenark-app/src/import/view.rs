@@ -16,8 +16,9 @@ use lumenark_services::{
 
 use crate::app::{LumenarkApp, service_error_message, task_error_message};
 use crate::import::duplicates::{Choice, Review};
+use crate::import::group_review::NewReview;
 use crate::import::presets::NewPhotoChoice;
-use crate::import::similar::{NewGroup, NewReview};
+use crate::import::similar::NewGroup;
 use crate::import::stacks::{Stacks, ui_stacks};
 use crate::import::{ImportSettings, ui_files};
 use crate::library::sidebar::{Node, NodeTree};
