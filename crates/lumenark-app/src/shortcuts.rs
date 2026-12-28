@@ -41,6 +41,7 @@ pub enum ShortcutAction {
     ToolCursor,
     ToolCrop,
     ToolBrush,
+    ToolDodgeBurn,
     ToolRepair,
     ToolGrey,
     // Library
@@ -117,6 +118,7 @@ impl ShortcutAction {
         Self::ToolCursor,
         Self::ToolCrop,
         Self::ToolBrush,
+        Self::ToolDodgeBurn,
         Self::ToolRepair,
         Self::ToolGrey,
         Self::ShowGrid,
@@ -178,6 +180,7 @@ impl ShortcutAction {
             Self::ToolCursor => "Cursor tool",
             Self::ToolCrop => "Crop tool",
             Self::ToolBrush => "Brush tool",
+            Self::ToolDodgeBurn => "Dodge and burn",
             Self::ToolRepair => "Repair tool",
             Self::ToolGrey => "Pick neutral gray",
             Self::ShowGrid => "Grid",
@@ -223,6 +226,7 @@ impl ShortcutAction {
             | Self::ToolCursor
             | Self::ToolCrop
             | Self::ToolBrush
+            | Self::ToolDodgeBurn
             | Self::ToolRepair
             | Self::ToolGrey => "Tools",
             Self::ShowBefore
@@ -293,6 +297,7 @@ impl ShortcutAction {
             | Self::ToolCursor
             | Self::ToolCrop
             | Self::ToolBrush
+            | Self::ToolDodgeBurn
             | Self::ToolRepair
             | Self::ToolGrey
             | Self::ShowBefore
@@ -574,6 +579,7 @@ fn default_binding(action: ShortcutAction) -> Option<KeyBinding> {
         ShortcutAction::ToolCursor => KeyBinding::new(Key::H),
         ShortcutAction::ToolCrop => KeyBinding::new(Key::C),
         ShortcutAction::ToolBrush => KeyBinding::new(Key::B),
+        ShortcutAction::ToolDodgeBurn => KeyBinding::new(Key::D),
         ShortcutAction::ToolRepair => KeyBinding::new(Key::Q),
         ShortcutAction::ToolGrey => KeyBinding::new(Key::W),
         ShortcutAction::SelectAll => KeyBinding::primary(Key::A),

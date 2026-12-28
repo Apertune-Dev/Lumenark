@@ -13,6 +13,35 @@ use crate::subject::blur;
 /// Path segments in one piece.
 const SEGMENTS_PER_PIECE: usize = 16;
 
+/// What a stroke does with the paint of earlier ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaintChange {
+    /// The strongest stroke counts.
+    Replace,
+    Erase,
+    /// Strokes add up, but never to more than full strength.
+    BuildUp,
+}
+
+impl PaintChange {
+    fn of(stroke: &BrushStroke) -> Self {
+        match (stroke.erase, stroke.builds_up) {
+            (true, _) => Self::Erase,
+            (false, true) => Self::BuildUp,
+            (false, false) => Self::Replace,
+        }
+    }
+
+    /// The number in the shader.
+    pub fn number(self) -> u32 {
+        match self {
+            Self::Replace => 0,
+            Self::Erase => 1,
+            Self::BuildUp => 2,
+        }
+    }
+}
+
 /// Part of a stroke. Positions are fractions of the image.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
@@ -27,7 +56,7 @@ pub struct Piece {
     /// Part of the radius with full strength.
     pub hardness: f32,
     pub strength: f32,
-    pub erase: bool,
+    pub change: PaintChange,
     /// Whether the stroke is complete after this piece.
     pub ends_stroke: bool,
 }
@@ -135,7 +164,7 @@ fn split(stroke: &BrushStroke) -> Vec<Piece> {
                 radius: stroke.radius,
                 hardness: stroke.hardness,
                 strength: stroke.strength,
-                erase: stroke.erase,
+                change: PaintChange::of(stroke),
                 ends_stroke: end == last,
             })
         })
@@ -153,6 +182,7 @@ mod tests {
             hardness: 0.5,
             strength: 1.0,
             erase: false,
+            builds_up: false,
             sizes: Vec::new(),
             strengths: Vec::new(),
         }

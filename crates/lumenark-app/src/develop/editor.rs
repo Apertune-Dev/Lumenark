@@ -183,6 +183,11 @@ impl LumenarkApp {
             self.ui_layer_settings(ui);
             return;
         }
+        if self.is_dodging() && self.develop_tab() == DevelopTab::Mask {
+            // Its layer comes with the first stroke.
+            self.ui_dodge_burn(ui);
+            return;
+        }
         let kinds = self.develop_tab().adjustments();
         let mut adjustments = session.graph().base.clone();
         let start = session.graph().start.adjustments();

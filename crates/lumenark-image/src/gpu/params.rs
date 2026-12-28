@@ -378,7 +378,8 @@ pub struct PieceParams {
     radius: f32,
     hardness: f32,
     strength: f32,
-    erase: u32,
+    /// See `PaintChange::number`.
+    change: u32,
     ends_stroke: u32,
     /// Whether a pair of factors for each point follows after the points.
     has_factors: u32,
@@ -417,7 +418,7 @@ impl PieceParams {
                     radius: piece.radius * width,
                     hardness: piece.hardness,
                     strength: piece.strength,
-                    erase: piece.erase.into(),
+                    change: piece.change.number(),
                     ends_stroke: piece.ends_stroke.into(),
                     has_factors: u32::from(!piece.factors.is_empty()),
                 });
