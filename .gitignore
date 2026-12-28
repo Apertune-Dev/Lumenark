@@ -152,6 +152,7 @@ models/
 !assets/people/*.onnx
 !assets/sky/*.onnx
 !assets/denoise/*.onnx
+!assets/enlarge/*.onnx
 
 # === Editor Config (allow shared config) ===
 !.editorconfig

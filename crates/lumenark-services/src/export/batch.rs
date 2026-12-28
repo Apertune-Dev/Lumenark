@@ -1,7 +1,7 @@
 //! Exporting many photos, with progress.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use lumenark_catalog::Catalog;
@@ -36,6 +36,8 @@ pub enum PhotoExport {
 pub struct ExportProgress {
     done: AtomicUsize,
     total: AtomicUsize,
+    /// How much of the current photo is enlarged, as the bits of an `f32`.
+    part: AtomicU32,
     is_cancelled: AtomicBool,
     changes: Mutex<Vec<(ImageId, PhotoExport)>>,
 }
@@ -47,7 +49,12 @@ impl ExportProgress {
         (self.done.load(Ordering::Relaxed), total)
     }
 
-    /// Stop after the current photo. Exported files stay.
+    /// How much of the current photo is enlarged, from 0 to 1. Always 0 for other photos.
+    pub fn part(&self) -> f32 {
+        f32::from_bits(self.part.load(Ordering::Relaxed))
+    }
+
+    /// Stop after the current photo, or while it is enlarged. Exported files stay.
     pub fn cancel(&self) {
         self.is_cancelled.store(true, Ordering::Relaxed);
     }
@@ -95,6 +102,8 @@ pub struct ExportRun {
     pub uses_camera_jpeg: bool,
     /// Optional resize applied before encoding.
     pub resize: Option<ResizeTarget>,
+    /// Whether a network enlarges photos that are smaller than `resize`.
+    pub enlarges: bool,
     /// Optional output sharpening applied after resizing, before encoding.
     pub output_sharpening: Option<OutputSharpening>,
     /// What to do when the destination file exists.
@@ -186,8 +195,9 @@ impl ExportBatch {
             && let Some(item) = items.next()
         {
             let id = item.item.id;
+            progress.part.store(0, Ordering::Relaxed);
             progress.change(id, PhotoExport::Running);
-            let state = match self.run.export(catalog, renderer, item) {
+            let state = match self.run.export(catalog, renderer, item, progress) {
                 Ok(ExportOutcome::Written(path)) => {
                     report.written.push(path.clone());
                     PhotoExport::Written(path)
@@ -196,6 +206,11 @@ impl ExportBatch {
                     report.skipped.push(path.clone());
                     PhotoExport::Skipped(path)
                 }
+                Err(ServiceError::Cancelled) if progress.is_cancelled() => {
+                    progress.change(id, PhotoExport::Waiting);
+                    report.remaining = 1;
+                    break;
+                }
                 Err(e) => {
                     warn!(error = %e, "Failed to export a photo");
                     report.failed.push(e.to_string());
@@ -203,9 +218,10 @@ impl ExportBatch {
                 }
             };
             progress.change(id, state);
+            progress.part.store(0, Ordering::Relaxed);
             progress.done.fetch_add(1, Ordering::Relaxed);
         }
-        report.remaining = items.len();
+        report.remaining += items.len();
         report
     }
 }
@@ -226,6 +242,7 @@ impl ExportRun {
         let job =
             ExportJob::with_resize(catalog, session, destination, options, self.resize, policy)?;
         Ok(job
+            .with_enlargement(self.enlarges)
             .with_output_sharpening(self.output_sharpening)
             .with_metadata(self.metadata.clone())
             .with_watermark(self.watermark.clone()))
@@ -236,16 +253,21 @@ impl ExportRun {
         catalog: Option<&Catalog>,
         renderer: &Renderer,
         item: BatchItem,
+        progress: &ExportProgress,
     ) -> Result<ExportOutcome, ServiceError> {
+        let on_progress = |done: f32| {
+            progress.part.store(done.to_bits(), Ordering::Relaxed);
+            !progress.is_cancelled()
+        };
         if let Some(job) = item.job {
             self.create_folder(&item.destination)?;
-            return job.run(renderer);
+            return job.run_while(renderer, &on_progress);
         }
         let catalog = catalog.ok_or(ServiceError::Cancelled)?;
         let id = item.item.id;
         let (_, job) = self.open(catalog, renderer, id, &item.destination)?;
         self.create_folder(&item.destination)?;
-        job.run(renderer)
+        job.run_while(renderer, &on_progress)
     }
 
     /// Open a photo of the catalog, or its JPEG.
@@ -384,6 +406,7 @@ mod tests {
                 format: ImageFormat::Png,
                 uses_camera_jpeg: false,
                 resize: None,
+                enlarges: false,
                 output_sharpening: None,
                 overwrite_policy,
                 watermark: None,
@@ -436,6 +459,51 @@ mod tests {
 
         let report = setup.export(&setup.items[..1], OverwritePolicy::Rename);
         assert!(report.written[0].ends_with("a_3.png"));
+    }
+
+    #[test]
+    fn test_enlarged_files() {
+        let setup = Setup::new(&[100]);
+        let small = image::open(setup.dir.path().join("100").join("a.png")).unwrap();
+        let export = |enlarges, is_hdr| {
+            let mut batch = setup.batch(&setup.items, OverwritePolicy::Overwrite);
+            batch.run.resize = Some(ResizeTarget::Percent(300));
+            batch.run.enlarges = enlarges;
+            if is_hdr {
+                batch.run.format = ImageFormat::Jpeg;
+                batch.run.options.is_hdr = true;
+                for item in &mut batch.items {
+                    item.destination.set_extension("jpg");
+                }
+            }
+            let progress = ExportProgress::default();
+            let report = batch.run(Some(&setup.catalog), &setup.renderer, &progress);
+            assert_eq!((report.failed, progress.part()), (Vec::new(), 0.0));
+            image::open(&report.written[0]).unwrap()
+        };
+        let size = |image: &image::DynamicImage| (image.width(), image.height());
+        let expected = (small.width() * 3, small.height() * 3);
+        assert_eq!(size(&export(false, false)), size(&small));
+        let large = export(true, false);
+        assert_eq!(size(&large), expected);
+        assert!(large.to_rgb8().get_pixel(1, 1)[0].abs_diff(100) <= 3);
+        assert_eq!(size(&export(true, true)), expected);
+    }
+
+    #[test]
+    fn test_stopping_while_enlarging_leaves_no_file() {
+        let setup = Setup::new(&[100]);
+        let mut run = setup.batch(&setup.items, OverwritePolicy::Error).run;
+        run.resize = Some(ResizeTarget::Percent(200));
+        run.enlarges = true;
+        let path = setup.dir.path().join("large.png");
+        let id = setup.items[0].id;
+        let (_, job) = run
+            .open(&setup.catalog, &setup.renderer, id, &path)
+            .unwrap();
+        let result = job.run_while(&setup.renderer, &|_| false);
+        assert!(matches!(result, Err(ServiceError::Cancelled)));
+        assert!(!path.exists());
     }
 
     #[test]

@@ -498,6 +498,7 @@ fn export_run(pictures: &GalleryPictures, metadata: GalleryMetadata) -> ExportRu
         format,
         uses_camera_jpeg: pictures.uses_camera_jpeg,
         resize: Some(ResizeTarget::LongEdge(pictures.long_edge)),
+        enlarges: false,
         output_sharpening: pictures.sharpening,
         watermark: None,
         metadata: file_metadata(metadata),

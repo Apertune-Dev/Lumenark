@@ -13,6 +13,7 @@ pub(crate) mod history;
 mod layer_template;
 mod layers;
 mod mask_moves;
+pub(crate) mod network;
 mod pen_pressure;
 mod people;
 mod photo_merge;

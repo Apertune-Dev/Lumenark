@@ -2,6 +2,8 @@ use image::{Rgb, RgbImage};
 use lumenark_core::{ColorSpace, StartingDetail};
 use lumenark_image::{BitDepth, EncodeOptions, OutputColor, decode_image};
 
+use std::path::Path;
+
 use super::*;
 use crate::export::{OverwritePolicy, export_image_with_policy};
 use crate::{RenderJob, Shown, open_image};
@@ -212,13 +214,18 @@ fn test_squares_fit_together() {
     let session = session(dir.path(), step + 100, 64);
     let photo = &session.photo;
     let progress = DenoiseProgress::default();
-    let change = ON_PROCESSOR.find_noise(photo, 2, &progress).unwrap();
+    let on_progress = |done| {
+        progress.set(done);
+        true
+    };
+    let network = &NETWORK.on_processor;
+    let change = network.run_all(&FindNoise(photo), 2, &on_progress).unwrap();
     assert!((progress.get() - 1.0).abs() < 1e-3);
     let together = photo.without_noise(&change, 1.0);
 
     // The place where two squares meet is in the middle of this one.
     let start = [step as i32 - SIDE_ON_PROCESSOR as i32 / 2, -(MARGIN as i32)];
-    let values = ON_PROCESSOR
+    let values = network
         .run(&photo.noise_square(start, SIDE_ON_PROCESSOR))
         .unwrap();
     let mut change = NoiseChange::new(photo.size());

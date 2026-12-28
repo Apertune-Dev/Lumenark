@@ -382,9 +382,16 @@ fn summary(report: &BatchExportReport) -> String {
     format!("{start}: {}", parts.join(", "))
 }
 
-pub(crate) fn progress_bar(progress: &ExportProgress) -> egui::ProgressBar {
+/// The bar and text for the progress of an export.
+pub(crate) fn progress_bar(progress: &ExportProgress) -> (egui::ProgressBar, String) {
     let (done, total) = progress.photos();
-    egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!("{done} of {total}"))
+    let part = progress.part();
+    let mut text = format!("{done} of {total}");
+    if part > 0.0 {
+        text += &format!(", enlarging {:.0}%", part * 100.0);
+    }
+    let bar = egui::ProgressBar::new((done as f32 + part) / total.max(1) as f32);
+    (bar, text)
 }
 
 impl LumenarkApp {
@@ -431,6 +438,7 @@ impl LumenarkApp {
             format: self.settings.export_format,
             uses_camera_jpeg: self.settings.export_camera_jpeg,
             resize: self.settings.export_resize,
+            enlarges: self.settings.export_enlarges,
             output_sharpening: self.settings.output_sharpening(),
             overwrite_policy: self.settings.export_overwrite_policy,
             watermark: self.export_watermark(),
@@ -477,7 +485,9 @@ impl LumenarkApp {
         } else if ui.small_button("Stop export").clicked() {
             progress.cancel();
         }
-        ui.add(progress_bar(progress).desired_width(160.0));
+        let (bar, text) = progress_bar(progress);
+        ui.add(bar.desired_width(160.0));
+        ui.label(text);
         ui.ctx().request_repaint_after(Duration::from_millis(200));
     }
 
@@ -553,13 +563,15 @@ impl LumenarkApp {
         let Some(progress) = &self.export_state.running else {
             return;
         };
-        ui.add(progress_bar(progress));
+        let (bar, text) = progress_bar(progress);
+        ui.label(text);
+        ui.add(bar.desired_height(6.0));
         ui.add_space(4.0);
         if progress.is_cancelled() {
             ui.weak("Stopping after the current photo…");
         } else if ui
             .button("Cancel")
-            .on_hover_text("Stop after the current photo. Files that are exported already stay")
+            .on_hover_text("Stop after the current photo, or while it is enlarged. Files that are exported already stay")
             .clicked()
         {
             progress.cancel();

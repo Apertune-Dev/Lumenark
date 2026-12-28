@@ -47,7 +47,12 @@ const RESIZES: [Option<ResizeTarget>; 5] = [
 
 /// What the user can choose as the size in pixels, or percent.
 const EXPORT_PIXELS: std::ops::RangeInclusive<u32> = 16..=65_535;
-const EXPORT_PERCENT: std::ops::RangeInclusive<u8> = 1..=99;
+const EXPORT_PERCENT: std::ops::RangeInclusive<u16> = 1..=99;
+/// The same if photos can be enlarged.
+const ENLARGED_PERCENT: std::ops::RangeInclusive<u16> = 1..=400;
+
+/// Sizes for enlarged photos.
+const ENLARGED: [ResizeTarget; 2] = [ResizeTarget::Percent(200), ResizeTarget::Percent(400)];
 
 /// What to do when the destination file exists, with labels.
 const POLICIES: [(OverwritePolicy, &str); 4] = [
@@ -553,8 +558,24 @@ impl LumenarkApp {
         ui.strong("Size");
         ui.horizontal(|ui| {
             ui.label("Resize");
-            ui_resize(ui, &mut self.settings.export_resize);
+            let enlarges = self.settings.export_enlarges;
+            ui_resize(ui, &mut self.settings.export_resize, enlarges);
         });
+        let toggle = ui.toggle(&mut self.settings.export_enlarges, "Enlarge with AI");
+        toggle.clone().on_hover_text(
+            "Photos that are smaller than the chosen size get new details from a network on this \
+             computer, up to four times the width. Takes seconds for each photo with a graphics card, and \
+             minutes without one",
+        );
+        if toggle.changed() {
+            change_enlargement(
+                &mut self.settings.export_resize,
+                self.settings.export_enlarges,
+            );
+        }
+        if self.settings.export_enlarges && self.settings.export_resize.is_none() {
+            ui.weak("Choose a size to enlarge photos");
+        }
         self.ui_export_sharpening(ui);
     }
 
@@ -848,8 +869,20 @@ fn own_sizes(target: Option<ResizeTarget>) -> [(ResizeTarget, &'static str); 4] 
     ]
 }
 
+/// Choose a size that fits after enlarging was turned on or off.
+fn change_enlargement(target: &mut Option<ResizeTarget>, enlarges: bool) {
+    match target {
+        // Otherwise, turning it on would do nothing.
+        None if enlarges => *target = Some(ENLARGED[0]),
+        Some(ResizeTarget::Percent(percent)) if !enlarges && *percent > *EXPORT_PERCENT.end() => {
+            *target = None;
+        }
+        _ => {}
+    }
+}
+
 /// Render the choice of the size of exported photos.
-fn ui_resize(ui: &mut egui::Ui, target: &mut Option<ResizeTarget>) {
+fn ui_resize(ui: &mut egui::Ui, target: &mut Option<ResizeTarget>, enlarges: bool) {
     egui::ComboBox::from_id_salt("export resize")
         .selected_text(resize_label(*target))
         // Show all choices without scrolling.
@@ -858,9 +891,16 @@ fn ui_resize(ui: &mut egui::Ui, target: &mut Option<ResizeTarget>) {
             for choice in RESIZES {
                 ui.selectable_value(target, choice, resize_label(choice));
             }
+            if enlarges {
+                for choice in ENLARGED.map(Some) {
+                    ui.selectable_value(target, choice, resize_label(choice));
+                }
+            }
             ui.separator();
             for (choice, name) in own_sizes(*target) {
-                let is_chosen = *target == Some(choice) && !RESIZES.contains(target);
+                let is_common = RESIZES.contains(target)
+                    || (enlarges && target.is_some_and(|target| ENLARGED.contains(&target)));
+                let is_chosen = *target == Some(choice) && !is_common;
                 if ui.selectable_label(is_chosen, name).clicked() {
                     *target = Some(choice);
                 }
@@ -876,11 +916,18 @@ fn ui_resize(ui: &mut egui::Ui, target: &mut Option<ResizeTarget>) {
             .range(EXPORT_PIXELS)
             .suffix(" px"),
         Some(ResizeTarget::Percent(percent)) => egui::DragValue::new(percent)
-            .range(EXPORT_PERCENT)
+            .range(if enlarges {
+                ENLARGED_PERCENT
+            } else {
+                EXPORT_PERCENT
+            })
             .suffix("%"),
     };
-    ui.add(field)
-        .on_hover_text("Click to enter a number, or drag. Smaller photos are not enlarged");
+    ui.add(field).on_hover_text(if enlarges {
+        "Click to enter a number, or drag. Smaller photos are enlarged with AI"
+    } else {
+        "Click to enter a number, or drag. Smaller photos are not enlarged"
+    });
 }
 
 fn policy_label(policy: OverwritePolicy) -> &'static str {
@@ -901,6 +948,20 @@ mod tests {
             format,
             opening: CodecCapability::built_in("test"),
             exporting: CodecCapability::new(status, "test", "Install the encoder and restart"),
+        }
+    }
+
+    #[test]
+    fn enlarging_has_a_size_that_fits() {
+        let changed = |mut target: Option<ResizeTarget>, enlarges| {
+            change_enlargement(&mut target, enlarges);
+            target
+        };
+        assert_eq!(changed(None, true), Some(ResizeTarget::Percent(200)));
+        assert_eq!(changed(Some(ResizeTarget::Percent(300)), false), None);
+        for kept in [ResizeTarget::Percent(50), ResizeTarget::LongEdge(8000)] {
+            assert_eq!(changed(Some(kept), true), Some(kept));
+            assert_eq!(changed(Some(kept), false), Some(kept));
         }
     }
 
