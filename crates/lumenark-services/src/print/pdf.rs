@@ -17,15 +17,14 @@ use crate::print::render::RenderedPage;
 /// clean; the page is rasterized at the print DPI already.
 const PDF_JPEG_QUALITY: u8 = 92;
 
-/// Write rendered pages to a PDF file at `path`.
+/// Render pages into PDF bytes.
 ///
 /// Each page is embedded as a JPEG at its physical size. The `color` is the
 /// output color space or printer profile the pages are encoded in.
-pub fn write_pdf(
+pub fn pdf_bytes(
     pages: &[RenderedPage],
     color: &lumenark_core::ExportColor,
-    path: &Path,
-) -> Result<(), ServiceError> {
+) -> Result<Vec<u8>, ServiceError> {
     let output_color = OutputColor::new(color)?;
     let mut doc = PdfDocument::new("Lumenark Print");
     let mut pdf_pages = Vec::with_capacity(pages.len());
@@ -69,9 +68,18 @@ pub fn write_pdf(
         ));
     }
 
-    let bytes = doc
+    Ok(doc
         .with_pages(pdf_pages)
-        .save(&PdfSaveOptions::default(), &mut Vec::new());
+        .save(&PdfSaveOptions::default(), &mut Vec::new()))
+}
+
+/// Write rendered pages to a PDF file at `path`.
+pub fn write_pdf(
+    pages: &[RenderedPage],
+    color: &lumenark_core::ExportColor,
+    path: &Path,
+) -> Result<(), ServiceError> {
+    let bytes = pdf_bytes(pages, color)?;
     std::fs::write(path, bytes)?;
     Ok(())
 }

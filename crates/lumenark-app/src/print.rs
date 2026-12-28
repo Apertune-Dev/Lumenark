@@ -7,8 +7,9 @@
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Vec2};
 use lumenark_core::{ExportColor, OutputSharpening, SharpenPreset};
 use lumenark_services::{
-    Alignment, ContactSheetOptions, LayoutTemplate, Orientation, PaperSize, PrintPhoto,
-    PrintSettings, RenderedPage, SingleImageOptions, render_pages, write_pdf,
+    Alignment, ContactSheetOptions, LayoutTemplate, Orientation, PaperSize, PrintBackend, PrintJob,
+    PrintPhoto, PrintSettings, PrinterInfo, RenderedPage, SingleImageOptions, pdf_bytes,
+    platform_backend, render_pages, write_pdf,
 };
 
 use crate::app::LumenarkApp;
@@ -27,8 +28,16 @@ pub(crate) struct PrintState {
     dirty: bool,
     /// The page shown in the preview.
     current_page: usize,
-    /// Status message after saving.
+    /// Status message after saving or printing.
     status: Option<String>,
+    /// Printers the system knows, loaded on first use.
+    printers: Vec<PrinterInfo>,
+    /// Whether printer discovery has run.
+    printers_loaded: bool,
+    /// The selected printer index, if any.
+    selected_printer: Option<usize>,
+    /// Number of copies to print.
+    copies: u32,
 }
 
 impl PrintState {
@@ -39,6 +48,10 @@ impl PrintState {
             dirty: true,
             current_page: 0,
             status: None,
+            printers: Vec::new(),
+            printers_loaded: false,
+            selected_printer: None,
+            copies: 1,
         }
     }
 
@@ -83,14 +96,24 @@ impl LumenarkApp {
         changed |= self.ui_print_layout(ui);
         changed |= self.ui_print_page_setup(ui);
         changed |= self.ui_print_output(ui);
+        self.ui_print_printer(ui);
 
         ui.add_space(12.0);
         ui.separator();
         ui.add_space(4.0);
 
-        if ui.button("Save as PDF…").clicked() {
-            self.save_print_pdf(photos);
-        }
+        ui.horizontal(|ui| {
+            if ui.button("Save as PDF…").clicked() {
+                self.save_print_pdf(photos);
+            }
+            let can_print = self.print_state.selected_printer.is_some();
+            if ui
+                .add_enabled(can_print, egui::Button::new("Print"))
+                .clicked()
+            {
+                self.submit_print_job(photos);
+            }
+        });
         if let Some(status) = &self.print_state.status {
             ui.add_space(4.0);
             ui.weak(status);
@@ -99,6 +122,69 @@ impl LumenarkApp {
         if changed {
             self.print_state.invalidate();
         }
+    }
+
+    /// Printer chooser and copies. Loads printers on first use.
+    fn ui_print_printer(&mut self, ui: &mut egui::Ui) {
+        // Load printers on first render.
+        if !self.print_state.printers_loaded {
+            self.print_state.printers_loaded = true;
+            let backend = platform_backend();
+            match backend.printers() {
+                Ok(printers) => {
+                    // Select the default printer, or the first one.
+                    self.print_state.selected_printer = printers
+                        .iter()
+                        .position(|p| p.is_default)
+                        .or(if printers.is_empty() { None } else { Some(0) });
+                    self.print_state.printers = printers;
+                }
+                Err(error) => {
+                    self.print_state.status = Some(format!("{error}"));
+                }
+            }
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(4.0);
+        ui.strong("Printer");
+        ui.add_space(4.0);
+
+        if self.print_state.printers.is_empty() {
+            ui.weak("No printers found. Save as PDF instead.");
+            return;
+        }
+
+        let selected_name = self
+            .print_state
+            .selected_printer
+            .and_then(|i| self.print_state.printers.get(i))
+            .map(|p| p.name.as_str())
+            .unwrap_or("Choose a printer");
+
+        egui::ComboBox::from_label("Printer")
+            .selected_text(selected_name)
+            .show_ui(ui, |ui| {
+                for (index, printer) in self.print_state.printers.iter().enumerate() {
+                    let label = if printer.is_default {
+                        format!("{} (default)", printer.name)
+                    } else {
+                        printer.name.clone()
+                    };
+                    if ui
+                        .selectable_label(self.print_state.selected_printer == Some(index), &label)
+                        .clicked()
+                    {
+                        self.print_state.selected_printer = Some(index);
+                    }
+                }
+            });
+
+        ui.horizontal(|ui| {
+            ui.label("Copies:");
+            ui.add(egui::DragValue::new(&mut self.print_state.copies).range(1..=99));
+        });
     }
 
     /// Layout template and its options. Returns whether anything changed.
@@ -419,6 +505,50 @@ impl LumenarkApp {
             }
             Err(error) => {
                 self.print_state.status = Some(format!("Failed: {error}"));
+            }
+        }
+    }
+
+    /// Render at full print resolution and submit to the selected printer.
+    fn submit_print_job(&mut self, photos: &[PrintPhoto]) {
+        let Some(printer_index) = self.print_state.selected_printer else {
+            self.print_state.status = Some("Choose a printer first.".to_string());
+            return;
+        };
+        let Some(printer) = self.print_state.printers.get(printer_index) else {
+            self.print_state.status = Some("The printer is gone. Choose another.".to_string());
+            return;
+        };
+        let printer_uri = printer.uri.clone();
+        let printer_name = printer.name.clone();
+
+        let Ok(pages) = render_pages(&self.print_state.settings, photos, &self.renderer) else {
+            self.print_state.status = Some("Rendering failed.".to_string());
+            return;
+        };
+
+        let pdf = match pdf_bytes(&pages, &self.print_state.settings.color) {
+            Ok(pdf) => pdf,
+            Err(error) => {
+                self.print_state.status = Some(format!("PDF failed: {error}"));
+                return;
+            }
+        };
+
+        let job = PrintJob {
+            pdf_bytes: pdf,
+            printer_uri,
+            copies: self.print_state.copies,
+            job_name: format!("Lumenark — {printer_name}"),
+        };
+
+        let backend = platform_backend();
+        match backend.submit(&job) {
+            Ok(()) => {
+                self.print_state.status = Some(format!("Sent to {printer_name}"));
+            }
+            Err(error) => {
+                self.print_state.status = Some(format!("Print failed: {error}"));
             }
         }
     }

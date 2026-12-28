@@ -36,12 +36,12 @@
 
 ## Phase 2 — Direct submission: Linux/macOS (IPP)
 
-- [ ] Define `PrintBackend` trait: `printers()`, `submit(job)`
-- [ ] Add `ipp` dependency (or plan the `lp` command fallback); update `docs/dependencies.md`
-- [ ] `IppBackend`: printer discovery via CUPS at `ipp://localhost:631/`
-- [ ] `IppBackend`: submit job as PDF (`application/pdf`) with copies/media job attributes
-- [ ] Printer chooser in the Print module settings
-- [ ] "Print" button submits via the backend
+- [x] Define `PrintBackend` trait: `printers()`, `submit(job)`
+- [x] Add `ipp` dependency (blocking `client` feature with ureq, no reqwest conflict); update `docs/dependencies.md`
+- [x] `IppBackend`: printer discovery via CUPS at `ipp://localhost:631/` using `CupsGetPrinters`
+- [x] `IppBackend`: submit job as PDF (`application/pdf`) with copies job attribute
+- [x] Printer chooser in the Print module settings (with default printer preselected)
+- [x] "Print" button submits via the backend; copies spinner
 - [ ] Tests: IPP request construction against a mock IPP server
 - [ ] Manual check on Linux with a real or CUPS-PDF printer
 

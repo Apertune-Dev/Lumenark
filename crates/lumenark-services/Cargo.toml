@@ -24,6 +24,7 @@ flate2 = { workspace = true }
 getrandom = { workspace = true }
 directories = { workspace = true }
 image = { workspace = true }
+ipp = { workspace = true }
 keyring-core = { workspace = true }
 mtp-rs = { workspace = true }
 open = { workspace = true }
