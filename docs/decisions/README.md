@@ -77,6 +77,7 @@ change something that it covers, because it also has the reasons and what was tr
 | [047](047-versioned-foreign-develop-mappings-are-explicit-and-catalog-safe.md) | Develop settings of other applications are only applied through a versioned, documented mapping |
 | [049](049-stable-revisioned-photo-comment-threads.md) | Comment threads use stable IDs, revisions, and tombstones; explicit XMP re-import merges deterministically and automatic writes fail closed |
 | [046](046-similar-photos-are-found-by-the-signs-of-waves.md) | Similar photos are found with a hash of waves. It only suggests photos and never decides |
+| [059](059-read-the-catalog-while-something-is-written.md) | Catalogs use a write-ahead log, so that reading never waits for writing. Backups are single files |
 
 ## AI and automation
 

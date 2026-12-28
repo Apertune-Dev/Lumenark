@@ -172,7 +172,7 @@ impl LumenarkApp {
         let (last_time, last_done) = running.last_refresh;
         if done != last_done && now - last_time > REFRESH_SECONDS {
             running.last_refresh = (now, done);
-            self.library.is_outdated = true;
+            self.read_library(ui.ctx());
         }
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(200));

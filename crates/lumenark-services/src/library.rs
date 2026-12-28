@@ -127,10 +127,15 @@ impl Library {
 
     /// Read everything again. What can be undone stays, so this must be the same catalog.
     pub fn reload(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
-        let library = Self::load(catalog)?;
+        self.replace(Self::load(catalog)?);
+        Ok(())
+    }
+
+    /// Show what was read by [`Self::load`] in the meantime. What can be undone stays, so this
+    /// must be the same catalog.
+    pub fn replace(&mut self, library: Self) {
         let steps = std::mem::take(&mut self.steps);
         *self = Self { steps, ..library };
-        Ok(())
     }
 
     /// What [`Self::undo`] would undo, for example "Rating".

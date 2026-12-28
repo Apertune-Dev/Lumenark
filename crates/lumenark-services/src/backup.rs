@@ -10,8 +10,8 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
 use lumenark_catalog::{
-    ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, needs_update,
-    replace_catalog,
+    ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, last_change,
+    needs_update, replace_catalog,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -353,7 +353,7 @@ impl Backups {
         let Some(last) = backups.iter().find(|backup| backup.created <= now) else {
             return Ok(true);
         };
-        let mut changed = self.catalog.metadata()?.modified()?;
+        let mut changed = last_change(&self.catalog)?;
         // Settings do not count. They also contain the size of panels, which changes all the time.
         for (name, path) in self.files.named() {
             if name == "settings.json" {

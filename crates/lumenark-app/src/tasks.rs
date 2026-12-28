@@ -14,9 +14,9 @@ use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_image::ChartArea;
 use lumenark_services::{
     BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, DenoisedPhoto,
-    FileSearchReport, FoundPeople, FoundRepairs, ImportSource, LoadedImportJobs, LoadedPhoto,
-    MergedPhoto, PlacedLayers, Plugin, RepairCopyReport, RestoreReport, SavedKey, SavedSidecars,
-    ServiceError, SidecarReport, StoredImportJob, TemplateReport,
+    FileSearchReport, FoundPeople, FoundRepairs, ImportSource, Library, LoadedImportJobs,
+    LoadedPhoto, MergedPhoto, PlacedLayers, Plugin, RepairCopyReport, RestoreReport, SavedKey,
+    SavedSidecars, ServiceError, SidecarReport, StoredImportJob, TemplateReport,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
@@ -64,6 +64,8 @@ pub enum TaskResult {
     ImportStopped(Result<Box<StoredImportJob>, TaskError>),
     /// The recorded imports.
     ImportJobs(Result<LoadedImportJobs, TaskError>),
+    /// The library while something is added to it.
+    LibraryRead(Result<Box<Library>, TaskError>),
     /// Photos without a file.
     FilesChecked(Result<HashSet<ImageId>, TaskError>),
     /// Missing files that were found again.

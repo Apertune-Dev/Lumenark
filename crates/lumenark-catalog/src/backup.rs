@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, OpenFlags, params};
@@ -112,6 +112,11 @@ pub fn copy_catalog(from: &Path, to: &Path, files: &[ExtraFile]) -> Result<(), C
 
     let copy = || {
         let source = open_existing(from)?;
+        // Otherwise, this happens when the app ends, and looks like a change after the copy.
+        // The copy is complete without it.
+        if let Err(e) = source.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(())) {
+            warn!(error = %e, "Failed to move changes from the log to the catalog");
+        }
         source.execute("VACUUM INTO ?1", params![partial.to_string_lossy()])?;
         if !files.is_empty() {
             set_extra_files(&partial, files)?;
@@ -130,16 +135,13 @@ pub fn copy_catalog(from: &Path, to: &Path, files: &[ExtraFile]) -> Result<(), C
 /// A damaged catalog is moved aside instead. Returns where it is then.
 pub fn replace_catalog(path: &Path, backup: &Path) -> Result<Option<PathBuf>, CatalogError> {
     check_catalog(backup)?;
-    let mut moved = None;
-    if path.exists() {
-        if is_intact(path)? {
-            overwrite(path, backup)?;
-            remove_extra_files(path);
-            info!(path = %path.display(), from = %backup.display(), "Restored catalog");
-            return Ok(None);
-        }
-        moved = Some(move_aside(path)?);
+    if path.exists() && is_intact(path)? {
+        overwrite(path, backup)?;
+        remove_extra_files(path);
+        info!(path = %path.display(), from = %backup.display(), "Restored catalog");
+        return Ok(None);
     }
+    let moved = move_aside(path)?;
     let partial = path.with_extension("partial");
     let result = std::fs::copy(backup, &partial)
         .map_err(CatalogError::from)
@@ -148,7 +150,7 @@ pub fn replace_catalog(path: &Path, backup: &Path) -> Result<Option<PathBuf>, Ca
         let _ = std::fs::remove_file(&partial);
         // Without a file, the next start would create an empty catalog.
         if let Some(moved) = &moved {
-            std::fs::rename(moved, path)?;
+            rename_with_logs(moved, path)?;
         }
         return Err(e);
     }
@@ -189,25 +191,54 @@ fn overwrite(path: &Path, backup: &Path) -> Result<(), CatalogError> {
     }
 }
 
-/// Rename a damaged catalog. The journal must follow, or SQLite would apply it to the file
-/// that takes its place.
-fn move_aside(path: &Path) -> Result<PathBuf, CatalogError> {
+/// What SQLite adds to the name of a catalog for the files with changes that are not in it yet
+/// (ADR-059).
+const LOGS: [&str; 2] = ["-journal", "-wal"];
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = OsString::from(path);
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// When the content of a catalog was changed last.
+pub fn last_change(path: &Path) -> std::io::Result<SystemTime> {
+    let changed = path.metadata()?.modified()?;
+    // Changes are there first. It is empty after opening a catalog.
+    let log = with_suffix(path, "-wal").metadata();
+    let log = log.ok().filter(|log| log.len() > 0);
+    let log = log.and_then(|log| log.modified().ok());
+    Ok(log.map_or(changed, |log| log.max(changed)))
+}
+
+/// Rename a damaged catalog, if there is one, and what belongs to it. Returns its new name.
+fn move_aside(path: &Path) -> Result<Option<PathBuf>, CatalogError> {
     let numbered = |number: u32| path.with_extension(format!("damaged-{number}"));
     let mut number = 1;
     while numbered(number).exists() {
         number += 1;
     }
     let target = numbered(number);
-    let journal = |path: &Path| {
-        let mut name = OsString::from(path);
-        name.push("-journal");
-        PathBuf::from(name)
-    };
-    if journal(path).exists() {
-        std::fs::rename(journal(path), journal(&target))?;
+    let exists = path.exists();
+    rename_with_logs(path, &target)?;
+    Ok(exists.then_some(target))
+}
+
+/// Rename a catalog that nothing uses. Its logs must follow, or SQLite would apply them to the
+/// file that takes its place.
+fn rename_with_logs(from: &Path, to: &Path) -> std::io::Result<()> {
+    for suffix in LOGS {
+        let log = with_suffix(from, suffix);
+        if log.exists() {
+            std::fs::rename(log, with_suffix(to, suffix))?;
+        }
     }
-    std::fs::rename(path, &target)?;
-    Ok(target)
+    // Only an index of the log, which SQLite creates again.
+    remove_if_exists(&with_suffix(from, "-shm"))?;
+    if from.exists() {
+        std::fs::rename(from, to)?;
+    }
+    Ok(())
 }
 
 /// Give a complete file its name, after it has reached the disk.
@@ -281,7 +312,9 @@ mod tests {
         let mut kept = Vec::new();
         for text in ["one", "two"] {
             std::fs::write(&path, text).unwrap();
-            std::fs::write(dir.path().join("a.lumcat-journal"), text).unwrap();
+            for log in ["a.lumcat-journal", "a.lumcat-wal", "a.lumcat-shm"] {
+                std::fs::write(dir.path().join(log), text).unwrap();
+            }
             let moved = replace_catalog(&path, &backup).unwrap().unwrap();
             assert_eq!(names(&Catalog::open(&path).unwrap()), ["first"]);
             kept.push((moved, text));
@@ -289,10 +322,27 @@ mod tests {
         for (moved, text) in kept {
             assert_eq!(std::fs::read_to_string(moved).unwrap(), text);
         }
-        // The catalog can also be missing.
+        // The catalog can also be missing, but not what belonged to it.
         std::fs::remove_file(&path).unwrap();
+        std::fs::write(with_suffix(&path, "-wal"), "old").unwrap();
         assert_eq!(replace_catalog(&path, &backup).unwrap(), None);
         assert_eq!(names(&Catalog::open(&path).unwrap()), ["first"]);
+    }
+
+    #[test]
+    fn test_logs_follow_a_renamed_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.lumcat");
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            std::fs::write(with_suffix(&path, suffix), suffix).unwrap();
+        }
+        let moved = move_aside(&path).unwrap().unwrap();
+        for suffix in ["", "-journal", "-wal"] {
+            assert!(!with_suffix(&path, suffix).exists());
+            let content = std::fs::read_to_string(with_suffix(&moved, suffix));
+            assert_eq!(content.unwrap(), suffix);
+        }
+        assert!(!with_suffix(&path, "-shm").exists());
     }
 
     #[test]
@@ -349,6 +399,9 @@ mod tests {
         for number in 0..200 {
             add_photo(&catalog, &number.to_string());
         }
+        // As in older versions of the app, and on drives without support for a write-ahead log.
+        let conn = &catalog.conn;
+        conn.pragma_update(None, "journal_mode", "delete").unwrap();
         // Few pages in memory, so that the change reaches the file before it is complete.
         catalog.conn.pragma_update(None, "cache_size", 5).unwrap();
         let tx = catalog.write_transaction().unwrap();
@@ -362,6 +415,31 @@ mod tests {
 
         assert_eq!(image_count(&crashed).unwrap(), 200);
         assert!(names(&Catalog::open(&crashed).unwrap()).contains(&"150".to_string()));
+    }
+
+    #[test]
+    fn test_crash_loses_no_finished_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let [path, crashed, copy] =
+            ["a.lumcat", "b.lumcat", "c.lumcat"].map(|name| dir.path().join(name));
+        let catalog = Catalog::create(&path).unwrap();
+        let created = last_change(&path).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        add_photo(&catalog, "first");
+        assert!(last_change(&path).unwrap() > created);
+        // What a crash leaves.
+        std::fs::copy(&path, &crashed).unwrap();
+        std::fs::copy(with_suffix(&path, "-wal"), with_suffix(&crashed, "-wal")).unwrap();
+        assert_eq!(names(&Catalog::open(&crashed).unwrap()), ["first"]);
+
+        // A backup has everything in one file.
+        copy_catalog(&path, &copy, &[]).unwrap();
+        assert!(LOGS.iter().all(|log| !with_suffix(&copy, log).exists()));
+        assert_eq!(check_catalog(&copy).unwrap(), 1);
+        let copied = last_change(&path).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        drop(catalog);
+        assert_eq!(last_change(&path).unwrap(), copied);
     }
 
     #[test]

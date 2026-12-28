@@ -11,7 +11,7 @@ use lumenark_catalog::Catalog;
 use lumenark_core::{CameraProfile, FolderId, ImageId, PhotoFilter, Place};
 use lumenark_services::{Library, ServiceError, TrashFailure};
 
-use crate::app::LumenarkApp;
+use crate::app::{LumenarkApp, Module};
 use crate::develop::focus_mode::show_panel;
 use crate::library::capture_time_dialog::TimeDialog;
 use crate::library::comments::CommentEditor;
@@ -26,7 +26,7 @@ use crate::library::view::loupe::NOT_FOR_VIDEOS;
 use crate::library::view::removing::retain_pending_removals;
 use crate::settings::custom_fields::CustomFieldEditor;
 use crate::settings::custom_templates::CustomTemplateEditor;
-use crate::tasks::TaskResult;
+use crate::tasks::{TaskError, TaskResult};
 use crate::thumbnail_textures::ThumbnailTextures;
 
 mod grid;
@@ -45,11 +45,21 @@ pub(crate) use painting::{
 /// Width of a photo in the grid at first.
 const CELL_WIDTH: f32 = 180.0;
 
+/// The library is read on another thread.
+struct Reading {
+    /// The state of the catalog at the start, see [`Catalog::own_version`].
+    version: u64,
+    /// Whether the window has read something newer.
+    is_replaced: bool,
+}
+
 /// State of the Library module.
 pub(crate) struct LibraryView {
     pub library: Library,
     /// Whether the catalog has changed since `library` was read.
     pub is_outdated: bool,
+    /// Set while the library is read on another thread.
+    reading: Option<Reading>,
     pub place: Place,
     pub filter: PhotoFilter,
     /// What the user typed as first and last day.
@@ -270,6 +280,7 @@ impl LibraryView {
         Self {
             library: Library::default(),
             is_outdated: true,
+            reading: None,
             place: Place::default(),
             filter: PhotoFilter::default(),
             dates: Default::default(),
@@ -326,6 +337,9 @@ impl LibraryView {
     /// Read everything again. A failed read stays outdated so a later frame can
     /// retry instead of treating the stale model as current.
     fn reload(&mut self, catalog: &Catalog) -> Result<(), ServiceError> {
+        if let Some(reading) = &mut self.reading {
+            reading.is_replaced = true;
+        }
         let result = self.library.reload(catalog).map(|()| self.refresh());
         finish_reload(
             &mut self.is_outdated,
@@ -429,6 +443,43 @@ impl LumenarkApp {
             && let Err(e) = self.library.reload(catalog)
         {
             self.show_error("Failed to read the library", &e);
+        }
+    }
+
+    /// Show what others have added to the library, without waiting for a large catalog.
+    pub(crate) fn read_library(&mut self, ctx: &egui::Context) {
+        if self.module != Module::Library {
+            // It is read when it is shown.
+            self.library.is_outdated = true;
+        }
+        let Some(catalog) = &self.catalog else { return };
+        if self.library.is_outdated || self.library.reading.is_some() {
+            return;
+        }
+        self.library.reading = Some(Reading {
+            version: catalog.own_version(),
+            is_replaced: false,
+        });
+        let path = catalog.path().to_path_buf();
+        let work = move || Library::load(&Catalog::open(&path)?).map(Box::new);
+        self.tasks.run(ctx, work, TaskResult::LibraryRead);
+    }
+
+    /// Leaves out what the user changed in the meantime, because it would seem to be undone.
+    pub(crate) fn finish_reading_library(&mut self, result: Result<Box<Library>, TaskError>) {
+        let Some(reading) = self.library.reading.take() else {
+            return;
+        };
+        let version = self.catalog.as_ref().map(Catalog::own_version);
+        let is_current = !reading.is_replaced && version == Some(reading.version);
+        match result {
+            Ok(library) if is_current && !self.library.is_outdated => {
+                self.library.library.replace(*library);
+                self.library.refresh();
+            }
+            // Whoever adds something reads it again.
+            Ok(_) => {}
+            Err(e) => tracing::warn!(error = %e, "Failed to read the library"),
         }
     }
 
