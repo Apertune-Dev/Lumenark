@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 use crate::app::{LumenarkApp, task_error_message};
 use crate::import::history::ImportHistory;
 use crate::import::view::ImportView;
-use crate::localization::{Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage};
+use crate::localization::{
+    Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage, TECHNICAL_DETAILS,
+};
 use crate::tasks::{TaskError, TaskResult};
 
 pub mod duplicates;
@@ -202,16 +204,16 @@ impl LumenarkApp {
         match result {
             Ok(job) => {
                 let summary = job_summary(&job);
-                self.show_import_result(summary.clone(), job.report());
+                self.show_import_result(summary, job.report());
                 if let Some(problem) = &job.problem {
-                    let mut status = StatusMessage::localized(
-                        &self.localization,
-                        MessageId::ImportSummary,
-                        &summary.as_args(),
-                        true,
+                    let args = MessageArgs::new()
+                        .with("state", state_key(job.state))
+                        .with(TECHNICAL_DETAILS, problem.as_str());
+                    self.show_message_error_with_args(
+                        MessageId::ImportJobProblem,
+                        &args,
+                        &std::io::Error::other(problem.clone()),
                     );
-                    status.push_technical_notice(&self.localization, problem.clone());
-                    self.show_status_message(status);
                 }
             }
             Err(e) => {
@@ -457,6 +459,7 @@ mod tests {
         CatalogEntry, CatalogMetadata, CatalogRegistry, Direction, Origin, Review, Technical,
         app_message_registry,
     };
+    use lumenark_core::{DevelopImportProvenance, DevelopSource, ImageId};
 
     fn render(state: ImportJobState, done: usize, total: usize, report: &ImportReport) -> String {
         let localization = Localizer::bootstrap();
@@ -482,6 +485,71 @@ mod tests {
         assert_eq!(
             render(ImportJobState::Running, 2, 5, &report),
             "Import running: 3 added, 2 already in the library, 3 left"
+        );
+    }
+
+    #[test]
+    fn summary_and_job_problem_cover_every_state() {
+        let localization = Localizer::bootstrap();
+        let states = [
+            (ImportJobState::Pending, "Import not started"),
+            (ImportJobState::Running, "Import running"),
+            (ImportJobState::Interrupted, "Import interrupted"),
+            (ImportJobState::Completed, "Import finished"),
+            (ImportJobState::Failed, "Import failed"),
+            (ImportJobState::Cancelled, "Import stopped"),
+        ];
+        for (state, label) in states {
+            assert_eq!(
+                render(state, 0, 0, &ImportReport::default()),
+                format!("{label}: 0 added")
+            );
+            let args = MessageArgs::new()
+                .with("state", state_key(state))
+                .with(TECHNICAL_DETAILS, "raw problem");
+            assert_eq!(
+                localization.format(MessageId::ImportJobProblem, &args),
+                format!("{label}: raw problem")
+            );
+        }
+    }
+
+    #[test]
+    fn summary_covers_every_optional_section_in_order() {
+        let failure = || FailedFile {
+            path: "photo.jpg".into(),
+            reason: "raw reason".to_string(),
+        };
+        let develop = DevelopImportSummary {
+            image_id: ImageId::new(),
+            provenance: DevelopImportProvenance {
+                source: DevelopSource::LightroomCameraRaw,
+                mapping_version: 1,
+                process_version: None,
+                application_version: None,
+                assumed_process_2012: false,
+            },
+            mapped: 0,
+            changed: 0,
+            applied: true,
+            issues: Vec::new(),
+        };
+        let report = ImportReport {
+            added: 1,
+            combined: 2,
+            duplicates: 3,
+            found_again: 4,
+            replaced: 5,
+            with_sidecar: 6,
+            unsupported: 7,
+            failed: vec![failure()],
+            not_removed: vec![failure()],
+            develop: vec![develop],
+            ..Default::default()
+        };
+        assert_eq!(
+            render(ImportJobState::Completed, 3, 5, &report),
+            "Import finished: 1 added, 2 JPEG combined with RAW, 3 already in the library, 4 found again, 5 replaced, 6 with an XMP sidecar, 7 in other formats skipped, 1 failed, 1 not removed from the source, 1 with foreign develop mappings, 2 left"
         );
     }
 

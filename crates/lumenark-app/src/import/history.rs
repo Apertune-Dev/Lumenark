@@ -392,6 +392,10 @@ mod tests {
     use lumenark_services::{ImportOptions, ImportProgress, ImportSource};
 
     use super::*;
+    use crate::localization::{
+        CatalogEntry, CatalogMetadata, CatalogRegistry, Direction, Origin, Review, Technical,
+        app_message_registry,
+    };
 
     fn options(source: &Path) -> ImportOptions {
         ImportOptions {
@@ -454,6 +458,51 @@ mod tests {
         );
         assert_eq!(entries[0].summary_language, "en");
         assert_eq!(entries[1].summary(&localization), "Import stopped: 0 added");
+
+        let german_source = "# lumenark: tag = de\n\
+             # lumenark: autonym = Deutsch\n\
+             # lumenark: script = Latn\n\
+             # lumenark: direction = ltr\n\
+             # lumenark: origin = ai-assisted\n\
+             # lumenark: review = unreviewed\n\
+             # lumenark: technical = validated\n";
+        let catalog =
+            |tag: &'static str, autonym: &'static str, origin: Origin, source: &'static str| {
+                let review = match origin {
+                    Origin::EnglishSource => Review::Reviewed,
+                    _ => Review::Unreviewed,
+                };
+                CatalogEntry {
+                    metadata: CatalogMetadata {
+                        tag: tag.to_string(),
+                        autonym: autonym.to_string(),
+                        script: "Latn".to_string(),
+                        variant: None,
+                        direction: Direction::Ltr,
+                        origin,
+                        review,
+                        technical: Technical::Validated,
+                    },
+                    aliases: &[],
+                    source,
+                }
+            };
+        let registry = CatalogRegistry::new(vec![
+            catalog(
+                "en",
+                "English",
+                Origin::EnglishSource,
+                include_str!("../locales/en.ftl"),
+            ),
+            catalog("de", "Deutsch", Origin::AiAssisted, german_source),
+        ])
+        .unwrap();
+        let german = Localizer::load(&registry, app_message_registry(), &["de"]);
+        assert_eq!(
+            entries[0].summary(&german),
+            "Import finished: 0 added, 1 failed"
+        );
+        assert_eq!(entries[0].summary_language, "de");
 
         // Once the user saw it, the status bar is free for other things.
         history.open();

@@ -311,6 +311,7 @@ define_messages! {
     StatusImportStopping => "status-import-stopping" [],
     ImportActionStop => "import-action-stop" [],
     ImportProgress => "import-progress" ["done", "total"],
+    ImportJobProblem => "import-job-problem" ["state", TECHNICAL_DETAILS],
     ErrorImportNotFinished => "error-import-not-finished" [TECHNICAL_DETAILS],
     ErrorImportHistoryRead => "error-import-history-read" [TECHNICAL_DETAILS],
     ErrorImportHistory => "error-import-history" [TECHNICAL_DETAILS],

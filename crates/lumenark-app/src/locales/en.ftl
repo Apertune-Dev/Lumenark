@@ -375,6 +375,14 @@ status-importing-photos = Importing photos…
 status-import-stopping = Stopping…
 import-action-stop = Stop import
 import-progress = { $done } of { $total }
+import-job-problem = { $state ->
+    [pending] Import not started
+    [running] Import running
+    [interrupted] Import interrupted
+    [failed] Import failed
+    [cancelled] Import stopped
+   *[completed] Import finished
+}: { $technical-details }
 error-import-not-finished = The import is not finished: { $technical-details }
 error-import-history-read = Failed to read the last imports: { $technical-details }
 error-import-history = Failed to update the import history: { $technical-details }
