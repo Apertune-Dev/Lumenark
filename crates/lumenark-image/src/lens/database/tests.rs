@@ -53,6 +53,8 @@ fn test_find_lens_from_metadata() {
             "",
             Some("Sony DSC-RX100 & compatibles (Standard)"),
         ),
+        // Its lens is corrected already.
+        ("SONY", "DSC-RX100", "Panorama", None),
         // Several lenses have these numbers.
         ("NIKON CORPORATION", "NIKON D4", "24.0-70.0 mm f/2.8", None),
         ("Canon", "Canon EOS 7D", "Homemade lens", None),

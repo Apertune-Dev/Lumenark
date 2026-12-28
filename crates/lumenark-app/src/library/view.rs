@@ -18,6 +18,7 @@ use crate::library::comments::CommentEditor;
 use crate::library::description_editor::DescriptionEditor;
 use crate::library::details::KeywordEditor;
 use crate::library::feedback::GalleryFeedback;
+use crate::library::merge_window::MergeKind;
 use crate::library::pairs::PairQuestion;
 use crate::library::shared_projects::{NEEDS_ORIGINAL, SharedProjects};
 use crate::library::sidebar::{Node, NodeTree};
@@ -227,8 +228,8 @@ pub(crate) enum PhotoAction {
     FindFile,
     /// Look for all missing files in a folder.
     SearchFolder,
-    /// Make one photo from several with different exposures.
-    MergeHdr,
+    /// Make one photo from several.
+    Merge(MergeKind),
     /// Export the selected photos to a folder.
     Export,
     /// Copy the adjustments of the current photo.
@@ -251,7 +252,7 @@ impl PhotoAction {
         !matches!(
             self,
             Self::Export
-                | Self::MergeHdr
+                | Self::Merge(_)
                 | Self::CopyEdits
                 | Self::PasteEdits
                 | Self::PasteRepairs
@@ -612,7 +613,7 @@ impl LumenarkApp {
             PhotoAction::AskToReset => self.library.photos_to_reset = ids,
             PhotoAction::PasteRepairs => self.paste_repairs_to(ctx, &ids),
             PhotoAction::ApplyTemplate(name) => self.apply_template_to(ctx, &name, &ids),
-            PhotoAction::MergeHdr => self.ask_to_merge(&ids),
+            PhotoAction::Merge(kind) => self.ask_to_merge(kind, &ids),
             PhotoAction::Export => self.export_from_library(ids),
             PhotoAction::AutoTag => {
                 self.start_auto_tag(ctx, &ids);

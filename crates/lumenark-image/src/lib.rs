@@ -97,7 +97,10 @@ pub use lens::{
 pub use linear_image::{LinearImage, Rgba16Image};
 pub use look::Look;
 pub use look_files::{LookFile, look_file_problem, set_look_files};
-pub use merge::{HdrOptions, HdrReport, MAX_EXPOSURES, MergeError, hdr_reference, merge_hdr};
+pub use merge::{
+    HdrOptions, HdrReport, MAX_EXPOSURES, MAX_PANORAMA_PHOTOS, MergeError, PanoramaOptions,
+    PanoramaReport, Projection, hdr_reference, merge_hdr, merge_panorama, panorama_reference,
+};
 pub use metadata::{ExifInfo, Metadata, Orientation};
 pub use output_color::OutputColor;
 pub use perceptual_hash::perceptual_hash;

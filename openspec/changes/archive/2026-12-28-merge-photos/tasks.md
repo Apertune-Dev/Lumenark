@@ -10,7 +10,7 @@
 - [x] Documentation, ADR-058, and hand checks
 
 ## 2. Panorama
-- [ ] Requirements
-- [ ] Projection, order, and blending of overlapping photos
-- [ ] The service and the dialog
-- [ ] Merge the specs and archive this change
+- [x] Requirements
+- [x] Projection, order, and blending of overlapping photos
+- [x] The service and the dialog
+- [x] Merge the specs and archive this change

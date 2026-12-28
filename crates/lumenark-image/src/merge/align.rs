@@ -300,11 +300,23 @@ fn describe(plane: &Plane, x: usize, y: usize) -> Option<[f32; GRID * GRID]> {
 }
 
 /// Positions of the same corner in both photos.
-type Pair = [[f64; 2]; 2];
+pub(super) type Pair = [[f64; 2]; 2];
+
+/// What two photos have in common.
+pub(super) struct Common {
+    pub movement: Movement,
+    /// Exact positions of the same places in both photos.
+    pub pairs: Vec<Pair>,
+}
 
 /// How the second photo fits to the first: where a position of the first one is in the second. `None` if they do not show
 /// enough of the same.
 pub(super) fn find_movement(first: &Searched, second: &Searched) -> Option<Movement> {
+    find_common(first, second).map(|common| common.movement)
+}
+
+/// Like [`find_movement`], also with the places that show it.
+pub(super) fn find_common(first: &Searched, second: &Searched) -> Option<Common> {
     let pairs = same_corners(first, second);
     let tolerance = 3.0 * first.scale.max(second.scale);
     let mut movement = most_common_movement(&pairs, tolerance)?;
@@ -321,12 +333,13 @@ pub(super) fn find_movement(first: &Searched, second: &Searched) -> Option<Movem
     }
     // Corners are only known to about one pixel of the smaller picture. Compare the photos themselves.
     let exact = for_each_part(&pairs, |pairs| {
-        let find = |[a, _]: &Pair| find_exactly(first, second, *a, &movement).map(|b| [*a, b]);
+        let expected = |place| Some(movement.apply(place));
+        let find = |[a, _]: &Pair| find_exactly(first, second, *a, expected).map(|b| [*a, b]);
         pairs.iter().filter_map(find).collect::<Vec<_>>()
     })
     .concat();
     if exact.len() < FEWEST {
-        return Some(movement);
+        return Some(Common { movement, pairs });
     }
     let mut result = best_movement(&exact)?;
     for _ in 0..4 {
@@ -343,7 +356,38 @@ pub(super) fn find_movement(first: &Searched, second: &Searched) -> Option<Movem
             .collect();
         result = best_movement(&near)?;
     }
-    Some(result)
+    Some(Common {
+        movement: result,
+        pairs: exact,
+    })
+}
+
+/// Exact positions of the corners of the first photo in the second, if it is about known where they are. `expected` gives
+/// the place in the second photo for one in the first. It uses about `count` corners.
+pub(super) fn find_near(
+    first: &Searched,
+    second: &Searched,
+    count: usize,
+    expected: impl Fn([f64; 2]) -> Option<[f64; 2]> + Sync,
+) -> Vec<Pair> {
+    let size = [second.image.width(), second.image.height()].map(f64::from);
+    let is_inside = |corner: &&Corner| {
+        let place = expected(corner.place);
+        place.is_some_and(|[x, y]| x > 0.0 && y > 0.0 && x < size[0] && y < size[1])
+    };
+    let corners: Vec<&Corner> = first.corners.iter().filter(is_inside).collect();
+    let step = corners.len().div_ceil(count).max(1);
+    let corners: Vec<&Corner> = corners.into_iter().step_by(step).collect();
+    let find = |corner: &Corner| {
+        find_exactly(first, second, corner.place, &expected).map(|place| [corner.place, place])
+    };
+    let parts = for_each_part(&corners, |corners| {
+        corners
+            .iter()
+            .filter_map(|corner| find(corner))
+            .collect::<Vec<_>>()
+    });
+    parts.concat()
 }
 
 /// Corners that look the same, and like no other one.
@@ -473,7 +517,7 @@ fn best_movement(pairs: &[Pair]) -> Option<Movement> {
     (area > 0.0).then_some(Movement([a, b, c]))
 }
 
-fn product(first: &[[f64; 3]; 3], second: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+pub(super) fn product(first: &[[f64; 3]; 3], second: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
     std::array::from_fn(|row| {
         std::array::from_fn(|column| (0..3).map(|k| first[row][k] * second[k][column]).sum())
     })
@@ -507,7 +551,7 @@ fn find_exactly(
     first: &Searched,
     second: &Searched,
     place: [f64; 2],
-    movement: &Movement,
+    expected: impl Fn([f64; 2]) -> Option<[f64; 2]>,
 ) -> Option<[f64; 2]> {
     const RADIUS: i32 = 12;
     let side = (2 * RADIUS + 1) as usize;
@@ -533,14 +577,22 @@ fn find_exactly(
         });
         Some(brightness(pixel, photo.gain)).filter(|value| value.is_finite())
     };
-    // The square of the first photo, with its slopes.
+    // A square this small stays straight, also if a lens distorts the photo.
+    let middle = expected(place)?;
+    let axis = |x: f64, y: f64| -> Option<[f64; 2]> {
+        let far = f64::from(RADIUS);
+        let end = expected([place[0] + x * far, place[1] + y * far])?;
+        Some([(end[0] - middle[0]) / far, (end[1] - middle[1]) / far])
+    };
+    let (right, down) = (axis(1.0, 0.0)?, axis(0.0, 1.0)?);
+    // The square of the first photo, and where it is in the second.
     let mut wanted = Vec::with_capacity(side * side);
     let mut offsets = Vec::with_capacity(side * side);
     for v in -RADIUS..=RADIUS {
         for u in -RADIUS..=RADIUS {
-            let offset = [f64::from(u), f64::from(v)];
-            wanted.push(read(first, [place[0] + offset[0], place[1] + offset[1]])?);
-            offsets.push(movement.apply([place[0] + offset[0], place[1] + offset[1]]));
+            let (u, v) = (f64::from(u), f64::from(v));
+            wanted.push(read(first, [place[0] + u, place[1] + v])?);
+            offsets.push([0, 1].map(|k| middle[k] + u * right[k] + v * down[k]));
         }
     }
     let mean = |values: &[f32]| values.iter().sum::<f32>() / values.len() as f32;
@@ -585,8 +637,7 @@ fn find_exactly(
             return None;
         }
     }
-    let [x, y] = movement.apply(place);
-    Some([x + shift[0], y + shift[1]])
+    Some([middle[0] + shift[0], middle[1] + shift[1]])
 }
 
 #[cfg(test)]

@@ -14,6 +14,10 @@ pub use moved::LensMove;
 pub(crate) use warp::Warp;
 pub use warp::validate_lens_correction;
 
+/// Stands instead of a lens in photos that consist of others side by side. The lens was corrected already, also if the camera
+/// has only one.
+pub(crate) const PANORAMA_LENS: &str = "Panorama";
+
 /// Shutter speed as cameras display it: a reciprocal below one second,
 /// plain seconds at and above one second.
 pub fn format_shutter_speed(seconds: f32) -> String {
