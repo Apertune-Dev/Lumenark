@@ -3,6 +3,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use chrono::SubsecRound;
 use image::{Rgb, RgbImage};
 use keyring_core::CredentialStore;
 use lumenark_core::{
@@ -198,7 +199,8 @@ impl Setup {
     }
 
     fn gallery(&self) -> Gallery {
-        let now = Utc::now();
+        // Whole seconds, because tests look for the digits of a location in what is sent.
+        let now = Utc::now().trunc_subsecs(0);
         Gallery {
             id: Uuid::new_v4(),
             server: self.connection.server().into(),
