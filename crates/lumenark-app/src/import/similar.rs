@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Rect, Vec2, pos2, vec2};
 use lumenark_services::SimilarNewPhoto;
@@ -11,11 +12,11 @@ use lumenark_services::SimilarNewPhoto;
 use crate::app::LumenarkApp;
 use crate::background::Background;
 use crate::import::duplicates::{
-    Choice, FACTS_SPACING, Facts, GAP, Placeholder, Side, StripCell, facts_row, file_size,
-    ui_choice, ui_compared_side, ui_strip,
+    Choice, FACTS_SPACING, Facts, GAP, LocalizedPlaceholder, Side, StripCell, facts_row, file_size,
+    ui_choice, ui_compared_side_localized, ui_strip,
 };
-use crate::import::view::{ImportView, Item, PhotoList};
-use crate::library::view::photo_count;
+use crate::import::view::{ImportView, Item, PhotoList, import_presence};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 
 const UNDECIDED: Color32 = Color32::from_gray(190);
 
@@ -74,14 +75,16 @@ impl PhotoList {
     }
 
     /// What to show on top of a photo with similar ones.
-    pub fn new_badge(&self, index: usize) -> Option<(&'static str, Color32)> {
+    pub fn new_badge(&self, index: usize, localization: &Localizer) -> Option<(String, Color32)> {
         let group = self.group_of(index)?;
         let is_chosen = self.groups[group].chosen.contains(&index);
-        Some(if is_chosen && self.items[index].is_selected {
-            ("Keep both", Choice::KeepBoth.color())
+        let (kind, color) = if is_chosen && self.items[index].is_selected {
+            ("keep-both", Choice::KeepBoth.color())
         } else {
-            ("Similar new photo", Color32::WHITE)
-        })
+            ("similar-new", Color32::WHITE)
+        };
+        let args = MessageArgs::new().with("kind", kind);
+        Some((localization.format(MessageId::ImportBadge, &args), color))
     }
 
     /// Everything to decide about, in its order.
@@ -189,24 +192,32 @@ impl PhotoList {
     }
 
     /// How many photos of all groups have which choice.
-    fn new_counts_text(&self) -> String {
+    fn new_counts_text(&self, localization: &Localizer) -> String {
         let mut counts = HashMap::new();
         for photo in self.to_compare() {
-            *counts
-                .entry(choice_name(self.new_choice(photo)))
-                .or_insert(0) += 1;
+            *counts.entry(self.new_choice(photo)).or_insert(0) += 1;
         }
-        let names = [Some(Choice::Skip), Some(Choice::KeepBoth), None].map(choice_name);
-        let parts = names.into_iter().filter_map(|name| {
-            let count = counts.get(name)?;
-            Some(format!("{name}: {count}"))
-        });
-        parts.collect::<Vec<_>>().join(" · ")
+        let count = |choice| counts.get(&choice).copied().unwrap_or(0);
+        let (skip, keep_both, undecided) = (
+            count(Some(Choice::Skip)),
+            count(Some(Choice::KeepBoth)),
+            count(None),
+        );
+        let args = MessageArgs::new()
+            .with("skip", skip)
+            .with("keep-both", keep_both)
+            .with("undecided", undecided)
+            .with("skip-kind", import_presence(skip))
+            .with("keep-both-kind", import_presence(keep_both))
+            .with("undecided-kind", import_presence(undecided));
+        localization.format(MessageId::ImportNewCounts, &args)
     }
 }
 
-fn choice_name(choice: Option<Choice>) -> &'static str {
-    choice.map_or("Undecided", Choice::name)
+fn choice_name(choice: Option<Choice>, localization: &Localizer) -> String {
+    let key = choice.map_or("undecided", Choice::key);
+    let args = MessageArgs::new().with("choice", key);
+    localization.format(MessageId::ImportChoiceName, &args)
 }
 
 /// The photos that the user compares.
@@ -285,6 +296,8 @@ impl LumenarkApp {
         view: &mut ImportView,
         review: &mut NewReview,
     ) -> bool {
+        let localization = Arc::clone(&self.localization);
+        let localization = localization.as_ref();
         let all = view.photos.to_compare();
         let Some(position) = all.iter().position(|photo| *photo == review.shown) else {
             return false;
@@ -297,47 +310,59 @@ impl LumenarkApp {
         egui::Panel::top("new_review_top").show(ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                let help = "Back to all photos (Esc)";
-                stays = !ui.button("All photos").on_hover_text(help).clicked();
+                let help = localization.text(MessageId::ImportBackToAllPhotosHint);
+                stays = !ui
+                    .button(localization.text(MessageId::ImportAllPhotos))
+                    .on_hover_text(help)
+                    .clicked();
                 ui.separator();
                 for (name, help, target) in [
-                    ("⏴", "Previous photo (left arrow key)", previous),
-                    ("⏵", "Next photo (right arrow key)", following),
+                    ("⏴", MessageId::ImportPreviousPhotoHint, previous),
+                    ("⏵", MessageId::ImportNextPhotoHint, following),
                 ] {
                     let button = ui.add_enabled(target.is_some(), egui::Button::new(name));
-                    if button.on_hover_text(help).clicked() {
+                    if button.on_hover_text(localization.text(help)).clicked() {
                         next = target;
                     }
                 }
-                ui.label(group_text(&all, before.0));
+                ui.label(group_text(&all, before.0, localization));
                 ui.separator();
                 let photos = &view.photos;
                 let kept = (before.0, photos.groups[before.0].kept);
                 let is_same = [before, kept].map(|photo| photos.has_same_content(photo));
                 // Files with the same content could be of two kinds in one group.
                 let is_same = is_same == [true; 2] && photos.groups[before.0].photos.len() == 2;
-                ui.strong(if is_same {
-                    "The files are identical. Only one of them is imported unless you keep both"
+                ui.strong(localization.text(if is_same {
+                    MessageId::ImportNewReviewIdentical
                 } else {
-                    "They look similar. This can be a copy, or another photo of the same subject"
-                });
+                    MessageId::ImportNewReviewSimilar
+                }));
             });
             ui.add_space(4.0);
         });
         egui::Panel::bottom("new_review_bottom").show(ui, |ui| {
             ui.add_space(6.0);
-            let swapped = ui_new_choices(ui, &mut view.photos, before);
+            let swapped = ui_new_choices(ui, &mut view.photos, before, localization);
             ui.add_space(6.0);
             let photos = &view.photos;
             let (group, kept) = (before.0, photos.groups[before.0].kept);
             let members = photos.members(group);
             let badge = |index| {
                 if index == kept {
-                    return StripCell::new("Stays", Color32::WHITE, true);
+                    let args = MessageArgs::new().with("kind", "stays");
+                    return StripCell::new(
+                        localization.format(MessageId::ImportBadge, &args),
+                        Color32::WHITE,
+                        true,
+                    );
                 }
                 let choice = photos.new_choice((group, index));
                 let color = choice.map_or(UNDECIDED, Choice::color);
-                StripCell::new(choice_name(choice), color, choice != Some(Choice::Skip))
+                StripCell::new(
+                    choice_name(choice, localization),
+                    color,
+                    choice != Some(Choice::Skip),
+                )
             };
             let scrolls = std::mem::take(&mut review.scrolls);
             let id = "new_review_photos";
@@ -382,12 +407,19 @@ impl LumenarkApp {
 
     /// Render the photo that stays next to another one of the group.
     fn ui_new_sides(&mut self, ui: &mut egui::Ui, view: &ImportView, review: &mut NewReview) {
+        let localization = Arc::clone(&self.localization);
+        let localization = localization.as_ref();
         let (group, other) = review.shown;
         let kept = &view.photos.items[view.photos.groups[group].kept];
         let other = &view.photos.items[other];
         for (side, item) in [(&mut review.kept, kept), (&mut review.other, other)] {
             let start = |path| Background::start(ui.ctx(), self.loading_work(path));
-            side.load(&(item.candidate.path.clone(), None), None, start);
+            side.load_localized(
+                &(item.candidate.path.clone(), None),
+                None,
+                start,
+                localization,
+            );
         }
 
         let area = ui.available_rect_before_wrap();
@@ -396,11 +428,16 @@ impl LumenarkApp {
         let right = Rect::from_min_max(pos2(middle + GAP, area.top()), area.max);
         let facts_height = 6.0 * (facts_row(ui) + FACTS_SPACING) + GAP;
         let height = (area.height() - facts_height).max(80.0);
-        let facts = [facts(kept, &review.kept), facts(other, &review.other)];
+        let facts = [
+            facts(kept, &review.kept, localization),
+            facts(other, &review.other, localization),
+        ];
+        // Permanent legacy scope salts, independent of the localized titles.
         let sides = [
             (
                 left,
                 "Stays",
+                "stays",
                 kept,
                 &mut review.kept,
                 &mut self.preview_before,
@@ -408,74 +445,95 @@ impl LumenarkApp {
             (
                 right,
                 "Similar",
+                "similar",
                 other,
                 &mut review.other,
                 &mut self.compare_preview,
             ),
         ];
-        for (index, (area, title, item, side, preview)) in sides.into_iter().enumerate() {
-            let placeholder = Placeholder {
-                title,
+        for (index, (area, legacy_id, side_key, item, side, preview)) in
+            sides.into_iter().enumerate()
+        {
+            let args = MessageArgs::new().with("side", side_key);
+            let placeholder = LocalizedPlaceholder {
+                id: legacy_id,
+                title: localization.format(MessageId::ImportReviewTitle, &args),
                 texture: item.texture.as_ref(),
-                note: "",
+                note: String::new(),
             };
             let photo = Rect::from_min_size(area.min, vec2(area.width(), height));
-            ui_compared_side(ui, photo, side, preview, &self.renderer, &placeholder);
+            ui_compared_side_localized(
+                ui,
+                photo,
+                side,
+                preview,
+                &self.renderer,
+                &placeholder,
+                localization,
+            );
             let below = area.with_min_y(photo.bottom() + GAP);
             ui.scope_builder(egui::UiBuilder::new().max_rect(below), |ui| {
                 let id = ["new_kept_facts", "new_similar_facts"][index];
-                facts[index].ui(ui, id, &facts[1 - index]);
+                facts[index].ui_localized(ui, id, &facts[1 - index], localization);
             });
         }
         review.synchronize();
     }
 }
 
-fn facts(item: &Item, side: &Side) -> Facts {
+fn facts(item: &Item, side: &Side, localization: &Localizer) -> Facts {
     let path = &item.candidate.path;
     let session = side
         .session()
         .map(lumenark_services::ImageSession::image_ref);
     // The previous photo is still there while the next one loads.
     let image = session.filter(|image| image.path == *path);
-    Facts::new(image, path, file_size(path), "As it is imported".into())
+    Facts::new(
+        image,
+        path,
+        file_size(path),
+        localization.text(MessageId::ImportEditsAsImported),
+    )
 }
 
 /// Which of the groups this is, for example "Group 2 of 3, 4 photos".
-fn group_text(all: &[Position], group: usize) -> String {
+fn group_text(all: &[Position], group: usize, localization: &Localizer) -> String {
     let mut groups: Vec<_> = all.iter().map(|photo| photo.0).collect();
     let count = groups.iter().filter(|other| **other == group).count() + 1;
     groups.dedup();
     let number = groups.iter().position(|other| *other == group);
-    format!(
-        "Group {} of {}, {}",
-        number.unwrap_or(0) + 1,
-        groups.len(),
-        photo_count(count)
-    )
+    let args = MessageArgs::new()
+        .with("number", number.unwrap_or(0) + 1)
+        .with("total", groups.len())
+        .with("count", count);
+    localization.format(MessageId::ImportGroupText, &args)
 }
 
 /// Render the choices for a photo. Returns the photo to show if the user swapped them.
-fn ui_new_choices(ui: &mut egui::Ui, photos: &mut PhotoList, shown: Position) -> Option<Position> {
+fn ui_new_choices(
+    ui: &mut egui::Ui,
+    photos: &mut PhotoList,
+    shown: Position,
+    localization: &Localizer,
+) -> Option<Position> {
     let chosen = photos.new_choice(shown);
     let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     ui.horizontal(|ui| {
         for (choice, description, hint) in [
             (
                 Choice::Skip,
-                "Do not import the photo on the right",
-                "The file stays where it is. Key 1",
+                MessageId::ImportNewSkipDescription,
+                MessageId::ImportNewSkipHint,
             ),
             (
                 Choice::KeepBoth,
-                "Import both, and do not find them together again",
-                "Photos without a choice are imported as well, but the Library finds them again. \
-                 Key 3",
+                MessageId::ImportNewKeepBothDescription,
+                MessageId::ImportNewKeepBothHint,
             ),
         ] {
-            let texts = [choice.name(), description];
+            let texts = [choice.name(localization), localization.text(description)];
             let response = ui_choice(ui, width, texts, chosen == Some(choice), true);
-            if response.on_hover_text(hint).clicked() {
+            if response.on_hover_text(localization.text(hint)).clicked() {
                 photos.choose_new(shown, choice);
             }
         }
@@ -483,21 +541,27 @@ fn ui_new_choices(ui: &mut egui::Ui, photos: &mut PhotoList, shown: Position) ->
     let mut swapped = None;
     ui.horizontal(|ui| {
         let (group, index) = shown;
-        let hint = "Compare the others of this group with the photo on the right instead. Your \
-                    choices about them stay";
-        let button = ui.button("Swap: keep the right photo");
-        if button.on_hover_text(hint).clicked() {
+        let button = ui.button(localization.text(MessageId::ImportSwapButton));
+        if button
+            .on_hover_text(localization.text(MessageId::ImportSwapHint))
+            .clicked()
+        {
             let previous = photos.groups[group].kept;
             photos.keep_new(group, index);
             swapped = Some((group, previous));
         }
-        let hint = "Keep all photos of this group that you did not decide about. Key 4";
         let has_undecided = !photos.undecided(group).is_empty();
-        let button = ui.add_enabled(has_undecided, egui::Button::new("Keep the others"));
-        if button.on_hover_text(hint).clicked() {
+        let button = ui.add_enabled(
+            has_undecided,
+            egui::Button::new(localization.text(MessageId::ImportKeepOthersButton)),
+        );
+        if button
+            .on_hover_text(localization.text(MessageId::ImportKeepOthersHint))
+            .clicked()
+        {
             photos.keep_undecided(group);
         }
-        ui.weak(photos.new_counts_text());
+        ui.weak(photos.new_counts_text(localization));
     });
     swapped
 }
@@ -554,7 +618,7 @@ mod tests {
         let together: Vec<Vec<PathBuf>> = vec![vec!["0".into(), "5".into()]];
         assert_eq!(list.kept_together(), together);
         assert_eq!(
-            list.new_counts_text(),
+            list.new_counts_text(&Localizer::bootstrap()),
             "Skip: 1 · Keep both: 1 · Undecided: 1"
         );
 
@@ -611,6 +675,18 @@ mod tests {
         list.show_format(Some(ImageFormat::Jpeg));
         assert_eq!(list.to_compare(), [(0, 0), (1, 4)]);
         assert!(list.kept_together().is_empty());
-        assert_eq!(group_text(&list.to_compare(), 1), "Group 2 of 2, 2 photos");
+        assert_eq!(
+            group_text(&list.to_compare(), 1, &Localizer::bootstrap()),
+            "Group 2 of 2, 2 photos"
+        );
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new()
+            .with("number", 1_usize)
+            .with("total", 1_usize)
+            .with("count", 1_usize);
+        assert_eq!(
+            localization.format(MessageId::ImportGroupText, &args),
+            "Group 1 of 1, 1 photo"
+        );
     }
 }

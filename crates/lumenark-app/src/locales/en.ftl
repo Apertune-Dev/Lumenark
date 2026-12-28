@@ -57,6 +57,19 @@ status-photo-count = { $count ->
     [one] { $count } photo
    *[other] { $count } photos
 }
+# Temporary shared count messages; the parent integration deduplicates these
+# with the Library increment.
+status-video-count = { $count ->
+    [one] { $count } video
+   *[other] { $count } videos
+}
+status-photo-and-video-count = { $photos ->
+    [one] { $photos } photo
+   *[other] { $photos } photos
+} and { $videos ->
+    [one] { $videos } video
+   *[other] { $videos } videos
+}
 status-video-opened = The video is open in the default player
 error-video-play = Failed to play the video: { $technical-details }
 error-thumbnail-create = Failed to create thumbnail: { $technical-details }
@@ -411,3 +424,281 @@ import-report-hint = List the files with problems
 import-action-remove = Remove
 import-remove-hint = Forget this import. Photos stay in the library
 import-wait-finished = Wait until the current import is finished
+
+# Import source, folder, filter, and file choices. Paths, camera names, and
+# format names are values and are not translated.
+import-none = None
+import-button = Import { $files-kind ->
+    [photos] { $photos ->
+    [one] { $photos } photo
+   *[other] { $photos } photos
+}
+    [videos] { $videos ->
+    [one] { $videos } video
+   *[other] { $videos } videos
+}
+   *[both] { $photos ->
+    [one] { $photos } photo
+   *[other] { $photos } photos
+} and { $videos ->
+    [one] { $videos } video
+   *[other] { $videos } videos
+}
+}{ $skipped-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }skip { $skipped }
+}
+import-folder-in-library = Folder in the library
+import-create-folder-inside = Create a new folder in it
+import-create-folder = Create a new folder
+import-folder-name-hint = Name of the folder
+import-missing-select-photos = Select the photos to import first
+import-missing-destination = Choose the folder for the photos first
+import-missing-folder-name = Enter a name for the new folder first
+import-from = From
+import-folder-with-photos = Folder with photos
+import-memory-card = Memory card: { $name }
+import-camera = Camera: { $name }
+import-looking-for-devices = Looking for cameras and memory cards…
+import-no-devices = No camera or memory card is connected.
+import-search-again = Search again
+import-include-subfolders = Include subfolders
+import-create-source-folders = Create the folders of the source
+import-only-new-photos = Only new photos
+import-only-show-new-photos = Only show new photos
+import-all-formats = All formats
+import-select-all = Select all
+import-select-none = Select none
+import-photo-size-hint = Size of the photos
+import-compare-library = Compare { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} with the library…
+import-compare-library-hint = The library may have these photos already. Choose whether to skip them, to replace the photo in the library, or to keep both
+import-compare-new = Compare { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} with each other…
+import-compare-new-hint = These new photos look similar, like copies or photos of a burst. Choose which ones to import
+import-filter-shown = { $shown } of { $all } shown, { $selected } selected
+import-comparing-library = Comparing with the library: { $checked } of { $all }
+import-looking-similar = Looking for similar photos: { $count } left
+import-library-not-compared = { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} of the library not compared yet
+import-unsupported-count = In other formats: { $count }
+import-unreadable-folders = Folders that could not be read: { $count }
+import-not-read = Not read
+import-looking-for-photos = Looking for photos…
+import-choose-source = Choose a camera or a folder with photos.
+import-no-photos = There are no photos here.
+import-no-filter-match = No photo matches the filter.
+import-compare-with-library = Compare with the library
+import-compare-with-similar-new = Compare with similar new photos
+import-compare-with-similar-new-ellipsis = Compare with similar new photos…
+import-compare-with-library-ellipsis = Compare with the library…
+import-choose = Choose…
+import-combine-raw-jpeg = Combine RAW and JPEG
+import-combine-raw-jpeg-hint = A RAW and a JPEG or HEIC file with the same name in the same folder become one photo. Lumenark edits the RAW file and keeps the other one with it
+import-include-videos = Include videos
+import-include-videos-hint = Videos get ratings, keywords, and folders like photos. They open in the default player of the system
+import-look-for-similar = Look for similar photos
+import-look-for-similar-hint = Compares how new photos look with those of the library, for example to find smaller copies. This reads each photo completely, so it takes longer. Similar photos are imported unless you decide otherwise
+import-similar-library-hint = Similar photos are only found if the library was compared before. Use “Find similar photos…” in the Library for that
+import-similar-disabled-camera = Not for cameras, because their previews are too small
+import-leave-files = Leave them where they are
+import-camera-copy-disabled-hint = Photos on a camera or memory card must be copied, because it will not always be connected
+import-copy-to-folder = Copy them to a folder
+import-source-stays = The source stays as it is
+import-move-to-folder = Move them to a folder
+import-move-hint = Each photo is deleted from the source after checking its copy
+import-destination-folder = Folder for the photos
+import-by-date = Use subfolders for year, month, and day
+import-back-to-library-hint = Back to the library (Esc)
+import-folder-missing = This folder does not exist: { $path }
+
+# New-photo presets, edits, keywords, and metadata. Preset and template names
+# are user values and remain verbatim.
+import-new-photos = New photos
+import-preset = Preset
+import-edits = Edits
+import-keywords = Keywords
+import-keywords-example-hint = Client X, Places/Italy
+import-keywords-separator-hint = Separated by commas. A / puts a keyword into another one
+import-metadata = Metadata
+import-template-deleted = A template that was deleted
+import-custom-template-hint = Fills in custom fields that the photos have no value for
+import-same-as-previous = Same as the previous photo
+import-previous-edits-hint = Its adjustments, without layers, repairs, and the crop
+import-no-develop-presets = Save presets in Develop to choose them here
+import-only-watched-folder = Only for a watched folder
+import-delete = Delete
+import-delete-preset-hint = The library does not change
+import-save-ellipsis = Save…
+import-save-preset-hint = Save the choices below to use them again
+import-preset-name-hint = Preset name
+import-action-save = Save
+import-action-replace = Replace
+import-save-presets-error = Failed to save presets: { $technical-details }
+import-edits-as-imported = As it is imported
+import-edits-from-library = Those of the photo in the library
+
+# Duplicate and similar-photo review. The select keys are stable app values;
+# filenames, paths, ratings, and other photo values remain verbatim.
+import-choice-name = { $choice ->
+    [skip] Skip
+    [replace] Replace
+    [keep-both] Keep both
+   *[undecided] Undecided
+}
+import-choice-description = { $choice ->
+    [skip] Keep only the photo in the library
+    [replace] Use the new file, with the edits and rating of the library
+   *[keep-both] Import the new file as another photo
+}
+import-badge = { $kind ->
+    [replaces] Replaces
+    [keep-both] Keep both
+    [in-library] In library
+    [same-shot] Same shot in library
+    [similar-in-library] Similar in library
+    [similar-new] Similar new photo
+    [stays] Stays
+   *[similar] Similar
+}
+import-review-title = { $side ->
+    [new-file] New file
+    [in-library] In the library
+    [stays] Stays
+   *[similar] Similar
+}
+import-facts-label = { $field ->
+    [name] Name
+    [pixels] Pixels
+    [file-size] File size
+    [taken] Taken
+    [folder] Folder
+   *[edits] Edits
+}
+import-edits-text = { $state ->
+    [edited] Edited
+   *[not-edited] Not edited
+}{ $rating-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $rating }
+}{ $variant-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }virtual copy { $variant }
+}
+import-loading = Loading…
+import-only-small-preview = Only the small preview, until it is imported
+import-all-photos = All photos
+import-back-to-all-photos-hint = Back to all photos (Esc)
+import-previous-photo-hint = Previous photo (left arrow key)
+import-next-photo-hint = Next photo (right arrow key)
+import-review-similar-look = Looks similar. It can be a copy, or another photo of the same subject
+import-review-same-shot = Same name and time, but another file
+import-review-camera-same = Same name, size, and time
+import-review-identical = The files are identical
+import-copy-number = Copy { $number }
+import-choice-shortcut-hint = { $choice ->
+    [skip] Key { $number }
+    [replace] The previous file is not deleted. Virtual copies use the new file as well. Key { $number }
+   *[keep-both] The photo in the library does not change. Key { $number }
+}
+import-choice-disabled-hint = The library has this file as the JPEG of a RAW photo, or only one of both is a RAW file. The same edits would not fit
+import-use-choice-for-all = Use “{ $choice ->
+    [skip] Skip
+    [replace] Replace
+   *[keep-both] Keep both
+}” for all { $count } { $kind ->
+    [identical] identical
+   *[matching] matching
+} photos
+import-duplicate-counts = { $skip-kind ->
+    [zero] { "" }
+   *[nonzero] Skip: { $skip }
+}{ $replace-kind ->
+    [zero] { "" }
+   *[nonzero] { $skip-kind ->
+    [zero] { "" }
+   *[nonzero] { " · " }
+}Replace: { $replace }
+}{ $keep-both-kind ->
+    [zero] { "" }
+   *[nonzero] { $skip-kind ->
+    [zero] { $replace-kind ->
+    [zero] { "" }
+   *[nonzero] { " · " }
+}
+   *[nonzero] { " · " }
+}Keep both: { $keep-both }
+}
+import-new-counts = { $skip-kind ->
+    [zero] { "" }
+   *[nonzero] Skip: { $skip }
+}{ $keep-both-kind ->
+    [zero] { "" }
+   *[nonzero] { $skip-kind ->
+    [zero] { "" }
+   *[nonzero] { " · " }
+}Keep both: { $keep-both }
+}{ $undecided-kind ->
+    [zero] { "" }
+   *[nonzero] { $skip-kind ->
+    [zero] { $keep-both-kind ->
+    [zero] { "" }
+   *[nonzero] { " · " }
+}
+   *[nonzero] { " · " }
+}Undecided: { $undecided }
+}
+import-group-text = Group { $number } of { $total }, { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+import-new-review-identical = The files are identical. Only one of them is imported unless you keep both
+import-new-review-similar = They look similar. This can be a copy, or another photo of the same subject
+import-new-skip-description = Do not import the photo on the right
+import-new-skip-hint = The file stays where it is. Key 1
+import-new-keep-both-description = Import both, and do not find them together again
+import-new-keep-both-hint = Photos without a choice are imported as well, but the Library finds them again. Key 3
+import-swap-hint = Compare the others of this group with the photo on the right instead. Your choices about them stay
+import-swap-button = Swap: keep the right photo
+import-keep-others-hint = Keep all photos of this group that you did not decide about. Key 4
+import-keep-others-button = Keep the others
+
+# Watched-folder dialog, settings, progress, and statuses. Folder names and
+# paths are values; raw diagnostics stay identified as technical details.
+import-watch-folder-with-new-photos = Folder with new photos
+import-watch-combine-hint = The RAW and the JPEG file of a shot become one photo
+import-watch-show-each-large = Show each new photo large
+import-watch-description = New photos in this folder are imported at once. Choose the folder where the software of your camera saves its photos.
+import-watch-folder-to-watch = Folder to watch
+import-watch-import-existing = Import the photos that are there already
+import-watch-missing-folder = Choose the folder to watch first
+import-watch-title = Watch a folder
+import-watch-start = Start watching
+import-watching = Watching { $folder }
+import-watch-session-ended = The session has ended: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} added
+import-watch-stopped = Stopped watching the folder: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} added
+import-watch-internal-error = Stopped watching the folder: there was an internal error
+import-watch-new-photos = New photos: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+import-watch-stop = Stop watching
+import-watch-show-new-photos = Show new photos
+import-watch-show-new-photos-hint = Show each new photo large while the Library is open
+import-watch-not-imported = { $count } not imported
+import-watch-retry-hint = Tried again automatically
+import-watch-unavailable = Watched folder not available
+import-watch-session-count = { $name }: { $count } new
+import-watch-folder-count = Watching { $name }: { $count } new
