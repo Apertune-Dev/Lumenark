@@ -293,3 +293,113 @@ error-print = Printing failed: { $technical-details }
 closing-print-title = A print is still being prepared
 closing-print-waiting = Lumenark closes after the print
 closing-print-hint = If you stop now, nothing is printed or saved.
+# Import progress, reports, generated summaries, and history. Counts, paths,
+# property names, product names, and raw diagnostics are values. The optional
+# sections of import-summary live in this one complete message so translators
+# control the whole sentence and its ordering.
+import-summary = { $state ->
+    [pending] Import not started
+    [running] Import running
+    [interrupted] Import interrupted
+    [failed] Import failed
+    [cancelled] Import stopped
+   *[completed] Import finished
+}: { $added } added{ $combined-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $combined } JPEG combined with RAW
+}{ $duplicates-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $duplicates } already in the library
+}{ $found-again-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $found-again } found again
+}{ $replaced-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $replaced } replaced
+}{ $with-sidecar-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $with-sidecar } with an XMP sidecar
+}{ $unsupported-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $unsupported } in other formats skipped
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $failed } failed
+}{ $not-removed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $not-removed } not removed from the source
+}{ $developed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $developed } with foreign develop mappings
+}{ $left-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $left } left
+}
+import-report-title = Import report
+import-report-not-imported = Not imported
+import-report-not-removed = Imported, but still on the camera or card
+import-report-failed-sidecars = Imported without their XMP sidecar
+import-report-comment-issues = Imported without comments (standard metadata was kept)
+import-report-foreign-edits-title = Edits of other applications were found
+import-report-foreign-edits-description = Supported global fields are imported when possible. Foreign XMP stays in the files.
+import-report-foreign-edit-count = { $name }: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+import-report-develop-title = Foreign develop compatibility
+import-report-develop-summary = { $image } — { $source } (mapping v{ $mapping-version }, process { $process-kind ->
+    [version] { $process }
+    [assumed-2012] assumed Process 2012
+   *[unknown] unknown
+})
+import-report-develop-counts = { $mapped } mapped, { $changed } changed; { $applied ->
+    [applied] applied
+   *[not-applied] not applied
+}
+develop-field-issue = { $property }: { $kind ->
+    [invalid-value] invalid value
+    [out-of-range] outside the supported range
+    [duplicate-property] duplicate property
+    [unsupported-process-version] unsupported process version
+    [missing-process-version] process version is missing
+    [conflicting-settings] conflicting settings
+    [native-graph-present] native Lumenark edit graph takes precedence
+    [catalog-conflict] catalog edits require explicit confirmation
+   *[unsupported-field] unsupported develop field
+}{ $value-kind ->
+    [zero] { "" }
+   *[nonzero] { " (" }{ $value }{ ")" }
+}
+technical-details = Technical details: { $technical-details }
+status-importing-photos = Importing photos…
+status-import-stopping = Stopping…
+import-action-stop = Stop import
+import-progress = { $done } of { $total }
+error-import-not-finished = The import is not finished: { $technical-details }
+error-import-history-read = Failed to read the last imports: { $technical-details }
+error-import-history = Failed to update the import history: { $technical-details }
+import-interrupted = An import was interrupted
+import-left-to-import = { $count ->
+    [one] { $count } photo left to import
+   *[other] { $count } photos left to import
+}
+import-action-show = Show
+import-action-continue = Continue
+import-action-continue-import = Continue import
+import-continue-hint = Import the rest with the same choices
+import-interrupted-count = { $count ->
+    [one] { $count } import was interrupted
+   *[other] { $count } imports were interrupted
+}
+import-history-title = Import history
+import-history-preserved = Photos stay in the library if you remove an import from this list.
+import-history-empty = No imports yet
+import-history-running = Importing now. The status bar shows the progress
+import-history-unreadable = These cannot be read
+import-action-retry-failed = Try failed files again
+import-retry-hint = Import the failed files again, for example after you made space on the disk
+import-action-show-report = Show report
+import-report-hint = List the files with problems
+import-action-remove = Remove
+import-remove-hint = Forget this import. Photos stay in the library
+import-wait-finished = Wait until the current import is finished

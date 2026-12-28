@@ -6,11 +6,12 @@ use lumenark_services::{
     FailedFile, ImportJobState, ImportJobStore, LoadedImportJobs, ServiceError, StoredImportJob,
 };
 
-use crate::app::LumenarkApp;
+use crate::app::{LumenarkApp, service_error_message};
 use crate::backup_window::local_time;
 use crate::import::{job_summary, ui_files};
-use crate::library::view::photo_count;
-use crate::localization::StatusMessage;
+use crate::localization::{
+    Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage, TECHNICAL_DETAILS,
+};
 use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -29,15 +30,17 @@ pub(crate) struct ImportHistory {
     is_open: bool,
     /// The user saw that an import was interrupted.
     is_seen: bool,
-    /// Why the last action did not work.
-    problem: Option<String>,
+    /// Why the last action did not work, retained for re-rendering.
+    problem: Option<StatusMessage>,
 }
 
 /// An import, with texts that would take too long to create for every frame.
 struct Entry {
     job: StoredImportJob,
     source: String,
-    summary: String,
+    summary: OwnedMessageArgs,
+    rendered_summary: String,
+    summary_language: String,
     has_failed_files: bool,
 }
 
@@ -46,9 +49,21 @@ impl Entry {
         Self {
             source: job.options.source.to_string(),
             summary: job_summary(&job),
+            rendered_summary: String::new(),
+            summary_language: String::new(),
             has_failed_files: job.has_failed_files(),
             job,
         }
+    }
+
+    /// Render the owned summary again only when the active language changes.
+    fn summary(&mut self, localization: &Localizer) -> &str {
+        if self.summary_language != localization.active_tag() {
+            self.rendered_summary =
+                localization.format(MessageId::ImportSummary, &self.summary.as_args());
+            self.summary_language = localization.active_tag().to_string();
+        }
+        &self.rendered_summary
     }
 
     /// Whether the user probably wants to continue it.
@@ -81,6 +96,13 @@ impl ImportHistory {
     /// Read the imports again before they are shown.
     pub fn reload(&mut self) {
         self.entries = None;
+    }
+
+    /// Re-render a visible action problem after the active catalog changes.
+    pub(super) fn reload_localization(&mut self, localization: &Localizer) {
+        if let Some(problem) = &mut self.problem {
+            problem.reload(localization);
+        }
     }
 
     pub fn open(&mut self) {
@@ -142,7 +164,7 @@ impl LumenarkApp {
     pub(crate) fn show_import_jobs(&mut self, result: Result<LoadedImportJobs, TaskError>) {
         self.import.history.is_loading = false;
         let loaded = result.unwrap_or_else(|e| {
-            self.show_error("Failed to read the last imports", e.as_ref());
+            self.show_message_error(MessageId::ErrorImportHistoryRead, e.as_ref());
             LoadedImportJobs::default()
         });
         self.import.history.show(loaded);
@@ -153,26 +175,33 @@ impl LumenarkApp {
         if self.import.is_running() || self.import.is_choosing() {
             return;
         }
+        let localization = &self.localization;
         let mut entries = self.import.history.left_over();
         let Some(entry) = entries.next() else {
             return;
         };
         let (id, others) = (entry.job.id, entries.count());
         let text = match entry.job.progress() {
-            (_, 0) => "An import was interrupted".to_string(),
-            (done, total) => format!("{} left to import", photo_count(total - done)),
+            (_, 0) => localization.text(MessageId::ImportInterrupted),
+            (done, total) => {
+                let args = MessageArgs::new().with("count", total - done);
+                localization.format(MessageId::ImportLeftToImport, &args)
+            }
         };
         let source = entry.source.clone();
-        let shows = ui.small_button("Show").clicked();
+        let shows = ui
+            .small_button(localization.text(MessageId::ImportActionShow))
+            .clicked();
         let continues = others == 0
             && ui
-                .small_button("Continue import")
-                .on_hover_text("Import the rest with the same choices")
+                .small_button(localization.text(MessageId::ImportActionContinueImport))
+                .on_hover_text(localization.text(MessageId::ImportContinueHint))
                 .clicked();
         if others == 0 {
             ui.label(text).on_hover_text(source);
         } else {
-            ui.label(format!("{} imports were interrupted", others + 1));
+            let args = MessageArgs::new().with("count", others + 1);
+            ui.label(localization.format(MessageId::ImportInterruptedCount, &args));
         }
         if shows {
             self.import.history.open();
@@ -188,20 +217,21 @@ impl LumenarkApp {
         }
         let is_running = self.import.is_running();
         let can_start = !is_running && !self.import.is_choosing() && self.catalog.is_some();
-        let history = &self.import.history;
+        let localization = &self.localization;
+        let history = &mut self.import.history;
         let (mut is_open, mut action) = (true, None);
-        let window = egui::Window::new("Import history")
+        let window = egui::Window::new(localization.text(MessageId::ImportHistoryTitle))
             .open(&mut is_open)
             .collapsible(false)
             .default_width(520.0);
         centered(window, ctx).show(ctx, |ui| {
-            ui.weak("Photos stay in the library if you remove an import from this list.");
+            ui.weak(localization.text(MessageId::ImportHistoryPreserved));
             if let Some(problem) = &history.problem {
                 ui.add_space(4.0);
-                ui.colored_label(ui.visuals().error_fg_color, problem);
+                ui.colored_label(ui.visuals().error_fg_color, problem.text());
             }
             ui.separator();
-            let Some(entries) = &history.entries else {
+            let Some(entries) = &mut history.entries else {
                 ui.spinner();
                 return;
             };
@@ -210,21 +240,22 @@ impl LumenarkApp {
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     if entries.is_empty() && history.unreadable.is_empty() {
-                        ui.label("No imports yet");
+                        ui.label(localization.text(MessageId::ImportHistoryEmpty));
                     }
-                    for entry in entries {
+                    for entry in entries.iter_mut() {
                         if history.running == Some(entry.job.id) {
                             ui_title(ui, entry);
-                            ui.label("Importing now. The status bar shows the progress");
+                            ui.label(localization.text(MessageId::ImportHistoryRunning));
                             ui.separator();
                             continue;
                         }
                         ui.push_id(entry.job.id, |ui| {
-                            action = ui_entry(ui, entry, can_start).or(action.take());
+                            action = ui_entry(ui, entry, can_start, localization).or(action.take());
                         });
                         ui.separator();
                     }
-                    ui_files(ui, "These cannot be read", &history.unreadable);
+                    let title = localization.text(MessageId::ImportHistoryUnreadable);
+                    ui_files(ui, &title, &history.unreadable);
                 });
         });
         self.import.history.is_open = is_open;
@@ -255,8 +286,12 @@ impl LumenarkApp {
                 let entry = entries.into_iter().find(|entry| entry.job.id == id);
                 let report = entry.map(|entry| (entry.summary.clone(), entry.job.report()));
                 if let Some((summary, report)) = report {
-                    // Import-job summaries remain legacy until that area is migrated.
-                    let summary = StatusMessage::legacy(&self.localization, summary, false);
+                    let summary = StatusMessage::localized(
+                        &self.localization,
+                        MessageId::ImportSummary,
+                        &summary.as_args(),
+                        false,
+                    );
                     self.import.show_report(summary, report);
                 }
                 Ok(())
@@ -266,12 +301,21 @@ impl LumenarkApp {
                 store.remove(id)
             }
         };
-        self.import.history.problem = result.err().map(|e| e.to_string());
+        self.import.history.problem = result.err().map(|e| {
+            let (id, args) = service_error_message(MessageId::ErrorImportHistory, &e);
+            StatusMessage::localized(&self.localization, id, &args.as_args(), true)
+        });
     }
 
     /// Tell the user in the window as well, because the status bar is easy to miss.
     pub(crate) fn show_import_problem(&mut self, problem: String) {
-        self.import.history.problem = Some(problem);
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, problem.as_str());
+        self.import.history.problem = Some(StatusMessage::localized(
+            &self.localization,
+            MessageId::ErrorImportNotFinished,
+            &args,
+            true,
+        ));
     }
 }
 
@@ -284,48 +328,51 @@ fn ui_title(ui: &mut egui::Ui, entry: &Entry) {
     });
 }
 
-fn ui_entry(ui: &mut egui::Ui, entry: &Entry, can_start: bool) -> Option<Action> {
-    let job = &entry.job;
+fn ui_entry(
+    ui: &mut egui::Ui,
+    entry: &mut Entry,
+    can_start: bool,
+    localization: &Localizer,
+) -> Option<Action> {
     let mut action = None;
+    let summary = entry.summary(localization).to_string();
     ui_title(ui, entry);
-    ui.label(&entry.summary);
+    ui.label(summary);
+    let job = &entry.job;
     if let Some(problem) = &job.problem {
-        ui.weak(problem);
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, problem.as_str());
+        ui.weak(localization.format(MessageId::TechnicalDetails, &args));
     }
+    let continue_text = localization.text(MessageId::ImportActionContinue);
+    let continue_hint = localization.text(MessageId::ImportContinueHint);
+    let retry_text = localization.text(MessageId::ImportActionRetryFailed);
+    let retry_hint = localization.text(MessageId::ImportRetryHint);
+    let report_text = localization.text(MessageId::ImportActionShowReport);
+    let report_hint = localization.text(MessageId::ImportReportHint);
+    let remove_text = localization.text(MessageId::ImportActionRemove);
+    let remove_hint = localization.text(MessageId::ImportRemoveHint);
+    let wait = localization.text(MessageId::ImportWaitFinished);
     ui.horizontal(|ui| {
         let mut button = |text: &str, hint: &str, is_enabled: bool| {
             let button = ui.add_enabled(is_enabled, egui::Button::new(text).small());
             button
                 .on_hover_text(hint)
-                .on_disabled_hover_text("Wait until the current import is finished")
+                .on_disabled_hover_text(wait.as_str())
                 .clicked()
         };
-        if entry.can_continue()
-            && button(
-                "Continue",
-                "Import the rest with the same choices",
-                can_start,
-            )
-        {
+        if entry.can_continue() && button(&continue_text, &continue_hint, can_start) {
             action = Some(Action::Continue(job.id));
         }
-        let hint = "Import the failed files again, for example after you made space on the disk";
         if entry.has_failed_files
             && job.state != ImportJobState::Running
-            && button("Try failed files again", hint, can_start)
+            && button(&retry_text, &retry_hint, can_start)
         {
             action = Some(Action::Retry(job.id));
         }
-        if job.progress().0 > 0 && button("Show report", "List the files with problems", true) {
+        if job.progress().0 > 0 && button(&report_text, &report_hint, true) {
             action = Some(Action::ShowReport(job.id));
         }
-        if job.state != ImportJobState::Running
-            && button(
-                "Remove",
-                "Forget this import. Photos stay in the library",
-                true,
-            )
-        {
+        if job.state != ImportJobState::Running && button(&remove_text, &remove_hint, true) {
             action = Some(Action::Remove(job.id));
         }
     });
@@ -384,7 +431,7 @@ mod tests {
         history.show(load(&store).unwrap());
         let left: Vec<_> = history.left_over().map(|entry| entry.job.id).collect();
         assert_eq!(left, [interrupted]);
-        let entries = history.entries.as_ref().unwrap();
+        let entries = history.entries.as_mut().unwrap();
         let states: Vec<_> = entries
             .iter()
             .map(|entry| (entry.job.id, entry.can_continue(), entry.has_failed_files))
@@ -395,8 +442,13 @@ mod tests {
             (interrupted, true, false),
         ];
         assert_eq!(states, expected);
-        assert_eq!(entries[0].summary, "Import finished: 0 added, 1 failed");
-        assert_eq!(entries[1].summary, "Import stopped: 0 added");
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            entries[0].summary(&localization),
+            "Import finished: 0 added, 1 failed"
+        );
+        assert_eq!(entries[0].summary_language, "en");
+        assert_eq!(entries[1].summary(&localization), "Import stopped: 0 added");
 
         // Once the user saw it, the status bar is free for other things.
         history.open();

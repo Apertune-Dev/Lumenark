@@ -155,7 +155,7 @@ fn owned_text_argument(name: &str, value: &str) -> OwnedMessageArgs {
 
 /// The registered message and owned arguments for a service error. Structured
 /// variants are mapped here; other errors retain raw technical details.
-fn service_error_message(
+pub(crate) fn service_error_message(
     fallback: MessageId,
     error: &ServiceError,
 ) -> (MessageId, OwnedMessageArgs) {

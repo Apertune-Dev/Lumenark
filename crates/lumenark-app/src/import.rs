@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use eframe::egui;
 use lumenark_catalog::Catalog;
-use lumenark_core::DevelopImportSummary;
 use lumenark_core::ImageRef;
 use lumenark_core::ImportJobId;
+use lumenark_core::{DevelopImportSummary, DevelopIssueKind};
 use lumenark_services::{
     FailedFile, ImportJobState, ImportProgress, ImportReport, ImportScan, StoredImportJob,
 };
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::LumenarkApp;
 use crate::import::history::ImportHistory;
 use crate::import::view::ImportView;
-use crate::localization::{Localizer, StatusMessage};
+use crate::localization::{Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage};
 use crate::tasks::{TaskError, TaskResult};
 
 pub mod duplicates;
@@ -100,11 +100,12 @@ impl Import {
         self.report = Some((summary, report));
     }
 
-    /// Re-render an open report summary after the active catalog changes.
+    /// Re-render localized reports and history problems after the catalog changes.
     pub fn reload_report(&mut self, localization: &Localizer) {
         if let Some((summary, _)) = &mut self.report {
             summary.reload(localization);
         }
+        self.history.reload_localization(localization);
     }
 
     /// Prepare for the end of the app. Imported photos stay, and the rest can be imported later.
@@ -127,7 +128,7 @@ impl LumenarkApp {
             last_refresh: (ctx.input(|i| i.time), 0),
         });
         self.import.history.start(id);
-        self.show_status("Importing photos…");
+        self.show_message(MessageId::StatusImportingPhotos, &MessageArgs::new());
         progress
     }
 
@@ -162,18 +163,24 @@ impl LumenarkApp {
 
     /// Render the progress in the status bar.
     pub(crate) fn ui_import_progress(&mut self, ui: &mut egui::Ui) {
+        let localization = &self.localization;
         let Some(running) = &mut self.import.running else {
             return;
         };
         let (done, total) = running.progress.files();
         if running.progress.is_cancelled() {
-            ui.label("Stopping…");
-        } else if ui.small_button("Stop import").clicked() {
+            ui.label(localization.text(MessageId::StatusImportStopping));
+        } else if ui
+            .small_button(localization.text(MessageId::ImportActionStop))
+            .clicked()
+        {
             running.progress.cancel();
         }
+        let args = MessageArgs::new().with("done", done).with("total", total);
+        let text = localization.format(MessageId::ImportProgress, &args);
         let bar = egui::ProgressBar::new(done as f32 / total.max(1) as f32)
             .desired_width(160.0)
-            .text(format!("{done} of {total}"));
+            .text(text);
         ui.add(bar);
 
         let now = ui.input(|i| i.time);
@@ -194,16 +201,21 @@ impl LumenarkApp {
         self.show_imported(ctx);
         match result {
             Ok(job) => {
-                self.show_import_result(job_summary(&job), job.report());
+                let summary = job_summary(&job);
+                self.show_import_result(summary.clone(), job.report());
                 if let Some(problem) = &job.problem {
-                    self.show_error(
-                        state_text(job.state),
-                        &std::io::Error::other(problem.clone()),
+                    let mut status = StatusMessage::localized(
+                        &self.localization,
+                        MessageId::ImportSummary,
+                        &summary.as_args(),
+                        true,
                     );
+                    status.push_technical_notice(&self.localization, problem.clone());
+                    self.show_status_message(status);
                 }
             }
             Err(e) => {
-                self.show_error("The import is not finished", e.as_ref());
+                self.show_message_error(MessageId::ErrorImportNotFinished, e.as_ref());
                 self.show_import_problem(e.to_string());
             }
         }
@@ -219,16 +231,21 @@ impl LumenarkApp {
         self.missing_files.check();
     }
 
-    fn show_import_result(&mut self, summary: String, report: ImportReport) {
+    fn show_import_result(&mut self, summary: OwnedMessageArgs, report: ImportReport) {
         let is_complete = report.failed.is_empty()
             && report.not_removed.is_empty()
             && report.failed_sidecars.is_empty()
             && report.comment_issues.is_empty()
             && report.foreign_edits.is_empty()
             && report.develop.iter().all(|result| result.issues.is_empty());
-        let summary = StatusMessage::legacy(&self.localization, summary, false);
-        self.import.report = (!is_complete).then(|| (summary.clone(), report));
-        self.show_status_message(summary);
+        let status = StatusMessage::localized(
+            &self.localization,
+            MessageId::ImportSummary,
+            &summary.as_args(),
+            false,
+        );
+        self.import.report = (!is_complete).then(|| (status.clone(), report));
+        self.show_status_message(status);
     }
 
     /// Open the photo again if it was open before its file was replaced.
@@ -246,13 +263,12 @@ impl LumenarkApp {
 
     /// List the files that had problems.
     pub(crate) fn ui_import_report(&mut self, ctx: &egui::Context) {
+        let localization = &self.localization;
         let Some((summary, report)) = &self.import.report else {
             return;
         };
         let mut is_open = true;
-        // The window title and section bodies remain legacy until the Import
-        // area migration; only the summary descriptor is localized here.
-        egui::Window::new("Import report")
+        egui::Window::new(localization.text(MessageId::ImportReportTitle))
             .open(&mut is_open)
             .collapsible(false)
             .default_width(480.0)
@@ -261,15 +277,16 @@ impl LumenarkApp {
                 egui::ScrollArea::vertical()
                     .max_height(320.0)
                     .show(ui, |ui| {
-                        ui_files(ui, "Not imported", &report.failed);
-                        let title = "Imported, but still on the camera or card";
-                        ui_files(ui, title, &report.not_removed);
-                        let title = "Imported without their XMP sidecar";
-                        ui_files(ui, title, &report.failed_sidecars);
-                        let title = "Imported without comments (standard metadata was kept)";
-                        ui_files(ui, title, &report.comment_issues);
-                        ui_foreign_edits(ui, &report.foreign_edits);
-                        ui_develop_reports(ui, &report.develop);
+                        let title = localization.text(MessageId::ImportReportNotImported);
+                        ui_files(ui, &title, &report.failed);
+                        let title = localization.text(MessageId::ImportReportNotRemoved);
+                        ui_files(ui, &title, &report.not_removed);
+                        let title = localization.text(MessageId::ImportReportFailedSidecars);
+                        ui_files(ui, &title, &report.failed_sidecars);
+                        let title = localization.text(MessageId::ImportReportCommentIssues);
+                        ui_files(ui, &title, &report.comment_issues);
+                        ui_foreign_edits(ui, localization, &report.foreign_edits);
+                        ui_develop_reports(ui, localization, &report.develop);
                     });
             });
         if !is_open {
@@ -290,119 +307,156 @@ pub(crate) fn ui_files(ui: &mut egui::Ui, title: &str, files: &[FailedFile]) {
     }
 }
 
-fn ui_foreign_edits(ui: &mut egui::Ui, edits: &BTreeMap<String, usize>) {
+fn ui_foreign_edits(ui: &mut egui::Ui, localization: &Localizer, edits: &BTreeMap<String, usize>) {
     if edits.is_empty() {
         return;
     }
     ui.add_space(6.0);
-    ui.strong("Edits of other applications were found");
-    ui.weak("Supported global fields are imported when possible. Foreign XMP stays in the files.");
+    ui.strong(localization.text(MessageId::ImportReportForeignEditsTitle));
+    ui.weak(localization.text(MessageId::ImportReportForeignEditsDescription));
     for (name, count) in edits {
-        let plural = if *count == 1 { "" } else { "s" };
-        ui.label(format!("{name}: {count} photo{plural}"));
+        let args = MessageArgs::new()
+            .with("name", name.as_str())
+            .with("count", *count);
+        ui.label(localization.format(MessageId::ImportReportForeignEditCount, &args));
     }
 }
 
-fn ui_develop_reports(ui: &mut egui::Ui, reports: &[DevelopImportSummary]) {
+fn ui_develop_reports(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    reports: &[DevelopImportSummary],
+) {
     if reports.is_empty() {
         return;
     }
     ui.add_space(6.0);
-    ui.strong("Foreign develop compatibility");
+    ui.strong(localization.text(MessageId::ImportReportDevelopTitle));
     for result in reports {
         let provenance = &result.provenance;
-        let process =
-            provenance
-                .process_version
-                .as_deref()
-                .unwrap_or(if provenance.assumed_process_2012 {
-                    "assumed Process 2012"
-                } else {
-                    "unknown"
-                });
-        ui.label(format!(
-            "{} — {} (mapping v{}, process {process})",
-            result.image_id,
-            provenance.source.name(),
-            provenance.mapping_version
-        ));
-        ui.weak(format!(
-            "{} mapped, {} changed; {}",
-            result.mapped,
-            result.changed,
-            if result.applied {
-                "applied"
-            } else {
-                "not applied"
-            }
-        ));
+        let (process_kind, process) = match provenance.process_version.as_deref() {
+            Some(version) => ("version", version),
+            None if provenance.assumed_process_2012 => ("assumed-2012", ""),
+            None => ("unknown", ""),
+        };
+        let image = result.image_id.to_string();
+        let args = MessageArgs::new()
+            .with("image", image.as_str())
+            .with("source", provenance.source.name())
+            .with("mapping-version", u64::from(provenance.mapping_version))
+            .with("process-kind", process_kind)
+            .with("process", process);
+        ui.label(localization.format(MessageId::ImportReportDevelopSummary, &args));
+        let applied = if result.applied {
+            "applied"
+        } else {
+            "not-applied"
+        };
+        let args = MessageArgs::new()
+            .with("mapped", result.mapped)
+            .with("changed", result.changed)
+            .with("applied", applied);
+        ui.weak(localization.format(MessageId::ImportReportDevelopCounts, &args));
         for issue in &result.issues {
             let value = issue.value.as_deref().unwrap_or_default();
-            ui.label(format!(
-                "{}: {}{}",
-                issue.property,
-                issue.kind.message(),
-                if value.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({value})")
-                }
-            ));
+            let value_kind = if value.is_empty() { "zero" } else { "nonzero" };
+            let args = MessageArgs::new()
+                .with("property", issue.property.as_str())
+                .with("kind", develop_issue_key(issue.kind))
+                .with("value", value)
+                .with("value-kind", value_kind);
+            ui.label(localization.format(MessageId::DevelopFieldIssue, &args));
         }
     }
 }
 
-fn state_text(state: ImportJobState) -> &'static str {
+/// Stable select key for a foreign develop issue, independent of its English label.
+fn develop_issue_key(kind: DevelopIssueKind) -> &'static str {
+    match kind {
+        DevelopIssueKind::UnsupportedField => "unsupported-field",
+        DevelopIssueKind::InvalidValue => "invalid-value",
+        DevelopIssueKind::OutOfRange => "out-of-range",
+        DevelopIssueKind::DuplicateProperty => "duplicate-property",
+        DevelopIssueKind::UnsupportedProcessVersion => "unsupported-process-version",
+        DevelopIssueKind::MissingProcessVersion => "missing-process-version",
+        DevelopIssueKind::ConflictingSettings => "conflicting-settings",
+        DevelopIssueKind::NativeGraphPresent => "native-graph-present",
+        DevelopIssueKind::CatalogConflict => "catalog-conflict",
+    }
+}
+
+/// Stable select key for a recorded import state.
+fn state_key(state: ImportJobState) -> &'static str {
     match state {
-        ImportJobState::Pending => "Import not started",
-        ImportJobState::Running => "Import running",
-        ImportJobState::Interrupted => "Import interrupted",
-        ImportJobState::Completed => "Import finished",
-        ImportJobState::Failed => "Import failed",
-        ImportJobState::Cancelled => "Import stopped",
+        ImportJobState::Pending => "pending",
+        ImportJobState::Running => "running",
+        ImportJobState::Interrupted => "interrupted",
+        ImportJobState::Completed => "completed",
+        ImportJobState::Failed => "failed",
+        ImportJobState::Cancelled => "cancelled",
     }
 }
 
-/// What a recorded import did, in all attempts together.
-pub(crate) fn job_summary(job: &StoredImportJob) -> String {
-    let mut text = summary_of(state_text(job.state), &job.report());
-    let (done, total) = job.progress();
-    if done < total {
-        text += &format!(", {} left", total - done);
-    }
-    text
+/// Select key for an optional section of the complete import summary.
+fn presence(count: usize) -> &'static str {
+    if count == 0 { "zero" } else { "nonzero" }
 }
 
-fn summary_of(start: &str, report: &ImportReport) -> String {
-    let mut parts = vec![format!("{} added", report.added)];
-    for (count, text) in [
-        (report.combined, "JPEG combined with RAW"),
-        (report.duplicates, "already in the library"),
-        (report.found_again, "found again"),
-        (report.replaced, "replaced"),
-        (report.with_sidecar, "with an XMP sidecar"),
-        (report.unsupported, "in other formats skipped"),
-        (report.failed.len(), "failed"),
-        (report.not_removed.len(), "not removed from the source"),
-    ] {
-        if count > 0 {
-            parts.push(format!("{count} {text}"));
-        }
-    }
+/// Presentation-neutral arguments for what a recorded import did.
+fn summary_args(
+    state: ImportJobState,
+    done: usize,
+    total: usize,
+    report: &ImportReport,
+) -> MessageArgs<'static> {
     let developed = report
         .develop
         .iter()
         .filter(|result| result.applied)
         .count();
-    if developed > 0 {
-        parts.push(format!("{developed} with foreign develop mappings"));
-    }
-    format!("{start}: {}", parts.join(", "))
+    let failed = report.failed.len();
+    let not_removed = report.not_removed.len();
+    let left = total.saturating_sub(done);
+    MessageArgs::new()
+        .with("state", state_key(state))
+        .with("added", report.added)
+        .with("combined", report.combined)
+        .with("combined-kind", presence(report.combined))
+        .with("duplicates", report.duplicates)
+        .with("duplicates-kind", presence(report.duplicates))
+        .with("found-again", report.found_again)
+        .with("found-again-kind", presence(report.found_again))
+        .with("replaced", report.replaced)
+        .with("replaced-kind", presence(report.replaced))
+        .with("with-sidecar", report.with_sidecar)
+        .with("with-sidecar-kind", presence(report.with_sidecar))
+        .with("unsupported", report.unsupported)
+        .with("unsupported-kind", presence(report.unsupported))
+        .with("failed", failed)
+        .with("failed-kind", presence(failed))
+        .with("not-removed", not_removed)
+        .with("not-removed-kind", presence(not_removed))
+        .with("developed", developed)
+        .with("developed-kind", presence(developed))
+        .with("left", left)
+        .with("left-kind", presence(left))
+}
+
+/// What a recorded import did, in all attempts together, retained for re-rendering.
+pub(crate) fn job_summary(job: &StoredImportJob) -> OwnedMessageArgs {
+    let (done, total) = job.progress();
+    summary_args(job.state, done, total, &job.report()).to_owned()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn render(state: ImportJobState, done: usize, total: usize, report: &ImportReport) -> String {
+        let localization = Localizer::bootstrap();
+        let args = summary_args(state, done, total, report);
+        localization.format(MessageId::ImportSummary, &args)
+    }
 
     #[test]
     fn test_summary() {
@@ -410,10 +464,18 @@ mod tests {
             added: 3,
             ..Default::default()
         };
-        let text = summary_of(state_text(ImportJobState::Completed), &report);
-        assert_eq!(text, "Import finished: 3 added");
+        assert_eq!(
+            render(ImportJobState::Completed, 3, 3, &report),
+            "Import finished: 3 added"
+        );
         report.duplicates = 2;
-        let text = summary_of(state_text(ImportJobState::Cancelled), &report);
-        assert_eq!(text, "Import stopped: 3 added, 2 already in the library");
+        assert_eq!(
+            render(ImportJobState::Cancelled, 3, 3, &report),
+            "Import stopped: 3 added, 2 already in the library"
+        );
+        assert_eq!(
+            render(ImportJobState::Running, 2, 5, &report),
+            "Import running: 3 added, 2 already in the library, 3 left"
+        );
     }
 }
