@@ -6,6 +6,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+# The server is part of the app as `lumenark mcp` (ADR-062). The program of this crate is only for
+# development and tests, so releases do not contain it.
+[package.metadata.dist]
+dist = false
+
 [lints]
 workspace = true
 

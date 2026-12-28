@@ -1,6 +1,6 @@
 # ADR-055: The App and the MCP Server Share the Catalog
 
-**Status:** Accepted
+**Status:** Accepted, changed by [ADR-062](062-releases-contain-the-mcp-server-only-in-the-app.md): releases contain only the server in the app
 **Date:** 2026-12
 
 ## Context

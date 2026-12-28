@@ -92,6 +92,7 @@ change something that it covers, because it also has the reasons and what was tr
 | [051](051-skin-is-retouched-without-a-model.md) | Skin is retouched without a model of its own: a filter that keeps pores, repairs that are found by contrast, and normal layers |
 | [052](052-red-eyes-are-a-kind-of-repair.md) | Red eyes are a kind of repair that only changes red pixels, by hand or found on faces |
 | [055](055-the-app-and-the-mcp-server-share-the-catalog.md) | The app and the MCP server (`lumenark mcp`) use the catalog at the same time. Edits are saved with `History::save`, which never replaces unknown ones |
+| [062](062-releases-contain-the-mcp-server-only-in-the-app.md) | Releases contain the MCP server only as `lumenark mcp` in the app. The program `lumenark-mcp` is for development and tests |
 | [009](009-rmcp-for-mcp-server.md) | `rmcp` for the MCP server |
 | [056](056-sharing-through-a-lumenark-hub.md) | Photos can be shared through a Lumenark Hub that the user chose. Off by default, only what the user shared, and conflicts are decided by the user |
 

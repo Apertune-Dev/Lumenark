@@ -83,7 +83,7 @@ This is the authoritative crate list. Update it in the change that adds a crate.
 | `lumenark-hub` | Client for a Lumenark Hub: address, requests, events, and errors (ADR-056) | Exists |
 | `lumenark-ai` | AI provider trait, registry, Ollama, hosted providers, and the list of models that can be downloaded. Local ONNX models run in `lumenark-services` | Exists |
 | `lumenark-export` | Resizing, sharpening, watermarks, export presets. In `lumenark-image` and `lumenark-services` until then | Planned |
-| `lumenark-mcp` | MCP server (rmcp) over stdio. Part of the app as `lumenark mcp`, and a program of its own | Exists |
+| `lumenark-mcp` | MCP server (rmcp) over stdio. Part of the app as `lumenark mcp`, and a program of its own that is only for tests | Exists |
 | `lumenark-cli` | Headless CLI frontend | Planned |
 
 **Dependency rule:** frontends → services → capability crates → core. A crate
