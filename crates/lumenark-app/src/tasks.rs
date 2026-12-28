@@ -15,8 +15,8 @@ use lumenark_image::ChartArea;
 use lumenark_services::{
     BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, DenoisedPhoto,
     FileSearchReport, FoundPeople, FoundRepairs, ImportSource, LoadedImportJobs, LoadedPhoto,
-    PlacedLayers, Plugin, RepairCopyReport, RestoreReport, SavedKey, SavedSidecars, ServiceError,
-    SidecarReport, StoredImportJob, TemplateReport,
+    MergedPhoto, PlacedLayers, Plugin, RepairCopyReport, RestoreReport, SavedKey, SavedSidecars,
+    ServiceError, SidecarReport, StoredImportJob, TemplateReport,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
@@ -70,6 +70,8 @@ pub enum TaskResult {
     FilesFound(Result<FileSearchReport, TaskError>),
     /// Similar photos of the library.
     SimilarFound(Result<SimilarSearch, TaskError>),
+    /// A new photo from several.
+    Merged(Result<MergedPhoto, TaskError>),
     /// A new backup of the catalog.
     BackedUp(Result<BackupFile, TaskError>),
     BackedUpBeforeUpdate(Result<Option<BackupFile>, TaskError>),

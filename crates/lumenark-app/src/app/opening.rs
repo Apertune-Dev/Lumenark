@@ -289,6 +289,7 @@ impl LumenarkApp {
         self.loupe_active = false;
         self.variants.clear();
         self.similar.close();
+        self.merge.close();
         self.histogram.reset();
         self.show_other_edits();
         self.set_module(Module::Library);

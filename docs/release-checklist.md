@@ -139,6 +139,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 
 - [ ] **People > Retouch** with own portraits: blemishes are repaired and moles stay, smooth skin looks natural at 100%, and eyes and teeth look right, for light and dark skin, a beard, a group, and a RAW photo
 - [ ] **Remove red eyes** with own photos taken with a flash: pupils look natural, the reflection stays, and normal eyes, also brown ones, do not change. The same by hand with **Red eye** in the repair tool
+- [ ] **Merge to HDR…** with own photos, taken from a tripod and by hand, with people or leaves that move, and with a camera of each manufacturer: edges are sharp, nothing appears twice, and colors are like in the photo with the middle exposure. The DNG file opens in another application
 - [ ] The strength of the sliders, sharpening, noise reduction, color mixer, grading, black and white, vignette, and grain, with own photos
 - [ ] RAW photos of other cameras, also with X-Trans sensors and more than 40 megapixels
 - [ ] Profiles of real cameras, also copied to many photos on a slow drive

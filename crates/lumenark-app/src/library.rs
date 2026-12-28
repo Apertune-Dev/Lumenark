@@ -11,6 +11,7 @@ pub mod description_editor;
 pub mod details;
 pub mod feedback;
 pub mod filter;
+pub mod merge_window;
 pub mod missing_files;
 pub mod pairs;
 pub mod shared_projects;

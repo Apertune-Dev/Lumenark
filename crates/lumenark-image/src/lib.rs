@@ -43,6 +43,7 @@ mod lines;
 mod look;
 mod look_files;
 mod max_flow;
+mod merge;
 mod metadata;
 mod output_color;
 mod parallel;
@@ -96,6 +97,7 @@ pub use lens::{
 pub use linear_image::{LinearImage, Rgba16Image};
 pub use look::Look;
 pub use look_files::{LookFile, look_file_problem, set_look_files};
+pub use merge::{HdrOptions, HdrReport, MAX_EXPOSURES, MergeError, hdr_reference, merge_hdr};
 pub use metadata::{ExifInfo, Metadata, Orientation};
 pub use output_color::OutputColor;
 pub use perceptual_hash::perceptual_hash;

@@ -100,7 +100,7 @@ directly into `src/` only what several areas use.
 | `import` | Finding, copying, and registering new photos, import jobs, USB cameras, watched folders |
 | `library` | Organizing photos: search, undo, pairs, similar photos, missing files, trash, and comment workflows |
 | `metadata` | Sidecars, XMP, custom fields, and the versioned comment envelope with merge/write guards |
-| `develop` | Editing: session, history, layers, repairs, presets, templates |
+| `develop` | Editing: session, history, layers, repairs, presets, templates, merging photos |
 | `add_ons` | Looks, profiles, and plugins that users install |
 | `export` | Exporting one photo or many, presets, and the queue |
 | `ai` | Local models and their downloads |

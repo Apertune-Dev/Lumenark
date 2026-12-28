@@ -16,7 +16,7 @@ use crate::metadata::Metadata;
 use crate::output_color::FileEncoder;
 
 /// Values of the main directory that do not describe how pixels are stored.
-const MAIN_TAGS: [exif::Tag; 8] = [
+pub(crate) const MAIN_TAGS: [exif::Tag; 8] = [
     exif::Tag::ImageDescription,
     exif::Tag::Make,
     exif::Tag::Model,
@@ -134,7 +134,7 @@ where
 }
 
 /// Write the fields of one kind and return the position. `None` if there are none.
-fn write_directory<W: Write + Seek>(
+pub(crate) fn write_directory<W: Write + Seek>(
     file: &mut TiffEncoder<W>,
     fields: &[Field],
     context: Context,
@@ -156,7 +156,7 @@ fn write_directory<W: Write + Seek>(
     Ok(Some(directory.finish_with_offsets()?.offset))
 }
 
-fn write_field<W: Write + Seek>(
+pub(crate) fn write_field<W: Write + Seek>(
     directory: &mut DirectoryEncoder<'_, W, TiffKindStandard>,
     field: &Field,
 ) -> TiffResult<()> {
@@ -191,7 +191,7 @@ fn write_field<W: Write + Seek>(
     write_bytes(directory, tag, kind, &bytes)
 }
 
-fn write_bytes<W: Write + Seek>(
+pub(crate) fn write_bytes<W: Write + Seek>(
     directory: &mut DirectoryEncoder<'_, W, TiffKindStandard>,
     tag: Tag,
     kind: Type,
