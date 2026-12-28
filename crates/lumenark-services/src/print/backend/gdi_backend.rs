@@ -121,7 +121,7 @@ impl PrintBackend for GdiBackend {
         Ok(printers)
     }
 
-    fn submit(&self, job: &PrintJob) -> Result<(), PrintError> {
+    fn submit(&self, job: PrintJob) -> Result<(), PrintError> {
         if job.pages.is_empty() {
             return Err(PrintError::JobRejected("No pages to print".to_string()));
         }
@@ -140,7 +140,7 @@ impl PrintBackend for GdiBackend {
         // SAFETY: `dc` is a valid printer DC. All GDI calls below are
         // paired correctly (StartDoc/EndDoc, StartPage/EndPage) and
         // DeleteDC is called on every path via the guard.
-        let result = unsafe { submit_to_dc(dc, job, &job_name_wide) };
+        let result = unsafe { submit_to_dc(dc, &job, &job_name_wide) };
 
         // SAFETY: `dc` was created by CreateDCW and not yet deleted.
         unsafe {

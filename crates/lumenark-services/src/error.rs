@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::metadata::xmp::XmpError;
+use crate::print::PrintError;
 use lumenark_catalog::CatalogError;
 use lumenark_core::{LayerId, MissingCodec};
 use lumenark_image::{ImageError, MergeError};
@@ -117,6 +118,9 @@ pub enum ServiceError {
 
     #[error("The PDF could not be written: {0}")]
     PrintPdf(String),
+
+    #[error(transparent)]
+    Print(#[from] PrintError),
 
     #[error("A RAW file and another format cannot replace each other: {0}")]
     DifferentKind(PathBuf),

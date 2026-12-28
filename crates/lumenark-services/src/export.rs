@@ -31,7 +31,7 @@ use crate::metadata::xmp;
 
 mod batch;
 mod destination;
-mod enlarge;
+pub(crate) mod enlarge;
 mod preset;
 mod queue;
 

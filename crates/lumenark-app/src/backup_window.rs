@@ -16,6 +16,7 @@ use crate::library::description_editor::DescriptionReader;
 use crate::library::shared_projects::SharedProjects;
 use crate::library::sidebar::ui_confirm_with;
 use crate::library::view::photo_count;
+use crate::print::print_progress_bar;
 use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi;
@@ -127,10 +128,10 @@ enum Updating {
 enum Closing {
     #[default]
     No,
-    /// Whether to stop the running export.
-    Exporting,
-    /// Close when the export has ended.
-    WaitingForExport,
+    /// Whether to stop the running export or print.
+    Working,
+    /// Close when the export and the print have ended.
+    WaitingForWork,
     /// Whether to create a backup first.
     Asking,
     BackingUp,
@@ -292,8 +293,10 @@ impl LumenarkApp {
         }
         match self.backup_window.closing {
             Closing::Ready => return,
-            Closing::No if self.export_state.is_running() => {
-                self.backup_window.closing = Closing::Exporting;
+            Closing::No
+                if self.export_state.is_running() || self.print_state.progress().is_some() =>
+            {
+                self.backup_window.closing = Closing::Working;
             }
             Closing::No => {
                 // Saving again on exit reports a failure. It would then be too early to ask.
@@ -310,8 +313,8 @@ impl LumenarkApp {
                 }
             }
             // The question is still open.
-            Closing::Exporting
-            | Closing::WaitingForExport
+            Closing::Working
+            | Closing::WaitingForWork
             | Closing::Asking
             | Closing::BackingUp
             | Closing::Failed(_) => {}
@@ -324,8 +327,8 @@ impl LumenarkApp {
         self.ask_before_closing(ctx);
         let (title, text, accept, close) = match &self.backup_window.closing {
             Closing::No | Closing::Ready => return false,
-            Closing::Exporting | Closing::WaitingForExport => {
-                self.ui_closing_export(ctx);
+            Closing::Working | Closing::WaitingForWork => {
+                self.ui_closing_work(ctx);
                 return true;
             }
             Closing::BackingUp => {
@@ -388,37 +391,59 @@ impl LumenarkApp {
         true
     }
 
-    /// Ask what to do with the running export, or show its progress until the app closes.
-    fn ui_closing_export(&mut self, ctx: &egui::Context) {
-        let Some(progress) = self.export_state.progress() else {
+    /// Ask what to do with the running export or print, or show its progress until the app closes.
+    fn ui_closing_work(&mut self, ctx: &egui::Context) {
+        let export = self.export_state.progress();
+        let print = self.print_state.progress();
+        let (question, waiting, (bar, text), hint) = if let Some(progress) = export {
+            (
+                "Photos are still being exported",
+                if progress.is_cancelled() {
+                    "Lumenark closes after the current photo"
+                } else {
+                    "Lumenark closes after the export"
+                },
+                progress_bar(progress),
+                "If you stop now, you can continue with the rest the next time.",
+            )
+        } else if let Some(progress) = print {
+            (
+                "A print is still being prepared",
+                "Lumenark closes after the print",
+                print_progress_bar(progress),
+                "If you stop now, nothing is printed or saved.",
+            )
+        } else {
             // It has ended. The next question may be about a backup.
             self.backup_window.closing = Closing::No;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         };
-        let is_waiting = matches!(self.backup_window.closing, Closing::WaitingForExport);
+        let is_waiting = matches!(self.backup_window.closing, Closing::WaitingForWork);
+        let is_cancelled = export.is_none_or(|progress| progress.is_cancelled())
+            && print.is_none_or(|progress| progress.is_cancelled());
         let mut answer = None;
-        let modal = egui::Modal::new(egui::Id::unique("closing export")).show(ctx, |ui| {
+        let modal = egui::Modal::new(egui::Id::unique("closing work")).show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.heading(match (is_waiting, progress.is_cancelled()) {
-                (false, _) => "Photos are still being exported",
-                (true, false) => "Lumenark closes after the export",
-                (true, true) => "Lumenark closes after the current photo",
-            });
+            ui.heading(if is_waiting { waiting } else { question });
             ui.add_space(4.0);
-            let (bar, text) = progress_bar(progress);
             ui.label(text);
             ui.add(bar.desired_height(6.0));
             ui.add_space(4.0);
-            ui.label("If you stop now, you can continue with the rest the next time.");
+            ui.label(hint);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if !is_waiting && ui.button("Finish, then close").clicked() {
-                    answer = Some(Closing::WaitingForExport);
+                    answer = Some(Closing::WaitingForWork);
                 }
-                if !progress.is_cancelled() && ui.button("Stop and close").clicked() {
-                    progress.cancel();
-                    answer = Some(Closing::WaitingForExport);
+                if !is_cancelled && ui.button("Stop and close").clicked() {
+                    if let Some(progress) = export {
+                        progress.cancel();
+                    }
+                    if let Some(progress) = print {
+                        progress.cancel();
+                    }
+                    answer = Some(Closing::WaitingForWork);
                 }
                 if ui.button("Cancel").on_hover_text("Do not close").clicked() {
                     answer = Some(Closing::No);
