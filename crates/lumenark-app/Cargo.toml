@@ -14,14 +14,14 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-lumenark-ai = { version = "1.0.0-alpha1", path = "../lumenark-ai" }
-lumenark-catalog = { version = "1.0.0-alpha1", path = "../lumenark-catalog" }
-lumenark-core = { version = "1.0.0-alpha1", path = "../lumenark-core" }
-lumenark-image = { version = "1.0.0-alpha1", path = "../lumenark-image" }
-lumenark-mcp = { version = "1.0.0-alpha1", path = "../lumenark-mcp" }
-lumenark-pen = { version = "1.0.0-alpha1", path = "../lumenark-pen" }
-lumenark-services = { version = "1.0.0-alpha1", path = "../lumenark-services" }
-lumenark-screen = { version = "1.0.0-alpha1", path = "../lumenark-screen" }
+lumenark-ai = { version = "1.0.0-alpha2", path = "../lumenark-ai" }
+lumenark-catalog = { version = "1.0.0-alpha2", path = "../lumenark-catalog" }
+lumenark-core = { version = "1.0.0-alpha2", path = "../lumenark-core" }
+lumenark-image = { version = "1.0.0-alpha2", path = "../lumenark-image" }
+lumenark-mcp = { version = "1.0.0-alpha2", path = "../lumenark-mcp" }
+lumenark-pen = { version = "1.0.0-alpha2", path = "../lumenark-pen" }
+lumenark-services = { version = "1.0.0-alpha2", path = "../lumenark-services" }
+lumenark-screen = { version = "1.0.0-alpha2", path = "../lumenark-screen" }
 chrono = { workspace = true }
 image = { workspace = true }
 egui = { workspace = true }

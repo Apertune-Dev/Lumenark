@@ -10,8 +10,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-lumenark-core = { version = "1.0.0-alpha1", path = "../lumenark-core" }
-lumenark-image = { version = "1.0.0-alpha1", path = "../lumenark-image" }
+lumenark-core = { version = "1.0.0-alpha2", path = "../lumenark-core" }
+lumenark-image = { version = "1.0.0-alpha2", path = "../lumenark-image" }
 thiserror = { workspace = true }
 tract-onnx = { workspace = true }
 
