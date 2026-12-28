@@ -26,6 +26,7 @@ chrono = { workspace = true }
 fluent-bundle = { workspace = true }
 fluent-syntax = { workspace = true }
 unic-langid = { workspace = true }
+unicode-general-category = { workspace = true }
 thiserror = { workspace = true }
 image = { workspace = true }
 egui = { workspace = true }

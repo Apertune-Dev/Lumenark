@@ -140,6 +140,44 @@ A complete English source catalog SHALL be bundled with the application. Every r
 
 Each catalog SHALL declare a valid BCP 47 tag, an autonym, its Unicode script, any variant such as Shahmukhi, its text direction, permanent origin, current review status, and technical status. AI-assisted origin SHALL remain recorded after review, and an unreviewed AI-assisted catalog SHALL carry its draft marker in both registry metadata and the catalog file header. Automated checks SHALL reject malformed catalogs, duplicate or unknown message IDs, missing English entries for registered messages, named-argument mismatches, missing origin, review, technical, script, variant, or direction metadata, and origin/review/technical combinations outside the selector matrix, including `english-source` without `reviewed` + `validated`. Plural categories MAY differ when required by the target language's rules.
 
+Catalogs SHALL be bundled as Fluent `.ftl` files in `crates/lumenark-app/src/locales/`. Every catalog SHALL be treated as untrusted input and SHALL remain a candidate until every check passes. The loader SHALL use this pipeline:
+
+1. Bound raw source bytes and decode the `include_bytes!` source as UTF-8. Invalid UTF-8 and a BOM SHALL be rejected at load time rather than causing an optional file to fail compilation.
+2. Inspect literal Unicode and run a bounded contextual lexer over placeables, strings, comments, and Fluent string escapes. The lexer SHALL enforce nesting depth before recursive parsing and SHALL decode an escape exactly once only in a Fluent string-literal context. Only `\\`, `\"`, and fixed-width `\u`/`\U` escapes SHALL be accepted. Backslash parity, malformed hex, surrogates, values above U+10FFFF, `\{`, and unknown escapes SHALL be rejected: fluent-bundle 0.16 does not faithfully decode parser-accepted `\{` and substitutes U+FFFD for invalid scalars, which SHALL be treated as rejection rather than successful sanitization. Metadata and comments are not string-literal contexts; escapes SHALL NOT be recursively decoded, and lexer/parser string-literal disagreement SHALL reject the catalog.
+3. Parse once into `FluentResource`, validate its AST and every message/argument shape, then construct the bundle from that same resource. Raw source limits SHALL bound parser allocation; AST pattern limits SHALL be checked before bundle construction or availability.
+4. Only after every check passes SHALL the catalog enter the available-catalog map, language index, aliases, or selector.
+
+The raw byte limit SHALL be applied before allocating the source `String`. Every parser entry, pattern element, variant, and call argument consumes at least one source byte, so this cap SHALL bound every parser allocation dimension by a fixed function of 4 MiB; unsupported call arguments SHALL be rejected lexically. Depth 32 SHALL apply to the recursive parser, every AST walker, and the bundle resolver, bounding their call stacks as well.
+
+The normative limits are:
+
+| Input | Required limit and measurement |
+|---|---|
+| Catalog source | 4,194,304 raw bytes (4 MiB), measured before UTF-8 decoding |
+| Nested placeable expressions, including selects and nested placeables | Depth 32, excluding strings and comments, checked by the raw lexer and every AST walker |
+| Message static pattern | 65,536 bytes (64 KiB), summed over AST text, string-literal, identifier, and variant-key slices across every select variant and placeable; comments and grammar whitespace are excluded, and escape bytes are measured before decoding |
+| Metadata header | 512 raw bytes per `# lumenark:` line, excluding its LF/CRLF terminator, and at most 16 fields; the canonical grammar below is required rather than silent trimming |
+| Tag or alias | 64 UTF-8 bytes, in addition to normalized BCP 47 validation |
+| Autonym | 128 Unicode scalar values and 256 UTF-8 bytes, measured directly on the raw value; trimming is forbidden and surrounding Unicode whitespace SHALL be rejected |
+| Other metadata values | 64 UTF-8 bytes each; script SHALL remain exactly four ASCII letters |
+| Message, argument, and variant identifiers | 128 UTF-8 bytes before registry lookup or formatting |
+| Diagnostics | One fail-fast error per catalog and at most 512 UTF-8 bytes per formatted error, with stable reason codes, validated identifiers, offsets, and limits rather than raw catalog/parser text |
+
+Metadata headers SHALL use this normative grammar; the last line MAY end at EOF instead of a line ending:
+
+```abnf
+header-line = "# lumenark: " key " = " value line-ending
+key         = 1*64(ALPHA / "-")
+value       = 1*OCTET
+line-ending = LF / CRLF
+```
+
+The key SHALL then be exactly one of `tag`, `autonym`, `script`, `variant`, `direction`, `origin`, `review`, or `technical`; unknown keys and duplicate keys SHALL be rejected. There SHALL be exactly one ASCII space after the colon and one on each side of `=`, with no other delimiter whitespace. Values are unquoted raw UTF-8: quoting and escaping have no special meaning, and an interior `=` or space is value content. Empty values, HTAB/CR/LF in a value, and leading or trailing Unicode whitespace SHALL be rejected. Value length SHALL be measured directly on those raw bytes/scalars; trimming is forbidden, not performed before measurement. A line that starts with one or more ASCII spaces or HTABs followed by `# lumenark:` SHALL be malformed rather than an indented header.
+
+Raw LF and tab SHALL be accepted; raw CR SHALL be accepted only in CRLF. Escaped LF and tab, including `\u000A`, SHALL be accepted, while escaped CR SHALL be rejected. Control (`Cc`), format (`Cf`), private-use (`Co`), unassigned (`Cn`), line/paragraph-separator (`Zl`/`Zp`), and noncharacter input SHALL be rejected except for those whitespace rules and ZWNJ U+200C/ZWJ U+200D, which SHALL be preserved for legitimate shaping. The `Cn` rule SHALL use Unicode 16.0.0 data through `unicode-general-category` 1.1.0. Noncharacters U+FDD0–U+FDEF and every codepoint ending in FFFE or FFFF SHALL be rejected independently by range. Bidirectional controls U+061C, U+200E–U+200F, U+202A–U+202E, and U+2066–U+2069 SHALL always be rejected in catalog source and metadata; ordinary R/AL letters SHALL NOT be rejected. Runtime-only presentation isolates are exempt from this source ban.
+
+Safety validation SHALL fail closed: a malicious optional catalog SHALL be rejected as a whole, logged with bounded control-safe details, and made unavailable rather than partially integrated or silently rewritten. Catalog text SHALL be rendered as plain text, SHALL NOT become a widget identity or automation/log identifier, and SHALL NOT gain filesystem, shell, SQL, HTML, function, message-reference, term-reference, or numeric-literal capabilities. The English source SHALL pass the same automated checks before integration.
+
 #### Scenario: New UI message
 - **WHEN** a developer registers a UI message without adding its English catalog entry
 - **THEN** the automated catalog check SHALL fail
@@ -167,6 +205,44 @@ Each catalog SHALL declare a valid BCP 47 tag, an autonym, its Unicode script, a
 - **WHEN** a non-English catalog cannot be parsed or loaded
 - **THEN** that catalog SHALL be unavailable and the problem SHALL be logged
 - **AND** English SHALL remain usable and application startup SHALL continue
+
+#### Scenario: Malicious catalog text
+- **WHEN** a catalog contains a dangerous literal or Fluent-escaped control, bidi spoofing, private-use/unassigned/noncharacter input, excessive size, or excessive nesting
+- **THEN** lexical threats SHALL be rejected before recursive parsing and every rejected catalog SHALL be rejected before bundle construction or availability
+- **AND** the catalog SHALL NOT become available or be silently rewritten
+- **AND** an optional catalog's rejection SHALL be logged with bounded control-safe details while English remains usable
+
+#### Scenario: Legitimate Unicode text
+- **WHEN** a catalog contains ordinary non-Latin text, combining marks, CJK, emoji variation selectors, or ZWNJ/ZWJ shaping sequences
+- **THEN** validation SHALL preserve the text and SHALL NOT reject it merely for being non-ASCII
+- **AND** intentional LF, tab, and CRLF handling SHALL remain covered by tests
+
+#### Scenario: Runtime escape agreement
+- **WHEN** a string literal uses an accepted `\\`, `\"`, `\u`, or `\U` escape
+- **THEN** validation SHALL decode it exactly once and actual `FluentBundle` formatting SHALL produce the validated text
+- **AND** `\{`, unknown escapes, invalid scalars, and U+FFFD substitution SHALL be rejected rather than accepted as decoder agreement
+
+### Requirement: Translation Catalog Provenance
+
+The AI catalog provider SHALL be the AI agent that produces the new text needing translation. Every AI translation batch SHALL record a unique batch ID, the producing agent, model and version or an explicit unresolved-identity blocker, generation date, immutable source-message revision, per-file SHA-256, output terms, privacy review, redistribution/commercial-output rights, distribution license, and validation result in `openspec/changes/multilingual-support/provenance.md`. Producer output SHALL start only as `ai-assisted + unreviewed + unvalidated` and SHALL remain outside the bundled directory until independent rights and safety approvals permit promotion. An independent safety validator SHALL record technical validation, an independent rights reviewer SHALL approve distribution, and an independent native reviewer SHALL change review status; each SHALL record identity and date. Every status or content transition SHALL create a new artifact version with a new per-file SHA-256. Safety validation and rights approval SHALL reference the exact final artifact hash after the last status edit. The producing agent SHALL report its facts and SHALL NOT approve its own output rights, native review, or technical status. Missing model identity or unclear output/redistribution rights SHALL block bundling.
+
+#### Scenario: Agent-produced draft
+- **WHEN** an AI agent produces or changes translation text
+- **THEN** that agent SHALL be recorded as the provider with its batch provenance
+- **AND** the output SHALL start as `ai-assisted + unreviewed + unvalidated` and remain outside the bundled catalog directory until independent rights and safety approvals permit promotion
+- **AND** only the respective independent gates MAY change its review or technical status while it awaits promotion
+- **AND** native review SHALL remain pending until an independent native reviewer records it
+
+#### Scenario: Independent catalog approval
+- **WHEN** safety, rights, or native review is completed
+- **THEN** the corresponding independent reviewer SHALL record identity, date, and result linked to the batch ID and exact artifact-version hashes
+- **AND** every status transition SHALL be versioned and re-hashed, with final safety validation and rights approval referencing the final bytes
+- **AND** the producer SHALL NOT be treated as having approved its own output
+
+#### Scenario: Unclear output rights or identity
+- **WHEN** the producing model/version is unresolved or output/redistribution rights are unclear
+- **THEN** the batch SHALL be marked blocked from bundling
+- **AND** no catalog from that batch SHALL be represented as approved, reviewed, or production-ready
 
 ### Requirement: Localized Layout and Input
 

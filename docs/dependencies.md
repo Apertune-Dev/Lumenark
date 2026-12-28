@@ -120,6 +120,7 @@ App-owned UI text uses bundled Fluent catalogs (multilingual-support change). Al
 | Message formatting with the plural rules of the supplying catalog | `fluent-bundle` 0.16.0 | Apache-2.0 OR MIT | https://github.com/projectfluent/fluent-rs, actively maintained (commits through 2026). Each catalog is formatted with its own locale, so an English fallback message uses English plural rules. Packaged Apache-2.0 and MIT texts are in `NOTICE` |
 | Catalog parsing and AST for validation | `fluent-syntax` 0.12.0 | Apache-2.0 OR MIT | https://github.com/projectfluent/fluent-rs. The kernel walks the AST to reject malformed syntax, duplicate or unknown message IDs, unsafe numeric literals, and named-argument mismatches. Packaged license texts are in `NOTICE` |
 | Unicode BCP 47 language identifiers of catalogs and preferences | `unic-langid` 0.9.6 | MIT OR Apache-2.0 | https://github.com/zbraniecki/unic-locale. Small, stable API; upstream moves slowly (last release 2025-05). Packaged license texts are in `NOTICE` |
+| Unicode 16.0.0 general-category data for untrusted catalog validation | `unicode-general-category` 1.1.0 | Apache-2.0 | https://github.com/yeslogic/unicode-general-category. `no_std`, with `UNICODE_VERSION = (16, 0, 0)`; already locked transitively through the UI text stack, now also a direct app dependency. Its packaged Apache-2.0 text is in `NOTICE` |
 
 | Transitive or preexisting runtime crate | Authoritative source | License | Distribution review |
 |---|---|---|---|

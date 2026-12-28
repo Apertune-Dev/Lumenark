@@ -36,6 +36,7 @@ mod catalog;
 mod messages;
 mod os;
 mod resolve;
+mod safety;
 mod status;
 
 use std::collections::HashMap;
@@ -251,8 +252,8 @@ mod tests {
         .unwrap()
     }
 
-    fn source(text: String) -> &'static str {
-        Box::leak(text.into_boxed_str())
+    fn source(text: String) -> &'static [u8] {
+        Box::leak(text.into_bytes().into_boxed_slice())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -548,6 +549,49 @@ mod tests {
             matches!(error, CatalogError::MalformedFluent { .. }),
             "{error}"
         );
+    }
+
+    #[test]
+    fn malicious_optional_catalogs_are_unavailable_and_english_remains() {
+        let literal = draft(
+            "de",
+            "Deutsch",
+            "Latn",
+            Direction::Ltr,
+            &format!("fixture-hello = Hallo {}\n", '\u{202e}'),
+        );
+        let escaped = draft(
+            "de",
+            "Deutsch",
+            "Latn",
+            Direction::Ltr,
+            r#"fixture-hello = { "\u202E" }"#,
+        );
+        let mut invalid_utf8 = draft(
+            "de",
+            "Deutsch",
+            "Latn",
+            Direction::Ltr,
+            "fixture-hello = Hallo\n",
+        );
+        invalid_utf8.source = &[0xff];
+
+        for malicious in [literal, escaped, invalid_utf8] {
+            let registry = CatalogRegistry::new(vec![en_entry(), malicious]).unwrap();
+            let localization = Localizer::load(&registry, messages(), &["de"]);
+            assert_eq!(localization.active_tag(), "en");
+            assert_eq!(localization.match_kind(), MatchKind::FinalFallback);
+            assert_eq!(localization.catalogs().count(), 1);
+            assert!(localization.catalogs().all(|metadata| metadata.tag != "de"));
+            assert_eq!(
+                localization.format_registered("fixture-hello", &MessageArgs::new()),
+                "Hello"
+            );
+            assert!(matches!(
+                load_catalog(&registry.entries()[1], &messages()),
+                Err(CatalogError::Safety { .. } | CatalogError::MalformedFluent { .. })
+            ));
+        }
     }
 
     #[test]
