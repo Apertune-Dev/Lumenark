@@ -200,11 +200,14 @@ fn test_kept_photos_are_not_similar() {
 #[test]
 fn test_new_photos() {
     let library_photo = photo;
+    let time = |index| chrono::DateTime::from_timestamp(i64::try_from(index).ok()?, 0);
+    let time = |index: usize| time(index).map(|time| time.naive_utc());
     let photo = |index, file_hash: &str, bits, is_raw| NewPhoto {
         index,
         file_hash: file_hash.into(),
         hash: hash(bits),
         is_raw,
+        captured_at: time(index),
     };
     let photos = [
         photo(0, "jpeg", 0..3, false),
@@ -229,6 +232,11 @@ fn test_new_photos() {
     };
     let similar = vec![(1, false), (0, false), (3, false)];
     assert_eq!(find(&photos, &kept), [similar, vec![(2, true), (5, true)]]);
+    let groups = group_new_photos(&photos, &kept, is_pair, &progress).unwrap();
+    let is_same = |group: &[SimilarNewPhoto]| group[0].content == group[1].content;
+    assert_eq!([is_same(&groups[0]), is_same(&groups[1])], [false, true]);
+    let mut all = groups.iter().flatten();
+    assert!(all.all(|photo| photo.captured_at == time(photo.index)));
     // Both files of a shot without anything else are no question.
     assert!(find(&photos[..3], &kept).is_empty());
 

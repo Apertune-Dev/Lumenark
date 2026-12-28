@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
+use chrono::NaiveDateTime;
 use lumenark_catalog::{Catalog, KeptContent, KeptPhotos};
 use lumenark_core::{ImageId, ImageRef, PerceptualHash};
 
@@ -138,15 +139,21 @@ pub(crate) struct NewPhoto {
     pub file_hash: String,
     pub hash: Option<PerceptualHash>,
     pub is_raw: bool,
+    /// The time in the file.
+    pub captured_at: Option<NaiveDateTime>,
 }
 
 /// A photo of a group in [`crate::ScanUpdate::Grouped`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SimilarNewPhoto {
     pub index: usize,
+    /// The same number for files with exactly the same content.
+    pub content: usize,
     /// Whether another file of the group has exactly the same content. An import adds only one of them,
     /// unless the user wants all.
     pub has_same_content: bool,
+    /// The time in the file.
+    pub captured_at: Option<NaiveDateTime>,
 }
 
 /// Find similar photos among new ones. RAW photos come first in a group, then the order is that of the
@@ -180,15 +187,17 @@ pub(crate) fn group_new_photos(
             .into_iter()
             .flat_map(|content| {
                 let files = &contents[content];
-                files.iter().map(|photo| (*photo, files.len() > 1))
+                (files.iter()).map(move |photo| (*photo, content, files.len() > 1))
             })
             .collect();
-        files.sort_by_key(|(photo, _)| (Reverse(photo.is_raw), photo.index));
+        files.sort_by_key(|(photo, ..)| (Reverse(photo.is_raw), photo.index));
         let photos = files
             .into_iter()
-            .map(|(photo, has_same_content)| SimilarNewPhoto {
+            .map(|(photo, content, has_same_content)| SimilarNewPhoto {
                 index: photo.index,
+                content,
                 has_same_content,
+                captured_at: photo.captured_at,
             });
         photos.collect::<Vec<_>>()
     });

@@ -30,7 +30,11 @@ impl GridLayout {
     }
 
     pub fn height(&self) -> f32 {
-        self.count.div_ceil(self.columns) as f32 * (self.cell.y + GAP)
+        self.count.div_ceil(self.columns) as f32 * self.row_height()
+    }
+
+    pub fn row_height(&self) -> f32 {
+        self.cell.y + GAP
     }
 
     pub fn rect(&self, origin: egui::Pos2, index: usize) -> Rect {
@@ -41,7 +45,7 @@ impl GridLayout {
 
     /// The photos in the visible rows.
     pub fn shown(&self, viewport: Rect) -> std::ops::Range<usize> {
-        let row = |y: f32| (y / (self.cell.y + GAP)).max(0.0);
+        let row = |y: f32| (y / self.row_height()).max(0.0);
         let first = row(viewport.top()) as usize * self.columns;
         let last = row(viewport.bottom()).ceil() as usize * self.columns;
         first..last.min(self.count)

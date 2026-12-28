@@ -18,11 +18,12 @@ use crate::app::{LumenarkApp, service_error_message, task_error_message};
 use crate::import::duplicates::{Choice, Review};
 use crate::import::presets::NewPhotoChoice;
 use crate::import::similar::{NewGroup, NewReview};
+use crate::import::stacks::{Stacks, ui_stacks};
 use crate::import::{ImportSettings, ui_files};
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::{
-    FOOTER, GridLayout, paint_badge, paint_missing_codec_localized, paint_no_preview_text,
-    paint_pair_badge, paint_texture, paint_video,
+    FOOTER, paint_badge, paint_missing_codec_localized, paint_no_preview_text, paint_pair_badge,
+    paint_texture, paint_video,
 };
 use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
 use crate::tasks::{TaskError, TaskResult};
@@ -112,7 +113,9 @@ pub(crate) struct PhotoList {
     /// Photos that look similar to each other.
     pub groups: Vec<NewGroup>,
     /// Positions of photos that match the filter.
-    visible: Vec<usize>,
+    pub visible: Vec<usize>,
+    /// How the grid shows them.
+    pub stacks: Stacks,
     only_new: bool,
     format: Option<ImageFormat>,
     /// Formats of all photos. Empty if there is only one.
@@ -165,6 +168,7 @@ impl PhotoList {
         let items = self.items.iter().enumerate();
         let visible = items.filter(|(_, item)| self.is_visible(item));
         self.visible = visible.map(|(index, _)| index).collect();
+        self.arrange();
     }
 
     #[cfg(test)]
@@ -182,13 +186,12 @@ impl PhotoList {
 
     /// Change one photo, or with `is_range` all from the last one that was clicked.
     fn click(&mut self, index: usize, is_range: bool) {
-        let position = |index| self.visible.iter().position(|other| *other == index);
         if is_range
             && let Some(last) = self.last_click
-            && let (Some(from), Some(to)) = (position(last), position(index))
+            && let Some(range) = self.range(last, index)
         {
             let is_selected = self.items[last].is_selected;
-            for &index in &self.visible[from.min(to)..=from.max(to)] {
+            for index in range {
                 self.items[index].is_selected = is_selected;
             }
             return;
@@ -218,6 +221,8 @@ impl PhotoList {
                 videos += usize::from(item.candidate.format.is_video());
             }
         }
+        let identical = self.skipped_identical();
+        (imported, skipped) = (imported.saturating_sub(identical), skipped + identical);
         let photos = imported.saturating_sub(videos);
         let files_kind = if videos == 0 {
             "photos"
@@ -663,17 +668,11 @@ impl ImportView {
                     compared = Some(Comparison::Library(*first));
                 }
             }
-            if let Some((count, first)) = photos.similar_new() {
-                let args = MessageArgs::new().with("count", count);
-                let text =
-                    egui::RichText::new(localization.format(MessageId::ImportCompareNew, &args));
-                let button = ui
-                    .button(text.strong())
-                    .on_hover_text(localization.text(MessageId::ImportCompareNewHint));
-                if button.clicked() {
-                    compared = Some(Comparison::New(first));
-                }
+            let stacks = &mut settings.stacks_similar;
+            if let Some(first) = photos.ui_groups(ui, stacks, localization) {
+                compared = Some(Comparison::New(first));
             }
+            photos.use_stacks(settings.stacks_similar);
             let (shown, all) = (photos.visible.len(), photos.items.len());
             let selected = photos.selected().count();
             if all > 0 {
@@ -747,89 +746,115 @@ impl ImportView {
             return None;
         }
         let photos = &mut self.photos;
-        let layout = GridLayout::new(ui.available_width(), cell_width, photos.visible.len());
-        let (mut shown, mut clicked) = (Vec::new(), None);
-        let (mut compared, mut chosen) = (None, None);
-        egui::ScrollArea::vertical()
-            .id_salt("import_photos")
-            .auto_shrink(false)
-            .show_viewport(ui, |ui, viewport| {
-                ui.set_height(layout.height());
-                ui.set_width(ui.available_width());
-                let origin = ui.max_rect().min;
-                for position in layout.shown(viewport) {
-                    let index = photos.visible[position];
-                    shown.push(index);
-                    let rect = layout.rect(origin, position);
-                    let item = &photos.items[index];
-                    let new_badge = photos.new_badge(index, localization);
-                    let (response, badge) =
-                        ui_photo(ui, item, index, rect, new_badge.clone(), localization);
-                    if response.clicked() {
-                        clicked = Some(index);
-                    }
-                    if !item.is_duplicate() && new_badge.is_none() {
-                        continue;
-                    }
-                    let (comparison, hint) = if item.is_duplicate() {
-                        (
-                            Comparison::Library(index),
-                            localization.text(MessageId::ImportCompareWithLibrary),
-                        )
-                    } else {
-                        (
-                            Comparison::New(index),
-                            localization.text(MessageId::ImportCompareWithSimilarNew),
-                        )
-                    };
-                    if badge.is_some_and(|badge| ui_badge_button(ui, badge, index, &hint)) {
-                        compared = Some(comparison);
-                    }
-                    response.context_menu(|ui| {
-                        let button = egui::Button::new(
-                            localization.text(MessageId::ImportCompareWithSimilarNewEllipsis),
-                        );
-                        if new_badge.is_some() && ui.add(button).clicked() {
-                            compared = Some(Comparison::New(index));
-                        }
-                        if !item.is_duplicate() {
-                            return;
-                        }
-                        if ui
-                            .button(localization.text(MessageId::ImportCompareWithLibraryEllipsis))
-                            .clicked()
-                        {
-                            compared = Some(Comparison::Library(index));
-                        }
-                        ui.separator();
-                        for choice in Choice::ALL {
-                            let is_chosen = item.choice() == choice;
-                            let can_replace =
-                                item.candidate.matches.iter().any(|found| found.can_replace);
-                            let is_enabled = choice != Choice::Replace || can_replace;
-                            let button =
-                                egui::Button::selectable(is_chosen, choice.name(localization));
-                            if ui.add_enabled(is_enabled, button).clicked() {
-                                chosen = Some((index, choice));
-                            }
-                        }
-                    });
-                }
-            });
-        if let Some(index) = clicked {
+        let (actions, shown) = ui_stacks(ui, photos, cell_width, localization);
+        if let Some(index) = actions.clicked {
             photos.click(index, ui.input(|i| i.modifiers.shift));
         }
-        if let Some((index, choice)) = chosen {
+        if let Some((index, choice)) = actions.chosen {
             photos.choose(index, choice, None);
         }
+        if let Some((selected, is_selected)) = actions.selected {
+            for index in selected {
+                photos.items[index].is_selected = is_selected;
+            }
+        }
+        if let Some(group) = actions.kept_group {
+            photos.keep_all(group);
+        }
+        if let Some(group) = actions.toggled_stack {
+            photos.toggle_stack(group);
+        }
         self.request_thumbnails(&shown);
-        compared
+        actions.compared
     }
+}
+
+/// What the user did in the grid.
+#[derive(Default)]
+pub(crate) struct GridActions {
+    clicked: Option<usize>,
+    compared: Option<Comparison>,
+    chosen: Option<(usize, Choice)>,
+    /// Photos to import, or not.
+    pub selected: Option<(Vec<usize>, bool)>,
+    /// A group whose photos are all imported.
+    pub kept_group: Option<usize>,
+    /// A stack to open or close.
+    pub toggled_stack: Option<usize>,
+}
+
+impl GridActions {
+    /// Compare the photos of a group with each other.
+    pub fn compare_group(&mut self, photos: &PhotoList, group: usize) {
+        let first = photos.members(group).first().copied();
+        self.compared = first.map(Comparison::New).or(self.compared);
+    }
+}
+
+/// Render one photo with what the user can do with it.
+pub(crate) fn ui_item(
+    ui: &egui::Ui,
+    photos: &PhotoList,
+    index: usize,
+    rect: Rect,
+    localization: &Localizer,
+    actions: &mut GridActions,
+) {
+    let item = &photos.items[index];
+    let new_badge = photos.new_badge(index, localization);
+    let (response, badge) = ui_photo(ui, item, index, rect, new_badge, localization);
+    if response.clicked() {
+        actions.clicked = Some(index);
+    }
+    let has_similar = photos.group_of(index).is_some();
+    if !item.is_duplicate() && !has_similar {
+        return;
+    }
+    let (comparison, hint) = if item.is_duplicate() {
+        (
+            Comparison::Library(index),
+            localization.text(MessageId::ImportCompareWithLibrary),
+        )
+    } else {
+        (
+            Comparison::New(index),
+            localization.text(MessageId::ImportCompareWithSimilarNew),
+        )
+    };
+    if badge.is_some_and(|badge| ui_badge_button(ui, badge, index, &hint)) {
+        actions.compared = Some(comparison);
+    }
+    response.context_menu(|ui| {
+        let button =
+            egui::Button::new(localization.text(MessageId::ImportCompareWithSimilarNewEllipsis));
+        if has_similar && ui.add(button).clicked() {
+            actions.compared = Some(Comparison::New(index));
+        }
+        if !item.is_duplicate() {
+            return;
+        }
+        if ui
+            .button(localization.text(MessageId::ImportCompareWithLibraryEllipsis))
+            .clicked()
+        {
+            actions.compared = Some(Comparison::Library(index));
+        }
+        ui.separator();
+        for choice in Choice::ALL {
+            let is_chosen = item.choice() == choice;
+            let can_replace = item.candidate.matches.iter().any(|found| found.can_replace);
+            let is_enabled = choice != Choice::Replace || can_replace;
+            let button = egui::Button::selectable(is_chosen, choice.name(localization));
+            if ui.add_enabled(is_enabled, button).clicked() {
+                actions.chosen = Some((index, choice));
+            }
+        }
+    });
 }
 
 /// What the user wants to compare a photo with.
 #[derive(Clone, Copy)]
-enum Comparison {
+pub(crate) enum Comparison {
     Library(usize),
     /// Similar new photos.
     New(usize),
@@ -865,65 +890,17 @@ fn ui_photo(
         let kind = egui::Role::CheckBox;
         egui::WidgetInfo::selected(kind, true, is_selected, &name)
     });
-    let visuals = ui.visuals();
+    let mark = if is_selected { Mark::All } else { Mark::None };
+    let area = paint_item(
+        ui,
+        item,
+        ui.scope_id().with(index),
+        rect,
+        mark,
+        localization,
+    );
     let painter = ui.painter_at(rect.expand(1.0));
-    let highlight = visuals.selection.bg_fill;
-    painter.rect_filled(rect, 4.0, visuals.widgets.inactive.weak_bg_fill);
-    let area = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - FOOTER));
-    let area = area.shrink(4.0);
-    let weak = visuals.weak_text_color();
-    if let Some(texture) = &item.texture {
-        let tint = if is_selected {
-            Color32::WHITE
-        } else {
-            UNSELECTED
-        };
-        paint_texture(&painter, texture, area, tint);
-    }
-    if item.candidate.format.is_video() {
-        paint_video(&painter, area, weak);
-    } else if item.texture.is_none() {
-        match &item.failure {
-            Some(ThumbnailFailure::MissingCodec(missing)) => {
-                let hover = ui.scope_id().with((index, "missing_codec"));
-                paint_missing_codec_localized(
-                    ui,
-                    &painter,
-                    area,
-                    weak,
-                    hover,
-                    missing,
-                    localization,
-                );
-            }
-            Some(ThumbnailFailure::Failed) => paint_no_preview_text(
-                &painter,
-                area,
-                weak,
-                &localization.text(MessageId::LibraryNoPreview),
-            ),
-            None => {}
-        }
-    }
-
-    let mark = Rect::from_min_size(area.min + vec2(4.0, 4.0), vec2(18.0, 18.0));
-    let (fill, border) = if is_selected {
-        (highlight, highlight)
-    } else {
-        (Color32::from_black_alpha(150), Color32::from_gray(200))
-    };
-    let stroke = egui::Stroke::new(1.5, border);
-    painter.rect(mark, 3.0, fill, stroke, egui::StrokeKind::Inside);
-    if is_selected {
-        let color = visuals.selection.stroke.color;
-        let line = |points| painter.line_segment(points, egui::Stroke::new(2.0, color));
-        let [start, corner, end] =
-            [(4.0, 9.5), (7.5, 13.0), (14.0, 5.5)].map(|(x, y)| mark.min + vec2(x, y));
-        line([start, corner]);
-        line([corner, end]);
-        let stroke = egui::Stroke::new(2.0, highlight);
-        painter.rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
-    }
+    let weak = ui.visuals().weak_text_color();
     let badge = if item.is_duplicate() {
         Some(item.duplicate_badge(localization))
     } else {
@@ -960,6 +937,99 @@ fn ui_photo(
         }
     });
     (response, badge)
+}
+
+/// How many photos of a cell are imported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mark {
+    None,
+    Some,
+    All,
+}
+
+/// The part of a cell above its name.
+fn photo_area(rect: Rect) -> Rect {
+    let area = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - FOOTER));
+    area.shrink(4.0)
+}
+
+/// Where a cell shows whether the photo is imported.
+pub(crate) fn mark_area(rect: Rect) -> Rect {
+    Rect::from_min_size(photo_area(rect).min + vec2(4.0, 4.0), vec2(18.0, 18.0))
+}
+
+/// Paint a cell without its name. Returns where the photo is.
+pub(crate) fn paint_item(
+    ui: &egui::Ui,
+    item: &Item,
+    id: egui::Id,
+    rect: Rect,
+    mark: Mark,
+    localization: &Localizer,
+) -> Rect {
+    let is_selected = mark != Mark::None;
+    let visuals = ui.visuals();
+    let painter = ui.painter_at(rect.expand(1.0));
+    let highlight = visuals.selection.bg_fill;
+    painter.rect_filled(rect, 4.0, visuals.widgets.inactive.weak_bg_fill);
+    let area = photo_area(rect);
+    let weak = visuals.weak_text_color();
+    if let Some(texture) = &item.texture {
+        let tint = if is_selected {
+            Color32::WHITE
+        } else {
+            UNSELECTED
+        };
+        paint_texture(&painter, texture, area, tint);
+    }
+    if item.candidate.format.is_video() {
+        paint_video(&painter, area, weak);
+    } else if item.texture.is_none() {
+        match &item.failure {
+            Some(ThumbnailFailure::MissingCodec(missing)) => {
+                let hover = id.with("missing_codec");
+                paint_missing_codec_localized(
+                    ui,
+                    &painter,
+                    area,
+                    weak,
+                    hover,
+                    missing,
+                    localization,
+                );
+            }
+            Some(ThumbnailFailure::Failed) => paint_no_preview_text(
+                &painter,
+                area,
+                weak,
+                &localization.text(MessageId::LibraryNoPreview),
+            ),
+            None => {}
+        }
+    }
+
+    let position = mark_area(rect);
+    let (fill, border) = if is_selected {
+        (highlight, highlight)
+    } else {
+        (Color32::from_black_alpha(150), Color32::from_gray(200))
+    };
+    let stroke = egui::Stroke::new(1.5, border);
+    painter.rect(position, 3.0, fill, stroke, egui::StrokeKind::Inside);
+    if is_selected {
+        let color = visuals.selection.stroke.color;
+        let line = |points| painter.line_segment(points, egui::Stroke::new(2.0, color));
+        let points: &[(f32, f32)] = match mark {
+            Mark::All => &[(4.0, 9.5), (7.5, 13.0), (14.0, 5.5)],
+            _ => &[(4.5, 9.0), (13.5, 9.0)],
+        };
+        for pair in points.windows(2) {
+            line([pair[0], pair[1]].map(|(x, y)| position.min + vec2(x, y)));
+        }
+        let stroke = egui::Stroke::new(2.0, highlight);
+        painter.rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
+    }
+    area
 }
 
 /// Render a folder field with a registered hint and the active catalog.
