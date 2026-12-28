@@ -16,7 +16,7 @@ Windows and macOS can warn because the downloads are not signed by a developer t
 
 ## Known gaps
 
-- The Apple Silicon download is made on an Intel Mac and was not started before this release. The same version, made on an Apple Silicon Mac, passed all tests and started
+- The Apple Silicon download is made on an Intel Mac and was not started before this release. The same version is built and checked on an Apple Silicon Mac after merging, but not started
 - RAW photos were tested with only a few cameras
 - HEIC photos need extra software on Linux and Windows. **Settings → Codecs** shows what is missing
 - HDR was never tried on a real HDR screen
