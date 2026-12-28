@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::{self, vec2};
@@ -16,9 +17,10 @@ use serde::{Deserialize, Serialize};
 use crate::app::LumenarkApp;
 use crate::develop::focus_mode::show_panel;
 use crate::import::presets::NewPhotoChoice;
-use crate::import::view::{FolderChoice, ui_folder_field};
+use crate::import::view::{FolderChoice, import_service_error, ui_folder_field_localized};
 use crate::import::watch::Presets;
 use crate::library::sidebar::NodeTree;
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
 use crate::shortcuts::ShortcutAction;
 use crate::toggle::ToggleUi;
 
@@ -42,29 +44,79 @@ impl Default for TetherSettings {
     }
 }
 
+/// The stable app-side key of a subfolder choice, for the catalog select. The
+/// serialized value stays the service enum; only the display text is mapped
+/// here, never by matching translated strings.
+fn subfolders_key(subfolders: SessionSubfolders) -> &'static str {
+    match subfolders {
+        SessionSubfolders::None => "none",
+        SessionSubfolders::ByHour => "by-hour",
+        SessionSubfolders::ByShotNumber => "by-shot-number",
+    }
+}
+
+/// The stable app-side key of a camera setting kind, for the catalog selects.
+/// The camera contract stays the service enum; only display text is mapped.
+fn setting_kind_key(kind: SettingKind) -> &'static str {
+    match kind {
+        SettingKind::ShutterSpeed => "shutter-speed",
+        SettingKind::Aperture => "aperture",
+        SettingKind::Iso => "iso",
+        SettingKind::ExposureCompensation => "exposure-compensation",
+        SettingKind::WhiteBalance => "white-balance",
+        SettingKind::FocusMode => "focus-mode",
+        SettingKind::Storage => "storage",
+    }
+}
+
+/// The stable app-side key of the short name of a setting, if it has one.
+fn short_name_key(kind: SettingKind) -> Option<&'static str> {
+    match kind {
+        SettingKind::Iso => Some("iso"),
+        SettingKind::ExposureCompensation => Some("exposure-compensation"),
+        SettingKind::WhiteBalance => Some("white-balance"),
+        SettingKind::FocusMode => Some("focus-mode"),
+        SettingKind::Storage => Some("storage"),
+        _ => None,
+    }
+}
+
 impl TetherSettings {
     /// Render all choices, for the settings.
-    pub(crate) fn ui(&mut self, ui: &mut egui::Ui) {
-        self.ui_folder(ui);
-        self.ui_pairs(ui);
+    pub(crate) fn ui(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        self.ui_folder(ui, localization);
+        self.ui_pairs(ui, localization);
     }
 
-    fn ui_folder(&mut self, ui: &mut egui::Ui) {
-        ui_folder_field(ui, &mut self.folder, "Folder for all sessions");
+    fn ui_folder(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui_folder_field_localized(
+            ui,
+            &mut self.folder,
+            MessageId::ImportTetherFolderHint,
+            localization,
+        );
+        let args = MessageArgs::new().with("subfolders", subfolders_key(self.subfolders));
+        let selected = localization.format(MessageId::ImportTetherSubfolders, &args);
+        // The combo box identity is stable, never the translated text.
         egui::ComboBox::from_id_salt("session subfolders")
-            .selected_text(self.subfolders.name())
+            .selected_text(selected)
             .width(ui.available_width())
             .show_ui(ui, |ui| {
                 for subfolders in SessionSubfolders::ALL {
-                    ui.selectable_value(&mut self.subfolders, subfolders, subfolders.name());
+                    let args = MessageArgs::new().with("subfolders", subfolders_key(subfolders));
+                    let name = localization.format(MessageId::ImportTetherSubfolders, &args);
+                    ui.selectable_value(&mut self.subfolders, subfolders, name);
                 }
             });
     }
 
-    fn ui_pairs(&mut self, ui: &mut egui::Ui) {
-        let hint = "The RAW and the JPEG file of a shot become one photo";
-        ui.toggle(&mut self.combines_pairs, "Combine RAW and JPEG")
-            .on_hover_text(hint);
+    fn ui_pairs(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        let hint = localization.text(MessageId::ImportWatchCombineHint);
+        ui.toggle(
+            &mut self.combines_pairs,
+            localization.text(MessageId::ImportCombineRawJpeg),
+        )
+        .on_hover_text(hint);
     }
 }
 
@@ -76,13 +128,15 @@ struct StartDialog {
     new_photos: NewPhotoChoice,
     /// Why cameras cannot be controlled.
     library_error: Option<TetherError>,
-    error: Option<String>,
+    /// Why the session could not be started, retained for re-rendering.
+    error: Option<StatusMessage>,
 }
 
 /// Lets the user change what new photos get during a session.
 struct NewPhotoDialog {
     choice: NewPhotoChoice,
-    error: Option<String>,
+    /// Why the choices could not be applied, retained for re-rendering.
+    error: Option<StatusMessage>,
 }
 
 enum Answer {
@@ -130,40 +184,82 @@ impl Tether {
     }
 }
 
+/// The default name of a new session. This is a stored value, not UI text,
+/// and is never localized.
+fn default_session_name() -> String {
+    chrono::Local::now().format("Session %Y-%m-%d").to_string()
+}
+
+/// The display text of a structured tether error. Known variants map to their
+/// registered messages; an unstructured diagnostic stays raw, byte for byte.
+fn tether_error_text(localization: &Localizer, error: &TetherError) -> String {
+    match error {
+        TetherError::LibraryMissing(reason) => {
+            let args = MessageArgs::new().with(TECHNICAL_DETAILS, reason.as_str());
+            localization.format(MessageId::ImportTetherErrorLibraryMissing, &args)
+        }
+        TetherError::InUse => localization.text(MessageId::ImportTetherErrorInUse),
+        TetherError::Disconnected => localization.text(MessageId::ImportTetherErrorDisconnected),
+        TetherError::Busy => localization.text(MessageId::ImportTetherErrorBusy),
+        TetherError::NotSupported => localization.text(MessageId::ImportTetherErrorNotSupported),
+        TetherError::Other(_) => error.to_string(),
+    }
+}
+
+/// The display text of a camera setting value. Storage choices map the stable
+/// values of the camera contract app-side; other values keep the service
+/// formatting, which is numeric or technical and not translated.
+fn setting_value_text(kind: SettingKind, value: &str, localization: &Localizer) -> String {
+    if kind == SettingKind::Storage {
+        let key = match value {
+            "Internal RAM" => "internal-ram",
+            "Memory card" => "memory-card",
+            _ => return value.to_string(),
+        };
+        let args = MessageArgs::new().with("storage", key);
+        return localization.format(MessageId::ImportTetherStorageChoice, &args);
+    }
+    setting_text(kind, value)
+}
+
 impl StartDialog {
-    fn missing_choice(&self, settings: &TetherSettings) -> Option<&'static str> {
+    fn missing_choice(&self, settings: &TetherSettings) -> Option<MessageId> {
         if self.library_error.is_some() {
-            Some("Install libgphoto2 first")
+            Some(MessageId::ImportTetherMissingLibrary)
         } else if self.name.trim().is_empty() {
-            Some("Enter a name for the session first")
+            Some(MessageId::ImportTetherMissingSessionName)
         } else if settings.folder.trim().is_empty() {
-            Some("Choose where to save the photos first")
+            Some(MessageId::ImportTetherMissingFolder)
         } else if self.library_folder.has_missing_name() {
-            Some("Enter a name for the new folder first")
+            Some(MessageId::ImportMissingFolderName)
         } else {
             None
         }
     }
 
-    fn ui_library_error(&mut self, ui: &mut egui::Ui) {
+    fn ui_library_error(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
         let Some(error) = &self.library_error else {
             return;
         };
         let how = if cfg!(target_os = "macos") {
-            "Install it with Homebrew: brew install libgphoto2"
+            localization.text(MessageId::ImportTetherInstallMacos)
         } else {
-            "Install the package libgphoto2 (Fedora) or libgphoto2-6 (Debian and Ubuntu)"
+            localization.text(MessageId::ImportTetherInstallLinux)
         };
         let color = ui.visuals().warn_fg_color;
-        let text = "Controlling cameras needs the free library libgphoto2, which was not found.";
-        ui.colored_label(color, text)
-            .on_hover_text(error.to_string());
+        let text = localization.text(MessageId::ImportTetherLibraryMissing);
+        // The diagnostic of the missing library stays raw technical details.
+        let hover = tether_error_text(localization, error);
+        ui.colored_label(color, text).on_hover_text(hover);
         ui.add(egui::Label::new(how).selectable(true));
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Check again").clicked() {
+            if ui
+                .button(localization.text(MessageId::ImportTetherCheckAgain))
+                .clicked()
+            {
                 self.library_error = check_library().err();
             }
-            ui.weak("“Watch a folder…” works without it.");
+            ui.weak(localization.text(MessageId::ImportTetherWatchWorks));
         });
         ui.separator();
     }
@@ -175,29 +271,40 @@ impl StartDialog {
         shows_photos: &mut bool,
         folders: &NodeTree,
         (develop_presets, import_presets, templates): Presets,
+        localization: &Localizer,
     ) {
-        self.ui_library_error(ui);
-        ui.label("The photos of a session are saved in a folder of their own, and imported.");
+        self.ui_library_error(ui, localization);
+        ui.label(localization.text(MessageId::ImportTetherDescription));
         ui.add_space(8.0);
-        ui.strong("Session");
-        let field = egui::TextEdit::singleline(&mut self.name).hint_text("Name of the session");
+        ui.strong(localization.text(MessageId::ImportTetherSessionLabel));
+        let hint = localization.text(MessageId::ImportTetherSessionNameHint);
+        let field = egui::TextEdit::singleline(&mut self.name).hint_text(hint);
         ui.add(field.desired_width(f32::INFINITY));
         ui.add_space(4.0);
-        ui.label("Save its folder in");
-        settings.ui_folder(ui);
+        ui.label(localization.text(MessageId::ImportTetherSaveFolderIn));
+        settings.ui_folder(ui, localization);
         let folder = Path::new(settings.folder.trim());
         let name = self.name.trim();
         if !name.is_empty() && folder.is_absolute() && folder.join(name).is_dir() {
-            ui.weak("This session exists already, and is continued.");
+            ui.weak(localization.text(MessageId::ImportTetherSessionExists));
         }
-        settings.ui_pairs(ui);
+        settings.ui_pairs(ui, localization);
         ui.separator();
-        self.library_folder.ui(ui, folders);
+        self.library_folder.ui_localized(ui, folders, localization);
         ui.separator();
-        self.new_photos
-            .ui(ui, develop_presets, import_presets, templates, true);
+        self.new_photos.ui_localized(
+            ui,
+            develop_presets,
+            import_presets,
+            templates,
+            true,
+            localization,
+        );
         ui.separator();
-        ui.toggle(shows_photos, "Show each new photo large");
+        ui.toggle(
+            shows_photos,
+            localization.text(MessageId::ImportWatchShowEachLarge),
+        );
     }
 
     fn ui(
@@ -207,32 +314,39 @@ impl StartDialog {
         shows_photos: &mut bool,
         folders: &NodeTree,
         presets: Presets,
+        localization: &Localizer,
     ) -> Option<Answer> {
         let mut answer = None;
+        if let Some(error) = &mut self.error {
+            error.reload(localization);
+        }
         // The buttons stay visible in small windows.
         let max_height = (ctx.content_rect().height() - 110.0).max(100.0);
+        // The modal identity is a stable ID, never the translated heading.
         let modal = egui::Modal::new(egui::Id::unique("tethered session")).show(ctx, |ui| {
             ui.set_width(440.0);
-            ui.heading("Tethered session");
+            ui.heading(localization.text(MessageId::ImportTetherSessionTitle));
             let content = egui::ScrollArea::vertical().max_height(max_height);
             content.show(ui, |ui| {
-                self.ui_choices(ui, settings, shows_photos, folders, presets);
+                self.ui_choices(ui, settings, shows_photos, folders, presets, localization);
             });
             if let Some(error) = &self.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
+                ui.colored_label(ui.visuals().error_fg_color, error.text());
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let missing = self.missing_choice(settings);
-                let button = egui::Button::new("Start session");
+                let button =
+                    egui::Button::new(localization.text(MessageId::ImportTetherStartSession));
                 let button = ui.add_enabled(missing.is_none(), button);
-                if button
-                    .on_disabled_hover_text(missing.unwrap_or_default())
-                    .clicked()
-                {
+                let missing_text = missing.map(|id| localization.text(id)).unwrap_or_default();
+                if button.on_disabled_hover_text(missing_text).clicked() {
                     answer = Some(Answer::Ok);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button(localization.text(MessageId::DialogCancel))
+                    .clicked()
+                {
                     answer = Some(Answer::Cancel);
                 }
             });
@@ -246,23 +360,41 @@ impl NewPhotoDialog {
         &mut self,
         ctx: &egui::Context,
         (develop_presets, import_presets, templates): Presets,
+        localization: &Localizer,
     ) -> Option<Answer> {
         let mut answer = None;
+        if let Some(error) = &mut self.error {
+            error.reload(localization);
+        }
+        // The modal identity is a stable ID, never the translated heading.
         let modal = egui::Modal::new(egui::Id::unique("next photos")).show(ctx, |ui| {
             ui.set_width(400.0);
-            ui.heading("Next photos");
-            ui.label("What the next photos of this session get when they are imported.");
+            ui.heading(localization.text(MessageId::ImportTetherNextPhotosTitle));
+            ui.label(localization.text(MessageId::ImportTetherNextPhotosDescription));
             ui.add_space(8.0);
-            (self.choice).ui(ui, develop_presets, import_presets, templates, true);
+            (self.choice).ui_localized(
+                ui,
+                develop_presets,
+                import_presets,
+                templates,
+                true,
+                localization,
+            );
             if let Some(error) = &self.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
+                ui.colored_label(ui.visuals().error_fg_color, error.text());
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("Use for next photos").clicked() {
+                if ui
+                    .button(localization.text(MessageId::ImportTetherUseForNext))
+                    .clicked()
+                {
                     answer = Some(Answer::Ok);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button(localization.text(MessageId::DialogCancel))
+                    .clicked()
+                {
                     answer = Some(Answer::Cancel);
                 }
             });
@@ -278,39 +410,25 @@ enum CameraAction {
     Disconnect,
 }
 
-fn setting_name(kind: SettingKind) -> &'static str {
-    match kind {
-        SettingKind::ShutterSpeed => "Shutter speed",
-        SettingKind::Aperture => "Aperture",
-        SettingKind::Iso => "ISO",
-        SettingKind::ExposureCompensation => "Exposure compensation",
-        SettingKind::WhiteBalance => "White balance",
-        SettingKind::FocusMode => "Focus mode",
-        SettingKind::Storage => "Save photos on",
-    }
-}
-
-/// The name in front of a value that does not explain itself.
-fn short_name(kind: SettingKind) -> Option<&'static str> {
-    match kind {
-        SettingKind::Iso => Some("ISO"),
-        SettingKind::ExposureCompensation => Some("±"),
-        SettingKind::WhiteBalance => Some("WB"),
-        SettingKind::FocusMode => Some("Focus"),
-        SettingKind::Storage => Some("Save on"),
-        _ => None,
-    }
-}
-
-fn ui_setting(ui: &mut egui::Ui, camera: &ConnectedCamera, setting: &Setting) {
+fn ui_setting(
+    ui: &mut egui::Ui,
+    camera: &ConnectedCamera,
+    setting: &Setting,
+    localization: &Localizer,
+) {
     let kind = setting.kind;
-    let text = setting_text(kind, &setting.value);
+    let text = setting_value_text(kind, &setting.value, localization);
+    let args = MessageArgs::new().with("kind", setting_kind_key(kind));
+    let name = localization.format(MessageId::ImportTetherSettingName, &args);
+    let name_args = MessageArgs::new().with("name", name.as_str());
+    let fixed_hint = localization.format(MessageId::ImportTetherSettingFixedHint, &name_args);
     let mut chosen = None;
     // Keeps the name next to its value if the row wraps.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        if let Some(name) = short_name(kind) {
-            ui.weak(name);
+        if let Some(key) = short_name_key(kind) {
+            let args = MessageArgs::new().with("kind", key);
+            ui.weak(localization.format(MessageId::ImportTetherSettingShortName, &args));
         }
         let is_enabled = !setting.is_fixed && !setting.choices.is_empty();
         ui.add_enabled_ui(is_enabled, |ui| {
@@ -320,15 +438,15 @@ fn ui_setting(ui: &mut egui::Ui, camera: &ConnectedCamera, setting: &Setting) {
                 .show_ui(ui, |ui| {
                     for choice in &setting.choices {
                         let is_current = *choice == setting.value;
-                        let text = setting_text(kind, choice);
+                        let text = setting_value_text(kind, choice, localization);
                         if ui.selectable_label(is_current, text).clicked() && !is_current {
                             chosen = Some(choice);
                         }
                     }
                 })
                 .response
-                .on_hover_text(setting_name(kind))
-                .on_disabled_hover_text(format!("{}, chosen by the camera", setting_name(kind)));
+                .on_hover_text(name)
+                .on_disabled_hover_text(fixed_hint);
         });
     });
     if let Some(value) = chosen {
@@ -336,15 +454,21 @@ fn ui_setting(ui: &mut egui::Ui, camera: &ConnectedCamera, setting: &Setting) {
     }
 }
 
-fn ui_capture_button(ui: &mut egui::Ui, camera: &ConnectedCamera, shortcut: Option<&str>) -> bool {
+fn ui_capture_button(
+    ui: &mut egui::Ui,
+    camera: &ConnectedCamera,
+    shortcut: Option<&str>,
+    localization: &Localizer,
+) -> bool {
     let text = if camera.is_capturing() {
-        "Capturing…"
+        localization.text(MessageId::ImportTetherCapturing)
     } else {
-        "Capture"
+        localization.text(MessageId::ImportTetherCapture)
     };
     let button = egui::Button::new(text).min_size(vec2(84.0, 26.0));
     let button = ui.add_enabled(camera.is_ready() && !camera.is_capturing(), button);
-    let hint = shortcut.unwrap_or("Take a photo");
+    let take_photo = localization.text(MessageId::ImportTetherTakePhoto);
+    let hint = shortcut.unwrap_or(take_photo.as_str());
     button.on_hover_text(hint).clicked()
 }
 
@@ -352,32 +476,47 @@ fn ui_camera(
     ui: &mut egui::Ui,
     camera: &ConnectedCamera,
     shortcut: Option<&str>,
+    localization: &Localizer,
 ) -> Option<CameraAction> {
     let mut action = None;
     ui.horizontal_wrapped(|ui| {
-        if ui_capture_button(ui, camera, shortcut) {
+        if ui_capture_button(ui, camera, shortcut, localization) {
             action = Some(CameraAction::Capture);
         }
         let info = camera.info();
-        let firmware = info.firmware.map(|version| format!("Firmware {version}"));
+        let firmware = info.firmware.map(|version| {
+            let args = MessageArgs::new().with("version", version.as_str());
+            localization.format(MessageId::ImportTetherFirmware, &args)
+        });
+        let unknown = localization.text(MessageId::ImportTetherFirmwareUnknown);
         ui.strong(info.model)
-            .on_hover_text(firmware.as_deref().unwrap_or("Firmware not known"));
+            .on_hover_text(firmware.as_deref().unwrap_or(unknown.as_str()));
         if camera.is_ready() {
             for setting in camera.settings() {
-                ui_setting(ui, camera, &setting);
+                ui_setting(ui, camera, &setting, localization);
             }
             let mut is_live = camera.is_live();
-            if ui.toggle_value(&mut is_live, "Live view").clicked() {
+            if ui
+                .toggle_value(
+                    &mut is_live,
+                    localization.text(MessageId::ImportTetherLiveView),
+                )
+                .clicked()
+            {
                 action = Some(CameraAction::LiveView(is_live));
             }
         } else {
             ui.spinner();
-            ui.weak("Connecting…");
+            ui.weak(localization.text(MessageId::ImportTetherConnecting));
         }
-        if ui.button("Disconnect").clicked() {
+        if ui
+            .button(localization.text(MessageId::ImportTetherDisconnect))
+            .clicked()
+        {
             action = Some(CameraAction::Disconnect);
         }
         if let Some(problem) = camera.problem() {
+            // A raw diagnostic of the camera, not app-owned text.
             ui.colored_label(ui.visuals().error_fg_color, problem);
         }
     });
@@ -386,9 +525,12 @@ fn ui_camera(
 
 impl LumenarkApp {
     pub(crate) fn ui_tether_button(&mut self, ui: &mut egui::Ui) {
-        let button = egui::Button::new("Tethered session…");
+        let text = self
+            .localization
+            .text(MessageId::ImportTetherSessionEllipsis);
+        let button = egui::Button::new(text);
         let button = ui.add_sized([ui.available_width(), 22.0], button);
-        let hint = "Control a camera that is connected by USB, and import its photos at once";
+        let hint = self.localization.text(MessageId::ImportTetherButtonHint);
         if button.on_hover_text(hint).clicked() {
             self.open_tether_dialog();
         }
@@ -403,7 +545,7 @@ impl LumenarkApp {
             settings.folder = pictures.display().to_string();
         }
         self.tether.dialog = Some(StartDialog {
-            name: chrono::Local::now().format("Session %Y-%m-%d").to_string(),
+            name: default_session_name(),
             library_folder: FolderChoice::new(self.library.folder_for_import()),
             library_error: check_library().err(),
             ..StartDialog::default()
@@ -413,8 +555,10 @@ impl LumenarkApp {
     pub(crate) fn ui_tether_dialogs(&mut self, ctx: &egui::Context) {
         let templates = self.library.library.custom_templates();
         let presets = (&self.preset_store, &mut self.import_presets, templates);
+        let localization = Arc::clone(&self.localization);
+        let localization = localization.as_ref();
         if let Some(dialog) = &mut self.tether.new_photo_dialog {
-            match dialog.ui(ctx, presets) {
+            match dialog.ui(ctx, presets, localization) {
                 Some(Answer::Ok) => self.change_next_photos(),
                 Some(Answer::Cancel) => self.tether.new_photo_dialog = None,
                 None => {}
@@ -423,12 +567,16 @@ impl LumenarkApp {
             let folders = Rc::clone(&self.library.folders);
             let shows_photos = &mut self.settings.watch.shows_photos;
             let settings = &mut self.settings.tether;
-            match dialog.ui(ctx, settings, shows_photos, &folders, presets) {
+            match dialog.ui(ctx, settings, shows_photos, &folders, presets, localization) {
                 Some(Answer::Ok) => {
                     if let Err(e) = self.start_session(ctx)
                         && let Some(dialog) = &mut self.tether.dialog
                     {
-                        dialog.error = Some(e.to_string());
+                        dialog.error = Some(import_service_error(
+                            localization,
+                            MessageId::TechnicalDetails,
+                            &e,
+                        ));
                     }
                 }
                 Some(Answer::Cancel) => self.tether.dialog = None,
@@ -479,7 +627,8 @@ impl LumenarkApp {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         };
-        self.show_status(format!("Started “{}”", folder.name()));
+        let args = MessageArgs::new().with("name", folder.name());
+        self.show_message(MessageId::ImportTetherSessionStarted, &args);
         self.tether.dialog = None;
         self.tether.session = Some(Session {
             tethering: Tethering::start(folder, on_photo, on_change),
@@ -492,6 +641,7 @@ impl LumenarkApp {
     }
 
     fn change_next_photos(&mut self) {
+        let localization = Arc::clone(&self.localization);
         let (Some(dialog), Some(session)) =
             (&mut self.tether.new_photo_dialog, &mut self.tether.session)
         else {
@@ -503,7 +653,13 @@ impl LumenarkApp {
                 session.new_photos = dialog.choice.clone();
                 self.tether.new_photo_dialog = None;
             }
-            Err(e) => dialog.error = Some(e.to_string()),
+            Err(e) => {
+                dialog.error = Some(import_service_error(
+                    localization.as_ref(),
+                    MessageId::TechnicalDetails,
+                    &e,
+                ));
+            }
         }
     }
 
@@ -525,7 +681,21 @@ impl LumenarkApp {
             ctx.request_repaint_after(Duration::from_millis(wait));
         }
         for (model, problem) in lost {
-            self.show_error(&model, &std::io::Error::other(problem));
+            let error = std::io::Error::other(problem);
+            // The raw diagnostic and its log stay as they were; only the
+            // app-owned assembly of the status text is localized.
+            tracing::error!(error = %error, "{model}");
+            let details = error.to_string();
+            let args = MessageArgs::new()
+                .with("model", model.as_str())
+                .with(TECHNICAL_DETAILS, details.as_str());
+            let status = StatusMessage::localized(
+                &self.localization,
+                MessageId::ImportTetherCameraLost,
+                &args,
+                true,
+            );
+            self.show_status_message(status);
         }
     }
 
@@ -584,15 +754,20 @@ impl LumenarkApp {
     }
 
     fn ui_cameras(&mut self, ui: &mut egui::Ui) {
-        let shortcuts = &self.settings.shortcuts;
-        let capture_hint = shortcuts.hint("Take a photo", ShortcutAction::Capture);
+        let localization = Arc::clone(&self.localization);
+        let localization = localization.as_ref();
+        let capture_hint = self.settings.shortcuts.localized_hint(
+            localization,
+            MessageId::ImportTetherTakePhoto,
+            ShortcutAction::Capture,
+        );
         let Some(session) = &mut self.tether.session else {
             return;
         };
         if session.is_ending {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Saving the last photos…");
+                ui.label(localization.text(MessageId::ImportTetherSaving));
             });
             return;
         }
@@ -600,7 +775,7 @@ impl LumenarkApp {
         for (index, camera) in session.tethering.cameras().iter().enumerate() {
             let shortcut = (index == session.main_camera).then_some(capture_hint.as_str());
             ui.push_id(index, |ui| {
-                if let Some(new) = ui_camera(ui, camera, shortcut) {
+                if let Some(new) = ui_camera(ui, camera, shortcut, localization) {
                     action = Some((index, new));
                 }
             });
@@ -612,27 +787,36 @@ impl LumenarkApp {
                 Ok(cameras) => {
                     if cameras.is_empty() && session.tethering.cameras().is_empty() {
                         ui.spinner();
-                        ui.label("Connect a camera with a USB cable, and switch it on.");
+                        ui.label(localization.text(MessageId::ImportTetherConnectHint));
                     }
                     for camera in cameras {
-                        let text = format!("Connect {}", camera.model);
+                        let args = MessageArgs::new().with("model", camera.model.as_str());
+                        let text = localization.format(MessageId::ImportTetherConnectCamera, &args);
                         if ui.button(text).clicked() {
                             connected = Some(camera);
                         }
                     }
                 }
                 Err(e) => {
-                    ui.colored_label(ui.visuals().error_fg_color, e.to_string());
+                    let text = tether_error_text(localization, &e);
+                    ui.colored_label(ui.visuals().error_fg_color, text);
                 }
             }
-            let hint = "Choose the edits and keywords that the next photos get";
-            if ui.button("Next photos…").on_hover_text(hint).clicked() {
+            let hint = localization.text(MessageId::ImportTetherNextPhotosHint);
+            if ui
+                .button(localization.text(MessageId::ImportTetherNextPhotosEllipsis))
+                .on_hover_text(hint)
+                .clicked()
+            {
                 self.tether.new_photo_dialog = Some(NewPhotoDialog {
                     choice: session.new_photos.clone(),
                     error: None,
                 });
             }
-            if ui.button("End session").clicked() {
+            if ui
+                .button(localization.text(MessageId::ImportTetherEndSession))
+                .clicked()
+            {
                 session.tethering.end();
                 session.is_ending = true;
             }
@@ -650,10 +834,17 @@ impl LumenarkApp {
         let Some((index, camera)) = self.tether.live_camera() else {
             return;
         };
+        let localization = Arc::clone(&self.localization);
+        let localization = localization.as_ref();
         let mut action = None;
         ui.horizontal(|ui| {
-            ui.strong(format!("Live view of {}", camera.info().model));
-            if ui.button("Close live view").clicked() {
+            let model = camera.info().model;
+            let args = MessageArgs::new().with("model", model.as_str());
+            ui.strong(localization.format(MessageId::ImportTetherLiveViewOf, &args));
+            if ui
+                .button(localization.text(MessageId::ImportTetherCloseLiveView))
+                .clicked()
+            {
                 action = Some(CameraAction::LiveView(false));
             }
         });
@@ -689,5 +880,392 @@ impl LumenarkApp {
         if let Some(action) = action {
             self.apply_camera_action(index, &action);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::localization::{
+        CatalogEntry, CatalogMetadata, CatalogRegistry, Direction, Origin, Review, Technical,
+        app_catalog_registry, app_message_registry,
+    };
+
+    /// A partial German catalog over the complete app registry, for
+    /// re-rendering tests. Test fixtures live here, not in production catalogs.
+    fn german_localizer() -> Localizer {
+        let mut entries = app_catalog_registry().unwrap().entries().to_vec();
+        let source = Box::leak(
+            r#"# lumenark: tag = de
+# lumenark: autonym = Deutsch
+# lumenark: script = Latn
+# lumenark: direction = ltr
+# lumenark: origin = ai-assisted
+# lumenark: review = unreviewed
+# lumenark: technical = validated
+
+import-tether-session-started = „{ $name }“ gestartet
+import-tether-camera-lost = Kamera { $model }: { $technical-details }
+import-tether-subfolders = { $subfolders ->
+    [none] Keine Unterordner
+    [by-hour] Ein Unterordner pro Stunde
+   *[by-shot-number] Ein Unterordner pro 100 Aufnahmen
+}
+import-tether-error-disconnected = Die Verbindung zur Kamera wurde unterbrochen
+error-photo-missing = Das Foto fehlt, oder seine Festplatte ist nicht verbunden
+"#
+            .to_string()
+            .into_boxed_str(),
+        );
+        entries.push(CatalogEntry {
+            metadata: CatalogMetadata {
+                tag: "de".to_string(),
+                autonym: "Deutsch".to_string(),
+                script: "Latn".to_string(),
+                variant: None,
+                direction: Direction::Ltr,
+                origin: Origin::AiAssisted,
+                review: Review::Unreviewed,
+                technical: Technical::Validated,
+            },
+            aliases: &[],
+            source,
+        });
+        let registry = CatalogRegistry::new(entries).unwrap();
+        Localizer::load(&registry, app_message_registry(), &["de"])
+    }
+
+    #[test]
+    fn tether_messages_keep_their_exact_english_text() {
+        let localization = Localizer::bootstrap();
+        let cases: &[(MessageId, &str)] = &[
+            (MessageId::ImportTetherFolderHint, "Folder for all sessions"),
+            (
+                MessageId::ImportTetherMissingLibrary,
+                "Install libgphoto2 first",
+            ),
+            (
+                MessageId::ImportTetherMissingSessionName,
+                "Enter a name for the session first",
+            ),
+            (
+                MessageId::ImportTetherMissingFolder,
+                "Choose where to save the photos first",
+            ),
+            (
+                MessageId::ImportTetherInstallMacos,
+                "Install it with Homebrew: brew install libgphoto2",
+            ),
+            (
+                MessageId::ImportTetherInstallLinux,
+                "Install the package libgphoto2 (Fedora) or libgphoto2-6 (Debian and Ubuntu)",
+            ),
+            (
+                MessageId::ImportTetherLibraryMissing,
+                "Controlling cameras needs the free library libgphoto2, which was not found.",
+            ),
+            (
+                MessageId::ImportTetherErrorInUse,
+                "Another program uses the camera. Close programs that show its photos",
+            ),
+            (
+                MessageId::ImportTetherErrorDisconnected,
+                "The connection to the camera was lost",
+            ),
+            (MessageId::ImportTetherErrorBusy, "The camera is busy"),
+            (
+                MessageId::ImportTetherErrorNotSupported,
+                "The camera does not support this",
+            ),
+            (MessageId::ImportTetherCheckAgain, "Check again"),
+            (
+                MessageId::ImportTetherWatchWorks,
+                "“Watch a folder…” works without it.",
+            ),
+            (
+                MessageId::ImportTetherDescription,
+                "The photos of a session are saved in a folder of their own, and imported.",
+            ),
+            (MessageId::ImportTetherSessionLabel, "Session"),
+            (
+                MessageId::ImportTetherSessionNameHint,
+                "Name of the session",
+            ),
+            (MessageId::ImportTetherSaveFolderIn, "Save its folder in"),
+            (
+                MessageId::ImportTetherSessionExists,
+                "This session exists already, and is continued.",
+            ),
+            (MessageId::ImportTetherSessionTitle, "Tethered session"),
+            (MessageId::ImportTetherStartSession, "Start session"),
+            (MessageId::ImportTetherNextPhotosTitle, "Next photos"),
+            (
+                MessageId::ImportTetherNextPhotosDescription,
+                "What the next photos of this session get when they are imported.",
+            ),
+            (MessageId::ImportTetherUseForNext, "Use for next photos"),
+            (MessageId::ImportTetherCapturing, "Capturing…"),
+            (MessageId::ImportTetherCapture, "Capture"),
+            (MessageId::ImportTetherTakePhoto, "Take a photo"),
+            (MessageId::ImportTetherFirmwareUnknown, "Firmware not known"),
+            (MessageId::ImportTetherLiveView, "Live view"),
+            (MessageId::ImportTetherConnecting, "Connecting…"),
+            (MessageId::ImportTetherDisconnect, "Disconnect"),
+            (MessageId::ImportTetherSessionEllipsis, "Tethered session…"),
+            (
+                MessageId::ImportTetherButtonHint,
+                "Control a camera that is connected by USB, and import its photos at once",
+            ),
+            (MessageId::ImportTetherSaving, "Saving the last photos…"),
+            (
+                MessageId::ImportTetherConnectHint,
+                "Connect a camera with a USB cable, and switch it on.",
+            ),
+            (
+                MessageId::ImportTetherNextPhotosHint,
+                "Choose the edits and keywords that the next photos get",
+            ),
+            (MessageId::ImportTetherNextPhotosEllipsis, "Next photos…"),
+            (MessageId::ImportTetherEndSession, "End session"),
+            (MessageId::ImportTetherCloseLiveView, "Close live view"),
+        ];
+        for (id, expected) in cases {
+            assert_eq!(localization.text(*id), *expected, "{}", id.as_str());
+        }
+
+        let args = MessageArgs::new().with("name", "Studio");
+        assert_eq!(
+            localization.format(MessageId::ImportTetherSessionStarted, &args),
+            "Started “Studio”"
+        );
+        let args = MessageArgs::new().with("version", "1.2.3");
+        assert_eq!(
+            localization.format(MessageId::ImportTetherFirmware, &args),
+            "Firmware 1.2.3"
+        );
+        let args = MessageArgs::new().with("name", "Aperture");
+        assert_eq!(
+            localization.format(MessageId::ImportTetherSettingFixedHint, &args),
+            "Aperture, chosen by the camera"
+        );
+        let args = MessageArgs::new().with("model", "EOS R5");
+        assert_eq!(
+            localization.format(MessageId::ImportTetherConnectCamera, &args),
+            "Connect EOS R5"
+        );
+        assert_eq!(
+            localization.format(MessageId::ImportTetherLiveViewOf, &args),
+            "Live view of EOS R5"
+        );
+        let args = MessageArgs::new()
+            .with("model", "EOS R5")
+            .with(TECHNICAL_DETAILS, "raw diagnostic");
+        assert_eq!(
+            localization.format(MessageId::ImportTetherCameraLost, &args),
+            "EOS R5: raw diagnostic"
+        );
+        let args = MessageArgs::new().with(TECHNICAL_DETAILS, "not found");
+        assert_eq!(
+            localization.format(MessageId::ImportTetherErrorLibraryMissing, &args),
+            "libgphoto2 is not installed: not found"
+        );
+    }
+
+    #[test]
+    fn select_keys_map_every_choice_to_its_own_variant() {
+        let localization = Localizer::bootstrap();
+        for (subfolders, expected) in [
+            (SessionSubfolders::None, "No subfolders"),
+            (SessionSubfolders::ByHour, "A subfolder for each hour"),
+            (
+                SessionSubfolders::ByShotNumber,
+                "A subfolder for every 100 shots",
+            ),
+        ] {
+            let args = MessageArgs::new().with("subfolders", subfolders_key(subfolders));
+            assert_eq!(
+                localization.format(MessageId::ImportTetherSubfolders, &args),
+                expected
+            );
+        }
+        for (kind, expected) in [
+            (SettingKind::ShutterSpeed, "Shutter speed"),
+            (SettingKind::Aperture, "Aperture"),
+            (SettingKind::Iso, "ISO"),
+            (SettingKind::ExposureCompensation, "Exposure compensation"),
+            (SettingKind::WhiteBalance, "White balance"),
+            (SettingKind::FocusMode, "Focus mode"),
+            (SettingKind::Storage, "Save photos on"),
+        ] {
+            let args = MessageArgs::new().with("kind", setting_kind_key(kind));
+            assert_eq!(
+                localization.format(MessageId::ImportTetherSettingName, &args),
+                expected
+            );
+        }
+        for (kind, expected) in [
+            (SettingKind::Iso, "ISO"),
+            (SettingKind::ExposureCompensation, "±"),
+            (SettingKind::WhiteBalance, "WB"),
+            (SettingKind::FocusMode, "Focus"),
+            (SettingKind::Storage, "Save on"),
+        ] {
+            let key = short_name_key(kind).unwrap();
+            let args = MessageArgs::new().with("kind", key);
+            assert_eq!(
+                localization.format(MessageId::ImportTetherSettingShortName, &args),
+                expected
+            );
+        }
+        assert_eq!(short_name_key(SettingKind::ShutterSpeed), None);
+        assert_eq!(short_name_key(SettingKind::Aperture), None);
+        for (value, expected) in [
+            ("Internal RAM", "This computer only"),
+            ("Memory card", "Also the memory card"),
+        ] {
+            assert_eq!(
+                setting_value_text(SettingKind::Storage, value, &localization),
+                expected
+            );
+        }
+        // Unknown camera values and non-storage values stay as they are.
+        assert_eq!(
+            setting_value_text(SettingKind::Storage, "Other", &localization),
+            "Other"
+        );
+        assert_eq!(
+            setting_value_text(SettingKind::Aperture, "2.8", &localization),
+            "f/2.8"
+        );
+        assert_eq!(
+            setting_value_text(SettingKind::Iso, "100", &localization),
+            "100"
+        );
+    }
+
+    #[test]
+    fn structured_tether_errors_map_and_raw_diagnostics_stay_raw() {
+        let localization = Localizer::bootstrap();
+        // Every variant keeps its exact previous English output.
+        for error in [
+            TetherError::LibraryMissing("not found".to_string()),
+            TetherError::InUse,
+            TetherError::Disconnected,
+            TetherError::Busy,
+            TetherError::NotSupported,
+            TetherError::Other("raw diagnostic".to_string()),
+        ] {
+            assert_eq!(
+                tether_error_text(&localization, &error),
+                error.to_string(),
+                "{error:?}"
+            );
+        }
+        assert_eq!(
+            tether_error_text(&localization, &TetherError::InUse),
+            "Another program uses the camera. Close programs that show its photos"
+        );
+        assert_eq!(
+            tether_error_text(&localization, &TetherError::Other("raw".to_string())),
+            "raw"
+        );
+
+        // A known variant re-renders in another catalog; raw stays raw.
+        let german = german_localizer();
+        assert_eq!(
+            tether_error_text(&german, &TetherError::Disconnected),
+            "Die Verbindung zur Kamera wurde unterbrochen"
+        );
+        assert_eq!(
+            tether_error_text(&german, &TetherError::Other("raw".to_string())),
+            "raw"
+        );
+    }
+
+    #[test]
+    fn cached_errors_and_statuses_rerender_with_owned_arguments() {
+        let english = Localizer::bootstrap();
+        let german = german_localizer();
+
+        let name = String::from("Studio");
+        let args = MessageArgs::new().with("name", name.as_str());
+        let mut status = StatusMessage::localized(
+            &english,
+            MessageId::ImportTetherSessionStarted,
+            &args,
+            false,
+        );
+        drop(args);
+        drop(name);
+        assert_eq!(status.text(), "Started “Studio”");
+        status.reload(&german);
+        assert_eq!(status.text(), "„Studio“ gestartet");
+
+        let args = MessageArgs::new()
+            .with("model", "EOS R5")
+            .with(TECHNICAL_DETAILS, "raw diagnostic");
+        let mut status =
+            StatusMessage::localized(&english, MessageId::ImportTetherCameraLost, &args, true);
+        assert_eq!(status.text(), "EOS R5: raw diagnostic");
+        status.reload(&german);
+        // The raw diagnostic is not translated, only the wrapper is.
+        assert_eq!(status.text(), "Kamera EOS R5: raw diagnostic");
+
+        // Dialog errors map structured service errors and keep raw ones raw.
+        let mut status = import_service_error(
+            &english,
+            MessageId::TechnicalDetails,
+            &ServiceError::PhotoMissing,
+        );
+        assert_eq!(
+            status.text(),
+            "The photo is missing, or its drive is not connected"
+        );
+        status.reload(&german);
+        assert_eq!(
+            status.text(),
+            "Das Foto fehlt, oder seine Festplatte ist nicht verbunden"
+        );
+        let raw = import_service_error(
+            &english,
+            MessageId::TechnicalDetails,
+            &ServiceError::Cancelled,
+        );
+        assert_eq!(raw.text(), "Cancelled");
+    }
+
+    #[test]
+    fn stored_names_and_contract_keys_are_not_localized() {
+        // The default session name is a stored value with an exact format.
+        let name = default_session_name();
+        let date = name.strip_prefix("Session ").unwrap();
+        assert_eq!(date.len(), "YYYY-MM-DD".len());
+        assert_eq!(&date[4..5], "-");
+        assert_eq!(&date[7..8], "-");
+        assert!(date.bytes().all(|b| b.is_ascii_digit() || b == b'-'));
+
+        // A stored name passes through every catalog verbatim.
+        let german = german_localizer();
+        let args = MessageArgs::new().with("name", name.as_str());
+        let text = german.format(MessageId::ImportTetherSessionStarted, &args);
+        assert!(text.contains(name.as_str()), "{text}");
+
+        // The app-side select keys are stable and cover every service variant.
+        assert_eq!(subfolders_key(SessionSubfolders::None), "none");
+        assert_eq!(subfolders_key(SessionSubfolders::ByHour), "by-hour");
+        assert_eq!(
+            subfolders_key(SessionSubfolders::ByShotNumber),
+            "by-shot-number"
+        );
+        for kind in SettingKind::ALL {
+            assert!(!setting_kind_key(kind).is_empty());
+        }
+
+        // Selects re-render in another catalog.
+        let args = MessageArgs::new().with("subfolders", subfolders_key(SessionSubfolders::ByHour));
+        assert_eq!(
+            german.format(MessageId::ImportTetherSubfolders, &args),
+            "Ein Unterordner pro Stunde"
+        );
     }
 }

@@ -8,6 +8,7 @@ use crate::app::LumenarkApp;
 use crate::develop::tool_bar::{Icon, tool_button};
 use crate::library::sidebar::Node;
 use crate::library::view::{LibraryMode, LibraryView, PhotoSelection, label_color};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::shortcuts::{ShortcutAction, Shortcuts};
 
 /// They get their own row if there is less space.
@@ -42,6 +43,7 @@ impl LumenarkApp {
     /// Render the conditions for the photos in the grid.
     pub(crate) fn ui_filter(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
+        let localization = self.localization.clone();
         let mode = ShownView {
             mode: match (self.loupe_active, self.compare_active) {
                 (_, true) => LibraryMode::Compare,
@@ -59,28 +61,19 @@ impl LumenarkApp {
         ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut filter.text)
-                    .hint_text("Search")
+                    .hint_text(localization.text(MessageId::LibrarySearchHint))
                     .desired_width(120.0),
             );
-            ui.label("At least");
+            ui.label(localization.text(MessageId::LibraryAtLeast));
             if let Some(rating) = ui_stars(ui, filter.min_rating) {
                 filter.min_rating = rating;
             }
             ui.separator();
-            for (flag, name) in [
-                (Flag::Pick, "Picks"),
-                (Flag::None, "No flag"),
-                (Flag::Reject, "Rejects"),
-            ] {
-                let is_on = filter.flag == Some(flag);
-                if ui.selectable_label(is_on, name).clicked() {
-                    filter.flag = (!is_on).then_some(flag);
-                }
-            }
+            ui_flag_filter(ui, &mut filter, &localization);
             ui.separator();
             for label in ColorLabel::ALL {
                 let is_on = filter.labels.contains(&label);
-                if ui_label_button(ui, label, is_on) {
+                if ui_label_button_localized(ui, label, is_on, &localization) {
                     if is_on {
                         filter.labels.retain(|other| *other != label);
                     } else {
@@ -95,23 +88,34 @@ impl LumenarkApp {
                 ui.end_row();
             }
             ui.horizontal(|ui| {
-                ui.label("From");
-                filter.from = ui_date(ui, from);
-                ui.label("to");
-                filter.to = ui_date(ui, to);
+                ui.label(localization.text(MessageId::LibraryDateFrom));
+                filter.from = ui_date(ui, from, &localization);
+                ui.label(localization.text(MessageId::LibraryDateTo));
+                filter.to = ui_date(ui, to, &localization);
             });
-            ui_last_days(ui, &mut filter.last_days);
+            ui_last_days(ui, &mut filter.last_days, &localization);
             ui_names(
                 ui,
+                &localization,
                 ["camera", "cameras"],
+                MessageId::LibraryAnyCamera,
+                MessageId::LibrarySelectedCameras,
                 &view.cameras,
                 &mut filter.cameras,
             );
-            ui_names(ui, ["lens", "lenses"], &view.lenses, &mut filter.lenses);
+            ui_names(
+                ui,
+                &localization,
+                ["lens", "lenses"],
+                MessageId::LibraryAnyLens,
+                MessageId::LibrarySelectedLenses,
+                &view.lenses,
+                &mut filter.lenses,
+            );
             ui.separator();
-            ui_match_mode(ui, &mut filter.match_any);
+            ui_match_mode(ui, &mut filter.match_any, &localization);
             let is_active = filter.is_active() || view.dates.iter().any(|text| !text.is_empty());
-            let clear = egui::Button::new("Clear filter");
+            let clear = egui::Button::new(localization.text(MessageId::LibraryClearFilter));
             if ui.add_enabled(is_active, clear).clicked() {
                 filter = PhotoFilter::default();
                 view.dates = Default::default();
@@ -119,40 +123,51 @@ impl LumenarkApp {
         });
         let mut has_space = true;
         ui.horizontal(|ui| {
-            travel = view.ui_undo(ui, &self.settings.shortcuts);
+            travel = view.ui_undo(ui, &self.settings.shortcuts, &localization);
             let total = view.count_in_place();
             let selected = view.selection.ids.len();
             let shown = view.visible.len();
-            ui.weak(format!("{shown} of {total} shown, {selected} selected"));
-            if ui.small_button("Select all").clicked() {
+            let args = MessageArgs::new()
+                .with("shown", shown)
+                .with("total", total)
+                .with("selected", selected);
+            ui.weak(localization.format(MessageId::LibraryShownSelected, &args));
+            if ui
+                .small_button(localization.text(MessageId::LibrarySelectAll))
+                .clicked()
+            {
                 view.selection.ids = view.visible.iter().copied().collect();
             }
-            if ui.small_button("Select none").clicked() {
+            if ui
+                .small_button(localization.text(MessageId::LibrarySelectNone))
+                .clicked()
+            {
                 view.selection = PhotoSelection::default();
             }
             let is_smart_place = view.library.rule_of(view.place).is_some();
             if filter.is_active() && !is_smart_place && view.edited_rule.is_none() {
-                let hint = "A folder that always contains the photos that are shown now, and new \
-                            ones that match";
-                let create = ui.small_button("Save as smart folder").on_hover_text(hint);
+                let hint = localization.text(MessageId::LibrarySaveAsSmartFolderHint);
+                let create = ui
+                    .small_button(localization.text(MessageId::LibrarySaveAsSmartFolder))
+                    .on_hover_text(hint);
                 is_saving = create.clicked();
             }
             has_space = ui.available_width() >= VIEW_BUTTONS_WIDTH;
             if has_space {
-                action = view.ui_view_tools(ui, &mode, &self.settings.shortcuts);
+                action = view.ui_view_tools(ui, &mode, &self.settings.shortcuts, &localization);
             }
         });
         if !has_space {
             ui.horizontal(|ui| {
-                action = view.ui_view_tools(ui, &mode, &self.settings.shortcuts);
+                action = view.ui_view_tools(ui, &mode, &self.settings.shortcuts, &localization);
             });
         }
-        let searches_files = view.ui_missing_filter(ui);
+        let searches_files = view.ui_missing_filter(ui, &localization);
         if filter != view.filter {
             view.filter = filter;
             view.refresh();
         }
-        view.ui_feedback_filter(ui);
+        view.ui_feedback_filter(ui, &localization);
         if searches_files {
             self.search_folder(ui.ctx());
         }
@@ -173,21 +188,26 @@ impl LumenarkApp {
 
     /// Render the buttons for the smart folder whose rule is being edited.
     fn ui_rule(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let view = &mut self.library;
         let is_smart_place = view.library.rule_of(view.place).is_some();
         let mut action = None;
         if let Some(id) = view.edited_rule {
             let name = view.folders.path(Node::Folder(id));
             ui.horizontal_wrapped(|ui| {
-                ui.strong(format!("Rule of {name}:"));
-                ui.label("Choose a folder or keyword on the left, and a filter above.");
-                let save = egui::Button::new("Save rule");
-                let hint = "A smart folder cannot be based on another smart folder";
+                let args = MessageArgs::new().with("name", name.as_str());
+                ui.strong(localization.format(MessageId::LibraryRuleOf, &args));
+                ui.label(localization.text(MessageId::LibraryRuleHint));
+                let save = egui::Button::new(localization.text(MessageId::LibrarySaveRule));
+                let hint = localization.text(MessageId::LibrarySaveRuleDisabledHint);
                 let save = ui.add_enabled(!is_smart_place, save);
                 if save.on_disabled_hover_text(hint).clicked() {
                     action = Some(RuleAction::Save(id));
                 }
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button(localization.text(MessageId::DialogCancel))
+                    .clicked()
+                {
                     action = Some(RuleAction::Cancel(id));
                 }
             });
@@ -261,10 +281,30 @@ impl LibraryView {
 }
 
 /// Render the choice of a time before today.
-fn ui_last_days(ui: &mut egui::Ui, days: &mut Option<u32>) {
-    let name = |days| match days {
-        None => "Any time".to_string(),
-        Some(days) => format!("Last {days} days"),
+/// The flag buttons of the filter.
+fn ui_flag_filter(ui: &mut egui::Ui, filter: &mut PhotoFilter, localization: &Localizer) {
+    for (flag, name) in [
+        (Flag::Pick, MessageId::LibraryFlagPicks),
+        (Flag::None, MessageId::LibraryFlagNone),
+        (Flag::Reject, MessageId::LibraryFlagRejects),
+    ] {
+        let is_on = filter.flag == Some(flag);
+        if ui
+            .selectable_label(is_on, localization.text(name))
+            .clicked()
+        {
+            filter.flag = (!is_on).then_some(flag);
+        }
+    }
+}
+
+fn ui_last_days(ui: &mut egui::Ui, days: &mut Option<u32>, localization: &Localizer) {
+    let name = |days: Option<u32>| match days {
+        None => localization.text(MessageId::LibraryAnyTime),
+        Some(days) => {
+            let args = MessageArgs::new().with("days", u64::from(days));
+            localization.format(MessageId::LibraryLastDays, &args)
+        }
     };
     egui::ComboBox::from_id_salt("last_days")
         .selected_text(name(*days))
@@ -276,16 +316,29 @@ fn ui_last_days(ui: &mut egui::Ui, days: &mut Option<u32>) {
         });
 }
 
-/// Render the choice of cameras or lenses. `kind` is what they are, for one and for several.
-fn ui_names(ui: &mut egui::Ui, kind: [&str; 2], names: &[String], chosen: &mut Vec<String>) {
+/// Render the choice of cameras or lenses. `salt` keeps the combo box identity
+/// stable; `any_id` and `several_id` are the localized labels for none and for
+/// several chosen names.
+fn ui_names(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    salt: [&'static str; 2],
+    any_id: MessageId,
+    several_id: MessageId,
+    names: &[String],
+    chosen: &mut Vec<String>,
+) {
     if names.is_empty() && chosen.is_empty() {
         return;
     }
-    let any = format!("Any {}", kind[0]);
+    let any = localization.text(any_id);
     let text = match &chosen[..] {
         [] => any.clone(),
         [name] => name.clone(),
-        several => format!("{} {}", several.len(), kind[1]),
+        several => {
+            let args = MessageArgs::new().with("count", several.len());
+            localization.format(several_id, &args)
+        }
     };
     // Rules of smart folders can contain some that are not in the library any more.
     let others = chosen.iter().filter(|name| !names.contains(name));
@@ -294,7 +347,7 @@ fn ui_names(ui: &mut egui::Ui, kind: [&str; 2], names: &[String], chosen: &mut V
     let size = Vec2::new(NAMES_WIDTH, ui.spacing().interact_size.y);
     let layout = egui::Layout::left_to_right(egui::Align::Center);
     let menu = ui.allocate_ui_with_layout(size, layout, |ui| {
-        egui::ComboBox::from_id_salt(kind)
+        egui::ComboBox::from_id_salt(salt)
             .selected_text(text.clone())
             .width(NAMES_WIDTH)
             .truncate()
@@ -322,17 +375,17 @@ fn ui_names(ui: &mut egui::Ui, kind: [&str; 2], names: &[String], chosen: &mut V
 }
 
 /// Render the match mode toggle: AND (all conditions) or OR (any condition).
-fn ui_match_mode(ui: &mut egui::Ui, match_any: &mut bool) {
+fn ui_match_mode(ui: &mut egui::Ui, match_any: &mut bool, localization: &Localizer) {
     if ui
-        .selectable_label(!*match_any, "All")
-        .on_hover_text("All conditions must be met (AND)")
+        .selectable_label(!*match_any, localization.text(MessageId::LibraryMatchAll))
+        .on_hover_text(localization.text(MessageId::LibraryMatchAllHint))
         .clicked()
     {
         *match_any = false;
     }
     if ui
-        .selectable_label(*match_any, "Any")
-        .on_hover_text("Any condition can be met (OR)")
+        .selectable_label(*match_any, localization.text(MessageId::LibraryMatchAny))
+        .on_hover_text(localization.text(MessageId::LibraryMatchAnyHint))
         .clicked()
     {
         *match_any = true;
@@ -346,16 +399,17 @@ impl LibraryView {
         ui: &mut egui::Ui,
         shown: &ShownView,
         shortcuts: &Shortcuts,
+        localization: &Localizer,
     ) -> Option<ViewAction> {
         let layout = egui::Layout::right_to_left(egui::Align::Center);
         let tools = ui.with_layout(layout, |ui| {
             if shown.mode == LibraryMode::Grid {
                 let slider = egui::Slider::new(&mut self.cell_width, 110.0..=380.0);
                 ui.add(slider.show_value(false))
-                    .on_hover_text("Size of the photos");
+                    .on_hover_text(localization.text(MessageId::LibraryPhotoSizeHint));
                 ui.separator();
             }
-            ui_view_buttons(ui, shown, shortcuts)
+            ui_view_buttons(ui, shown, shortcuts, localization)
         });
         tools.inner
     }
@@ -366,55 +420,66 @@ fn ui_view_buttons(
     ui: &mut egui::Ui,
     shown: &ShownView,
     shortcuts: &Shortcuts,
+    localization: &Localizer,
 ) -> Option<ViewAction> {
     let mut action = None;
     ui.spacing_mut().item_spacing.x = 2.0;
-    let hint = "Show the selected photo large on another screen";
-    let hint = shortcuts.hint(hint, ShortcutAction::ToggleSecondWindow);
-    let icon = (Icon::SecondWindow, "Second window");
+    let hint = shortcuts.localized_hint(
+        localization,
+        MessageId::LibrarySecondWindowHint,
+        ShortcutAction::ToggleSecondWindow,
+    );
+    let name = localization.text(MessageId::LibrarySecondWindow);
+    let icon = (Icon::SecondWindow, name.as_str());
     let button = tool_button(ui, icon, shown.has_second_window, false);
     if button.on_hover_text(hint).clicked() {
         action = Some(ViewAction::SecondWindow);
     }
     ui.add_enabled_ui(shown.can_focus, |ui| {
-        let hint = "Show only the photo, without panels";
-        let hint = shortcuts.hint(hint, ShortcutAction::ToggleFocusMode);
-        let button = tool_button(ui, (Icon::WholeWindow, "Focus mode"), false, false)
+        let hint = shortcuts.localized_hint(
+            localization,
+            MessageId::LibraryFocusModeHint,
+            ShortcutAction::ToggleFocusMode,
+        );
+        let name = localization.text(MessageId::LibraryFocusMode);
+        let button = tool_button(ui, (Icon::WholeWindow, name.as_str()), false, false)
             .on_hover_text(hint)
-            .on_disabled_hover_text("Select a photo first");
+            .on_disabled_hover_text(localization.text(MessageId::LibrarySelectPhotoFirst));
         if button.clicked() {
             action = Some(ViewAction::FocusMode);
         }
     });
     ui.separator();
-    for (mode, icon, name, hint, shortcut) in [
+    for (mode, icon, name_id, hint_id, shortcut) in [
         (
             LibraryMode::Compare,
             Icon::Compare,
-            "Compare",
-            "Compare two photos side by side",
+            MessageId::LibraryCompare,
+            MessageId::LibraryCompareHint,
             ShortcutAction::ComparePhotos,
         ),
         (
             LibraryMode::Loupe,
             Icon::Loupe,
-            "Loupe",
-            "Show the selected photo large",
+            MessageId::LibraryLoupe,
+            MessageId::LibraryLoupeHint,
             ShortcutAction::ShowLoupe,
         ),
         (
             LibraryMode::Grid,
             Icon::Grid,
-            "Grid",
-            "Show small photos",
+            MessageId::LibraryGrid,
+            MessageId::LibraryGridHint,
             ShortcutAction::ShowGrid,
         ),
     ] {
         let is_enabled = mode == LibraryMode::Grid || shown.has_selection;
         ui.add_enabled_ui(is_enabled, |ui| {
-            let button = tool_button(ui, (icon, name), shown.mode == mode, false)
-                .on_hover_text(shortcuts.hint(hint, shortcut))
-                .on_disabled_hover_text("Select a photo first");
+            let name = localization.text(name_id);
+            let hint = shortcuts.localized_hint(localization, hint_id, shortcut);
+            let button = tool_button(ui, (icon, name.as_str()), shown.mode == mode, false)
+                .on_hover_text(hint)
+                .on_disabled_hover_text(localization.text(MessageId::LibrarySelectPhotoFirst));
             if button.clicked() {
                 action = Some(ViewAction::Show(mode));
             }
@@ -446,7 +511,34 @@ pub(crate) fn ui_stars(ui: &mut egui::Ui, rating: u8) -> Option<u8> {
 }
 
 /// Render a color label. Returns whether it was clicked.
+///
+/// Legacy English hover name; call sites outside the Library migration (the
+/// Develop filmstrip) keep this signature until they migrate.
 pub(crate) fn ui_label_button(ui: &mut egui::Ui, label: ColorLabel, is_on: bool) -> bool {
+    let name = label.as_str();
+    let name = name[..1].to_uppercase() + &name[1..];
+    ui_label_button_with_name(ui, label, is_on, &name)
+}
+
+/// Render a color label with its hover name in the active catalog.
+pub(crate) fn ui_label_button_localized(
+    ui: &mut egui::Ui,
+    label: ColorLabel,
+    is_on: bool,
+    localization: &Localizer,
+) -> bool {
+    // The canonical catalog value is the stable key, not translated data.
+    let args = MessageArgs::new().with("color", label.as_str());
+    let name = localization.format(MessageId::LibraryColorLabel, &args);
+    ui_label_button_with_name(ui, label, is_on, &name)
+}
+
+fn ui_label_button_with_name(
+    ui: &mut egui::Ui,
+    label: ColorLabel,
+    is_on: bool,
+    name: &str,
+) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
     ui.painter()
         .rect_filled(rect.shrink(3.0), 2.0, label_color(label));
@@ -455,13 +547,11 @@ pub(crate) fn ui_label_button(ui: &mut egui::Ui, label: ColorLabel, is_on: bool)
         let inside = egui::StrokeKind::Inside;
         ui.painter().rect_stroke(rect, 3.0, stroke, inside);
     }
-    let name = label.as_str();
-    let name = name[..1].to_uppercase() + &name[1..];
     response.on_hover_text(name).clicked()
 }
 
 /// Render a field for a date. Returns `None` while there is no valid one.
-fn ui_date(ui: &mut egui::Ui, text: &mut String) -> Option<NaiveDate> {
+fn ui_date(ui: &mut egui::Ui, text: &mut String, localization: &Localizer) -> Option<NaiveDate> {
     let date = NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok();
     let mut field = egui::TextEdit::singleline(text)
         .hint_text("2025-12-31")
@@ -469,6 +559,7 @@ fn ui_date(ui: &mut egui::Ui, text: &mut String) -> Option<NaiveDate> {
     if date.is_none() {
         field = field.text_color(ui.visuals().error_fg_color);
     }
-    ui.add(field).on_hover_text("Year-month-day");
+    ui.add(field)
+        .on_hover_text(localization.text(MessageId::LibraryDateHint));
     date
 }

@@ -10,20 +10,21 @@ use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
 use lumenark_core::{FolderId, ImageFormat, PerceptualHash};
 use lumenark_services::{
     Destination, DuplicateAction, FailedFile, ImportCandidate, ImportComparison, ImportJobStore,
-    ImportOptions, ImportScan, ImportSource, ScanOptions, ScanUpdate, ThumbnailResult, UsbCamera,
-    find_devices, is_on_camera,
+    ImportOptions, ImportScan, ImportSource, ScanOptions, ScanUpdate, ServiceError,
+    ThumbnailResult, UsbCamera, find_devices, is_on_camera,
 };
 
-use crate::app::LumenarkApp;
+use crate::app::{LumenarkApp, service_error_message, task_error_message};
 use crate::import::duplicates::{Choice, Review};
 use crate::import::presets::NewPhotoChoice;
 use crate::import::similar::{NewGroup, NewReview};
 use crate::import::{ImportSettings, ui_files};
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::view::{
-    FOOTER, GridLayout, file_count, paint_badge, paint_missing_codec, paint_no_preview,
-    paint_pair_badge, paint_texture, paint_video, photo_count,
+    FOOTER, GridLayout, paint_badge, paint_missing_codec_localized, paint_no_preview_text,
+    paint_pair_badge, paint_texture, paint_video,
 };
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
 use crate::tasks::{TaskError, TaskResult};
 use crate::thumbnail_textures::ThumbnailFailure;
 use crate::toggle::ToggleUi;
@@ -32,6 +33,60 @@ use crate::toggle::ToggleUi;
 const MAX_KEPT: usize = 600;
 /// Photos that are not imported are darker.
 const UNSELECTED: Color32 = Color32::from_gray(90);
+
+/// Build a cached error with an app-owned wrapper and raw technical details.
+pub(crate) fn import_error(
+    localization: &Localizer,
+    id: MessageId,
+    error: &dyn std::error::Error,
+) -> StatusMessage {
+    let details = error.to_string();
+    let args = MessageArgs::new().with(TECHNICAL_DETAILS, details.as_str());
+    StatusMessage::localized(localization, id, &args, true)
+}
+
+/// Keep an unstructured diagnostic raw; it is not app-owned translatable text.
+pub(crate) fn import_raw_error(
+    localization: &Localizer,
+    error: &dyn std::error::Error,
+) -> StatusMessage {
+    StatusMessage::legacy(localization, error.to_string(), true)
+}
+
+/// Map a structured service error at the app boundary, retaining owned args.
+/// With the TechnicalDetails fallback, an unmapped service diagnostic remains
+/// byte-for-byte raw instead of acquiring a translated wrapper.
+pub(crate) fn import_service_error(
+    localization: &Localizer,
+    fallback: MessageId,
+    error: &ServiceError,
+) -> StatusMessage {
+    let (id, args) = service_error_message(fallback, error);
+    if fallback == MessageId::TechnicalDetails && id == MessageId::TechnicalDetails {
+        import_raw_error(localization, error)
+    } else {
+        StatusMessage::localized(localization, id, &args.as_args(), true)
+    }
+}
+
+/// Map a background task error, preserving raw fallback for unknown errors.
+pub(crate) fn import_task_error(
+    localization: &Localizer,
+    fallback: MessageId,
+    error: &(dyn std::error::Error + Send + Sync + 'static),
+) -> StatusMessage {
+    let (id, args) = task_error_message(fallback, error);
+    if fallback == MessageId::TechnicalDetails && id == MessageId::TechnicalDetails {
+        import_raw_error(localization, error)
+    } else {
+        StatusMessage::localized(localization, id, &args.as_args(), true)
+    }
+}
+
+/// Stable zero/nonzero key for optional sections of a complete message.
+pub(crate) fn import_presence(count: usize) -> &'static str {
+    if count == 0 { "zero" } else { "nonzero" }
+}
 
 /// A photo at the source.
 pub(crate) struct Item {
@@ -152,9 +207,9 @@ impl PhotoList {
     }
 
     /// What the button to start the import says.
-    fn import_text(&self) -> String {
+    fn import_text(&self, localization: &Localizer) -> String {
         let visible = self.visible.iter().map(|index| &self.items[*index]);
-        let (mut imported, mut skipped, mut videos) = (0, 0, 0);
+        let (mut imported, mut skipped, mut videos): (usize, usize, usize) = (0, 0, 0);
         for item in visible.filter(|item| item.is_selected) {
             if item.is_skipped() {
                 skipped += 1;
@@ -163,12 +218,21 @@ impl PhotoList {
                 videos += usize::from(item.candidate.format.is_video());
             }
         }
-        let text = format!("Import {}", file_count(imported, videos));
-        if skipped > 0 {
-            format!("{text}, skip {skipped}")
+        let photos = imported.saturating_sub(videos);
+        let files_kind = if videos == 0 {
+            "photos"
+        } else if photos == 0 {
+            "videos"
         } else {
-            text
-        }
+            "both"
+        };
+        let args = MessageArgs::new()
+            .with("photos", photos)
+            .with("videos", videos)
+            .with("skipped", skipped)
+            .with("files-kind", files_kind)
+            .with("skipped-kind", import_presence(skipped));
+        localization.format(MessageId::ImportButton, &args)
     }
 
     fn unchecked(&self) -> usize {
@@ -228,14 +292,24 @@ impl FolderChoice {
         name.map(|name| name.trim().to_string())
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, folders: &NodeTree) {
-        ui.strong("Folder in the library");
+    /// Render the folder choice with the active catalog.
+    pub fn ui_localized(
+        &mut self,
+        ui: &mut egui::Ui,
+        folders: &NodeTree,
+        localization: &Localizer,
+    ) {
+        ui.strong(localization.text(MessageId::ImportFolderInLibrary));
         let selected = self.folder.map(|id| folders.path(Node::Folder(id)));
         egui::ComboBox::from_id_salt("import_folder")
-            .selected_text(selected.unwrap_or_else(|| "None".to_string()))
+            .selected_text(selected.unwrap_or_else(|| localization.text(MessageId::ImportNone)))
             .width(ui.available_width())
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.folder, None, "None");
+                ui.selectable_value(
+                    &mut self.folder,
+                    None,
+                    localization.text(MessageId::ImportNone),
+                );
                 for entry in folders.all() {
                     if let Node::Folder(id) = entry.node
                         && !entry.is_smart
@@ -246,18 +320,18 @@ impl FolderChoice {
                 }
             });
         let mut creates_folder = self.new_folder.is_some();
-        let text = if self.folder.is_some() {
-            "Create a new folder in it"
+        let text = localization.text(if self.folder.is_some() {
+            MessageId::ImportCreateFolderInside
         } else {
-            "Create a new folder"
-        };
+            MessageId::ImportCreateFolder
+        });
         if ui.toggle(&mut creates_folder, text).changed() {
             self.new_folder = creates_folder.then(String::new);
         }
         if let Some(name) = &mut self.new_folder {
             ui.add(
                 egui::TextEdit::singleline(name)
-                    .hint_text("Name of the folder")
+                    .hint_text(localization.text(MessageId::ImportFolderNameHint))
                     .desired_width(f32::INFINITY),
             );
         }
@@ -280,7 +354,8 @@ pub(crate) struct ImportView {
     library_folder: FolderChoice,
     new_photos: NewPhotoChoice,
     recreates_folders: bool,
-    error: Option<String>,
+    /// The current source/start problem, retained as a renderable message.
+    error: Option<StatusMessage>,
     /// What the list shows.
     scanned: Option<ScanOptions>,
     scan: Option<ImportScan>,
@@ -309,7 +384,7 @@ impl ImportView {
         }
     }
 
-    fn read_updates(&mut self, ctx: &egui::Context, only_new: bool) {
+    fn read_updates(&mut self, ctx: &egui::Context, only_new: bool, localization: &Localizer) {
         let mut is_checked = false;
         while let Some(update) = self.scan.as_ref().and_then(ImportScan::next_update) {
             match update {
@@ -372,7 +447,11 @@ impl ImportView {
                     }
                 }
                 ScanUpdate::Failed(e) => {
-                    self.error = Some(e.to_string());
+                    self.error = Some(import_service_error(
+                        localization,
+                        MessageId::TechnicalDetails,
+                        &e,
+                    ));
                     self.is_searching = false;
                 }
             }
@@ -403,14 +482,14 @@ impl ImportView {
     }
 
     /// Why the import cannot start, if so.
-    fn missing_choice(&self, settings: &ImportSettings) -> Option<&'static str> {
+    fn missing_choice(&self, settings: &ImportSettings) -> Option<MessageId> {
         let copies_files = settings.copies_files || self.is_on_camera();
         if self.photos.selected().next().is_none() {
-            Some("Select the photos to import first")
+            Some(MessageId::ImportMissingSelectPhotos)
         } else if copies_files && settings.destination.trim().is_empty() {
-            Some("Choose the folder for the photos first")
+            Some(MessageId::ImportMissingDestination)
         } else if self.library_folder.has_missing_name() {
-            Some("Enter a name for the new folder first")
+            Some(MessageId::ImportMissingFolderName)
         } else {
             None
         }
@@ -421,18 +500,30 @@ impl ImportView {
     }
 
     /// Returns whether the user is typing, so that the source is not complete.
-    fn ui_source(&mut self, ui: &mut egui::Ui, settings: &mut ImportSettings) -> bool {
-        ui.strong("From");
+    fn ui_source(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &mut ImportSettings,
+        localization: &Localizer,
+    ) -> bool {
+        ui.strong(localization.text(MessageId::ImportFrom));
         let mut is_typing = false;
         ui.add_enabled_ui(self.camera.is_none(), |ui| {
-            is_typing = ui_folder_field(ui, &mut self.source, "Folder with photos");
+            is_typing = ui_folder_field_localized(
+                ui,
+                &mut self.source,
+                MessageId::ImportFolderWithPhotos,
+                localization,
+            );
         });
         for device in self.devices.iter().flatten() {
             match device {
                 ImportSource::Folder(card) => {
-                    let name = card.parent().unwrap_or(card).display();
+                    let name = card.parent().unwrap_or(card).display().to_string();
                     let is_chosen = self.camera.is_none() && Path::new(&self.source) == card;
-                    let button = egui::Button::new(format!("Memory card: {name}"));
+                    let args = MessageArgs::new().with("name", name.as_str());
+                    let button =
+                        egui::Button::new(localization.format(MessageId::ImportMemoryCard, &args));
                     if ui.add(button.selected(is_chosen)).clicked() {
                         self.camera = None;
                         self.source = card.display().to_string();
@@ -440,7 +531,9 @@ impl ImportView {
                 }
                 ImportSource::Camera(camera) => {
                     let is_chosen = self.camera.as_ref() == Some(camera);
-                    let button = egui::Button::new(format!("Camera: {}", camera.name));
+                    let args = MessageArgs::new().with("name", camera.name.as_str());
+                    let button =
+                        egui::Button::new(localization.format(MessageId::ImportCamera, &args));
                     if ui.add(button.selected(is_chosen)).clicked() {
                         // A second click goes back to the folder.
                         self.camera = (!is_chosen).then(|| camera.clone());
@@ -450,20 +543,27 @@ impl ImportView {
         }
         ui.horizontal_wrapped(|ui| {
             let Some(devices) = &self.devices else {
-                ui.weak("Looking for cameras and memory cards…");
+                ui.weak(localization.text(MessageId::ImportLookingForDevices));
                 return;
             };
             if devices.is_empty() {
-                ui.weak("No camera or memory card is connected.");
+                ui.weak(localization.text(MessageId::ImportNoDevices));
             }
-            self.searches = ui.small_button("Search again").clicked();
+            self.searches = ui
+                .small_button(localization.text(MessageId::ImportSearchAgain))
+                .clicked();
         });
         ui.add_enabled_ui(self.camera.is_none(), |ui| {
-            ui.toggle(&mut settings.include_subfolders, "Include subfolders");
+            ui.toggle(
+                &mut settings.include_subfolders,
+                localization.text(MessageId::ImportIncludeSubfolders),
+            );
         });
-        settings.ui_pairs(ui);
-        settings.ui_videos(ui);
-        ui.add_enabled_ui(self.camera.is_none(), |ui| settings.ui_similar(ui));
+        settings.ui_pairs(ui, localization);
+        settings.ui_videos(ui, localization);
+        ui.add_enabled_ui(self.camera.is_none(), |ui| {
+            settings.ui_similar(ui, localization)
+        });
         // Looking at a memory card can be slow, so not in every frame.
         if self.source != self.checked_source {
             self.checked_source.clone_from(&self.source);
@@ -472,11 +572,16 @@ impl ImportView {
         is_typing
     }
 
-    fn ui_library_folder(&mut self, ui: &mut egui::Ui, folders: &NodeTree) {
-        self.library_folder.ui(ui, folders);
+    fn ui_library_folder(
+        &mut self,
+        ui: &mut egui::Ui,
+        folders: &NodeTree,
+        localization: &Localizer,
+    ) {
+        self.library_folder.ui_localized(ui, folders, localization);
         ui.toggle(
             &mut self.recreates_folders,
-            "Create the folders of the source",
+            localization.text(MessageId::ImportCreateSourceFolders),
         );
     }
 
@@ -494,16 +599,23 @@ impl ImportView {
         ui: &mut egui::Ui,
         settings: &mut ImportSettings,
         width: &mut f32,
+        localization: &Localizer,
     ) -> Option<Comparison> {
         let mut compared = None;
         let photos = &mut self.photos;
         ui.horizontal_wrapped(|ui| {
             let mut has_changed = ui
-                .toggle(&mut settings.only_new, "Only new photos")
+                .toggle(
+                    &mut settings.only_new,
+                    localization.text(MessageId::ImportOnlyNewPhotos),
+                )
                 .changed();
             if !photos.formats.is_empty() {
                 let name = |format: Option<ImageFormat>| {
-                    format.map_or("All formats".into(), |f| f.as_str().to_uppercase())
+                    format.map_or_else(
+                        || localization.text(MessageId::ImportAllFormats),
+                        |f| f.as_str().to_uppercase(),
+                    )
                 };
                 egui::ComboBox::from_id_salt("import_format")
                     .selected_text(name(photos.format))
@@ -522,37 +634,42 @@ impl ImportView {
             }
             ui.separator();
             let has_photos = !photos.visible.is_empty();
-            for (name, is_selected) in [("Select all", true), ("Select none", false)] {
+            for (id, is_selected) in [
+                (MessageId::ImportSelectAll, true),
+                (MessageId::ImportSelectNone, false),
+            ] {
                 if ui
-                    .add_enabled(has_photos, egui::Button::new(name))
+                    .add_enabled(has_photos, egui::Button::new(localization.text(id)))
                     .clicked()
                 {
                     photos.select_visible(is_selected);
                 }
             }
             let slider = egui::Slider::new(width, 120.0..=360.0).show_value(false);
-            ui.add(slider).on_hover_text("Size of the photos");
+            ui.add(slider)
+                .on_hover_text(localization.text(MessageId::ImportPhotoSizeHint));
         });
         ui.horizontal_wrapped(|ui| {
             let duplicates = photos.duplicates();
             if let Some(first) = duplicates.first() {
-                let count = photo_count(duplicates.len());
-                let text = egui::RichText::new(format!("Compare {count} with the library…"));
-                let button = ui.button(text.strong()).on_hover_text(
-                    "The library may have these photos already. Choose whether to skip them, to \
-                     replace the photo in the library, or to keep both",
+                let args = MessageArgs::new().with("count", duplicates.len());
+                let text = egui::RichText::new(
+                    localization.format(MessageId::ImportCompareLibrary, &args),
                 );
+                let button = ui
+                    .button(text.strong())
+                    .on_hover_text(localization.text(MessageId::ImportCompareLibraryHint));
                 if button.clicked() {
                     compared = Some(Comparison::Library(*first));
                 }
             }
             if let Some((count, first)) = photos.similar_new() {
-                let count = photo_count(count);
-                let text = egui::RichText::new(format!("Compare {count} with each other…"));
-                let button = ui.button(text.strong()).on_hover_text(
-                    "These new photos look similar, like copies or photos of a burst. Choose which \
-                     ones to import",
-                );
+                let args = MessageArgs::new().with("count", count);
+                let text =
+                    egui::RichText::new(localization.format(MessageId::ImportCompareNew, &args));
+                let button = ui
+                    .button(text.strong())
+                    .on_hover_text(localization.text(MessageId::ImportCompareNewHint));
                 if button.clicked() {
                     compared = Some(Comparison::New(first));
                 }
@@ -560,56 +677,71 @@ impl ImportView {
             let (shown, all) = (photos.visible.len(), photos.items.len());
             let selected = photos.selected().count();
             if all > 0 {
-                ui.weak(format!("{shown} of {all} shown, {selected} selected"));
+                let args = MessageArgs::new()
+                    .with("shown", shown)
+                    .with("all", all)
+                    .with("selected", selected);
+                ui.weak(localization.format(MessageId::ImportFilterShown, &args));
             }
             let unchecked = photos.unchecked();
             if unchecked > 0 {
                 let checked = all - unchecked;
-                ui.weak(format!("Comparing with the library: {checked} of {all}"));
+                let args = MessageArgs::new().with("checked", checked).with("all", all);
+                ui.weak(localization.format(MessageId::ImportComparingLibrary, &args));
             }
             let comparing = photos.items.iter().filter(|item| item.is_comparing).count();
             if unchecked == 0 && comparing > 0 {
-                ui.weak(format!("Looking for similar photos: {comparing} left"));
+                let args = MessageArgs::new().with("count", comparing);
+                ui.weak(localization.format(MessageId::ImportLookingSimilar, &args));
             }
             if self.without_hash > 0 {
-                let hint = "Similar photos are only found if the library was compared before. Use \
-                            “Find similar photos…” in the Library for that";
-                let count = photo_count(self.without_hash);
+                let args = MessageArgs::new().with("count", self.without_hash);
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
-                    format!("{count} of the library not compared yet"),
+                    localization.format(MessageId::ImportLibraryNotCompared, &args),
                 )
-                .on_hover_text(hint);
+                .on_hover_text(localization.text(MessageId::ImportSimilarLibraryHint));
             }
             if self.unsupported > 0 {
-                ui.weak(format!("In other formats: {}", self.unsupported));
+                let args = MessageArgs::new().with("count", self.unsupported);
+                ui.weak(localization.format(MessageId::ImportUnsupportedCount, &args));
             }
             if !self.failed.is_empty() {
                 let color = ui.visuals().error_fg_color;
-                let text = format!("Folders that could not be read: {}", self.failed.len());
+                let args = MessageArgs::new().with("count", self.failed.len());
+                let text = localization.format(MessageId::ImportUnreadableFolders, &args);
+                let title = localization.text(MessageId::ImportNotRead);
                 ui.colored_label(color, text)
-                    .on_hover_ui(|ui| ui_files(ui, "Not read", &self.failed));
+                    .on_hover_ui(|ui| ui_files(ui, &title, &self.failed, localization));
             }
         });
         compared
     }
 
     /// Render the photos. Returns the one to compare if the user wants that.
-    fn ui_grid(&mut self, ui: &mut egui::Ui, cell_width: f32) -> Option<Comparison> {
+    fn ui_grid(
+        &mut self,
+        ui: &mut egui::Ui,
+        cell_width: f32,
+        localization: &Localizer,
+    ) -> Option<Comparison> {
+        if let Some(error) = &mut self.error {
+            error.reload(localization);
+        }
         if self.photos.visible.is_empty() {
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() * 0.35);
                 if self.is_searching {
                     ui.spinner();
-                    ui.label("Looking for photos…");
+                    ui.label(localization.text(MessageId::ImportLookingForPhotos));
                 } else if let Some(error) = &self.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
+                    ui.colored_label(ui.visuals().error_fg_color, error.text());
                 } else if self.scanned.is_none() {
-                    ui.label("Choose a camera or a folder with photos.");
+                    ui.label(localization.text(MessageId::ImportChooseSource));
                 } else if self.photos.items.is_empty() {
-                    ui.label("There are no photos here.");
+                    ui.label(localization.text(MessageId::ImportNoPhotos));
                 } else {
-                    ui.label("No photo matches the filter.");
+                    ui.label(localization.text(MessageId::ImportNoFilterMatch));
                 }
             });
             return None;
@@ -630,8 +762,9 @@ impl ImportView {
                     shown.push(index);
                     let rect = layout.rect(origin, position);
                     let item = &photos.items[index];
-                    let new_badge = photos.new_badge(index);
-                    let (response, badge) = ui_photo(ui, item, index, rect, new_badge);
+                    let new_badge = photos.new_badge(index, localization);
+                    let (response, badge) =
+                        ui_photo(ui, item, index, rect, new_badge.clone(), localization);
                     if response.clicked() {
                         clicked = Some(index);
                     }
@@ -639,22 +772,33 @@ impl ImportView {
                         continue;
                     }
                     let (comparison, hint) = if item.is_duplicate() {
-                        (Comparison::Library(index), "Compare with the library")
+                        (
+                            Comparison::Library(index),
+                            localization.text(MessageId::ImportCompareWithLibrary),
+                        )
                     } else {
-                        (Comparison::New(index), "Compare with similar new photos")
+                        (
+                            Comparison::New(index),
+                            localization.text(MessageId::ImportCompareWithSimilarNew),
+                        )
                     };
-                    if badge.is_some_and(|badge| ui_badge_button(ui, badge, index, hint)) {
+                    if badge.is_some_and(|badge| ui_badge_button(ui, badge, index, &hint)) {
                         compared = Some(comparison);
                     }
                     response.context_menu(|ui| {
-                        let button = egui::Button::new("Compare with similar new photos…");
+                        let button = egui::Button::new(
+                            localization.text(MessageId::ImportCompareWithSimilarNewEllipsis),
+                        );
                         if new_badge.is_some() && ui.add(button).clicked() {
                             compared = Some(Comparison::New(index));
                         }
                         if !item.is_duplicate() {
                             return;
                         }
-                        if ui.button("Compare with the library…").clicked() {
+                        if ui
+                            .button(localization.text(MessageId::ImportCompareWithLibraryEllipsis))
+                            .clicked()
+                        {
                             compared = Some(Comparison::Library(index));
                         }
                         ui.separator();
@@ -663,7 +807,8 @@ impl ImportView {
                             let can_replace =
                                 item.candidate.matches.iter().any(|found| found.can_replace);
                             let is_enabled = choice != Choice::Replace || can_replace;
-                            let button = egui::Button::selectable(is_chosen, choice.name());
+                            let button =
+                                egui::Button::selectable(is_chosen, choice.name(localization));
                             if ui.add_enabled(is_enabled, button).clicked() {
                                 chosen = Some((index, choice));
                             }
@@ -710,7 +855,8 @@ fn ui_photo(
     item: &Item,
     index: usize,
     rect: Rect,
-    new_badge: Option<(&'static str, Color32)>,
+    new_badge: Option<(String, Color32)>,
+    localization: &Localizer,
 ) -> (egui::Response, Option<Rect>) {
     let name = item.candidate.name();
     let response = ui.interact(rect, ui.scope_id().with(index), Sense::click());
@@ -740,9 +886,22 @@ fn ui_photo(
         match &item.failure {
             Some(ThumbnailFailure::MissingCodec(missing)) => {
                 let hover = ui.scope_id().with((index, "missing_codec"));
-                paint_missing_codec(ui, &painter, area, weak, hover, missing);
+                paint_missing_codec_localized(
+                    ui,
+                    &painter,
+                    area,
+                    weak,
+                    hover,
+                    missing,
+                    localization,
+                );
             }
-            Some(ThumbnailFailure::Failed) => paint_no_preview(&painter, area, weak),
+            Some(ThumbnailFailure::Failed) => paint_no_preview_text(
+                &painter,
+                area,
+                weak,
+                &localization.text(MessageId::LibraryNoPreview),
+            ),
             None => {}
         }
     }
@@ -766,15 +925,21 @@ fn ui_photo(
         painter.rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
     }
     let badge = if item.is_duplicate() {
-        Some(item.duplicate_badge())
+        Some(item.duplicate_badge(localization))
     } else {
         let is_imported = item.candidate.is_imported == Some(true);
-        let in_library = is_imported.then_some(("In library", Color32::WHITE));
+        let in_library = is_imported.then(|| {
+            let args = MessageArgs::new().with("kind", "in-library");
+            (
+                localization.format(MessageId::ImportBadge, &args),
+                Color32::WHITE,
+            )
+        });
         in_library.or(new_badge)
     };
     let badge = badge.map(|(text, color)| {
         let (corner, align) = (area.right_top(), Align2::RIGHT_TOP);
-        paint_badge(&painter, corner, align, text, color)
+        paint_badge(&painter, corner, align, &text, color)
     });
     if item.candidate.companion.is_some() {
         paint_pair_badge(&painter, area);
@@ -797,16 +962,33 @@ fn ui_photo(
     (response, badge)
 }
 
-/// Render a field for the path of a folder, with a button to choose it. Returns whether the user
-/// is typing.
-pub(crate) fn ui_folder_field(ui: &mut egui::Ui, path: &mut String, hint: &str) -> bool {
+/// Render a folder field with a registered hint and the active catalog.
+pub(crate) fn ui_folder_field_localized(
+    ui: &mut egui::Ui,
+    path: &mut String,
+    hint: MessageId,
+    localization: &Localizer,
+) -> bool {
+    let hint = localization.text(hint);
+    ui_folder_field_text(ui, path, &hint, localization)
+}
+
+fn ui_folder_field_text(
+    ui: &mut egui::Ui,
+    path: &mut String,
+    hint: &str,
+    localization: &Localizer,
+) -> bool {
     ui.horizontal(|ui| {
         let field = ui.add(
             egui::TextEdit::singleline(path)
                 .hint_text(hint)
                 .desired_width(ui.available_width() - 80.0),
         );
-        if ui.button("Choose…").clicked() {
+        if ui
+            .button(localization.text(MessageId::ImportChoose))
+            .clicked()
+        {
             let mut dialog = rfd::FileDialog::new();
             if Path::new(path).is_dir() {
                 dialog = dialog.set_directory(&*path);
@@ -822,73 +1004,95 @@ pub(crate) fn ui_folder_field(ui: &mut egui::Ui, path: &mut String, hint: &str) 
 
 impl ImportSettings {
     /// Render all choices, for the settings.
-    pub(crate) fn ui(&mut self, ui: &mut egui::Ui) {
-        ui.toggle(&mut self.include_subfolders, "Include subfolders");
-        ui.toggle(&mut self.only_new, "Only show new photos");
-        self.ui_pairs(ui);
-        self.ui_videos(ui);
-        self.ui_similar(ui);
+    pub(crate) fn ui(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui.toggle(
+            &mut self.include_subfolders,
+            localization.text(MessageId::ImportIncludeSubfolders),
+        );
+        ui.toggle(
+            &mut self.only_new,
+            localization.text(MessageId::ImportOnlyShowNewPhotos),
+        );
+        self.ui_pairs(ui, localization);
+        self.ui_videos(ui, localization);
+        self.ui_similar(ui, localization);
         ui.add_space(4.0);
-        ui.label("Files");
-        self.ui_files(ui, false);
+        ui.label(localization.text(MessageId::SettingsFiles));
+        self.ui_files(ui, false, localization);
     }
 
-    fn ui_pairs(&mut self, ui: &mut egui::Ui) {
-        let hint = "A RAW and a JPEG or HEIC file with the same name in the same folder become one photo. \
-                    Lumenark edits the RAW file and keeps the other one with it";
-        ui.toggle(&mut self.combines_pairs, "Combine RAW and JPEG")
-            .on_hover_text(hint);
+    fn ui_pairs(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui.toggle(
+            &mut self.combines_pairs,
+            localization.text(MessageId::ImportCombineRawJpeg),
+        )
+        .on_hover_text(localization.text(MessageId::ImportCombineRawJpegHint));
     }
 
-    fn ui_videos(&mut self, ui: &mut egui::Ui) {
-        let hint = "Videos get ratings, keywords, and folders like photos. They open in the default \
-                    player of the system";
-        ui.toggle(&mut self.includes_videos, "Include videos")
-            .on_hover_text(hint);
+    fn ui_videos(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui.toggle(
+            &mut self.includes_videos,
+            localization.text(MessageId::ImportIncludeVideos),
+        )
+        .on_hover_text(localization.text(MessageId::ImportIncludeVideosHint));
     }
 
-    fn ui_similar(&mut self, ui: &mut egui::Ui) {
-        let hint = "Compares how new photos look with those of the library, for example to find \
-                    smaller copies. This reads each photo completely, so it takes longer. Similar \
-                    photos are imported unless you decide otherwise";
-        ui.toggle(&mut self.finds_similar, "Look for similar photos")
-            .on_hover_text(hint)
-            .on_disabled_hover_text("Not for cameras, because their previews are too small");
+    fn ui_similar(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui.toggle(
+            &mut self.finds_similar,
+            localization.text(MessageId::ImportLookForSimilar),
+        )
+        .on_hover_text(localization.text(MessageId::ImportLookForSimilarHint))
+        .on_disabled_hover_text(localization.text(MessageId::ImportSimilarDisabledCamera));
     }
 
-    fn ui_files(&mut self, ui: &mut egui::Ui, is_camera: bool) {
+    fn ui_files(&mut self, ui: &mut egui::Ui, is_camera: bool, localization: &Localizer) {
         let settings = self;
         let copies_files = settings.copies_files || is_camera;
         ui.add_enabled_ui(!is_camera, |ui| {
-            let button = ui.radio(!copies_files, "Leave them where they are");
-            let button = button.on_disabled_hover_text(
-                "Photos on a camera or memory card must be copied, \
-                 because it will not always be connected",
+            let button = ui.radio(
+                !copies_files,
+                localization.text(MessageId::ImportLeaveFiles),
             );
+            let button = button
+                .on_disabled_hover_text(localization.text(MessageId::ImportCameraCopyDisabledHint));
             if button.clicked() {
                 settings.copies_files = false;
             }
         });
         for (removes_source, name, hint) in [
-            (false, "Copy them to a folder", "The source stays as it is"),
+            (
+                false,
+                MessageId::ImportCopyToFolder,
+                MessageId::ImportSourceStays,
+            ),
             (
                 true,
-                "Move them to a folder",
-                "Each photo is deleted from the source after checking its copy",
+                MessageId::ImportMoveToFolder,
+                MessageId::ImportMoveHint,
             ),
         ] {
             let is_chosen = copies_files && settings.removes_source == removes_source;
-            if ui.radio(is_chosen, name).on_hover_text(hint).clicked() {
+            if ui
+                .radio(is_chosen, localization.text(name))
+                .on_hover_text(localization.text(hint))
+                .clicked()
+            {
                 settings.removes_source = removes_source;
                 // Cameras do not change the choice for folders.
                 settings.copies_files |= !is_camera;
             }
         }
         ui.add_enabled_ui(copies_files, |ui| {
-            ui_folder_field(ui, &mut settings.destination, "Folder for the photos");
+            ui_folder_field_localized(
+                ui,
+                &mut settings.destination,
+                MessageId::ImportDestinationFolder,
+                localization,
+            );
             ui.toggle(
                 &mut settings.by_date,
-                "Use subfolders for year, month, and day",
+                localization.text(MessageId::ImportByDate),
             );
         });
     }
@@ -898,7 +1102,7 @@ impl LumenarkApp {
     /// Let the user choose what to import. `folder` is the suggested virtual folder.
     pub(crate) fn open_import_view(&mut self, ctx: &egui::Context, folder: Option<FolderId>) {
         if self.import.is_running() {
-            self.show_status("Wait until the current import is finished");
+            self.show_message(MessageId::ImportWaitFinished, &MessageArgs::new());
             return;
         }
         if self.settings.import.destination.is_empty()
@@ -933,9 +1137,14 @@ impl LumenarkApp {
             return;
         };
         let ctx = ui.ctx().clone();
+        let localization = Arc::clone(&self.localization);
+        let localization = localization.as_ref();
         let settings = &mut self.settings.import;
         let folders = Rc::clone(&self.library.folders);
-        view.read_updates(&ctx, settings.only_new);
+        view.read_updates(&ctx, settings.only_new, localization);
+        if let Some(error) = &mut view.error {
+            error.reload(localization);
+        }
 
         let (mut is_typing, mut starts, mut closes) = (false, false, false);
         egui::Panel::right("import_choices")
@@ -945,18 +1154,20 @@ impl LumenarkApp {
                 egui::Panel::bottom("import_buttons").show(ui, |ui| {
                     ui.add_space(6.0);
                     let missing = view.missing_choice(settings);
-                    let button = egui::Button::new(view.photos.import_text());
+                    let button = egui::Button::new(view.photos.import_text(localization));
                     let size = [ui.available_width(), 28.0];
                     let button = ui
                         .add_enabled_ui(missing.is_none(), |ui| ui.add_sized(size, button))
                         .inner;
-                    starts = button
-                        .on_disabled_hover_text(missing.unwrap_or_default())
-                        .clicked();
+                    let missing_text = missing.map(|id| localization.text(id)).unwrap_or_default();
+                    starts = button.on_disabled_hover_text(missing_text).clicked();
                     let size = [ui.available_width(), 24.0];
                     closes = ui
-                        .add_sized(size, egui::Button::new("Cancel"))
-                        .on_hover_text("Back to the library (Esc)")
+                        .add_sized(
+                            size,
+                            egui::Button::new(localization.text(MessageId::DialogCancel)),
+                        )
+                        .on_hover_text(localization.text(MessageId::ImportBackToLibraryHint))
                         .clicked();
                     ui.add_space(4.0);
                 });
@@ -964,23 +1175,30 @@ impl LumenarkApp {
                     .auto_shrink(false)
                     .show(ui, |ui| {
                         ui.add_space(6.0);
-                        ui.heading("Import photos");
+                        ui.heading(localization.text(MessageId::SettingsImportPhotos));
                         ui.add_space(6.0);
-                        is_typing = view.ui_source(ui, settings);
+                        is_typing = view.ui_source(ui, settings, localization);
                         ui.separator();
-                        ui.strong("Files");
-                        settings.ui_files(ui, view.is_on_camera());
+                        ui.strong(localization.text(MessageId::SettingsFiles));
+                        settings.ui_files(ui, view.is_on_camera(), localization);
                         ui.separator();
-                        view.ui_library_folder(ui, &folders);
+                        view.ui_library_folder(ui, &folders, localization);
                         ui.separator();
                         let presets = (&self.preset_store, &mut self.import_presets);
                         let templates = self.library.library.custom_templates();
-                        (view.new_photos).ui(ui, presets.0, presets.1, templates, false);
+                        (view.new_photos).ui_localized(
+                            ui,
+                            presets.0,
+                            presets.1,
+                            templates,
+                            false,
+                            localization,
+                        );
                         if !view.photos.items.is_empty()
                             && let Some(error) = &view.error
                         {
                             ui.add_space(4.0);
-                            ui.colored_label(ui.visuals().error_fg_color, error);
+                            ui.colored_label(ui.visuals().error_fg_color, error.text());
                         }
                     });
             });
@@ -993,11 +1211,11 @@ impl LumenarkApp {
             let mut compared = None;
             egui::Panel::top("import_filter").show(ui, |ui| {
                 ui.add_space(4.0);
-                compared = view.ui_filter(ui, settings, cell_width);
+                compared = view.ui_filter(ui, settings, cell_width, localization);
                 ui.add_space(4.0);
             });
             let central = egui::CentralPanel::default();
-            let clicked = central.show(ui, |ui| view.ui_grid(ui, *cell_width));
+            let clicked = central.show(ui, |ui| view.ui_grid(ui, *cell_width, localization));
             match compared.or(clicked.inner) {
                 Some(Comparison::Library(index)) => {
                     let catalog = self.catalog.as_ref();
@@ -1031,6 +1249,7 @@ impl LumenarkApp {
 
     /// List the photos of the source if the user chose another one.
     fn scan_source(&mut self, ctx: &egui::Context) {
+        let localization = Arc::clone(&self.localization);
         let (Some(catalog), Some(view)) = (&self.catalog, &mut self.import.view) else {
             return;
         };
@@ -1051,7 +1270,14 @@ impl LumenarkApp {
         if let ImportSource::Folder(folder) = &options.source
             && !folder.is_dir()
         {
-            view.error = Some(format!("This folder does not exist: {}", folder.display()));
+            let path = folder.display().to_string();
+            let args = MessageArgs::new().with("path", path.as_str());
+            view.error = Some(StatusMessage::localized(
+                localization.as_ref(),
+                MessageId::ImportFolderMissing,
+                &args,
+                true,
+            ));
             return;
         }
         view.is_searching = true;
@@ -1066,6 +1292,7 @@ impl LumenarkApp {
     }
 
     fn start_import(&mut self, ctx: &egui::Context) {
+        let localization = Arc::clone(&self.localization);
         let (Some(catalog), Some(view)) = (&self.catalog, &mut self.import.view) else {
             return;
         };
@@ -1083,7 +1310,11 @@ impl LumenarkApp {
         let adjustments = match view.new_photos.adjustments(&self.preset_store) {
             Ok(adjustments) => adjustments,
             Err(e) => {
-                view.error = Some(e.to_string());
+                view.error = Some(import_service_error(
+                    localization.as_ref(),
+                    MessageId::TechnicalDetails,
+                    &e,
+                ));
                 return;
             }
         };
@@ -1130,7 +1361,13 @@ impl LumenarkApp {
                 self.import.view = None;
                 self.run_import_job(ctx, job.id, scan);
             }
-            Err(e) => view.error = Some(e.to_string()),
+            Err(e) => {
+                view.error = Some(import_service_error(
+                    localization.as_ref(),
+                    MessageId::TechnicalDetails,
+                    &e,
+                ));
+            }
         }
     }
 }
@@ -1156,6 +1393,45 @@ mod tests {
         list.selected().map(ImportCandidate::name).collect()
     }
 
+    fn german_localizer() -> Localizer {
+        use crate::localization::{
+            CatalogEntry, CatalogMetadata, CatalogRegistry, Direction, Origin, Review, Technical,
+            app_catalog_registry, app_message_registry,
+        };
+
+        let mut entries = app_catalog_registry().unwrap().entries().to_vec();
+        let source = Box::leak(
+            r#"# lumenark: tag = de
+# lumenark: autonym = Deutsch
+# lumenark: script = Latn
+# lumenark: direction = ltr
+# lumenark: origin = ai-assisted
+# lumenark: review = unreviewed
+# lumenark: technical = validated
+
+import-folder-missing = Fehlender Ordner: { $path }
+"#
+            .to_string()
+            .into_boxed_str(),
+        );
+        entries.push(CatalogEntry {
+            metadata: CatalogMetadata {
+                tag: "de".to_string(),
+                autonym: "Deutsch".to_string(),
+                script: "Latn".to_string(),
+                variant: None,
+                direction: Direction::Ltr,
+                origin: Origin::AiAssisted,
+                review: Review::Unreviewed,
+                technical: Technical::Validated,
+            },
+            aliases: &[],
+            source,
+        });
+        let registry = CatalogRegistry::new(entries).unwrap();
+        Localizer::load(&registry, app_message_registry(), &["de"])
+    }
+
     #[test]
     fn test_only_visible_photos_are_selected_and_imported() {
         let (jpeg, raw) = (ImageFormat::Jpeg, ImageFormat::Cr3);
@@ -1167,7 +1443,10 @@ mod tests {
         ]);
         assert_eq!(selected(&list).len(), 4);
         assert_eq!((list.formats.len(), list.unchecked()), (2, 1));
-        assert_eq!(list.import_text(), "Import 3 photos, skip 1");
+        assert_eq!(
+            list.import_text(&Localizer::bootstrap()),
+            "Import 3 photos, skip 1"
+        );
 
         // Photos count as new until they were compared.
         list.only_new = true;
@@ -1197,5 +1476,81 @@ mod tests {
         list.click(1, false);
         list.click(2, true);
         assert_eq!(selected(&list), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn import_button_uses_complete_plural_and_presence_selects() {
+        let localization = Localizer::bootstrap();
+        let format = |photos: usize, videos: usize, skipped: usize, files_kind: &str| {
+            let args = MessageArgs::new()
+                .with("photos", photos)
+                .with("videos", videos)
+                .with("skipped", skipped)
+                .with("files-kind", files_kind)
+                .with("skipped-kind", import_presence(skipped));
+            localization.format(MessageId::ImportButton, &args)
+        };
+        assert_eq!(format(1, 0, 0, "photos"), "Import 1 photo");
+        assert_eq!(format(0, 2, 0, "videos"), "Import 2 videos");
+        assert_eq!(
+            format(2, 1, 2, "both"),
+            "Import 2 photos and 1 video, skip 2"
+        );
+    }
+
+    #[test]
+    fn cached_error_owns_arguments_and_rerenders_after_language_change() {
+        let english = Localizer::bootstrap();
+        let german = german_localizer();
+        let path = String::from("/card");
+        let args = MessageArgs::new().with("path", path.as_str());
+        let mut status =
+            StatusMessage::localized(&english, MessageId::ImportFolderMissing, &args, true);
+        drop(args);
+        drop(path);
+        assert_eq!(status.text(), "This folder does not exist: /card");
+
+        status.reload(&german);
+        assert_eq!(status.text(), "Fehlender Ordner: /card");
+    }
+
+    #[test]
+    fn service_and_task_errors_keep_raw_fallback_and_map_structured_variants() {
+        let localization = Localizer::bootstrap();
+        let raw = import_service_error(
+            &localization,
+            MessageId::TechnicalDetails,
+            &ServiceError::Cancelled,
+        );
+        assert_eq!(raw.text(), "Cancelled");
+
+        let structured = import_service_error(
+            &localization,
+            MessageId::TechnicalDetails,
+            &ServiceError::PhotoMissing,
+        );
+        assert_eq!(
+            structured.text(),
+            "The photo is missing, or its drive is not connected"
+        );
+
+        let raw_task: TaskError = Box::new(ServiceError::Cancelled);
+        let raw = import_task_error(
+            &localization,
+            MessageId::TechnicalDetails,
+            raw_task.as_ref(),
+        );
+        assert_eq!(raw.text(), "Cancelled");
+
+        let structured_task: TaskError = Box::new(ServiceError::PhotoMissing);
+        let structured = import_task_error(
+            &localization,
+            MessageId::TechnicalDetails,
+            structured_task.as_ref(),
+        );
+        assert_eq!(
+            structured.text(),
+            "The photo is missing, or its drive is not connected"
+        );
     }
 }

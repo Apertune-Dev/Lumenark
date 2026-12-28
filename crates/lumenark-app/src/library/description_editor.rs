@@ -12,8 +12,8 @@ use lumenark_core::{CustomFieldId, DescriptionText, ImageId, format_location, pa
 use lumenark_services::{Library, read_missing_descriptions};
 
 use crate::app::LumenarkApp;
-use crate::library::sidebar::ui_confirm;
-use crate::library::view::photo_count;
+use crate::library::sidebar::ui_confirm_localized;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::settings::window::SettingsPage;
 use crate::tasks::{TaskError, TaskResult};
 
@@ -22,6 +22,36 @@ enum Field {
     Text(DescriptionText),
     Location,
     Custom(CustomFieldId),
+}
+
+/// The stable app-side key of a description text field.
+fn field_key(text: DescriptionText) -> &'static str {
+    match text {
+        DescriptionText::Title => "title",
+        DescriptionText::Caption => "caption",
+        DescriptionText::Creator => "creator",
+        DescriptionText::Copyright => "copyright",
+    }
+}
+
+/// Stable arguments for the changed-field status. Only custom names are raw text;
+/// fixed names and the missing-custom-field fallback are selected at render time.
+fn description_change_args<'a>(
+    field: Field,
+    custom_name: Option<&'a str>,
+    count: usize,
+) -> MessageArgs<'a> {
+    let (kind, key) = match field {
+        Field::Text(text) => ("fixed", field_key(text)),
+        Field::Location => ("fixed", "location"),
+        Field::Custom(_) if custom_name.is_some() => ("custom", ""),
+        Field::Custom(_) => ("custom-missing", ""),
+    };
+    MessageArgs::new()
+        .with("field-kind", kind)
+        .with("field", key)
+        .with("name", custom_name.unwrap_or(""))
+        .with("count", count)
 }
 
 impl Field {
@@ -34,31 +64,43 @@ impl Field {
         Self::Location,
     ];
 
-    fn name(self, library: &Library) -> String {
+    fn name(self, library: &Library, localization: &Localizer) -> String {
         match self {
-            Self::Text(text) => text.name().into(),
+            Self::Text(text) => {
+                let args = MessageArgs::new().with("field", field_key(text));
+                localization.format(MessageId::LibraryDescriptionField, &args)
+            }
+            // GPS is a technical token.
             Self::Location => "GPS".into(),
             Self::Custom(id) => {
                 let field = library.custom_fields().iter().find(|field| field.id == id);
-                field.map_or_else(|| "Custom field".into(), |field| field.label())
+                field.map_or_else(
+                    || localization.text(MessageId::LibraryCustomField),
+                    |field| field.label(),
+                )
             }
         }
     }
 
     /// The name inside of a sentence.
-    fn name_in_text(self, library: &Library) -> String {
+    fn name_in_text(self, library: &Library, localization: &Localizer) -> String {
         match self {
-            Self::Text(text) => text.name().to_lowercase(),
-            Self::Location => "GPS location".into(),
-            Self::Custom(_) => format!("“{}”", self.name(library)),
+            Self::Text(text) => {
+                let args = MessageArgs::new().with("field", field_key(text));
+                localization.format(MessageId::LibraryDescriptionFieldInText, &args)
+            }
+            Self::Location => localization.text(MessageId::LibraryGpsLocationInText),
+            Self::Custom(_) => {
+                let name = self.name(library, localization);
+                let args = MessageArgs::new().with("name", name.as_str());
+                localization.format(MessageId::LibraryCustomFieldInText, &args)
+            }
         }
     }
 }
 
 struct Entry {
     field: Field,
-    name: String,
-    name_in_text: String,
     /// What the user sees and types.
     text: String,
     /// What the photos have. Empty if they differ.
@@ -105,8 +147,6 @@ impl DescriptionEditor {
                 let typed = typed.filter(|entry| entry.text != entry.stored);
                 Entry {
                     field,
-                    name: field.name(library),
-                    name_in_text: field.name_in_text(library),
                     text: typed.map_or_else(|| stored.clone(), |entry| entry.text.clone()),
                     stored,
                     is_mixed,
@@ -132,16 +172,27 @@ impl DescriptionEditor {
         changes
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui) -> Option<Change> {
+    fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        library: &Library,
+        localization: &Localizer,
+    ) -> Option<Change> {
         let mut change = None;
         for entry in &mut self.entries {
-            let name = entry.name.as_str();
+            // Names are computed at render from the field descriptor, so a
+            // language change re-renders them without invalidating the editor.
+            let name = entry.field.name(library, localization);
+            let name_in_text = entry.field.name_in_text(library, localization);
             ui.horizontal(|ui| {
-                ui.weak(name);
+                ui.weak(&name);
                 if (entry.is_mixed || !entry.stored.is_empty())
                     && ui
                         .small_button("✖")
-                        .on_hover_text(format!("Remove the {}", entry.name_in_text))
+                        .on_hover_text({
+                            let args = MessageArgs::new().with("field", name_in_text.as_str());
+                            localization.format(MessageId::LibraryRemoveFieldHint, &args)
+                        })
                         .clicked()
                 {
                     entry.text.clone_from(&entry.stored);
@@ -160,9 +211,9 @@ impl DescriptionEditor {
                 egui::TextEdit::singleline(&mut entry.text)
             };
             let hint = match (entry.is_mixed, entry.field) {
-                (true, _) => "Different values",
-                (false, Field::Location) => "Like 48.505, 2.26",
-                (false, Field::Text(_) | Field::Custom(_)) => "",
+                (true, _) => localization.text(MessageId::LibraryDifferentValues),
+                (false, Field::Location) => localization.text(MessageId::LibraryLocationHint),
+                (false, Field::Text(_) | Field::Custom(_)) => String::new(),
             };
             let field = field
                 .id_salt(entry.field)
@@ -209,9 +260,10 @@ fn stored_value(library: &Library, ids: &[ImageId], field: Field) -> (String, bo
 impl LumenarkApp {
     /// Render the fields for the selected photos.
     pub(crate) fn ui_descriptions(&mut self, ui: &mut egui::Ui, ids: &[ImageId]) {
+        let localization = self.localization.clone();
         let library = &mut self.library;
         library.descriptions.load(&library.library, ids);
-        if let Some(change) = library.descriptions.ui(ui) {
+        if let Some(change) = library.descriptions.ui(ui, &library.library, &localization) {
             self.ask_or_change_description(change);
         }
         self.ui_custom_actions(ui, ids);
@@ -219,28 +271,29 @@ impl LumenarkApp {
         let template = &self.settings.description_template;
         if !template.is_empty()
             && ui
-                .button("Fill in creator and copyright")
-                .on_hover_text("Use the texts of the settings where they are missing")
+                .button(localization.text(MessageId::LibraryFillCreatorCopyright))
+                .on_hover_text(localization.text(MessageId::LibraryFillCreatorCopyrightHint))
                 .clicked()
         {
             let template = template.clone();
             let count = self
                 .change_library(|library, catalog| library.apply_template(catalog, ids, &template));
             if let Some(count) = count {
-                self.show_status(format!(
-                    "Creator and copyright: {} changed",
-                    photo_count(count)
-                ));
+                let args = MessageArgs::new().with("count", count);
+                self.show_message(MessageId::StatusCreatorCopyrightChanged, &args);
             }
         }
     }
 
     /// Render what the user can do with custom fields.
     fn ui_custom_actions(&mut self, ui: &mut egui::Ui, ids: &[ImageId]) {
+        let localization = self.localization.clone();
         let mut template = None;
         ui.horizontal(|ui| {
-            let hint = "Add fields for other information, such as a client or a job number";
-            let button = ui.button("Custom fields…").on_hover_text(hint);
+            let hint = localization.text(MessageId::LibraryCustomFieldsHint);
+            let button = ui
+                .button(localization.text(MessageId::LibraryCustomFieldsButton))
+                .on_hover_text(hint);
             if button.clicked() {
                 self.settings_window.open(Some(SettingsPage::Metadata));
             }
@@ -248,7 +301,7 @@ impl LumenarkApp {
             if templates.is_empty() {
                 return;
             }
-            let menu = ui.menu_button("Fill in ⏷", |ui| {
+            let menu = ui.menu_button(localization.text(MessageId::LibraryFillInMenu), |ui| {
                 for choice in templates {
                     if ui.button(&choice.name).clicked() {
                         template = Some((choice.id, choice.name.clone()));
@@ -256,15 +309,23 @@ impl LumenarkApp {
                     }
                 }
             });
-            let hint = "Use a template for custom fields that have no value yet";
+            let hint = localization.text(MessageId::LibraryFillInHint);
             menu.response.on_hover_text(hint);
         });
         let Some((id, name)) = template else { return };
         let count =
             self.change_library(|library, catalog| library.apply_custom_template(catalog, ids, id));
         match count {
-            Some(0) => self.show_status(format!("{name}: there was nothing to fill in")),
-            Some(count) => self.show_status(format!("{name}: {} changed", photo_count(count))),
+            Some(0) => {
+                let args = MessageArgs::new().with("name", name.as_str());
+                self.show_message(MessageId::StatusTemplateNothingToFill, &args);
+            }
+            Some(count) => {
+                let args = MessageArgs::new()
+                    .with("name", name.as_str())
+                    .with("count", count);
+                self.show_message(MessageId::StatusTemplateChanged, &args);
+            }
             None => {}
         }
     }
@@ -282,8 +343,14 @@ impl LumenarkApp {
     fn ask_or_change_description(&mut self, change: Change) {
         let text = change.value.trim();
         if change.field == Field::Location && !text.is_empty() && parse_location(text).is_none() {
-            let reason = std::io::Error::other("use degrees like 48.505, 2.26");
-            return self.show_error("This is not a GPS location", &reason);
+            tracing::error!("This is not a GPS location");
+            let status = crate::localization::StatusMessage::localized(
+                &self.localization,
+                MessageId::ErrorGpsLocation,
+                &MessageArgs::new(),
+                true,
+            );
+            return self.show_status_message(status);
         }
         // A click must not delete the work of hours. The user may notice it too late to undo it.
         let library = &self.library.library;
@@ -320,25 +387,50 @@ impl LumenarkApp {
                     entry.stored.clone_from(value);
                 }
             }
-            let name = field.name(&self.library.library);
-            self.show_status(format!("{name} changed: {}", photo_count(ids.len())));
+            let custom_name = match field {
+                Field::Custom(id) => self
+                    .library
+                    .library
+                    .custom_fields()
+                    .iter()
+                    .find(|field| field.id == *id)
+                    .map(|field| field.label()),
+                _ => None,
+            };
+            let args = description_change_args(*field, custom_name.as_deref(), ids.len());
+            self.show_message(MessageId::StatusDescriptionChanged, &args);
         }
     }
 
     /// Ask before the texts of several photos are replaced.
     pub(crate) fn ui_description_question(&mut self, ctx: &egui::Context) {
+        let localization = self.localization.clone();
         let Some(change) = &self.library.descriptions.question else {
             return;
         };
-        let name = change.field.name_in_text(&self.library.library);
-        let count = photo_count(change.ids.len());
+        let name = change
+            .field
+            .name_in_text(&self.library.library, &localization);
+        let count = change.ids.len();
         let (verb, title) = if change.value.trim().is_empty() {
-            ("Remove", format!("Remove the {name} of {count}?"))
+            let args = MessageArgs::new()
+                .with("field", name.as_str())
+                .with("count", count);
+            (
+                localization.text(MessageId::ActionRemove),
+                localization.format(MessageId::LibraryRemoveFieldQuestion, &args),
+            )
         } else {
-            ("Replace", format!("Replace the {name} of {count}?"))
+            let args = MessageArgs::new()
+                .with("field", name.as_str())
+                .with("count", count);
+            (
+                localization.text(MessageId::ActionReplace),
+                localization.format(MessageId::LibraryReplaceFieldQuestion, &args),
+            )
         };
-        let text = "Some of them have one already.";
-        let Some(answer) = ui_confirm(ctx, &title, text, verb) else {
+        let text = localization.text(MessageId::LibraryDescriptionQuestionText);
+        let Some(answer) = ui_confirm_localized(ctx, &localization, &title, &text, &verb) else {
             return;
         };
         let question = self.library.descriptions.question.take();
@@ -352,21 +444,32 @@ impl LumenarkApp {
 
     /// Render the texts for new photos.
     pub(crate) fn ui_template_settings(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let template = &mut self.settings.description_template;
         let mut is_changed = false;
-        ui.weak("Added to imported photos that have no creator or copyright.");
+        ui.weak(localization.text(MessageId::LibraryTemplateAddedHint));
         egui::Grid::new("template").num_columns(2).show(ui, |ui| {
-            for (name, text, hint) in [
-                ("Creator", &mut template.creator, "Your name"),
-                ("Copyright", &mut template.copyright, "© {year} Your name"),
+            for (key, text, hint) in [
+                (
+                    "creator",
+                    &mut template.creator,
+                    MessageId::LibraryYourNameHint,
+                ),
+                (
+                    "copyright",
+                    &mut template.copyright,
+                    MessageId::LibraryCopyrightHint,
+                ),
             ] {
-                ui.label(name);
-                let field = egui::TextEdit::singleline(text).hint_text(hint);
-                is_changed |= ui.add(field.id_salt(name)).lost_focus();
+                // The salt is a stable key, not the translated label.
+                let args = MessageArgs::new().with("field", key);
+                ui.label(localization.format(MessageId::LibraryDescriptionField, &args));
+                let field = egui::TextEdit::singleline(text).hint_text(localization.text(hint));
+                is_changed |= ui.add(field.id_salt(key)).lost_focus();
                 ui.end_row();
             }
         });
-        ui.weak("{year} is the year in which a photo was taken.");
+        ui.weak(localization.text(MessageId::LibraryYearHint));
         if is_changed {
             self.save_settings();
         }
@@ -413,7 +516,7 @@ impl LumenarkApp {
             Ok(_) => {}
             Err(e) => {
                 reader.is_finished = true;
-                return self.show_error("Failed to find photos without metadata", &e);
+                return self.show_message_error(MessageId::ErrorFindPhotosWithoutMetadata, &e);
             }
         }
         let is_cancelled = Arc::new(AtomicBool::new(false));
@@ -433,7 +536,62 @@ impl LumenarkApp {
         match result {
             Ok(0) => {}
             Ok(_) => self.library.is_outdated = true,
-            Err(e) => self.show_error("Failed to read metadata of photos", e.as_ref()),
+            Err(e) => self.show_task_error(MessageId::ErrorReadPhotosMetadata, e.as_ref()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn field_names_keep_their_english_text() {
+        let localization = Localizer::bootstrap();
+        let library = Library::default();
+        let name = |field: Field| field.name(&library, &localization);
+        assert_eq!(name(Field::Text(DescriptionText::Title)), "Title");
+        assert_eq!(name(Field::Text(DescriptionText::Caption)), "Caption");
+        assert_eq!(name(Field::Text(DescriptionText::Creator)), "Creator");
+        assert_eq!(name(Field::Text(DescriptionText::Copyright)), "Copyright");
+        // GPS is a technical token.
+        assert_eq!(name(Field::Location), "GPS");
+        // A custom field without a definition uses the fallback name.
+        assert_eq!(name(Field::Custom(CustomFieldId::new())), "Custom field");
+    }
+
+    #[test]
+    fn changed_field_status_uses_render_time_descriptors() {
+        let localization = Localizer::bootstrap();
+        let text = |field, name| {
+            let args = description_change_args(field, name, 2);
+            localization.format(MessageId::StatusDescriptionChanged, &args)
+        };
+        assert_eq!(
+            text(Field::Text(DescriptionText::Title), None),
+            "Title changed: 2 photos"
+        );
+        assert_eq!(text(Field::Location, None), "GPS changed: 2 photos");
+        assert_eq!(
+            text(Field::Custom(CustomFieldId::new()), Some("Client")),
+            "Client changed: 2 photos"
+        );
+        assert_eq!(
+            text(Field::Custom(CustomFieldId::new()), None),
+            "Custom field changed: 2 photos"
+        );
+    }
+
+    #[test]
+    fn field_names_in_text_keep_their_english_text() {
+        let localization = Localizer::bootstrap();
+        let library = Library::default();
+        let name = |field: Field| field.name_in_text(&library, &localization);
+        assert_eq!(name(Field::Text(DescriptionText::Title)), "title");
+        assert_eq!(name(Field::Text(DescriptionText::Caption)), "caption");
+        assert_eq!(name(Field::Text(DescriptionText::Creator)), "creator");
+        assert_eq!(name(Field::Text(DescriptionText::Copyright)), "copyright");
+        assert_eq!(name(Field::Location), "GPS location");
+        assert_eq!(name(Field::Custom(CustomFieldId::new())), "“Custom field”");
     }
 }

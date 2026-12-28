@@ -293,3 +293,1815 @@ error-print = Printing failed: { $technical-details }
 closing-print-title = A print is still being prepared
 closing-print-waiting = Lumenark closes after the print
 closing-print-hint = If you stop now, nothing is printed or saved.
+
+# Shared with the parent Import session; integration keeps one copy of each.
+# { $technical-details } is a raw, untranslated diagnostic, identified as
+# technical details and never claimed as translated.
+technical-details = Technical details: { $technical-details }
+
+# One foreign develop field issue. { $property } and { $value } are raw,
+# untranslated values. { $kind } is a stable app-side key. { $value-kind } is
+# "zero" without a value and "nonzero" with one; the punctuation is in
+# placeables so no quotation marks render literally.
+develop-field-issue = { $property }: { $kind ->
+    [invalid-value] invalid value
+    [out-of-range] outside the supported range
+    [duplicate-property] duplicate property
+    [unsupported-process-version] unsupported process version
+    [missing-process-version] process version is missing
+    [conflicting-settings] conflicting settings
+    [native-graph-present] native Lumenark edit graph takes precedence
+    [catalog-conflict] catalog edits require explicit confirmation
+   *[unsupported-field] unsupported develop field
+}{ $value-kind ->
+    [zero] { "" }
+   *[nonzero] { " (" }{ $value }{ ")" }
+}
+
+# Shared count messages; integration keeps one copy of each. Photo-only counts
+# use status-photo-count above.
+status-video-count = { $count ->
+    [one] { $count } video
+   *[other] { $count } videos
+}
+status-photo-and-video-count = { $photos ->
+    [one] { $photos } photo
+   *[other] { $photos } photos
+} and { $videos ->
+    [one] { $videos } video
+   *[other] { $videos } videos
+}
+
+# Generic action labels shared by several Library dialogs.
+action-save = Save
+action-add = Add
+action-delete = Delete
+action-edit = Edit
+action-remove = Remove
+action-replace = Replace
+action-rename = Rename
+action-change = Change
+action-stop = Stop
+action-merge = Merge
+library-stopping = Stopping…
+
+# Library module: the view, grid, loupe, and compare. Filenames, paths, and
+# raw diagnostics are values, not translated fragments.
+library-error-read = Failed to read the library: { $technical-details }
+library-error-change = Failed to change the library: { $technical-details }
+library-status-opening-video = Opening { $filename } in the video player…
+library-status-removed-from-folder = Removed from the folder: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-status-keyword-removed = Keyword removed: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-not-available = The library is not available. You can still open single photos.
+library-open-photo = Open photo…
+library-no-match = No photo matches the filter.
+library-no-photos-here = No photos here. Drag some onto a folder to add them.
+library-empty = Your library is empty
+library-import-photos = Import photos…
+library-copy-badge = Copy { $variant }
+library-new-feedback-badge = 💬 { $count } new
+library-missing = Missing
+library-open = Open
+library-export = Export…
+library-export-hint = Export the selected photos
+library-edits-menu = Edits
+library-edits-menu-hint = Copy and paste edits, use presets, or reset
+library-folders-menu = Folders
+library-change-capture-time = Change capture time…
+library-change-capture-time-hint = If the clock of the camera was wrong
+library-remove-from-library = Remove from the library…
+library-delete-from-disk = ⚠ Delete from disk…
+library-delete-from-disk-hint = Move originals, XMP sidecars, and RAW+JPEG companions to the OS trash. This is not catalog-only removal
+library-open-hint-video = Play this video in the default player of the system
+library-open-hint-awaited = Show the preview of this photo
+library-open-hint-edit = Edit this photo
+library-no-preview = No preview
+library-missing-codec-heic = { $os ->
+    [linux] HEIC photos need libheif with a decoder for HEVC. On Fedora, install libheif-freeworld from RPM Fusion; on Ubuntu and Debian, libheif1 and libheif-plugin-libde265. Then restart the app
+    [windows] HEIC photos need “HEIF Image Extensions” and “HEVC Video Extensions” from the Microsoft Store. Then restart the app
+    [macos] HEIC photos need a system HEVC decoder. Then restart the app
+   *[other] HEIC photos cannot be opened on this system
+}
+library-missing-codec-avif = { $os ->
+    [linux] AVIF photos need libheif with an AV1 decoder. Install libheif and its AV1 decoder plugin (package names differ by distribution). Then restart the app
+    [windows] AVIF photos need libheif with an AV1 decoder installed. Then restart the app
+    [macos] AVIF photos need libheif with an AV1 decoder installed. Then restart the app
+   *[other] AVIF photos need libheif with an AV1 decoder installed. Then restart the app
+}
+library-missing-codec-jxl = { $os ->
+    [linux] JPEG XL photos need libjxl. On Fedora, install libjxl; on Ubuntu and Debian, libjxl0.7 or libjxl0.11. Then restart the app
+    [windows] JPEG XL photos need libjxl. Install the JPEG XL library for your operating system, for example with Homebrew on macOS. Then restart the app
+    [macos] JPEG XL photos need libjxl. Install the JPEG XL library for your operating system, for example with Homebrew on macOS. Then restart the app
+   *[other] JPEG XL photos need libjxl. Install the JPEG XL library for your operating system, for example with Homebrew on macOS. Then restart the app
+}
+library-missing-codec-webp-decode = { $os ->
+    [linux] WebP photos need libwebp. On Fedora, install libwebp; on Ubuntu and Debian, libwebp7. Then restart the app
+    [windows] WebP photos need libwebp. Install the WebP library for your operating system, for example with Homebrew on macOS. Then restart the app
+    [macos] WebP photos need libwebp. Install the WebP library for your operating system, for example with Homebrew on macOS. Then restart the app
+   *[other] WebP photos need libwebp. Install the WebP library for your operating system, for example with Homebrew on macOS. Then restart the app
+}
+library-missing-codec-webp-export = { $os ->
+    [linux] WebP export needs libwebp and libwebpmux. On Fedora, install libwebp; on Ubuntu and Debian, libwebp7 and libwebpmux3. Then restart the app
+    [windows] WebP export needs libwebp and libwebpmux. Install both WebP libraries for your operating system, for example with Homebrew on macOS. Then restart the app
+    [macos] WebP export needs libwebp and libwebpmux. Install both WebP libraries for your operating system, for example with Homebrew on macOS. Then restart the app
+   *[other] WebP export needs libwebp and libwebpmux. Install both WebP libraries for your operating system, for example with Homebrew on macOS. Then restart the app
+}
+library-not-for-videos = This works only with photos. Double-click a video to play it
+library-back-to-grid = Back to the grid (Esc)
+library-no-reference-photo = No reference photo
+library-loading = Loading…
+library-reference = Reference
+library-candidate = Candidate
+library-previous-candidate = Previous candidate (left arrow key)
+library-next-candidate = Next candidate (right arrow key)
+library-right-filename = Right: { $filename }
+library-no-photo-selected = No photo selected
+library-back-to-grid-button = Back to grid
+library-previous-photo = Previous photo (left arrow key)
+library-next-photo = Next photo (right arrow key)
+library-position-of = { $position } of { $total }
+library-grid = Grid
+library-error-compare-preview = Failed to update compare preview: { $technical-details }
+library-error-preview-update = Failed to update preview: { $technical-details }
+
+# Library sidebar: places, folder and keyword trees, and their menus. Node
+# names are user content and stay raw. { $shared } is "yes" or "no".
+library-watch-folder = Watch a folder…
+library-watch-folder-hint = Import new photos as soon as they appear in a folder, for example while taking photos with a connected camera
+library-find-similar = Find similar photos…
+library-find-similar-hint = Compares how the photos that are shown now look, for example to find smaller copies. This reads each photo once, which can take long, but nothing changes until you decide
+library-all-photos = All photos
+library-unsorted = In no folder
+library-projects = Projects
+library-folders = Folders
+library-keywords = Keywords
+library-projects-empty = Create a project to group a body of work.
+library-folders-empty = Create a folder, then drag photos onto it.
+library-keywords-empty = Select photos to add keywords to them.
+library-project-settings-title = Project settings
+library-default-develop-preset = Default develop preset
+library-default-develop-preset-hint = Applied when a photo without edits is opened within this project
+library-export-preset = Export preset
+library-export-preset-hint = Applied when photos of this project are exported
+library-status-already-in = Already in { $name }
+library-status-added-to = Added { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} to { $name }
+library-delete-smart-folder-title = Delete the smart folder { $name }?
+library-delete-smart-folder-text = { $shared ->
+    [yes] All photos stay in the library. It is not synced here any more, but stays in the Hub and on other computers. You can undo this until you close Lumenark.
+   *[no] All photos stay in the library. You can undo this until you close Lumenark.
+}
+library-delete-folder-title = Delete the folder { $name }?
+library-delete-folder-text = { $shared ->
+    [yes] Its subfolders are deleted as well. All photos stay in the library. It is not synced here any more, but stays in the Hub and on other computers. You can undo this until you close Lumenark.
+   *[no] Its subfolders are deleted as well. All photos stay in the library. You can undo this until you close Lumenark.
+}
+library-delete-keyword-title = Delete the keyword { $name }?
+library-delete-keyword-text = It is removed from all photos, with the keywords inside of it. The photos stay in the library. You can undo this until you close Lumenark.
+library-folders-hint = Folders exist only in Lumenark. A photo can be in several of them, and its file is never moved
+library-keywords-hint = A photo with a keyword is also found by the keywords around it
+library-header-menu-hint = Change what is selected below
+library-header-menu-disabled-hint = Select something below first
+library-new-folder-hint = New folder
+library-new-keyword-hint = New keyword
+library-shared-project-locked = You may not change this shared project
+library-shared-project-menu = Shared project…
+library-invite-members = Invite and members…
+library-members = Members…
+library-sync-now = Sync now
+library-stop-sharing = Stop sharing…
+library-leave = Leave…
+library-share = Share…
+library-edit-rule = Edit rule
+library-project-settings-menu = Project settings…
+library-import-into-folder = Import into folder…
+library-new-subfolder = New subfolder
+library-new-keyword-inside = New keyword inside
+library-move-to = Move to
+library-top-level = Top level
+library-merge-into = Merge into
+library-merge-into-hint = Replace this keyword by another one on all photos
+library-delete-menu = Delete…
+library-none-choice = — none —
+
+# Library filter bar and smart-folder rule editing. { $color } is a stable
+# app-side key (the canonical catalog value), not translated data.
+library-search-hint = Search
+library-at-least = At least
+library-flag-picks = Picks
+library-flag-none = No flag
+library-flag-rejects = Rejects
+library-flag-pick = Pick
+library-flag-reject = Reject
+library-date-from = From
+library-date-to = to
+library-any-time = Any time
+library-last-days = Last { $days } days
+library-any-camera = Any camera
+library-any-lens = Any lens
+library-selected-cameras = { $count } cameras
+library-selected-lenses = { $count } lenses
+library-clear-filter = Clear filter
+library-shown-selected = { $shown } of { $total } shown, { $selected } selected
+library-select-all = Select all
+library-select-none = Select none
+library-save-as-smart-folder = Save as smart folder
+library-save-as-smart-folder-hint = A folder that always contains the photos that are shown now, and new ones that match
+library-rule-of = Rule of { $name }:
+library-rule-hint = Choose a folder or keyword on the left, and a filter above.
+library-save-rule = Save rule
+library-save-rule-disabled-hint = A smart folder cannot be based on another smart folder
+library-match-all = All
+library-match-all-hint = All conditions must be met (AND)
+library-match-any = Any
+library-match-any-hint = Any condition can be met (OR)
+library-photo-size-hint = Size of the photos
+library-second-window-hint = Show the selected photo large on another screen
+library-second-window = Second window
+library-focus-mode-hint = Show only the photo, without panels
+library-focus-mode = Focus mode
+library-select-photo-first = Select a photo first
+library-compare = Compare
+library-compare-hint = Compare two photos side by side
+library-loupe = Loupe
+library-loupe-hint = Show the selected photo large
+library-grid-hint = Show small photos
+library-date-hint = Year-month-day
+library-color-label = { $color ->
+    [red] Red
+    [orange] Orange
+    [yellow] Yellow
+    [green] Green
+    [blue] Blue
+    [purple] Purple
+   *[magenta] Magenta
+}
+
+# Library details panel. Keyword paths and file names are user content.
+library-select-photo-hint = Select a photo to rate it or to add it to folders.
+library-double-click-hint = Double-click a photo to edit it, or a video to play it.
+library-edits-menu-button = Edits ⏷
+library-folders-menu-button = Folders ⏷
+library-shared-no-edit = You may not edit some of these photos of shared projects.
+library-suggest-keywords = Suggest keywords
+library-suggest-keywords-hint = Let AI find keywords for the selected photos
+library-file-missing = The file is missing
+library-file = File
+library-jpeg = JPEG
+library-taken = Taken
+library-size = Size
+library-keyword-remove-hint = { $path }{ "\u000A" }Click to remove
+library-keyword-removable = { $name } ✖
+library-keyword-removable-count = { $name } ({ $count }) ✖
+library-new-folder-button = + New folder
+library-remove-from-folder = Remove from this folder
+library-remove-from-folder-hint = The photo stays in the library and in its other folders
+
+# Library capture-time dialog. Dates, offsets, and zone names are raw values;
+# EXIF and XMP are technical tokens.
+library-capture-time-title = Change the capture time of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-capture-time-originals-stay = The original files stay as they are.
+library-capture-time-local-unchanged = Local date and time values stay unchanged.
+library-unknown = Unknown
+library-new-utc-offset = New UTC offset: { $offset }
+library-capture-time-restore-original = Restore the original file value, including its offset and zone.
+library-capture-time-offset-error = Enter an offset like +02:00 or -05:30, or leave it empty
+library-capture-time-exact-error = Enter a date and time like 2025-12-31 18:30:00
+library-reset-to-original = Reset to original
+library-move-by-amount = Move by an amount
+library-move-by-amount-hint = For example after a trip with the wrong time zone
+library-later = Later
+library-earlier = Earlier
+library-days = Days
+library-hours = Hours
+library-minutes = Minutes
+library-seconds = Seconds
+library-exact-time-of-photo = Enter the exact time of a photo
+library-exact-time-hint = For example of a clock in the photo, or from another camera
+library-others-move-same = The others move by the same amount.
+library-year-month-day-hours-minutes = Year-month-day hours:minutes
+library-change-utc-offset = Change the UTC offset
+library-change-utc-offset-hint = For example +02:00 or -05:30. Named zones are not converted.
+library-offset-empty-hint = Leave empty when the offset is unknown. Local times stay unchanged.
+library-same-offset-all = The same offset is applied to every selected photo.
+library-previous-photo-hint = Previous photo
+library-next-photo-hint = Next photo
+library-photo = Photo
+library-now = Now
+library-new = New
+library-stays-as-it-is = Stays as it is
+library-and-more = And { $count } more
+library-no-time-to-change = Without a time to change, so they stay as they are: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-status-capture-time-changed = Capture time changed: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-status-capture-time-offset-changed = Capture time offset changed: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-status-capture-time-reset = Capture time reset: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-provenance-estimated = estimated from file modification
+library-provenance-edited = edited
+library-provenance-legacy = legacy
+
+# Library comment thread. Author names and comment bodies are user content.
+library-comments = Comments
+library-comments-multiple = Comments are edited one photo at a time. Select one photo to read and write its comments.
+library-comments-video = Videos do not have comments in this version.
+library-no-comments-yet = No comments yet.
+library-comment-signed-hint = New comments are signed “{ $author }”. Change the name in the Collaboration settings.
+library-write-comment = Write a comment
+library-delete-comment-question = Delete this comment?
+library-status-comment-added = Comment added
+library-status-comment-saved = Comment saved
+library-status-comment-deleted = Comment deleted
+
+# Library description and custom-field editors. { $field } and { $name } are
+# stable keys or raw user content; custom field labels are user content.
+library-description-field = { $field ->
+    [title] Title
+    [caption] Caption
+    [creator] Creator
+   *[copyright] Copyright
+}
+library-description-field-in-text = { $field ->
+    [title] title
+    [caption] caption
+    [creator] creator
+   *[copyright] copyright
+}
+library-gps-location-in-text = GPS location
+library-custom-field = Custom field
+library-custom-field-in-text = “{ $name }”
+library-remove-field-hint = Remove the { $field }
+library-status-description-changed = { $field-kind ->
+    [fixed] { $field ->
+        [title] Title
+        [caption] Caption
+        [creator] Creator
+        [location] GPS
+       *[copyright] Copyright
+    }
+    [custom] { $name }
+   *[custom-missing] Custom field
+} changed: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-remove-field-question = Remove the { $field } of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}?
+library-replace-field-question = Replace the { $field } of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}?
+library-description-question-text = Some of them have one already.
+library-fill-creator-copyright = Fill in creator and copyright
+library-fill-creator-copyright-hint = Use the texts of the settings where they are missing
+library-status-creator-copyright-changed = Creator and copyright: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} changed
+library-custom-fields-button = Custom fields…
+library-custom-fields-hint = Add fields for other information, such as a client or a job number
+library-fill-in-menu = Fill in ⏷
+library-fill-in-hint = Use a template for custom fields that have no value yet
+library-status-template-nothing = { $name }: there was nothing to fill in
+library-status-template-changed = { $name }: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} changed
+library-error-gps-location = This is not a GPS location: use degrees like 48.505, 2.26
+library-different-values = Different values
+library-location-hint = Like 48.505, 2.26
+library-error-find-photos-without-metadata = Failed to find photos without metadata: { $technical-details }
+library-error-read-photos-metadata = Failed to read metadata of photos: { $technical-details }
+library-template-added-hint = Added to imported photos that have no creator or copyright.
+library-your-name-hint = Your name
+library-copyright-hint = © { "{year}" } Your name
+library-year-hint = { "{year}" } is the year in which a photo was taken.
+
+# Library photo merging. { $kind } and { $projection } are stable app-side
+# keys; file names are raw values.
+library-merge-to-hdr = Merge to HDR…
+library-merge-to-hdr-hint = Makes one photo from RAW photos of the same scene with different exposures. It has details in bright and dark parts, and can be edited like a RAW photo
+library-merge-to-panorama = Merge to Panorama…
+library-merge-to-panorama-hint = Makes one wide photo from RAW photos that overlap. It can be edited like a RAW photo
+library-status-merge-wait = Wait until the other photos are merged
+library-status-merge-select-two = Select at least two different photos
+library-merge-title = Merge { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} to { $kind ->
+    [hdr] HDR
+   *[panorama] a panorama
+}
+library-merge-saved-as = It is saved as a DNG file next to the photos. They stay as they are.
+library-merge-problem-raw-only = Only RAW photos can be merged
+library-merge-problem-too-many = Select at most { $max } photos
+library-merge-problem-cameras = The photos are from different cameras
+library-status-merging = Merging photos…
+library-status-merging-stopped = Merging was stopped
+library-error-merge = Failed to merge the photos: { $technical-details }
+library-merge-progress = Merging photos
+library-hdr-description = The new photo looks like the one with the middle exposure, but keeps details in bright and dark parts. In Develop, lower Exposure and raise Shadows to show them.
+library-hdr-align = Align photos
+library-hdr-align-hint = For photos that were taken without a tripod
+library-hdr-remove-movement = Remove movement
+library-hdr-remove-movement-hint = Uses only one photo where something moved, for example people or leaves
+library-panorama-description = The photos must overlap, best by a third, and be taken from the same place. Their order does not matter.
+library-projection = Projection
+library-projection-name = { $projection ->
+    [automatic] Automatic
+    [perspective] Perspective
+    [cylinder] Cylinder
+   *[sphere] Sphere
+}
+library-projection-hint = { $projection ->
+    [automatic] Chooses the projection by how much the photos show
+    [perspective] All straight lines stay straight. For narrow views
+    [cylinder] Upright lines stay straight. For wide views
+   *[sphere] For views that are wide and high, up to all around
+}
+library-panorama-crop = Crop empty edges
+library-panorama-crop-hint = The edges of a panorama are not straight. Without this, the parts around it are black
+library-status-merged = Merged to { $name }{ $not-aligned-kind ->
+    [zero] { "" }
+   *[nonzero] { ". " }{ $not-aligned ->
+        [one] { $not-aligned } photo
+       *[other] { $not-aligned } photos
+    } could not be aligned
+}
+
+# Library missing-file search. Paths and reasons are raw values. { $state } is
+# "stopped" or "finished"; the *-kind arguments are "zero" or "nonzero".
+library-find-missing-file = Find missing file…
+library-find-missing-file-hint = Choose where the file is now. Other missing photos that were moved in the same way are found as well
+library-search-folder-button = Search a folder for missing files…
+library-search-folder-hint = Looks for all missing files of the library in a folder and its subfolders, by name and content
+library-missing-files = Missing files: { $count }
+library-missing-files-hint = Their files were moved, renamed, or deleted, or their disk is not connected
+library-show-only-these = Show only these
+library-status-wait-search-import = Wait until the current search or import is finished
+library-status-looking-for-missing = Looking for missing files…
+library-error-check-files = Failed to check the files: { $technical-details }
+library-error-no-file-found = No file was found again: { $technical-details }
+library-stop-search = Stop search
+library-progress-of = { $done } of { $total }
+library-status-search-result = { $state ->
+    [stopped] Search stopped
+   *[finished] Search finished
+}: { $found ->
+    [one] { $found } photo
+   *[other] { $found } photos
+} found again{ $companions-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $companions } JPEG of RAW photos
+}{ $missing-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $missing } still missing
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $failed } not read
+}{ $details-kind ->
+    [zero] { "" }
+   *[nonzero] { ": " }{ $technical-details }
+}
+library-find-file-dialog-title = Find { $name }
+library-search-folder-dialog-title = Search a folder for missing files
+
+# Library RAW+JPEG pairs.
+library-combine-pairs = Combine RAW and JPEG
+library-combine-pairs-hint = Selected RAW and JPEG or HEIC photos with the same name become one photo, if they are in the same folder or were taken at the same time. The files stay where they are
+library-separate-pairs = Separate RAW and JPEG
+library-separate-pairs-hint = The JPEG becomes a photo of its own, with the same metadata but without edits
+library-error-find-pairs = Failed to find RAW and JPEG pairs: { $technical-details }
+library-status-pairs-not-combined-copies = Not combined, because the JPEG has virtual copies. Remove them first
+library-status-pairs-none-selected = No RAW and JPEG photos with the same name are selected
+library-status-pairs-combined = RAW and JPEG combined: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-error-combine-pairs = Failed to combine RAW and JPEG: { $technical-details }
+library-pair-question-title = Combine RAW and JPEG of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}?
+library-pair-question-text = The RAW and the JPEG photo have different ratings, labels, flags, or texts, or the JPEG has edits. Which ones do you want to keep? Keywords and folders of both are kept.
+action-combine = Combine
+library-pair-raw-choice = Those of the RAW photo
+library-pair-raw-hint = Edits of the JPEG photo are deleted. This cannot be undone.
+library-pair-jpeg-choice = Those of the JPEG photo
+library-pair-jpeg-hint = If it has edits, they replace those of the RAW photo, which stay in the history. They can look different on a RAW photo.
+library-error-separate-pairs = Failed to separate RAW and JPEG: { $technical-details }
+library-status-pairs-separated = RAW and JPEG separated: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $failed } failed
+}{ $details-kind ->
+    [zero] { "" }
+   *[nonzero] { ": " }{ $technical-details }
+}
+
+# Library similar-photo search and review. { $state } is "stopped", "no-new",
+# "none", or "found"; { $choice } is "skip", "replace", or "keep-both"; the
+# *-kind and sep-* arguments are stable app-side keys.
+library-status-looking-for-similar = Looking for similar photos…
+library-error-find-similar = Failed to find similar photos: { $technical-details }
+library-similar-photos-button = Similar photos: { $count ->
+    [one] { $count } group
+   *[other] { $count } groups
+}…
+library-show-kept-button = Show { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} kept before…
+library-show-kept-hint = Decide again about similar photos that you wanted to keep
+library-similar-stop-hint = Photos that were compared already are not read again the next time
+library-similar-progress-hint = Looking for similar photos
+library-status-similar-found = { $state ->
+    [stopped] Search for similar photos stopped. The next one continues there
+    [no-new] No new similar photos among { $count ->
+        [one] { $count } photo
+       *[other] { $count } photos
+    }
+    [none] No similar photos among { $count ->
+        [one] { $count } photo
+       *[other] { $count } photos
+    }
+   *[found] { $groups ->
+        [one] { $groups } group
+       *[other] { $groups } groups
+    } of similar photos among { $count ->
+        [one] { $count } photo
+       *[other] { $count } photos
+    }
+}{ $kept-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $kept } kept before
+}{ $left-out-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $left-out } could not be compared
+}
+library-similar-choice-name = { $choice ->
+    [skip] Remove
+    [replace] Replace
+   *[keep-both] Keep both
+}
+library-similar-choice-description = { $choice ->
+    [skip] Keep only the photo on the left
+    [replace] Use the file on the right, with the edits and rating of the left
+   *[keep-both] Both photos stay, and are not found together again
+}
+library-similar-choice-key-hint = { $choice ->
+    [skip] The photo on the right is removed from the library when you apply it.
+    [replace] The left photo keeps everything but its file. The entry on the right is removed with its own edits. The previous file stays on disk.
+   *[keep-both] Until one of them gets another file.
+} Key { $number }
+library-similar-choice-disabled-hint = A RAW file and another format cannot replace each other, and neither can photos that consist of a RAW and a JPEG file
+library-similar-kept-before = Kept before
+library-similar-undecided = Undecided
+library-similar-stays = Stays
+library-similar-similar = Similar
+library-similar-swap = Swap: keep the right photo
+library-similar-swap-hint = Compare the others of this group with the photo on the right instead. This resets the choices of the group
+library-similar-keep-others = Keep the others
+library-similar-keep-others-hint = Keep all photos of this group that you did not decide about. Key 4
+library-similar-apply = Apply choices
+library-similar-apply-confirm = Apply choices…
+library-similar-apply-disabled-hint = There are no choices yet. Undecided photos stay
+library-similar-decisions-summary = Remove: { $removed } · Replace: { $replaced } · Keep: { $kept }
+library-status-similar-applied = Similar photos: { $replaced-kind ->
+    [zero] { "" }
+   *[nonzero] { $replaced } replaced
+}{ $removed-kind ->
+    [zero] { "" }
+   *[nonzero] { $sep-removed ->
+        [yes] { ", " }
+       *[no] { "" }
+    }{ $removed } removed
+}{ $kept-kind ->
+    [zero] { "" }
+   *[nonzero] { $sep-kept ->
+        [yes] { ", " }
+       *[no] { "" }
+    }{ $kept } kept
+}
+library-similar-question-text = { $replaced-kind ->
+    [zero] { "" }
+   *[nonzero] { $replaced ->
+        [one] { $replaced } photo
+       *[other] { $replaced } photos
+    } will use another file and keep the edits.
+}{ $removed-kind ->
+    [zero] { "" }
+   *[nonzero] { $sep-removed ->
+        [yes] { " " }
+       *[no] { "" }
+    }{ $removed ->
+        [one] { $removed } photo
+       *[other] { $removed } photos
+    } will be removed, with virtual copies, edits, ratings, and keywords.
+}{ $kept-kind ->
+    [zero] { "" }
+   *[nonzero] { $sep-kept ->
+        [yes] { " " }
+       *[no] { "" }
+    }{ $kept ->
+        [one] { $kept } photo
+       *[other] { $kept } photos
+    } will be kept, and not found as similar again.
+}
+library-similar-close-question = Close without applying { $count ->
+    [one] { $count } choice
+   *[other] { $count } choices
+}?
+library-similar-close-text = All photos stay as they are.
+action-close = Close
+library-similar-apply-question = Apply { $count ->
+    [one] { $count } choice
+   *[other] { $count } choices
+}?
+action-apply = Apply
+library-similar-undo-hint = You can undo this until you close Lumenark.
+library-similar-undo-hover-hint = You can undo this until you close Lumenark
+library-similar-show-kept-button = Show { $count } kept before…
+library-similar-show-kept-hint = Search again, with similar photos that you wanted to keep
+library-similar-keep-files = Keep the removed files on disk
+library-similar-trash-files = Move the removed files to the trash
+library-similar-trash-warning = ⚠ Originals, XMP sidecars, and JPEG files of RAW photos leave their folders. You cannot undo this, and earlier changes of the library cannot be undone afterwards either
+library-status-similar-wait-loaded = Wait until both photos are loaded, then try again
+library-error-similar-save-edits = Nothing changed, because saving the edits failed: { $technical-details }
+library-similar-all-photos = All photos
+library-similar-all-photos-hint = Back to all photos (Esc)
+library-similar-group-of = Group { $group } of { $groups }, { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-similar-identical = The files are identical
+library-similar-look-alike = They look similar. This can be a copy, or another photo of the same subject
+library-similar-not-compared = Not compared: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-similar-missing-files = Files that are missing: { $count }
+library-similar-not-read = Not read
+library-similar-apply-first = Apply your choices first
+library-similar-video = Video
+
+# Library undo and redo. { $step } is the stable LibraryStepKind key; { $verb } and
+# { $travel } are the stable keys "undo" or "redo".
+library-undo = Undo
+library-redo = Redo
+library-undo-hint = { $travel ->
+    [undo] Undo
+   *[redo] Redo
+}: { $step ->
+    [add-to-folder] Adding to a folder
+    [remove-from-folder] Removing from a folder
+    [create-folder] Creating a folder
+    [create-smart-folder] Creating a smart folder
+    [create-project] Creating a project
+    [project-settings] Project settings
+    [change-smart-folder] Changing a smart folder
+    [move-folder] Moving a folder
+    [rename-folder] Renaming a folder
+    [delete-folder] Deleting a folder
+    [add-keyword] Adding a keyword
+    [create-keyword] Creating a keyword
+    [remove-keyword] Removing a keyword
+    [rename-keyword] Renaming a keyword
+    [move-keyword] Moving a keyword
+    [merge-keywords] Merging keywords
+    [delete-keyword] Deleting a keyword
+    [custom-field] Custom field
+    [metadata-template] Metadata template
+    [remove-from-library] Removing from the library
+    [resolve-similar] Deciding about similar photos
+    [rating] Rating
+    [label] Label
+    [flag] Flag
+    [title] Title
+    [caption] Caption
+    [creator] Creator
+    [copyright] Copyright
+    [location] Location
+    [creator-and-copyright] Creator and copyright
+    [capture-time] Capture time
+    [capture-time-offset] Capture time offset
+   *[reset-capture-time] Reset capture time
+}
+library-nothing-to-undo = { $travel ->
+    [undo] Nothing to undo
+   *[redo] Nothing to redo
+}
+library-status-nothing-to-travel = { $travel ->
+    [undo] Nothing to undo in the library
+   *[redo] Nothing to redo in the library
+}
+library-status-travel = { $verb ->
+    [undo] Undone
+   *[redo] Redone
+}: { $step ->
+    [add-to-folder] Adding to a folder
+    [remove-from-folder] Removing from a folder
+    [create-folder] Creating a folder
+    [create-smart-folder] Creating a smart folder
+    [create-project] Creating a project
+    [project-settings] Project settings
+    [change-smart-folder] Changing a smart folder
+    [move-folder] Moving a folder
+    [rename-folder] Renaming a folder
+    [delete-folder] Deleting a folder
+    [add-keyword] Adding a keyword
+    [create-keyword] Creating a keyword
+    [remove-keyword] Removing a keyword
+    [rename-keyword] Renaming a keyword
+    [move-keyword] Moving a keyword
+    [merge-keywords] Merging keywords
+    [delete-keyword] Deleting a keyword
+    [custom-field] Custom field
+    [metadata-template] Metadata template
+    [remove-from-library] Removing from the library
+    [resolve-similar] Deciding about similar photos
+    [rating] Rating
+    [label] Label
+    [flag] Flag
+    [title] Title
+    [caption] Caption
+    [creator] Creator
+    [copyright] Copyright
+    [location] Location
+    [creator-and-copyright] Creator and copyright
+    [capture-time] Capture time
+    [capture-time-offset] Capture time offset
+   *[reset-capture-time] Reset capture time
+}{ $count-kind ->
+    [nodes] { "" }
+    [nothing] { ", " }nothing left to change
+   *[count] { ", " }{ $count ->
+        [one] { $count } photo
+       *[other] { $count } photos
+    }
+}
+
+# Library removal and trash. Paths and reasons are raw values. { $note-kind } is
+# "zero", "told", or "told-and-deleted".
+library-remove-question = Remove { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} from the library?
+library-remove-text = Their edits, ratings, and keywords are deleted. You can undo this until you close Lumenark. The files stay on disk. To hide photos only here, remove them from the folder instead.{ $note-kind ->
+    [zero] { "" }
+    [told] { " " }Others with a shared project are told, and their files stay as well.
+   *[told-and-deleted] { " " }Others with the shared project are told, and the files that they received go to their trash.
+}
+library-remove-confirm = Remove from the library
+library-status-removed-from-library = Removed { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} from the library
+library-error-save-edits = Failed to save the edits: { $technical-details }
+library-trash-question = Move { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} to the trash?
+library-trash-text = The original photos, existing XMP sidecars (both naming conventions), and RAW+JPEG companions with their sidecars will be moved to the OS trash/recycle bin, not permanently erased. After all files of a photo move successfully, its catalog entries, edits, ratings, and keywords are removed. Shared originals with unselected virtual copies are skipped. If imports, watched folders, exports, sidecar writing, or photo loads are active, Lumenark asks you to wait and retry. Lumenark cannot undo this action and clears library undo/redo history. If a file fails, earlier files may already be in the trash; the report lists them. Recover through the OS and reimport{ $note-kind ->
+    [zero] { "" }
+    [told] { " " }Others with a shared project are told, and their files stay as well.
+   *[told-and-deleted] { " " }Others with the shared project are told, and the files that they received go to their trash.
+}
+action-move-to-trash = Move to trash
+library-trash-warning = ⚠ Files leave their current folders. This is separate from catalog-only removal
+library-error-trash-save-edits = Files were not moved because saving the edits failed: { $technical-details }
+library-error-files-not-moved-busy = Files were not moved: Wait for imports, watched folders, exports, sidecar writing, and photo loads to finish, then try again
+library-status-trash = { $removed-kind ->
+    [zero] No photos removed from the library
+   *[nonzero] Moved { $removed ->
+        [one] { $removed } photo
+       *[other] { $removed } photos
+    } to the trash
+}{ $failed-kind ->
+    [zero] { " (" }{ $files } files{ ")" }
+   *[nonzero] { "; " }{ $failed ->
+        [one] { $failed } photo
+       *[other] { $failed } photos
+    } failed
+}{ $details-kind ->
+    [zero] { "" }
+   *[nonzero] { ": " }{ $technical-details }
+}
+library-trash-report-title = ⚠ Trash action needs attention
+library-trash-report-text = Failed photos remain in the library. Already-moved files are in the OS trash and cannot be rolled back by Lumenark
+library-trash-failure = { $path }{ "\u000A" }Technical details: { $technical-details }{ $moved-kind ->
+    [zero] { "" }
+   *[nonzero] { "\u000A" }Already moved to trash:{ $moved }
+}
+library-trash-see-report = See the report
+
+# Library sidecar writing and re-import. Paths, property names, values, and
+# reasons are raw. The *-kind arguments are "zero" or "nonzero".
+library-save-sidecars = Save edits and metadata to sidecar
+library-save-sidecars-hint = Creates or updates an XMP file next to each photo. Other applications can read ratings, keywords, titles, and more from it. Edits are included, but only Lumenark understands them
+library-reimport-sidecars = Re-import metadata from sidecar…
+library-error-find-sidecar-changes = Failed to find changes for sidecars: { $technical-details }
+library-error-write-sidecars = Failed to write sidecars: { $technical-details }
+library-status-sidecars-not-written = { $count ->
+    [one] { $count } sidecar not written, see the settings
+   *[other] { $count } sidecars not written, see the settings
+}{ $details-kind ->
+    [zero] { "" }
+   *[nonzero] { ": " }{ $technical-details }
+}
+library-status-sidecars-unread = { $count ->
+    [one] { $count } sidecar with other metadata not overwritten, see the settings
+   *[other] { $count } sidecars with other metadata not overwritten, see the settings
+}
+library-error-sidecars-save-edits = Sidecars not saved, because saving the edits failed: { $technical-details }
+library-status-saving-sidecars = Saving sidecars…
+library-error-save-sidecars = Failed to save sidecars: { $technical-details }
+library-status-sidecars-saved = Sidecars: { $saved } saved{ $empty-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $empty } without anything to save
+}{ $copies-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $copies } not saved, because virtual copies have no sidecar
+}{ $unread-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $unread } with other metadata not overwritten
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $failed } failed
+}{ $details-kind ->
+    [zero] { "" }
+   *[nonzero] { ": " }{ $technical-details }
+}
+library-overwrite-question = Overwrite the sidecars of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}?
+library-overwrite-text = These files contain ratings, keywords, titles, or edits that are not in the library. Those standard values can be lost if you overwrite the files. To keep them, cancel and re-import the metadata first. Edits of other applications stay in the files. Unknown or newer comments still block overwriting; re-import them explicitly so the threads can be merged.
+action-overwrite = Overwrite
+library-error-overwrite-sidecars = Failed to overwrite the sidecars: { $technical-details }
+library-overwrite-sidecars-question = Overwrite the sidecars?
+library-overwrite-sidecars-text = Ratings, keywords, titles, and other standard values that exist only in these files can be lost. Edits of other applications stay in the files. Unknown or newer comments still block overwriting and require an explicit re-import so the threads can be merged.
+library-reimport-question = Re-import metadata from sidecars?
+library-reimport-text = Standard metadata in the library, such as ratings and keywords, is replaced with those in the XMP sidecars. This cannot be undone. Edits are replaced only if Lumenark wrote them, and stay in the history. Comments are merged by stable ID and revision instead of replaced; unreadable comment envelopes are reported and are not partially imported.
+action-reimport = Re-import
+library-reimport-preview-question = Re-import { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}?
+library-reimport-preview-text = Standard and custom metadata are replaced by this re-import. Comments are merged by stable ID and revision, so entries unique to either side survive; an unreadable envelope is reported without partially importing its entries. Review the foreign develop mappings and all compatibility issues. Confirmed foreign mappings change only their corresponding global controls; unrelated develop edits and foreign XMP are preserved.
+library-error-preview-reimport = Failed to preview re-import: { $technical-details }
+library-error-reimport = Failed to re-import metadata: { $technical-details }
+library-status-reimport = Metadata: { $replaced } re-imported{ $without-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $without } without a sidecar
+}{ $orphaned-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $orphaned } without edits, which belong to a removed copy
+}{ $developed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $developed } foreign develop mappings
+}{ $comments-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $comments } with comments not imported
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $failed } failed
+}{ $details-kind ->
+    [zero] { "" }
+   *[nonzero] { ": " }{ $technical-details }
+}
+library-sidecar-native-graph = The native Lumenark graph takes precedence over foreign settings.
+library-sidecar-custom-metadata = Custom metadata
+library-sidecar-custom-metadata-issue = { $field }: { $kind ->
+    [invalid-envelope] Invalid custom-metadata envelope
+    [unsupported-version] Unsupported custom-metadata version
+    [invalid-definition] Invalid custom-field definition
+    [unsupported-definition] Unsupported custom-field definition
+    [definition-conflict] Conflicting custom-field definition
+    [duplicate-field] Duplicate custom field
+   *[invalid-value] Invalid custom-field value
+}
+library-sidecar-comments-not-imported = Comments not imported: { $reason }
+library-sidecar-assumed-process = assumed Process 2012
+library-sidecar-unknown-process = unknown
+library-sidecar-mapping-summary = { $source } — mapping v{ $mapping-version }, process { $process }. Parameter mappings are not a pixel-identity guarantee.
+library-sidecar-not-read = Sidecars not read
+library-sidecar-settings-text = Write XMP sidecars next to the photos
+library-sidecar-settings-hint = Other applications can read ratings, keywords, titles, and more from them. Edits are included, but only Lumenark understands them. This also creates files for photos that are in the library already.
+library-sidecar-naming = Names of new files
+library-sidecar-naming-with-extension = photo.cr3.xmp (darktable, digiKam)
+library-sidecar-naming-without-extension = photo.xmp (Lightroom, Capture One)
+library-sidecar-writing = Writing sidecars…
+library-sidecar-missing-photos = { $count ->
+    [one] { $count } photo not found. Connect their drive to write the sidecars.
+   *[other] { $count } photos not found. Connect their drive to write the sidecars.
+}
+library-sidecar-not-written = Not written
+library-sidecar-unread-title = Contain metadata that is not in the library
+library-sidecar-unread-hint = To keep it, select the photos in the library and re-import their metadata.
+action-try-again = Try again
+library-sidecar-overwrite = Overwrite…
+
+# Library gallery feedback. Author and gallery names are user content.
+library-feedback-new = New feedback from galleries: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+library-error-feedback-ask = Failed to ask for the feedback of galleries: { $technical-details }
+library-error-feedback-store = Failed to store a change: { $technical-details }
+library-status-feedback-hidden = Visitors do not see it any more
+library-status-feedback-shown = Visitors see it again
+library-error-feedback-change-visible = Failed to change what visitors see: { $technical-details }
+library-error-feedback-change-visible-not-found = Failed to change what visitors see: The Hub could not do this: The Hub does not know it
+library-status-feedback-one-new = One new comment or rating in your galleries
+library-status-feedback-new = { $count } new comments or ratings in your galleries
+library-error-feedback-store-gallery = Failed to store the feedback of a gallery: { $technical-details }
+library-error-feedback-read = Failed to read the feedback of galleries: { $technical-details }
+library-error-feedback-store-seen = Failed to store what you have seen: { $technical-details }
+library-status-feedback-busy = Lumenark is asking the Hub. Try again in a moment
+library-status-feedback-connect-hub = Connect to the Hub first, in Settings on the page Collaboration
+library-feedback-from-galleries = From galleries
+library-feedback-average = ★ { $average } from { $count } visitors
+action-use = Use
+library-feedback-use-hint = Give the photo the same yourself
+library-feedback-used-hint = The photo has the same from you
+library-feedback-visitor = Visitor
+library-feedback-author-hint = “{ $author }”, a visitor of the gallery “{ $gallery }”, { $time }
+library-feedback-new-badge = New
+library-feedback-gallery = Gallery “{ $gallery }”
+library-feedback-hidden = Hidden
+action-show-again = Show again
+library-feedback-show-again-hint = All visitors of the gallery see it again
+action-hide = Hide
+library-feedback-hide-hint = No visitor of the gallery sees it any more
+
+# Library shared projects. Project, member, and author names are user content;
+# { $problem } and { $reason } are raw service diagnostics. { $rights } is a
+# stable app-side key; the *-kind arguments are stable app-side keys.
+library-status-shared-no-access = You have no access to “{ $name }” any more. It stays on this computer until you delete it
+library-status-received-changes = Received changes of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} in “{ $name }”
+library-status-removed-for-everyone = Somebody removed { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} for everyone. The files are in the trash
+library-error-read-shared-projects = Failed to read the shared projects: { $technical-details }
+library-error-shared-not-synced = Shared projects are not synced: { $technical-details }
+library-shared-removed-by = { $by } removed this photo from the shared project
+library-shared-removed-note = It is still on this computer. What you do with it is not sent to others.
+library-shared-removed-hint = Its shared edits, ratings, and descriptions were reset
+library-shared-bring-back = Bring back edits
+library-shared-remove-here = Remove here as well…
+library-shared-newer-edits = Somebody edited this photo with a newer version of Lumenark. Update Lumenark to see it. Until then, your edits stay on this computer.
+library-error-bring-edits-back = Failed to bring the edits back: { $technical-details }
+library-status-edits-back = The edits are back. You can undo them in the history
+library-shared-limits-view = You can only view this photo of a shared project. To edit it, create a virtual copy, which others do not see, or ask the owner of the project for the permission.
+library-shared-limits-comment = You can comment on this photo of a shared project, and rate it. To edit it, create a virtual copy, which others do not see, or ask the owner of the project for the permission.
+library-note-for-others-delete =  Others with the shared project are told, and the files that they received go to their trash.
+library-note-for-others-keep =  Others with a shared project are told, and their files stay as well.
+library-error-retry-sync = Failed to try again: { $technical-details }
+library-sign-synced = Shared, synced
+library-sign-busy = Shared, syncing
+library-sign-off = Shared, offline
+library-sign-attention = Shared, needs attention
+library-sign-ended = You have no access to this project any more. It stays on this computer until you delete it
+library-sign-conflict-one = You and somebody else changed the same value. Click to decide
+library-sign-conflicts = You and others changed the same { $count } values. Click to decide
+library-sign-refused = { $count ->
+    [one] The Hub did not accept one change
+   *[other] The Hub did not accept { $count } changes
+}
+library-sign-too-new = Somebody edited photos with a newer version of Lumenark. Update it to see them
+library-sign-hub-off = The Lumenark Hub is off, or this project is on another one{ $waiting-kind ->
+    [zero] { "" }
+    [one] { ". One photo or folder waits for being sent" }
+   *[many] { ". " }{ $waiting } photos or folders wait for being sent
+}
+library-sign-problem = { $problem }{ $waiting-kind ->
+    [zero] { "" }
+    [one] { ". One photo or folder waits for being sent" }
+   *[many] { ". " }{ $waiting } photos or folders wait for being sent
+}
+library-sign-trash-problem = Somebody removed photos for everyone, but { $problem }
+library-sign-waiting-files = Shared. Waiting for the files of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} from another computer
+library-sign-synced-time = Shared. Everything is synced{ $time-kind ->
+    [zero] { "" }
+   *[nonzero] { ", last at " }{ $time }
+}
+library-sign-syncing = Shared. Syncing{ $waiting-kind ->
+    [zero] { "" }
+    [one] { ". One photo or folder waits for being sent" }
+   *[many] { ". " }{ $waiting } photos or folders wait for being sent
+}
+
+# Library awaited-photo previews.
+library-awaited-video-short = Not on this computer
+library-awaited-video-long = This video is on another computer. Only previews of photos are shared in this project
+library-awaited-no-file-short = File not here yet
+library-awaited-no-file-long = The file is on another computer. It arrives when Lumenark is open there
+library-awaited-outdated-short = Waiting for a new preview
+library-awaited-outdated-long = Somebody edited this photo after the preview was made. A new one arrives when Lumenark is open on a computer with the original
+library-awaited-preview-short = Preview
+library-awaited-preview-original-long = The original is on its way. You can edit the photo when it is here
+library-awaited-preview-only-long = Only previews are shared in this project. You can rate and describe the photo, but not edit it
+
+# Library shared-projects window. { $rights } and { $field } are stable
+# app-side keys.
+library-rights-name = { $rights ->
+    [owner] Yours
+    [edit] You can edit
+    [comment-and-rate] You can comment and rate
+   *[view] You can view
+}
+library-connect-hub = Connect to the Hub first, in Settings on the page Collaboration
+library-connect-hub-page = Connect to the Hub first, in Settings on the page Collaboration.
+library-shared-projects-title = Shared projects
+library-shared-on-this-computer = On this computer
+library-shared-none-can-share = None. To share a project, choose “Share…” in its menu.
+library-shared-none-cannot-share = None. To take part in a project, enter the code of an invitation.
+library-waiting-for-hub = Waiting for the Hub…
+library-shared-too-large = { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} cannot be sent, because the Hub does not take files of this size
+library-shared-show-photos = Show photos
+library-shared-decide = Decide…
+library-shared-delete-received = Delete received files…
+library-shared-keep-normal = Keep as a normal project…
+library-shared-keep-only-here = Keep only here
+library-shared-keep-only-here-hint = Do not send the changes that the Hub did not accept. Others do not see them
+library-shared-only-in-hub = Only in the Hub
+library-shared-none-other = None. Projects that you share or join on another computer appear here.
+library-shared-add-to-computer = Add to this computer
+library-shared-join-with-code = Join with a code
+library-shared-code-hint = Code of an invitation
+library-shared-join = Join
+library-share-question = Share “{ $name }”?
+library-share-question-text = { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} with their edits, ratings, keywords, descriptions, locations, and comments are sent to { $server }, and later changes as well. Whoever runs this Hub can see them.
+library-share-send-originals = Send original files
+library-share-originals-hint = Others can edit the photos, and see all edits right away.
+library-share-previews-hint = Others only get smaller pictures, which they can rate and describe.
+library-share-files-hint = Files are sent while Lumenark is open on this computer.
+action-share = Share
+library-stop-sharing-question = Stop sharing?
+library-stop-sharing-text = It becomes a normal project on this computer, with all photos and edits. Changes that were not sent yet stay here only.{ $without-kind ->
+    [zero] { "" }
+   *[nonzero] { "\u000A\u000A" }The originals of { $without ->
+        [one] { $without } photo
+       *[other] { $without } photos
+    } are not on this computer. They will not arrive any more, and there is no preview of them after this.
+}
+library-stop-sharing-accept = Stop sharing
+library-stop-for-everybody = For everybody
+library-stop-for-everybody-hint = Others keep what they have, but get no more changes.
+library-leave-question = Leave the project?
+library-leave-text = You get no more changes, on none of your computers. The owner can invite you again. Your changes that were not sent yet stay here only.
+action-leave = Leave
+library-leave-delete-received = Delete what I received
+library-leave-delete-hint = The files of others go to the trash, and their photos and your edits of them are removed from the library. You cannot undo that in Lumenark. Photos that you added stay.
+library-leave-keep-hint = It becomes a normal project on this computer, with all photos and edits.
+library-delete-received-question = Delete received files?
+library-delete-received-text = The files of { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} from others go to the trash. The photos and your edits of them are removed from the library. You cannot undo that in Lumenark. Photos that you added stay.
+library-keep-normal-question = Keep it as a normal project?
+library-keep-normal-text = All photos and edits stay. It is not connected with the shared project any more.
+action-keep = Keep
+library-status-project-shared = “{ $name }” is shared
+library-error-share-project = Failed to share the project: { $technical-details }
+library-status-project-not-shared = The project is not shared any more on this computer
+library-error-stop-sharing = Failed to stop sharing: { $technical-details }
+library-status-project-already-here = This project is on this computer already
+library-status-receiving-project = Receiving “{ $name }”
+library-error-add-project = Failed to add the project: { $technical-details }
+library-error-leave-project = Failed to leave the project: { $technical-details }
+library-status-moving-received-files = Moving received files to the trash…
+library-error-delete-received-files = Failed to delete the received files: { $technical-details }
+library-error-received-not-deleted = { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} could not be deleted and stay in the library: { $technical-details }
+library-status-removed-others = Removed { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} of others from this computer
+library-status-changes-stay-here = These changes stay on this computer only
+library-error-keep-changes = Failed to keep the changes: { $technical-details }
+library-error-store-project-settings = Failed to store the settings of the project: { $technical-details }
+library-member-rights = { $rights ->
+    [view] View
+    [comment-and-rate] Comment and rate
+    [edit] Edit
+   *[owner] Owner
+}
+library-member-rights-hint = { $rights ->
+    [view] They see the photos with all edits, and get the files.
+    [comment-and-rate] They can also write comments, give stars, and set color labels.
+   *[edit] They can change everything, and also add and remove photos.
+}
+library-members-owner-only = Only the owner of the project can invite and remove people.
+library-members-delete-files = Delete files for everyone
+library-members-delete-files-hint = If somebody removes a photo from the project, the file that others received goes to their trash. Files that they added themselves always stay, and so do photos with changes that were not sent yet. Without this, received files are never deleted.
+library-members-header = Members
+action-refresh = Refresh
+library-members-nobody = Nobody else has access.
+library-members-since = since { $date }
+library-members-remove = Remove…
+library-members-invite = Invite somebody
+library-members-no-permissions = This version of the Hub has no permissions, so everybody you invite can change everything. Update the Hub to choose what they may do.
+library-members-they-can = They can
+library-members-create-code = Create a code
+library-members-invitation-text = For one person, with the permission “{ $rights }”. It works for { $minutes } more minutes.
+library-members-invitation-hint = They also need the address of the Hub. They enter both in Settings, on the page Collaboration, or only the code in “Shared projects” if they use this Hub already.
+library-members-title = People in “{ $name }”
+library-members-remove-question = Remove { $name } from the project?
+library-members-remove-text = They get no more changes, on none of their computers. The files and edits that they already received stay with them, and nobody can take those back.
+library-conflict-field = { $field ->
+    [edits] Edits
+    [rating] Rating
+    [color] Color label
+    [flag] Flag
+    [title] Title
+    [caption] Caption
+    [creator] Creator
+    [copyright] Copyright
+    [location] Location
+    [capture-time] Capture time
+    [custom] Custom field
+    [name] Name
+   *[value] Value
+}
+library-conflict-value-none = None
+library-conflict-value-rating = { $value } of 5 stars
+library-conflict-value-rejected = Rejected
+library-conflict-value-picked = Picked
+library-conflict-value-removed = Removed
+library-conflicts-title = Changed by you and others
+library-conflicts-text = You and somebody else changed these values at the same time. Your photos keep your values until you decide, and others keep theirs.
+library-conflicts-keep-mine = Keep all of mine…
+library-conflicts-use-theirs = Use all of theirs…
+library-conflicts-field-of = { $field } of { $name }
+library-conflicts-you = You
+library-conflicts-keep-mine-button = Keep mine
+library-conflicts-use-theirs-button = Use theirs
+library-conflicts-use-all-question = Use { $count } values of others?
+library-conflicts-keep-all-question = Keep { $count } of your values?
+library-conflicts-use-all-text = Yours are replaced. Your edits stay in the history of the photos, but your ratings, labels, and descriptions cannot be brought back.
+library-conflicts-keep-all-text = They replace those of others on all computers. Edits stay in the history of the photos.
+library-conflicts-use-for-all = Use for all
+library-error-read-conflicts = Failed to read what you have to decide: { $technical-details }
+library-error-store-decision = Failed to store your decision: { $technical-details }
+
+# Import progress, reports, views, and history merged from the parent branch.
+import-summary = { $state ->
+    [pending] Import not started
+    [running] Import running
+    [interrupted] Import interrupted
+    [failed] Import failed
+    [cancelled] Import stopped
+   *[completed] Import finished
+}: { $added } added{ $combined-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $combined } JPEG combined with RAW
+}{ $duplicates-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $duplicates } already in the library
+}{ $found-again-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $found-again } found again
+}{ $replaced-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $replaced } replaced
+}{ $with-sidecar-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $with-sidecar } with an XMP sidecar
+}{ $unsupported-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $unsupported } in other formats skipped
+}{ $failed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $failed } failed
+}{ $not-removed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $not-removed } not removed from the source
+}{ $developed-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $developed } with foreign develop mappings
+}{ $left-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $left } left
+}
+
+import-report-title = Import report
+
+import-report-not-imported = Not imported
+
+import-report-not-removed = Imported, but still on the camera or card
+
+import-report-failed-sidecars = Imported without their XMP sidecar
+
+import-report-comment-issues = Imported without comments (standard metadata was kept)
+
+import-report-foreign-edits-title = Edits of other applications were found
+
+import-report-foreign-edits-description = Supported global fields are imported when possible. Foreign XMP stays in the files.
+
+import-report-foreign-edit-count = { $name }: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+
+import-report-develop-title = Foreign develop compatibility
+
+import-report-develop-summary = { $image } — { $source } (mapping v{ $mapping-version }, process { $process-kind ->
+    [version] { $process }
+    [assumed-2012] assumed Process 2012
+   *[unknown] unknown
+})
+
+import-report-develop-counts = { $mapped } mapped, { $changed } changed; { $applied ->
+    [applied] applied
+   *[not-applied] not applied
+}
+
+status-importing-photos = Importing photos…
+
+status-import-stopping = Stopping…
+
+import-action-stop = Stop import
+
+import-progress = { $done } of { $total }
+
+import-job-problem = { $state ->
+    [pending] Import not started
+    [running] Import running
+    [interrupted] Import interrupted
+    [failed] Import failed
+    [cancelled] Import stopped
+   *[completed] Import finished
+}: { $technical-details }
+
+error-import-not-finished = The import is not finished: { $technical-details }
+
+error-import-history-read = Failed to read the last imports: { $technical-details }
+
+error-import-history = Failed to update the import history: { $technical-details }
+
+import-interrupted = An import was interrupted
+
+import-left-to-import = { $count ->
+    [one] { $count } photo left to import
+   *[other] { $count } photos left to import
+}
+
+import-action-show = Show
+
+import-action-continue = Continue
+
+import-action-continue-import = Continue import
+
+import-continue-hint = Import the rest with the same choices
+
+import-interrupted-count = { $count ->
+    [one] { $count } import was interrupted
+   *[other] { $count } imports were interrupted
+}
+
+import-history-title = Import history
+
+import-history-preserved = Photos stay in the library if you remove an import from this list.
+
+import-history-empty = No imports yet
+
+import-history-running = Importing now. The status bar shows the progress
+
+import-history-unreadable = These cannot be read
+
+import-action-retry-failed = Try failed files again
+
+import-retry-hint = Import the failed files again, for example after you made space on the disk
+
+import-action-show-report = Show report
+
+import-report-hint = List the files with problems
+
+import-action-remove = Remove
+
+import-remove-hint = Forget this import. Photos stay in the library
+
+import-wait-finished = Wait until the current import is finished
+
+import-none = None
+
+import-button = Import { $files-kind ->
+    [photos] { $photos ->
+    [one] { $photos } photo
+   *[other] { $photos } photos
+}
+    [videos] { $videos ->
+    [one] { $videos } video
+   *[other] { $videos } videos
+}
+   *[both] { $photos ->
+    [one] { $photos } photo
+   *[other] { $photos } photos
+} and { $videos ->
+    [one] { $videos } video
+   *[other] { $videos } videos
+}
+}{ $skipped-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }skip { $skipped }
+}
+
+import-folder-in-library = Folder in the library
+
+import-create-folder-inside = Create a new folder in it
+
+import-create-folder = Create a new folder
+
+import-folder-name-hint = Name of the folder
+
+import-missing-select-photos = Select the photos to import first
+
+import-missing-destination = Choose the folder for the photos first
+
+import-missing-folder-name = Enter a name for the new folder first
+
+import-from = From
+
+import-folder-with-photos = Folder with photos
+
+import-memory-card = Memory card: { $name }
+
+import-camera = Camera: { $name }
+
+import-looking-for-devices = Looking for cameras and memory cards…
+
+import-no-devices = No camera or memory card is connected.
+
+import-search-again = Search again
+
+import-include-subfolders = Include subfolders
+
+import-create-source-folders = Create the folders of the source
+
+import-only-new-photos = Only new photos
+
+import-only-show-new-photos = Only show new photos
+
+import-all-formats = All formats
+
+import-select-all = Select all
+
+import-select-none = Select none
+
+import-photo-size-hint = Size of the photos
+
+import-compare-library = Compare { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} with the library…
+
+import-compare-library-hint = The library may have these photos already. Choose whether to skip them, to replace the photo in the library, or to keep both
+
+import-compare-new = Compare { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} with each other…
+
+import-compare-new-hint = These new photos look similar, like copies or photos of a burst. Choose which ones to import
+
+import-filter-shown = { $shown } of { $all } shown, { $selected } selected
+
+import-comparing-library = Comparing with the library: { $checked } of { $all }
+
+import-looking-similar = Looking for similar photos: { $count } left
+
+import-library-not-compared = { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} of the library not compared yet
+
+import-unsupported-count = In other formats: { $count }
+
+import-unreadable-folders = Folders that could not be read: { $count }
+
+import-not-read = Not read
+
+import-looking-for-photos = Looking for photos…
+
+import-choose-source = Choose a camera or a folder with photos.
+
+import-no-photos = There are no photos here.
+
+import-no-filter-match = No photo matches the filter.
+
+import-compare-with-library = Compare with the library
+
+import-compare-with-similar-new = Compare with similar new photos
+
+import-compare-with-similar-new-ellipsis = Compare with similar new photos…
+
+import-compare-with-library-ellipsis = Compare with the library…
+
+import-choose = Choose…
+
+import-combine-raw-jpeg = Combine RAW and JPEG
+
+import-combine-raw-jpeg-hint = A RAW and a JPEG or HEIC file with the same name in the same folder become one photo. Lumenark edits the RAW file and keeps the other one with it
+
+import-include-videos = Include videos
+
+import-include-videos-hint = Videos get ratings, keywords, and folders like photos. They open in the default player of the system
+
+import-look-for-similar = Look for similar photos
+
+import-look-for-similar-hint = Compares how new photos look with those of the library, for example to find smaller copies. This reads each photo completely, so it takes longer. Similar photos are imported unless you decide otherwise
+
+import-similar-library-hint = Similar photos are only found if the library was compared before. Use “Find similar photos…” in the Library for that
+
+import-similar-disabled-camera = Not for cameras, because their previews are too small
+
+import-leave-files = Leave them where they are
+
+import-camera-copy-disabled-hint = Photos on a camera or memory card must be copied, because it will not always be connected
+
+import-copy-to-folder = Copy them to a folder
+
+import-source-stays = The source stays as it is
+
+import-move-to-folder = Move them to a folder
+
+import-move-hint = Each photo is deleted from the source after checking its copy
+
+import-destination-folder = Folder for the photos
+
+import-by-date = Use subfolders for year, month, and day
+
+import-back-to-library-hint = Back to the library (Esc)
+
+import-folder-missing = This folder does not exist: { $path }
+
+import-new-photos = New photos
+
+import-preset = Preset
+
+import-edits = Edits
+
+import-keywords = Keywords
+
+import-keywords-example-hint = Client X, Places/Italy
+
+import-keywords-separator-hint = Separated by commas. A / puts a keyword into another one
+
+import-metadata = Metadata
+
+import-template-deleted = A template that was deleted
+
+import-custom-template-hint = Fills in custom fields that the photos have no value for
+
+import-same-as-previous = Same as the previous photo
+
+import-previous-edits-hint = Its adjustments, without layers, repairs, and the crop
+
+import-no-develop-presets = Save presets in Develop to choose them here
+
+import-only-watched-folder = Only for a watched folder
+
+import-delete = Delete
+
+import-delete-preset-hint = The library does not change
+
+import-save-ellipsis = Save…
+
+import-save-preset-hint = Save the choices below to use them again
+
+import-preset-name-hint = Preset name
+
+import-action-save = Save
+
+import-action-replace = Replace
+
+import-save-presets-error = Failed to save presets: { $technical-details }
+
+import-edits-as-imported = As it is imported
+
+import-edits-from-library = Those of the photo in the library
+
+import-choice-name = { $choice ->
+    [skip] Skip
+    [replace] Replace
+    [keep-both] Keep both
+   *[undecided] Undecided
+}
+
+import-choice-description = { $choice ->
+    [skip] Keep only the photo in the library
+    [replace] Use the new file, with the edits and rating of the library
+   *[keep-both] Import the new file as another photo
+}
+
+import-badge = { $kind ->
+    [replaces] Replaces
+    [keep-both] Keep both
+    [in-library] In library
+    [same-shot] Same shot in library
+    [similar-in-library] Similar in library
+    [similar-new] Similar new photo
+    [stays] Stays
+   *[similar] Similar
+}
+
+import-review-title = { $side ->
+    [new-file] New file
+    [in-library] In the library
+    [stays] Stays
+   *[similar] Similar
+}
+
+import-facts-label = { $field ->
+    [name] Name
+    [pixels] Pixels
+    [file-size] File size
+    [taken] Taken
+    [folder] Folder
+   *[edits] Edits
+}
+
+import-edits-text = { $state ->
+    [edited] Edited
+   *[not-edited] Not edited
+}{ $rating-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }{ $rating }
+}{ $variant-kind ->
+    [zero] { "" }
+   *[nonzero] { ", " }virtual copy { $variant }
+}
+
+import-loading = Loading…
+
+import-only-small-preview = Only the small preview, until it is imported
+
+import-all-photos = All photos
+
+import-back-to-all-photos-hint = Back to all photos (Esc)
+
+import-previous-photo-hint = Previous photo (left arrow key)
+
+import-next-photo-hint = Next photo (right arrow key)
+
+import-review-similar-look = Looks similar. It can be a copy, or another photo of the same subject
+
+import-review-same-shot = Same name and time, but another file
+
+import-review-camera-same = Same name, size, and time
+
+import-review-identical = The files are identical
+
+import-copy-number = Copy { $number }
+
+import-choice-shortcut-hint = { $choice ->
+    [skip] Key { $number }
+    [replace] The previous file is not deleted. Virtual copies use the new file as well. Key { $number }
+   *[keep-both] The photo in the library does not change. Key { $number }
+}
+
+import-choice-disabled-hint = The library has this file as the JPEG of a RAW photo, or only one of both is a RAW file. The same edits would not fit
+
+import-use-choice-for-all = Use “{ $choice ->
+    [skip] Skip
+    [replace] Replace
+   *[keep-both] Keep both
+}” for all { $count } { $kind ->
+    [identical] identical
+   *[matching] matching
+} photos
+
+import-duplicate-counts = { $skip-kind ->
+    [zero] { "" }
+   *[nonzero] Skip: { $skip }
+}{ $replace-kind ->
+    [zero] { "" }
+   *[nonzero] { $skip-kind ->
+    [zero] { "" }
+   *[nonzero] { " · " }
+}Replace: { $replace }
+}{ $keep-both-kind ->
+    [zero] { "" }
+   *[nonzero] { $skip-kind ->
+    [zero] { $replace-kind ->
+    [zero] { "" }
+   *[nonzero] { " · " }
+}
+   *[nonzero] { " · " }
+}Keep both: { $keep-both }
+}
+
+import-new-counts = { $skip-kind ->
+    [zero] { "" }
+   *[nonzero] Skip: { $skip }
+}{ $keep-both-kind ->
+    [zero] { "" }
+   *[nonzero] { $skip-kind ->
+    [zero] { "" }
+   *[nonzero] { " · " }
+}Keep both: { $keep-both }
+}{ $undecided-kind ->
+    [zero] { "" }
+   *[nonzero] { $skip-kind ->
+    [zero] { $keep-both-kind ->
+    [zero] { "" }
+   *[nonzero] { " · " }
+}
+   *[nonzero] { " · " }
+}Undecided: { $undecided }
+}
+
+import-group-text = Group { $number } of { $total }, { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+
+import-new-review-identical = The files are identical. Only one of them is imported unless you keep both
+
+import-new-review-similar = They look similar. This can be a copy, or another photo of the same subject
+
+import-new-skip-description = Do not import the photo on the right
+
+import-new-skip-hint = The file stays where it is. Key 1
+
+import-new-keep-both-description = Import both, and do not find them together again
+
+import-new-keep-both-hint = Photos without a choice are imported as well, but the Library finds them again. Key 3
+
+import-swap-hint = Compare the others of this group with the photo on the right instead. Your choices about them stay
+
+import-swap-button = Swap: keep the right photo
+
+import-keep-others-hint = Keep all photos of this group that you did not decide about. Key 4
+
+import-keep-others-button = Keep the others
+
+import-watch-folder-with-new-photos = Folder with new photos
+
+import-watch-combine-hint = The RAW and the JPEG file of a shot become one photo
+
+import-watch-show-each-large = Show each new photo large
+
+import-watch-description = New photos in this folder are imported at once. Choose the folder where the software of your camera saves its photos.
+
+import-watch-folder-to-watch = Folder to watch
+
+import-watch-import-existing = Import the photos that are there already
+
+import-watch-missing-folder = Choose the folder to watch first
+
+import-watch-title = Watch a folder
+
+import-watch-start = Start watching
+
+import-watching = Watching { $folder }
+
+import-watch-session-ended = The session has ended: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} added
+
+import-watch-stopped = Stopped watching the folder: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+} added
+
+import-watch-internal-error = Stopped watching the folder: there was an internal error
+
+import-watch-new-photos = New photos: { $count ->
+    [one] { $count } photo
+   *[other] { $count } photos
+}
+
+import-watch-stop = Stop watching
+
+import-watch-show-new-photos = Show new photos
+
+import-watch-show-new-photos-hint = Show each new photo large while the Library is open
+
+import-watch-not-imported = { $count } not imported
+
+import-watch-retry-hint = Tried again automatically
+
+import-watch-unavailable = Watched folder not available
+
+import-watch-session-count = { $name }: { $count } new
+
+import-watch-folder-count = Watching { $name }: { $count } new
+
+# Tethered sessions. Session names, camera models, firmware versions, setting
+# values of the camera, and raw diagnostics are values and remain verbatim.
+# Select keys are stable app values, not English text. The storage keys match
+# the stable capturetarget values of the camera contract.
+import-tether-folder-hint = Folder for all sessions
+import-tether-subfolders = { $subfolders ->
+    [none] No subfolders
+    [by-hour] A subfolder for each hour
+   *[by-shot-number] A subfolder for every 100 shots
+}
+import-tether-missing-library = Install libgphoto2 first
+import-tether-missing-session-name = Enter a name for the session first
+import-tether-missing-folder = Choose where to save the photos first
+import-tether-install-macos = Install it with Homebrew: brew install libgphoto2
+import-tether-install-linux = Install the package libgphoto2 (Fedora) or libgphoto2-6 (Debian and Ubuntu)
+import-tether-library-missing = Controlling cameras needs the free library libgphoto2, which was not found.
+import-tether-error-library-missing = libgphoto2 is not installed: { $technical-details }
+import-tether-error-in-use = Another program uses the camera. Close programs that show its photos
+import-tether-error-disconnected = The connection to the camera was lost
+import-tether-error-busy = The camera is busy
+import-tether-error-not-supported = The camera does not support this
+import-tether-check-again = Check again
+import-tether-watch-works = “Watch a folder…” works without it.
+import-tether-description = The photos of a session are saved in a folder of their own, and imported.
+import-tether-session-label = Session
+import-tether-session-name-hint = Name of the session
+import-tether-save-folder-in = Save its folder in
+import-tether-session-exists = This session exists already, and is continued.
+import-tether-session-title = Tethered session
+import-tether-start-session = Start session
+import-tether-next-photos-title = Next photos
+import-tether-next-photos-description = What the next photos of this session get when they are imported.
+import-tether-use-for-next = Use for next photos
+import-tether-setting-name = { $kind ->
+    [shutter-speed] Shutter speed
+    [aperture] Aperture
+    [iso] ISO
+    [exposure-compensation] Exposure compensation
+    [white-balance] White balance
+    [focus-mode] Focus mode
+   *[storage] Save photos on
+}
+import-tether-setting-short-name = { $kind ->
+    [iso] ISO
+    [exposure-compensation] ±
+    [white-balance] WB
+    [focus-mode] Focus
+   *[storage] Save on
+}
+import-tether-setting-fixed-hint = { $name }, chosen by the camera
+import-tether-storage-choice = { $storage ->
+    [internal-ram] This computer only
+   *[memory-card] Also the memory card
+}
+import-tether-capturing = Capturing…
+import-tether-capture = Capture
+import-tether-take-photo = Take a photo
+import-tether-firmware = Firmware { $version }
+import-tether-firmware-unknown = Firmware not known
+import-tether-live-view = Live view
+import-tether-connecting = Connecting…
+import-tether-disconnect = Disconnect
+import-tether-session-ellipsis = Tethered session…
+import-tether-button-hint = Control a camera that is connected by USB, and import its photos at once
+import-tether-session-started = Started “{ $name }”
+import-tether-camera-lost = { $model }: { $technical-details }
+import-tether-saving = Saving the last photos…
+import-tether-connect-hint = Connect a camera with a USB cable, and switch it on.
+import-tether-connect-camera = Connect { $model }
+import-tether-next-photos-hint = Choose the edits and keywords that the next photos get
+import-tether-next-photos-ellipsis = Next photos…
+import-tether-end-session = End session
+import-tether-live-view-of = Live view of { $model }
+import-tether-close-live-view = Close live view

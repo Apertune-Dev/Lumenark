@@ -52,7 +52,7 @@ pub use query::parse_library_query;
 pub use similar_photos::{
     FoundSimilar, SimilarGroup, SimilarNewPhoto, SimilarPhoto, find_similar_photos,
 };
-pub use steps::UndoneStep;
+pub use steps::{LibraryStepKind, UndoneStep};
 pub(crate) use trash::move_units_to_trash;
 pub use trash::{SystemTrash, TrashFailure, TrashMover, TrashReport};
 
@@ -119,10 +119,10 @@ impl Library {
     pub(crate) fn record(
         &mut self,
         catalog: &Catalog,
-        name: &'static str,
+        kind: LibraryStepKind,
         changes: Vec<LibraryChange>,
     ) {
-        self.steps.record(catalog, name, changes, false);
+        self.steps.record(catalog, kind, changes, false);
     }
 
     /// Read everything again. What can be undone stays, so this must be the same catalog.
@@ -138,14 +138,14 @@ impl Library {
         *self = Self { steps, ..library };
     }
 
-    /// What [`Self::undo`] would undo, for example "Rating".
-    pub fn name_of_undo(&self) -> Option<&'static str> {
-        self.steps.name_of_undo()
+    /// What [`Self::undo`] would undo.
+    pub fn kind_of_undo(&self) -> Option<LibraryStepKind> {
+        self.steps.kind_of_undo()
     }
 
     /// What [`Self::redo`] would redo.
-    pub fn name_of_redo(&self) -> Option<&'static str> {
-        self.steps.name_of_redo()
+    pub fn kind_of_redo(&self) -> Option<LibraryStepKind> {
+        self.steps.kind_of_redo()
     }
 
     /// Clear undo and redo after a filesystem operation that bypasses the catalog's
@@ -190,7 +190,7 @@ impl Library {
         catalog.remove_images(ids)?;
         let changes = vec![LibraryChange::Removed(ids.to_vec())];
         self.steps
-            .record(catalog, "Removing from the library", changes, false);
+            .record(catalog, LibraryStepKind::RemoveFromLibrary, changes, false);
         self.reload(catalog)
     }
 
@@ -224,7 +224,7 @@ impl Library {
         });
         let gone = gone.flatten().copied().collect();
         self.steps
-            .record(catalog, "Deciding about similar photos", changes, false);
+            .record(catalog, LibraryStepKind::ResolveSimilar, changes, false);
         self.reload(catalog)?;
         Ok(gone)
     }
@@ -262,7 +262,8 @@ impl Library {
         }
         catalog.set_rating(ids, rating)?;
         self.update(ids, |image| image.rating = rating);
-        self.steps.record(catalog, "Rating", changes, false);
+        self.steps
+            .record(catalog, LibraryStepKind::Rating, changes, false);
         Ok(true)
     }
 
@@ -289,7 +290,8 @@ impl Library {
         }
         catalog.set_label(ids, label)?;
         self.update(ids, |image| image.label = label);
-        self.steps.record(catalog, "Label", changes, false);
+        self.steps
+            .record(catalog, LibraryStepKind::Label, changes, false);
         Ok(true)
     }
 
@@ -316,7 +318,8 @@ impl Library {
         }
         catalog.set_flag(ids, flag)?;
         self.update(ids, |image| image.flag = flag);
-        self.steps.record(catalog, "Flag", changes, false);
+        self.steps
+            .record(catalog, LibraryStepKind::Flag, changes, false);
         Ok(true)
     }
 
@@ -328,7 +331,13 @@ impl Library {
         text: DescriptionText,
         value: &str,
     ) -> Result<(), ServiceError> {
-        self.change_descriptions(catalog, text.name(), ids, |_, description| {
+        let kind = match text {
+            DescriptionText::Title => LibraryStepKind::Title,
+            DescriptionText::Caption => LibraryStepKind::Caption,
+            DescriptionText::Creator => LibraryStepKind::Creator,
+            DescriptionText::Copyright => LibraryStepKind::Copyright,
+        };
+        self.change_descriptions(catalog, kind, ids, |_, description| {
             description.set_text(text, value);
         })?;
         Ok(())
@@ -342,7 +351,7 @@ impl Library {
         ids: &[ImageId],
         location: Option<[f64; 2]>,
     ) -> Result<(), ServiceError> {
-        self.change_descriptions(catalog, "Location", ids, |_, description| {
+        self.change_descriptions(catalog, LibraryStepKind::Location, ids, |_, description| {
             description.set_location(location);
         })?;
         Ok(())
@@ -356,8 +365,8 @@ impl Library {
         ids: &[ImageId],
         template: &DescriptionTemplate,
     ) -> Result<usize, ServiceError> {
-        let name = "Creator and copyright";
-        self.change_descriptions(catalog, name, ids, |image, description| {
+        let kind = LibraryStepKind::CreatorAndCopyright;
+        self.change_descriptions(catalog, kind, ids, |image, description| {
             let year = image.captured_at.map(|time| time.year());
             template.apply(description, year);
         })
@@ -366,7 +375,7 @@ impl Library {
     fn change_descriptions(
         &mut self,
         catalog: &Catalog,
-        name: &'static str,
+        kind: LibraryStepKind,
         ids: &[ImageId],
         change: impl Fn(&ImageRef, &mut Description),
     ) -> Result<usize, ServiceError> {
@@ -379,7 +388,7 @@ impl Library {
             }
             self.update(&[id], |image| image.description = description.clone());
         }
-        self.steps.record(catalog, name, changes, false);
+        self.steps.record(catalog, kind, changes, false);
         Ok(count)
     }
 

@@ -9,18 +9,136 @@ use crate::error::ServiceError;
 
 const MAX_STEPS: usize = 100;
 
+/// The stable identity of a library change that can be undone.
+///
+/// The application formats this descriptor in its active language. No translated or generated
+/// display text crosses the service boundary or enters the stored history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryStepKind {
+    AddToFolder,
+    RemoveFromFolder,
+    CreateFolder,
+    CreateSmartFolder,
+    CreateProject,
+    ProjectSettings,
+    ChangeSmartFolder,
+    MoveFolder,
+    RenameFolder,
+    DeleteFolder,
+    AddKeyword,
+    CreateKeyword,
+    RemoveKeyword,
+    RenameKeyword,
+    MoveKeyword,
+    MergeKeywords,
+    DeleteKeyword,
+    CustomField,
+    MetadataTemplate,
+    RemoveFromLibrary,
+    ResolveSimilar,
+    Rating,
+    Label,
+    Flag,
+    Title,
+    Caption,
+    Creator,
+    Copyright,
+    Location,
+    CreatorAndCopyright,
+    CaptureTime,
+    CaptureTimeOffset,
+    ResetCaptureTime,
+}
+
+impl LibraryStepKind {
+    pub const ALL: [Self; 33] = [
+        Self::AddToFolder,
+        Self::RemoveFromFolder,
+        Self::CreateFolder,
+        Self::CreateSmartFolder,
+        Self::CreateProject,
+        Self::ProjectSettings,
+        Self::ChangeSmartFolder,
+        Self::MoveFolder,
+        Self::RenameFolder,
+        Self::DeleteFolder,
+        Self::AddKeyword,
+        Self::CreateKeyword,
+        Self::RemoveKeyword,
+        Self::RenameKeyword,
+        Self::MoveKeyword,
+        Self::MergeKeywords,
+        Self::DeleteKeyword,
+        Self::CustomField,
+        Self::MetadataTemplate,
+        Self::RemoveFromLibrary,
+        Self::ResolveSimilar,
+        Self::Rating,
+        Self::Label,
+        Self::Flag,
+        Self::Title,
+        Self::Caption,
+        Self::Creator,
+        Self::Copyright,
+        Self::Location,
+        Self::CreatorAndCopyright,
+        Self::CaptureTime,
+        Self::CaptureTimeOffset,
+        Self::ResetCaptureTime,
+    ];
+
+    /// The stable select key used by the application’s message catalog.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::AddToFolder => "add-to-folder",
+            Self::RemoveFromFolder => "remove-from-folder",
+            Self::CreateFolder => "create-folder",
+            Self::CreateSmartFolder => "create-smart-folder",
+            Self::CreateProject => "create-project",
+            Self::ProjectSettings => "project-settings",
+            Self::ChangeSmartFolder => "change-smart-folder",
+            Self::MoveFolder => "move-folder",
+            Self::RenameFolder => "rename-folder",
+            Self::DeleteFolder => "delete-folder",
+            Self::AddKeyword => "add-keyword",
+            Self::CreateKeyword => "create-keyword",
+            Self::RemoveKeyword => "remove-keyword",
+            Self::RenameKeyword => "rename-keyword",
+            Self::MoveKeyword => "move-keyword",
+            Self::MergeKeywords => "merge-keywords",
+            Self::DeleteKeyword => "delete-keyword",
+            Self::CustomField => "custom-field",
+            Self::MetadataTemplate => "metadata-template",
+            Self::RemoveFromLibrary => "remove-from-library",
+            Self::ResolveSimilar => "resolve-similar",
+            Self::Rating => "rating",
+            Self::Label => "label",
+            Self::Flag => "flag",
+            Self::Title => "title",
+            Self::Caption => "caption",
+            Self::Creator => "creator",
+            Self::Copyright => "copyright",
+            Self::Location => "location",
+            Self::CreatorAndCopyright => "creator-and-copyright",
+            Self::CaptureTime => "capture-time",
+            Self::CaptureTimeOffset => "capture-time-offset",
+            Self::ResetCaptureTime => "reset-capture-time",
+        }
+    }
+}
+
 /// Changes that are undone together.
 #[derive(Debug, Clone, PartialEq)]
 struct Step {
-    name: &'static str,
+    kind: LibraryStepKind,
     changes: Vec<LibraryChange>,
 }
 
 /// The result of undoing or redoing a step.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UndoneStep {
-    /// What the step changed, for example "Rating".
-    pub name: &'static str,
+    /// What the step changed.
+    pub kind: LibraryStepKind,
     /// Photos that are different now.
     pub changed: Vec<ImageId>,
     /// Whether folders or keywords themselves are different now.
@@ -48,7 +166,7 @@ impl Steps {
     pub fn record(
         &mut self,
         catalog: &Catalog,
-        name: &'static str,
+        kind: LibraryStepKind,
         changes: Vec<LibraryChange>,
         joins_last: bool,
     ) -> bool {
@@ -60,7 +178,7 @@ impl Steps {
             last.changes.extend(changes);
             return true;
         }
-        self.done.push_back(Step { name, changes });
+        self.done.push_back(Step { kind, changes });
         if self.done.len() > MAX_STEPS
             && let Some(step) = self.done.pop_front()
         {
@@ -76,12 +194,12 @@ impl Steps {
         true
     }
 
-    pub fn name_of_undo(&self) -> Option<&'static str> {
-        self.done.back().map(|step| step.name)
+    pub fn kind_of_undo(&self) -> Option<LibraryStepKind> {
+        self.done.back().map(|step| step.kind)
     }
 
-    pub fn name_of_redo(&self) -> Option<&'static str> {
-        self.undone.last().map(|step| step.name)
+    pub fn kind_of_redo(&self) -> Option<LibraryStepKind> {
+        self.undone.last().map(|step| step.kind)
     }
 
     /// Forget all steps after files were moved outside the catalog. In particular,
@@ -115,7 +233,7 @@ impl Steps {
         };
         let changed = catalog.undo(&step.changes)?;
         let result = UndoneStep {
-            name: step.name,
+            kind: step.kind,
             restored: removed_photos(step, &changed.images),
             changes_nodes: changed.has_nodes,
             changes_kept: changed.has_kept,
@@ -133,7 +251,7 @@ impl Steps {
         };
         let changed = catalog.redo(&step.changes)?;
         let result = UndoneStep {
-            name: step.name,
+            kind: step.kind,
             restored: Vec::new(),
             removed: removed_photos(step, &changed.images),
             changes_nodes: changed.has_nodes,

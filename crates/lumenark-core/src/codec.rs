@@ -97,6 +97,20 @@ pub struct CodecInfo {
     pub exporting: CodecCapability,
 }
 
+/// The stable kind of recovery guidance for a missing codec.
+///
+/// The application uses this descriptor instead of matching or translating the raw hint string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingCodecKind {
+    HeicDecode,
+    AvifDecode,
+    JxlDecode,
+    WebpDecode,
+    WebpExport,
+    /// A caller supplied guidance that has no stable catalog identity.
+    Custom,
+}
+
 /// A required codec provider is not installed or cannot handle the operation.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("Cannot {operation} {format} with {provider}: {hint}")]
@@ -104,7 +118,10 @@ pub struct MissingCodec {
     pub format: ImageFormat,
     pub operation: CodecOperation,
     pub provider: String,
+    /// The original diagnostic or guidance, retained for logs and unstructured display.
     pub hint: String,
+    /// The stable identity used to localize app-owned recovery guidance.
+    pub kind: MissingCodecKind,
 }
 
 impl MissingCodec {
@@ -119,7 +136,14 @@ impl MissingCodec {
             operation,
             provider: provider.into(),
             hint: hint.into(),
+            kind: MissingCodecKind::Custom,
         }
+    }
+
+    /// Attach the stable identity of app-owned recovery guidance.
+    pub fn with_kind(mut self, kind: MissingCodecKind) -> Self {
+        self.kind = kind;
+        self
     }
 }
 
@@ -145,6 +169,9 @@ mod tests {
             "libheif with AV1",
             "Install the AV1 decoder and restart",
         );
+        assert_eq!(error.kind, MissingCodecKind::Custom);
+        let error = error.with_kind(MissingCodecKind::AvifDecode);
+        assert_eq!(error.kind, MissingCodecKind::AvifDecode);
         let message = error.to_string();
         assert!(message.contains("open avif"), "{message}");
         assert!(message.contains("libheif with AV1"), "{message}");

@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::app::LumenarkApp;
 use crate::library::feedback::{FeedbackAction, VisitorEntry};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 
 /// The state of the comment editor. Everything in it belongs to the photo in `photo`;
 /// `None` means that nothing is loaded or that the state was invalidated.
@@ -102,23 +103,24 @@ fn ui_visitor_comment(
     ui: &mut egui::Ui,
     entry: &VisitorEntry,
     body: &str,
+    localization: &Localizer,
     seen: &mut Vec<Uuid>,
 ) -> Option<FeedbackAction> {
     let author = ui.horizontal(|ui| {
         let right = egui::Layout::right_to_left(egui::Align::Center);
         ui.with_layout(right, |ui| {
             ui.weak(format_comment_time(entry.feedback.time));
-            entry.ui_new(ui);
+            entry.ui_new(ui, localization);
             let left = egui::Layout::left_to_right(egui::Align::Center);
-            ui.with_layout(left, |ui| entry.ui_author(ui));
+            ui.with_layout(left, |ui| entry.ui_author(ui, localization));
         });
     });
     if ui.is_rect_visible(author.response.rect) {
         seen.push(entry.feedback.id);
     }
-    entry.ui_gallery(ui);
+    entry.ui_gallery(ui, localization);
     ui.add(egui::Label::new(entry.text(body)).wrap());
-    ui.horizontal(|ui| entry.ui_hide(ui)).inner
+    ui.horizontal(|ui| entry.ui_hide(ui, localization)).inner
 }
 
 impl CommentEditor {
@@ -203,6 +205,7 @@ impl CommentEditor {
         ui: &mut egui::Ui,
         author: &str,
         visitors: &[VisitorEntry],
+        localization: &Localizer,
         seen: &mut Vec<Uuid>,
     ) -> Option<CommentAction> {
         let mut action = None;
@@ -221,7 +224,9 @@ impl CommentEditor {
                 Entry::Own(comment) => comment,
                 Entry::Visitor(entry, body) => {
                     ui.push_id(entry.feedback.id, |ui| {
-                        if let Some(chosen) = ui_visitor_comment(ui, entry, body, seen) {
+                        if let Some(chosen) =
+                            ui_visitor_comment(ui, entry, body, localization, seen)
+                        {
                             action = Some(CommentAction::Visitor(chosen));
                         }
                     });
@@ -245,9 +250,11 @@ impl CommentEditor {
                         .desired_width(f32::INFINITY);
                     ui.add(field);
                     ui.horizontal(|ui| {
-                        let button = egui::Button::new("Save");
+                        let button = egui::Button::new(localization.text(MessageId::ActionSave));
                         save = ui.add_enabled(is_submittable(&edit.body), button).clicked();
-                        cancel = ui.button("Cancel").clicked();
+                        cancel = ui
+                            .button(localization.text(MessageId::DialogCancel))
+                            .clicked();
                     });
                 }
                 if save && let Some(edit) = &self.editing {
@@ -261,22 +268,33 @@ impl CommentEditor {
             }
             if is_confirming {
                 ui.horizontal(|ui| {
-                    ui.label("Delete this comment?");
-                    if ui.small_button("Delete").clicked()
+                    ui.label(localization.text(MessageId::LibraryDeleteCommentQuestion));
+                    if ui
+                        .small_button(localization.text(MessageId::ActionDelete))
+                        .clicked()
                         && let Some(target) = self.confirming_delete
                     {
                         action = Some(CommentAction::Delete(target));
                     }
-                    if ui.small_button("Cancel").clicked() {
+                    if ui
+                        .small_button(localization.text(MessageId::DialogCancel))
+                        .clicked()
+                    {
                         cancel_delete = true;
                     }
                 });
             } else if !is_editing {
                 ui.horizontal(|ui| {
-                    if ui.small_button("Edit").clicked() {
+                    if ui
+                        .small_button(localization.text(MessageId::ActionEdit))
+                        .clicked()
+                    {
                         start_editing = Some(id);
                     }
-                    if ui.small_button("Delete").clicked() {
+                    if ui
+                        .small_button(localization.text(MessageId::ActionDelete))
+                        .clicked()
+                    {
                         ask_delete = Some(id);
                     }
                 });
@@ -297,26 +315,29 @@ impl CommentEditor {
         }
 
         if is_empty && self.error.is_none() {
-            ui.weak("No comments yet.");
+            ui.weak(localization.text(MessageId::LibraryNoCommentsYet));
         }
         if let Some(error) = &self.error {
+            // A raw service diagnostic; structured mapping is an integration
+            // step once the app-boundary error mapper is shared.
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
 
         ui.separator();
-        let hint = format!(
-            "New comments are signed “{author}”. Change the name in the Collaboration settings."
-        );
-        ui.weak(hint);
+        let args = MessageArgs::new().with("author", author);
+        ui.weak(localization.format(MessageId::LibraryCommentSignedHint, &args));
         let field = egui::TextEdit::multiline(&mut self.draft)
             .id_salt("new_comment")
-            .hint_text("Write a comment")
+            .hint_text(localization.text(MessageId::LibraryWriteComment))
             .desired_rows(2)
             .desired_width(f32::INFINITY);
         if ui.add(field).changed() {
             self.error = None;
         }
-        let add = ui.add_enabled(is_submittable(&self.draft), egui::Button::new("Add"));
+        let add = ui.add_enabled(
+            is_submittable(&self.draft),
+            egui::Button::new(localization.text(MessageId::ActionAdd)),
+        );
         if add.clicked() {
             action = Some(CommentAction::Add(self.draft.clone()));
         }
@@ -356,21 +377,19 @@ enum CommentTarget {
 impl LumenarkApp {
     /// Render the Comments section of the details panel.
     pub(crate) fn ui_comments(&mut self, ui: &mut egui::Ui, ids: &[ImageId]) {
+        let localization = self.localization.clone();
         let target = self.comment_target(ids);
         self.library.comments.sync_target(&target);
         let Some(target) = target else {
             return;
         };
-        ui.strong("Comments");
+        ui.strong(localization.text(MessageId::LibraryComments));
         match target {
             CommentTarget::Multiple => {
-                ui.weak(
-                    "Comments are edited one photo at a time. Select one photo to read and \
-                     write its comments.",
-                );
+                ui.weak(localization.text(MessageId::LibraryCommentsMultiple));
             }
             CommentTarget::Video => {
-                ui.weak("Videos do not have comments in this version.");
+                ui.weak(localization.text(MessageId::LibraryCommentsVideo));
             }
             CommentTarget::Photo(photo) => self.ui_comment_editor(ui, photo),
         }
@@ -394,14 +413,15 @@ impl LumenarkApp {
     /// Render the editor of one photo's thread, and run what the user chose.
     fn ui_comment_editor(&mut self, ui: &mut egui::Ui, photo: ImageId) {
         self.load_comments(photo);
+        let localization = self.localization.clone();
         let author = self.settings.collaboration.user_name.clone();
         let visitors = self.feedback_of(photo);
         let mut seen = Vec::new();
         let mut editor = std::mem::take(&mut self.library.comments);
-        let action = editor.ui(ui, &author, &visitors, &mut seen);
+        let action = editor.ui(ui, &author, &visitors, &localization, &mut seen);
         self.library.comments = editor;
         self.see_feedback(ui.ctx(), &seen);
-        let (result, message) = match action {
+        let (result, id) = match action {
             None => return,
             Some(CommentAction::Visitor(action)) => {
                 return self.run_feedback_action(ui.ctx(), photo, action);
@@ -410,7 +430,7 @@ impl LumenarkApp {
                 self.change_comments(photo, |catalog| {
                     lumenark_services::add_comment(catalog, photo, &author, &body)
                 }),
-                "Comment added",
+                MessageId::StatusCommentAdded,
             ),
             Some(CommentAction::Save(edit)) => (
                 self.change_comments(photo, |catalog| {
@@ -422,7 +442,7 @@ impl LumenarkApp {
                         edit.revision,
                     )
                 }),
-                "Comment saved",
+                MessageId::StatusCommentSaved,
             ),
             Some(CommentAction::Delete(target)) => (
                 self.change_comments(photo, |catalog| {
@@ -433,11 +453,11 @@ impl LumenarkApp {
                         target.revision,
                     )
                 }),
-                "Comment deleted",
+                MessageId::StatusCommentDeleted,
             ),
         };
         if result.is_some() {
-            self.show_status(message);
+            self.show_message(id, &MessageArgs::new());
         }
     }
 

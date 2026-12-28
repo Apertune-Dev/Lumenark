@@ -8,7 +8,8 @@ use lumenark_core::{
 use lumenark_services::{Library, NewTime, TimeChange};
 
 use crate::app::LumenarkApp;
-use crate::library::view::{paint_texture, photo_count};
+use crate::library::view::paint_texture;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::thumbnail_textures::ThumbnailTextures;
 
 /// How many photos the preview shows.
@@ -106,22 +107,21 @@ impl TimeDialog {
         ctx: &egui::Context,
         library: &Library,
         thumbnails: &ThumbnailTextures,
+        localization: &Localizer,
     ) -> (Option<DialogChange>, bool) {
         let mut confirmed = None;
         let mut is_done = false;
         let modal = egui::Modal::new(egui::Id::unique("capture time")).show(ctx, |ui| {
             ui.set_width(440.0);
-            ui.heading(format!(
-                "Change the capture time of {}",
-                photo_count(self.ids.len())
-            ));
-            ui.weak("The original files stay as they are.");
+            let args = MessageArgs::new().with("count", self.ids.len());
+            ui.heading(localization.format(MessageId::LibraryCaptureTimeTitle, &args));
+            ui.weak(localization.text(MessageId::LibraryCaptureTimeOriginalsStay));
             ui.add_space(8.0);
-            self.ui_amount(ui);
+            self.ui_amount(ui, localization);
             ui.add_space(4.0);
-            self.ui_exact(ui, library, thumbnails);
+            self.ui_exact(ui, library, thumbnails, localization);
             ui.add_space(4.0);
-            self.ui_offset(ui);
+            self.ui_offset(ui, localization);
             ui.add_space(8.0);
             ui.separator();
 
@@ -132,14 +132,15 @@ impl TimeDialog {
                     let times = library.preview_times(&self.ids, change);
                     let changed = |time: &&NewTime| time.new.is_some() && time.new != time.old;
                     count = times.iter().filter(changed).count();
-                    self.ui_preview(ui, library, &times);
+                    self.ui_preview(ui, library, &times, localization);
                 }
                 Some(DialogChange::Offset(offset)) => {
-                    ui.weak("Local date and time values stay unchanged.");
+                    ui.weak(localization.text(MessageId::LibraryCaptureTimeLocalUnchanged));
                     let offset_text = offset
                         .and_then(format_utc_offset)
-                        .unwrap_or_else(|| "Unknown".into());
-                    ui.label(format!("New UTC offset: {offset_text}"));
+                        .unwrap_or_else(|| localization.text(MessageId::LibraryUnknown));
+                    let args = MessageArgs::new().with("offset", offset_text.as_str());
+                    ui.label(localization.format(MessageId::LibraryNewUtcOffset, &args));
                     count = self
                         .ids
                         .iter()
@@ -157,7 +158,7 @@ impl TimeDialog {
                         .count();
                 }
                 Some(DialogChange::Reset) => {
-                    ui.label("Restore the original file value, including its offset and zone.");
+                    ui.label(localization.text(MessageId::LibraryCaptureTimeRestoreOriginal));
                     count = self
                         .ids
                         .iter()
@@ -166,53 +167,74 @@ impl TimeDialog {
                 }
                 None => {
                     let message = if self.mode == Mode::Offset {
-                        "Enter an offset like +02:00 or -05:30, or leave it empty"
+                        localization.text(MessageId::LibraryCaptureTimeOffsetError)
                     } else {
-                        "Enter a date and time like 2025-12-31 18:30:00"
+                        localization.text(MessageId::LibraryCaptureTimeExactError)
                     };
                     ui.colored_label(ui.visuals().error_fg_color, message);
                 }
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let accept = ui.add_enabled(count > 0, egui::Button::new("Change"));
+                let accept = ui.add_enabled(
+                    count > 0,
+                    egui::Button::new(localization.text(MessageId::ActionChange)),
+                );
                 if accept.clicked() {
                     confirmed = change;
                     is_done = true;
                 }
                 let can_reset = self.ids.iter().any(|id| has_original(library, *id));
                 if ui
-                    .add_enabled(can_reset, egui::Button::new("Reset to original"))
+                    .add_enabled(
+                        can_reset,
+                        egui::Button::new(localization.text(MessageId::LibraryResetToOriginal)),
+                    )
                     .clicked()
                 {
                     confirmed = Some(DialogChange::Reset);
                     is_done = true;
                 }
-                is_done |= ui.button("Cancel").clicked();
+                is_done |= ui
+                    .button(localization.text(MessageId::DialogCancel))
+                    .clicked();
             });
         });
         (confirmed, is_done || modal.should_close())
     }
 
-    fn ui_amount(&mut self, ui: &mut egui::Ui) {
-        ui.radio_value(&mut self.mode, Mode::Move, "Move by an amount")
-            .on_hover_text("For example after a trip with the wrong time zone");
+    fn ui_amount(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui.radio_value(
+            &mut self.mode,
+            Mode::Move,
+            localization.text(MessageId::LibraryMoveByAmount),
+        )
+        .on_hover_text(localization.text(MessageId::LibraryMoveByAmountHint));
         ui.indent("amount", |ui| {
             ui.horizontal(|ui| {
                 let mut is_changed = false;
-                for (is_earlier, name) in [(false, "Later"), (true, "Earlier")] {
-                    let button = ui.selectable_value(&mut self.is_earlier, is_earlier, name);
+                for (is_earlier, name) in [
+                    (false, MessageId::LibraryLater),
+                    (true, MessageId::LibraryEarlier),
+                ] {
+                    let button = ui.selectable_value(
+                        &mut self.is_earlier,
+                        is_earlier,
+                        localization.text(name),
+                    );
                     is_changed |= button.clicked();
                 }
                 let units = [
-                    (" d", 36_500, "Days"),
-                    (" h", 23, "Hours"),
-                    (" min", 59, "Minutes"),
-                    (" s", 59, "Seconds"),
+                    (" d", 36_500, MessageId::LibraryDays),
+                    (" h", 23, MessageId::LibraryHours),
+                    (" min", 59, MessageId::LibraryMinutes),
+                    (" s", 59, MessageId::LibrarySeconds),
                 ];
                 for (value, (suffix, max, name)) in self.amount.iter_mut().zip(units) {
                     let field = egui::DragValue::new(value).range(0..=max).suffix(suffix);
-                    let field = ui.add(field.speed(0.1)).on_hover_text(name);
+                    let field = ui
+                        .add(field.speed(0.1))
+                        .on_hover_text(localization.text(name));
                     is_changed |= field.changed();
                 }
                 if is_changed {
@@ -222,16 +244,22 @@ impl TimeDialog {
         });
     }
 
-    fn ui_exact(&mut self, ui: &mut egui::Ui, library: &Library, thumbnails: &ThumbnailTextures) {
+    fn ui_exact(
+        &mut self,
+        ui: &mut egui::Ui,
+        library: &Library,
+        thumbnails: &ThumbnailTextures,
+        localization: &Localizer,
+    ) {
         ui.radio_value(
             &mut self.mode,
             Mode::Align,
-            "Enter the exact time of a photo",
+            localization.text(MessageId::LibraryExactTimeOfPhoto),
         )
-        .on_hover_text("For example of a clock in the photo, or from another camera");
+        .on_hover_text(localization.text(MessageId::LibraryExactTimeHint));
         ui.indent("exact", |ui| {
             if self.ids.len() > 1 {
-                ui.weak("The others move by the same amount.");
+                ui.weak(localization.text(MessageId::LibraryOthersMoveSame));
             }
             ui.horizontal(|ui| {
                 let size = egui::vec2(96.0, 64.0);
@@ -241,7 +269,7 @@ impl TimeDialog {
                     paint_texture(ui.painter(), texture, area, egui::Color32::WHITE);
                 }
                 ui.vertical(|ui| {
-                    self.ui_photo_choice(ui, library);
+                    self.ui_photo_choice(ui, library, localization);
                     let is_valid = parse_time(&self.exact).is_some();
                     let mut field = egui::TextEdit::singleline(&mut self.exact)
                         .hint_text("2025-12-31 18:30:00")
@@ -251,7 +279,9 @@ impl TimeDialog {
                     }
                     let field = ui.add(field);
                     if field
-                        .on_hover_text("Year-month-day hours:minutes")
+                        .on_hover_text(
+                            localization.text(MessageId::LibraryYearMonthDayHoursMinutes),
+                        )
                         .changed()
                     {
                         self.mode = Mode::Align;
@@ -261,11 +291,15 @@ impl TimeDialog {
         });
     }
 
-    fn ui_offset(&mut self, ui: &mut egui::Ui) {
-        ui.radio_value(&mut self.mode, Mode::Offset, "Change the UTC offset")
-            .on_hover_text("For example +02:00 or -05:30. Named zones are not converted.");
+    fn ui_offset(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui.radio_value(
+            &mut self.mode,
+            Mode::Offset,
+            localization.text(MessageId::LibraryChangeUtcOffset),
+        )
+        .on_hover_text(localization.text(MessageId::LibraryChangeUtcOffsetHint));
         ui.indent("offset", |ui| {
-            ui.weak("Leave empty when the offset is unknown. Local times stay unchanged.");
+            ui.weak(localization.text(MessageId::LibraryOffsetEmptyHint));
             let is_valid =
                 self.offset.trim().is_empty() || parse_utc_offset(&self.offset).is_some();
             let mut field = egui::TextEdit::singleline(&mut self.offset)
@@ -278,22 +312,28 @@ impl TimeDialog {
                 self.mode = Mode::Offset;
             }
             if self.ids.len() > 1 {
-                ui.weak("The same offset is applied to every selected photo.");
+                ui.weak(localization.text(MessageId::LibrarySameOffsetAll));
             }
         });
     }
 
-    fn ui_photo_choice(&mut self, ui: &mut egui::Ui, library: &Library) {
+    fn ui_photo_choice(&mut self, ui: &mut egui::Ui, library: &Library, localization: &Localizer) {
         let mut photo = self.photo;
         ui.horizontal(|ui| {
             if self.ids.len() > 1 {
                 let previous = ui.add_enabled(photo > 0, egui::Button::new("⏴"));
-                if previous.on_hover_text("Previous photo").clicked() {
+                if previous
+                    .on_hover_text(localization.text(MessageId::LibraryPreviousPhotoHint))
+                    .clicked()
+                {
                     photo -= 1;
                 }
                 let has_next = photo + 1 < self.ids.len();
                 let next = ui.add_enabled(has_next, egui::Button::new("⏵"));
-                if next.on_hover_text("Next photo").clicked() {
+                if next
+                    .on_hover_text(localization.text(MessageId::LibraryNextPhotoHint))
+                    .clicked()
+                {
                     photo += 1;
                 }
             }
@@ -308,7 +348,13 @@ impl TimeDialog {
         }
     }
 
-    fn ui_preview(&self, ui: &mut egui::Ui, library: &Library, times: &[NewTime]) {
+    fn ui_preview(
+        &self,
+        ui: &mut egui::Ui,
+        library: &Library,
+        times: &[NewTime],
+        localization: &Localizer,
+    ) {
         // The photo with the exact time comes first, because the user looks at it.
         let is_exact = |time: &&NewTime| {
             self.mode == Mode::Align && self.ids.get(self.photo) == Some(&time.photo)
@@ -319,8 +365,12 @@ impl TimeDialog {
             .num_columns(3)
             .spacing([16.0, 4.0])
             .show(ui, |ui| {
-                for title in ["Photo", "Now", "New"] {
-                    ui.weak(title);
+                for title in [
+                    MessageId::LibraryPhoto,
+                    MessageId::LibraryNow,
+                    MessageId::LibraryNew,
+                ] {
+                    ui.weak(localization.text(title));
                 }
                 ui.end_row();
                 for time in first.chain(others).take(PREVIEW_ROWS) {
@@ -329,22 +379,23 @@ impl TimeDialog {
                         let name = name_of(library, time.photo);
                         ui.add(egui::Label::new(name).truncate());
                     });
-                    ui.label(time.old.map_or("Unknown".into(), format_time));
-                    ui.label(time.new.map_or("Stays as it is".into(), format_time));
+                    let unknown = localization.text(MessageId::LibraryUnknown);
+                    ui.label(time.old.map_or(unknown, format_time));
+                    let stays = localization.text(MessageId::LibraryStaysAsItIs);
+                    ui.label(time.new.map_or(stays, format_time));
                     ui.end_row();
                 }
             });
         if times.len() > PREVIEW_ROWS {
-            ui.weak(format!("And {} more", times.len() - PREVIEW_ROWS));
+            let args = MessageArgs::new().with("count", times.len() - PREVIEW_ROWS);
+            ui.weak(localization.format(MessageId::LibraryAndMore, &args));
         }
         let kept = times.iter().filter(|time| time.new.is_none()).count();
         if kept > 0 {
+            let args = MessageArgs::new().with("count", kept);
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                format!(
-                    "Without a time to change, so they stay as they are: {}",
-                    photo_count(kept)
-                ),
+                localization.format(MessageId::LibraryNoTimeToChange, &args),
             );
         }
     }
@@ -366,7 +417,37 @@ fn name_of(library: &Library, id: ImageId) -> String {
         .unwrap_or_default()
 }
 
+/// The app-owned provenance words of a capture-time description.
+struct ProvenanceText {
+    estimated: String,
+    edited: String,
+    legacy: String,
+}
+
+/// Legacy English description. Temporary wrapper for the Develop call site
+/// outside this increment; removed once it uses the localized variant.
 pub(crate) fn capture_time_description(image: &ImageRef) -> Option<String> {
+    let words = ProvenanceText {
+        estimated: "estimated from file modification".to_string(),
+        edited: "edited".to_string(),
+        legacy: "legacy".to_string(),
+    };
+    capture_time_description_with(image, &words)
+}
+
+pub(crate) fn capture_time_description_localized(
+    image: &ImageRef,
+    localization: &Localizer,
+) -> Option<String> {
+    let words = ProvenanceText {
+        estimated: localization.text(MessageId::LibraryProvenanceEstimated),
+        edited: localization.text(MessageId::LibraryProvenanceEdited),
+        legacy: localization.text(MessageId::LibraryProvenanceLegacy),
+    };
+    capture_time_description_with(image, &words)
+}
+
+fn capture_time_description_with(image: &ImageRef, words: &ProvenanceText) -> Option<String> {
     let local = image.captured_at?;
     let mut text = local.format(FORMAT).to_string();
     let mut suffix = Vec::new();
@@ -377,16 +458,18 @@ pub(crate) fn capture_time_description(image: &ImageRef) -> Option<String> {
         if let Some(zone) = &details.zone_name {
             suffix.push(zone.clone());
         }
+        // EXIF and XMP are technical tokens; the other provenances are
+        // app-owned words. The suffixes are a list, joined only at render.
         let provenance = match details.provenance {
-            CaptureTimeProvenance::Exif => Some("EXIF"),
-            CaptureTimeProvenance::Xmp => Some("XMP"),
-            CaptureTimeProvenance::FileModified => Some("estimated from file modification"),
-            CaptureTimeProvenance::User => Some("edited"),
-            CaptureTimeProvenance::Legacy => Some("legacy"),
+            CaptureTimeProvenance::Exif => Some("EXIF".to_string()),
+            CaptureTimeProvenance::Xmp => Some("XMP".to_string()),
+            CaptureTimeProvenance::FileModified => Some(words.estimated.clone()),
+            CaptureTimeProvenance::User => Some(words.edited.clone()),
+            CaptureTimeProvenance::Legacy => Some(words.legacy.clone()),
         };
-        suffix.extend(provenance.map(String::from));
+        suffix.extend(provenance);
     } else if !image.has_capture_time {
-        suffix.push("estimated from file modification".into());
+        suffix.push(words.estimated.clone());
     }
     if !suffix.is_empty() {
         text.push_str(" — ");
@@ -417,11 +500,12 @@ impl LumenarkApp {
     }
 
     pub(crate) fn ui_time_dialog(&mut self, ctx: &egui::Context) {
+        let localization = self.localization.clone();
         let view = &mut self.library;
         let Some(dialog) = &mut view.time_dialog else {
             return;
         };
-        let (change, is_done) = dialog.ui(ctx, &view.library, &view.thumbnails);
+        let (change, is_done) = dialog.ui(ctx, &view.library, &view.thumbnails, &localization);
         if !is_done {
             return;
         }
@@ -429,28 +513,29 @@ impl LumenarkApp {
             return;
         };
         let Some(change) = change else { return };
-        let (count, message) = match change {
+        let (count, id) = match change {
             DialogChange::Time(change) => (
                 self.change_library(|library, catalog| {
                     library.change_times(catalog, &dialog.ids, change)
                 }),
-                "Capture time changed",
+                MessageId::StatusCaptureTimeChanged,
             ),
             DialogChange::Offset(offset) => (
                 self.change_library(|library, catalog| {
                     library.change_offset(catalog, &dialog.ids, offset)
                 }),
-                "Capture time offset changed",
+                MessageId::StatusCaptureTimeOffsetChanged,
             ),
             DialogChange::Reset => (
                 self.change_library(|library, catalog| {
                     library.reset_capture_times(catalog, &dialog.ids)
                 }),
-                "Capture time reset",
+                MessageId::StatusCaptureTimeReset,
             ),
         };
         if let Some(count) = count {
-            self.show_status(format!("{message}: {}", photo_count(count)));
+            let args = MessageArgs::new().with("count", count);
+            self.show_message(id, &args);
         }
     }
 }
@@ -489,14 +574,15 @@ mod tests {
             CaptureTimeProvenance::Exif,
             "raw".into(),
         ));
+        let localization = Localizer::bootstrap();
         assert_eq!(
-            capture_time_description(&image).as_deref(),
+            capture_time_description_localized(&image, &localization).as_deref(),
             Some("2025-05-01 10:00:00 — +02:00, Europe/Helsinki, EXIF")
         );
         image.capture_time_details = None;
         image.has_capture_time = false;
         assert!(
-            capture_time_description(&image)
+            capture_time_description_localized(&image, &localization)
                 .unwrap()
                 .ends_with("estimated from file modification")
         );

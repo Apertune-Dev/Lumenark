@@ -7,7 +7,7 @@ use lumenark_catalog::{CaptureTimeUpdate, Catalog, LibraryChange, PhotoValue};
 use lumenark_core::{CaptureTimeDetails, CaptureTimeProvenance, ImageId, ImageRef};
 
 use crate::error::ServiceError;
-use crate::library::Library;
+use crate::library::{Library, LibraryStepKind};
 
 /// How to correct the times of photos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +88,7 @@ impl Library {
                 edits.push(edit);
             }
         }
-        self.apply_time_edits(catalog, edits, "Capture time")?;
+        self.apply_time_edits(catalog, edits, LibraryStepKind::CaptureTime)?;
         Ok(count)
     }
 
@@ -120,7 +120,7 @@ impl Library {
             }
         }
         let count = edits.iter().filter(|edit| ids.contains(&edit.id)).count();
-        self.apply_time_edits(catalog, edits, "Capture time offset")?;
+        self.apply_time_edits(catalog, edits, LibraryStepKind::CaptureTimeOffset)?;
         Ok(count)
     }
 
@@ -151,7 +151,7 @@ impl Library {
             }
         }
         let count = edits.iter().filter(|edit| ids.contains(&edit.id)).count();
-        self.apply_time_edits(catalog, edits, "Reset capture time")?;
+        self.apply_time_edits(catalog, edits, LibraryStepKind::ResetCaptureTime)?;
         Ok(count)
     }
 
@@ -169,7 +169,7 @@ impl Library {
         &mut self,
         catalog: &Catalog,
         edits: Vec<EditedTime>,
-        name: &'static str,
+        kind: LibraryStepKind,
     ) -> Result<(), ServiceError> {
         if edits.is_empty() {
             return Ok(());
@@ -195,7 +195,7 @@ impl Library {
             });
         }
         self.sort();
-        self.record(catalog, name, changes);
+        self.record(catalog, kind, changes);
         Ok(())
     }
 }
@@ -407,7 +407,7 @@ mod tests {
         let (catalog, mut library, ids) = library(&[None, Some("9999-12-31 23:00:00")]);
         let later = TimeChange::Move(TimeDelta::hours(2));
         assert_eq!(library.change_times(&catalog, &ids, later).unwrap(), 0);
-        assert_eq!(library.name_of_undo(), None);
+        assert_eq!(library.kind_of_undo(), None);
         let preview = library.preview_times(&ids, later);
         assert!(preview.iter().all(|time| time.new.is_none()));
 

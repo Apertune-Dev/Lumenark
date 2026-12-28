@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui;
@@ -17,9 +18,9 @@ use crate::app::{LumenarkApp, Module};
 use crate::controls::segmented;
 use crate::import::presets::NewPhotoChoice;
 use crate::import::ui_files;
-use crate::import::view::{FolderChoice, ui_folder_field};
+use crate::import::view::{FolderChoice, import_service_error, ui_folder_field_localized};
 use crate::library::sidebar::NodeTree;
-use crate::library::view::photo_count;
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
 use crate::toggle::ToggleUi;
 
 /// Choices that are suggested the next time.
@@ -53,30 +54,49 @@ impl Default for WatchSettings {
 
 impl WatchSettings {
     /// Render the choices for the folder with new photos.
-    pub(crate) fn ui_source(&mut self, ui: &mut egui::Ui) {
-        ui_folder_field(ui, &mut self.folder, "Folder with new photos");
-        ui.toggle(&mut self.include_subfolders, "Include subfolders");
-        let hint = "The RAW and the JPEG file of a shot become one photo";
-        ui.toggle(&mut self.combines_pairs, "Combine RAW and JPEG")
-            .on_hover_text(hint);
+    pub(crate) fn ui_source(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui_folder_field_localized(
+            ui,
+            &mut self.folder,
+            MessageId::ImportWatchFolderWithNewPhotos,
+            localization,
+        );
+        ui.toggle(
+            &mut self.include_subfolders,
+            localization.text(MessageId::ImportIncludeSubfolders),
+        );
+        ui.toggle(
+            &mut self.combines_pairs,
+            localization.text(MessageId::ImportCombineRawJpeg),
+        )
+        .on_hover_text(localization.text(MessageId::ImportWatchCombineHint));
     }
 
     /// Render the choices for what happens with the files.
-    pub(crate) fn ui_files(&mut self, ui: &mut egui::Ui) {
-        let choices = [
-            (false, "Leave them where they are"),
-            (true, "Copy them to a folder"),
-        ];
+    pub(crate) fn ui_files(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        let leave = localization.text(MessageId::ImportLeaveFiles);
+        let copy = localization.text(MessageId::ImportCopyToFolder);
+        let choices = [(false, leave.as_str()), (true, copy.as_str())];
         segmented(ui, &mut self.copies_files, &choices);
         ui.add_enabled_ui(self.copies_files, |ui| {
-            ui_folder_field(ui, &mut self.destination, "Folder for the photos");
-            let text = "Use subfolders for year, month, and day";
-            ui.toggle(&mut self.by_date, text);
+            ui_folder_field_localized(
+                ui,
+                &mut self.destination,
+                MessageId::ImportDestinationFolder,
+                localization,
+            );
+            ui.toggle(
+                &mut self.by_date,
+                localization.text(MessageId::ImportByDate),
+            );
         });
     }
 
-    pub(crate) fn ui_shows_photos(&mut self, ui: &mut egui::Ui) {
-        ui.toggle(&mut self.shows_photos, "Show each new photo large");
+    pub(crate) fn ui_shows_photos(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
+        ui.toggle(
+            &mut self.shows_photos,
+            localization.text(MessageId::ImportWatchShowEachLarge),
+        );
     }
 }
 
@@ -86,7 +106,8 @@ struct WatchDialog {
     library_folder: FolderChoice,
     new_photos: NewPhotoChoice,
     imports_existing: bool,
-    error: Option<String>,
+    /// The current start problem, retained for re-rendering.
+    error: Option<StatusMessage>,
 }
 
 enum Answer {
@@ -102,6 +123,7 @@ struct Running {
     /// Photos that were added since the start.
     count: usize,
     failed: Vec<FailedFile>,
+    /// Raw watch-service diagnostic, shown unchanged on hover.
     problem: Option<String>,
     is_stopping: bool,
 }
@@ -159,13 +181,13 @@ pub(crate) type Presets<'a> = (
 );
 
 impl WatchDialog {
-    fn missing_choice(&self, settings: &WatchSettings) -> Option<&'static str> {
+    fn missing_choice(&self, settings: &WatchSettings) -> Option<MessageId> {
         if settings.folder.trim().is_empty() {
-            Some("Choose the folder to watch first")
+            Some(MessageId::ImportWatchMissingFolder)
         } else if settings.copies_files && settings.destination.trim().is_empty() {
-            Some("Choose the folder for the photos first")
+            Some(MessageId::ImportMissingDestination)
         } else if self.library_folder.has_missing_name() {
-            Some("Enter a name for the new folder first")
+            Some(MessageId::ImportMissingFolderName)
         } else {
             None
         }
@@ -177,28 +199,32 @@ impl WatchDialog {
         settings: &mut WatchSettings,
         folders: &NodeTree,
         (develop_presets, import_presets, templates): Presets,
+        localization: &Localizer,
     ) {
-        ui.label(
-            "New photos in this folder are imported at once. Choose the folder where the \
-                 software of your camera saves its photos.",
-        );
+        ui.label(localization.text(MessageId::ImportWatchDescription));
         ui.add_space(8.0);
-        ui.strong("Folder to watch");
-        settings.ui_source(ui);
+        ui.strong(localization.text(MessageId::ImportWatchFolderToWatch));
+        settings.ui_source(ui, localization);
         ui.toggle(
             &mut self.imports_existing,
-            "Import the photos that are there already",
+            localization.text(MessageId::ImportWatchImportExisting),
         );
         ui.separator();
-        ui.strong("Files");
-        settings.ui_files(ui);
+        ui.strong(localization.text(MessageId::SettingsFiles));
+        settings.ui_files(ui, localization);
         ui.separator();
-        self.library_folder.ui(ui, folders);
+        self.library_folder.ui_localized(ui, folders, localization);
         ui.separator();
-        self.new_photos
-            .ui(ui, develop_presets, import_presets, templates, true);
+        self.new_photos.ui_localized(
+            ui,
+            develop_presets,
+            import_presets,
+            templates,
+            true,
+            localization,
+        );
         ui.separator();
-        settings.ui_shows_photos(ui);
+        settings.ui_shows_photos(ui, localization);
     }
 
     fn ui(
@@ -207,30 +233,37 @@ impl WatchDialog {
         settings: &mut WatchSettings,
         folders: &NodeTree,
         presets: Presets,
+        localization: &Localizer,
     ) -> Option<Answer> {
+        if let Some(error) = &mut self.error {
+            error.reload(localization);
+        }
         let mut answer = None;
         // The buttons stay visible in small windows.
         let max_height = (ctx.content_rect().height() - 110.0).max(100.0);
         let modal = egui::Modal::new(egui::Id::unique("watch folder")).show(ctx, |ui| {
             ui.set_width(440.0);
-            ui.heading("Watch a folder");
+            ui.heading(localization.text(MessageId::ImportWatchTitle));
             let content = egui::ScrollArea::vertical().max_height(max_height);
-            content.show(ui, |ui| self.ui_choices(ui, settings, folders, presets));
+            content.show(ui, |ui| {
+                self.ui_choices(ui, settings, folders, presets, localization)
+            });
             if let Some(error) = &self.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
+                ui.colored_label(ui.visuals().error_fg_color, error.text());
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let missing = self.missing_choice(settings);
-                let button = egui::Button::new("Start watching");
+                let button = egui::Button::new(localization.text(MessageId::ImportWatchStart));
                 let button = ui.add_enabled(missing.is_none(), button);
-                if button
-                    .on_disabled_hover_text(missing.unwrap_or_default())
-                    .clicked()
-                {
+                let missing_text = missing.map(|id| localization.text(id)).unwrap_or_default();
+                if button.on_disabled_hover_text(missing_text).clicked() {
                     answer = Some(Answer::Start);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button(localization.text(MessageId::DialogCancel))
+                    .clicked()
+                {
                     answer = Some(Answer::Cancel);
                 }
             });
@@ -254,7 +287,14 @@ impl LumenarkApp {
         let folders = Rc::clone(&self.library.folders);
         let templates = self.library.library.custom_templates();
         let presets = (&self.preset_store, &mut self.import_presets, templates);
-        match dialog.ui(ctx, &mut self.settings.watch, &folders, presets) {
+        let localization = Arc::clone(&self.localization);
+        match dialog.ui(
+            ctx,
+            &mut self.settings.watch,
+            &folders,
+            presets,
+            localization.as_ref(),
+        ) {
             Some(Answer::Start) => self.start_watching(ctx),
             Some(Answer::Cancel) => self.watch.dialog = None,
             None => {}
@@ -262,6 +302,7 @@ impl LumenarkApp {
     }
 
     fn start_watching(&mut self, ctx: &egui::Context) {
+        let localization = Arc::clone(&self.localization);
         let Some(dialog) = &mut self.watch.dialog else {
             return;
         };
@@ -275,7 +316,11 @@ impl LumenarkApp {
         let adjustments = match dialog.new_photos.adjustments(&self.preset_store) {
             Ok(adjustments) => adjustments,
             Err(e) => {
-                dialog.error = Some(e.to_string());
+                dialog.error = Some(import_service_error(
+                    localization.as_ref(),
+                    MessageId::TechnicalDetails,
+                    &e,
+                ));
                 return;
             }
         };
@@ -310,7 +355,11 @@ impl LumenarkApp {
             Ok(_) => self.watch.dialog = None,
             Err(e) => {
                 if let Some(dialog) = &mut self.watch.dialog {
-                    dialog.error = Some(e.to_string());
+                    dialog.error = Some(import_service_error(
+                        localization.as_ref(),
+                        MessageId::TechnicalDetails,
+                        &e,
+                    ));
                 }
             }
         }
@@ -339,7 +388,9 @@ impl LumenarkApp {
             self.library.place = place;
             self.library.refresh();
         }
-        self.show_status(format!("Watching {}", folder.display()));
+        let folder_text = folder.display().to_string();
+        let args = MessageArgs::new().with("folder", folder_text.as_str());
+        self.show_message(MessageId::ImportWatching, &args);
         self.watch.running = Some(Running {
             watched,
             folder,
@@ -366,15 +417,22 @@ impl LumenarkApp {
         }
         if has_ended && let Some(running) = self.watch.running.take() {
             if running.is_stopping {
-                let count = photo_count(running.count);
-                self.show_status(if running.is_session {
-                    format!("The session has ended: {count} added")
+                let args = MessageArgs::new().with("count", running.count);
+                let id = if running.is_session {
+                    MessageId::ImportWatchSessionEnded
                 } else {
-                    format!("Stopped watching the folder: {count} added")
-                });
+                    MessageId::ImportWatchStopped
+                };
+                self.show_message(id, &args);
             } else {
-                let reason = std::io::Error::other("there was an internal error");
-                self.show_error("Stopped watching the folder", &reason);
+                tracing::error!("Stopped watching the folder: there was an internal error");
+                let status = StatusMessage::localized(
+                    &self.localization,
+                    MessageId::ImportWatchInternalError,
+                    &MessageArgs::new(),
+                    true,
+                );
+                self.show_status_message(status);
             }
         }
     }
@@ -406,8 +464,8 @@ impl LumenarkApp {
             }
         }
         if update.added > 0 {
-            let count = photo_count(update.added);
-            self.show_status(format!("New photos: {count}"));
+            let args = MessageArgs::new().with("count", update.added);
+            self.show_message(MessageId::ImportWatchNewPhotos, &args);
         }
         if let Some(id) = update.latest {
             self.show_new_photo(ctx, id);
@@ -435,40 +493,100 @@ impl LumenarkApp {
 
     /// Render the state in the status bar, from right to left.
     pub(crate) fn ui_watch_status(&mut self, ui: &mut egui::Ui) {
+        let localization = Arc::clone(&self.localization);
+        let localization = localization.as_ref();
         let Some(running) = &self.watch.running else {
             return;
         };
         if running.is_stopping {
-            ui.label("Stopping…");
+            ui.label(localization.text(MessageId::StatusImportStopping));
             ui.ctx().request_repaint_after(Duration::from_millis(100));
             return;
         }
         // Notices if the thread ended without telling.
         ui.ctx().request_repaint_after(Duration::from_secs(5));
         // The session has a button of its own next to the cameras.
-        let stops = !running.is_session && ui.small_button("Stop watching").clicked();
-        ui.toggle(&mut self.settings.watch.shows_photos, "Show new photos")
-            .on_hover_text("Show each new photo large while the Library is open");
+        let stops = !running.is_session
+            && ui
+                .small_button(localization.text(MessageId::ImportWatchStop))
+                .clicked();
+        ui.toggle(
+            &mut self.settings.watch.shows_photos,
+            localization.text(MessageId::ImportWatchShowNewPhotos),
+        )
+        .on_hover_text(localization.text(MessageId::ImportWatchShowNewPhotosHint));
         let error = ui.visuals().error_fg_color;
         if !running.failed.is_empty() {
-            ui.colored_label(error, format!("{} not imported", running.failed.len()))
-                .on_hover_ui(|ui| ui_files(ui, "Tried again automatically", &running.failed));
+            let args = MessageArgs::new().with("count", running.failed.len());
+            let title = localization.text(MessageId::ImportWatchRetryHint);
+            ui.colored_label(
+                error,
+                localization.format(MessageId::ImportWatchNotImported, &args),
+            )
+            .on_hover_ui(|ui| ui_files(ui, &title, &running.failed, localization));
         }
         if let Some(problem) = &running.problem {
-            ui.colored_label(error, "Watched folder not available")
-                .on_hover_text(problem);
+            let args = MessageArgs::new().with(TECHNICAL_DETAILS, problem.as_str());
+            let hover = localization.format(MessageId::TechnicalDetails, &args);
+            ui.colored_label(error, localization.text(MessageId::ImportWatchUnavailable))
+                .on_hover_text(hover);
         }
-        let name = running.folder.file_name().unwrap_or_default().display();
+        let name = running
+            .folder
+            .file_name()
+            .unwrap_or_default()
+            .display()
+            .to_string();
         let count = running.count;
-        ui.label(if running.is_session {
-            format!("{name}: {count} new")
+        let args = MessageArgs::new()
+            .with("name", name.as_str())
+            .with("count", count);
+        let id = if running.is_session {
+            MessageId::ImportWatchSessionCount
         } else {
-            format!("Watching {name}: {count} new")
-        })
-        .on_hover_text(running.folder.display().to_string());
+            MessageId::ImportWatchFolderCount
+        };
+        ui.label(localization.format(id, &args))
+            .on_hover_text(running.folder.display().to_string());
         ui.separator();
         if stops {
             self.watch.stop();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn watch_messages_preserve_english_plurals_values_and_internal_error() {
+        let localization = Localizer::bootstrap();
+        for (count, expected) in [
+            (1_usize, "New photos: 1 photo"),
+            (2_usize, "New photos: 2 photos"),
+        ] {
+            let args = MessageArgs::new().with("count", count);
+            assert_eq!(
+                localization.format(MessageId::ImportWatchNewPhotos, &args),
+                expected
+            );
+        }
+        let args = MessageArgs::new().with("count", 1_usize);
+        assert_eq!(
+            localization.format(MessageId::ImportWatchSessionEnded, &args),
+            "The session has ended: 1 photo added"
+        );
+        let args = MessageArgs::new()
+            .with("name", "card")
+            .with("count", 2_usize);
+        assert_eq!(
+            localization.format(MessageId::ImportWatchFolderCount, &args),
+            "Watching card: 2 new"
+        );
+        assert_eq!(
+            localization.text(MessageId::ImportWatchInternalError),
+            "Stopped watching the folder: there was an internal error"
+        );
     }
 }

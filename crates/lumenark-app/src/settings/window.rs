@@ -550,7 +550,7 @@ impl LumenarkApp {
         ui.weak(self.localization.text(MessageId::SettingsImportDescription));
         ui.add_space(8.0);
         title(ui, &self.localization.text(MessageId::SettingsImportPhotos));
-        self.settings.import.ui(ui);
+        self.settings.import.ui(ui, &self.localization);
         next_title(ui, &self.localization.text(MessageId::SettingsNewRaw));
         let text = self.localization.text(MessageId::SettingsSharpenNewRaw);
         let hint = self.localization.text(MessageId::SettingsSharpenNewRawHint);
@@ -571,20 +571,20 @@ impl LumenarkApp {
             ui,
             &self.localization.text(MessageId::SettingsWatchedFolder),
         );
-        self.settings.watch.ui_source(ui);
+        self.settings.watch.ui_source(ui, &self.localization);
         ui.add_space(4.0);
         ui.label(self.localization.text(MessageId::SettingsFiles));
-        self.settings.watch.ui_files(ui);
+        self.settings.watch.ui_files(ui, &self.localization);
         ui.add_space(4.0);
         // Tethered sessions use this as well.
-        self.settings.watch.ui_shows_photos(ui);
+        self.settings.watch.ui_shows_photos(ui, &self.localization);
         #[cfg(not(windows))]
         {
             next_title(
                 ui,
                 &self.localization.text(MessageId::SettingsTetheredSessions),
             );
-            self.settings.tether.ui(ui);
+            self.settings.tether.ui(ui, &self.localization);
         }
     }
 }

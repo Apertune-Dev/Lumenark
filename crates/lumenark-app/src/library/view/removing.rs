@@ -7,8 +7,9 @@ use lumenark_core::ImageId;
 use lumenark_services::{SystemTrash, TrashFailure, TrashReport};
 
 use crate::app::LumenarkApp;
-use crate::library::sidebar::{ui_confirm, ui_confirm_with};
-use crate::library::view::{PhotoSelection, photo_count};
+use crate::library::sidebar::{ui_confirm_localized, ui_confirm_with_localized};
+use crate::library::view::PhotoSelection;
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
 
 /// Keep removed IDs hidden when a stale in-memory model rebuilds the grid.
 pub(super) fn retain_pending_removals(visible: &mut Vec<ImageId>, pending: &HashSet<ImageId>) {
@@ -35,15 +36,17 @@ impl LumenarkApp {
         if count == 0 {
             return;
         }
-        let title = format!("Remove {} from the library?", photo_count(count));
-        let mut text = "Their edits, ratings, and keywords are deleted. You can undo this until \
-                        you close Lumenark. The files stay on disk. To hide photos only here, \
-                        remove them from the folder instead."
-            .to_string();
-        if let Some(note) = self.note_for_others(&self.library.photos_to_remove) {
-            text += note;
-        }
-        let Some(is_confirmed) = ui_confirm(ctx, &title, &text, "Remove from the library") else {
+        let localization = self.localization.clone();
+        let args = MessageArgs::new().with("count", count);
+        let title = localization.format(MessageId::LibraryRemoveQuestion, &args);
+        let note_kind = self.note_kind_for_others(&self.library.photos_to_remove);
+        let text = {
+            let args = MessageArgs::new().with("note-kind", note_kind);
+            localization.format(MessageId::LibraryRemoveText, &args)
+        };
+        let accept = localization.text(MessageId::LibraryRemoveConfirm);
+        let Some(is_confirmed) = ui_confirm_localized(ctx, &localization, &title, &text, &accept)
+        else {
             return;
         };
         let ids = std::mem::take(&mut self.library.photos_to_remove);
@@ -52,12 +55,13 @@ impl LumenarkApp {
         }
         // They can come back.
         if let Err(e) = self.save_edits() {
-            return self.show_error("Failed to save the edits", &e);
+            return self.show_service_error(MessageId::ErrorSaveEdits, &e);
         }
         let result = self.change_library(|library, catalog| library.remove_photos(catalog, &ids));
         if result.is_some() {
             self.forget_removed_photos(&ids);
-            self.show_status(format!("Removed {} from the library", photo_count(count)));
+            let args = MessageArgs::new().with("count", count);
+            self.show_message(MessageId::StatusRemovedFromLibrary, &args);
         }
     }
 
@@ -67,13 +71,19 @@ impl LumenarkApp {
         if count == 0 {
             return;
         }
-        let title = format!("Move {} to the trash?", photo_count(count));
-        let note = self.note_for_others(&self.library.photos_to_trash);
-        let text = format!("{}{}", trash_confirmation_text(), note.unwrap_or_default());
-        let answer = ui_confirm_with(ctx, &title, &text, "Move to trash", |ui| {
+        let localization = self.localization.clone();
+        let args = MessageArgs::new().with("count", count);
+        let title = localization.format(MessageId::LibraryTrashQuestion, &args);
+        let note_kind = self.note_kind_for_others(&self.library.photos_to_trash);
+        let text = {
+            let args = MessageArgs::new().with("note-kind", note_kind);
+            localization.format(MessageId::LibraryTrashText, &args)
+        };
+        let accept = localization.text(MessageId::ActionMoveToTrash);
+        let answer = ui_confirm_with_localized(ctx, &localization, &title, &text, &accept, |ui| {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                "⚠ Files leave their current folders. This is separate from catalog-only removal",
+                localization.text(MessageId::LibraryTrashWarning),
             );
         });
         let Some(is_confirmed) = answer else {
@@ -87,7 +97,7 @@ impl LumenarkApp {
             return;
         }
         if let Err(e) = self.save_edits() {
-            return self.show_error("Files were not moved because saving the edits failed", &e);
+            return self.show_service_error(MessageId::ErrorTrashSaveEdits, &e);
         }
         let result = self.change_library(|library, catalog| {
             library.move_photos_to_trash(catalog, &ids, &SystemTrash)
@@ -111,12 +121,14 @@ impl LumenarkApp {
             || self.sidecars.is_running()
             || photo_work;
         if is_busy {
-            self.show_error(
-                "Files were not moved",
-                &std::io::Error::other(
-                    "Wait for imports, watched folders, exports, sidecar writing, and photo loads to finish, then try again",
-                ),
+            tracing::error!("Files were not moved because another operation is running");
+            let status = StatusMessage::localized(
+                &self.localization,
+                MessageId::ErrorFilesNotMovedBusy,
+                &MessageArgs::new(),
+                true,
             );
+            self.show_status_message(status);
         }
         !is_busy
     }
@@ -135,9 +147,9 @@ impl LumenarkApp {
             self.invalidate_pending_loads();
             self.forget_removed_photos(&removed);
         }
-        let summary = trash_status_text(removed.len(), failed, moved_files);
         let refresh_error = self.library.trash_refresh_error.clone();
         if failed > 0 || refresh_error.is_some() {
+            let localization = self.localization.clone();
             let reason = refresh_error
                 .or_else(|| {
                     self.library
@@ -145,10 +157,13 @@ impl LumenarkApp {
                         .first()
                         .map(|failure| failure.reason.clone())
                 })
-                .unwrap_or_else(|| "See the report".to_string());
-            self.show_error(&summary, &std::io::Error::other(reason));
+                .unwrap_or_else(|| localization.text(MessageId::LibraryTrashSeeReport));
+            let args = trash_args(removed.len(), failed, moved_files, Some(&reason));
+            let error = std::io::Error::other(reason.clone());
+            self.show_message_error_with_args(MessageId::StatusTrash, &args, &error);
         } else {
-            self.show_status(summary);
+            let args = trash_args(removed.len(), failed, moved_files, None);
+            self.show_message(MessageId::StatusTrash, &args);
         }
     }
 
@@ -159,27 +174,30 @@ impl LumenarkApp {
         }
         let failures = std::mem::take(&mut self.library.trash_failures);
         let refresh_error = self.library.trash_refresh_error.take();
+        let localization = self.localization.clone();
         let mut close = false;
         let modal = egui::Modal::new(egui::Id::unique("trash failure report")).show(ctx, |ui| {
             ui.set_width(560.0);
-            ui.heading("⚠ Trash action needs attention");
-            ui.label(
-                "Failed photos remain in the library. Already-moved files are in the OS trash \
-                 and cannot be rolled back by Lumenark",
-            );
+            ui.heading(localization.text(MessageId::LibraryTrashReportTitle));
+            ui.label(localization.text(MessageId::LibraryTrashReportText));
             if let Some(error) = &refresh_error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
+                let args = MessageArgs::new().with(TECHNICAL_DETAILS, error.as_str());
+                let text = localization.format(MessageId::TechnicalDetails, &args);
+                ui.colored_label(ui.visuals().error_fg_color, text);
             }
             egui::ScrollArea::vertical()
                 .max_height(360.0)
                 .show(ui, |ui| {
                     for failure in &failures {
                         ui.group(|ui| {
-                            ui.label(trash_failure_text(failure));
+                            ui.label(trash_failure_text(failure, &localization));
                         });
                     }
                 });
-            if ui.button("Close").clicked() {
+            if ui
+                .button(localization.text(MessageId::ActionClose))
+                .clicked()
+            {
                 close = true;
             }
         });
@@ -212,37 +230,48 @@ impl LumenarkApp {
     }
 }
 
-pub(super) fn trash_confirmation_text() -> &'static str {
-    "The original photos, existing XMP sidecars (both naming conventions), and RAW+JPEG \
-     companions with their sidecars will be moved to the OS trash/recycle bin, not permanently \
-     erased. After all files of a photo move successfully, its catalog entries, edits, ratings, \
-     and keywords are removed. Shared originals with unselected virtual copies are skipped. \
-     If imports, watched folders, exports, sidecar writing, or photo loads are active, Lumenark \
-     asks you to wait and retry. Lumenark cannot undo this action and clears library undo/redo \
-     history. If a file fails, \
-     earlier files may already be in the trash; the report lists them. Recover through the OS \
-     and reimport"
+/// The arguments of the trash status. `details` is the raw reason of the
+/// refresh error or the first failure, if any.
+pub(super) fn trash_args<'a>(
+    removed: usize,
+    failed: usize,
+    files: usize,
+    details: Option<&'a str>,
+) -> MessageArgs<'a> {
+    let kind = |count: usize| if count == 0 { "zero" } else { "nonzero" };
+    MessageArgs::new()
+        .with("removed-kind", kind(removed))
+        .with("removed", removed)
+        .with("failed-kind", kind(failed))
+        .with("failed", failed)
+        .with("files", files)
+        .with(
+            "details-kind",
+            if details.is_some() { "nonzero" } else { "zero" },
+        )
+        .with(TECHNICAL_DETAILS, details.unwrap_or(""))
 }
 
-pub(super) fn trash_status_text(removed: usize, failed: usize, moved_files: usize) -> String {
-    let success = match removed {
-        0 => "No photos removed from the library".to_string(),
-        count => format!("Moved {} to the trash", photo_count(count)),
-    };
-    if failed == 0 {
-        format!("{success} ({moved_files} files)")
-    } else {
-        format!("{success}; {} failed", photo_count(failed))
-    }
-}
-
-pub(super) fn trash_failure_text(failure: &TrashFailure) -> String {
-    let mut text = format!("{}\n{}", failure.path.display(), failure.reason);
-    if !failure.moved.is_empty() {
-        text.push_str("\nAlready moved to trash:");
-        for path in &failure.moved {
-            text.push_str(&format!("\n• {}", path.display()));
-        }
-    }
-    text
+/// One complete trash-failure row. Paths and the original reason are raw values;
+/// the row and its already-moved section come from the active catalog.
+pub(super) fn trash_failure_text(failure: &TrashFailure, localization: &Localizer) -> String {
+    let path = failure.path.display().to_string();
+    let moved = failure
+        .moved
+        .iter()
+        .map(|path| format!("\n• {}", path.display()))
+        .collect::<String>();
+    let args = MessageArgs::new()
+        .with("path", path.as_str())
+        .with(TECHNICAL_DETAILS, failure.reason.as_str())
+        .with(
+            "moved-kind",
+            if failure.moved.is_empty() {
+                "zero"
+            } else {
+                "nonzero"
+            },
+        )
+        .with("moved", moved.as_str());
+    localization.format(MessageId::LibraryTrashFailure, &args)
 }

@@ -19,7 +19,8 @@ use uuid::Uuid;
 
 use crate::app::{LumenarkApp, shared_files_path};
 use crate::library::sidebar::Node;
-use crate::library::view::{PhotoAction, photo_count};
+use crate::library::view::PhotoAction;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 
 mod conflicts;
 mod members;
@@ -109,12 +110,12 @@ impl SharedProjects {
     }
 
     /// The state of a project, and what the user should know about it.
-    pub fn sign_of(&self, project: &SharedProject) -> (Sign, String) {
+    pub fn sign_of(&self, project: &SharedProject, localization: &Localizer) -> (Sign, String) {
         let counts = self.counts.get(&project.id).copied().unwrap_or_default();
         let is_here = |running: &RunningWatch| running.server == project.server;
         let is_running = self.watch.as_ref().is_some_and(is_here);
         let status = self.status.as_ref().filter(|_| is_running);
-        sign::sign_of(project, counts, status)
+        sign::sign_of(project, counts, status, localization)
     }
 
     fn load(&mut self, catalog: &Catalog) -> Result<(), CatalogError> {
@@ -183,7 +184,7 @@ impl LumenarkApp {
             return;
         };
         if let Err(e) = self.library.shared.load(catalog) {
-            self.show_error("Failed to read the shared projects", &e);
+            self.show_message_error(MessageId::ErrorReadSharedProjects, &e);
         }
         self.reload_conflicts();
     }
@@ -230,7 +231,7 @@ impl LumenarkApp {
             Err(e) => {
                 let watch = None;
                 self.library.shared.watch = Some(RunningWatch { server, watch });
-                self.show_error("Shared projects are not synced", &e);
+                self.show_message_error(MessageId::ErrorSharedNotSynced, &e);
             }
         }
     }
@@ -252,13 +253,13 @@ impl LumenarkApp {
             return;
         }
         if report.has_ended {
-            self.show_status(format!(
-                "You have no access to “{name}” any more. It stays on this computer until you \
-                 delete it"
-            ));
+            let args = MessageArgs::new().with("name", name.as_str());
+            self.show_message(MessageId::StatusSharedNoAccess, &args);
         } else if !photos.is_empty() {
-            let count = photo_count(photos.len());
-            self.show_status(format!("Received changes of {count} in “{name}”"));
+            let args = MessageArgs::new()
+                .with("count", photos.len())
+                .with("name", name.as_str());
+            self.show_message(MessageId::StatusReceivedChanges, &args);
         }
     }
 
@@ -267,10 +268,8 @@ impl LumenarkApp {
         self.library.shared.check();
         self.forget_deleted_photos(&report.deleted);
         if self.shown_error().is_none() {
-            self.show_status(format!(
-                "Somebody removed {} for everyone. The files are in the trash",
-                photo_count(report.deleted.len())
-            ));
+            let args = MessageArgs::new().with("count", report.deleted.len());
+            self.show_message(MessageId::StatusRemovedForEveryone, &args);
         }
     }
 
@@ -290,22 +289,32 @@ impl LumenarkApp {
 
     /// Render what the user should know about a photo of a shared project.
     pub(crate) fn ui_shared_photo(&mut self, ui: &mut egui::Ui, photo: ImageId) {
+        let localization = self.localization.clone();
         self.ui_newer_edits(ui, photo);
         self.ui_limits(ui, photo);
         let Some(removed) = self.library.shared.removed.get(&photo).cloned() else {
             return;
         };
+        let args = MessageArgs::new().with("by", removed.by.as_str());
         ui.colored_label(
             ui.visuals().warn_fg_color,
-            format!("{} removed this photo from the shared project", removed.by),
+            localization.format(MessageId::LibrarySharedRemovedBy, &args),
         );
-        ui.weak("It is still on this computer. What you do with it is not sent to others.");
+        ui.weak(localization.text(MessageId::LibrarySharedRemovedNote));
         ui.horizontal_wrapped(|ui| {
-            let hint = "Its shared edits, ratings, and descriptions were reset";
-            if removed.can_restore && ui.button("Bring back edits").on_hover_text(hint).clicked() {
+            let hint = localization.text(MessageId::LibrarySharedRemovedHint);
+            if removed.can_restore
+                && ui
+                    .button(localization.text(MessageId::LibrarySharedBringBack))
+                    .on_hover_text(hint)
+                    .clicked()
+            {
                 self.restore_shared_values(photo);
             }
-            if ui.button("Remove here as well…").clicked() {
+            if ui
+                .button(localization.text(MessageId::LibrarySharedRemoveHere))
+                .clicked()
+            {
                 self.apply_photo_action(ui.ctx(), PhotoAction::AskToRemove);
             }
         });
@@ -314,8 +323,7 @@ impl LumenarkApp {
     /// Say that a photo needs an update, if it does.
     pub(crate) fn ui_newer_edits(&self, ui: &mut egui::Ui, photo: ImageId) {
         if self.library.shared.newer.contains(&photo) {
-            let text = "Somebody edited this photo with a newer version of Lumenark. Update \
-                        Lumenark to see it. Until then, your edits stay on this computer.";
+            let text = self.localization.text(MessageId::LibrarySharedNewerEdits);
             ui.add(egui::Label::new(
                 egui::RichText::new(text).color(ui.visuals().warn_fg_color),
             ));
@@ -324,8 +332,8 @@ impl LumenarkApp {
 
     /// Say why most things cannot be changed, if that is so.
     pub(crate) fn ui_limits(&self, ui: &mut egui::Ui, photo: ImageId) {
-        if let Some(text) = limits_text(self.library.shared.rights_for(photo)) {
-            ui.weak(text);
+        if let Some(id) = limits_message(self.library.shared.rights_for(photo)) {
+            ui.weak(self.localization.text(id));
         }
     }
 
@@ -337,20 +345,22 @@ impl LumenarkApp {
 
     fn restore_shared_values(&mut self, photo: ImageId) {
         if let Err(e) = self.save_edits() {
-            return self.show_error("Failed to save the edits", &e);
+            return self.show_service_error(MessageId::ErrorSaveEdits, &e);
         }
         let Some(catalog) = &self.catalog else {
             return;
         };
         if let Err(e) = catalog.restore_values(photo) {
-            return self.show_error("Failed to bring the edits back", &e);
+            return self.show_message_error(MessageId::ErrorBringEditsBack, &e);
         }
         self.show_changes_of_others(&[photo]);
-        self.show_status("The edits are back. You can undo them in the history");
+        self.show_message(MessageId::StatusEditsBack, &MessageArgs::new());
     }
 
-    /// What happens for others if these photos are removed. Nothing if they are not shared.
-    pub(crate) fn note_for_others(&self, photos: &[ImageId]) -> Option<&'static str> {
+    /// The stable key of the note about others of a shared project, for the
+    /// note-kind select of the remove and trash questions. "zero" if nothing
+    /// is shared.
+    pub(crate) fn note_kind_for_others(&self, photos: &[ImageId]) -> &'static str {
         let shared = &self.library.shared;
         // The Hub does not let others remove photos.
         let projects = shared.list.iter();
@@ -363,13 +373,8 @@ impl LumenarkApp {
         });
         // Whether one of them deletes files.
         let deletes = affected.map(|project| project.deletes_files);
-        deletes.reduce(|a, b| a || b).map(|deletes| {
-            if deletes {
-                " Others with the shared project are told, and the files that they received go to \
-                 their trash."
-            } else {
-                " Others with a shared project are told, and their files stay as well."
-            }
+        deletes.reduce(|a, b| a || b).map_or("zero", |deletes| {
+            if deletes { "told-and-deleted" } else { "told" }
         })
     }
 
@@ -407,7 +412,7 @@ impl LumenarkApp {
             return;
         };
         if let Err(e) = catalog.retry_refused(id) {
-            return self.show_error("Failed to try again", &e);
+            return self.show_message_error(MessageId::ErrorRetrySync, &e);
         }
         // A new one starts with everything.
         self.library.shared.stop();
@@ -416,17 +421,10 @@ impl LumenarkApp {
 }
 
 /// What the user should know about their rights for a photo. Nothing if they can edit.
-fn limits_text(rights: MemberRights) -> Option<&'static str> {
+fn limits_message(rights: MemberRights) -> Option<MessageId> {
     match rights {
-        MemberRights::View => Some(
-            "You can only view this photo of a shared project. To edit it, create a virtual copy, \
-             which others do not see, or ask the owner of the project for the permission.",
-        ),
-        MemberRights::CommentAndRate => Some(
-            "You can comment on this photo of a shared project, and rate it. To edit it, create a \
-             virtual copy, which others do not see, or ask the owner of the project for the \
-             permission.",
-        ),
+        MemberRights::View => Some(MessageId::LibrarySharedLimitsView),
+        MemberRights::CommentAndRate => Some(MessageId::LibrarySharedLimitsComment),
         MemberRights::Edit | MemberRights::Owner => None,
     }
 }

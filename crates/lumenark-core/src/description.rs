@@ -31,15 +31,6 @@ pub enum DescriptionText {
 
 impl DescriptionText {
     pub const ALL: [Self; 4] = [Self::Title, Self::Caption, Self::Creator, Self::Copyright];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Title => "Title",
-            Self::Caption => "Caption",
-            Self::Creator => "Creator",
-            Self::Copyright => "Copyright",
-        }
-    }
 }
 
 impl Description {

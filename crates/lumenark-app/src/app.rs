@@ -155,7 +155,7 @@ fn owned_text_argument(name: &str, value: &str) -> OwnedMessageArgs {
 
 /// The registered message and owned arguments for a service error. Structured
 /// variants are mapped here; other errors retain raw technical details.
-fn service_error_message(
+pub(crate) fn service_error_message(
     fallback: MessageId,
     error: &ServiceError,
 ) -> (MessageId, OwnedMessageArgs) {
@@ -193,6 +193,20 @@ fn service_error_message(
             let details = error.to_string();
             (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
         }
+    }
+}
+
+/// Map a background task error without flattening a structured service error.
+/// Unknown error types retain their raw text as technical details.
+pub(crate) fn task_error_message(
+    fallback: MessageId,
+    error: &(dyn std::error::Error + Send + Sync + 'static),
+) -> (MessageId, OwnedMessageArgs) {
+    if let Some(service) = error.downcast_ref::<ServiceError>() {
+        service_error_message(fallback, service)
+    } else {
+        let details = error.to_string();
+        (fallback, owned_text_argument(TECHNICAL_DETAILS, &details))
     }
 }
 
@@ -559,6 +573,17 @@ impl LumenarkApp {
         let details = e.to_string();
         let args = MessageArgs::new().with(TECHNICAL_DETAILS, details.as_str());
         self.show_message_error_with_args(id, &args, e);
+    }
+
+    /// Map a background task error and show it with owned arguments. Unknown
+    /// error types retain their raw text as technical details.
+    pub(crate) fn show_task_error(
+        &mut self,
+        fallback: MessageId,
+        e: &(dyn std::error::Error + Send + Sync + 'static),
+    ) {
+        let (id, args) = task_error_message(fallback, e);
+        self.show_message_error_with_args(id, &args.as_args(), e);
     }
 
     /// Show a registered error with its mapped arguments and log the raw error.
@@ -1392,6 +1417,23 @@ mod tests {
         assert_eq!(
             localization.format(id, &args.as_args()),
             "Failed to read edits that were made elsewhere: The project is still shared"
+        );
+
+        let structured: crate::tasks::TaskError =
+            Box::new(ServiceError::Catalog(CatalogError::EditedElsewhere));
+        let (id, args) = task_error_message(MessageId::ErrorImportNotFinished, structured.as_ref());
+        assert_eq!(id, MessageId::ErrorEditedElsewhere);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "The photo was edited somewhere else at the same time"
+        );
+
+        let unknown: crate::tasks::TaskError = Box::new(std::io::Error::other("disk failed"));
+        let (id, args) = task_error_message(MessageId::ErrorImportNotFinished, unknown.as_ref());
+        assert_eq!(id, MessageId::ErrorImportNotFinished);
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "The import is not finished: disk failed"
         );
     }
 

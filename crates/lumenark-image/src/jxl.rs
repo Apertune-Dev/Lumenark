@@ -12,7 +12,7 @@ use std::path::Path;
 
 use image::{DynamicImage, RgbaImage};
 use jxl_oxide::{AuxBoxData, JpegReconstructionStatus, JxlImage, PixelFormat};
-use lumenark_core::{CodecOperation, ImageFormat, MissingCodec};
+use lumenark_core::{CodecOperation, ImageFormat, MissingCodec, MissingCodecKind};
 
 use crate::decode::{DecodedImage, PhotoInfo, size_and_focus, to_text};
 use crate::error::ImageError;
@@ -60,7 +60,8 @@ fn map_error(path: &Path, error: ffi::FfiError) -> ImageError {
     match error {
         ffi::FfiError::Missing(hint) => ImageError::missing_codec_at(
             path,
-            MissingCodec::new(ImageFormat::Jxl, CodecOperation::Open, "libjxl", hint),
+            MissingCodec::new(ImageFormat::Jxl, CodecOperation::Open, "libjxl", hint)
+                .with_kind(MissingCodecKind::JxlDecode),
         ),
         ffi::FfiError::Failure(message) => ImageError::Codec {
             path: path.to_path_buf(),
@@ -412,6 +413,7 @@ mod tests {
         let missing = error.missing_codec().unwrap();
         assert_eq!(missing.format, ImageFormat::Jxl);
         assert_eq!(missing.operation, CodecOperation::Open);
+        assert_eq!(missing.kind, MissingCodecKind::JxlDecode);
         assert!(error.to_string().contains("libjxl"));
     }
 

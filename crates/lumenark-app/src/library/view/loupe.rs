@@ -7,16 +7,12 @@ use lumenark_core::ImageId;
 
 use crate::app::LumenarkApp;
 use crate::library::view::LibraryMode;
+use crate::localization::{MessageArgs, MessageId};
 use crate::screens::map::ScreenMap;
 use crate::theme;
 
 /// Of the bar below the loupe and the compared photos.
 const BAR_HEIGHT: f32 = 36.0;
-
-pub(super) const NOT_FOR_VIDEOS: &str =
-    "This works only with photos. Double-click a video to play it";
-
-const BACK: &str = "Back to the grid (Esc)";
 
 impl LumenarkApp {
     /// Render the compare view: two photos side by side with synchronized zoom.
@@ -92,7 +88,8 @@ impl LumenarkApp {
 
         if is_left {
             let Some(session) = self.session.as_ref() else {
-                self.ui_compare_placeholder(ui, area, "No reference photo");
+                let text = self.localization.text(MessageId::LibraryNoReferencePhoto);
+                self.ui_compare_placeholder(ui, area, &text);
                 return;
             };
             let photo_size = session.photo_size();
@@ -108,7 +105,8 @@ impl LumenarkApp {
             });
         } else {
             let Some(session) = self.compare_session.as_ref() else {
-                self.ui_compare_placeholder(ui, area, "Loading…");
+                let text = self.localization.text(MessageId::LibraryLoading);
+                self.ui_compare_placeholder(ui, area, &text);
                 return;
             };
             let photo_size = session.photo_size();
@@ -124,11 +122,15 @@ impl LumenarkApp {
             });
         }
         if let Err(e) = result {
-            self.show_error("Failed to update compare preview", &*e);
+            self.show_message_error(MessageId::ErrorComparePreview, &*e);
         }
 
         // Label at the top.
-        let label = if is_left { "Reference" } else { "Candidate" };
+        let label = if is_left {
+            self.localization.text(MessageId::LibraryReference)
+        } else {
+            self.localization.text(MessageId::LibraryCandidate)
+        };
         ui.painter().text(
             egui::pos2(area.left() + 8.0, area.top() + 8.0),
             egui::Align2::LEFT_TOP,
@@ -174,14 +176,20 @@ impl LumenarkApp {
 
         ui.scope_builder(egui::UiBuilder::new().max_rect(bar.shrink(4.0)), |ui| {
             ui.horizontal(|ui| {
-                if ui.button("Grid").on_hover_text(BACK).clicked() {
+                let back = self.localization.text(MessageId::LibraryBackToGrid);
+                if ui
+                    .button(self.localization.text(MessageId::LibraryGrid))
+                    .on_hover_text(back)
+                    .clicked()
+                {
                     self.show_library_as(ui.ctx(), LibraryMode::Grid);
                 }
                 ui.separator();
                 for (name, help, distance) in [
-                    ("⏴", "Previous candidate (left arrow key)", -1),
-                    ("⏵", "Next candidate (right arrow key)", 1),
+                    ("⏴", MessageId::LibraryPreviousCandidate, -1),
+                    ("⏵", MessageId::LibraryNextCandidate, 1),
                 ] {
+                    let help = self.localization.text(help);
                     if ui.button(name).on_hover_text(help).clicked() {
                         self.compare_step(ui.ctx(), distance);
                     }
@@ -192,7 +200,13 @@ impl LumenarkApp {
                 if let Some(current) = self.compare_photo_id
                     && let Some(pos) = self.library.photos.iter().position(|id| *id == current)
                 {
-                    ui.weak(format!("{} of {}", pos + 1, self.library.photos.len()));
+                    let args = MessageArgs::new()
+                        .with("position", pos + 1)
+                        .with("total", self.library.photos.len());
+                    ui.weak(
+                        self.localization
+                            .format(MessageId::LibraryPositionOf, &args),
+                    );
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -201,7 +215,11 @@ impl LumenarkApp {
                     if let Some(image) = image.cloned() {
                         self.ui_photo_marks(ui, &image);
                         ui.separator();
-                        ui.add(egui::Label::new(format!("Right: {}", image.filename)).truncate());
+                        let args = MessageArgs::new().with("filename", image.filename.as_str());
+                        let text = self
+                            .localization
+                            .format(MessageId::LibraryRightFilename, &args);
+                        ui.add(egui::Label::new(text).truncate());
                     }
                 });
             });
@@ -232,11 +250,15 @@ impl LumenarkApp {
         }
 
         let Some(session) = &self.session else {
+            let localization = self.localization.clone();
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() * 0.4);
-                ui.label("No photo selected");
+                ui.label(localization.text(MessageId::LibraryNoPhotoSelected));
                 ui.add_space(8.0);
-                if ui.button("Back to grid").clicked() {
+                if ui
+                    .button(localization.text(MessageId::LibraryBackToGridButton))
+                    .clicked()
+                {
                     self.loupe_active = false;
                 }
             });
@@ -281,7 +303,7 @@ impl LumenarkApp {
             })
             .inner;
         if let Err(e) = result {
-            self.show_error("Failed to update preview", &*e);
+            self.show_message_error(MessageId::ErrorPreviewUpdate, &*e);
         }
 
         let drawn = self.canvas.image_rect(area, image_size);
@@ -312,14 +334,20 @@ impl LumenarkApp {
 
         ui.scope_builder(egui::UiBuilder::new().max_rect(bar.shrink(4.0)), |ui| {
             ui.horizontal(|ui| {
-                if ui.button("Grid").on_hover_text(BACK).clicked() {
+                let back = self.localization.text(MessageId::LibraryBackToGrid);
+                if ui
+                    .button(self.localization.text(MessageId::LibraryGrid))
+                    .on_hover_text(back)
+                    .clicked()
+                {
                     self.show_library_as(ui.ctx(), LibraryMode::Grid);
                 }
                 ui.separator();
                 for (name, help, distance) in [
-                    ("⏴", "Previous photo (left arrow key)", -1),
-                    ("⏵", "Next photo (right arrow key)", 1),
+                    ("⏴", MessageId::LibraryPreviousPhoto, -1),
+                    ("⏵", MessageId::LibraryNextPhoto, 1),
                 ] {
+                    let help = self.localization.text(help);
                     if ui.button(name).on_hover_text(help).clicked() {
                         self.loupe_step(ui.ctx(), distance);
                     }
@@ -330,7 +358,13 @@ impl LumenarkApp {
                 if let Some(current) = self.library.selection.current
                     && let Some(pos) = self.library.photos.iter().position(|id| *id == current)
                 {
-                    ui.weak(format!("{} of {}", pos + 1, self.library.photos.len()));
+                    let args = MessageArgs::new()
+                        .with("position", pos + 1)
+                        .with("total", self.library.photos.len());
+                    ui.weak(
+                        self.localization
+                            .format(MessageId::LibraryPositionOf, &args),
+                    );
                 }
                 ui.separator();
                 self.ui_focus_points_button(ui, true);
@@ -369,7 +403,7 @@ impl LumenarkApp {
             return;
         }
         if mode != LibraryMode::Grid && current.is_some_and(|id| self.library.is_video(id)) {
-            self.show_status(NOT_FOR_VIDEOS);
+            self.show_message(MessageId::LibraryNotForVideos, &MessageArgs::new());
             return;
         }
         if mode == LibraryMode::Compare
