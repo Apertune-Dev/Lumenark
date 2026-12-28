@@ -417,6 +417,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+
       - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
@@ -440,12 +442,28 @@ jobs:
           done < expected-artifacts.txt
           exit "$missing"
 
-      - name: Create release
+      # GitHub locks the files and the name of a release once it is published. So all files are added
+      # to a draft, and nothing is lost if that fails.
+      - name: Create draft
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
         with:
           files: |
             artifacts/**/*
+          body_path: .github/release-introduction.md
           generate_release_notes: true
-          draft: false
+          draft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          built=$(find artifacts -type f | wc -l)
+          attached=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length')
+          if [ "$built" -ne "$attached" ]; then
+            echo "::error::The draft has $attached files instead of $built"
+            exit 1
+          fi
+          gh release edit "$GITHUB_REF_NAME" --draft=false

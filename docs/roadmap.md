@@ -60,7 +60,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Compare:** before/after slider (Y key) with draggable divider on the canvas
 
 Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
-fallback. The first version for testing is 1.0.0-alpha1.
+fallback. The first version for testing is 1.0.0-alpha2.
 
 ## Milestones
 

@@ -12,7 +12,9 @@ merge. Before a release, make sure that it has passed for the last commit, and a
 on a real Mac too.
 
 Without a release: on GitHub, open **Actions → Release → Run workflow**, wait until it is done, and
-download from **Artifacts** at the bottom of the run. Pushing a version tag publishes a release.
+download from **Artifacts** at the bottom of the run. Pushing a version tag publishes a release, which GitHub
+locks: its files and name can never be changed or used again. The text at its top is
+[`release-introduction.md`](../.github/release-introduction.md).
 
 | System | File | First start |
 |---|---|---|
