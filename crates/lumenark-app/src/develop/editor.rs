@@ -2,12 +2,13 @@
 
 use eframe::egui::{self, Color32};
 use egui_dock::{DockArea, DockState, TabViewer};
-use lumenark_core::{Adjustments, ImageRef, LayerId, LayerType, MixerColor};
+use lumenark_core::{Adjustments, ImageRef, LayerId, LayerType};
 use lumenark_services::{ServiceError, Shown, missing_add_ons, read_edits};
 
 use crate::app::{LumenarkApp, Module};
 use crate::controls::paint_arrow;
 use crate::develop::canvas::ImageCanvas;
+use crate::develop::color_tools::mixer_color_key;
 use crate::develop::filmstrip;
 use crate::develop::focus_mode::show_panel;
 use crate::develop::mask_tools::{CanvasTool, picked_position};
@@ -187,12 +188,14 @@ impl LumenarkApp {
 
     /// Render the histogram with a separator below.
     fn ui_histogram(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         if let Some(session) = &self.session
             && let Err(e) = self.histogram.update(ui.ctx(), &self.renderer, session)
         {
             self.show_task_error(MessageId::DevelopErrorHistogram, &*e);
         }
-        self.histogram.ui(ui, &mut self.settings.histogram_style);
+        self.histogram
+            .ui(ui, &localization, &mut self.settings.histogram_style);
         ui.add_space(4.0);
     }
 
@@ -228,10 +231,14 @@ impl LumenarkApp {
             self.ui_denoise(ui);
         }
         let tool = &mut self.mask_tools.tool;
-        if self
-            .adjustment_tools
-            .ui(ui, None, kinds, (&mut adjustments, &start), tool)
-            && let Some(session) = &mut self.session
+        if self.adjustment_tools.ui_localized(
+            ui,
+            &localization,
+            None,
+            kinds,
+            (&mut adjustments, &start),
+            tool,
+        ) && let Some(session) = &mut self.session
         {
             session.set_adjustments(adjustments);
             self.mark_edits_dirty();
@@ -671,26 +678,12 @@ fn variant_kind_key(variant: u32) -> &'static str {
     if variant == 0 { "original" } else { "copy" }
 }
 
-/// The stable select key of a mixer color for the app messages, so the whole
-/// status is localized. This is a stable identifier, not display text.
-fn mixer_color_key(color: MixerColor) -> &'static str {
-    match color {
-        MixerColor::Red => "red",
-        MixerColor::Orange => "orange",
-        MixerColor::Yellow => "yellow",
-        MixerColor::Green => "green",
-        MixerColor::Aqua => "aqua",
-        MixerColor::Blue => "blue",
-        MixerColor::Purple => "purple",
-        MixerColor::Magenta => "magenta",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::develop::history_format::tests_support::german_localizer;
     use crate::localization::StatusMessage;
+    use lumenark_core::MixerColor;
 
     #[test]
     fn exact_english_for_every_mixer_color_status() {

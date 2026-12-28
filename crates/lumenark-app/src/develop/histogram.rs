@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::background::Background;
 use crate::controls::segmented;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::tasks::TaskError;
 
 const HEIGHT: f32 = 84.0;
@@ -31,11 +32,6 @@ pub enum HistogramStyle {
 }
 
 impl HistogramStyle {
-    /// What the user can choose, with names.
-    pub fn choices() -> [(Self, &'static str); 2] {
-        [(Self::Colors, "RGB"), (Self::Brightness, "Light")]
-    }
-
     fn other(self) -> Self {
         match self {
             Self::Colors => Self::Brightness,
@@ -142,17 +138,18 @@ impl HistogramView {
     }
 
     /// `style` changes if the user chooses another one.
-    pub fn ui(&self, ui: &mut egui::Ui, style: &mut HistogramStyle) {
+    pub fn ui(&self, ui: &mut egui::Ui, localization: &Localizer, style: &mut HistogramStyle) {
         let size = vec2(ui.available_width(), HEIGHT);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         let is_bright = self.shown.as_ref().is_some_and(Histogram::is_bright);
-        let mut hint = "Click to switch between colors and brightness".to_string();
-        if is_bright {
-            let stops = Histogram::STOPS;
-            hint += &format!(
-                "\nRight of the bright line: highlights brighter than white, up to {stops} stops"
-            );
-        }
+        // One complete message per case: the HDR variant already contains the
+        // base hint and the stops argument, so nothing is concatenated.
+        let hint = if is_bright {
+            let args = MessageArgs::new().with("stops", Histogram::STOPS);
+            localization.format(MessageId::DevelopHistogramHintHdr, &args)
+        } else {
+            localization.text(MessageId::DevelopHistogramHint)
+        };
         if response.on_hover_text(hint).clicked() {
             *style = style.other();
         }
@@ -195,25 +192,38 @@ impl HistogramView {
         ui.horizontal(|ui| {
             let width = ui.available_width();
             let first = ui.cursor().left();
-            let lost = "part of the photo with lost detail in at least one color channel";
-            ui_clipping(ui, "Shadows", lost, clipping(Histogram::clipped_shadows));
+            ui_clipping(
+                ui,
+                localization,
+                "shadows",
+                MessageId::DevelopHistogramClippingShadowsHint,
+                clipping(Histogram::clipped_shadows),
+            );
             // In the middle, so that they do not move when the numbers change.
             ui.spacing_mut().button_padding.x = 5.0;
             ui.spacing_mut().item_spacing.x = 2.0;
             let start = first + (width - BUTTONS_WIDTH) / 2.0;
             ui.add_space((start - ui.cursor().left()).max(0.0));
             ui.style_mut().override_text_style = Some(egui::TextStyle::Small);
-            segmented(ui, style, &HistogramStyle::choices());
+            // The style choices reuse the shared brightness label and the raw
+            // RGB token, exactly as the Settings page does.
+            let brightness = localization.text(MessageId::HistogramBrightness);
+            let choices = [
+                (HistogramStyle::Colors, "RGB"),
+                (HistogramStyle::Brightness, brightness.as_str()),
+            ];
+            segmented(ui, style, &choices);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let lost = if is_bright {
-                    "part of the photo that is brighter than this screen can show"
+                let hint = if is_bright {
+                    MessageId::DevelopHistogramClippingHighlightsHdrHint
                 } else {
-                    lost
+                    MessageId::DevelopHistogramClippingHighlightsHint
                 };
                 ui_clipping(
                     ui,
-                    "Highlights",
-                    lost,
+                    localization,
+                    "highlights",
+                    hint,
                     clipping(Histogram::clipped_highlights),
                 );
             });
@@ -222,16 +232,29 @@ impl HistogramView {
 }
 
 /// Show how much is clipped, in a warning color if it is visible in the number.
-fn ui_clipping(ui: &mut egui::Ui, name: &str, meaning: &str, part: Option<f32>) {
+/// `kind` is the stable select key (shadows/highlights) and `hint` the complete
+/// meaning message for this kind and dynamic range.
+fn ui_clipping(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    kind: &'static str,
+    hint: MessageId,
+    part: Option<f32>,
+) {
     let percent = part.map(|part| part * 100.0);
     let color = if percent.is_some_and(|percent| percent >= 0.05) {
         ui.visuals().warn_fg_color
     } else {
         ui.visuals().weak_text_color()
     };
+    // The raw formatted percentage or dash; the % unit stays verbatim.
     let text = percent.map_or("–".to_string(), |percent| format!("{percent:.1}%"));
-    ui.colored_label(color, egui::RichText::new(format!("{name} {text}")).small())
-        .on_hover_text(format!("{name}: {meaning}"));
+    let args = MessageArgs::new()
+        .with("kind", kind)
+        .with("percent", text.as_str());
+    let label = localization.format(MessageId::DevelopHistogramClipping, &args);
+    ui.colored_label(color, egui::RichText::new(label).small())
+        .on_hover_text(localization.text(hint));
 }
 
 /// Add up neighboring values.
@@ -317,5 +340,84 @@ mod tests {
     fn test_empty_histogram_can_be_drawn() {
         let heights = group(&[0; 256]);
         assert_eq!(scale([heights.as_slice()].into_iter()), 1.0);
+    }
+
+    #[test]
+    fn histogram_hint_and_hdr_variant_are_complete_messages() {
+        let localization = Localizer::bootstrap();
+        // The base hint is a single complete message.
+        assert_eq!(
+            localization.text(MessageId::DevelopHistogramHint),
+            "Click to switch between colors and brightness"
+        );
+        // The HDR variant already contains the base hint and the stops
+        // argument, so nothing is concatenated. Histogram::STOPS is 3, which
+        // takes the `other` plural branch.
+        let args = MessageArgs::new().with("stops", Histogram::STOPS);
+        assert_eq!(
+            localization.format(MessageId::DevelopHistogramHintHdr, &args),
+            "Click to switch between colors and brightness\nRight of the bright line: highlights brighter than white, up to 3 stops"
+        );
+    }
+
+    #[test]
+    fn histogram_style_choices_keep_exact_english() {
+        let localization = Localizer::bootstrap();
+        // The style choices reuse the shared brightness label and the raw RGB
+        // token, exactly as the Settings page does. RGB is a technical token
+        // and stays unchanged in every catalog.
+        assert_eq!(localization.text(MessageId::HistogramBrightness), "Light");
+        let brightness = localization.text(MessageId::HistogramBrightness);
+        let choices = [
+            (HistogramStyle::Colors, "RGB"),
+            (HistogramStyle::Brightness, brightness.as_str()),
+        ];
+        assert_eq!(choices[0].1, "RGB");
+        assert_eq!(choices[1].1, "Light");
+        // The style serialization is unchanged.
+        assert_eq!(
+            serde_json::to_string(&HistogramStyle::Colors).unwrap(),
+            "\"Colors\""
+        );
+        assert_eq!(
+            serde_json::to_string(&HistogramStyle::Brightness).unwrap(),
+            "\"Brightness\""
+        );
+    }
+
+    #[test]
+    fn histogram_clipping_labels_keep_exact_english() {
+        let localization = Localizer::bootstrap();
+        // Mirror ui_clipping: the raw formatted percentage or dash; the % unit
+        // and the dash stay verbatim, and the kind is a stable select key.
+        let label = |kind: &str, part: Option<f32>| {
+            let percent = part.map(|part| part * 100.0);
+            let text = percent.map_or("–".to_string(), |percent| format!("{percent:.1}%"));
+            let args = MessageArgs::new()
+                .with("kind", kind)
+                .with("percent", text.as_str());
+            localization.format(MessageId::DevelopHistogramClipping, &args)
+        };
+        assert_eq!(label("shadows", Some(0.123)), "Shadows 12.3%");
+        assert_eq!(label("highlights", Some(0.05)), "Highlights 5.0%");
+        assert_eq!(label("shadows", None), "Shadows –");
+        assert_eq!(label("highlights", None), "Highlights –");
+    }
+
+    #[test]
+    fn histogram_clipping_hints_keep_exact_english() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            localization.text(MessageId::DevelopHistogramClippingShadowsHint),
+            "Shadows: part of the photo with lost detail in at least one color channel"
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopHistogramClippingHighlightsHint),
+            "Highlights: part of the photo with lost detail in at least one color channel"
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopHistogramClippingHighlightsHdrHint),
+            "Highlights: part of the photo that is brighter than this screen can show"
+        );
     }
 }

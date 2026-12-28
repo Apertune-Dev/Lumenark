@@ -1334,6 +1334,186 @@ define_messages! {
     DevelopStatusMixerColorChosen => "develop-status-mixer-color-chosen" ["color"],
     /// `names` are the raw missing add-on names, joined only at render.
     DevelopMissingAddOnsWarning => "develop-missing-add-ons-warning" ["names"],
+
+    // Adjustments panel: the white-balance, curves, and detail controls. Section
+    // titles reuse DevelopAdjustmentName and the seven light sliders reuse
+    // DevelopLightSliderName. Kelvin values, pixel and degree units, and the
+    // numeric curve readout are raw values and stay verbatim.
+    DevelopWbPickGray => "develop-wb-pick-gray" [],
+    DevelopWbPickGrayHint => "develop-wb-pick-gray-hint" [],
+    DevelopWbKelvin => "develop-wb-kelvin" [],
+    DevelopWbPresets => "develop-wb-presets" [],
+    /// `preset` is a stable select key of a white-balance preset (by index);
+    /// `name` is the raw preset name, shown verbatim by the `other` branch so an
+    /// unknown future preset is never mislabeled as a known one.
+    DevelopWbPresetName => "develop-wb-preset-name" ["preset", "name"],
+    DevelopWbTemperature => "develop-wb-temperature" [],
+    DevelopWbTint => "develop-wb-tint" [],
+    /// `channel` is a stable select key of a curve channel. RGB is a technical
+    /// token and stays unchanged.
+    DevelopChannelName => "develop-channel-name" ["channel"],
+    /// A channel with unsaved changes; `name` is a complete channel-name message.
+    DevelopChannelEdited => "develop-channel-edited" ["name"],
+    DevelopCurveRemovePoint => "develop-curve-remove-point" [],
+    DevelopCurveRemovePointHint => "develop-curve-remove-point-hint" [],
+    DevelopMixerNotUsedBw => "develop-mixer-not-used-bw" [],
+    DevelopSharpeningAmount => "develop-sharpening-amount" [],
+    DevelopSharpeningRadius => "develop-sharpening-radius" [],
+    DevelopSharpeningThreshold => "develop-sharpening-threshold" [],
+    DevelopSharpeningHint => "develop-sharpening-hint" [],
+    DevelopNoiseLuminance => "develop-noise-luminance" [],
+    DevelopNoiseKeepDetail => "develop-noise-keep-detail" [],
+    DevelopNoiseColor => "develop-noise-color" [],
+    DevelopSkinSmoothness => "develop-skin-smoothness" [],
+    DevelopSkinEvenColor => "develop-skin-even-color" [],
+    DevelopSkinKeepPores => "develop-skin-keep-pores" [],
+    DevelopSkinSize => "develop-skin-size" [],
+    DevelopSkinHint => "develop-skin-hint" [],
+    DevelopVignetteAmount => "develop-vignette-amount" [],
+    DevelopVignetteMidpoint => "develop-vignette-midpoint" [],
+    DevelopVignetteRoundness => "develop-vignette-roundness" [],
+    DevelopVignetteFeather => "develop-vignette-feather" [],
+    DevelopVignetteHint => "develop-vignette-hint" [],
+    DevelopGrainAmount => "develop-grain-amount" [],
+    DevelopGrainSize => "develop-grain-size" [],
+    DevelopGrainRoughness => "develop-grain-roughness" [],
+    DevelopGrainHint => "develop-grain-hint" [],
+    DevelopColorVibrance => "develop-color-vibrance" [],
+    DevelopColorSaturation => "develop-color-saturation" [],
+    /// The hover text of every adjustment slider label.
+    DevelopSliderResetHint => "develop-slider-reset-hint" [],
+
+    // Color tools: the color mixer, color grading, and black and white. Mixer
+    // colors, tones, and filters use stable select keys; the swatch colors
+    // themselves are pixels and never localized.
+    /// `color` is a stable select key of a mixer color, from `mixer_color_key`.
+    DevelopMixerColorName => "develop-mixer-color-name" ["color"],
+    /// Shared by the mixer and the hue-range wheel.
+    DevelopPickFromPhoto => "develop-pick-from-photo" [],
+    DevelopMixerPickHint => "develop-mixer-pick-hint" [],
+    DevelopMixerHue => "develop-mixer-hue" [],
+    /// `before` and `after` are stable select keys of the neighboring mixer
+    /// colors, so the whole hint is one complete message.
+    DevelopMixerHueHint => "develop-mixer-hue-hint" ["before", "after"],
+    DevelopMixerSaturation => "develop-mixer-saturation" [],
+    DevelopMixerLuminance => "develop-mixer-luminance" [],
+    /// `tone` is a stable select key of a grading tone.
+    DevelopToneName => "develop-tone-name" ["tone"],
+    DevelopGradingWheelHint => "develop-grading-wheel-hint" [],
+    DevelopGradingHue => "develop-grading-hue" [],
+    DevelopGradingSaturation => "develop-grading-saturation" [],
+    DevelopGradingLuminance => "develop-grading-luminance" [],
+    DevelopGradingBlending => "develop-grading-blending" [],
+    DevelopGradingBalance => "develop-grading-balance" [],
+    DevelopGradingHint => "develop-grading-hint" [],
+    DevelopBwRemoveColor => "develop-bw-remove-color" [],
+    DevelopBwRemoveColorHint => "develop-bw-remove-color-hint" [],
+    DevelopBwFilter => "develop-bw-filter" [],
+    /// `filter` is a stable select key of a black-and-white filter; `name` is
+    /// the raw filter name, shown verbatim by the `other` branch so an unknown
+    /// value is never mislabeled as a known filter.
+    DevelopBwFilterName => "develop-bw-filter-name" ["filter", "name"],
+    DevelopBwFilterCustom => "develop-bw-filter-custom" [],
+    DevelopBwFilterHint => "develop-bw-filter-hint" [],
+
+    // Hue-range wheel for masks. The degree unit and the color readout are raw.
+    DevelopHuePickHint => "develop-hue-pick-hint" [],
+    DevelopHueWheelHint => "develop-hue-wheel-hint" [],
+    DevelopHueHue => "develop-hue-hue" [],
+    DevelopHueWidth => "develop-hue-width" [],
+    DevelopHueLeastSaturated => "develop-hue-least-saturated" [],
+    DevelopHueMostSaturated => "develop-hue-most-saturated" [],
+    DevelopHueSmoothness => "develop-hue-smoothness" [],
+    DevelopErrorHuePick => "develop-error-hue-pick" [TECHNICAL_DETAILS],
+    DevelopStatusHueGray => "develop-status-hue-gray" [],
+
+    // Grey picker for the white balance. The RGB percent readout is a raw
+    // technical value and stays verbatim.
+    DevelopErrorGreyPick => "develop-error-grey-pick" [TECHNICAL_DETAILS],
+    DevelopStatusGreyTooDark => "develop-status-grey-too-dark" [],
+    DevelopStatusGreyTooBright => "develop-status-grey-too-bright" [],
+    DevelopStatusGreyOutOfRange => "develop-status-grey-out-of-range" [],
+    DevelopStatusGreySet => "develop-status-grey-set" [],
+    DevelopGreyHintTooDark => "develop-grey-hint-too-dark" [],
+    DevelopGreyHintTooBright => "develop-grey-hint-too-bright" [],
+    DevelopGreyHintGray => "develop-grey-hint-gray" [],
+    DevelopGreyHintColorful => "develop-grey-hint-colorful" [],
+    DevelopGreyHintClick => "develop-grey-hint-click" [],
+
+    // Histogram. The style choices reuse HistogramBrightness and the raw RGB
+    // token; HistogramStyle serialization is unchanged.
+    DevelopHistogramHint => "develop-histogram-hint" [],
+    /// The HDR hint; `stops` is the raw number of stops above white.
+    DevelopHistogramHintHdr => "develop-histogram-hint-hdr" ["stops"],
+    /// `kind` is a stable select key (shadows/highlights); `percent` is the raw
+    /// formatted percentage or dash.
+    DevelopHistogramClipping => "develop-histogram-clipping" ["kind", "percent"],
+    DevelopHistogramClippingShadowsHint => "develop-histogram-clipping-shadows-hint" [],
+    DevelopHistogramClippingHighlightsHint => "develop-histogram-clipping-highlights-hint" [],
+    DevelopHistogramClippingHighlightsHdrHint => "develop-histogram-clipping-highlights-hdr-hint" [],
+
+    // AI noise removal. The raw fallback problem text goes only through
+    // technical-details in the localized wrapper.
+    DevelopDenoiseToggle => "develop-denoise-toggle" [],
+    DevelopDenoiseToggleHint => "develop-denoise-toggle-hint" [],
+    DevelopDenoiseAmount => "develop-denoise-amount" [],
+    /// `percent` is the raw formatted progress percentage.
+    DevelopDenoiseProgress => "develop-denoise-progress" ["percent"],
+    DevelopErrorDenoise => "develop-error-denoise" [TECHNICAL_DETAILS],
+    DevelopStatusDenoiseFallback => "develop-status-denoise-fallback" [TECHNICAL_DETAILS],
+
+    // Dodge and burn choices. The stored layer names (DodgeBurn::name) are raw
+    // persisted values and are never localized; only the choice labels are.
+    DevelopDodgeBurnTitle => "develop-dodge-burn-title" [],
+    /// `change` is a stable select key (dodge/burn).
+    DevelopDodgeBurnChange => "develop-dodge-burn-change" ["change"],
+    DevelopDodgeBurnDodgeHint => "develop-dodge-burn-dodge-hint" [],
+    DevelopDodgeBurnBurnHint => "develop-dodge-burn-burn-hint" [],
+    DevelopDodgeBurnChangeLabel => "develop-dodge-burn-change-label" [],
+    /// `tones` is a stable select key of the reacting brightness range.
+    DevelopDodgeBurnTones => "develop-dodge-burn-tones" ["tones"],
+    DevelopDodgeBurnTonesHint => "develop-dodge-burn-tones-hint" [],
+    DevelopDodgeBurnHint => "develop-dodge-burn-hint" [],
+
+    // Color chart camera profiles. The editable default profile name and the
+    // made profile's name are raw persisted values and stay verbatim. Chart
+    // reading errors keep their structured ServiceError and are mapped at
+    // render; unknown diagnostics appear only as technical details.
+    DevelopChartNewProfile => "develop-chart-new-profile" [],
+    DevelopChartNewProfileHint => "develop-chart-new-profile-hint" [],
+    DevelopChartNotFound => "develop-chart-not-found" [],
+    DevelopErrorChartSearch => "develop-error-chart-search" [TECHNICAL_DETAILS],
+    DevelopChartTitle => "develop-chart-title" [],
+    DevelopChartSearching => "develop-chart-searching" [],
+    /// `before` and `after` are the raw formatted average color differences.
+    DevelopChartDifference => "develop-chart-difference" ["before", "after"],
+    DevelopChartDifferenceHint => "develop-chart-difference-hint" [],
+    /// `best` is the raw formatted achievable difference.
+    DevelopChartCastWarning => "develop-chart-cast-warning" ["best"],
+    /// A chart reading problem. `kind` is a stable select key of the domain
+    /// problem (not-found/too-bright/too-dark/unusable) from
+    /// `ServiceError::Chart`, or `other` for unstructured errors, which show
+    /// the raw diagnostic as technical details.
+    DevelopChartProblem => "develop-chart-problem" ["kind", TECHNICAL_DETAILS],
+    DevelopChartMoveCorners => "develop-chart-move-corners" [],
+    DevelopChartName => "develop-chart-name" [],
+    DevelopChartSetWb => "develop-chart-set-wb" [],
+    DevelopChartSetWbHint => "develop-chart-set-wb-hint" [],
+    DevelopChartSetExposure => "develop-chart-set-exposure" [],
+    DevelopChartSetExposureHint => "develop-chart-set-exposure-hint" [],
+    DevelopChartMakeProfile => "develop-chart-make-profile" [],
+    DevelopChartFindAgain => "develop-chart-find-again" [],
+    /// `name` is the raw made-profile name.
+    DevelopChartProfileMade => "develop-chart-profile-made" ["name"],
+    /// Making a profile from a chart failed. `kind` is a stable select key of
+    /// the chart domain problem, and the branches keep the whole "Failed to
+    /// make the profile: ..." sentence. This status-bar message is distinct
+    /// from the canvas warning DevelopChartProblem. Non-chart errors use the
+    /// shared ServiceError mapping with DevelopErrorChartProfileFallback.
+    DevelopErrorChartProfile => "develop-error-chart-profile" ["kind", TECHNICAL_DETAILS],
+    /// Fallback for a non-chart profile-creation error whose structured
+    /// ServiceError variant has no shared mapping; raw diagnostic only.
+    DevelopErrorChartProfileFallback => "develop-error-chart-profile-fallback" [TECHNICAL_DETAILS],
 }
 
 /// One named argument value of a message request.

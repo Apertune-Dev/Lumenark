@@ -2285,3 +2285,251 @@ develop-status-mixer-color-chosen = { $color ->
 }
 # { $names } are the raw missing add-on names, joined only at render.
 develop-missing-add-ons-warning = This photo looks different where it was edited. Not on this computer: { $names }
+
+# Adjustments panel. Section titles reuse develop-adjustment-name and the seven
+# light sliders reuse develop-light-slider-name. Kelvin values, pixel and degree
+# units, and the numeric curve readout are raw values and stay verbatim.
+develop-wb-pick-gray = Pick gray
+develop-wb-pick-gray-hint = Click on something in the photo that should be gray
+develop-wb-kelvin = Kelvin
+develop-wb-presets = Presets:
+# { $preset } is a stable select key of a white-balance preset, not display
+# text. { $name } is the raw preset name, shown verbatim by the `other` branch
+# so an unknown future preset is never mislabeled as a known one.
+develop-wb-preset-name = { $preset ->
+    [daylight] Daylight
+    [cloudy] Cloudy
+    [shade] Shade
+    [tungsten] Tungsten
+    [fluorescent] Fluorescent
+    [flash] Flash
+   *[other] { $name }
+}
+develop-wb-temperature = Temperature
+develop-wb-tint = Tint
+# { $channel } is a stable select key of a curve channel. RGB is a technical
+# token and stays unchanged in every catalog.
+develop-channel-name = { $channel ->
+    [rgb] RGB
+    [red] Red
+    [green] Green
+   *[blue] Blue
+}
+# { $name } is a complete channel-name message.
+develop-channel-edited = { $name } •
+develop-curve-remove-point = Remove point
+develop-curve-remove-point-hint = Click the curve to add or select a point
+develop-mixer-not-used-bw = Not used in black and white
+develop-sharpening-amount = Amount
+develop-sharpening-radius = Radius
+develop-sharpening-threshold = Threshold
+develop-sharpening-hint = Radius: size of the details. Threshold: leaves out noise and smooth areas.
+develop-noise-luminance = Luminance
+develop-noise-keep-detail = Keep detail
+develop-noise-color = Color
+develop-skin-smoothness = Smoothness
+develop-skin-even-color = Even color
+develop-skin-keep-pores = Keep pores
+develop-skin-size = Size
+develop-skin-hint = For a layer that selects skin. Even color: weakens red areas. Size: of the largest unevenness in the photo, about the width of a pimple.
+develop-vignette-amount = Amount
+develop-vignette-midpoint = Midpoint
+develop-vignette-roundness = Roundness
+develop-vignette-feather = Feather
+develop-vignette-hint = Midpoint: distance from the center. Roundness: left is a rectangle, right a circle. Feather: how soft the edge is.
+develop-grain-amount = Amount
+develop-grain-size = Size
+develop-grain-roughness = Roughness
+develop-grain-hint = Zoom to 100% to judge it. Small pictures show less of it.
+develop-color-vibrance = Vibrance
+develop-color-saturation = Saturation
+develop-slider-reset-hint = Double-click to reset
+
+# Color tools: the color mixer, color grading, and black and white.
+# { $color } is a stable select key of a mixer color, not display text.
+develop-mixer-color-name = { $color ->
+    [red] Red
+    [orange] Orange
+    [yellow] Yellow
+    [green] Green
+    [aqua] Aqua
+    [blue] Blue
+    [purple] Purple
+   *[magenta] Magenta
+}
+develop-pick-from-photo = Pick from photo
+develop-mixer-pick-hint = Click on a color in the photo to choose it here
+develop-mixer-hue = Hue
+# { $before } and { $after } are stable select keys of the neighboring mixer
+# colors. English lowercases the color names here, unlike the standalone labels.
+develop-mixer-hue-hint = Left: more { $before ->
+    [red] red
+    [orange] orange
+    [yellow] yellow
+    [green] green
+    [aqua] aqua
+    [blue] blue
+    [purple] purple
+   *[magenta] magenta
+}. Right: more { $after ->
+    [red] red
+    [orange] orange
+    [yellow] yellow
+    [green] green
+    [aqua] aqua
+    [blue] blue
+    [purple] purple
+   *[magenta] magenta
+}.
+develop-mixer-saturation = Saturation
+develop-mixer-luminance = Luminance
+# { $tone } is a stable select key of a grading tone, not display text.
+develop-tone-name = { $tone ->
+    [shadows] Shadows
+    [midtones] Midtones
+   *[highlights] Highlights
+}
+develop-grading-wheel-hint = Drag in the wheel to add a color. Double-click removes it
+develop-grading-hue = Hue
+develop-grading-saturation = Saturation
+develop-grading-luminance = Luminance
+develop-grading-blending = Blending
+develop-grading-balance = Balance
+develop-grading-hint = Blending: how far the tones overlap. Balance: left counts more tones as shadows, right as highlights.
+develop-bw-remove-color = Remove color
+develop-bw-remove-color-hint = Color grading still works, for example for sepia
+develop-bw-filter = Filter
+# { $filter } is a stable select key of a black-and-white filter, not display
+# text. { $name } is the raw filter name, shown verbatim by the `other` branch
+# so an unknown value is never mislabeled as a known filter.
+develop-bw-filter-name = { $filter ->
+    [none] None
+    [yellow] Yellow
+    [orange] Orange
+    [red] Red
+    [green] Green
+    [blue] Blue
+   *[other] { $name }
+}
+develop-bw-filter-custom = Custom
+develop-bw-filter-hint = Like a colored filter in front of the lens
+
+# Hue-range wheel for masks. The degree unit and the color readout are raw.
+develop-hue-pick-hint = Click on a color in the photo to move the range there
+develop-hue-wheel-hint = Drag the range to other colors, its sides to make it wider, and its curves to choose how saturated the colors are.{ "\u000A" }Gray is in the middle. Click outside to move the range there
+develop-hue-hue = Hue
+develop-hue-width = Width
+develop-hue-least-saturated = Least saturated
+develop-hue-most-saturated = Most saturated
+develop-hue-smoothness = Smoothness
+develop-error-hue-pick = Failed to pick a color: { $technical-details }
+develop-status-hue-gray = This is gray. Click on something with a color
+
+# Grey picker for the white balance. The RGB percent readout is a raw technical
+# value and stays verbatim.
+develop-error-grey-pick = Failed to pick white balance: { $technical-details }
+develop-status-grey-too-dark = Too dark to see a color there. Click on a brighter gray
+develop-status-grey-too-bright = Too bright there, so its color is lost. Click on a darker gray
+develop-status-grey-out-of-range = This color is too strong to become gray. The white balance is at its limit
+develop-status-grey-set = White balance set
+develop-grey-hint-too-dark = Too dark
+develop-grey-hint-too-bright = Too bright
+develop-grey-hint-gray = Gray already
+develop-grey-hint-colorful = Too colorful
+develop-grey-hint-click = Click to make gray
+
+# Histogram. The style choices reuse histogram-brightness and the raw RGB token.
+develop-histogram-hint = Click to switch between colors and brightness
+# { $stops } is the raw number of stops above white.
+develop-histogram-hint-hdr = Click to switch between colors and brightness{ "\u000A" }Right of the bright line: highlights brighter than white, up to { $stops ->
+    [one] { $stops } stop
+   *[other] { $stops } stops
+}
+# { $kind } is a stable select key (shadows/highlights); { $percent } is the raw
+# formatted percentage or dash.
+develop-histogram-clipping = { $kind ->
+    [shadows] Shadows
+   *[highlights] Highlights
+} { $percent }
+develop-histogram-clipping-shadows-hint = Shadows: part of the photo with lost detail in at least one color channel
+develop-histogram-clipping-highlights-hint = Highlights: part of the photo with lost detail in at least one color channel
+develop-histogram-clipping-highlights-hdr-hint = Highlights: part of the photo that is brighter than this screen can show
+
+# AI noise removal. The raw fallback problem text goes only through
+# technical-details in the localized wrapper.
+develop-denoise-toggle = AI noise removal
+develop-denoise-toggle-hint = For photos taken with little light. A neural network on this computer removes the noise and keeps the details. The photo is not sent anywhere
+develop-denoise-amount = Amount
+# { $percent } is the raw formatted progress percentage.
+develop-denoise-progress = Removing noise… { $percent }%
+develop-error-denoise = Failed to remove the noise: { $technical-details }
+develop-status-denoise-fallback = Removed noise without the graphics card, which is slower ({ $technical-details })
+
+# Dodge and burn choices. The stored layer names are raw persisted values and
+# are never localized; only the choice labels are.
+develop-dodge-burn-title = Dodge and burn
+# { $change } is a stable select key (dodge/burn), not display text.
+develop-dodge-burn-change = { $change ->
+    [dodge] Dodge
+   *[burn] Burn
+}
+develop-dodge-burn-dodge-hint = Make parts of the photo lighter
+develop-dodge-burn-burn-hint = Make parts of the photo darker
+develop-dodge-burn-change-label = Change
+# { $tones } is a stable select key of the reacting brightness range.
+develop-dodge-burn-tones = { $tones ->
+    [all] All tones
+    [shadows] Shadows
+    [midtones] Midtones
+   *[highlights] Highlights
+}
+develop-dodge-burn-tones-hint = Which parts react, by their brightness in the unedited photo
+develop-dodge-burn-hint = Paint over a place again to make it stronger. Alt removes some of it.
+
+# Color chart camera profiles. The editable default profile name and the made
+# profile's name are raw persisted values and stay verbatim. Unknown chart
+# diagnostics appear only as technical details.
+develop-chart-new-profile = New profile from a color chart…
+develop-chart-new-profile-hint = Make a profile for your camera from a photo of a color chart with 24 patches, such as the Calibrite ColorChecker Passport Photo 2
+develop-chart-not-found = No color chart was found. Move the corners to its patches
+develop-error-chart-search = Failed to look for a color chart: { $technical-details }
+develop-chart-title = Profile from a color chart
+develop-chart-searching = Looking for the chart…
+# { $before } and { $after } are the raw formatted average color differences.
+develop-chart-difference = Average color difference in this photo: { $before } without and { $after } with the profile
+develop-chart-difference-hint = Measured on the 24 patches with the white balance corrected (CIEDE2000). About 1 is hardly visible
+# { $best } is the raw formatted achievable difference.
+develop-chart-cast-warning = ⚠ The white balance of the camera does not fit to this light. If you set it in the camera and take the photos again, the difference can be { $best }
+# { $kind } is a stable select key of the chart problem, not display text. The
+# four domain branches keep the exact warning messages; `other` is for
+# unstructured errors and shows the raw diagnostic as technical details.
+develop-chart-problem = { $kind ->
+    [not-found] ⚠ The chart is not in this place. Move the corners to those of the 24 color patches
+    [too-bright] ⚠ The white patch is too bright to be measured. Take the photo with less exposure
+    [too-dark] ⚠ The chart is too dark. Take the photo with more exposure
+    [unusable] ⚠ No profile fits to these colors. Take the photo in even light without reflections
+   *[other] ⚠ { $technical-details }
+}
+develop-chart-move-corners = Move the corners to those of the 24 color patches
+develop-chart-name = Name
+develop-chart-set-wb = Set the white balance
+develop-chart-set-wb-hint = Makes the gray patches gray in this photo
+develop-chart-set-exposure = Set the exposure
+develop-chart-set-exposure-hint = Gives the gray patches the light that they reflect, 18% for middle gray
+develop-chart-make-profile = Make profile
+develop-chart-find-again = Find again
+# { $name } is the raw made-profile name.
+develop-chart-profile-made = Made the profile “{ $name }”. You can copy it to the other photos in this light
+# { $kind } is a stable select key of the chart problem, not display text. The
+# four domain branches keep "Failed to make the profile: <problem>" exactly;
+# `other` shows the raw diagnostic as technical details. This is the status-bar
+# operation error, distinct from the canvas warning develop-chart-problem.
+develop-error-chart-profile = { $kind ->
+    [not-found] Failed to make the profile: The chart is not in this place. Move the corners to those of the 24 color patches
+    [too-bright] Failed to make the profile: The white patch is too bright to be measured. Take the photo with less exposure
+    [too-dark] Failed to make the profile: The chart is too dark. Take the photo with more exposure
+    [unusable] Failed to make the profile: No profile fits to these colors. Take the photo in even light without reflections
+   *[other] Failed to make the profile: { $technical-details }
+}
+# Raw fallback when a non-chart ServiceError has no shared structured mapping.
+develop-error-chart-profile-fallback = Failed to make the profile: { $technical-details }

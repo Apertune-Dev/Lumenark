@@ -9,6 +9,7 @@ use crate::app::LumenarkApp;
 use crate::develop::color_tools::wheel_mesh;
 use crate::develop::layers_panel::slider;
 use crate::develop::mask_tools::CanvasTool;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 
 /// Largest diameter, in points.
 const LARGEST: f32 = 190.0;
@@ -170,7 +171,7 @@ impl HueRange {
     }
 
     /// Show the wheel, and scroll to it when `is_active` becomes true.
-    fn ui_wheel(&mut self, ui: &mut egui::Ui, is_active: bool) {
+    fn ui_wheel(&mut self, ui: &mut egui::Ui, localization: &Localizer, is_active: bool) {
         let size = Vec2::splat(ui.available_width().min(LARGEST));
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let radius = rect.width() / 2.0 - HANDLE - 1.0;
@@ -229,11 +230,7 @@ impl HueRange {
             });
         }
         self.paint(&ui.painter_at(rect), center, radius, active);
-        response.on_hover_text(
-            "Drag the range to other colors, its sides to make it wider, and its curves to choose \
-             how saturated the colors are.\nGray is in the middle. Click outside to move the range \
-             there",
-        );
+        response.on_hover_text(localization.text(MessageId::DevelopHueWheelHint));
     }
 
     fn paint(&self, painter: &egui::Painter, center: Pos2, radius: f32, active: Option<Part>) {
@@ -316,15 +313,19 @@ fn place(hue: f32, saturation: f32) -> Vec2 {
 impl LumenarkApp {
     /// Render the settings of a range in the color wheel.
     pub(crate) fn ui_hue_range(&mut self, ui: &mut egui::Ui, layer: LayerId, shape: &MaskShape) {
+        let localization = self.localization.clone();
         let Some(range) = HueRange::of(shape) else {
             return;
         };
         let mut changed = range;
         let is_picking = self.mask_tools.tool == CanvasTool::PickHue;
-        changed.ui_wheel(ui, is_picking);
+        changed.ui_wheel(ui, &localization, is_picking);
         if ui
-            .selectable_label(is_picking, "Pick from photo")
-            .on_hover_text("Click on a color in the photo to move the range there")
+            .selectable_label(
+                is_picking,
+                localization.text(MessageId::DevelopPickFromPhoto),
+            )
+            .on_hover_text(localization.text(MessageId::DevelopHuePickHint))
             .clicked()
         {
             self.mask_tools.tool = if is_picking {
@@ -333,19 +334,43 @@ impl LumenarkApp {
                 CanvasTool::PickHue
             };
         }
-        degrees(ui, "Hue", &mut changed.hue, 0.0);
-        degrees(ui, "Width", &mut changed.width, MIN_WIDTH);
+        // The degree unit stays raw; the shared layers_panel slider takes the
+        // already-localized label.
+        degrees(
+            ui,
+            &localization.text(MessageId::DevelopHueHue),
+            &mut changed.hue,
+            0.0,
+        );
+        degrees(
+            ui,
+            &localization.text(MessageId::DevelopHueWidth),
+            &mut changed.width,
+            MIN_WIDTH,
+        );
         let [least, most] = &mut changed.saturation;
-        if let Some(value) = moved_part(ui, "Least saturated", *least) {
+        if let Some(value) = moved_part(
+            ui,
+            &localization.text(MessageId::DevelopHueLeastSaturated),
+            *least,
+        ) {
             // The slider that moved pushes the other one along.
             *least = value.min(1.0 - MIN_SATURATION);
             *most = most.max(*least + MIN_SATURATION).min(1.0);
         }
-        if let Some(value) = moved_part(ui, "Most saturated", *most) {
+        if let Some(value) = moved_part(
+            ui,
+            &localization.text(MessageId::DevelopHueMostSaturated),
+            *most,
+        ) {
             *most = value.max(MIN_SATURATION);
             *least = least.min(*most - MIN_SATURATION).max(0.0);
         }
-        if let Some(value) = moved_part(ui, "Smoothness", changed.smoothness) {
+        if let Some(value) = moved_part(
+            ui,
+            &localization.text(MessageId::DevelopHueSmoothness),
+            changed.smoothness,
+        ) {
             changed.smoothness = value;
         }
         if changed != range {
@@ -360,7 +385,7 @@ impl LumenarkApp {
         let color = match session.range_color_at(position) {
             Ok(color) => color,
             Err(e) => {
-                self.show_error("Failed to pick a color", &e);
+                self.show_service_error(MessageId::DevelopErrorHuePick, &e);
                 return;
             }
         };
@@ -372,7 +397,7 @@ impl LumenarkApp {
         });
         let range = edited.map_or(HueRange::DEFAULT, |(_, range)| range);
         let Some(range) = range.moved_to(color) else {
-            self.show_status("This is gray. Click on something with a color");
+            self.show_message(MessageId::DevelopStatusHueGray, &MessageArgs::new());
             return;
         };
         match edited {
