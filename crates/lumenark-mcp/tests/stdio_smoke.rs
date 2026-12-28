@@ -8,8 +8,9 @@ use std::process::{Child, Command, Stdio};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::{Rgba, RgbaImage};
+use lumenark_catalog::CatalogError;
 use lumenark_core::{CameraInfo, EditGraph, ImageFormat, ImageId, ImageRef, compute_file_hash};
-use lumenark_services::{DevelopPreset, Library, PresetStore, read_edits};
+use lumenark_services::{DevelopPreset, Library, PresetStore, ServiceError, read_edits};
 use serde_json::{Value, json};
 
 /// Create a file-based catalog with two photos and one folder. Returns one image ID.
@@ -1065,9 +1066,12 @@ fn test_simultaneous_changes_do_not_fail() {
             };
             graph.base.light.contrast = f32::from(step);
             history.finish_step(&graph);
-            if history.save(&app, id, &graph).is_err() {
+            // The assistant can be faster again before the next try.
+            while let Err(e) = history.save(&app, id, &graph) {
+                let ServiceError::Catalog(CatalogError::EditedElsewhere) = e else {
+                    panic!("{e}");
+                };
                 history.continue_after_others(&app, id, &graph).unwrap();
-                history.save(&app, id, &graph).unwrap();
             }
         }
         app
