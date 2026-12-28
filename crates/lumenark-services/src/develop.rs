@@ -2,7 +2,7 @@
 //!
 //! [`session`] is the photo that is open in a window, with its [`history`]. [`layers`], [`repairs`],
 //! and [`upright`] change it, and [`preset`], [`layer_template`], and [`edit_copy`] use edits for
-//! other photos. [`commands`] does the same without a window, for the MCP server. New RAW photos
+//! other photos. [`photo_merge`] makes a new photo from several. [`commands`] does the same without a window, for the MCP server. New RAW photos
 //! begin with [`starting_detail`] and [`starting_lens`]. Pixels are calculated in `lumenark-image`.
 
 mod color_chart;
@@ -14,6 +14,7 @@ mod layers;
 mod mask_moves;
 mod pen_pressure;
 mod people;
+mod photo_merge;
 pub(crate) mod preset;
 mod repair_search;
 mod repairs;
@@ -50,6 +51,7 @@ pub use layers::{
 };
 pub use pen_pressure::{PenFactors, PenSettings, PressureUse};
 pub use people::{FoundPeople, PeopleSearch, Retouch};
+pub use photo_merge::{MergeProgress, MergedPhoto, merge_photos_to_hdr};
 pub use preset::{CopiedAdjustments, DevelopPreset, rename_develop_preset};
 pub use repair_search::{
     CopiedRepairs, FoundRepairs, RepairCopy, RepairCopyJob, RepairCopyReport, RepairSearch,

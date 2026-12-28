@@ -247,6 +247,7 @@ impl LibraryView {
                 if ui.button("Export…").clicked() {
                     *action = Some(PhotoAction::Export);
                 }
+                self.ui_merge_action(ui, &ids, action);
                 ui.menu_button("Edits", |ui| self.ui_edit_actions(ui, action));
             }
             ui.menu_button("Folders", |ui| self.ui_folder_choice(ui, &ids, action));

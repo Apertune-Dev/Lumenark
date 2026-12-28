@@ -61,6 +61,7 @@ change something that it covers, because it also has the reasons and what was tr
 | [017](017-mtp-rs-for-import-by-usb.md) | `mtp-rs` imports from USB cameras. Only `usb_camera.rs` knows it |
 | [028](028-the-jpeg-of-a-raw-photo-is-a-companion-file.md) | The JPEG of a RAW photo has no entry of its own in the catalog |
 | [029](029-look-into-watched-folders-regularly.md) | Watched folders are listed every second, without notifications of the system |
+| [058](058-merged-photos-are-dng-files-with-the-light-of-the-camera.md) | Merged photos are new DNG files with the colors of the sensor, next to the originals. Only RAW photos can be merged to HDR |
 | [030](030-load-libgphoto2-for-tethering-but-not-on-windows.md) | libgphoto2 for tethering is loaded when needed, and missing on Windows. Only `lumenark-tether` knows it |
 | [041](041-videos-are-in-the-library-but-other-programs-play-them.md) | Videos are entries of the library. The app does not decode or play them |
 | [043](043-pens-are-read-next-to-the-window-library.md) | `lumenark-pen` reads pens on Wayland, next to `winit` |

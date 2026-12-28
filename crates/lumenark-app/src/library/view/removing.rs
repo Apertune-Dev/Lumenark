@@ -103,6 +103,7 @@ impl LumenarkApp {
             || self.next_photos.is_running()
             || self.compare_loading
             || self.similar.is_running()
+            || self.merge.is_running()
             || self.library.thumbnails.is_running();
         let is_busy = self.import.is_running()
             || self.watch.is_running()

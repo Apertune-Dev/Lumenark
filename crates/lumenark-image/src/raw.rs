@@ -69,6 +69,40 @@ fn decode_raw_impl(
     })
 }
 
+/// A developed RAW photo with what is needed to go back to the light on the sensor.
+pub(crate) struct SensorPhoto {
+    /// As from [`decode_raw`].
+    pub image: LinearImage,
+    pub camera: CameraResponse,
+    /// By how many stops the image is brighter than the sensor measured.
+    pub exposure: f32,
+    pub metadata: Metadata,
+}
+
+/// Develop a RAW file for merging it with others. Fails if only a preview can be decoded, or if the sensor does not see
+/// red, green, and blue.
+pub(crate) fn decode_for_merging(path: &Path) -> Result<SensorPhoto, ImageError> {
+    with_file(path, |raw| {
+        let unknown = "The colors of this camera are not known";
+        let (image, look) = develop(raw, false).map_err(|e| e.to_string())?;
+        let camera = CameraResponse::new(raw.frame_info(), None)
+            .filter(|camera| camera.from_xyz.is_some())
+            .ok_or(unknown)?;
+        look.ok_or(unknown)?;
+        let exposure = raw.tone_exposure() as f32;
+        let metadata = Metadata::new(
+            raw.exif_bytes().map(<[u8]>::to_vec),
+            crate::metadata::Orientation::new(exif_number(raw.metadata().orientation)),
+        );
+        Ok(SensorPhoto {
+            image,
+            camera,
+            exposure,
+            metadata,
+        })
+    })
+}
+
 /// Which camera profiles a RAW photo can use, apart from those that always work.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileSupport {

@@ -14,7 +14,7 @@ use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_image::ChartArea;
 use lumenark_services::{
     BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, FileSearchReport, FoundPeople,
-    FoundRepairs, ImportSource, LoadedImportJobs, LoadedPhoto, PlacedLayers, Plugin,
+    FoundRepairs, ImportSource, LoadedImportJobs, LoadedPhoto, MergedPhoto, PlacedLayers, Plugin,
     RepairCopyReport, RestoreReport, SavedKey, SavedSidecars, ServiceError, SidecarReport,
     StoredImportJob, TemplateReport,
 };
@@ -68,6 +68,8 @@ pub enum TaskResult {
     FilesFound(Result<FileSearchReport, TaskError>),
     /// Similar photos of the library.
     SimilarFound(Result<SimilarSearch, TaskError>),
+    /// A new photo from several.
+    Merged(Result<MergedPhoto, TaskError>),
     /// A new backup of the catalog.
     BackedUp(Result<BackupFile, TaskError>),
     BackedUpBeforeUpdate(Result<Option<BackupFile>, TaskError>),

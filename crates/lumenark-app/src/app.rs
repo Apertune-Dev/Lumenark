@@ -50,6 +50,7 @@ use crate::export::publishing::Galleries;
 use crate::import::Import;
 use crate::import::watch::Watch;
 use crate::library::description_editor::DescriptionReader;
+use crate::library::merge_window::PhotoMerge;
 use crate::library::missing_files::MissingFiles;
 use crate::library::sidecar_writer::SidecarWriter;
 use crate::library::similar_photos::SimilarPhotos;
@@ -109,6 +110,7 @@ pub struct LumenarkApp {
     pub(crate) assistants: Assistants,
     pub(crate) missing_files: MissingFiles,
     pub(crate) similar: SimilarPhotos,
+    pub(crate) merge: PhotoMerge,
     pub(crate) description_reader: DescriptionReader,
     /// The image being edited.
     pub(crate) session: Option<ImageSession>,
@@ -269,6 +271,7 @@ impl LumenarkApp {
             assistants: Assistants::default(),
             missing_files: MissingFiles::default(),
             similar: SimilarPhotos::default(),
+            merge: PhotoMerge::default(),
             description_reader: DescriptionReader::default(),
             session: None,
             unsaved_edits: false,
@@ -435,6 +438,7 @@ impl LumenarkApp {
                 TaskResult::ImportJobs(result) => self.show_import_jobs(result),
                 TaskResult::FilesChecked(result) => self.finish_checking_files(result),
                 TaskResult::SimilarFound(result) => self.finish_finding_similar(result),
+                TaskResult::Merged(result) => self.finish_merging(result),
                 TaskResult::FilesFound(result) => self.finish_finding_files(ctx, result),
                 TaskResult::BackedUp(result) => self.finish_backup(ctx, result),
                 TaskResult::BackedUpBeforeUpdate(result) => {
@@ -933,6 +937,7 @@ impl LumenarkApp {
                 self.ui_watch_status(ui);
                 self.ui_search_progress(ui);
                 self.ui_similar_status(ui);
+                self.ui_merge_status(ui);
                 self.ui_keyword_progress(ui);
                 self.ui_export_status(ui);
                 self.ui_publish_status(ui);
@@ -1037,6 +1042,7 @@ impl eframe::App for LumenarkApp {
         self.ui_pair_question(ctx);
         self.ui_description_question(ctx);
         self.ui_time_dialog(ctx);
+        self.ui_merge_dialog(ctx);
         self.ui_template_dialog(ctx);
         self.ui_preset_window(ctx);
         self.ui_reset_photos(ctx);
@@ -1089,6 +1095,7 @@ impl eframe::App for LumenarkApp {
         }
         self.missing_files.cancel();
         self.similar.cancel();
+        self.merge.cancel();
         if let Some(search) = &self.keyword_search {
             search.cancel();
         }

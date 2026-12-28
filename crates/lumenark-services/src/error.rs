@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::metadata::xmp::XmpError;
 use lumenark_catalog::CatalogError;
 use lumenark_core::{LayerId, MissingCodec};
-use lumenark_image::ImageError;
+use lumenark_image::{ImageError, MergeError};
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -16,6 +16,12 @@ pub enum ServiceError {
     /// Received photos are only deleted after the access has ended.
     #[error("The project is still shared")]
     StillShared,
+
+    #[error(transparent)]
+    Merge(Box<MergeError>),
+
+    #[error("The merged photo is saved, but could not be added to the library: {reason} ({path})")]
+    MergedNotAdded { path: PathBuf, reason: String },
 
     #[error(transparent)]
     Catalog(#[from] CatalogError),
@@ -243,6 +249,12 @@ pub enum ServiceError {
 
     #[error("The comment changed after it was loaded: {0}. Reload the thread and try again")]
     CommentConflict(String),
+}
+
+impl From<MergeError> for ServiceError {
+    fn from(error: MergeError) -> Self {
+        Self::Merge(Box::new(error))
+    }
 }
 
 impl ServiceError {

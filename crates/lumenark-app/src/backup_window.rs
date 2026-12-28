@@ -598,6 +598,7 @@ impl LumenarkApp {
             && !self.sidecars.is_running()
             && !self.missing_files.is_running()
             && !self.similar.is_running()
+            && !self.merge.is_running()
             && !self.description_reader.is_running()
             && !self.backup_window.is_backing_up;
         let mut is_open = true;
