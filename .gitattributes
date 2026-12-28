@@ -1,3 +1,6 @@
+# Packages must contain exactly these bytes, so git must not change the line endings on Windows.
+/LICENSE -text
+
 # The generated NOTICE preserves upstream license bytes, including CRLF line
 # endings, trailing spaces, and its final blank line. Do not normalize it.
-/NOTICE whitespace=cr-at-eol,-trailing-space,-space-before-tab,-tab-in-indent,-blank-at-eof,-blank-at-eol
+/NOTICE -text whitespace=cr-at-eol,-trailing-space,-space-before-tab,-tab-in-indent,-blank-at-eof,-blank-at-eol

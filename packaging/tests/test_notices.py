@@ -2,6 +2,7 @@
 import copy
 import io
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -683,6 +684,24 @@ class InstallerCustomizeTestCase(unittest.TestCase):
         with self.assertRaises(installer_customize.CustomizeError):
             installer_customize.source_prefix(archive)
 
+
+class CheckoutTestCase(unittest.TestCase):
+    def test_windows_checkout_keeps_notice_bytes(self) -> None:
+        repository = Path(__file__).resolve().parents[2]
+        git = ["git", "-c", "safe.directory=*", "-C", str(repository)]
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(
+                [
+                    *git, "-c", "core.autocrlf=true", "checkout-index",
+                    f"--prefix={directory}/", "LICENSE", "NOTICE",
+                ],
+                check=True,
+            )
+            for name in ("LICENSE", "NOTICE"):
+                stored = subprocess.run(
+                    [*git, "show", f":{name}"], check=True, capture_output=True
+                ).stdout
+                self.assertEqual((Path(directory) / name).read_bytes(), stored, name)
 
 
 if __name__ == "__main__":
