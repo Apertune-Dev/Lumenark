@@ -208,6 +208,11 @@ cancellation support, and persistence across application restarts.
 - **WHEN** the application restarts during a large import
 - **THEN** the import queue SHALL persist and offer to resume on next launch
 
+#### Scenario: Work during a large import
+- **WHEN** a user works in the app while thousands of photos are imported
+- **THEN** reading the catalog SHALL NOT wait for the import, or fail because of it
+- **THEN** the library SHALL show the new photos without stopping the window while it reads them
+
 ### Requirement: Non-Destructive Guarantee
 
 Import SHALL NEVER modify the content of image files. Files SHALL be referenced

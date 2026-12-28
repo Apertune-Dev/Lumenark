@@ -35,8 +35,8 @@ pub use audit::{
     bounded_audit_text,
 };
 pub use backup::{
-    ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, needs_update,
-    replace_catalog,
+    ExtraFile, check_catalog, copy_catalog, extra_files, image_count, is_intact, last_change,
+    needs_update, replace_catalog,
 };
 pub use comments::CommentMergeReport;
 pub use companions::Companion;

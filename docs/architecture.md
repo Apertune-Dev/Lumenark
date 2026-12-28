@@ -177,7 +177,8 @@ users. Both show the same data.
 ### 3. Catalog storage
 
 - **SQLite** (via `rusqlite`) as the catalog database. Single-file,
-  portable, battle-tested, and handles millions of rows.
+  portable, battle-tested, and handles millions of rows. A write-ahead log lets the
+  window read while an import or a sync writes (ADR-059).
 - Schema versioned with migrations. Catalog file is self-contained and
   backed up as a unit.
 - **XMP sidecars** written alongside originals for portability (opt-in

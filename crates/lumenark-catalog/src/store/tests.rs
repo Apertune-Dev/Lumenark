@@ -865,3 +865,34 @@ fn test_no_previous_catalog_creates_a_new_one() {
     let catalog = Catalog::open_or_copy(&path, &dir.path().join("none.apcat")).unwrap();
     assert!(catalog.list_images().unwrap().is_empty());
 }
+
+#[test]
+fn test_reading_does_not_wait_for_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.lumcat");
+    // Like a catalog of an older version of the app.
+    drop(Catalog::create(&path).unwrap());
+    let old = Connection::open(&path).unwrap();
+    old.pragma_update(None, "journal_mode", "delete").unwrap();
+    drop(old);
+
+    let window = Catalog::open(&path).unwrap();
+    let import = Catalog::open(&path).unwrap();
+    // Fail at once instead of waiting.
+    window.conn.busy_timeout(Duration::ZERO).unwrap();
+    let version = window.version_of_others().unwrap();
+    // Not even while everything is locked, as when data is written to the disk.
+    let tx = Transaction::new_unchecked(&import.conn, TransactionBehavior::Exclusive).unwrap();
+    import.insert_image(&make_test_image("new.jpg")).unwrap();
+    assert_eq!(window.count().unwrap(), 0);
+    assert!(window.shared_projects().unwrap().is_empty());
+    tx.commit().unwrap();
+    assert_eq!(window.count().unwrap(), 1);
+    assert_ne!(window.version_of_others().unwrap(), version);
+
+    // Changes by others are not its own.
+    let own = window.own_version();
+    window.insert_image(&make_test_image("own.jpg")).unwrap();
+    assert_ne!(window.own_version(), own);
+    assert_eq!(import.count().unwrap(), 2);
+}

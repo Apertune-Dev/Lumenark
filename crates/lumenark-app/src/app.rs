@@ -440,6 +440,7 @@ impl LumenarkApp {
                 TaskResult::Exported(result) => self.finish_export(result),
                 TaskResult::ImportStopped(result) => self.finish_import_job(ctx, result),
                 TaskResult::ImportJobs(result) => self.show_import_jobs(result),
+                TaskResult::LibraryRead(result) => self.finish_reading_library(result),
                 TaskResult::FilesChecked(result) => self.finish_checking_files(result),
                 TaskResult::SimilarFound(result) => self.finish_finding_similar(result),
                 TaskResult::Merged(result) => self.finish_merging(result),

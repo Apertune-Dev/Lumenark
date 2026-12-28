@@ -10,7 +10,7 @@ use lumenark_core::{
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::backup::copy_catalog;
 use crate::error::CatalogError;
@@ -130,6 +130,11 @@ impl Catalog {
     pub fn version_of_others(&self) -> Result<i64, CatalogError> {
         let version = "PRAGMA data_version";
         Ok(self.conn.query_row(version, [], |row| row.get(0))?)
+    }
+
+    /// A number that is different after this connection changed something.
+    pub fn own_version(&self) -> u64 {
+        self.conn.total_changes()
     }
 
     /// Fail if a newer version of the app has changed the structure of the catalog since it was
@@ -817,5 +822,25 @@ fn open_connection(path: &Path) -> Result<Connection, CatalogError> {
 
     let conn = Connection::open(path)?;
     conn.busy_timeout(TIMEOUT)?;
+    use_write_ahead_log(&conn);
     Ok(conn)
+}
+
+/// Let others read while something is written (ADR-059). Otherwise, the window would wait for
+/// every photo of an import, and fail to read when it waits too long.
+///
+/// The catalog keeps this setting. It works without it, for example on a drive that does not
+/// support it, or until nothing else uses the catalog.
+fn use_write_ahead_log(conn: &Connection) {
+    let is_used = |mode: &String| mode.eq_ignore_ascii_case("wal");
+    let mode = conn.pragma_query_value(None, "journal_mode", |row| row.get(0));
+    if mode.is_ok_and(|mode| is_used(&mode)) {
+        return;
+    }
+    // Returns the mode that is used from now on.
+    match conn.pragma_update_and_check(None, "journal_mode", "wal", |row| row.get(0)) {
+        Ok(mode) if is_used(&mode) => {}
+        Ok(_) => warn!("The catalog does not support a write-ahead log"),
+        Err(e) => warn!(error = %e, "Failed to use a write-ahead log"),
+    }
 }
