@@ -1980,6 +1980,116 @@ define_messages! {
     DevelopErrorNothingSelected => "develop-error-nothing-selected" [TECHNICAL_DETAILS],
     DevelopErrorNothingChanged => "develop-error-nothing-changed" [TECHNICAL_DETAILS],
     DevelopErrorMaskMove => "develop-error-mask-move" [TECHNICAL_DETAILS],
+
+    // The crop tool. Fixed ratio names stay raw numeric readouts in Rust;
+    // only the worded ones come from the catalog.
+    DevelopCropRatioLabel => "develop-crop-ratio-label" [],
+    DevelopCropRatioFree => "develop-crop-ratio-free" [],
+    DevelopCropRatioOriginal => "develop-crop-ratio-original" [],
+    DevelopCropSwap => "develop-crop-swap" [],
+    DevelopCropSwapHint => "develop-crop-swap-hint" [],
+    DevelopCropStraighten => "develop-crop-straighten" [],
+    DevelopCropPerspectiveVertical => "develop-crop-perspective-vertical" [],
+    DevelopCropPerspectiveHorizontal => "develop-crop-perspective-horizontal" [],
+    DevelopCropTurnLeft => "develop-crop-turn-left" [],
+    DevelopCropTurnLeftHint => "develop-crop-turn-left-hint" [],
+    DevelopCropTurnRight => "develop-crop-turn-right" [],
+    DevelopCropTurnRightHint => "develop-crop-turn-right-hint" [],
+    DevelopCropFlip => "develop-crop-flip" [],
+    DevelopCropFlipHint => "develop-crop-flip-hint" [],
+    DevelopCropReset => "develop-crop-reset" [],
+    DevelopCropResetHint => "develop-crop-reset-hint" [],
+    /// Shared by the crop and the repair tool.
+    DevelopDone => "develop-done" [],
+    DevelopCropDoneHint => "develop-crop-done-hint" [],
+    DevelopCropStraightenByLines => "develop-crop-straighten-by-lines" [],
+    /// `upright` is a stable select key ("level"/"vertical"/"full").
+    DevelopCropUprightName => "develop-crop-upright-name" ["upright"],
+    /// `upright` is a stable select key, shared with DevelopCropUprightName.
+    DevelopCropUprightHint => "develop-crop-upright-hint" ["upright"],
+    DevelopCropDrawLines => "develop-crop-draw-lines" [],
+    DevelopCropDrawLinesHint => "develop-crop-draw-lines-hint" [],
+    DevelopCropRemoveLines => "develop-crop-remove-lines" [],
+    DevelopCropRemoveLinesHint => "develop-crop-remove-lines-hint" [],
+    DevelopStatusCropLineTooStrong => "develop-status-crop-line-too-strong" [],
+    DevelopStatusLookingForLines => "develop-status-looking-for-lines" [],
+    DevelopStatusPhotoStraightened => "develop-status-photo-straightened" [],
+
+    // The repair tool. The kind selects use stable keys ("heal"/"clone"/"red-eye").
+    DevelopErrorRepairsPlace => "develop-error-repairs-place" [TECHNICAL_DETAILS],
+    DevelopErrorRepairMove => "develop-error-repair-move" [TECHNICAL_DETAILS],
+    DevelopErrorRepairSourceMove => "develop-error-repair-source-move" [TECHNICAL_DETAILS],
+    DevelopErrorNothingRepaired => "develop-error-nothing-repaired" [TECHNICAL_DETAILS],
+    DevelopErrorRepairDelete => "develop-error-repair-delete" [TECHNICAL_DETAILS],
+    DevelopStatusRepairDeleted => "develop-status-repair-deleted" [],
+    DevelopErrorRepairChange => "develop-error-repair-change" [TECHNICAL_DETAILS],
+    /// `number` is the raw 1-based index of the selected repair, `count` the raw total.
+    DevelopRepairSelected => "develop-repair-selected" ["number", "count"],
+    DevelopRepairNew => "develop-repair-new" [],
+    /// `kind` is a stable select key of a repair kind.
+    DevelopRepairKindName => "develop-repair-kind-name" ["kind"],
+    /// `kind` is a stable select key, shared with DevelopRepairKindName.
+    DevelopRepairKindHint => "develop-repair-kind-hint" ["kind"],
+    DevelopRepairSize => "develop-repair-size" [],
+    DevelopRepairSoftness => "develop-repair-softness" [],
+    DevelopRepairOtherSource => "develop-repair-other-source" [],
+    DevelopRepairOtherSourceHint => "develop-repair-other-source-hint" [],
+    /// Combined with its shortcut by ShortcutHint, like the toolbar hints.
+    DevelopRepairDeleteHint => "develop-repair-delete-hint" [],
+    DevelopRepairDeleteAll => "develop-repair-delete-all" [],
+    DevelopErrorRepairsDelete => "develop-error-repairs-delete" [TECHNICAL_DETAILS],
+    /// `count` is the raw number of deleted repairs.
+    DevelopStatusRepairsDeleted => "develop-status-repairs-deleted" ["count"],
+    DevelopRepairNote => "develop-repair-note" [],
+
+    // The repair search. Result statuses are complete messages with raw numeric
+    // arguments, so a cached status renders again in another catalog.
+    DevelopRepairSearchDust => "develop-repair-search-dust" [],
+    /// Shared by the dust and the blemish sensitivity sliders.
+    DevelopRepairSearchSensitivity => "develop-repair-search-sensitivity" [],
+    DevelopRepairSearchDustHint => "develop-repair-search-dust-hint" [],
+    DevelopRepairSearchFindDust => "develop-repair-search-find-dust" [],
+    DevelopRepairSearchSkin => "develop-repair-search-skin" [],
+    DevelopRepairSearchBlemishesHint => "develop-repair-search-blemishes-hint" [],
+    DevelopRepairSearchFindBlemishes => "develop-repair-search-find-blemishes" [],
+    DevelopRepairSearchEyes => "develop-repair-search-eyes" [],
+    DevelopRepairSearchRedEyesHint => "develop-repair-search-red-eyes-hint" [],
+    DevelopRepairSearchFindRedEyes => "develop-repair-search-find-red-eyes" [],
+    DevelopRepairSearchAll => "develop-repair-search-all" [],
+    DevelopRepairSearchCopy => "develop-repair-search-copy" [],
+    DevelopRepairSearchCopyHint => "develop-repair-search-copy-hint" [],
+    DevelopRepairSearchPaste => "develop-repair-search-paste" [],
+    DevelopRepairSearchPasteHint => "develop-repair-search-paste-hint" [],
+    DevelopStatusLookingForDust => "develop-status-looking-for-dust" [],
+    DevelopStatusLookingForBlemishes => "develop-status-looking-for-blemishes" [],
+    DevelopStatusLookingForRedEyes => "develop-status-looking-for-red-eyes" [],
+    DevelopStatusPastingRepairs => "develop-status-pasting-repairs" [],
+    DevelopStatusNoRepairsToCopy => "develop-status-no-repairs-to-copy" [],
+    /// `count` is the raw number of copied repairs.
+    DevelopStatusRepairsCopied => "develop-status-repairs-copied" ["count"],
+    DevelopErrorRepairsFind => "develop-error-repairs-find" [TECHNICAL_DETAILS],
+    DevelopStatusNoRedEyesFound => "develop-status-no-red-eyes-found" [],
+    /// `outside` is the raw number of found repairs without a source.
+    DevelopStatusNoRedEyesFoundWithOutside => "develop-status-no-red-eyes-found-with-outside" ["outside"],
+    DevelopStatusNothingNewToRepair => "develop-status-nothing-new-to-repair" [],
+    /// `outside` is the raw number of found repairs without a source.
+    DevelopStatusNothingNewToRepairWithOutside => "develop-status-nothing-new-to-repair-with-outside" ["outside"],
+    /// `count` is the raw number of added repairs.
+    DevelopStatusRepairsAdded => "develop-status-repairs-added" ["count"],
+    /// `count` is the raw number of added repairs, `outside` of those without a source.
+    DevelopStatusRepairsAddedWithOutside => "develop-status-repairs-added-with-outside" ["count", "outside"],
+    /// `count` is the raw number of photos to repair.
+    DevelopStatusRepairingPhotos => "develop-status-repairing-photos" ["count"],
+    /// Shared by pasting into the open photo and into library photos.
+    DevelopErrorRepairsPaste => "develop-error-repairs-paste" [TECHNICAL_DETAILS],
+    /// `changed` is the raw number of changed photos.
+    DevelopStatusRepairsPasted => "develop-status-repairs-pasted" ["changed"],
+    /// `changed` is the raw number of changed photos, `outside` of repairs without a source.
+    DevelopStatusRepairsPastedWithOutside => "develop-status-repairs-pasted-with-outside" ["changed", "outside"],
+    /// `changed` is the raw number of changed photos, `failed` of failed photos.
+    DevelopStatusRepairsPastedWithFailed => "develop-status-repairs-pasted-with-failed" ["changed", "failed"],
+    /// All three counts are raw numbers of photos or repairs.
+    DevelopStatusRepairsPastedWithOutsideAndFailed => "develop-status-repairs-pasted-with-outside-and-failed" ["changed", "outside", "failed"],
 }
 
 /// One named argument value of a message request.

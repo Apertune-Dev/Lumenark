@@ -3297,3 +3297,169 @@ develop-error-range-color-pick = Failed to pick a range color: { $technical-deta
 develop-error-nothing-selected = Nothing selected: { $technical-details }
 develop-error-nothing-changed = Nothing changed: { $technical-details }
 develop-error-mask-move = Failed to move the mask: { $technical-details }
+
+# The crop tool. Fixed ratio names are raw numeric readouts in Rust
+# ("{long} : {short}"), so only the worded ones are catalog messages.
+develop-crop-ratio-label = Ratio
+develop-crop-ratio-free = Free
+develop-crop-ratio-original = Original
+develop-crop-swap = Swap
+develop-crop-swap-hint = Swap width and height
+develop-crop-straighten = Straighten
+develop-crop-perspective-vertical = Vertical
+develop-crop-perspective-horizontal = Horizontal
+# The turn buttons keep their icons in the catalog message, so Rust does not
+# assemble the icon and the word from fragments.
+develop-crop-turn-left = ⟲ Left
+develop-crop-turn-left-hint = Turn by 90° counterclockwise
+develop-crop-turn-right = ⟳ Right
+develop-crop-turn-right-hint = Turn by 90° clockwise
+develop-crop-flip = Flip
+develop-crop-flip-hint = Swap left and right
+develop-crop-reset = Reset
+develop-crop-reset-hint = Show the whole photo as it was taken
+# Shared by the crop and the repair tool.
+develop-done = Done
+develop-crop-done-hint = Close the crop tool (Enter)
+develop-crop-straighten-by-lines = Straighten by lines
+# { $upright } is a stable select key ("level"/"vertical"/"full"). The hints
+# are complete messages: the previous ", by lines that are found in it" suffix
+# is part of each branch, not assembled in Rust.
+develop-crop-upright-name = { $upright ->
+    [level] Level
+    [vertical] Vertical
+   *[full] Full
+}
+develop-crop-upright-hint = { $upright ->
+    [level] Only rotate the photo, by lines that are found in it
+    [vertical] Make walls and other vertical lines parallel, by lines that are found in it
+   *[full] Make vertical and horizontal lines parallel, by lines that are found in it
+}
+develop-crop-draw-lines = Draw lines
+# The previous Rust line-continuation literal is byte-identical here.
+develop-crop-draw-lines-hint = Draw along edges that should be vertical or horizontal. One line rotates the photo. Two of a kind also correct the perspective
+develop-crop-remove-lines = Remove lines
+develop-crop-remove-lines-hint = The photo stays as it is
+develop-status-crop-line-too-strong = This line would need a correction that is too strong
+develop-status-looking-for-lines = Looking for lines…
+develop-status-photo-straightened = Photo straightened
+
+# The repair tool.
+develop-error-repairs-place = Failed to place repairs: { $technical-details }
+develop-error-repair-move = Failed to move repair: { $technical-details }
+develop-error-repair-source-move = Failed to move source: { $technical-details }
+develop-error-nothing-repaired = Nothing repaired: { $technical-details }
+develop-error-repair-delete = Failed to delete repair: { $technical-details }
+develop-status-repair-deleted = Deleted repair
+develop-error-repair-change = Failed to change repair: { $technical-details }
+# { $number } is the raw 1-based index of the selected repair, { $count } the
+# raw total number of repairs.
+develop-repair-selected = Repair { $number } of { $count }
+develop-repair-new = New repairs
+# { $kind } is a stable select key ("heal"/"clone"/"red-eye").
+develop-repair-kind-name = { $kind ->
+    [heal] Heal
+    [clone] Clone
+   *[red-eye] Red eye
+}
+develop-repair-kind-hint = { $kind ->
+    [heal] Use the structure of another part, with the color and brightness around the spot
+    [clone] Copy another part as it is
+   *[red-eye] Make a red pupil dark. Everything else in the circle stays
+}
+develop-repair-size = Size
+develop-repair-softness = Softness
+develop-repair-other-source = Other source
+develop-repair-other-source-hint = Use another part of the photo. You can also drag the white circle
+# Combined with its shortcut by shortcut-hint, like the toolbar hints.
+develop-repair-delete-hint = Delete this repair
+develop-repair-delete-all = Delete all
+develop-error-repairs-delete = Failed to delete repairs: { $technical-details }
+# { $count } is the raw number of deleted repairs. The previous English used
+# the plural for every count, also for one; that output stays byte-identical.
+develop-status-repairs-deleted = Deleted { $count } repairs
+develop-repair-note = Repairs change the photo below all layers and adjustments.
+
+# The repair search.
+develop-repair-search-dust = Dust
+develop-repair-search-sensitivity = Sensitivity
+develop-repair-search-dust-hint = Repair small dark spots on smooth areas, for example in the sky
+develop-repair-search-find-dust = Find dust
+develop-repair-search-skin = Skin
+# The previous Rust line-continuation literal is byte-identical here.
+develop-repair-search-blemishes-hint = Repair pimples and small spots on faces. Dark moles stay. Click on a circle to change or delete a repair
+develop-repair-search-find-blemishes = Find blemishes
+develop-repair-search-eyes = Eyes
+develop-repair-search-red-eyes-hint = Make pupils dark that are red from a flash. To correct one by hand, choose Red eye above and click on it
+develop-repair-search-find-red-eyes = Find red eyes
+develop-repair-search-all = All repairs
+develop-repair-search-copy = Copy
+develop-repair-search-copy-hint = For other photos with the same dust. To paste into several photos, select them in the Library and right-click one of them
+develop-repair-search-paste = Paste
+develop-repair-search-paste-hint = Repair the same places of the camera sensor in this photo
+develop-status-looking-for-dust = Looking for dust…
+develop-status-looking-for-blemishes = Looking for blemishes…
+develop-status-looking-for-red-eyes = Looking for red eyes…
+develop-status-pasting-repairs = Pasting repairs…
+develop-status-no-repairs-to-copy = Nothing to copy. Red eyes are at another place in other photos
+# { $count } is the raw number of copied repairs.
+develop-status-repairs-copied = { $count ->
+    [one] Copied { $count } repair
+   *[other] Copied { $count } repairs
+}
+develop-error-repairs-find = Failed to find repairs: { $technical-details }
+# The search results are complete messages with raw numeric arguments, so a
+# cached status renders again in another catalog. { $outside } is the raw
+# number of found repairs without a source; the previous English used no noun
+# for it, and that stays byte-identical.
+develop-status-no-red-eyes-found = No red eyes found
+develop-status-no-red-eyes-found-with-outside = No red eyes found. { $outside } did not fit into this photo
+develop-status-nothing-new-to-repair = Nothing new to repair
+develop-status-nothing-new-to-repair-with-outside = Nothing new to repair. { $outside } did not fit into this photo
+develop-status-repairs-added = { $count ->
+    [one] Added { $count } repair
+   *[other] Added { $count } repairs
+}
+develop-status-repairs-added-with-outside = { $count ->
+    [one] Added { $count } repair. { $outside } did not fit into this photo
+   *[other] Added { $count } repairs. { $outside } did not fit into this photo
+}
+# { $count } is the raw number of photos to repair.
+develop-status-repairing-photos = { $count ->
+    [one] Repairing { $count } photo…
+   *[other] Repairing { $count } photos…
+}
+# Shared by pasting into the open photo and into library photos.
+develop-error-repairs-paste = Failed to paste repairs: { $technical-details }
+# The copy report for library photos. { $changed } is the raw number of
+# changed photos, { $outside } of repairs without a source, { $failed } of
+# failed photos. Each combination is a complete message; the previous English
+# assembled them from fragments.
+develop-status-repairs-pasted = { $changed ->
+    [one] Repaired { $changed } photo
+   *[other] Repaired { $changed } photos
+}
+develop-status-repairs-pasted-with-outside = { $changed ->
+    [one] Repaired { $changed } photo
+   *[other] Repaired { $changed } photos
+}. { $outside ->
+    [one] { $outside } repair
+   *[other] { $outside } repairs
+} did not fit
+develop-status-repairs-pasted-with-failed = { $changed ->
+    [one] Repaired { $changed } photo
+   *[other] Repaired { $changed } photos
+}. { $failed ->
+    [one] { $failed } photo
+   *[other] { $failed } photos
+} failed
+develop-status-repairs-pasted-with-outside-and-failed = { $changed ->
+    [one] Repaired { $changed } photo
+   *[other] Repaired { $changed } photos
+}. { $outside ->
+    [one] { $outside } repair
+   *[other] { $outside } repairs
+} did not fit. { $failed ->
+    [one] { $failed } photo
+   *[other] { $failed } photos
+} failed

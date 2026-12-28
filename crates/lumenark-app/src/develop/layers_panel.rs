@@ -237,9 +237,8 @@ impl LumenarkApp {
 
     /// Change the session. Shows an error with `context` if that fails.
     ///
-    /// Raw-context compatibility wrapper, kept for the unmigrated call sites
-    /// in repair_tool.rs and plugin_window.rs. Migrated calls use
-    /// [`Self::edit_localized`].
+    /// Raw-context compatibility wrapper, kept for the unmigrated call site
+    /// in plugin_window.rs. Migrated calls use [`Self::edit_localized`].
     pub(crate) fn edit<T>(
         &mut self,
         context: &str,

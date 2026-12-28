@@ -6,8 +6,9 @@ use eframe::egui::{
 use lumenark_core::{Geometry, Guide, ImageId, Perspective, Upright};
 
 use crate::app::LumenarkApp;
-use crate::develop::adjustments_panel::slider;
+use crate::develop::adjustments_panel::slider_localized;
 use crate::develop::mask_tools::{CanvasTool, draw_line_with_shadow};
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::screens::map::{ScreenMap, rect_within};
 use crate::tasks::{TaskError, TaskResult};
 use crate::theme;
@@ -41,10 +42,12 @@ impl Ratio {
         Self::Fixed(2, 1),
     ];
 
-    fn name(self, is_upright: bool) -> String {
+    /// The display name in the active catalog. Fixed ratios stay raw numeric
+    /// readouts; only the worded ones come from the catalog.
+    fn name(self, localization: &Localizer, is_upright: bool) -> String {
         match self {
-            Self::Free => "Free".to_string(),
-            Self::Original => "Original".to_string(),
+            Self::Free => localization.text(MessageId::DevelopCropRatioFree),
+            Self::Original => localization.text(MessageId::DevelopCropRatioOriginal),
             Self::Fixed(long, short) if is_upright => format!("{short} : {long}"),
             Self::Fixed(long, short) => format!("{long} : {short}"),
         }
@@ -167,6 +170,7 @@ impl CropTool {
     fn ui_settings(
         &mut self,
         ui: &mut egui::Ui,
+        localization: &Localizer,
         geometry: &Geometry,
         photo: [u32; 2],
     ) -> Option<Geometry> {
@@ -183,19 +187,22 @@ impl CropTool {
 
         let previous = (self.ratio, self.is_upright);
         ui.horizontal(|ui| {
-            ui.label("Ratio");
+            ui.label(localization.text(MessageId::DevelopCropRatioLabel));
             egui::ComboBox::from_id_salt("crop ratio")
                 .width(84.0)
-                .selected_text(self.ratio.name(self.is_upright))
+                .selected_text(self.ratio.name(localization, self.is_upright))
                 .show_ui(ui, |ui| {
                     for ratio in Ratio::ALL {
-                        let name = ratio.name(self.is_upright);
+                        let name = ratio.name(localization, self.is_upright);
                         ui.selectable_value(&mut self.ratio, ratio, name);
                     }
                 });
             if ui
-                .add_enabled(self.ratio != Ratio::Free, egui::Button::new("Swap"))
-                .on_hover_text("Swap width and height")
+                .add_enabled(
+                    self.ratio != Ratio::Free,
+                    egui::Button::new(localization.text(MessageId::DevelopCropSwap)),
+                )
+                .on_hover_text(localization.text(MessageId::DevelopCropSwapHint))
                 .clicked()
             {
                 self.is_upright = !self.is_upright;
@@ -208,9 +215,11 @@ impl CropTool {
         }
 
         ui.add_space(4.0);
-        slider(
+        slider_localized(
             ui,
-            "Straighten",
+            localization,
+            MessageId::DevelopCropStraighten,
+            &MessageArgs::new(),
             &mut wanted.angle,
             (Geometry::ANGLE_RANGE, 0.0),
             0.1,
@@ -223,30 +232,60 @@ impl CropTool {
             vertical,
             horizontal,
         } = &mut wanted.perspective;
-        slider(ui, "Vertical", vertical, range.clone(), 1.0, percent);
-        slider(ui, "Horizontal", horizontal, range, 1.0, percent);
+        slider_localized(
+            ui,
+            localization,
+            MessageId::DevelopCropPerspectiveVertical,
+            &MessageArgs::new(),
+            vertical,
+            range.clone(),
+            1.0,
+            percent,
+        );
+        slider_localized(
+            ui,
+            localization,
+            MessageId::DevelopCropPerspectiveHorizontal,
+            &MessageArgs::new(),
+            horizontal,
+            range,
+            1.0,
+            percent,
+        );
 
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             for (name, help, clockwise) in [
-                ("⟲ Left", "Turn by 90° counterclockwise", false),
-                ("⟳ Right", "Turn by 90° clockwise", true),
+                (
+                    MessageId::DevelopCropTurnLeft,
+                    MessageId::DevelopCropTurnLeftHint,
+                    false,
+                ),
+                (
+                    MessageId::DevelopCropTurnRight,
+                    MessageId::DevelopCropTurnRightHint,
+                    true,
+                ),
             ] {
-                if ui.button(name).on_hover_text(help).clicked() {
+                if ui
+                    .button(localization.text(name))
+                    .on_hover_text(localization.text(help))
+                    .clicked()
+                {
                     wanted.turn(clockwise);
                     self.is_upright = !self.is_upright;
                 }
             }
             if ui
-                .button("Flip")
-                .on_hover_text("Swap left and right")
+                .button(localization.text(MessageId::DevelopCropFlip))
+                .on_hover_text(localization.text(MessageId::DevelopCropFlipHint))
                 .clicked()
             {
                 wanted.flip();
             }
             if ui
-                .button("Reset")
-                .on_hover_text("Show the whole photo as it was taken")
+                .button(localization.text(MessageId::DevelopCropReset))
+                .on_hover_text(localization.text(MessageId::DevelopCropResetHint))
                 .clicked()
             {
                 wanted = Geometry::default();
@@ -507,7 +546,10 @@ impl LumenarkApp {
             self.straighten(&aligned);
             self.crop_tool.guides = guides;
         } else {
-            self.show_status("This line would need a correction that is too strong");
+            self.show_message(
+                MessageId::DevelopStatusCropLineTooStrong,
+                &MessageArgs::new(),
+            );
         }
     }
 
@@ -541,48 +583,49 @@ impl LumenarkApp {
     /// Render the settings of the crop tool.
     pub(crate) fn ui_crop_settings(&mut self, ui: &mut egui::Ui) {
         let Some(session) = &self.session else { return };
+        let localization = self.localization.clone();
         let geometry = session.graph().geometry;
         let photo = session.photo_size();
-        if let Some(geometry) = self.crop_tool.ui_settings(ui, &geometry, photo) {
+        if let Some(geometry) = self
+            .crop_tool
+            .ui_settings(ui, &localization, &geometry, photo)
+        {
             self.set_geometry(geometry);
         }
         self.ui_upright(ui);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui
-                .button("Done")
-                .on_hover_text("Close the crop tool (Enter)")
+                .button(localization.text(MessageId::DevelopDone))
+                .on_hover_text(localization.text(MessageId::DevelopCropDoneHint))
                 .clicked()
             {
                 self.choose_tool(CanvasTool::None);
             }
             let [width, height] = self.session.as_ref().map_or([0; 2], |s| s.size());
+            // The pixel dimensions are a raw numeric readout and stay verbatim.
             ui.weak(format!("{width} × {height}"));
         });
     }
 
     /// Render the ways to correct converging lines.
     fn ui_upright(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         ui.add_space(8.0);
-        ui.strong("Straighten by lines");
+        ui.strong(localization.text(MessageId::DevelopCropStraightenByLines));
         ui.add_space(4.0);
         let mut chosen = None;
         ui.add_enabled_ui(!self.crop_tool.is_searching, |ui| {
             ui.horizontal_wrapped(|ui| {
-                for (upright, name, help) in [
-                    (Upright::Level, "Level", "Only rotate the photo"),
-                    (
-                        Upright::Vertical,
-                        "Vertical",
-                        "Make walls and other vertical lines parallel",
-                    ),
-                    (
-                        Upright::Full,
-                        "Full",
-                        "Make vertical and horizontal lines parallel",
-                    ),
+                // The stable select keys of the upright corrections.
+                for (upright, key) in [
+                    (Upright::Level, "level"),
+                    (Upright::Vertical, "vertical"),
+                    (Upright::Full, "full"),
                 ] {
-                    let help = format!("{help}, by lines that are found in it");
+                    let args = MessageArgs::new().with("upright", key);
+                    let name = localization.format(MessageId::DevelopCropUprightName, &args);
+                    let help = localization.format(MessageId::DevelopCropUprightHint, &args);
                     if ui.button(name).on_hover_text(help).clicked() {
                         chosen = Some(upright);
                     }
@@ -594,10 +637,12 @@ impl LumenarkApp {
         }
         ui.horizontal_wrapped(|ui| {
             let is_drawing = self.mask_tools.tool == CanvasTool::Guides;
-            let draw = ui.selectable_label(is_drawing, "Draw lines").on_hover_text(
-                "Draw along edges that should be vertical or horizontal. One line rotates the \
-                 photo. Two of a kind also correct the perspective",
-            );
+            let draw = ui
+                .selectable_label(
+                    is_drawing,
+                    localization.text(MessageId::DevelopCropDrawLines),
+                )
+                .on_hover_text(localization.text(MessageId::DevelopCropDrawLinesHint));
             if draw.clicked() {
                 self.mask_tools.tool = if is_drawing {
                     CanvasTool::Crop
@@ -607,8 +652,11 @@ impl LumenarkApp {
             }
             let has_lines = !self.crop_tool.guides.is_empty();
             let remove = ui
-                .add_enabled(has_lines, egui::Button::new("Remove lines"))
-                .on_hover_text("The photo stays as it is");
+                .add_enabled(
+                    has_lines,
+                    egui::Button::new(localization.text(MessageId::DevelopCropRemoveLines)),
+                )
+                .on_hover_text(localization.text(MessageId::DevelopCropRemoveLinesHint));
             if remove.clicked() {
                 self.crop_tool.guides.clear();
             }
@@ -620,7 +668,7 @@ impl LumenarkApp {
         let search = session.upright_search(upright);
         let id = session.image_ref().id;
         self.crop_tool.is_searching = true;
-        self.show_status("Looking for lines…");
+        self.show_message(MessageId::DevelopStatusLookingForLines, &MessageArgs::new());
         self.tasks.run(
             ctx,
             move || search.run(),
@@ -638,9 +686,12 @@ impl LumenarkApp {
         match result {
             Ok(found) => {
                 self.straighten(&found);
-                self.show_status("Photo straightened");
+                self.show_message(
+                    MessageId::DevelopStatusPhotoStraightened,
+                    &MessageArgs::new(),
+                );
             }
-            Err(e) => self.show_error("Nothing changed", e.as_ref()),
+            Err(e) => self.show_task_error(MessageId::DevelopErrorNothingChanged, e.as_ref()),
         }
     }
 
@@ -784,5 +835,157 @@ mod tests {
         assert_eq!(Rect::from_points(&below).top(), 50.0);
         let far = [pos2(-9.0, 0.0), pos2(-9.0, 200.0)];
         assert_eq!(beyond(SHOWN, far, pos2(150.0, 100.0)), []);
+    }
+
+    #[test]
+    fn ratio_names_match_the_previous_english() {
+        let localization = Localizer::bootstrap();
+        assert_eq!(Ratio::Free.name(&localization, false), "Free");
+        assert_eq!(Ratio::Original.name(&localization, false), "Original");
+        // Fixed ratios stay raw numeric readouts, in both orientations.
+        assert_eq!(Ratio::Fixed(1, 1).name(&localization, false), "1 : 1");
+        assert_eq!(Ratio::Fixed(16, 9).name(&localization, false), "16 : 9");
+        assert_eq!(Ratio::Fixed(16, 9).name(&localization, true), "9 : 16");
+        assert_eq!(Ratio::Fixed(5, 4).name(&localization, true), "4 : 5");
+    }
+
+    #[test]
+    fn upright_select_keys_match_the_previous_english() {
+        let localization = Localizer::bootstrap();
+        // The hints are complete messages; the previous ", by lines that are
+        // found in it" suffix is part of each branch.
+        for (key, name, hint) in [
+            (
+                "level",
+                "Level",
+                "Only rotate the photo, by lines that are found in it",
+            ),
+            (
+                "vertical",
+                "Vertical",
+                "Make walls and other vertical lines parallel, by lines that are found in it",
+            ),
+            (
+                "full",
+                "Full",
+                "Make vertical and horizontal lines parallel, by lines that are found in it",
+            ),
+        ] {
+            let args = MessageArgs::new().with("upright", key);
+            assert_eq!(
+                localization.format(MessageId::DevelopCropUprightName, &args),
+                name,
+                "{key}"
+            );
+            assert_eq!(
+                localization.format(MessageId::DevelopCropUprightHint, &args),
+                hint,
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_english_for_the_crop_texts() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (MessageId::DevelopCropRatioLabel, "Ratio"),
+            (MessageId::DevelopCropRatioFree, "Free"),
+            (MessageId::DevelopCropRatioOriginal, "Original"),
+            (MessageId::DevelopCropSwap, "Swap"),
+            (MessageId::DevelopCropSwapHint, "Swap width and height"),
+            (MessageId::DevelopCropStraighten, "Straighten"),
+            (MessageId::DevelopCropPerspectiveVertical, "Vertical"),
+            (MessageId::DevelopCropPerspectiveHorizontal, "Horizontal"),
+            (MessageId::DevelopCropTurnLeft, "⟲ Left"),
+            (
+                MessageId::DevelopCropTurnLeftHint,
+                "Turn by 90° counterclockwise",
+            ),
+            (MessageId::DevelopCropTurnRight, "⟳ Right"),
+            (MessageId::DevelopCropTurnRightHint, "Turn by 90° clockwise"),
+            (MessageId::DevelopCropFlip, "Flip"),
+            (MessageId::DevelopCropFlipHint, "Swap left and right"),
+            (MessageId::DevelopCropReset, "Reset"),
+            (
+                MessageId::DevelopCropResetHint,
+                "Show the whole photo as it was taken",
+            ),
+            (MessageId::DevelopDone, "Done"),
+            (
+                MessageId::DevelopCropDoneHint,
+                "Close the crop tool (Enter)",
+            ),
+            (
+                MessageId::DevelopCropStraightenByLines,
+                "Straighten by lines",
+            ),
+            (MessageId::DevelopCropDrawLines, "Draw lines"),
+            (
+                MessageId::DevelopCropDrawLinesHint,
+                "Draw along edges that should be vertical or horizontal. One line rotates the photo. Two of a kind also correct the perspective",
+            ),
+            (MessageId::DevelopCropRemoveLines, "Remove lines"),
+            (
+                MessageId::DevelopCropRemoveLinesHint,
+                "The photo stays as it is",
+            ),
+            (
+                MessageId::DevelopStatusCropLineTooStrong,
+                "This line would need a correction that is too strong",
+            ),
+            (
+                MessageId::DevelopStatusLookingForLines,
+                "Looking for lines…",
+            ),
+            (
+                MessageId::DevelopStatusPhotoStraightened,
+                "Photo straightened",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn structured_errors_map_and_keep_their_fallback() {
+        use crate::app::service_error_message;
+        use lumenark_services::ServiceError;
+
+        // An unmapped search error keeps the operation's registered wrapper
+        // with the raw diagnostic as technical details, byte-identical to the
+        // previous "Nothing changed: {error}" text.
+        let (id, args) = service_error_message(
+            MessageId::DevelopErrorNothingChanged,
+            &ServiceError::NoLines,
+        );
+        assert_eq!(id, MessageId::DevelopErrorNothingChanged);
+        let localization = Localizer::bootstrap();
+        assert_eq!(
+            localization.format(id, &args.as_args()),
+            "Nothing changed: There are not enough clear lines. Draw some along walls or edges"
+        );
+        // A mapped structured error keeps its shared mapping.
+        let (id, _) = service_error_message(
+            MessageId::DevelopErrorNothingChanged,
+            &ServiceError::PhotoMissing,
+        );
+        assert_eq!(id, MessageId::ErrorPhotoMissing);
+    }
+
+    #[test]
+    fn the_crop_status_rerenders_from_its_source() {
+        use crate::localization::StatusMessage;
+
+        let localization = Localizer::bootstrap();
+        let mut status = StatusMessage::localized(
+            &localization,
+            MessageId::DevelopStatusPhotoStraightened,
+            &MessageArgs::new(),
+            false,
+        );
+        assert_eq!(status.text(), "Photo straightened");
+        status.reload(&localization);
+        assert_eq!(status.text(), "Photo straightened");
     }
 }
