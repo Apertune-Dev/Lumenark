@@ -22,6 +22,7 @@ mod dust;
 mod effects;
 mod embed_xmp;
 mod encode;
+mod enlarge;
 mod error;
 mod focus;
 mod gain_map;
@@ -84,6 +85,7 @@ pub use encode::{
     BitDepth, EncodeOptions, copy_file, encode_hdr_image, encode_image, encode_image_to_memory,
     supports_hdr,
 };
+pub use enlarge::{add_details, enlarge_smoothly, enlarge_square};
 pub use error::ImageError;
 pub use gain_map::GainMap;
 pub use gpu::GpuRenderer;
@@ -109,7 +111,7 @@ pub use profile::{Profile, ProofTransform};
 pub use raw::{ProfileSupport, raw_profile_support};
 pub use red_eye::red_eye_share;
 pub use renderer::{HistogramTask, Photo, Preview, Renderer};
-pub use resize::resize_image;
+pub use resize::{resize_image, resize_to};
 pub use subject::{blur, follow_edges};
 pub use view::View;
 pub use watermark::apply_watermark;

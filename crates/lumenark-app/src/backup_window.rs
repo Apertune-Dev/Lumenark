@@ -406,7 +406,9 @@ impl LumenarkApp {
                 (true, true) => "Lumenark closes after the current photo",
             });
             ui.add_space(4.0);
-            ui.add(progress_bar(progress));
+            let (bar, text) = progress_bar(progress);
+            ui.label(text);
+            ui.add(bar.desired_height(6.0));
             ui.add_space(4.0);
             ui.label("If you stop now, you can continue with the rest the next time.");
             ui.add_space(8.0);

@@ -320,60 +320,47 @@ pub enum ResizeTarget {
     Width(u32),
     /// Scale so the height matches this many pixels.
     Height(u32),
-    /// Scale by a percentage, e.g. 50 means half size.
-    Percent(u8),
+    /// Scale by a percentage, e.g. 50 means half size, and 200 twice the size.
+    Percent(u16),
 }
 
 impl ResizeTarget {
+    /// How often a network can double the size, so photos are at most four times as wide.
+    const MOST_ENLARGEMENT: f64 = 4.0;
+
     /// Compute the target dimensions for a source of `width` × `height`.
     ///
     /// Returns `None` if no resize is needed (target is larger than source).
     pub fn dimensions(&self, width: u32, height: u32) -> Option<(u32, u32)> {
-        if width == 0 || height == 0 {
-            return None;
-        }
-        let (new_width, new_height) = match self {
-            Self::LongEdge(target) => {
-                let longest = width.max(height);
-                if *target >= longest {
-                    return None;
-                }
-                let scale = *target as f64 / longest as f64;
-                (
-                    (width as f64 * scale).round() as u32,
-                    (height as f64 * scale).round() as u32,
-                )
-            }
-            Self::Width(target) => {
-                if *target >= width {
-                    return None;
-                }
-                let scale = *target as f64 / width as f64;
-                (*target, (height as f64 * scale).round() as u32)
-            }
-            Self::Height(target) => {
-                if *target >= height {
-                    return None;
-                }
-                let scale = *target as f64 / height as f64;
-                ((width as f64 * scale).round() as u32, *target)
-            }
-            Self::Percent(percent) => {
-                if *percent >= 100 {
-                    return None;
-                }
-                let scale = *percent as f64 / 100.0;
-                (
-                    (width as f64 * scale).round() as u32,
-                    (height as f64 * scale).round() as u32,
-                )
-            }
+        let scale = self.scale(width, height)?;
+        (scale < 1.0).then(|| Self::scaled(width, height, scale))
+    }
+
+    /// The dimensions of a source that is smaller than the target, when it is enlarged. At most
+    /// four times the width and height.
+    ///
+    /// Returns `None` if the source is large enough.
+    pub fn enlarged(&self, width: u32, height: u32) -> Option<(u32, u32)> {
+        let scale = self.scale(width, height)?.min(Self::MOST_ENLARGEMENT);
+        (scale > 1.0).then(|| Self::scaled(width, height, scale))
+    }
+
+    /// `None` if the source or the target is empty.
+    fn scale(&self, width: u32, height: u32) -> Option<f64> {
+        let (target, source) = match self {
+            Self::LongEdge(target) => (*target, width.max(height)),
+            Self::Width(target) => (*target, width),
+            Self::Height(target) => (*target, height),
+            Self::Percent(percent) => (u32::from(*percent), 100),
         };
-        // A target of zero makes no sense. Very long photos keep at least one pixel.
-        if new_width == 0 && new_height == 0 {
-            return None;
-        }
-        Some((new_width.max(1), new_height.max(1)))
+        let is_empty = target == 0 || width == 0 || height == 0;
+        (!is_empty).then(|| f64::from(target) / f64::from(source))
+    }
+
+    /// Very long photos keep at least one pixel.
+    fn scaled(width: u32, height: u32, scale: f64) -> (u32, u32) {
+        let side = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
+        (side(width), side(height))
     }
 }
 
@@ -576,6 +563,23 @@ mod tests {
     fn test_resize_very_long_photos() {
         let size = ResizeTarget::LongEdge(16).dimensions(10_000, 100);
         assert_eq!(size, Some((16, 1)));
+    }
+
+    #[test]
+    fn test_enlarged_dimensions() {
+        let size = |target: ResizeTarget| target.enlarged(1000, 500);
+        assert_eq!(size(ResizeTarget::Percent(200)), Some((2000, 1000)));
+        assert_eq!(size(ResizeTarget::LongEdge(1500)), Some((1500, 750)));
+        assert_eq!(size(ResizeTarget::Height(700)), Some((1400, 700)));
+        // At most four times.
+        assert_eq!(size(ResizeTarget::Width(9000)), Some((4000, 2000)));
+        for target in [ResizeTarget::Percent(100), ResizeTarget::LongEdge(1000)] {
+            assert_eq!(size(target), None);
+            assert_eq!(target.dimensions(1000, 500), None);
+        }
+        assert_eq!(size(ResizeTarget::Width(800)), None);
+        assert_eq!(ResizeTarget::Percent(200).dimensions(1000, 500), None);
+        assert_eq!(ResizeTarget::Percent(200).enlarged(0, 500), None);
     }
 
     #[test]

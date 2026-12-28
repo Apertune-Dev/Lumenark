@@ -35,8 +35,8 @@ Lumenark was called Apertune until December 2026.
   hierarchical keywords, virtual folders, smart folders, and full-text search
 - **Tethered capture** — control your camera from the app, with live view and
   auto-import (Linux and macOS, needs libgphoto2)
-- **AI assistance** — keyword suggestions with Ollama, noise removal, and
-  masks of people and the sky run on *your* hardware. Hosted keyword suggestions from Mistral, Claude, and
+- **AI assistance** — keyword suggestions with Ollama, noise removal,
+  enlargement, and masks of people and the sky run on *your* hardware. Hosted keyword suggestions from Mistral, Claude, and
   OpenAI-compatible providers are opt-in and configured per feature
 - **MCP server** — a growing set of catalog, library, and develop tools for AI
   agents and automation via the Model Context Protocol, with read-only mode
@@ -164,8 +164,8 @@ licensed under Apache-2.0.
 The model that finds the sky in [`assets/sky/`](assets/sky/README.md) was made for this project, with
 freely licensed photos and annotations of [COCO](https://cocodataset.org).
 
-The network that removes noise in [`assets/denoise/`](assets/denoise/README.md) was made for this project, with
-photos of [Open Images](https://storage.googleapis.com/openimages/web/index.html).
+The networks that remove noise in [`assets/denoise/`](assets/denoise/README.md) and enlarge photos in
+[`assets/enlarge/`](assets/enlarge/README.md) were made for this project, with photos of [Open Images](https://storage.googleapis.com/openimages/web/index.html).
 
 The lens database in [`assets/lensfun/`](assets/lensfun/README.md) comes from the
 [Lensfun project](https://lensfun.github.io/) and is licensed under CC BY-SA 3.0.

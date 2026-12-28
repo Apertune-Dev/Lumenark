@@ -419,6 +419,7 @@ impl FileWorker {
             format: ImageFormat::Jpeg,
             uses_camera_jpeg: false,
             resize: Some(ResizeTarget::LongEdge(PREVIEW_SIZE)),
+            enlarges: false,
             output_sharpening: None,
             watermark: None,
             // The others get it with the changes.

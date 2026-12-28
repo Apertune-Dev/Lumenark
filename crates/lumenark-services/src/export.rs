@@ -21,6 +21,7 @@ use same_file::Handle;
 use serde::{Deserialize, Serialize};
 use tracing::info;
 
+use crate::develop::network::OnProgress;
 use crate::develop::session::ImageSession;
 use crate::develop::{DenoiseJob, DenoiseProgress};
 use crate::error::ServiceError;
@@ -30,6 +31,7 @@ use crate::metadata::xmp;
 
 mod batch;
 mod destination;
+mod enlarge;
 mod preset;
 mod queue;
 
@@ -108,6 +110,10 @@ pub fn export_image_with_policy(
     ExportJob::new(catalog, session, destination, options, policy)?.run(renderer)
 }
 
+fn format_of(path: &Path) -> Option<ImageFormat> {
+    ImageFormat::from_extension(path.extension()?.to_str()?)
+}
+
 /// An export of the edits as they are now, which can run on another thread.
 pub struct ExportJob {
     photo: Arc<Photo>,
@@ -125,6 +131,8 @@ pub struct ExportJob {
     options: EncodeOptions,
     /// Optional resize to apply before encoding.
     resize: Option<ResizeTarget>,
+    /// Whether a network enlarges a photo that is smaller than `resize`.
+    enlarges: bool,
     /// Optional output sharpening applied after resizing, before encoding.
     output_sharpening: Option<OutputSharpening>,
     /// Optional text watermark applied after sharpening, before encoding.
@@ -192,6 +200,7 @@ impl ExportJob {
             destination: destination.to_path_buf(),
             options,
             resize,
+            enlarges: false,
             output_sharpening: None,
             watermark: None,
             policy,
@@ -201,6 +210,13 @@ impl ExportJob {
     /// Set output sharpening to apply after resizing, before encoding.
     pub fn with_output_sharpening(mut self, sharpening: Option<OutputSharpening>) -> Self {
         self.output_sharpening = sharpening;
+        self
+    }
+
+    /// Whether a network enlarges photos that are smaller than the chosen size, instead of leaving
+    /// them as they are. This can take minutes.
+    pub fn with_enlargement(mut self, enlarges: bool) -> Self {
+        self.enlarges = enlarges;
         self
     }
 
@@ -228,7 +244,17 @@ impl ExportJob {
     }
 
     /// Render and write the file.
-    pub fn run(mut self, renderer: &Renderer) -> Result<ExportOutcome, ServiceError> {
+    pub fn run(self, renderer: &Renderer) -> Result<ExportOutcome, ServiceError> {
+        self.run_while(renderer, &|_| true)
+    }
+
+    /// Like [`run`](Self::run), but slow steps tell how much of them is done, and stop with
+    /// [`ServiceError::Cancelled`] when `on_progress` returns `false`. No file stays behind then.
+    pub(crate) fn run_while(
+        mut self,
+        renderer: &Renderer,
+        on_progress: OnProgress<'_>,
+    ) -> Result<ExportOutcome, ServiceError> {
         // With another name, it is not in danger.
         if self.policy != OverwritePolicy::Rename
             && is_original(&self.originals, &self.destination)?
@@ -242,20 +268,19 @@ impl ExportJob {
         };
 
         // DNG export copies the original RAW file instead of encoding pixels.
-        let destination_format = ImageFormat::from_extension(
-            path.extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or_default(),
-        );
-        if destination_format == Some(ImageFormat::Dng) {
+        if format_of(&path) == Some(ImageFormat::Dng) {
             return self.copy_as_dng(&path);
         }
 
         self.remove_noise(renderer)?;
-        let image = self.finish(renderer.render_full(&self.photo, &self.graph)?)?;
+        // Files with highlights that are brighter than white need the photo twice.
+        let share = if self.options.is_hdr { 0.5 } else { 1.0 };
+        let image = renderer.render_full(&self.photo, &self.graph)?;
+        let image = self.finish(image, &|done| on_progress(done * share))?;
         let metadata = self.exported_metadata()?;
         if self.options.is_hdr {
-            let bright = self.finish(renderer.render_full_bright(&self.photo, &self.graph)?)?;
+            let bright = renderer.render_full_bright(&self.photo, &self.graph)?;
+            let bright = self.finish(bright, &|done| on_progress(share + done * share))?;
             encode_hdr_image(Some(&image), &bright, &metadata, &path, self.options)?;
         } else {
             encode_image(&image, &metadata, &path, self.options)?;
@@ -271,7 +296,7 @@ impl ExportJob {
         format: ImageFormat,
     ) -> Result<Picture, ServiceError> {
         self.remove_noise(renderer)?;
-        let image = self.finish(renderer.render_full(&self.photo, &self.graph)?)?;
+        let image = self.finish(renderer.render_full(&self.photo, &self.graph)?, &|_| true)?;
         let metadata = self.exported_metadata()?;
         Ok(Picture {
             size: (image.width(), image.height()),
@@ -289,9 +314,19 @@ impl ExportJob {
     }
 
     /// Everything that happens to the pixels after the edits.
-    fn finish(&self, mut image: LinearImage) -> Result<LinearImage, ServiceError> {
+    fn finish(
+        &self,
+        mut image: LinearImage,
+        on_progress: OnProgress<'_>,
+    ) -> Result<LinearImage, ServiceError> {
         if let Some(target) = self.resize {
-            image = resize_image(&image, target);
+            let enlarged = if self.enlarges {
+                let format = format_of(&self.destination);
+                enlarge::enlarge(&image, target, enlarge::longest_side(format), on_progress)?
+            } else {
+                None
+            };
+            image = enlarged.unwrap_or_else(|| resize_image(&image, target));
         }
         if let Some(sharpening) = self.output_sharpening {
             sharpen_for_export(&mut image, &sharpening);

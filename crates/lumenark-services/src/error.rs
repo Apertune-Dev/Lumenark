@@ -172,8 +172,14 @@ pub enum ServiceError {
     #[error("This import was stored by another version of the app (format {0})")]
     JobVersion(u32),
 
-    #[error("The noise could not be removed: {0}")]
-    Denoise(String),
+    /// A network of the app that removes noise or enlarges photos.
+    #[error("The AI network failed: {0}")]
+    Network(String),
+
+    #[error(
+        "Enlarged to {width} × {height} pixels, the photo would be too large. Choose a smaller size"
+    )]
+    TooLargeToEnlarge { width: u32, height: u32 },
 
     #[error("The noise of this photo was removed with a newer version of the app")]
     UnknownDenoiseNetwork,

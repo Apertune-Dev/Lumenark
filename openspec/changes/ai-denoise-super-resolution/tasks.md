@@ -35,6 +35,8 @@
 
 ## Deliberately deferred
 
+These are about models that users choose. The app removes noise and enlarges photos with own networks (ADR-057, 060).
+
 - [ ] Validate real super-resolution models using direct PixelShuffle or DepthToSpace CRD/DCR exports
 - [ ] Specify and implement one-channel YCbCr/chroma resizing and fixed-spatial tiling for the validated ONNX Model Zoo graph
 - [ ] App registration, settings exposure, and AI operation buttons

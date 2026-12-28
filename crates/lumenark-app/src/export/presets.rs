@@ -35,6 +35,9 @@ fn summary(preset: &ExportPreset) -> String {
     if preset.uses_camera_jpeg {
         lines.push("JPEG of RAW+JPEG pairs".into());
     }
+    if preset.enlarges && preset.resize.is_some() {
+        lines.push("Smaller photos are enlarged with AI".into());
+    }
     let watermark = preset.watermark.as_ref();
     if let Some(watermark) = watermark.and_then(|watermark| watermark.active()) {
         lines.push(format!("Watermark: {}", watermark.text));

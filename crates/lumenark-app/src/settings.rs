@@ -84,6 +84,8 @@ pub struct Settings {
     pub export_camera_jpeg: bool,
     /// Optional resize applied on export, before encoding.
     pub export_resize: Option<ResizeTarget>,
+    /// Whether a network enlarges photos that are smaller than the chosen size.
+    pub export_enlarges: bool,
     /// Output sharpening preset for exports; None turns it off.
     pub export_sharpen_preset: Option<SharpenPreset>,
     /// Strength of output sharpening, from 0 to 100.
@@ -214,6 +216,7 @@ impl Default for Settings {
             export_color_space: ExportColor::default(),
             export_camera_jpeg: false,
             export_resize: None,
+            export_enlarges: false,
             export_sharpen_preset: None,
             export_sharpen_amount: 30.0,
             export_overwrite_policy: lumenark_services::OverwritePolicy::Overwrite,
@@ -297,6 +300,7 @@ impl Settings {
             color_space: self.export_color_space.clone(),
             uses_camera_jpeg: self.export_camera_jpeg,
             resize: self.export_resize,
+            enlarges: self.export_enlarges,
             output_sharpening: self.output_sharpening(),
             overwrite_policy: self.export_overwrite_policy,
             metadata: Some(self.export_metadata.clone()),
@@ -316,6 +320,7 @@ impl Settings {
         self.export_color_space = preset.color_space.clone();
         self.export_camera_jpeg = preset.uses_camera_jpeg;
         self.export_resize = preset.resize;
+        self.export_enlarges = preset.enlarges;
         self.export_sharpen_preset = preset.output_sharpening.map(|s| s.preset);
         if let Some(sharpening) = preset.output_sharpening {
             self.export_sharpen_amount = sharpening.amount;

@@ -4,129 +4,53 @@
 //! on another thread, and then give its result to the session. Until then, the photo is shown with its noise. Exports
 //! wait for it.
 
-use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use lumenark_ai::ModelAdapter;
 use lumenark_core::{AiDenoise, EditGraph, ImageId, NoiseReduction};
 use lumenark_image::{NoiseChange, Photo, Renderer};
-use tracing::{info, warn};
-use tract_onnx::prelude::*;
 
-use crate::ai::{PreparedModel, RuntimeChoice, has_graphics_card, prepare_bytes};
+use crate::develop::network::{Network, NetworkFile, SquareWork};
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
 
-const NETWORK: &[u8] = include_bytes!("../../../../assets/denoise/denoise.onnx");
-
-/// How far around a pixel the network looks. Squares overlap by this on each side.
+/// How far around a pixel the network looks.
 const MARGIN: u32 = 64;
-/// Size of the squares with their margins. Larger ones need more memory, and smaller ones more time.
 const SIDE_ON_CARD: u32 = 1024;
 const SIDE_ON_PROCESSOR: u32 = 512;
 
-/// The network, prepared for a graphics card or the processor. This takes a moment, so it happens once.
-struct Prepared {
-    side: u32,
-    choice: RuntimeChoice,
-    model: OnceLock<Result<PreparedModel, String>>,
-}
-
-static ON_CARD: Prepared = Prepared {
-    side: SIDE_ON_CARD,
-    choice: RuntimeChoice::Wgpu,
-    model: OnceLock::new(),
+const FILE: NetworkFile = NetworkFile {
+    name: "denoise.onnx",
+    bytes: include_bytes!("../../../../assets/denoise/denoise.onnx"),
+    scale: 1,
 };
-static ON_PROCESSOR: Prepared = Prepared {
-    side: SIDE_ON_PROCESSOR,
-    choice: RuntimeChoice::Cpu,
-    model: OnceLock::new(),
-};
+static NETWORK: Network = Network::new(&FILE, SIDE_ON_CARD, SIDE_ON_PROCESSOR);
 
-impl Prepared {
-    fn get(&self) -> Result<&PreparedModel, ServiceError> {
-        let prepare = || {
-            let adapter = ModelAdapter::default();
-            let name = Path::new("denoise.onnx");
-            prepare_bytes(name, NETWORK, &adapter, self.side, self.side, self.choice)
-                .map_err(|e| e.to_string())
-        };
-        let model = self.model.get_or_init(prepare).as_ref();
-        model.map_err(|e| ServiceError::Denoise(e.clone()))
+/// Collects what the network wants to change.
+struct FindNoise<'a>(&'a Photo);
+
+impl SquareWork for FindNoise<'_> {
+    type Output = NoiseChange;
+
+    fn size(&self) -> [u32; 2] {
+        self.0.size()
     }
 
-    /// What the network wants to change in one square.
-    fn run(&self, square: &[f32]) -> Result<Vec<f32>, ServiceError> {
-        let failed = |e: TractError| ServiceError::Denoise(format!("{e:#}"));
-        let side = self.side as usize;
-        let input = Tensor::from_shape(&[1, 3, side, side], square).map_err(failed)?;
-        let outputs = self
-            .get()?
-            .runnable
-            .run(tvec!(input.into_tvalue()))
-            .map_err(failed)?;
-        let output = outputs
-            .first()
-            .ok_or_else(|| ServiceError::Denoise("the network has no result".into()))?;
-        let values = output.to_plain_array_view::<f32>().map_err(failed)?;
-        let values: Vec<f32> = values.iter().copied().collect();
-        if values.len() != square.len() || values.iter().any(|value| !value.is_finite()) {
-            return Err(ServiceError::Denoise(
-                "the network returned something else than colors".into(),
-            ));
-        }
-        Ok(values)
+    fn margin(&self) -> u32 {
+        MARGIN
     }
 
-    /// Run the network for all squares of a photo.
-    fn find_noise(
-        &self,
-        photo: &Photo,
-        threads: usize,
-        progress: &DenoiseProgress,
-    ) -> Result<NoiseChange, ServiceError> {
-        // Only once, and not by all threads at the same time.
-        self.get()?;
-        let starts = squares(photo.size(), self.side - 2 * MARGIN);
-        let change = Mutex::new(NoiseChange::new(photo.size()));
-        let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
-        let work = || -> Result<(), ServiceError> {
-            while let Some(start) = starts.get(next.fetch_add(1, Ordering::Relaxed)) {
-                if progress.is_cancelled() {
-                    return Err(ServiceError::Cancelled);
-                }
-                let start = start.map(|place| place as i32 - MARGIN as i32);
-                let values = self.run(&photo.noise_square(start, self.side))?;
-                change
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .set_square(start, self.side, MARGIN, &values);
-                let done = done.fetch_add(1, Ordering::Relaxed) + 1;
-                progress.set(done as f32 / starts.len() as f32);
-            }
-            Ok(())
-        };
-        std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads.clamp(1, starts.len().max(1)))
-                .map(|_| scope.spawn(work))
-                .collect();
-            workers.into_iter().try_for_each(|worker| {
-                worker
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-            })
-        })?;
-        Ok(change.into_inner().unwrap_or_else(PoisonError::into_inner))
+    fn start(&self) -> NoiseChange {
+        NoiseChange::new(self.0.size())
     }
-}
 
-/// Where the squares without their margins start, so that they cover the photo.
-fn squares([width, height]: [u32; 2], step: u32) -> Vec<[u32; 2]> {
-    (0..height)
-        .step_by(step as usize)
-        .flat_map(|y| (0..width).step_by(step as usize).map(move |x| [x, y]))
-        .collect()
+    fn square(&self, start: [i32; 2], side: u32) -> Vec<f32> {
+        self.0.noise_square(start, side)
+    }
+
+    fn add(&self, change: &mut NoiseChange, start: [i32; 2], side: u32, values: &[f32]) {
+        change.set_square(start, side, MARGIN, values);
+    }
 }
 
 /// How far a [`DenoiseJob`] is, for the user, who can also stop it.
@@ -251,28 +175,11 @@ impl DenoiseJob {
         if self.settings.network != AiDenoise::NETWORK {
             return Err(ServiceError::UnknownDenoiseNetwork);
         }
-        let started = std::time::Instant::now();
-        let mut problem = None;
-        if has_graphics_card() {
-            match ON_CARD.find_noise(&self.original, 1, progress) {
-                Ok(change) => {
-                    info!(seconds = started.elapsed().as_secs_f32(), "Removed noise");
-                    return Ok((change, None));
-                }
-                Err(ServiceError::Cancelled) => return Err(ServiceError::Cancelled),
-                Err(e) => {
-                    warn!(error = %e, "Removing noise without the graphics card");
-                    problem = Some(e.to_string());
-                }
-            }
-        }
-        let threads = std::thread::available_parallelism().map_or(1, usize::from);
-        let change = ON_PROCESSOR.find_noise(&self.original, threads, progress)?;
-        info!(
-            seconds = started.elapsed().as_secs_f32(),
-            "Removed noise on the processor"
-        );
-        Ok((change, problem))
+        let result = NETWORK.run(&FindNoise(&self.original), &|done| {
+            progress.set(done);
+            !progress.is_cancelled()
+        });
+        Ok(result?)
     }
 }
 

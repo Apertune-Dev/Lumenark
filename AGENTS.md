@@ -76,9 +76,9 @@ requirements by their headings (`### Requirement:`), because some specs are long
 | Layers and masks | `layers`, `masking` | ADR-013, 020, 044, 045, 050 | services: `develop/layers.rs`; app: `develop/layers_panel.rs`, `develop/mask_tools.rs` |
 | Portrait retouching, red eyes | `develop` | ADR-022, 051, 052 | image: `detail.rs`, `red_eye.rs`; people: `blemishes.rs`, `red_eyes.rs`; services: `develop/people.rs`, `develop/repair_search.rs`; app: `develop/people_tool.rs` |
 | File formats | `image-import`, `export` | ADR-016, 040, 041 | image: `raw.rs`, `decode.rs`, `encode.rs`; `lumenark-heif` |
-| Export | `export` | ADR-019, 037 | services: `export.rs`, `export/batch.rs`; app: `export.rs`, `export/view.rs` |
+| Export | `export` | ADR-019, 037, 060 | services: `export.rs`, `export/batch.rs`; app: `export.rs`, `export/view.rs` |
 | Presets, looks, and camera profiles | `presets` | ADR-032, 053 | image: `camera_profile.rs`, `color_chart.rs`; services: `develop/preset.rs`, `develop/layer_template.rs`, `develop/color_chart.rs`, `add_ons/look_library.rs` |
-| AI features | `ai-integration` | ADR-010, 045, 057; `docs/ai-integration.md` | `lumenark-ai`; services: `ai.rs`, `ai/onnx/provider.rs`, `ai/model_download.rs`, `develop/ai_denoise.rs`; app: `ai_tasks.rs`, `develop/denoise_tool.rs` |
+| AI features | `ai-integration` | ADR-010, 045, 057, 060; `docs/ai-integration.md` | `lumenark-ai`; services: `ai.rs`, `ai/onnx/provider.rs`, `ai/model_download.rs`, `develop/network.rs`, `develop/ai_denoise.rs`, `export/enlarge.rs`; app: `ai_tasks.rs`, `develop/denoise_tool.rs` |
 | Lumenark Hub | `platform`, `ui-framework`, `export`, `library` | ADR-049, 056; `docs/hub.md`; "Lumenark Hub" in `docs/architecture.md` | `lumenark-hub`; services: `hub.rs`, `hub/connection.rs`, `hub/gallery.rs`, `hub/sync.rs`, `hub/project_watch.rs`, `hub/shared_files.rs`, `api_keys.rs`; catalog: `galleries.rs`, `hub_sync.rs`, `hub_rights.rs`; app: `settings/hub_settings.rs`, `export/gallery.rs`, `library/feedback.rs`, `library/shared_projects.rs` |
 | MCP server | `mcp-server` | ADR-009, 055; `docs/mcp-server.md` | mcp: `tools.rs`, `server.rs`, `refresh.rs`; app: `assistants.rs`; services: `assistants.rs`, `develop/commands.rs`, `library/query.rs`, `preview.rs` |
 | Plugins | `plugins` | ADR-031; `docs/plugins.md` | `lumenark-plugin`; services: `add_ons/plugins.rs` |

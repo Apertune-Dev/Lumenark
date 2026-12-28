@@ -12,7 +12,7 @@ only on the computer of the user (`crates/lumenark-services/src/develop/ai_denoi
 
 - **License:** Apache-2.0, like the rest of the project. It does not restrict what users do with
   their photos
-- **Photos:** parts of 3,435 photos of [Open Images V4](https://storage.googleapis.com/openimages/web/index.html), all
+- **Photos:** parts of 3,424 photos of [Open Images V4](https://storage.googleapis.com/openimages/web/index.html), all
   listed with the license [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). The project says that it did not check
   every license. Neither the photos nor parts of them are in the app or in the repository
 - **Nothing else:** the training starts with random values, not with another model

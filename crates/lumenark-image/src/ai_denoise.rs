@@ -16,11 +16,11 @@ const HIGHEST: f32 = 1.0;
 
 /// Like [`encode`], but mirrored for light below black. Noise has it, and it must not disappear, or
 /// shadows become brighter.
-fn encode_mirrored(light: f32) -> f32 {
+pub(crate) fn encode_mirrored(light: f32) -> f32 {
     encode(light.abs()).copysign(light)
 }
 
-fn decode_mirrored(value: f32) -> f32 {
+pub(crate) fn decode_mirrored(value: f32) -> f32 {
     decode(value.abs()).copysign(value)
 }
 
@@ -77,25 +77,29 @@ fn mirrored(place: i32, size: u32) -> u32 {
     place.min(2 * last - place) as u32
 }
 
-impl Photo {
-    /// A square of the photo for the network, with all red values, then all green, and then all blue
-    /// ones. Outside of the photo, it is mirrored.
-    pub fn noise_square(&self, start: [i32; 2], side: u32) -> Vec<f32> {
-        let image = self.image();
-        let area = (side * side) as usize;
-        let mut values = vec![0.0; area * 3];
-        for y in 0..side {
-            let row = image.row(mirrored(start[1] + y as i32, image.height()));
-            for x in 0..side {
-                let pixel = row[mirrored(start[0] + x as i32, image.width()) as usize];
-                let to = (y * side + x) as usize;
-                for channel in 0..3 {
-                    let value = encode_mirrored(pixel[channel].to_f32());
-                    values[channel * area + to] = value.clamp(LOWEST, HIGHEST);
-                }
+/// A square of an image for a network, with all red values, then all green, and then all blue
+/// ones. Outside of the image, it is mirrored.
+pub(crate) fn network_square(image: &LinearImage, start: [i32; 2], side: u32) -> Vec<f32> {
+    let area = (side * side) as usize;
+    let mut values = vec![0.0; area * 3];
+    for y in 0..side {
+        let row = image.row(mirrored(start[1] + y as i32, image.height()));
+        for x in 0..side {
+            let pixel = row[mirrored(start[0] + x as i32, image.width()) as usize];
+            let to = (y * side + x) as usize;
+            for channel in 0..3 {
+                let value = encode_mirrored(pixel[channel].to_f32());
+                values[channel * area + to] = value.clamp(LOWEST, HIGHEST);
             }
         }
-        values
+    }
+    values
+}
+
+impl Photo {
+    /// A square of the photo for the network, see [`network_square`].
+    pub fn noise_square(&self, start: [i32; 2], side: u32) -> Vec<f32> {
+        network_square(self.image(), start, side)
     }
 
     /// The same photo with less noise. A `strength` of 0 changes nothing, and 1 removes all noise that the

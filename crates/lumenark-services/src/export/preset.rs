@@ -45,6 +45,9 @@ pub struct ExportPreset {
     pub uses_camera_jpeg: bool,
     /// Optional resize applied before encoding.
     pub resize: Option<ResizeTarget>,
+    /// Whether a network enlarges photos that are smaller than `resize`.
+    #[serde(default)]
+    pub enlarges: bool,
     /// Optional output sharpening applied after resizing, before encoding.
     pub output_sharpening: Option<OutputSharpening>,
     /// Default policy when the destination file exists.
@@ -85,6 +88,7 @@ impl ExportPreset {
             && self.color_space == current.color_space
             && self.uses_camera_jpeg == current.uses_camera_jpeg
             && self.resize == current.resize
+            && self.enlarges == current.enlarges
             && self.output_sharpening == current.output_sharpening
             && self.overwrite_policy == current.overwrite_policy
             && (self.metadata.is_none() || self.metadata == current.metadata)
@@ -141,6 +145,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
         color_space: ExportColor::default(),
         uses_camera_jpeg: false,
         resize: None,
+        enlarges: false,
         output_sharpening: None,
         overwrite_policy: OverwritePolicy::Rename,
         metadata: None,
@@ -157,6 +162,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             is_16_bits: true,
             color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
             resize: None,
+            enlarges: false,
             output_sharpening: None,
             ..base.clone()
         },
@@ -168,6 +174,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             is_16_bits: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(1080)),
+            enlarges: false,
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
                 amount: 25.0,
@@ -182,6 +189,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             is_16_bits: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(2048)),
+            enlarges: false,
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
                 amount: 30.0,
@@ -196,6 +204,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             is_16_bits: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(2048)),
+            enlarges: false,
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
                 amount: 30.0,
@@ -210,6 +219,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             is_16_bits: true,
             color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
             resize: None,
+            enlarges: false,
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::PrintGlossy,
                 amount: 40.0,
@@ -224,6 +234,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             is_16_bits: false,
             color_space: ExportColor::Standard(ColorSpace::AdobeRgb),
             resize: None,
+            enlarges: false,
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::PrintGlossy,
                 amount: 40.0,
@@ -238,6 +249,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             is_16_bits: false,
             color_space: ExportColor::Standard(ColorSpace::Srgb),
             resize: Some(ResizeTarget::LongEdge(1024)),
+            enlarges: false,
             output_sharpening: Some(OutputSharpening {
                 preset: SharpenPreset::Screen,
                 amount: 25.0,
@@ -252,6 +264,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             is_16_bits: true,
             color_space: ExportColor::Standard(ColorSpace::ProPhotoRgb),
             resize: None,
+            enlarges: false,
             output_sharpening: None,
             ..base.clone()
         },
