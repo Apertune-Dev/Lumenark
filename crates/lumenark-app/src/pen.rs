@@ -10,7 +10,8 @@ use eframe::egui::{
     self, Context, CursorIcon, Event, FullOutput, PointerButton, Pos2, RawInput, ViewportId, pos2,
 };
 use lumenark_pen::{
-    Pad, PadEvent, PenAction, PenButton, PenCursor, PenEvent, PenReader, PenWindow,
+    Pad, PadEvent, PenAction, PenButton, PenCursor, PenDevice, PenEvent, PenReader, PenState,
+    PenWindow,
 };
 
 use crate::pen::fingers::Fingers;
@@ -83,6 +84,20 @@ pub(crate) fn pads(ctx: &Context) -> Vec<Pad> {
     let plugin = ctx.plugin_opt::<PenPlugin>();
     let pads = plugin.map(|plugin| plugin.lock().reader.as_ref().map(PenReader::pads));
     pads.flatten().unwrap_or_default()
+}
+
+/// The pens and tablets that the desktop reports.
+pub(crate) fn devices(ctx: &Context) -> Vec<PenDevice> {
+    let plugin = ctx.plugin_opt::<PenPlugin>();
+    let devices = plugin.map(|plugin| plugin.lock().reader.as_ref().map(PenReader::devices));
+    devices.flatten().unwrap_or_default()
+}
+
+/// The current state of the pen, if one is near a window.
+pub(crate) fn pen_state(ctx: &Context) -> PenState {
+    let plugin = ctx.plugin_opt::<PenPlugin>();
+    let state = plugin.map(|plugin| plugin.lock().reader.as_ref().map(PenReader::pen_state));
+    state.flatten().unwrap_or_default()
 }
 
 fn pad_events_id(window: ViewportId) -> egui::Id {

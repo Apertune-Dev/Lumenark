@@ -75,6 +75,41 @@ pub enum PenCursor {
     Wait,
 }
 
+/// A pen or tablet that the desktop reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PenDevice {
+    /// The name the desktop gives, or a generic one if it does not.
+    pub name: String,
+    /// Whether the pen can measure pressure.
+    pub has_pressure: bool,
+    /// Whether the pen can measure tilt.
+    pub has_tilt: bool,
+    /// Whether this end of the pen is the eraser.
+    pub is_eraser: bool,
+}
+
+/// The current state of a pen near a window.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PenState {
+    /// Whether the pen is near a window of this app.
+    pub is_near: bool,
+    /// Whether the eraser end is near, instead of the tip.
+    pub is_eraser: bool,
+    /// Which buttons are held down.
+    pub buttons: Vec<PenButton>,
+}
+
+impl PenButton {
+    /// The display name of the button.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Tip => "Tip",
+            Self::Lower => "Lower button",
+            Self::Upper => "Upper button",
+        }
+    }
+}
+
 type PenError = Box<dyn std::error::Error + Send + Sync>;
 
 /// Collects what pens do in the windows of this app, until it is dropped.
@@ -133,6 +168,22 @@ impl PenReader {
         return self.reader.pads();
         #[cfg(not(target_os = "linux"))]
         Vec::new()
+    }
+
+    /// The pens and tablets that the desktop reports.
+    pub fn devices(&self) -> Vec<PenDevice> {
+        #[cfg(target_os = "linux")]
+        return self.reader.devices();
+        #[cfg(not(target_os = "linux"))]
+        Vec::new()
+    }
+
+    /// The current state of the pen, if one is near a window.
+    pub fn pen_state(&self) -> PenState {
+        #[cfg(target_os = "linux")]
+        return self.reader.pen_state();
+        #[cfg(not(target_os = "linux"))]
+        PenState::default()
     }
 
     /// Change the cursor of the pen. Not all desktops can do this.
