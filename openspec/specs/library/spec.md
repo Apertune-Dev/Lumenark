@@ -315,6 +315,15 @@ because of its perceptual hash without a decision of the user.
 - **THEN** photos that the user keeps together SHALL NOT be found as similar to each other
   again, also if the import continues after an interruption
 
+#### Scenario: Stacks before an import
+- **WHEN** the import view found groups of similar new photos
+- **THEN** it SHALL show each group as one stack with the number of its photos, unless the user
+  turns that off
+- **THEN** each stack SHALL say whether its files are identical, a burst, have the same capture
+  time, or only look similar
+- **THEN** it SHALL say how many photos of the stack are imported
+- **THEN** a stack SHALL NOT change which photos are imported
+
 #### Scenario: Import compared photos
 - **WHEN** new photos were compared with the library before their import
 - **THEN** the import SHALL store their perceptual hashes, also if it continues

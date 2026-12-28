@@ -18,7 +18,11 @@ impl LumenarkApp {
             // Escape closes the list of a combo box first.
             if !egui::Popup::is_any_open(ctx) && pressed(none, egui::Key::Escape) {
                 // The comparison closes first, which goes back to all photos.
-                if view.review.take().is_none() && view.new_review.take().is_none() {
+                // The next press closes an open stack.
+                if view.review.take().is_none()
+                    && view.new_review.take().is_none()
+                    && !view.photos.close_stack()
+                {
                     self.import.view = None;
                 }
             } else if shortcuts.consume(ShortcutAction::SelectAll, ctx) {

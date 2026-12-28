@@ -22,7 +22,7 @@ const UNDECIDED: Color32 = Color32::from_gray(190);
 
 /// New photos that look similar. The numbers are positions in the list of photos.
 pub(crate) struct NewGroup {
-    photos: Vec<SimilarNewPhoto>,
+    pub photos: Vec<SimilarNewPhoto>,
     /// The photo that the others are compared with.
     kept: usize,
     /// Photos that the user wants to import next to it. It is never one of them.
@@ -34,6 +34,9 @@ type Position = (usize, usize);
 
 impl PhotoList {
     pub fn set_groups(&mut self, groups: Vec<Vec<SimilarNewPhoto>>) {
+        for item in &mut self.items {
+            item.group = None;
+        }
         for (number, group) in groups.iter().enumerate() {
             for photo in group {
                 self.items[photo.index].group = Some(number);
@@ -45,10 +48,11 @@ impl PhotoList {
             chosen: HashSet::new(),
         });
         self.groups = groups.collect();
+        self.arrange_new_groups();
     }
 
     /// The photos of a group that the user sees. Hidden ones are not imported.
-    fn members(&self, group: usize) -> Vec<usize> {
+    pub fn members(&self, group: usize) -> Vec<usize> {
         let photos = self.groups[group].photos.iter().map(|photo| photo.index);
         photos
             .filter(|index| self.is_visible(&self.items[*index]))
@@ -56,13 +60,13 @@ impl PhotoList {
     }
 
     /// The group of a photo, if the user sees another photo of it as well.
-    fn group_of(&self, index: usize) -> Option<usize> {
+    pub fn group_of(&self, index: usize) -> Option<usize> {
         let group = self.items[index].group?;
         (self.members(group).len() > 1).then_some(group)
     }
 
     /// Groups with something to compare.
-    fn shown_groups(&self) -> impl Iterator<Item = (usize, Vec<usize>)> {
+    pub fn shown_groups(&self) -> impl Iterator<Item = (usize, Vec<usize>)> {
         let groups = (0..self.groups.len()).map(|group| (group, self.members(group)));
         groups.filter(|(_, members)| members.len() > 1)
     }
@@ -74,12 +78,14 @@ impl PhotoList {
         Some((groups.map(|(_, members)| members.len()).sum(), first))
     }
 
-    /// What to show on top of a photo with similar ones.
+    /// What to show on top of a photo with similar ones. An open stack says that they are similar.
     pub fn new_badge(&self, index: usize, localization: &Localizer) -> Option<(String, Color32)> {
         let group = self.group_of(index)?;
         let is_chosen = self.groups[group].chosen.contains(&index);
         let (kind, color) = if is_chosen && self.items[index].is_selected {
             ("keep-both", Choice::KeepBoth.color())
+        } else if self.stacks.is_on() {
+            return None;
         } else {
             ("similar-new", Color32::WHITE)
         };
@@ -163,6 +169,28 @@ impl PhotoList {
         }
     }
 
+    /// Import all photos of a group, also those that the user skipped before.
+    pub fn keep_all(&mut self, group: usize) {
+        for index in self.members(group) {
+            self.items[index].is_selected = true;
+            if index != self.groups[group].kept {
+                self.groups[group].chosen.insert(index);
+            }
+        }
+        // The photo that the others are compared with can be hidden.
+        self.choose_kept(group);
+    }
+
+    /// Whether the user decided about all photos of a group.
+    pub fn is_decided(&self, group: usize) -> bool {
+        let kept = self.groups[group].kept;
+        let mut others = self
+            .members(group)
+            .into_iter()
+            .filter(|index| *index != kept);
+        others.all(|index| self.new_choice((group, index)).is_some())
+    }
+
     /// Photos to import that the user wants to keep next to each other.
     pub fn kept_together(&self) -> Vec<Vec<PathBuf>> {
         let path = |photo: &SimilarNewPhoto| self.items[photo.index].candidate.path.clone();
@@ -180,15 +208,20 @@ impl PhotoList {
     }
 
     fn kept_groups(&self) -> impl Iterator<Item = Vec<&SimilarNewPhoto>> {
-        let groups = self.groups.iter().map(|group| {
-            let photos = group.photos.iter().filter(|photo| {
-                let item = &self.items[photo.index];
-                let is_kept = photo.index == group.kept || group.chosen.contains(&photo.index);
-                is_kept && item.is_selected && self.is_visible(item)
-            });
-            photos.collect::<Vec<_>>()
+        let groups = (0..self.groups.len()).map(|group| self.kept_of(group));
+        groups.filter(|group| !group.is_empty())
+    }
+
+    /// The photos of a group that the user keeps next to each other. Empty, or at least two.
+    pub fn kept_of(&self, group: usize) -> Vec<&SimilarNewPhoto> {
+        let group = &self.groups[group];
+        let photos = group.photos.iter().filter(|photo| {
+            let item = &self.items[photo.index];
+            let is_kept = photo.index == group.kept || group.chosen.contains(&photo.index);
+            is_kept && item.is_selected && self.is_visible(item)
         });
-        groups.filter(|group| group.len() > 1)
+        let photos: Vec<_> = photos.collect();
+        if photos.len() > 1 { photos } else { Vec::new() }
     }
 
     /// How many photos of all groups have which choice.
@@ -591,7 +624,10 @@ mod tests {
         let group = |photos: &[usize], has_same_content| {
             let photos = photos.iter().map(|&index| SimilarNewPhoto {
                 index,
+                // Files of a group are either all identical, or all different.
+                content: if has_same_content { photos[0] } else { index },
                 has_same_content,
+                captured_at: None,
             });
             photos.collect()
         };

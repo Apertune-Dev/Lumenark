@@ -1699,13 +1699,6 @@ import-compare-library = Compare { $count ->
 
 import-compare-library-hint = The library may have these photos already. Choose whether to skip them, to replace the photo in the library, or to keep both
 
-import-compare-new = Compare { $count ->
-    [one] { $count } photo
-   *[other] { $count } photos
-} with each other…
-
-import-compare-new-hint = These new photos look similar, like copies or photos of a burst. Choose which ones to import
-
 import-filter-shown = { $shown } of { $all } shown, { $selected } selected
 
 import-comparing-library = Comparing with the library: { $checked } of { $all }
@@ -2105,3 +2098,47 @@ import-tether-next-photos-ellipsis = Next photos…
 import-tether-end-session = End session
 import-tether-live-view-of = Live view of { $model }
 import-tether-close-live-view = Close live view
+
+# Stacks in the import view: new photos that look similar are shown as one photo
+# until the user opens them. "Decided" groups have a choice for each photo.
+import-stacks-toggle = Stack similar photos
+import-stacks-toggle-hint = Show new photos that look similar as one. They are all imported unless you decide otherwise
+import-groups-decided = { $groups ->
+    [one] { $groups } group, { $decided } decided
+   *[other] { $groups } groups, { $decided } decided
+}
+import-groups-review = Review groups…
+import-groups-review-hint = Compare similar new photos side by side, and choose which ones to import
+# Short labels on a small photo.
+import-stack-identical = Identical files
+import-stack-burst = Burst · { $seconds } s
+import-stack-same-time = Same time
+import-stack-similar = Similar
+# The same for the title of an open stack.
+import-stack-title-identical = { $count ->
+    [one] { $count } identical file
+   *[other] { $count } identical files
+}
+import-stack-title-burst = { $count ->
+    [one] Burst · { $count } photo in { $seconds } s
+   *[other] Burst · { $count } photos in { $seconds } s
+}
+import-stack-title-same-time = { $count ->
+    [one] { $count } similar photo with the same time
+   *[other] { $count } similar photos with the same time
+}
+import-stack-title-similar = { $count ->
+    [one] { $count } similar photo
+   *[other] { $count } similar photos
+}
+# How many photos of a stack are imported.
+import-stack-imported = { $imported } of { $count }
+import-stack-library = { $count } similar in library
+import-stack-open-hint = Click to show all of them
+import-stack-close-hint = Click to hide them again
+import-stack-compare = Compare…
+import-stack-compare-hint = Compare these photos side by side (space bar)
+import-stack-keep-all = Keep all
+import-stack-keep-all-hint = Import all of them, also identical files, and do not find them together again
+import-stack-collapse = Collapse
+import-stack-collapse-hint = Show them as one stack again (Esc)

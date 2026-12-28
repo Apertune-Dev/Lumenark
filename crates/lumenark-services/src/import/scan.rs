@@ -185,8 +185,8 @@ struct Work {
     wanted: Vec<usize>,
     /// Thumbnails that are being created.
     running: HashSet<usize>,
-    /// Photos to compare with similar ones of the library, with the hashes of their files.
-    to_compare: VecDeque<(usize, String)>,
+    /// Photos to compare with similar ones of the library.
+    to_compare: VecDeque<ToCompare>,
     /// What photos look like that have a thumbnail already, so that they are decoded only once.
     hashes: HashMap<usize, Option<PerceptualHash>>,
     /// How many photos are not compared yet. `None` if the new photos are not compared with each other,
@@ -196,13 +196,20 @@ struct Work {
     compared: Vec<NewPhoto>,
 }
 
+/// A photo to compare with similar ones.
+struct ToCompare {
+    index: usize,
+    file_hash: String,
+    captured_at: Option<NaiveDateTime>,
+}
+
 /// What a worker does next.
 enum Step {
     Thumbnail(usize),
     /// Compare the content of the next photo with the library.
     Check,
-    /// Look for photos in the library that are similar to the one with this file hash.
-    Compare(usize, String),
+    /// Look for photos in the library that are similar to this one.
+    Compare(ToCompare),
     /// Look for similar photos among the new ones.
     Group,
 }
@@ -328,8 +335,8 @@ impl Shared {
             if can_check {
                 return Some(Step::Check);
             }
-            if let Some((index, hash)) = work.to_compare.pop_front() {
-                return Some(Step::Compare(index, hash));
+            if let Some(photo) = work.to_compare.pop_front() {
+                return Some(Step::Compare(photo));
             }
             if work.uncompared.take_if(|count| *count == 0).is_some() {
                 return Some(Step::Group);
@@ -417,8 +424,8 @@ impl Scanner {
                     while let Some(step) = worker.shared.next_step(false) {
                         match step {
                             Step::Thumbnail(index) => worker.create_thumbnail(index, &files[index]),
-                            Step::Compare(index, hash) => {
-                                worker.compare(index, &files[index], hash, similar);
+                            Step::Compare(photo) => {
+                                worker.compare(&files[photo.index], photo, similar);
                             }
                             Step::Group => worker.group(similar, is_pair),
                             Step::Check => {}
@@ -430,8 +437,8 @@ impl Scanner {
             while let Some(step) = self.shared.next_step(!unchecked.is_empty()) {
                 match step {
                     Step::Thumbnail(index) => self.create_thumbnail(index, &files[index]),
-                    Step::Compare(index, hash) => {
-                        self.compare(index, &files[index], hash, similar);
+                    Step::Compare(photo) => {
+                        self.compare(&files[photo.index], photo, similar);
                     }
                     Step::Group => self.group(similar, is_pair),
                     Step::Check => {
@@ -447,11 +454,12 @@ impl Scanner {
                             let (file_hash, mut matches) = same(&photo.path);
                             let is_imported = !matches.is_empty()
                                 && photo.companion.iter().all(|path| !same(path).1.is_empty());
+                            let mut captured_at = None;
                             if !is_imported {
                                 // Without its JPEG, the photo is not complete yet.
                                 let is_new = matches.is_empty();
-                                let time = original_time(&photo.path).filter(|_| is_new);
-                                matches = time.map_or_else(Vec::new, |time| {
+                                captured_at = original_time(&photo.path).filter(|_| is_new);
+                                matches = captured_at.map_or_else(Vec::new, |time| {
                                     known.same_shots(&photo.path, photo.format, time)
                                 });
                             }
@@ -466,8 +474,12 @@ impl Scanner {
                                 is_compared_later: to_compare.is_some(),
                             });
                             // Afterwards, so that the updates of a photo have this order.
-                            if let Some(hash) = to_compare {
-                                self.shared.lock().to_compare.push_back((index, hash));
+                            if let Some(file_hash) = to_compare {
+                                self.shared.lock().to_compare.push_back(ToCompare {
+                                    index,
+                                    file_hash,
+                                    captured_at,
+                                });
                                 self.shared.has_changed.notify_one();
                             } else {
                                 self.shared.finish_comparing(None);
@@ -525,13 +537,12 @@ impl Scanner {
     }
 
     /// Look for similar photos in the library.
-    fn compare(
-        &self,
-        index: usize,
-        path: &Path,
-        file_hash: String,
-        similar: Option<&SimilarPhotos>,
-    ) {
+    fn compare(&self, path: &Path, photo: ToCompare, similar: Option<&SimilarPhotos>) {
+        let ToCompare {
+            index,
+            file_hash,
+            captured_at,
+        } = photo;
         let known = self.shared.lock().hashes.remove(&index);
         let hash = known.or_else(|| {
             let image = self.decode(path).inspect_err(|e| {
@@ -549,6 +560,7 @@ impl Scanner {
             file_hash: file_hash.clone(),
             hash: hash.flatten(),
             is_raw: library_format(path).is_ok_and(|format| format.is_raw()),
+            captured_at,
         };
         let look = hash.map(|hash| PhotoLook { file_hash, hash });
         self.send(ScanUpdate::Compared {
@@ -1219,7 +1231,9 @@ mod tests {
         };
         let group = [0, 1].map(|index| SimilarNewPhoto {
             index,
+            content: index,
             has_same_content: false,
+            captured_at: None,
         });
         assert_eq!(groups, [group]);
 
