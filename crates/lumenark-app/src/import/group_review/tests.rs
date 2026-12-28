@@ -19,6 +19,7 @@ fn list() -> PhotoList {
             content: index,
             has_same_content: false,
             captured_at: None,
+            is_sharpest: false,
         });
         photos.collect()
     };

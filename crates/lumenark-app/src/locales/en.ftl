@@ -1837,6 +1837,7 @@ import-badge = { $kind ->
     [same-shot] Same shot in library
     [similar-in-library] Similar in library
     [similar-new] Similar new photo
+    [sharpest] Sharper
     [stays] Stays
    *[similar] Similar
 }
@@ -2124,5 +2125,8 @@ import-group-undo = Undo
 import-group-undo-hint = Take back the last decision (Ctrl+Z, or Cmd+Z on a Mac)
 # A button with the key that does the same, like "Skip (X)".
 import-group-with-key = { $action } ({ $key })
+# The title of a photo that is clearly sharper than others of its group.
+import-group-sharpest = { $title } · Sharper
+import-sharpest-hint = Clearly sharper than other photos of this group. Check faces yourself, because a sharp background counts as well
 import-group-identical-hint = Only one of these files is imported unless you keep more
 import-groups-all-decided = You decided about all groups

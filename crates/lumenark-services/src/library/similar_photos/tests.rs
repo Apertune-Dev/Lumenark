@@ -208,6 +208,7 @@ fn test_new_photos() {
         hash: hash(bits),
         is_raw,
         captured_at: time(index),
+        sharpness: None,
     };
     let photos = [
         photo(0, "jpeg", 0..3, false),
@@ -236,7 +237,7 @@ fn test_new_photos() {
     let is_same = |group: &[SimilarNewPhoto]| group[0].content == group[1].content;
     assert_eq!([is_same(&groups[0]), is_same(&groups[1])], [false, true]);
     let mut all = groups.iter().flatten();
-    assert!(all.all(|photo| photo.captured_at == time(photo.index)));
+    assert!(all.all(|photo| photo.captured_at == time(photo.index) && !photo.is_sharpest));
     // Both files of a shot without anything else are no question.
     assert!(find(&photos[..3], &kept).is_empty());
 
@@ -261,4 +262,45 @@ fn test_new_photos() {
 
     progress.cancel();
     assert!(group_new_photos(&both, &kept, is_pair, &progress).is_none());
+}
+
+#[test]
+fn test_the_sharpest_new_photos() {
+    // Stripes with soft or hard edges.
+    let sharpness = |blur: f32| {
+        let photo = image::RgbaImage::from_fn(600, 400, |x, y| {
+            let stripe = (x % 24) as f32 + (y % 7) as f32 / 7.0;
+            let edge = ((stripe - 12.0).abs() - 6.0) / blur;
+            let light = (40.0 + 160.0 * (0.5 + edge).clamp(0.0, 1.0)) as u8;
+            image::Rgba([light, light, light, 255])
+        });
+        Sharpness::new(&photo.into())
+    };
+    let [sharp, soft] = [1.0, 9.0].map(sharpness);
+    let photos = |photos: &[(bool, &Option<Sharpness>)]| {
+        let photos = photos.iter().enumerate();
+        let photos = photos.map(|(index, (is_raw, sharpness))| NewPhoto {
+            index,
+            file_hash: index.to_string(),
+            hash: hash(0..3),
+            is_raw: *is_raw,
+            captured_at: None,
+            sharpness: (*sharpness).clone(),
+        });
+        let photos: Vec<_> = photos.collect();
+        sharpest(photos.iter())
+    };
+    let [jpeg, raw] = [false, true];
+    let found = photos(&[(jpeg, &soft), (jpeg, &sharp), (jpeg, &soft), (jpeg, &sharp)]);
+    assert_eq!(found, [false, true, false, true]);
+    assert_eq!(photos(&[(jpeg, &sharp), (jpeg, &sharp)]), [false; 2]);
+    // The JPEG file of a RAW photo was sharpened by the camera.
+    assert_eq!(photos(&[(raw, &soft), (jpeg, &sharp)]), [false; 2]);
+    let found = photos(&[(raw, &soft), (raw, &sharp), (jpeg, &sharp)]);
+    assert_eq!(found, [false, true, false]);
+    assert_eq!(photos(&[(jpeg, &None), (jpeg, &sharp)]), [false; 2]);
+    assert_eq!(
+        photos(&[(jpeg, &sharp), (jpeg, &None), (jpeg, &soft)]),
+        [true, false, false]
+    );
 }

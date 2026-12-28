@@ -803,7 +803,11 @@ pub(crate) fn ui_item(
 ) {
     let item = &photos.items[index];
     let new_badge = photos.new_badge(index, localization);
-    let (response, badge) = ui_photo(ui, item, index, rect, new_badge, localization);
+    let (mut response, badge) = ui_photo(ui, item, index, rect, new_badge, localization);
+    if photos.is_sharpest(index) {
+        response =
+            response.on_hover_text_at_pointer(localization.text(MessageId::ImportSharpestHint));
+    }
     if response.clicked() {
         actions.clicked = Some(index);
     }

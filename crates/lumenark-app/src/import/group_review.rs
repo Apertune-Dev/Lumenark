@@ -204,7 +204,9 @@ impl LumenarkApp {
         let localization = Arc::clone(&self.localization);
         let localization = localization.as_ref();
         let (group, other) = review.shown;
-        let best = &view.photos.items[view.photos.groups[group].kept];
+        let best = view.photos.groups[group].kept;
+        let are_sharpest = [best, other].map(|index| view.photos.is_sharpest(index));
+        let best = &view.photos.items[best];
         let other = &view.photos.items[other];
         for (side, item) in [(&mut review.best, best), (&mut review.other, other)] {
             let source = (item.candidate.path.clone(), None);
@@ -248,6 +250,12 @@ impl LumenarkApp {
             ),
         ];
         for (index, (area, id, title, item, side, preview)) in sides.into_iter().enumerate() {
+            let title = if are_sharpest[index] {
+                let args = MessageArgs::new().with("title", title.as_str());
+                localization.format(MessageId::ImportGroupSharpest, &args)
+            } else {
+                title
+            };
             let placeholder = LocalizedPlaceholder {
                 id,
                 title,
@@ -473,10 +481,20 @@ fn ui_group(
     let (group, index) = review.shown;
     let best = photos.groups[group].kept;
     let members = photos.members(group);
+    let sharpest = |index| {
+        let args = MessageArgs::new().with("kind", "sharpest");
+        photos.is_sharpest(index).then(|| {
+            [
+                localization.format(MessageId::ImportBadge, &args),
+                localization.text(MessageId::ImportSharpestHint),
+            ]
+        })
+    };
     let badge = |index| {
         if index == best {
             let text = localization.text(MessageId::ImportGroupBest);
-            return StripCell::new(text, Choice::KeepBoth.color(), true);
+            let cell = StripCell::new(text, Choice::KeepBoth.color(), true);
+            return cell.with_note(sharpest(index));
         }
         let choice = photos.new_choice((group, index));
         let text = match choice {
@@ -489,6 +507,7 @@ fn ui_group(
             choice.map_or(UNDECIDED, Choice::color),
             choice != Some(Choice::Skip),
         )
+        .with_note(sharpest(index))
     };
     let scrolls = std::mem::take(&mut review.scrolls);
     let id = "new_review_photos";

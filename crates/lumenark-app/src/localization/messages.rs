@@ -1209,6 +1209,8 @@ define_messages! {
     ImportGroupUndo => "import-group-undo" [],
     ImportGroupUndoHint => "import-group-undo-hint" [],
     ImportGroupWithKey => "import-group-with-key" ["action", "key"],
+    ImportGroupSharpest => "import-group-sharpest" ["title"],
+    ImportSharpestHint => "import-sharpest-hint" [],
     ImportGroupIdenticalHint => "import-group-identical-hint" [],
     ImportGroupsAllDecided => "import-groups-all-decided" [],
 }

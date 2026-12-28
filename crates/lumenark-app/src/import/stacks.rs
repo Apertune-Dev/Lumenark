@@ -419,7 +419,10 @@ fn ui_stack(
     let members = photos.members(group);
     let kind = Kind::new(&photos.groups[group], &members);
     let selected = |index: &&usize| photos.items[**index].is_selected;
-    let cover = *members.iter().find(selected).unwrap_or(&members[0]);
+    let kept = photos.groups[group].kept;
+    let best = members.iter().find(|index| **index == kept);
+    let best = best.filter(selected).or(members.iter().find(selected));
+    let cover = *best.unwrap_or(&members[0]);
     let mark = match members.iter().filter(selected).count() {
         0 => Mark::None,
         count if count == members.len() => Mark::All,

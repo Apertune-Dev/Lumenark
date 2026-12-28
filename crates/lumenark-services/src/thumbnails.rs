@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use image::RgbaImage;
 use lumenark_core::{ColorSpace, CreativeLook, EditGraph, ImageId, ImageRef, Layer, LayerType};
 use lumenark_image::{
-    BitDepth, DecodedImage, EncodeOptions, LinearImage, Metadata, OutputColor, Renderer,
+    BitDepth, DecodedImage, EncodeOptions, LinearImage, Metadata, OutputColor, Renderer, Sharpness,
     decode_image, decode_reduced, effect_version, encode_image, look_file_problem,
 };
 use tracing::warn;
@@ -114,7 +114,27 @@ pub(crate) fn create_thumbnail(
     path: &Path,
     graph: &EditGraph,
 ) -> Result<LinearImage, ServiceError> {
-    let DecodedImage { image, look, .. } = decode_reduced(path)?;
+    render_small(renderer, decode_reduced(path)?, graph)
+}
+
+/// Render a small version of a new photo without edits, and measure how sharp the photo is.
+pub(crate) fn create_thumbnail_and_sharpness(
+    renderer: &Renderer,
+    path: &Path,
+) -> Result<(LinearImage, Option<Sharpness>), ServiceError> {
+    let photo = decode_reduced(path)?;
+    // Blur is not visible any more in the thumbnail.
+    let sharpness = Sharpness::new(&photo.image);
+    let thumbnail = render_small(renderer, photo, &EditGraph::new(ImageId::new()))?;
+    Ok((thumbnail, sharpness))
+}
+
+fn render_small(
+    renderer: &Renderer,
+    photo: DecodedImage,
+    graph: &EditGraph,
+) -> Result<LinearImage, ServiceError> {
+    let DecodedImage { image, look, .. } = photo;
     let (width, height) = image.dimensions();
     // Larger if only a part of the photo is shown.
     let shown = graph.geometry.output_size([width, height]);
