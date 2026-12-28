@@ -13,6 +13,7 @@ fn shot(maker: &str, camera: &str, lens: &str, focal_length: f32, aperture: f32)
         iso: None,
         shutter_speed: None,
         crop_factor: None,
+        position: None,
     }
 }
 

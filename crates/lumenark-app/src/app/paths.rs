@@ -72,6 +72,13 @@ pub(super) fn thumbnail_path() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("lumenark-thumbnails"))
 }
 
+/// Location of cached map tiles in the user's cache directory.
+pub(crate) fn map_tile_cache_path() -> PathBuf {
+    app_folders()
+        .map(|dirs| dirs.cache_dir().join("map-tiles"))
+        .unwrap_or_else(|| std::env::temp_dir().join("lumenark-map-tiles"))
+}
+
 /// Location of the settings in the user's configuration directory.
 pub(super) fn settings_path() -> PathBuf {
     app_folders()

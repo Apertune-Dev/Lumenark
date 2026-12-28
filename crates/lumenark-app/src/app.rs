@@ -74,7 +74,7 @@ use crate::thumbnail_textures::ThumbnailTextures;
 
 mod keyboard;
 mod opening;
-mod paths;
+pub(crate) mod paths;
 
 pub(crate) use opening::OpenRequest;
 pub(crate) use paths::{
@@ -192,6 +192,8 @@ pub struct LumenarkApp {
     pub(crate) repair_sharing: RepairSharing,
     /// Choosing the lens.
     pub(crate) lens_panel: LensPanel,
+    /// The map in the Info tab.
+    pub(crate) map_panel: crate::develop::map_panel::MapPanel,
     /// State of the Export module: the queue and the destination.
     pub(crate) export_state: crate::export::run::ExportState,
     /// Adjustments copied from a photo, ready to paste.
@@ -315,6 +317,7 @@ impl LumenarkApp {
             repair_tool: RepairTool::default(),
             repair_sharing: RepairSharing::default(),
             lens_panel: LensPanel::load(lens_profiles_path()),
+            map_panel: crate::develop::map_panel::MapPanel::new(),
             export_state: crate::export::run::ExportState::default(),
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),

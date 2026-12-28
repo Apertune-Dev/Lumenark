@@ -34,6 +34,13 @@ pub(crate) fn credits() -> Vec<Credit> {
             license_url: "https://creativecommons.org/licenses/by-sa/3.0/",
             url: Some("https://lensfun.github.io/"),
         },
+        Credit {
+            name: "GeoNames place names",
+            version: String::new(),
+            license: "CC BY 4.0",
+            license_url: "https://creativecommons.org/licenses/by/4.0/",
+            url: Some("https://www.geonames.org/"),
+        },
     ]
 }
 
@@ -42,9 +49,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn credits_contain_the_app_and_the_lens_database() {
+    fn credits_contain_the_app_and_the_data_sources() {
         let credits = credits();
-        assert_eq!(credits.len(), 2);
+        assert_eq!(credits.len(), 3);
 
         let app = &credits[0];
         assert_eq!(app.name, "Lumenark");
@@ -57,5 +64,11 @@ mod tests {
         assert_eq!(lens.license, "CC BY-SA 3.0");
         assert!(lens.license_url.contains("creativecommons.org"));
         assert_eq!(lens.url, Some("https://lensfun.github.io/"));
+
+        let geonames = &credits[2];
+        assert_eq!(geonames.name, "GeoNames place names");
+        assert_eq!(geonames.license, "CC BY 4.0");
+        assert!(geonames.license_url.contains("creativecommons.org"));
+        assert_eq!(geonames.url, Some("https://www.geonames.org/"));
     }
 }

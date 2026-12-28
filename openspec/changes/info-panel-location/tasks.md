@@ -2,29 +2,36 @@
 
 ## 1. Metadata
 
-- [ ] A position type `{ latitude: f64, longitude: f64 }` in degrees exists in `lumenark-core`; `Shot` gains `position: Option<Position>`
-- [ ] `Metadata::shot()` parses `GPSLatitude`/`GPSLongitude` (degrees/minutes/seconds rationals) and `GPSLatitudeRef`/`GPSLongitudeRef` (hemisphere signs) from the GPS IFD
-- [ ] Tests: EXIF with GPS tags yields the expected signed coordinates; missing or damaged tags yield `None`; southern/western hemispheres flip the sign
+- [x] A position type `{ latitude: f64, longitude: f64 }` in degrees exists in `lumenark-core`; `Shot` gains `position: Option<Position>`
+- [x] `Metadata::shot()` parses `GPSLatitude`/`GPSLongitude` (degrees/minutes/seconds rationals) and `GPSLatitudeRef`/`GPSLongitudeRef` (hemisphere signs) from the GPS IFD
+- [x] Tests: EXIF with GPS tags yields the expected signed coordinates; missing or damaged tags yield `None`; southern/western hemispheres flip the sign
 
 ## 2. Offline place names
 
-- [ ] Choose the offline geocoding crate/dataset; check its license and the dataset license against the Apache-2.0 policy; update `docs/dependencies.md` (crate + dataset attribution if required)
-- [ ] A place-name lookup function resolves a position to a city/region-level name locally, with no network requests
-- [ ] Attribution for the dataset: an entry in the About dialog (added by the `about-dialog` change), and a README next to any bundled data file following the `assets/lensfun/README.md` precedent, with the license text alongside
-- [ ] Tests: known coordinates yield the expected name; a position far from any city yields a sensible fallback
+- [x] Choose the offline geocoding crate/dataset; check its license and the dataset license against the Apache-2.0 policy; update `docs/dependencies.md` (crate + dataset attribution if required)
+  - Chose `reverse_geocoder` 4.1.1 (MIT OR Apache-2.0); bundled GeoNames dataset is CC-BY-4.0, credited in `docs/dependencies.md`. NOTICE regeneration happens in CI (needs `cargo-about`).
+- [x] A place-name lookup function resolves a position to a city/region-level name locally, with no network requests
+  - `place_name()` in `lumenark-services/src/places.rs`, lazily initialized via `OnceLock`.
+- [x] Attribution for the dataset: an entry in the About dialog (added by the `about-dialog` change), and a README next to any bundled data file following the `assets/lensfun/README.md` precedent, with the license text alongside
+  - The About dialog already exists with a credits system (`credits.rs`). Added "GeoNames place names" (CC BY 4.0) entry there. The dataset is bundled inside the `reverse_geocoder` crate, so no separate README is needed.
+- [x] Tests: known coordinates yield the expected name; a position far from any city yields a sensible fallback
 
 ## 3. Map widget
 
-- [ ] Add `walkers` (version compatible with egui 0.38) and the HTTP client it needs; update `docs/dependencies.md` with licenses
-- [ ] OSM tiles are fetched with an identifying User-Agent and cached on disk in the platform cache directory
-- [ ] The Info tab embeds the map centered on the photo's position with a marker, pan/zoom, and a visible "© OpenStreetMap contributors" credit in a corner of the map
+- [x] Add `walkers` (version compatible with egui 0.38) and the HTTP client it needs; update `docs/dependencies.md` with licenses
+  - Added `walkers` 0.68.0 (MIT, uses egui 0.38). It brings its own `reqwest` 0.13 and `http-cache-reqwest` for disk caching.
+- [x] OSM tiles are fetched with an identifying User-Agent and cached on disk in the platform cache directory
+  - User-Agent: `Lumenark/<version>`. Cache: `cache_dir()/map-tiles` via `app_folders()`.
+- [x] The Info tab embeds the map centered on the photo's position with a marker, pan/zoom, and a visible "© OpenStreetMap contributors" credit in a corner of the map
+  - `MapPanel` in `lumenark-app/src/develop/map_panel.rs`. Marker via `Plugin`, attribution as a hyperlink below the map. Fixed height 200px, initial zoom 12.
 
 ## 4. Info tab
 
-- [ ] Photos with GPS data show a "Location" row (coordinates + place name) after "Shutter" and the map below the grid; photos without GPS data are unchanged
+- [x] Photos with GPS data show a "Location" row (coordinates + place name) after "Shutter" and the map below the grid; photos without GPS data are unchanged
+  - Location row shows `60.1699° N, 24.9384° E — Helsinki, FI` format. Map appears below the grid only when GPS data exists.
 - [ ] Manual check on a real photo with GPS data: coordinates, place name, map, marker, and attribution are correct; cached tiles work offline
 
 ## 5. Review
 
-- [ ] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`
-- [ ] `docs/roadmap.md` status updated
+- [x] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`
+- [x] `docs/roadmap.md` status updated
