@@ -270,6 +270,26 @@ define_messages! {
     ErrorPhotoMissing => "error-photo-missing" [],
     ErrorFileChanged => "error-file-changed" ["path"],
     ErrorImageNotInCatalog => "error-image-not-in-catalog" ["image"],
+
+    // Enlargement and progress of prints. Other parts of Print are not migrated yet.
+    PrintEnlarge => "print-enlarge" [],
+    PrintEnlargeHint => "print-enlarge-hint" [],
+    PrintEnlargeCount => "print-enlarge-count" ["count"],
+    PrintEnlargeNone => "print-enlarge-none" [],
+    PrintProgressPhoto => "print-progress-photo" ["current", "total"],
+    PrintProgressPhotoPart => "print-progress-photo-part" ["current", "total", "percent"],
+    PrintProgressPages => "print-progress-pages" [],
+    PrintCancel => "print-cancel" [],
+    PrintCancelHint => "print-cancel-hint" [],
+    PrintStop => "print-stop" [],
+    PrintStopping => "print-stopping" [],
+    StatusPrintSaved => "status-print-saved" ["path"],
+    StatusPrintSent => "status-print-sent" ["printer"],
+    StatusPrintStopped => "status-print-stopped" [],
+    ErrorPrint => "error-print" [TECHNICAL_DETAILS],
+    ClosingPrintTitle => "closing-print-title" [],
+    ClosingPrintWaiting => "closing-print-waiting" [],
+    ClosingPrintHint => "closing-print-hint" [],
 }
 
 /// One named argument value of a message request.

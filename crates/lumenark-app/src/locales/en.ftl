@@ -267,3 +267,29 @@ error-file-missing = The file is missing, or its drive is not connected: { $path
 error-photo-missing = The photo is missing, or its drive is not connected
 error-file-changed = The file was changed by another program after its import: { $path }
 error-image-not-in-catalog = The photo is not in the catalog: { $image }
+
+# Enlargement and progress of prints. "Print" is the module that puts photos on
+# pages, for a printer or a PDF file. Paths and printer names are values.
+print-enlarge = Enlarge with AI
+print-enlarge-hint = Photos with fewer pixels than their print get new details from a network on this computer, up to four times the width. Takes seconds for each photo with a graphics card, and minutes without one. The preview does not show it
+print-enlarge-count = { $count ->
+    [one] Enlarges { $count } photo
+   *[other] Enlarges { $count } photos
+}
+print-enlarge-none = All photos have enough pixels for this print
+print-progress-photo = Photo { $current } of { $total }
+print-progress-photo-part = Photo { $current } of { $total }, { $percent }%
+print-progress-pages = Preparing the pages
+print-cancel = Cancel
+print-cancel-hint = Stop without printing or writing a file
+# A button in the status bar. It stops preparing the current print.
+print-stop = Stop printing
+print-stopping = Stopping…
+status-print-saved = Saved to { $path }
+status-print-sent = Sent to { $printer }
+status-print-stopped = Printing was stopped
+error-print = Printing failed: { $technical-details }
+# The question when the app is closed while a print is prepared.
+closing-print-title = A print is still being prepared
+closing-print-waiting = Lumenark closes after the print
+closing-print-hint = If you stop now, nothing is printed or saved.

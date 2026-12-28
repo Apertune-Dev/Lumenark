@@ -16,6 +16,7 @@ use crate::library::description_editor::DescriptionReader;
 use crate::library::shared_projects::SharedProjects;
 use crate::library::sidebar::ui_confirm_with;
 use crate::library::view::photo_count;
+use crate::localization::MessageId;
 use crate::print::print_progress_bar;
 use crate::settings::window::centered;
 use crate::tasks::{TaskError, TaskResult};
@@ -395,23 +396,25 @@ impl LumenarkApp {
     fn ui_closing_work(&mut self, ctx: &egui::Context) {
         let export = self.export_state.progress();
         let print = self.print_state.progress();
+        let localization = &self.localization;
         let (question, waiting, (bar, text), hint) = if let Some(progress) = export {
             (
-                "Photos are still being exported",
+                "Photos are still being exported".to_string(),
                 if progress.is_cancelled() {
                     "Lumenark closes after the current photo"
                 } else {
                     "Lumenark closes after the export"
-                },
+                }
+                .to_string(),
                 progress_bar(progress),
-                "If you stop now, you can continue with the rest the next time.",
+                "If you stop now, you can continue with the rest the next time.".to_string(),
             )
         } else if let Some(progress) = print {
             (
-                "A print is still being prepared",
-                "Lumenark closes after the print",
-                print_progress_bar(progress),
-                "If you stop now, nothing is printed or saved.",
+                localization.text(MessageId::ClosingPrintTitle),
+                localization.text(MessageId::ClosingPrintWaiting),
+                print_progress_bar(progress, localization),
+                localization.text(MessageId::ClosingPrintHint),
             )
         } else {
             // It has ended. The next question may be about a backup.

@@ -1026,6 +1026,7 @@ impl LumenarkApp {
         self.status.reload(&localization);
         self.settings_profiles.reload_problems(&localization);
         self.import.reload_report(&localization);
+        self.print_state.reload_status(&localization);
         self.localization = localization;
         ctx.request_repaint();
     }
