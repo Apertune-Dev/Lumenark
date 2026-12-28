@@ -2,7 +2,8 @@
 //!
 //! Tiles come from OpenStreetMap and are cached on disk, so previously
 //! viewed areas work offline. The map state is per-panel UI state and is
-//! not saved between runs.
+//! not saved between runs. Nothing is requested before the map is shown, so it
+//! stays offline if the user turned it off in the settings.
 
 use eframe::egui::{self, Color32, Context, Pos2, Response, Stroke, Ui, Vec2};
 use lumenark_core::Position;
@@ -35,6 +36,11 @@ impl MapPanel {
             memory: MapMemory::default(),
             centered_on: None,
         }
+    }
+
+    /// Forget the map, and stop asking for its tiles.
+    pub(crate) fn stop(&mut self) {
+        *self = Self::new();
     }
 
     /// Render the map centered on `position`, with a marker and the

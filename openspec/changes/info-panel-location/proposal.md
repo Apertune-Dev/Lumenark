@@ -51,7 +51,7 @@ a marker, writing GPS tags back). That is a possible later change.
 - **Privacy:** place names are resolved locally. Map tile requests go to
   the OpenStreetMap tile servers and inherently reveal the viewed area at
   tile granularity; this is documented in `design.md` and mitigated by
-  tile caching. No exact coordinates are transmitted for place names.
+  tile caching. The map can be turned off in the settings. No exact coordinates are transmitted for place names.
 - **Network:** the map needs network access for tiles it has not cached
   yet; everything else (coordinates, place names) works offline.
 - **Attribution:** the OpenStreetMap credit on the map itself (per the

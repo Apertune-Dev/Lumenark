@@ -18,6 +18,11 @@ The map SHALL display OpenStreetMap tiles with visible attribution, and
 SHALL cache fetched tiles locally so that previously viewed areas remain
 available without a network connection.
 
+The settings SHALL have a switch for the map, which is on at first. While it
+is off, the application SHALL NOT contact the tile servers, and the panel
+SHALL still show the coordinates and the place name. Settings profiles SHALL
+NOT contain or change this switch.
+
 The attribution of the place-name data SHALL be given in the About dialog
 of the application, not in this panel.
 
@@ -37,3 +42,8 @@ of the application, not in this panel.
 - **WHEN** the panel shows the map
 - **THEN** the map SHALL show OpenStreetMap attribution
 - **AND** tiles the application has fetched before SHALL be shown without a network connection
+
+#### Scenario: Map turned off
+- **WHEN** a user turns off the map in the settings and opens the Info tab of a photo with GPS coordinates
+- **THEN** the panel SHALL show the coordinates and the place name without a map
+- **AND** the application SHALL NOT request tiles, also after a restart or after switching the settings profile
