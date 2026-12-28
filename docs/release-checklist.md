@@ -145,6 +145,7 @@ says more, check them on Windows and macOS, with a graphics card. Remove a line 
 - [ ] Lens correction with photos of straight lines, repairs, and perspective
 - [ ] Layer templates with real photos, and the node view with many layers
 - [ ] Previews while moving a slider, with a soft proof and with plugins
+- [ ] Lightroom/Camera Raw develop import with real, properly licensed sidecars on Linux, Windows, and macOS: global tone and color mappings apply on initial import, the per-field report is correct, catalog-wins and confirmed re-import preserve unrelated edits, and unsupported fields stay in the source XMP
 
 **Window and settings**
 
