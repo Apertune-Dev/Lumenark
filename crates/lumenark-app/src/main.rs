@@ -17,6 +17,7 @@ mod import;
 mod library;
 mod pen;
 mod plugin_window;
+mod print;
 mod screens;
 mod settings;
 mod shortcuts;

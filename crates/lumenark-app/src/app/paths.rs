@@ -98,6 +98,11 @@ pub(super) fn export_presets_path() -> PathBuf {
     presets_path().with_file_name("export-presets.json")
 }
 
+/// Location of the user's print presets, next to the export presets.
+pub(super) fn print_presets_path() -> PathBuf {
+    presets_path().with_file_name("print-presets.json")
+}
+
 /// Location of the user's import presets.
 pub(super) fn import_presets_path() -> PathBuf {
     presets_path().with_file_name("import-presets.json")

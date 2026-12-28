@@ -24,10 +24,12 @@ flate2 = { workspace = true }
 getrandom = { workspace = true }
 directories = { workspace = true }
 image = { workspace = true }
+ipp = { workspace = true }
 keyring-core = { workspace = true }
 mtp-rs = { workspace = true }
 open = { workspace = true }
 pollster = { workspace = true }
+printpdf = { workspace = true }
 reqwest = { workspace = true }
 reverse_geocoder = { workspace = true }
 same-file = { workspace = true }
@@ -54,6 +56,7 @@ apple-native-keyring-store = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { workspace = true }
+windows-sys = { workspace = true }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 zbus-secret-service-keyring-store = { workspace = true }

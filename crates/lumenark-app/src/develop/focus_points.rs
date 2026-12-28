@@ -46,7 +46,7 @@ impl LumenarkApp {
         let is_photo_shown = match self.module {
             Module::Library => self.loupe_active,
             Module::Develop => true,
-            Module::Export => false,
+            Module::Export | Module::Print => false,
         };
         if is_photo_shown
             && self.session.is_some()

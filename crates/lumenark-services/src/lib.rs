@@ -21,6 +21,7 @@ mod open_photo;
 mod places;
 mod preset_store;
 mod preview;
+mod print;
 mod ready_photos;
 mod render_job;
 mod settings_profile;
@@ -130,6 +131,13 @@ pub use preview::{
     DEFAULT_JPEG_QUALITY, DEFAULT_PREVIEW_EDGE, EncodedPreview, MAX_PREVIEW_BYTES,
     MAX_PREVIEW_EDGE, MAX_THUMBNAIL_BYTES, PreviewFormat, PreviewJob, PreviewOptions,
     validate_encoded_preview,
+};
+pub use print::{
+    Alignment, ContactSheetOptions, LayoutTemplate, MM_PER_INCH, Orientation, PageSetup, PaperSize,
+    PhotoSize, PicturePackageOptions, Placement, PrintBackend, PrintError, PrintJob, PrintPage,
+    PrintPhoto, PrintPreset, PrintSettings, PrinterInfo, RenderedPage, SingleImageOptions,
+    builtin_print_presets, compute_placements, find_print_preset, page_to_print_page,
+    platform_backend, render_pages, write_pdf,
 };
 pub use ready_photos::{Candidate, ReadyPhotos};
 pub use render_job::{PhotoKey, RenderJob};

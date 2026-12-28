@@ -75,6 +75,14 @@ rfd = "0.18"
 
 # Utilities
 directories = "6"
+# PDF writing for the Print module. MIT AND BSD-3-Clause, pure Rust.
+# Only the jpeg feature: page rasters are embedded as JPEG. No default
+# features (avoids the heavy html layout engine).
+printpdf = { version = "0.14", default-features = false, features = ["jpeg"] }
+# IPP client for printing on Linux/macOS (CUPS). MIT/Apache-2.0, pure Rust.
+# Only the blocking client feature (uses ureq, not reqwest). No default
+# features (avoids the async client and its reqwest 0.13 dependency).
+ipp = { version = "8", default-features = false, features = ["client"] }
 # Offline reverse geocoding (city-level names) for the Info panel. MIT OR Apache-2.0;
 # the bundled GeoNames dataset is CC-BY-4.0 and needs attribution.
 reverse_geocoder = "4"
@@ -99,9 +107,11 @@ libc = "0.2"
 libloading = "0.8"
 # JPEG XL headers and metadata only; pixels come from the system libjxl (ADR-048).
 jxl-oxide = { version = "0.12.6", default-features = false }
-# Asks Windows whether it converts the colors of a screen.
+# Asks Windows whether it converts the colors of a screen, and prints (ADR-040, Print module).
+# Win32_Storage_Xps provides StartDocW/StartPage/EndPage/EndDoc (gated on Win32_Graphics_Gdi).
 windows-sys = { version = "0.61", features = [
-    "Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_ColorSystem",
+    "Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi",
+    "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_UI_ColorSystem",
 ] }
 # Decodes HEIC photos on Windows, same version as in wgpu (ADR-040)
 windows = { version = "0.62", default-features = false, features = [

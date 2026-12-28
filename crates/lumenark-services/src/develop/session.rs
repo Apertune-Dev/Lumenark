@@ -162,6 +162,14 @@ impl ImageSession {
         &self.shot
     }
 
+    /// This photo ready for the print pipeline.
+    pub fn print_photo(&self) -> crate::print::PrintPhoto {
+        crate::print::PrintPhoto {
+            photo: Arc::clone(&self.photo),
+            graph: self.graph.clone(),
+        }
+    }
+
     /// Where the camera focused.
     pub fn focus(&self) -> &FocusInfo {
         self.metadata.focus()

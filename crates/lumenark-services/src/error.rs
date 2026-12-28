@@ -109,6 +109,9 @@ pub enum ServiceError {
     #[error("The photo to replace is not in the library any more: {0}")]
     NothingToReplace(PathBuf),
 
+    #[error("The PDF could not be written: {0}")]
+    PrintPdf(String),
+
     #[error("A RAW file and another format cannot replace each other: {0}")]
     DifferentKind(PathBuf),
 

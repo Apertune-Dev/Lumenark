@@ -75,6 +75,7 @@ safe Rust wrappers but are flagged below.
 | Tethered capture | libgphoto2 2.5, loaded with `libloading` | LGPLv2.1 (libgphoto2) ⚠️, ISC (`libloading`) | Not linked and not shipped. Users install it. Not on Windows (ADR-030) |
 | Freeing memory of libgphoto2 | `libc` | MIT OR Apache-2.0 | Not on Windows. Already used by other dependencies |
 | Colors of screens on Windows | `windows-sys` | MIT OR Apache-2.0 | ADR-034, ADR-035. Already used by other dependencies |
+| Printing on Windows (Print module) | `windows-sys` (`Win32_Graphics_Printing`, `Win32_Storage_Xps`) | MIT OR Apache-2.0 | GDI print API: `EnumPrintersW` for discovery, `CreateDCW`/`StartDocW`/`StretchDIBits` for submission. Same crate as above; features added for the Print module |
 | Colors of screens on X11 | `x11rb` | MIT OR Apache-2.0 | ADR-035. Already used by `winit` |
 | Pens of drawing tablets on Wayland | `wayland-client`, `wayland-protocols`, `smithay-client-toolkit`, `raw-window-handle`, `rustix`; `wayland-server` (tests only) | MIT, Apache-2.0, Zlib | ADR-043. All already used by `winit`. `wayland-server` (MIT) is used in tests only |
 | Display P3 on macOS | `objc2`, `objc2-app-kit`, `objc2-core-graphics`, `objc2-foundation`, `objc2-quartz-core` | MIT, or Zlib OR Apache-2.0 OR MIT | ADR-035. Already used by `wgpu` and others |
@@ -130,6 +131,8 @@ safe Rust wrappers but are flagged below.
 | Same file under another path | `same-file` | Unlicense OR MIT | Export protection, model-download identity checks, and MCP lock identities: detects links, hard-link aliases, and replacements on all platforms without unsafe code |
 | Windows executable icon (build only) | `winresource` | MIT | Build dependency. Embeds `assets/icons/windows/lumenark.ico`; does nothing on other targets |
 | Cancellation | `tokio-util` | MIT | CancellationToken for async ops |
+| PDF writing (Print module) | `printpdf` 0.14 (`jpeg` feature only) | MIT AND BSD-3-Clause | Pure-Rust PDF writer. Page rasters are embedded as JPEG at their physical size. Default features disabled (avoids the html layout engine) |
+| IPP printing (Print module, Linux/macOS) | `ipp` 8 (`client` feature only) | MIT/Apache-2.0 | Pure-Rust IPP protocol client. Talks to the local CUPS server for printer discovery and job submission. No libcups linked. Blocking client uses `ureq` 3 (MIT OR Apache-2.0); default features disabled (avoids the async client and its reqwest 0.13) |
 
 ## Reviewed for planned features
 

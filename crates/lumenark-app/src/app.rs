@@ -21,7 +21,8 @@ use tracing::{error, warn};
 
 use crate::app::paths::{
     export_presets_path, import_presets_path, lens_profiles_path, looks_path, plugins_path,
-    presets_path, settings_path, settings_profiles_path, themes_path, thumbnail_path,
+    presets_path, print_presets_path, settings_path, settings_profiles_path, themes_path,
+    thumbnail_path,
 };
 use crate::assistants::{Assistants, is_edited_elsewhere};
 use crate::backup_window::BackupWindow;
@@ -91,6 +92,7 @@ pub enum Module {
     Library,
     Develop,
     Export,
+    Print,
 }
 
 /// Main application state.
@@ -196,11 +198,14 @@ pub struct LumenarkApp {
     pub(crate) map_panel: crate::develop::map_panel::MapPanel,
     /// State of the Export module: the queue and the destination.
     pub(crate) export_state: crate::export::run::ExportState,
+    /// State of the Print module.
+    pub(crate) print_state: crate::print::PrintState,
     /// Adjustments copied from a photo, ready to paste.
     pub(crate) copied_adjustments: Option<lumenark_services::CopiedEdits>,
     /// Saved develop presets.
     pub(crate) preset_store: lumenark_services::PresetStore<lumenark_services::DevelopPreset>,
     pub(crate) export_presets: lumenark_services::PresetStore<lumenark_services::ExportPreset>,
+    pub(crate) print_presets: lumenark_services::PresetStore<lumenark_services::PrintPreset>,
     pub(crate) import_presets: lumenark_services::PresetStore<lumenark_services::ImportPreset>,
     pub(crate) layer_templates: LayerTemplates,
     /// The dialog for develop presets.
@@ -319,9 +324,11 @@ impl LumenarkApp {
             lens_panel: LensPanel::load(lens_profiles_path()),
             map_panel: crate::develop::map_panel::MapPanel::new(),
             export_state: crate::export::run::ExportState::default(),
+            print_state: crate::print::PrintState::new(),
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),
             export_presets: lumenark_services::PresetStore::load(export_presets_path()),
+            print_presets: lumenark_services::PresetStore::load(print_presets_path()),
             import_presets: lumenark_services::PresetStore::load(import_presets_path()),
             layer_templates: LayerTemplates::load(),
             preset_window: None,
@@ -737,6 +744,7 @@ impl LumenarkApp {
             (Module::Library, "Library"),
             (Module::Develop, "Develop"),
             (Module::Export, "Export"),
+            (Module::Print, "Print"),
         ];
         let shown = modules.map(|(module, name)| Segment {
             name,
@@ -750,10 +758,10 @@ impl LumenarkApp {
         };
         for (button, (module, _)) in segments(ui, &shown).into_iter().zip(modules) {
             if button.on_disabled_hover_text(hint).clicked() {
-                if module == Module::Export {
-                    self.open_export();
-                } else {
-                    self.set_module(module);
+                match module {
+                    Module::Export => self.open_export(),
+                    Module::Print => self.open_print(),
+                    _ => self.set_module(module),
                 }
             }
         }
@@ -782,6 +790,7 @@ impl LumenarkApp {
         self.theme_settings = ThemeSettings::load(themes_path());
         self.preset_store = lumenark_services::PresetStore::load(presets_path());
         self.export_presets = lumenark_services::PresetStore::load(export_presets_path());
+        self.print_presets = lumenark_services::PresetStore::load(print_presets_path());
         self.import_presets = lumenark_services::PresetStore::load(import_presets_path());
         self.layer_templates = LayerTemplates::load();
         self.library.layer_templates = self.layer_templates.names();
@@ -1017,6 +1026,7 @@ impl eframe::App for LumenarkApp {
             Module::Library => self.ui_library(ui),
             Module::Develop => self.ui_editor(ui),
             Module::Export => self.ui_export(ui),
+            Module::Print => self.ui_print(ui),
         }
         self.update_import_history(ctx);
         self.ui_import_history(ctx);
