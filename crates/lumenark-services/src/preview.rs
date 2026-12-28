@@ -1,11 +1,14 @@
 //! Side-effect-free preview rendering for frontends that return encoded images.
 
+use std::sync::Arc;
+
 use lumenark_core::{ColorSpace, EditGraph, ImageFormat, ImageRef, compute_file_hash};
 use lumenark_image::{
     BitDepth, EncodeOptions, ImageError, Metadata, OutputColor, Renderer, View,
     decode_image_strict, encode_image_to_memory,
 };
 
+use crate::develop::{DenoiseJob, DenoiseProgress};
 use crate::error::ServiceError;
 use crate::thumbnails::THUMBNAIL_SIZE;
 
@@ -174,7 +177,13 @@ impl PreviewJob {
             output,
             ..View::full(shown)
         };
-        let photo = renderer.prepare(decoded.image, decoded.look);
+        let mut photo = Arc::new(renderer.prepare(decoded.image, decoded.look));
+        // Nobody sees noise in thumbnails.
+        if self.options.max_edge > THUMBNAIL_SIZE
+            && let Some(job) = DenoiseJob::new(Arc::clone(&photo), &self.graph)
+        {
+            photo = job.run(renderer, &DenoiseProgress::default())?.into_photo();
+        }
         let rendered = renderer.render_view(&photo, &self.graph, view)?;
         let (width, height) = (rendered.width(), rendered.height());
         let pixels = u64::from(width)

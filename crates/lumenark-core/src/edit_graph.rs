@@ -191,6 +191,34 @@ pub struct EditGraph {
     pub start: StartingDetail,
     /// The lens profile that the photo started with. It never changes either.
     pub start_lens: Option<LensProfile>,
+    /// Removal of noise by a neural network, before all other edits.
+    pub ai_denoise: Option<AiDenoise>,
+}
+
+/// Removal of noise by a neural network (ADR-057). The result is not stored, because the same network
+/// always finds the same.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AiDenoise {
+    /// How much of the noise disappears, from 0 to 100.
+    pub amount: f32,
+    /// Which network does it. Photos keep theirs when the app gets a better one.
+    pub network: u32,
+}
+
+impl AiDenoise {
+    /// A little of the noise stays, which looks more natural.
+    pub const DEFAULT_AMOUNT: f32 = 85.0;
+    /// The latest network.
+    pub const NETWORK: u32 = 1;
+}
+
+impl Default for AiDenoise {
+    fn default() -> Self {
+        Self {
+            amount: Self::DEFAULT_AMOUNT,
+            network: Self::NETWORK,
+        }
+    }
 }
 
 /// Noise reduction and sharpening that a new RAW photo starts with. Cameras do the same to
@@ -218,7 +246,7 @@ impl EditGraph {
     /// Increase this for every format change, even an added field, so that an
     /// older app reports an error instead of silently dropping edits. Then teach
     /// [`from_json`](Self::from_json) to upgrade the previous version.
-    pub const CURRENT_VERSION: u32 = 21;
+    pub const CURRENT_VERSION: u32 = 22;
 
     /// Create a new edit graph without edits.
     pub fn new(image_id: ImageId) -> Self {
@@ -234,6 +262,7 @@ impl EditGraph {
             look: None,
             start: StartingDetail::default(),
             start_lens: None,
+            ai_denoise: None,
         }
     }
 
@@ -430,8 +459,8 @@ impl EditGraph {
                 }
                 // Version 15 had no pressure in brush strokes, which is optional, version 16 no
                 // masks of people, version 17 none of the sky, version 18 none of the color wheel,
-                // version 19 no smoothing of skin, which has a default, and version 20 no red
-                // eyes.
+                // version 19 no smoothing of skin, which has a default, version 20 no red
+                // eyes, and version 21 no removal of noise by a network, which is optional.
                 graph["version"] = Self::CURRENT_VERSION.into();
                 Ok(serde_json::from_value(graph)?)
             }

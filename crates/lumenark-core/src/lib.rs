@@ -82,7 +82,9 @@ pub use develop_import::{
     DevelopSource, LIGHTROOM_GLOBAL_MAPPING_VERSION, map_lightroom_global,
     skipped_lightroom_global,
 };
-pub use edit_graph::{BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType, StartingDetail};
+pub use edit_graph::{
+    AiDenoise, BlendMode, ColorTag, EditGraph, Layer, LayerId, LayerType, StartingDetail,
+};
 pub use effects::{Grain, Vignette};
 pub use error::CoreError;
 pub use export_metadata::{CustomMetadataSelection, ExportMetadata, MetadataChoice, MetadataParts};

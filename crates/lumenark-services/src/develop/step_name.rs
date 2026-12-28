@@ -58,6 +58,9 @@ fn changed_parts(before: &EditGraph, after: &EditGraph) -> Vec<String> {
     if before.profile != after.profile {
         parts.push("Camera profile".to_string());
     }
+    if before.ai_denoise != after.ai_denoise {
+        parts.push("AI noise removal".to_string());
+    }
     if before.repairs != after.repairs {
         parts.push("Repair".to_string());
     }

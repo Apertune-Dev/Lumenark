@@ -1,7 +1,7 @@
 //! Using the same edits for several photos of the library.
 
 use lumenark_catalog::{Catalog, CatalogError};
-use lumenark_core::{CameraProfile, EditGraph, ImageId};
+use lumenark_core::{AiDenoise, CameraProfile, EditGraph, ImageId};
 
 use crate::develop::history::History;
 use crate::develop::preset::{CopiedAdjustments, DevelopPreset};
@@ -14,6 +14,8 @@ pub struct CopiedEdits {
     pub adjustments: Option<CopiedAdjustments>,
     /// Only for photos that can use it, see [`ProfileCheck`](crate::ProfileCheck).
     pub profile: Option<CameraProfile>,
+    /// Removal of noise by a network.
+    pub denoise: Option<AiDenoise>,
 }
 
 impl CopiedEdits {
@@ -24,6 +26,7 @@ impl CopiedEdits {
         let copied = Self {
             adjustments: CopiedAdjustments::from_graph(graph),
             profile: profile.filter(|profile| *profile != CameraProfile::Standard),
+            denoise: graph.ai_denoise,
         };
         (copied.count() > 0).then_some(copied)
     }
@@ -33,13 +36,16 @@ impl CopiedEdits {
         Self {
             adjustments: None,
             profile: Some(profile),
+            denoise: None,
         }
     }
 
     /// How many different things this contains.
     pub fn count(&self) -> usize {
         let adjustments = self.adjustments.as_ref();
-        adjustments.map_or(0, CopiedAdjustments::count) + usize::from(self.profile.is_some())
+        adjustments.map_or(0, CopiedAdjustments::count)
+            + usize::from(self.profile.is_some())
+            + usize::from(self.denoise.is_some())
     }
 
     fn paste_to_graph(&self, graph: &mut EditGraph) {
@@ -49,6 +55,9 @@ impl CopiedEdits {
         if let Some(profile) = &self.profile {
             graph.profile.clone_from(profile);
         }
+        if self.denoise.is_some() {
+            graph.ai_denoise = self.denoise;
+        }
     }
 }
 
@@ -57,6 +66,7 @@ impl From<CopiedAdjustments> for CopiedEdits {
         Self {
             adjustments: Some(adjustments),
             profile: None,
+            denoise: None,
         }
     }
 }

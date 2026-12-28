@@ -13,10 +13,10 @@ use lumenark_ai::{HostedKind, ProviderConfig};
 use lumenark_core::{CreativeLook, Geometry, ImageId, MaskShape};
 use lumenark_image::ChartArea;
 use lumenark_services::{
-    BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, FileSearchReport, FoundPeople,
-    FoundRepairs, ImportSource, LoadedImportJobs, LoadedPhoto, PlacedLayers, Plugin,
-    RepairCopyReport, RestoreReport, SavedKey, SavedSidecars, ServiceError, SidecarReport,
-    StoredImportJob, TemplateReport,
+    BackupFile, BatchExportReport, CheckedLensProfiles, CheckedLook, DenoisedPhoto,
+    FileSearchReport, FoundPeople, FoundRepairs, ImportSource, LoadedImportJobs, LoadedPhoto,
+    PlacedLayers, Plugin, RepairCopyReport, RestoreReport, SavedKey, SavedSidecars, ServiceError,
+    SidecarReport, StoredImportJob, TemplateReport,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
@@ -37,6 +37,8 @@ pub type TaskError = Box<dyn Error + Send + Sync>;
 pub enum TaskResult {
     /// A photo is ready to be shown, or could not be opened.
     Loaded(Result<Box<LoadedPhoto>, TaskError>),
+    /// A photo without its noise.
+    Denoised(Result<Box<DenoisedPhoto>, TaskError>),
     /// A photo that the user could open next.
     ReadAhead {
         path: PathBuf,

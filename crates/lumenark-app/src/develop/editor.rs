@@ -195,6 +195,9 @@ impl LumenarkApp {
             return;
         }
         ui.add_space(4.0);
+        if is_detail {
+            self.ui_denoise(ui);
+        }
         let tool = &mut self.mask_tools.tool;
         if self
             .adjustment_tools

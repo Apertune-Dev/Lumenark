@@ -90,6 +90,7 @@ bundle before signing the enclosing app.
 - [ ] **People** in Develop finds everyone in a group photo and in a RAW portrait. Hair, face skin, and eyes fit, and choosing one face selects only that person
 - [ ] **Sky** in Develop selects the sky of own landscapes, also with clouds, trees, a lake, at night, and of a RAW photo, and says so if there is none
 - [ ] **Wheel** in Develop selects the colors that the wheel shows, also in a RAW photo. Its range can be turned, made wider, and limited to strong or pale colors, and a click on the photo moves it
+- [ ] **AI noise removal** in the Detail tab makes own photos with a high ISO value clean without losing details, for each camera and also for a JPEG. It uses the graphics card on Windows, macOS, and Linux, takes a few seconds, and the app stays usable. Exports, also of several photos that got the edits pasted, look the same
 - [ ] The middle mouse button moves a zoomed photo in Develop
 - [ ] HDR photos (JPEG and HEIC) of an Android phone and an iPhone are about as bright as on the phone while **HDR** is on, and the histogram continues above white
 - [ ] Without an HDR screen, the **HDR** button is gray and explains why

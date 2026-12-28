@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use tracing::info;
 
 use crate::develop::session::ImageSession;
+use crate::develop::{DenoiseJob, DenoiseProgress};
 use crate::error::ServiceError;
 use crate::metadata::custom_metadata::custom_metadata_projection;
 use crate::metadata::sidecar::metadata_of;
@@ -110,6 +111,8 @@ pub fn export_image_with_policy(
 /// An export of the edits as they are now, which can run on another thread.
 pub struct ExportJob {
     photo: Arc<Photo>,
+    /// What must happen to the photo first, unless the session already shows it.
+    denoise: Option<DenoiseJob>,
     metadata: Arc<Metadata>,
     graph: EditGraph,
     /// Files that must not be overwritten.
@@ -180,6 +183,7 @@ impl ExportJob {
             custom,
             id,
             photo: Arc::clone(&session.photo),
+            denoise: session.denoise_job(),
             metadata: Arc::clone(&session.metadata),
             graph: session.graph.clone(),
             originals,
@@ -213,6 +217,7 @@ impl ExportJob {
     /// Leave out the edits, for files that do not show them.
     fn without_edits(mut self) -> Self {
         self.parts.edits = false;
+        self.denoise = None;
         self
     }
 
@@ -223,7 +228,7 @@ impl ExportJob {
     }
 
     /// Render and write the file.
-    pub fn run(self, renderer: &Renderer) -> Result<ExportOutcome, ServiceError> {
+    pub fn run(mut self, renderer: &Renderer) -> Result<ExportOutcome, ServiceError> {
         // With another name, it is not in danger.
         if self.policy != OverwritePolicy::Rename
             && is_original(&self.originals, &self.destination)?
@@ -246,6 +251,7 @@ impl ExportJob {
             return self.copy_as_dng(&path);
         }
 
+        self.remove_noise(renderer)?;
         let image = self.finish(renderer.render_full(&self.photo, &self.graph)?)?;
         let metadata = self.exported_metadata()?;
         if self.options.is_hdr {
@@ -259,7 +265,12 @@ impl ExportJob {
     }
 
     /// Render into memory, with the same steps as a file.
-    fn picture(self, renderer: &Renderer, format: ImageFormat) -> Result<Picture, ServiceError> {
+    fn picture(
+        mut self,
+        renderer: &Renderer,
+        format: ImageFormat,
+    ) -> Result<Picture, ServiceError> {
+        self.remove_noise(renderer)?;
         let image = self.finish(renderer.render_full(&self.photo, &self.graph)?)?;
         let metadata = self.exported_metadata()?;
         Ok(Picture {
@@ -267,6 +278,14 @@ impl ExportJob {
             bytes: encode_image_to_memory(&image, &metadata, format, self.options)?,
             known: self.current,
         })
+    }
+
+    /// Remove the noise if the edits ask for it. An export never shows less than the edits.
+    fn remove_noise(&mut self, renderer: &Renderer) -> Result<(), ServiceError> {
+        if let Some(job) = self.denoise.take() {
+            self.photo = job.run(renderer, &DenoiseProgress::default())?.into_photo();
+        }
+        Ok(())
     }
 
     /// Everything that happens to the pixels after the edits.

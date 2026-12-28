@@ -49,6 +49,17 @@ files = [
     "assets/sky/README.md",
 ]
 
+[[assets]]
+name = "Network that removes noise"
+path = "assets/denoise/denoise.onnx"
+license = "Apache-2.0"
+source = "https://github.com/Apertune-Dev/Lumenark"
+attribution = "Made by the Lumenark contributors with photos of Open Images V4 (https://storage.googleapis.com/openimages/web/index.html) that are listed under CC BY 2.0."
+notes = "The photos are not part of the app. See assets/denoise/README.md for how they were selected."
+files = [
+    "assets/denoise/README.md",
+]
+
 # These notices need explicit paths or a reviewed legacy encoding. Keep exact crate
 # versions and paths explicit. Other harvested source paths are validated and
 # emitted automatically with crate-relative provenance.
