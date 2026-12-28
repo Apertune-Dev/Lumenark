@@ -52,6 +52,8 @@ pub enum TaskResult {
         result: Result<Box<LoadedPhoto>, TaskError>,
     },
     Exported(Result<BatchExportReport, TaskError>),
+    /// A print was sent or written, or not.
+    Printed(Result<(), TaskError>),
     /// Nothing waits for the Hub any more, or publishing was stopped.
     Published(Result<(), TaskError>),
     /// The answer of a Hub about a gallery.

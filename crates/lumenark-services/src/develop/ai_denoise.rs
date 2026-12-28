@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use lumenark_core::{AiDenoise, EditGraph, ImageId, NoiseReduction};
 use lumenark_image::{NoiseChange, Photo, Renderer};
 
-use crate::develop::network::{Network, NetworkFile, SquareWork};
+use crate::develop::network::{Network, NetworkFile, OnProgress, SquareWork};
 use crate::develop::session::ImageSession;
 use crate::error::ServiceError;
 
@@ -139,23 +139,35 @@ impl DenoiseJob {
 
     /// Remove the noise. Takes from less than a second to more than a minute.
     pub fn run(
-        mut self,
+        self,
         renderer: &Renderer,
         progress: &DenoiseProgress,
+    ) -> Result<DenoisedPhoto, ServiceError> {
+        self.run_while(renderer, &|done| {
+            progress.set(done);
+            !progress.is_cancelled()
+        })
+    }
+
+    /// Like [`run`](Self::run), for work with a progress of its own.
+    pub(crate) fn run_while(
+        mut self,
+        renderer: &Renderer,
+        on_progress: OnProgress<'_>,
     ) -> Result<DenoisedPhoto, ServiceError> {
         let mut problem = None;
         let found = match self.found.take() {
             Some(found) => found,
             None => {
                 let change;
-                (change, problem) = self.find_noise(progress)?;
+                (change, problem) = self.find_noise(on_progress)?;
                 Found {
                     network: self.settings.network,
                     change: Arc::new(change),
                 }
             }
         };
-        if progress.is_cancelled() {
+        if !on_progress(1.0) {
             return Err(ServiceError::Cancelled);
         }
         let strength = self.settings.amount / 100.0;
@@ -170,16 +182,12 @@ impl DenoiseJob {
 
     fn find_noise(
         &self,
-        progress: &DenoiseProgress,
+        on_progress: OnProgress<'_>,
     ) -> Result<(NoiseChange, Option<String>), ServiceError> {
         if self.settings.network != AiDenoise::NETWORK {
             return Err(ServiceError::UnknownDenoiseNetwork);
         }
-        let result = NETWORK.run(&FindNoise(&self.original), &|done| {
-            progress.set(done);
-            !progress.is_cancelled()
-        });
-        Ok(result?)
+        Ok(NETWORK.run(&FindNoise(&self.original), on_progress)?)
     }
 }
 

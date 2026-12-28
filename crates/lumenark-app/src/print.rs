@@ -3,20 +3,26 @@
 //! The settings panel chooses the layout, page setup, color, and
 //! sharpening. The central area shows a preview of the composed pages.
 //! A filmstrip at the bottom shows the photos to print, from the Library
-//! selection or the open photo in Develop. "Save as PDF" renders at full
-//! print resolution and writes the file.
+//! selection or the open photo in Develop. "Save as PDF" and "Print" render at
+//! full print resolution on another thread.
+
+use std::sync::Arc;
+use std::time::Duration;
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Vec2};
 use lumenark_core::{ExportColor, ImageId, OutputSharpening, SharpenPreset};
 use lumenark_services::{
     Alignment, ContactSheetOptions, LayoutTemplate, Orientation, PaperSize, PhotoSize,
-    PicturePackageOptions, PrintBackend, PrintJob, PrintPhoto, PrintPreset, PrintSettings,
-    PrinterInfo, RenderedPage, SingleImageOptions, builtin_print_presets, compute_placements,
-    find_print_preset, load_photo, open_loaded, page_to_print_page, platform_backend, render_pages,
-    write_pdf,
+    PicturePackageOptions, PrintBackend, PrintPhoto, PrintPreset, PrintProgress, PrintRun,
+    PrintSettings, PrintTarget, PrinterInfo, RenderedPage, SingleImageOptions,
+    builtin_print_presets, compute_placements, find_print_preset, load_photo, open_loaded,
+    photos_to_enlarge, platform_backend, render_preview,
 };
+use tracing::error;
 
 use crate::app::{LumenarkApp, Module};
+use crate::localization::{Localizer, MessageArgs, MessageId, StatusMessage, TECHNICAL_DETAILS};
+use crate::tasks::{TaskError, TaskResult};
 use crate::toggle::ToggleUi;
 
 /// DPI for the on-screen preview. Lower than the print DPI for speed.
@@ -50,7 +56,7 @@ pub(crate) struct PrintState {
     /// The page shown in the preview.
     current_page: usize,
     /// Status message after saving or printing.
-    status: Option<String>,
+    status: Option<StatusMessage>,
     /// Printers the system knows, loaded on first use.
     printers: Vec<PrinterInfo>,
     /// Whether printer discovery has run.
@@ -71,9 +77,47 @@ pub(crate) struct PrintState {
     loaded_photos: Vec<PrintPhoto>,
     /// Whether the loaded photos match `photo_ids`.
     photos_current: bool,
+    /// The print that is prepared on another thread.
+    running: Option<RunningPrint>,
+}
+
+struct RunningPrint {
+    progress: Arc<PrintProgress>,
+    /// What the user reads when it is done.
+    done: StatusMessage,
+}
+
+/// The bar and text for the progress of a print.
+pub(crate) fn print_progress_bar(
+    progress: &PrintProgress,
+    localization: &Localizer,
+) -> (egui::ProgressBar, String) {
+    let (done, total) = progress.photos();
+    let part = progress.part();
+    let args = MessageArgs::new()
+        .with("current", done + 1)
+        .with("total", total);
+    let text = if done == total {
+        localization.text(MessageId::PrintProgressPages)
+    } else if part > 0.0 {
+        let percent = format!("{:.0}", part * 100.0);
+        let args = args.with("percent", percent.as_str());
+        localization.format(MessageId::PrintProgressPhotoPart, &args)
+    } else {
+        localization.format(MessageId::PrintProgressPhoto, &args)
+    };
+    let bar = egui::ProgressBar::new((done as f32 + part) / total.max(1) as f32);
+    (bar, text)
 }
 
 impl PrintState {
+    /// Show the status in a language that was just chosen.
+    pub(crate) fn reload_status(&mut self, localization: &Localizer) {
+        if let Some(status) = &mut self.status {
+            status.reload(localization);
+        }
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             settings: PrintSettings::default(),
@@ -91,7 +135,13 @@ impl PrintState {
             photo_ids: Vec::new(),
             loaded_photos: Vec::new(),
             photos_current: false,
+            running: None,
         }
+    }
+
+    /// The progress of a print that is not finished yet.
+    pub(crate) fn progress(&self) -> Option<&PrintProgress> {
+        self.running.as_ref().map(|running| &*running.progress)
     }
 
     /// Mark the preview as needing re-rendering.
@@ -312,32 +362,83 @@ impl LumenarkApp {
         changed |= self.ui_print_layout(ui);
         changed |= self.ui_print_page_setup(ui);
         changed |= self.ui_print_output(ui);
+        self.ui_print_enlargement(ui, photos);
         self.ui_print_printer(ui);
 
         ui.add_space(12.0);
         ui.separator();
         ui.add_space(4.0);
 
+        if self.print_state.running.is_some() {
+            self.ui_running_print(ui);
+        } else {
+            self.ui_print_buttons(ui, photos);
+        }
+        if let Some(status) = &self.print_state.status {
+            ui.add_space(4.0);
+            ui.weak(status.text());
+        }
+
+        if changed {
+            self.print_state.invalidate();
+        }
+    }
+
+    fn ui_print_buttons(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) {
         ui.horizontal(|ui| {
             if ui.button("Save as PDF…").clicked() {
-                self.save_print_pdf(photos);
+                self.save_print_pdf(ui.ctx(), photos);
             }
             let can_print = self.print_state.selected_printer.is_some();
             if ui
                 .add_enabled(can_print, egui::Button::new("Print"))
                 .clicked()
             {
-                self.submit_print_job(photos);
+                self.submit_print_job(ui.ctx(), photos);
             }
         });
-        if let Some(status) = &self.print_state.status {
-            ui.add_space(4.0);
-            ui.weak(status);
-        }
+    }
 
-        if changed {
-            self.print_state.invalidate();
+    /// Render the progress instead of the buttons.
+    fn ui_running_print(&self, ui: &mut egui::Ui) {
+        let Some(progress) = self.print_state.progress() else {
+            return;
+        };
+        let (bar, text) = print_progress_bar(progress, &self.localization);
+        ui.label(text);
+        ui.add(bar.desired_height(6.0));
+        ui.add_space(4.0);
+        if progress.is_cancelled() {
+            ui.weak(self.localization.text(MessageId::PrintStopping));
+        } else if ui
+            .button(self.localization.text(MessageId::PrintCancel))
+            .on_hover_text(self.localization.text(MessageId::PrintCancelHint))
+            .clicked()
+        {
+            progress.cancel();
         }
+    }
+
+    /// Render the progress in the status bar for the other modules. From right to left.
+    pub(crate) fn ui_print_status(&self, ui: &mut egui::Ui) {
+        let Some(progress) = self.print_state.progress() else {
+            return;
+        };
+        ui.ctx().request_repaint_after(Duration::from_millis(200));
+        if self.module == Module::Print {
+            return;
+        }
+        if progress.is_cancelled() {
+            ui.label(self.localization.text(MessageId::PrintStopping));
+        } else if ui
+            .small_button(self.localization.text(MessageId::PrintStop))
+            .clicked()
+        {
+            progress.cancel();
+        }
+        let (bar, text) = print_progress_bar(progress, &self.localization);
+        ui.add(bar.desired_width(160.0));
+        ui.label(text);
     }
 
     /// Preset chooser: built-in presets and the user's own.
@@ -525,7 +626,11 @@ impl LumenarkApp {
                     self.print_state.printers = printers;
                 }
                 Err(error) => {
-                    self.print_state.status = Some(format!("{error}"));
+                    self.print_state.status = Some(StatusMessage::legacy(
+                        &self.localization,
+                        error.to_string(),
+                        true,
+                    ));
                 }
             }
         }
@@ -805,6 +910,24 @@ impl LumenarkApp {
         changed
     }
 
+    /// Whether a network enlarges small photos. The preview does not show it.
+    fn ui_print_enlargement(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) {
+        let localization = &self.localization;
+        let settings = &mut self.print_state.settings;
+        let text = localization.text(MessageId::PrintEnlarge);
+        ui.toggle(&mut settings.enlarges, text)
+            .on_hover_text(localization.text(MessageId::PrintEnlargeHint));
+        if settings.enlarges {
+            ui.weak(match photos_to_enlarge(settings, photos) {
+                0 => localization.text(MessageId::PrintEnlargeNone),
+                count => localization.format(
+                    MessageId::PrintEnlargeCount,
+                    &MessageArgs::new().with("count", count),
+                ),
+            });
+        }
+    }
+
     /// Print sharpening preset and amount. Returns whether anything changed.
     fn ui_print_sharpening(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
@@ -990,7 +1113,7 @@ impl LumenarkApp {
         preview_settings.dpi = PREVIEW_DPI;
         preview_settings.color = ExportColor::default();
 
-        let Ok(pages) = render_pages(&preview_settings, photos, &self.renderer) else {
+        let Ok(pages) = render_preview(&preview_settings, photos, &self.renderer) else {
             return;
         };
 
@@ -1001,13 +1124,8 @@ impl LumenarkApp {
         }
     }
 
-    /// Render at full print resolution and save as PDF.
-    fn save_print_pdf(&mut self, photos: &[PrintPhoto]) {
-        let Ok(pages) = render_pages(&self.print_state.settings, photos, &self.renderer) else {
-            self.print_state.status = Some("Rendering failed.".to_string());
-            return;
-        };
-
+    /// Ask for a file, and write the pages at full print resolution.
+    fn save_print_pdf(&mut self, ctx: &egui::Context, photos: &[PrintPhoto]) {
         let Some(path) = rfd::FileDialog::new()
             .set_file_name("print.pdf")
             .add_filter("PDF", &["pdf"])
@@ -1015,63 +1133,94 @@ impl LumenarkApp {
         else {
             return;
         };
-
-        match write_pdf(&pages, &self.print_state.settings.color, &path) {
-            Ok(()) => {
-                self.print_state.status = Some(format!("Saved to {}", path.display()));
-            }
-            Err(error) => {
-                self.print_state.status = Some(format!("Failed: {error}"));
-            }
-        }
+        let shown = path.display().to_string();
+        let args = MessageArgs::new().with("path", shown.as_str());
+        let done = self.print_message(MessageId::StatusPrintSaved, &args);
+        self.start_print(ctx, photos, PrintTarget::Pdf(path), done);
     }
 
-    /// Render at full print resolution and submit to the selected printer.
-    fn submit_print_job(&mut self, photos: &[PrintPhoto]) {
+    /// Send the pages at full print resolution to the selected printer.
+    fn submit_print_job(&mut self, ctx: &egui::Context, photos: &[PrintPhoto]) {
         let Some(printer_index) = self.print_state.selected_printer else {
-            self.print_state.status = Some("Choose a printer first.".to_string());
+            self.print_state.status = Some(StatusMessage::legacy(
+                &self.localization,
+                "Choose a printer first.".to_string(),
+                true,
+            ));
             return;
         };
         let Some(printer) = self.print_state.printers.get(printer_index) else {
-            self.print_state.status = Some("The printer is gone. Choose another.".to_string());
+            self.print_state.status = Some(StatusMessage::legacy(
+                &self.localization,
+                "The printer is gone. Choose another.".to_string(),
+                true,
+            ));
             return;
         };
-        let printer_id = printer.uri.clone();
-        let printer_name = printer.name.clone();
-
-        let Ok(rendered) = render_pages(&self.print_state.settings, photos, &self.renderer) else {
-            self.print_state.status = Some("Rendering failed.".to_string());
-            return;
-        };
-
-        // Convert each rendered page to 8-bit RGB in the output color space.
-        let mut pages = Vec::with_capacity(rendered.len());
-        for page in &rendered {
-            match page_to_print_page(page, &self.print_state.settings.color) {
-                Ok(print_page) => pages.push(print_page),
-                Err(error) => {
-                    self.print_state.status = Some(format!("Color conversion failed: {error}"));
-                    return;
-                }
-            }
-        }
-
-        let job = PrintJob {
-            pages,
-            printer: printer_id,
+        let target = PrintTarget::Printer {
+            name: printer.name.clone(),
+            uri: printer.uri.clone(),
             copies: self.print_state.copies,
-            job_name: format!("Lumenark — {printer_name}"),
         };
+        let args = MessageArgs::new().with("printer", printer.name.as_str());
+        let done = self.print_message(MessageId::StatusPrintSent, &args);
+        self.start_print(ctx, photos, target, done);
+    }
 
-        let backend = platform_backend();
-        match backend.submit(&job) {
-            Ok(()) => {
-                self.print_state.status = Some(format!("Sent to {printer_name}"));
-            }
-            Err(error) => {
-                self.print_state.status = Some(format!("Print failed: {error}"));
-            }
+    fn print_message(&self, id: MessageId, args: &MessageArgs) -> StatusMessage {
+        StatusMessage::localized(&self.localization, id, args, false)
+    }
+
+    /// Render, and write or send the pages on another thread.
+    fn start_print(
+        &mut self,
+        ctx: &egui::Context,
+        photos: &[PrintPhoto],
+        target: PrintTarget,
+        done: StatusMessage,
+    ) {
+        if self.print_state.running.is_some() {
+            return;
         }
+        let run = PrintRun {
+            settings: self.print_state.settings.clone(),
+            photos: photos.to_vec(),
+            target,
+        };
+        let progress = Arc::new(PrintProgress::default());
+        self.print_state.status = None;
+        self.print_state.running = Some(RunningPrint {
+            progress: Arc::clone(&progress),
+            done,
+        });
+        let renderer = Arc::clone(&self.renderer);
+        let work = move || run.run(&renderer, &progress);
+        self.tasks.run(ctx, work, TaskResult::Printed);
+    }
+
+    pub(crate) fn finish_print(&mut self, result: Result<(), TaskError>) {
+        let Some(running) = self.print_state.running.take() else {
+            return;
+        };
+        let status = match result {
+            Ok(()) => {
+                // The language may have changed since.
+                let mut done = running.done;
+                done.reload(&self.localization);
+                done
+            }
+            Err(_) if running.progress.is_cancelled() => {
+                self.print_message(MessageId::StatusPrintStopped, &MessageArgs::new())
+            }
+            Err(e) => {
+                error!(error = %e, "Printing failed");
+                let details = e.to_string();
+                let args = MessageArgs::new().with(TECHNICAL_DETAILS, details.as_str());
+                StatusMessage::localized(&self.localization, MessageId::ErrorPrint, &args, true)
+            }
+        };
+        self.show_status_message(status.clone());
+        self.print_state.status = Some(status);
     }
 }
 
@@ -1141,4 +1290,28 @@ fn ui_own_print_preset(
         });
     });
     action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_messages_about_prints_are_complete() {
+        let localization = Localizer::bootstrap();
+        let (_, text) = print_progress_bar(&PrintProgress::default(), &localization);
+        assert_eq!(text, "Preparing the pages");
+        let count = |count: usize| {
+            let args = MessageArgs::new().with("count", count);
+            localization.format(MessageId::PrintEnlargeCount, &args)
+        };
+        assert_eq!(count(1), "Enlarges 1 photo");
+        assert_eq!(count(3), "Enlarges 3 photos");
+        let args = MessageArgs::new()
+            .with("current", 2usize)
+            .with("total", 5usize)
+            .with("percent", "40");
+        let text = localization.format(MessageId::PrintProgressPhotoPart, &args);
+        assert_eq!(text, "Photo 2 of 5, 40%");
+    }
 }

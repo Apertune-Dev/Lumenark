@@ -603,6 +603,7 @@ impl LumenarkApp {
                     self.finish_compare_loading(ctx, id, result);
                 }
                 TaskResult::Exported(result) => self.finish_export(result),
+                TaskResult::Printed(result) => self.finish_print(result),
                 TaskResult::ImportStopped(result) => self.finish_import_job(ctx, result),
                 TaskResult::ImportJobs(result) => self.show_import_jobs(result),
                 TaskResult::LibraryRead(result) => self.finish_reading_library(result),
@@ -1025,6 +1026,7 @@ impl LumenarkApp {
         self.status.reload(&localization);
         self.settings_profiles.reload_problems(&localization);
         self.import.reload_report(&localization);
+        self.print_state.reload_status(&localization);
         self.localization = localization;
         ctx.request_repaint();
     }
@@ -1175,6 +1177,7 @@ impl LumenarkApp {
                 self.ui_merge_status(ui);
                 self.ui_keyword_progress(ui);
                 self.ui_export_status(ui);
+                self.ui_print_status(ui);
                 self.ui_publish_status(ui);
                 if self.catalog.is_some() {
                     let count = self
@@ -1331,6 +1334,9 @@ impl eframe::App for LumenarkApp {
         self.denoise_tool.cancel();
         self.similar.cancel();
         self.merge.cancel();
+        if let Some(progress) = self.print_state.progress() {
+            progress.cancel();
+        }
         if let Some(search) = &self.keyword_search {
             search.cancel();
         }

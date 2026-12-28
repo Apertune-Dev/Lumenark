@@ -1,6 +1,6 @@
 # ADR-060: An Own Network Enlarges Photos in the Export
 
-**Status:** Accepted
+**Status:** Accepted. ADR-063 extends it to prints
 **Date:** 2026-12
 
 ## Context

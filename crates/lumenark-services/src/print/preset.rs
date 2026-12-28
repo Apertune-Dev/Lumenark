@@ -204,4 +204,15 @@ mod tests {
         changed.dpi = 150.0;
         assert!(!preset.is_used_in(&changed));
     }
+
+    #[test]
+    fn presets_of_older_versions_do_not_enlarge() {
+        let preset = builtin_print_presets().remove(0);
+        let mut json = serde_json::to_value(&preset).unwrap();
+        let settings = json["settings"].as_object_mut().unwrap();
+        settings.remove("enlarges").unwrap();
+        let back: PrintPreset = serde_json::from_value(json).unwrap();
+        assert_eq!(preset, back);
+        assert!(!back.settings.enlarges);
+    }
 }

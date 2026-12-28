@@ -80,7 +80,7 @@ pub trait PrintBackend: Send + Sync {
     fn printers(&self) -> Result<Vec<PrinterInfo>, PrintError>;
 
     /// Submit a print job to a printer.
-    fn submit(&self, job: &PrintJob) -> Result<(), PrintError>;
+    fn submit(&self, job: PrintJob) -> Result<(), PrintError>;
 }
 
 /// The print backend for this platform.

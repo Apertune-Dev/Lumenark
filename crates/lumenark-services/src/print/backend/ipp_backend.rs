@@ -13,12 +13,9 @@ use ipp::operation::PrintJob as IppPrintJob;
 use ipp::operation::builder::IppOperationBuilder;
 use ipp::payload::IppPayload;
 use ipp::prelude::{IppClient, IppValue, Uri};
-use printpdf::{Mm, Op, PdfDocument, PdfPage, PdfSaveOptions, RawImage, XObjectTransform};
 
-use super::{PrintBackend, PrintError, PrintJob, PrintPage, PrinterInfo};
-
-/// JPEG quality for page images embedded in the PDF sent to the printer.
-const PDF_JPEG_QUALITY: u8 = 92;
+use super::{PrintBackend, PrintError, PrintJob, PrinterInfo};
+use crate::print::pdf::pdf_bytes;
 
 /// The IPP backend: printer discovery and job submission via CUPS.
 pub struct IppBackend {
@@ -108,14 +105,14 @@ impl PrintBackend for IppBackend {
         Ok(printers)
     }
 
-    fn submit(&self, job: &PrintJob) -> Result<(), PrintError> {
+    fn submit(&self, job: PrintJob) -> Result<(), PrintError> {
         let printer_uri: Uri = job
             .printer
             .parse()
             .map_err(|_| PrintError::PrinterNotFound(job.printer.clone()))?;
 
         // Build a PDF from the raw page pixels.
-        let pdf = pages_to_pdf(&job.pages)?;
+        let pdf = pdf_bytes(job.pages);
 
         let client = IppClient::new(printer_uri.clone());
         let payload = IppPayload::new(std::io::Cursor::new(pdf));
@@ -152,49 +149,6 @@ impl PrintBackend for IppBackend {
     }
 }
 
-/// Build a PDF from raw RGB page pixels.
-///
-/// Each page is encoded as a JPEG and embedded at its physical size.
-fn pages_to_pdf(pages: &[PrintPage]) -> Result<Vec<u8>, PrintError> {
-    let mut doc = PdfDocument::new("Lumenark Print");
-    let mut pdf_pages = Vec::with_capacity(pages.len());
-
-    for page in pages {
-        // Encode the RGB pixels as a JPEG.
-        let rgb_image = image::RgbImage::from_raw(page.width, page.height, page.pixels.clone())
-            .ok_or_else(|| PrintError::JobRejected("Invalid page pixel data".to_string()))?;
-        let mut jpeg_bytes = Vec::new();
-        let encoder =
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg_bytes, PDF_JPEG_QUALITY);
-        rgb_image
-            .write_with_encoder(encoder)
-            .map_err(|e| PrintError::JobRejected(format!("JPEG encode: {e}")))?;
-
-        let mut warnings = Vec::new();
-        let image = RawImage::decode_from_bytes(&jpeg_bytes, &mut warnings)
-            .map_err(|e| PrintError::JobRejected(format!("PDF image: {e}")))?;
-        let image_id = doc.add_image(&image);
-
-        let ops = vec![Op::UseXobject {
-            id: image_id,
-            transform: XObjectTransform {
-                dpi: Some(page.dpi as f32),
-                ..XObjectTransform::default()
-            },
-        }];
-
-        pdf_pages.push(PdfPage::new(
-            Mm(page.width_mm as f32),
-            Mm(page.height_mm as f32),
-            ops,
-        ));
-    }
-
-    Ok(doc
-        .with_pages(pdf_pages)
-        .save(&PdfSaveOptions::default(), &mut Vec::new()))
-}
-
 /// Extract a string from an IPP value using its Display implementation.
 fn value_string(value: &IppValue) -> String {
     match value {
@@ -209,6 +163,7 @@ fn value_string(value: &IppValue) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::print::PrintPage;
 
     #[test]
     fn test_value_string_uri() {
@@ -261,7 +216,7 @@ mod tests {
             copies: 1,
             job_name: "Test Job".to_string(),
         };
-        let result = backend.submit(&job);
+        let result = backend.submit(job);
         assert!(result.is_err());
     }
 
@@ -274,14 +229,14 @@ mod tests {
             copies: 1,
             job_name: "Test".to_string(),
         };
-        let result = backend.submit(&job);
+        let result = backend.submit(job);
         assert!(matches!(result, Err(PrintError::PrinterNotFound(_))));
     }
 
     #[test]
-    fn test_pages_to_pdf() {
+    fn test_pages_become_a_pdf() {
         let pages = vec![test_page(), test_page()];
-        let pdf = pages_to_pdf(&pages).unwrap();
+        let pdf = pdf_bytes(pages);
         assert!(pdf.starts_with(b"%PDF"));
         let content = String::from_utf8_lossy(&pdf);
         assert!(content.contains("/Count 2"), "has 2 pages");

@@ -1,4 +1,4 @@
-//! Enlarges exported photos with a neural network that is part of the app (ADR-060).
+//! Enlarges exported and printed photos with a neural network that is part of the app (ADR-060, 063).
 
 use lumenark_core::{ImageFormat, ResizeTarget};
 use lumenark_image::{LinearImage, add_details, enlarge_smoothly, enlarge_square, resize_to};
@@ -66,9 +66,22 @@ pub(super) fn enlarge(
     let Some((width, height)) = target.enlarged(old_width, old_height) else {
         return Ok(None);
     };
-    if u64::from(width) * u64::from(height) > MOST_PIXELS || width.max(height) > longest_side {
+    if width.max(height) > longest_side {
         return Err(ServiceError::TooLargeToEnlarge { width, height });
     }
+    enlarge_to(image, (width, height), on_progress).map(Some)
+}
+
+/// Enlarge a photo to exactly this size, with new details. At most four times the width and height.
+pub(crate) fn enlarge_to(
+    image: &LinearImage,
+    (width, height): (u32, u32),
+    on_progress: OnProgress<'_>,
+) -> Result<LinearImage, ServiceError> {
+    if u64::from(width) * u64::from(height) > MOST_PIXELS {
+        return Err(ServiceError::TooLargeToEnlarge { width, height });
+    }
+    let (old_width, old_height) = image.dimensions();
     let sized = |image: LinearImage, width, height| {
         if image.dimensions() == (width, height) {
             image
@@ -88,7 +101,7 @@ pub(super) fn enlarge(
         let on_progress = |done| on_progress(first + done * (1.0 - first));
         large = NETWORK.run(&Double(&half), &on_progress)?.0;
     }
-    Ok(Some(sized(large, width, height)))
+    Ok(sized(large, width, height))
 }
 
 #[cfg(test)]
