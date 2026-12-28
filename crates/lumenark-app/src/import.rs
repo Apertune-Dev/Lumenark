@@ -17,7 +17,7 @@ use lumenark_services::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::app::LumenarkApp;
+use crate::app::{LumenarkApp, task_error_message};
 use crate::import::history::ImportHistory;
 use crate::import::view::ImportView;
 use crate::localization::{Localizer, MessageArgs, MessageId, OwnedMessageArgs, StatusMessage};
@@ -215,8 +215,9 @@ impl LumenarkApp {
                 }
             }
             Err(e) => {
-                self.show_message_error(MessageId::ErrorImportNotFinished, e.as_ref());
-                self.show_import_problem(e.to_string());
+                let (id, args) = task_error_message(MessageId::ErrorImportNotFinished, e.as_ref());
+                self.show_message_error_with_args(id, &args.as_args(), e.as_ref());
+                self.show_import_problem(e.as_ref());
             }
         }
     }
@@ -269,6 +270,7 @@ impl LumenarkApp {
         };
         let mut is_open = true;
         egui::Window::new(localization.text(MessageId::ImportReportTitle))
+            .id(egui::Id::unique("Import report"))
             .open(&mut is_open)
             .collapsible(false)
             .default_width(480.0)

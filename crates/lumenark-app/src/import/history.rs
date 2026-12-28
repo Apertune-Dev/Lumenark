@@ -6,7 +6,7 @@ use lumenark_services::{
     FailedFile, ImportJobState, ImportJobStore, LoadedImportJobs, ServiceError, StoredImportJob,
 };
 
-use crate::app::{LumenarkApp, service_error_message};
+use crate::app::{LumenarkApp, service_error_message, task_error_message};
 use crate::backup_window::local_time;
 use crate::import::{job_summary, ui_files};
 use crate::localization::{
@@ -164,7 +164,8 @@ impl LumenarkApp {
     pub(crate) fn show_import_jobs(&mut self, result: Result<LoadedImportJobs, TaskError>) {
         self.import.history.is_loading = false;
         let loaded = result.unwrap_or_else(|e| {
-            self.show_message_error(MessageId::ErrorImportHistoryRead, e.as_ref());
+            let (id, args) = task_error_message(MessageId::ErrorImportHistoryRead, e.as_ref());
+            self.show_message_error_with_args(id, &args.as_args(), e.as_ref());
             LoadedImportJobs::default()
         });
         self.import.history.show(loaded);
@@ -221,6 +222,7 @@ impl LumenarkApp {
         let history = &mut self.import.history;
         let (mut is_open, mut action) = (true, None);
         let window = egui::Window::new(localization.text(MessageId::ImportHistoryTitle))
+            .id(egui::Id::unique("Import history"))
             .open(&mut is_open)
             .collapsible(false)
             .default_width(520.0);
@@ -308,12 +310,15 @@ impl LumenarkApp {
     }
 
     /// Tell the user in the window as well, because the status bar is easy to miss.
-    pub(crate) fn show_import_problem(&mut self, problem: String) {
-        let args = MessageArgs::new().with(TECHNICAL_DETAILS, problem.as_str());
+    pub(crate) fn show_import_problem(
+        &mut self,
+        error: &(dyn std::error::Error + Send + Sync + 'static),
+    ) {
+        let (id, args) = task_error_message(MessageId::ErrorImportNotFinished, error);
         self.import.history.problem = Some(StatusMessage::localized(
             &self.localization,
-            MessageId::ErrorImportNotFinished,
-            &args,
+            id,
+            &args.as_args(),
             true,
         ));
     }
