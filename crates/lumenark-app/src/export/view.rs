@@ -341,8 +341,8 @@ impl LumenarkApp {
                     ExportTo::Gallery => "Publish…",
                     _ => "Export and publish…",
                 };
-                let button = ui
-                    .add_enabled(ready, egui::Button::new(text))
+                let button = ui.add_enabled(ready, export_action_button(ui, text));
+                let button = button
                     .on_hover_text("Asks for the gallery and what visitors may do first")
                     .on_disabled_hover_text("Queue photos and choose where to save them first");
                 if button.clicked() {
@@ -353,7 +353,7 @@ impl LumenarkApp {
                 }
                 return;
             }
-            let button = ui.add_enabled(ready, egui::Button::new("Export"));
+            let button = ui.add_enabled(ready, export_action_button(ui, "Export"));
             let button = if ready {
                 button.on_hover_text("Export the queued photos")
             } else {
@@ -783,6 +783,24 @@ fn ui_between_sections(ui: &mut egui::Ui) {
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(4.0);
+}
+
+/// The main action button of the Export module, made prominent with the accent color.
+fn export_action_button(ui: &egui::Ui, text: &str) -> egui::Button<'static> {
+    let visuals = ui.visuals();
+    let text_color = if visuals.dark_mode {
+        egui::Color32::WHITE
+    } else {
+        visuals.selection.stroke.color
+    };
+    egui::Button::new(
+        egui::RichText::new(text)
+            .strong()
+            .size(15.0)
+            .color(text_color),
+    )
+    .fill(visuals.selection.bg_fill)
+    .min_size(egui::vec2(0.0, 36.0))
 }
 
 /// How to install the encoder of a format. `None` if there is one.
