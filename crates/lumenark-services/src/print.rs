@@ -9,10 +9,10 @@ mod layout;
 mod pdf;
 mod render;
 
-pub use backend::{PrintBackend, PrintError, PrintJob, PrinterInfo, platform_backend};
+pub use backend::{PrintBackend, PrintError, PrintJob, PrintPage, PrinterInfo, platform_backend};
 pub use layout::{
     Alignment, ContactSheetOptions, LayoutTemplate, MM_PER_INCH, Orientation, PageSetup, PaperSize,
     PhotoSize, PicturePackageOptions, Placement, SingleImageOptions, compute_placements,
 };
-pub use pdf::{pdf_bytes, write_pdf};
-pub use render::{PrintPhoto, PrintSettings, RenderedPage, render_pages};
+pub use pdf::write_pdf;
+pub use render::{PrintPhoto, PrintSettings, RenderedPage, page_to_print_page, render_pages};

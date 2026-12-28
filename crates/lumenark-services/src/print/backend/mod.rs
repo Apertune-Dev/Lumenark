@@ -5,8 +5,14 @@
 //! the GDI print API (a later phase). The app picks the backend at startup,
 //! like `TrashMover` (ADR-036).
 
+#[cfg(windows)]
+mod gdi_backend;
+#[cfg(unix)]
 mod ipp_backend;
 
+#[cfg(windows)]
+pub use gdi_backend::GdiBackend;
+#[cfg(unix)]
 pub use ipp_backend::IppBackend;
 
 /// A printer the operating system knows.
@@ -14,19 +20,35 @@ pub use ipp_backend::IppBackend;
 pub struct PrinterInfo {
     /// The printer's name, as shown in the system settings.
     pub name: String,
-    /// The IPP URI of the printer, for example
-    /// `ipp://localhost:631/printers/MyPrinter`.
+    /// The printer identifier: IPP URI on Unix, printer name on Windows.
     pub uri: String,
     /// Whether this is the system default printer.
     pub is_default: bool,
 }
 
+/// One page of a print job, as 8-bit RGB pixels in the output color space.
+pub struct PrintPage {
+    /// RGB pixels, 8 bits per channel, row-major from the top-left.
+    /// Length is `width * height * 3`.
+    pub pixels: Vec<u8>,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// Physical width in millimeters.
+    pub width_mm: f64,
+    /// Physical height in millimeters.
+    pub height_mm: f64,
+    /// The resolution the page was rasterized at.
+    pub dpi: f64,
+}
+
 /// A print job ready for submission.
 pub struct PrintJob {
-    /// The PDF bytes to print.
-    pub pdf_bytes: Vec<u8>,
-    /// The IPP URI of the target printer.
-    pub printer_uri: String,
+    /// The pages to print, in order.
+    pub pages: Vec<PrintPage>,
+    /// The printer identifier: IPP URI on Unix, printer name on Windows.
+    pub printer: String,
     /// Number of copies.
     pub copies: u32,
     /// The job name shown in the print queue.
@@ -63,8 +85,7 @@ pub trait PrintBackend: Send + Sync {
 
 /// The print backend for this platform.
 ///
-/// Linux and macOS share the IPP/CUPS path. Windows gets its GDI backend
-/// in a later phase; until then it reports `Unsupported`.
+/// Linux and macOS share the IPP/CUPS path. Windows uses the GDI print API.
 #[cfg(unix)]
 pub fn platform_backend() -> impl PrintBackend {
     IppBackend::new()
@@ -73,22 +94,7 @@ pub fn platform_backend() -> impl PrintBackend {
 /// The print backend for this platform.
 #[cfg(windows)]
 pub fn platform_backend() -> impl PrintBackend {
-    UnsupportedBackend
-}
-
-/// A backend for platforms without printer support yet.
-#[cfg(windows)]
-struct UnsupportedBackend;
-
-#[cfg(windows)]
-impl PrintBackend for UnsupportedBackend {
-    fn printers(&self) -> Result<Vec<PrinterInfo>, PrintError> {
-        Err(PrintError::Unsupported)
-    }
-
-    fn submit(&self, _job: &PrintJob) -> Result<(), PrintError> {
-        Err(PrintError::Unsupported)
-    }
+    GdiBackend::new()
 }
 
 #[cfg(test)]

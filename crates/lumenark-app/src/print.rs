@@ -8,7 +8,7 @@ use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Vec2};
 use lumenark_core::{ExportColor, OutputSharpening, SharpenPreset};
 use lumenark_services::{
     Alignment, ContactSheetOptions, LayoutTemplate, Orientation, PaperSize, PrintBackend, PrintJob,
-    PrintPhoto, PrintSettings, PrinterInfo, RenderedPage, SingleImageOptions, pdf_bytes,
+    PrintPhoto, PrintSettings, PrinterInfo, RenderedPage, SingleImageOptions, page_to_print_page,
     platform_backend, render_pages, write_pdf,
 };
 
@@ -519,25 +519,29 @@ impl LumenarkApp {
             self.print_state.status = Some("The printer is gone. Choose another.".to_string());
             return;
         };
-        let printer_uri = printer.uri.clone();
+        let printer_id = printer.uri.clone();
         let printer_name = printer.name.clone();
 
-        let Ok(pages) = render_pages(&self.print_state.settings, photos, &self.renderer) else {
+        let Ok(rendered) = render_pages(&self.print_state.settings, photos, &self.renderer) else {
             self.print_state.status = Some("Rendering failed.".to_string());
             return;
         };
 
-        let pdf = match pdf_bytes(&pages, &self.print_state.settings.color) {
-            Ok(pdf) => pdf,
-            Err(error) => {
-                self.print_state.status = Some(format!("PDF failed: {error}"));
-                return;
+        // Convert each rendered page to 8-bit RGB in the output color space.
+        let mut pages = Vec::with_capacity(rendered.len());
+        for page in &rendered {
+            match page_to_print_page(page, &self.print_state.settings.color) {
+                Ok(print_page) => pages.push(print_page),
+                Err(error) => {
+                    self.print_state.status = Some(format!("Color conversion failed: {error}"));
+                    return;
+                }
             }
-        };
+        }
 
         let job = PrintJob {
-            pdf_bytes: pdf,
-            printer_uri,
+            pages,
+            printer: printer_id,
             copies: self.print_state.copies,
             job_name: format!("Lumenark — {printer_name}"),
         };

@@ -47,9 +47,11 @@
 
 ## Phase 3 — Direct submission: Windows (GDI)
 
-- [ ] Add `Win32_Graphics_Printing` to `windows-sys` features
-- [ ] `GdiBackend`: printer discovery via `EnumPrinters`
-- [ ] `GdiBackend`: job submission via CreateDCW/StartDocW/StartPageW/StretchDIBits/EndDocW in a small documented `unsafe` wrapper
+- [x] Add `Win32_Graphics_Printing` and `Win32_Storage_Xps` to `windows-sys` features
+- [x] `GdiBackend`: printer discovery via `EnumPrintersW` (level 4, local + connections)
+- [x] `GdiBackend`: job submission via CreateDCW/StartDocW/StartPage/StretchDIBits/EndPage/EndDoc in a documented `unsafe` module
+- [x] Refactor: `PrintJob` now carries `Vec<PrintPage>` (raw RGB pixels) instead of PDF bytes; IPP backend builds PDF internally; `page_to_print_page()` converts `RenderedPage` → `PrintPage` via lossless PNG roundtrip
+- [x] Cross-checked with `cargo check --target x86_64-pc-windows-msvc` via a standalone crate (C deps prevent full workspace cross-check on Linux)
 - [ ] Manual check on Windows with a real printer
 
 ## Phase 4 — Polish

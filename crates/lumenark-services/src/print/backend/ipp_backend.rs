@@ -2,6 +2,10 @@
 //!
 //! Uses the pure-Rust `ipp` crate with its blocking client (ureq). No
 //! libcups is linked. The CUPS server is at `ipp://localhost:631/`.
+//!
+//! Pages arrive as raw RGB pixels and are embedded into a PDF before
+//! submission, since `application/pdf` is the most widely supported
+//! document format for IPP print jobs.
 
 use ipp::attribute::{IppAttribute, IppAttributeName};
 use ipp::model::DelimiterTag;
@@ -9,8 +13,12 @@ use ipp::operation::PrintJob as IppPrintJob;
 use ipp::operation::builder::IppOperationBuilder;
 use ipp::payload::IppPayload;
 use ipp::prelude::{IppClient, IppValue, Uri};
+use printpdf::{Mm, Op, PdfDocument, PdfPage, PdfSaveOptions, RawImage, XObjectTransform};
 
-use super::{PrintBackend, PrintError, PrintJob, PrinterInfo};
+use super::{PrintBackend, PrintError, PrintJob, PrintPage, PrinterInfo};
+
+/// JPEG quality for page images embedded in the PDF sent to the printer.
+const PDF_JPEG_QUALITY: u8 = 92;
 
 /// The IPP backend: printer discovery and job submission via CUPS.
 pub struct IppBackend {
@@ -102,12 +110,15 @@ impl PrintBackend for IppBackend {
 
     fn submit(&self, job: &PrintJob) -> Result<(), PrintError> {
         let printer_uri: Uri = job
-            .printer_uri
+            .printer
             .parse()
-            .map_err(|_| PrintError::PrinterNotFound(job.printer_uri.clone()))?;
+            .map_err(|_| PrintError::PrinterNotFound(job.printer.clone()))?;
+
+        // Build a PDF from the raw page pixels.
+        let pdf = pages_to_pdf(&job.pages)?;
 
         let client = IppClient::new(printer_uri.clone());
-        let payload = IppPayload::new(std::io::Cursor::new(job.pdf_bytes.clone()));
+        let payload = IppPayload::new(std::io::Cursor::new(pdf));
 
         let mut operation = IppPrintJob::new(
             printer_uri,
@@ -139,6 +150,49 @@ impl PrintBackend for IppBackend {
             )))
         }
     }
+}
+
+/// Build a PDF from raw RGB page pixels.
+///
+/// Each page is encoded as a JPEG and embedded at its physical size.
+fn pages_to_pdf(pages: &[PrintPage]) -> Result<Vec<u8>, PrintError> {
+    let mut doc = PdfDocument::new("Lumenark Print");
+    let mut pdf_pages = Vec::with_capacity(pages.len());
+
+    for page in pages {
+        // Encode the RGB pixels as a JPEG.
+        let rgb_image = image::RgbImage::from_raw(page.width, page.height, page.pixels.clone())
+            .ok_or_else(|| PrintError::JobRejected("Invalid page pixel data".to_string()))?;
+        let mut jpeg_bytes = Vec::new();
+        let encoder =
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg_bytes, PDF_JPEG_QUALITY);
+        rgb_image
+            .write_with_encoder(encoder)
+            .map_err(|e| PrintError::JobRejected(format!("JPEG encode: {e}")))?;
+
+        let mut warnings = Vec::new();
+        let image = RawImage::decode_from_bytes(&jpeg_bytes, &mut warnings)
+            .map_err(|e| PrintError::JobRejected(format!("PDF image: {e}")))?;
+        let image_id = doc.add_image(&image);
+
+        let ops = vec![Op::UseXobject {
+            id: image_id,
+            transform: XObjectTransform {
+                dpi: Some(page.dpi as f32),
+                ..XObjectTransform::default()
+            },
+        }];
+
+        pdf_pages.push(PdfPage::new(
+            Mm(page.width_mm as f32),
+            Mm(page.height_mm as f32),
+            ops,
+        ));
+    }
+
+    Ok(doc
+        .with_pages(pdf_pages)
+        .save(&PdfSaveOptions::default(), &mut Vec::new()))
 }
 
 /// Extract a string from an IPP value using its Display implementation.
@@ -202,8 +256,8 @@ mod tests {
     fn test_submit_to_unreachable_server() {
         let backend = IppBackend::with_server_uri("ipp://127.0.0.1:1/");
         let job = PrintJob {
-            pdf_bytes: b"%PDF-1.4 test".to_vec(),
-            printer_uri: "ipp://127.0.0.1:1/printers/test".to_string(),
+            pages: vec![test_page()],
+            printer: "ipp://127.0.0.1:1/printers/test".to_string(),
             copies: 1,
             job_name: "Test Job".to_string(),
         };
@@ -215,12 +269,33 @@ mod tests {
     fn test_submit_invalid_printer_uri() {
         let backend = IppBackend::new();
         let job = PrintJob {
-            pdf_bytes: vec![],
-            printer_uri: "not a valid uri".to_string(),
+            pages: vec![],
+            printer: "not a valid uri".to_string(),
             copies: 1,
             job_name: "Test".to_string(),
         };
         let result = backend.submit(&job);
         assert!(matches!(result, Err(PrintError::PrinterNotFound(_))));
+    }
+
+    #[test]
+    fn test_pages_to_pdf() {
+        let pages = vec![test_page(), test_page()];
+        let pdf = pages_to_pdf(&pages).unwrap();
+        assert!(pdf.starts_with(b"%PDF"));
+        let content = String::from_utf8_lossy(&pdf);
+        assert!(content.contains("/Count 2"), "has 2 pages");
+    }
+
+    fn test_page() -> PrintPage {
+        // A small white page: 100×100 pixels at 72 DPI.
+        PrintPage {
+            pixels: vec![255; 100 * 100 * 3],
+            width: 100,
+            height: 100,
+            width_mm: 35.28, // 100 px at 72 DPI
+            height_mm: 35.28,
+            dpi: 72.0,
+        }
     }
 }

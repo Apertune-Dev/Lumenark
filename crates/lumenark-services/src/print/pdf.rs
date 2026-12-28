@@ -21,7 +21,7 @@ const PDF_JPEG_QUALITY: u8 = 92;
 ///
 /// Each page is embedded as a JPEG at its physical size. The `color` is the
 /// output color space or printer profile the pages are encoded in.
-pub fn pdf_bytes(
+fn pdf_bytes(
     pages: &[RenderedPage],
     color: &lumenark_core::ExportColor,
 ) -> Result<Vec<u8>, ServiceError> {

@@ -132,9 +132,9 @@ pub use preview::{
 };
 pub use print::{
     Alignment, ContactSheetOptions, LayoutTemplate, MM_PER_INCH, Orientation, PageSetup, PaperSize,
-    PhotoSize, PicturePackageOptions, Placement, PrintBackend, PrintError, PrintJob, PrintPhoto,
-    PrintSettings, PrinterInfo, RenderedPage, SingleImageOptions, compute_placements, pdf_bytes,
-    platform_backend, render_pages, write_pdf,
+    PhotoSize, PicturePackageOptions, Placement, PrintBackend, PrintError, PrintJob, PrintPage,
+    PrintPhoto, PrintSettings, PrinterInfo, RenderedPage, SingleImageOptions, compute_placements,
+    page_to_print_page, platform_backend, render_pages, write_pdf,
 };
 pub use ready_photos::{Candidate, ReadyPhotos};
 pub use render_job::{PhotoKey, RenderJob};

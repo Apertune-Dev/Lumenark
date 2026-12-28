@@ -63,6 +63,49 @@ pub struct RenderedPage {
     pub dpi: f64,
 }
 
+/// Convert a rendered page to 8-bit RGB pixels in the output color space.
+///
+/// Encodes through PNG (lossless) to apply the color transform, then
+/// decodes back to raw pixels. The result is ready for any print backend:
+/// the IPP backend embeds it in a PDF, the GDI backend sends it as a DIB.
+pub fn page_to_print_page(
+    page: &RenderedPage,
+    color: &ExportColor,
+) -> Result<crate::print::backend::PrintPage, ServiceError> {
+    use lumenark_core::ImageFormat;
+    use lumenark_image::{BitDepth, EncodeOptions, Metadata, OutputColor, encode_image_to_memory};
+
+    let output_color = OutputColor::new(color)?;
+    let options = EncodeOptions {
+        color: output_color,
+        jpeg_quality: 100,
+        is_lossless: true,
+        bit_depth: BitDepth::Eight,
+        is_hdr: false,
+    };
+    // PNG is lossless: the decoded pixels are exactly what the color
+    // transform produced.
+    let png = encode_image_to_memory(&page.image, &Metadata::default(), ImageFormat::Png, options)?;
+    let decoded = image::load_from_memory(&png)
+        .map_err(|e| ServiceError::PrintPdf(format!("PNG decode: {e}")))?
+        .to_rgba8();
+
+    // Drop the alpha channel: print pages are fully opaque.
+    let mut pixels = Vec::with_capacity((decoded.width() * decoded.height() * 3) as usize);
+    for pixel in decoded.pixels() {
+        pixels.extend_from_slice(&pixel.0[..3]);
+    }
+
+    Ok(crate::print::backend::PrintPage {
+        pixels,
+        width: decoded.width(),
+        height: decoded.height(),
+        width_mm: page.width_mm,
+        height_mm: page.height_mm,
+        dpi: page.dpi,
+    })
+}
+
 /// Convert millimeters to pixels at a given DPI.
 fn mm_to_px(mm: f64, dpi: f64) -> u32 {
     (mm / MM_PER_INCH * dpi).round() as u32
