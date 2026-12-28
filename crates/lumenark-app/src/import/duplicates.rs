@@ -979,6 +979,8 @@ pub(crate) struct StripCell {
     text: String,
     color: Color32,
     is_bright: bool,
+    /// Another badge at the top, and what it means.
+    note: Option<[String; 2]>,
 }
 
 impl StripCell {
@@ -987,7 +989,13 @@ impl StripCell {
             text,
             color,
             is_bright,
+            note: None,
         }
+    }
+
+    pub fn with_note(mut self, note: Option<[String; 2]>) -> Self {
+        self.note = note;
+        self
     }
 }
 
@@ -1036,7 +1044,13 @@ pub(crate) fn ui_strip(
                 let corner = rect.left_bottom() + vec2(4.0, -4.0);
                 let (align, color) = (Align2::LEFT_BOTTOM, badge.color);
                 paint_badge(&ui.painter_at(rect), corner, align, &badge.text, color);
-                if response.on_hover_text(name).clicked() {
+                let mut response = response.on_hover_text(name);
+                if let Some([text, hint]) = badge.note {
+                    let (corner, align) = (rect.left_top() + vec2(4.0, 4.0), Align2::LEFT_TOP);
+                    paint_badge(&ui.painter_at(rect), corner, align, &text, Color32::WHITE);
+                    response = response.on_hover_text(hint);
+                }
+                if response.clicked() {
                     clicked = Some(index);
                 }
             }

@@ -19,6 +19,7 @@ fn group(photos: &[Photo]) -> Vec<SimilarNewPhoto> {
             content,
             has_same_content: same.count() > 1,
             captured_at: second.and_then(time),
+            is_sharpest: false,
         }
     });
     photos.collect()

@@ -35,7 +35,10 @@ impl PhotoList {
             }
         }
         let groups = groups.into_iter().map(|photos| NewGroup {
-            kept: photos[0].index,
+            // Then others have to become the best one less often.
+            kept: (photos.iter().find(|photo| photo.is_sharpest))
+                .unwrap_or(&photos[0])
+                .index,
             photos,
             chosen: HashSet::new(),
         });
@@ -70,12 +73,25 @@ impl PhotoList {
         Some((groups.map(|(_, members)| members.len()).sum(), first))
     }
 
+    /// Whether a photo is clearly sharper than another one next to it. Others can be as sharp.
+    pub fn is_sharpest(&self, index: usize) -> bool {
+        let Some(group) = self.group_of(index) else {
+            return false;
+        };
+        let photos = &self.groups[group].photos;
+        photos
+            .iter()
+            .any(|photo| photo.index == index && photo.is_sharpest)
+    }
+
     /// What to show on top of a photo with similar ones. An open stack says that they are similar.
     pub fn new_badge(&self, index: usize, localization: &Localizer) -> Option<(String, Color32)> {
         let group = self.group_of(index)?;
         let is_chosen = self.groups[group].chosen.contains(&index);
         let (kind, color) = if is_chosen && self.items[index].is_selected {
             ("keep", Choice::KeepBoth.color())
+        } else if self.is_sharpest(index) {
+            ("sharpest", Color32::WHITE)
         } else if self.stacks.is_on() {
             return None;
         } else {
@@ -305,6 +321,7 @@ mod tests {
                 content: if has_same_content { photos[0] } else { index },
                 has_same_content,
                 captured_at: None,
+                is_sharpest: false,
             });
             photos.collect()
         };
@@ -384,5 +401,35 @@ mod tests {
         list.show_format(Some(ImageFormat::Jpeg));
         assert_eq!(list.to_compare(), [(0, 0), (1, 4)]);
         assert!(list.kept_together().is_empty());
+    }
+
+    #[test]
+    fn test_the_sharpest_photo_is_only_a_hint() {
+        let mut list = list();
+        let photos = |sharpest: &[usize]| {
+            let photos = (0..3).map(|index| SimilarNewPhoto {
+                index,
+                content: index,
+                has_same_content: false,
+                captured_at: None,
+                is_sharpest: sharpest.contains(&index),
+            });
+            vec![photos.collect::<Vec<_>>()]
+        };
+        list.set_groups(photos(&[1, 2]));
+        // The first one of them is on the left, but all photos are still imported.
+        assert_eq!(list.groups[0].kept, 1);
+        assert_eq!(list.selected().count(), 6);
+        assert!(!list.is_decided(0) && list.kept_together().is_empty());
+        assert_eq!(
+            [0, 1, 2].map(|index| list.is_sharpest(index)),
+            [false, true, true]
+        );
+        list.use_stacks(true);
+        let badge = |index| list.new_badge(index, &Localizer::bootstrap());
+        assert_eq!(badge(2).map(|(text, _)| text).as_deref(), Some("Sharper"));
+        assert!(badge(0).is_none());
+        list.set_groups(photos(&[]));
+        assert_eq!(list.groups[0].kept, 0);
     }
 }

@@ -17,7 +17,7 @@ use lumenark_catalog::{Catalog, KeptPhotos};
 use lumenark_core::{
     EditGraph, ImageFormat, ImageId, ImageRef, MissingCodec, PerceptualHash, compute_file_hash,
 };
-use lumenark_image::{LinearImage, Renderer, perceptual_hash, photo_info};
+use lumenark_image::{LinearImage, Renderer, Sharpness, perceptual_hash, photo_info};
 use tracing::warn;
 
 use crate::error::ServiceError;
@@ -28,7 +28,7 @@ use crate::import::usb_camera::{CameraConnection, CameraFile, UsbCamera};
 use crate::library::pairs::{pair_files, stem};
 use crate::library::similar_photos::{NewPhoto, SimilarNewPhoto, group_new_photos};
 use crate::open_photo::{capture_time, library_format};
-use crate::thumbnails::{THUMBNAIL_SIZE, create_thumbnail};
+use crate::thumbnails::{THUMBNAIL_SIZE, create_thumbnail, create_thumbnail_and_sharpness};
 
 /// How many thumbnails are created at the same time. Each needs memory for a complete photo.
 const WORKERS: usize = 3;
@@ -188,7 +188,7 @@ struct Work {
     /// Photos to compare with similar ones of the library.
     to_compare: VecDeque<ToCompare>,
     /// What photos look like that have a thumbnail already, so that they are decoded only once.
-    hashes: HashMap<usize, Option<PerceptualHash>>,
+    looks: HashMap<usize, Look>,
     /// How many photos are not compared yet. `None` if the new photos are not compared with each other,
     /// or if that was done.
     uncompared: Option<usize>,
@@ -201,6 +201,12 @@ struct ToCompare {
     index: usize,
     file_hash: String,
     captured_at: Option<NaiveDateTime>,
+}
+
+/// What decoding a photo found out.
+struct Look {
+    hash: Option<PerceptualHash>,
+    sharpness: Option<Sharpness>,
 }
 
 /// What a worker does next.
@@ -515,21 +521,27 @@ impl Scanner {
     }
 
     fn create_thumbnail(&self, index: usize, path: &Path) {
-        let image = self.decode(path);
-        if self.finds_similar
-            && let Ok(image) = &image
-        {
-            let hash = perceptual_hash(image);
-            self.shared.lock().hashes.insert(index, hash);
-        }
-        self.send_thumbnail(index, image.map(|image| image.to_rgba8()));
+        let photo = self.decode(path).map(|(image, look)| {
+            if let Some(look) = look {
+                self.shared.lock().looks.insert(index, look);
+            }
+            image.to_rgba8()
+        });
+        self.send_thumbnail(index, photo);
     }
 
-    /// A small version of the photo without edits.
-    fn decode(&self, path: &Path) -> Result<LinearImage, ServiceError> {
-        let graph = EditGraph::new(ImageId::new());
+    /// A small version of the photo without edits, and what it looks like if similar photos are wanted.
+    fn decode(&self, path: &Path) -> Result<(LinearImage, Option<Look>), ServiceError> {
         // A damaged file must not end the scan.
-        let create = AssertUnwindSafe(|| create_thumbnail(&self.renderer, path, &graph));
+        let create = AssertUnwindSafe(|| {
+            if !self.finds_similar {
+                let graph = EditGraph::new(ImageId::new());
+                return Ok((create_thumbnail(&self.renderer, path, &graph)?, None));
+            }
+            let (image, sharpness) = create_thumbnail_and_sharpness(&self.renderer, path)?;
+            let hash = perceptual_hash(&image);
+            Ok((image, Some(Look { hash, sharpness })))
+        });
         catch_unwind(create).unwrap_or_else(|_| {
             let error = std::io::Error::other("decoding failed because of a bug");
             Err(error.into())
@@ -543,13 +555,14 @@ impl Scanner {
             file_hash,
             captured_at,
         } = photo;
-        let known = self.shared.lock().hashes.remove(&index);
-        let hash = known.or_else(|| {
-            let image = self.decode(path).inspect_err(|e| {
+        let known = self.shared.lock().looks.remove(&index);
+        let look = known.or_else(|| {
+            let photo = self.decode(path).inspect_err(|e| {
                 warn!(path = %path.display(), error = %e, "Failed to compare how a photo looks");
             });
-            image.ok().map(|image| perceptual_hash(&image))
+            photo.ok()?.1
         });
+        let hash = look.as_ref().map(|look| look.hash);
         let matches = match (similar, hash.flatten()) {
             (Some(similar), Some(hash)) => similar.find(path, &hash),
             _ => Vec::new(),
@@ -561,6 +574,7 @@ impl Scanner {
             hash: hash.flatten(),
             is_raw: library_format(path).is_ok_and(|format| format.is_raw()),
             captured_at,
+            sharpness: look.and_then(|look| look.sharpness),
         };
         let look = hash.map(|hash| PhotoLook { file_hash, hash });
         self.send(ScanUpdate::Compared {
@@ -1234,6 +1248,7 @@ mod tests {
             content: index,
             has_same_content: false,
             captured_at: None,
+            is_sharpest: false,
         });
         assert_eq!(groups, [group]);
 

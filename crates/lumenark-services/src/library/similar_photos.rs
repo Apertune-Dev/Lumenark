@@ -9,6 +9,7 @@ use std::thread;
 use chrono::NaiveDateTime;
 use lumenark_catalog::{Catalog, KeptContent, KeptPhotos};
 use lumenark_core::{ImageId, ImageRef, PerceptualHash};
+use lumenark_image::Sharpness;
 
 use crate::error::ServiceError;
 use crate::import::photo_import::ImportProgress;
@@ -141,6 +142,7 @@ pub(crate) struct NewPhoto {
     pub is_raw: bool,
     /// The time in the file.
     pub captured_at: Option<NaiveDateTime>,
+    pub sharpness: Option<Sharpness>,
 }
 
 /// A photo of a group in [`crate::ScanUpdate::Grouped`].
@@ -154,6 +156,9 @@ pub struct SimilarNewPhoto {
     pub has_same_content: bool,
     /// The time in the file.
     pub captured_at: Option<NaiveDateTime>,
+    /// Whether it is one of the sharpest photos of the group, and at least one other photo is clearly
+    /// less sharp. This is only a hint: a photo with a sharp background can have a blurred subject.
+    pub is_sharpest: bool,
 }
 
 /// Find similar photos among new ones. RAW photos come first in a group, then the order is that of the
@@ -191,14 +196,16 @@ pub(crate) fn group_new_photos(
             })
             .collect();
         files.sort_by_key(|(photo, ..)| (Reverse(photo.is_raw), photo.index));
-        let photos = files
-            .into_iter()
-            .map(|(photo, content, has_same_content)| SimilarNewPhoto {
+        let are_sharpest = sharpest(files.iter().map(|(photo, ..)| *photo));
+        let photos = (files.into_iter().zip(are_sharpest)).map(
+            |((photo, content, has_same_content), is_sharpest)| SimilarNewPhoto {
                 index: photo.index,
                 content,
                 has_same_content,
                 captured_at: photo.captured_at,
-            });
+                is_sharpest,
+            },
+        );
         photos.collect::<Vec<_>>()
     });
     let groups = groups.filter(|group| match group[..] {
@@ -207,6 +214,42 @@ pub(crate) fn group_new_photos(
         _ => true,
     });
     Some(groups.collect())
+}
+
+/// Find out which photos of a group are the sharpest ones. None if all are about as sharp.
+///
+/// Only photos of the same kind as the first one count, because cameras sharpen their JPEG files.
+fn sharpest<'a>(photos: impl Iterator<Item = &'a NewPhoto>) -> Vec<bool> {
+    let photos: Vec<_> = photos.collect();
+    let compared_to = |other: usize| {
+        let other = photos[other];
+        let differences = photos.iter().map(|photo| {
+            let is_same_kind = photo.is_raw == photos[0].is_raw;
+            let sharpness = photo.sharpness.as_ref().filter(|_| is_same_kind)?;
+            sharpness.compared_to(other.sharpness.as_ref()?)
+        });
+        differences.collect::<Vec<_>>()
+    };
+    let nothing = vec![false; photos.len()];
+    // Comparing all pairs would take too long for large groups.
+    let differences = compared_to(0);
+    let best =
+        (differences.iter().enumerate()).filter_map(|(index, value)| Some((index, (*value)?)));
+    let Some((best, _)) = best.max_by(|a, b| a.1.total_cmp(&b.1)) else {
+        return nothing;
+    };
+    let is_less_sharp = |difference: f32| difference <= -Sharpness::CLEAR_DIFFERENCE;
+    let differences = compared_to(best);
+    if !differences
+        .iter()
+        .flatten()
+        .any(|difference| is_less_sharp(*difference))
+    {
+        return nothing;
+    }
+    let is_sharpest =
+        |difference: Option<f32>| difference.is_some_and(|value| !is_less_sharp(value));
+    differences.into_iter().map(is_sharpest).collect()
 }
 
 /// Whether one decision is about both contents. Both lists are sorted.

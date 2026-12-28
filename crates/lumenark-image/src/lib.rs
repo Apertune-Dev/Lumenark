@@ -58,6 +58,7 @@ mod red_eye;
 mod renderer;
 mod repair;
 mod resize;
+mod sharpness;
 mod source;
 mod subject;
 #[cfg(test)]
@@ -112,6 +113,7 @@ pub use raw::{ProfileSupport, raw_profile_support};
 pub use red_eye::red_eye_share;
 pub use renderer::{HistogramTask, Photo, Preview, Renderer};
 pub use resize::{resize_image, resize_to};
+pub use sharpness::Sharpness;
 pub use subject::{blur, follow_edges};
 pub use view::View;
 pub use watermark::apply_watermark;

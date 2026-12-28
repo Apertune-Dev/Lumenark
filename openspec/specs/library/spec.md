@@ -332,6 +332,14 @@ because of its perceptual hash without a decision of the user.
 - **THEN** skipping or keeping the rest of a group SHALL NOT change earlier decisions
 - **THEN** the user SHALL be able to take back each decision until the comparison is closed
 
+#### Scenario: Sharpest photos of a group
+- **WHEN** a photo of a group of new photos is clearly less sharp than others
+- **THEN** the sharpest photos SHALL be marked, and the comparison SHALL start with one of them
+- **THEN** the system SHALL NOT skip or deselect a photo because of its sharpness
+- **THEN** photos that only differ in light, noise, or slightly in what they show SHALL count as
+  about as sharp
+- **THEN** no photo SHALL be marked if all are about as sharp
+
 #### Scenario: Import compared photos
 - **WHEN** new photos were compared with the library before their import
 - **THEN** the import SHALL store their perceptual hashes, also if it continues
