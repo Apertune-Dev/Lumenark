@@ -49,4 +49,4 @@
 - [x] Run strict OpenSpec, documentation, packaging, NOTICE, and `git diff --check` checks
 - [x] Review the complete diff and record macOS/Windows hand-testing limits
 - [x] Ask the user before committing, pushing, or opening a pull request
-- [ ] Archive the change and merge its delta specs after the pull request is merged
+- [x] Archive the change and merge its delta specs after the pull request is merged
