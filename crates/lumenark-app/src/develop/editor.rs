@@ -312,7 +312,7 @@ impl LumenarkApp {
             ..shown
         };
         let Some(session) = &self.session else {
-            if ImageCanvas::ui_empty(ui) {
+            if ImageCanvas::ui_empty(ui, &self.localization) {
                 self.set_module(Module::Library);
             }
             return;
@@ -385,7 +385,8 @@ impl LumenarkApp {
         }
         self.ui_loupe_on_canvas(ui, area, drawn, clicked);
         self.ui_canvas_note(ui, area);
-        self.canvas.ui_zoom(ui, area, image_size);
+        self.canvas
+            .ui_zoom_localized(ui, &self.localization, area, image_size);
     }
 
     /// Render and use the tools for the selected layer's mask, or for picking a color.

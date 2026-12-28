@@ -2090,6 +2090,49 @@ define_messages! {
     DevelopStatusRepairsPastedWithFailed => "develop-status-repairs-pasted-with-failed" ["changed", "failed"],
     /// All three counts are raw numbers of photos or repairs.
     DevelopStatusRepairsPastedWithOutsideAndFailed => "develop-status-repairs-pasted-with-outside-and-failed" ["changed", "outside", "failed"],
+
+    // The canvas and its zoom. { $kind } is a stable select key
+    // ("fit"/"scale"); { $percent } is the raw numeric readout, formatted in
+    // Rust so it stays byte-identical.
+    DevelopCanvasZoom => "develop-canvas-zoom" ["kind", "percent"],
+    DevelopCanvasZoomInHint => "develop-canvas-zoom-in-hint" [],
+    DevelopCanvasFitHint => "develop-canvas-fit-hint" [],
+    DevelopCanvasZoomOutHint => "develop-canvas-zoom-out-hint" [],
+    DevelopCanvasChooseInLibrary => "develop-canvas-choose-in-library" [],
+
+    // The focus mode. The photo name is a raw stored filename; the zoom is a
+    // complete message formatted as a named argument for immediate display.
+    /// { $name } is the raw filename of the shown photo.
+    DevelopFocusOpening => "develop-focus-opening" ["name"],
+    /// { $name } is the raw filename, { $zoom } the complete zoom message.
+    DevelopFocusZoom => "develop-focus-zoom" ["name", "zoom"],
+    DevelopFocusBefore => "develop-focus-before" [],
+    DevelopFocusBeforeHint => "develop-focus-before-hint" [],
+    DevelopFocusCompareHint => "develop-focus-compare-hint" [],
+    /// Combined with its shortcut by ShortcutHint, like the toolbar hints.
+    DevelopFocusShowPanels => "develop-focus-show-panels" [],
+    /// { $hint } is the complete shortcut hint, formatted as a named argument.
+    DevelopFocusExit => "develop-focus-exit" [],
+    DevelopFocusExitHint => "develop-focus-exit-hint" ["hint"],
+
+    // The focus points.
+    DevelopFocusPointsName => "develop-focus-points-name" [],
+    /// Combined with its shortcut by ShortcutHint.
+    DevelopFocusPointsHint => "develop-focus-points-hint" [],
+    DevelopFocusPointsUnavailable => "develop-focus-points-unavailable" [],
+
+    // The camera JPEG.
+    DevelopCameraJpegName => "develop-camera-jpeg-name" [],
+    /// Combined with its shortcut by ShortcutHint.
+    DevelopCameraJpegHint => "develop-camera-jpeg-hint" [],
+    DevelopCameraJpegOpening => "develop-camera-jpeg-opening" [],
+    DevelopErrorCameraJpegCannotShow => "develop-error-camera-jpeg-cannot-show" [TECHNICAL_DETAILS],
+    DevelopErrorCameraJpegShow => "develop-error-camera-jpeg-show" [TECHNICAL_DETAILS],
+
+    // The loupe. The "100%" corner label is a pure numeric readout and stays
+    // raw in Rust.
+    DevelopLoupeHint => "develop-loupe-hint" [],
+    DevelopErrorLoupeUpdate => "develop-error-loupe-update" [TECHNICAL_DETAILS],
 }
 
 /// One named argument value of a message request.

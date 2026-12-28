@@ -3463,3 +3463,47 @@ develop-status-repairs-pasted-with-outside-and-failed = { $changed ->
     [one] { $failed } photo
    *[other] { $failed } photos
 } failed
+
+# The canvas and its zoom. { $kind } is a stable select key ("fit"/"scale");
+# { $percent } is the raw numeric readout, formatted in Rust ("{:.0}") so it
+# stays byte-identical; the catalog supplies the wording around it.
+develop-canvas-zoom = { $kind ->
+    [fit] Fit { $percent }%
+   *[scale] { $percent }%
+}
+develop-canvas-zoom-in-hint = Zoom in (scroll wheel)
+develop-canvas-fit-hint = Fit to window (double-click the photo)
+develop-canvas-zoom-out-hint = Zoom out (scroll wheel)
+# The empty canvas reuses develop-no-photo-open for its label.
+develop-canvas-choose-in-library = Choose one in the library
+
+# The focus mode. { $name } is the raw stored filename of the shown photo.
+# The separator and wording come from the catalog, not from Rust fragments.
+develop-focus-opening = { $name }  ·  Opening…
+# { $zoom } is the complete zoom message, formatted as a named argument.
+develop-focus-zoom = { $name }  ·  { $zoom }
+develop-focus-before = Before
+develop-focus-before-hint = Show the photo without edits
+develop-focus-compare-hint = Unedited left, edited right
+# Combined with its shortcut by shortcut-hint, like the toolbar hints.
+develop-focus-show-panels = Show the panels again
+# { $hint } is the complete shortcut hint, formatted as a named argument; the
+# previous Rust concatenation appended " or Esc" to it.
+develop-focus-exit = Exit
+develop-focus-exit-hint = { $hint } or Esc
+
+# The focus points.
+develop-focus-points-name = Focus points
+develop-focus-points-hint = Show where the camera focused
+develop-focus-points-unavailable = The camera stored no focus points in this photo
+
+# The camera JPEG.
+develop-camera-jpeg-name = Camera JPEG
+develop-camera-jpeg-hint = Show the JPEG that the camera made, without your edits
+develop-camera-jpeg-opening = Opening the JPEG…
+develop-error-camera-jpeg-cannot-show = The JPEG cannot be shown: { $technical-details }
+develop-error-camera-jpeg-show = Failed to show the JPEG: { $technical-details }
+
+# The loupe. The "100%" corner label is a pure numeric readout and stays raw.
+develop-loupe-hint = Drag to see another part, or click the photo
+develop-error-loupe-update = Failed to update the 100% view: { $technical-details }
