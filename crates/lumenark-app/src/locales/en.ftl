@@ -3507,3 +3507,76 @@ develop-error-camera-jpeg-show = Failed to show the JPEG: { $technical-details }
 # The loupe. The "100%" corner label is a pure numeric readout and stays raw.
 develop-loupe-hint = Drag to see another part, or click the photo
 develop-error-loupe-update = Failed to update the 100% view: { $technical-details }
+
+# The filmstrip. All counts and dimensions are raw numbers.
+develop-filmstrip-empty = The library shows no photos
+# { $position } is the raw 1-based position, { $count } the raw number of photos.
+develop-filmstrip-position = { $position } of { $count }
+# { $name } is the raw filename, { $variant } the raw copy number.
+develop-filmstrip-variant = { $name }, copy { $variant }
+# { $cropped } is a stable select key ("cropped"/"neutral"); { $width } and
+# { $height } are the raw pixel dimensions.
+develop-filmstrip-size = { $cropped ->
+    [cropped] { $width } × { $height }, cropped
+   *[neutral] { $width } × { $height }
+}
+
+# The Develop tool bar. { $tool } is a stable select key of the button name.
+# Names with their own messages reuse them: People (develop-people-name),
+# Before (develop-focus-before), Compare (library-compare), Undo and Redo
+# (library-undo, library-redo).
+develop-tool-name = { $tool ->
+    [cursor] Cursor
+    [repair] Repair
+    [gray] Gray
+    [brush] Brush
+    [linear] Linear
+    [radial] Radial
+    [brightness] Brightness
+    [color] Color
+    [wheel] Wheel
+    [subject] Subject
+    [dodge] Dodge
+    [sky] Sky
+   *[filmstrip] Filmstrip
+}
+# Plain help messages, combined with their shortcut by shortcut-hint.
+develop-tool-cursor-help = Select layers and drag mask handles
+develop-tool-repair-help = Remove dust, blemishes, and thin lines
+develop-tool-grey-help = Click on something that should be neutral gray to set the white balance
+develop-tool-dodge-help = Dodge and burn: paint parts of the photo lighter or darker, little by little
+develop-tool-compare-hint = Split view: unedited left, edited right. Drag the divider
+develop-tool-filmstrip-hint = Show the photos of the library below
+develop-tool-export-hint = Add the open photo to the export queue
+develop-tool-export-name = Export
+develop-tool-mask-name = Mask
+develop-tool-people-select-label = Select
+# Help messages with the mask suffix. { $command } is the raw formatted COMMAND
+# modifier; { $shortcut } is the raw formatted key of the action. The bound and
+# unbound variants are separate complete messages, so no prelocalized fragment
+# is passed into another sentence. The line break after the first line is part
+# of the message, byte-identical to the previous Rust "\n".
+develop-tool-brush-help = Paint the area that a layer changes ({ $shortcut }).
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-brush-help-no-shortcut = Paint the area that a layer changes.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-linear-help = Drag on the photo for a gradient from one side to another.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-radial-help = Drag on the photo for a round gradient.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-brightness-help = Click on the photo to select everything with that brightness.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-color-help = Click on the photo to select everything with that color.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-wheel-help = Select a range of colors in a color wheel.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-subject-help = Draw a box around something to select it.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-sky-help = Select the sky, without its reflections.
+    Adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-people-help = Retouch people, or select their hair, skin, eyes, or other parts.
+    Selecting adds to the mask of the selected layer. If the background is selected, it creates a layer ({ $command }+Z removes it).
+develop-tool-mask-help = Color the mask of the selected layer red ({ $shortcut }).
+    Layers without any changes always show it.
+develop-tool-mask-help-no-shortcut = Color the mask of the selected layer red.
+    Layers without any changes always show it.

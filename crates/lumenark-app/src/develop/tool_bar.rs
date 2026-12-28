@@ -8,6 +8,7 @@ use eframe::egui::{
 use crate::app::LumenarkApp;
 use crate::controls::button_group;
 use crate::develop::mask_tools::CanvasTool;
+use crate::localization::{Localizer, MessageArgs, MessageId};
 use crate::shortcuts::ShortcutAction;
 use crate::theme;
 use lumenark_services::ImageSession;
@@ -24,8 +25,31 @@ const WIDTH_WITH_EXPORT_NAME: f32 = 350.0;
 /// Space between groups of buttons.
 const GROUP_GAP: f32 = 8.0;
 
-/// The tool, its icon, name, help, and shortcut.
-type Tool<'a> = (CanvasTool, Icon, &'a str, &'a str, Option<ShortcutAction>);
+/// The tool, its icon, its stable name key, and how its help is composed.
+struct Tool {
+    tool: CanvasTool,
+    icon: Icon,
+    /// Stable select key of the name in `develop-tool-name`.
+    key: &'static str,
+    help: Help,
+}
+
+/// How the help text of a tool is composed from complete catalog messages.
+/// Raw shortcut keys and the raw formatted COMMAND modifier are named
+/// arguments; no prelocalized fragment is passed into another sentence.
+enum Help {
+    /// A plain message, combined with its shortcut by shortcut-hint.
+    Shortcut(MessageId, ShortcutAction),
+    /// A complete message with the raw COMMAND modifier as its only argument.
+    Command(MessageId),
+    /// Complete messages for a bound and an unbound shortcut, taking the raw
+    /// shortcut key and the raw COMMAND modifier as arguments.
+    ShortcutAndCommand {
+        bound: MessageId,
+        unbound: MessageId,
+        action: ShortcutAction,
+    },
+}
 
 /// The edge of a plaster from the bottom left to the top right.
 const PLASTER: [(f32, f32); 9] = [
@@ -126,90 +150,87 @@ impl LumenarkApp {
     }
 
     fn ui_tools(&mut self, ui: &mut egui::Ui, has_names: bool, command: &str) {
-        let tools: [Tool<'_>; 10] = [
-            (
-                CanvasTool::None,
-                Icon::Move,
-                "Cursor",
-                "Select layers and drag mask handles",
-                Some(ShortcutAction::ToolCursor),
-            ),
-            (
-                CanvasTool::Repair,
-                Icon::Repair,
-                "Repair",
-                "Remove dust, blemishes, and thin lines",
-                Some(ShortcutAction::ToolRepair),
-            ),
-            (
-                CanvasTool::PickGrey,
-                Icon::Grey,
-                "Gray",
-                "Click on something that should be neutral gray to set the white balance",
-                Some(ShortcutAction::ToolGrey),
-            ),
-            (
-                CanvasTool::Brush,
-                Icon::Brush,
-                "Brush",
-                "Paint the area that a layer changes",
-                Some(ShortcutAction::ToolBrush),
-            ),
-            (
-                CanvasTool::DrawLinear,
-                Icon::Linear,
-                "Linear",
-                "Drag on the photo for a gradient from one side to another",
-                None,
-            ),
-            (
-                CanvasTool::DrawRadial,
-                Icon::Radial,
-                "Radial",
-                "Drag on the photo for a round gradient",
-                None,
-            ),
-            (
-                CanvasTool::PickLuminance,
-                Icon::Brightness,
-                "Brightness",
-                "Click on the photo to select everything with that brightness",
-                None,
-            ),
-            (
-                CanvasTool::PickRangeColor,
-                Icon::Dropper,
-                "Color",
-                "Click on the photo to select everything with that color",
-                None,
-            ),
-            (
-                CanvasTool::PickHue,
-                Icon::Wheel,
-                "Wheel",
-                "Select a range of colors in a color wheel",
-                None,
-            ),
-            (
-                CanvasTool::DrawSubject,
-                Icon::Subject,
-                "Subject",
-                "Draw a box around something to select it",
-                None,
-            ),
+        let tools: [Tool; 10] = [
+            Tool {
+                tool: CanvasTool::None,
+                icon: Icon::Move,
+                key: "cursor",
+                help: Help::Shortcut(MessageId::DevelopToolCursorHelp, ShortcutAction::ToolCursor),
+            },
+            Tool {
+                tool: CanvasTool::Repair,
+                icon: Icon::Repair,
+                key: "repair",
+                help: Help::Shortcut(MessageId::DevelopToolRepairHelp, ShortcutAction::ToolRepair),
+            },
+            Tool {
+                tool: CanvasTool::PickGrey,
+                icon: Icon::Grey,
+                key: "gray",
+                help: Help::Shortcut(MessageId::DevelopToolGreyHelp, ShortcutAction::ToolGrey),
+            },
+            Tool {
+                tool: CanvasTool::Brush,
+                icon: Icon::Brush,
+                key: "brush",
+                help: Help::ShortcutAndCommand {
+                    bound: MessageId::DevelopToolBrushHelp,
+                    unbound: MessageId::DevelopToolBrushHelpNoShortcut,
+                    action: ShortcutAction::ToolBrush,
+                },
+            },
+            Tool {
+                tool: CanvasTool::DrawLinear,
+                icon: Icon::Linear,
+                key: "linear",
+                help: Help::Command(MessageId::DevelopToolLinearHelp),
+            },
+            Tool {
+                tool: CanvasTool::DrawRadial,
+                icon: Icon::Radial,
+                key: "radial",
+                help: Help::Command(MessageId::DevelopToolRadialHelp),
+            },
+            Tool {
+                tool: CanvasTool::PickLuminance,
+                icon: Icon::Brightness,
+                key: "brightness",
+                help: Help::Command(MessageId::DevelopToolBrightnessHelp),
+            },
+            Tool {
+                tool: CanvasTool::PickRangeColor,
+                icon: Icon::Dropper,
+                key: "color",
+                help: Help::Command(MessageId::DevelopToolColorHelp),
+            },
+            Tool {
+                tool: CanvasTool::PickHue,
+                icon: Icon::Wheel,
+                key: "wheel",
+                help: Help::Command(MessageId::DevelopToolWheelHelp),
+            },
+            Tool {
+                tool: CanvasTool::DrawSubject,
+                icon: Icon::Subject,
+                key: "subject",
+                help: Help::Command(MessageId::DevelopToolSubjectHelp),
+            },
         ];
         // Tools for the whole photo, then those for layers.
         let (whole, layers) = tools.split_at(3);
         button_group(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for tool in whole {
-                self.ui_tool(ui, *tool, has_names, None);
+                self.ui_tool(ui, tool, has_names, command);
             }
-            let help = self.settings.shortcuts.hint(
-                "Dodge and burn: paint parts of the photo lighter or darker, little by little",
+            let localization = self.localization.clone();
+            let help = self.settings.shortcuts.localized_hint(
+                &localization,
+                MessageId::DevelopToolDodgeHelp,
                 ShortcutAction::ToolDodgeBurn,
             );
-            let look = (Icon::DodgeBurn, "Dodge");
+            let name = tool_name(&localization, "dodge");
+            let look = (Icon::DodgeBurn, name.as_str());
             if tool_button(ui, look, self.is_dodging(), has_names)
                 .on_hover_text(help)
                 .clicked()
@@ -220,69 +241,86 @@ impl LumenarkApp {
         button_group(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for tool in layers {
-                self.ui_tool(ui, *tool, has_names, Some(command));
+                self.ui_tool(ui, tool, has_names, command);
             }
             self.ui_area_buttons(ui, has_names, command);
         });
     }
 
-    /// `command` is the key for undoing, for tools that add to the mask of a layer.
-    fn ui_tool(
-        &mut self,
-        ui: &mut egui::Ui,
-        (tool, icon, name, help, action): Tool<'_>,
-        has_names: bool,
-        command: Option<&str>,
-    ) {
-        let mut help = help.to_string();
-        if let Some(action) = action {
-            help = self.settings.shortcuts.hint(&help, action);
-        }
-        if let Some(command) = command {
-            help += &format!(
-                ".\nAdds to the mask of the selected layer. If the background is \
-                 selected, it creates a layer ({command}+Z removes it)."
-            );
-        }
-        let is_active = self.mask_tools.tool == tool && !self.is_dodging();
-        if tool_button(ui, (icon, name), is_active, has_names)
+    fn ui_tool(&mut self, ui: &mut egui::Ui, tool: &Tool, has_names: bool, command: &str) {
+        let localization = self.localization.clone();
+        let name = tool_name(&localization, tool.key);
+        let help = match &tool.help {
+            Help::Shortcut(id, action) => {
+                self.settings
+                    .shortcuts
+                    .localized_hint(&localization, *id, *action)
+            }
+            Help::Command(id) => {
+                let args = MessageArgs::new().with("command", command);
+                localization.format(*id, &args)
+            }
+            Help::ShortcutAndCommand {
+                bound,
+                unbound,
+                action,
+            } => match self.settings.shortcuts.get(*action) {
+                Some(binding) => {
+                    // The raw formatted key stays verbatim in its argument.
+                    let shortcut = binding.format();
+                    let args = MessageArgs::new()
+                        .with("shortcut", shortcut.as_str())
+                        .with("command", command);
+                    localization.format(*bound, &args)
+                }
+                None => {
+                    let args = MessageArgs::new().with("command", command);
+                    localization.format(*unbound, &args)
+                }
+            },
+        };
+        let is_active = self.mask_tools.tool == tool.tool && !self.is_dodging();
+        if tool_button(ui, (tool.icon, name.as_str()), is_active, has_names)
             .on_hover_text(help)
             .clicked()
         {
-            let next = if is_active { CanvasTool::None } else { tool };
+            let next = if is_active {
+                CanvasTool::None
+            } else {
+                tool.tool
+            };
             self.choose_tool(next);
         }
     }
 
     /// Select areas that the app finds.
     fn ui_area_buttons(&mut self, ui: &mut egui::Ui, has_names: bool, command: &str) {
+        let localization = self.localization.clone();
+        let args = MessageArgs::new().with("command", command);
         let is_searching = self.sky_search.is_some();
-        let help = format!(
-            "Select the sky, without its reflections.\nAdds to the mask of the selected layer. If \
-             the background is selected, it creates a layer ({command}+Z removes it)."
-        );
-        if tool_button(ui, (Icon::Sky, "Sky"), is_searching, has_names)
+        let help = localization.format(MessageId::DevelopToolSkyHelp, &args);
+        let name = tool_name(&localization, "sky");
+        if tool_button(ui, (Icon::Sky, name.as_str()), is_searching, has_names)
             .on_hover_text(help)
             .clicked()
         {
             self.select_sky(ui.ctx());
         }
-        let help = format!(
-            "Retouch people, or select their hair, skin, eyes, or other parts.\nSelecting adds to the \
-             mask of the selected layer. If the background is selected, it creates a layer ({command}+Z \
-             removes it)."
-        );
-        let button = tool_button(ui, (Icon::People, "People"), false, has_names);
+        let help = localization.format(MessageId::DevelopToolPeopleHelp, &args);
+        // The people name reuses the shared message of the people tool.
+        let name = localization.text(MessageId::DevelopPeopleName);
+        let button = tool_button(ui, (Icon::People, name.as_str()), false, has_names);
         egui::Popup::menu(&button).show(|ui| {
             self.ui_retouch_menu(ui);
             ui.separator();
-            ui.weak("Select");
+            ui.weak(localization.text(MessageId::DevelopToolPeopleSelectLabel));
             self.ui_people_menu(ui);
         });
         button.on_hover_text(help);
     }
 
     fn ui_history_buttons(&mut self, ui: &mut egui::Ui, has_names: bool) {
+        let localization = self.localization.clone();
         let shortcuts = self.settings.shortcuts.clone();
         let session = self.session.as_ref();
         let can_undo = session.is_some_and(ImageSession::can_undo);
@@ -290,8 +328,13 @@ impl LumenarkApp {
         button_group(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_enabled_ui(can_undo, |ui| {
-                let hint = shortcuts.hint("Undo", ShortcutAction::Undo);
-                if tool_button(ui, (Icon::Undo, "Undo"), false, has_names)
+                let hint = shortcuts.localized_hint(
+                    &localization,
+                    MessageId::LibraryUndo,
+                    ShortcutAction::Undo,
+                );
+                let name = localization.text(MessageId::LibraryUndo);
+                if tool_button(ui, (Icon::Undo, name.as_str()), false, has_names)
                     .on_hover_text(hint)
                     .clicked()
                 {
@@ -299,8 +342,13 @@ impl LumenarkApp {
                 }
             });
             ui.add_enabled_ui(can_redo, |ui| {
-                let hint = shortcuts.hint("Redo", ShortcutAction::Redo);
-                if tool_button(ui, (Icon::Redo, "Redo"), false, has_names)
+                let hint = shortcuts.localized_hint(
+                    &localization,
+                    MessageId::LibraryRedo,
+                    ShortcutAction::Redo,
+                );
+                let name = localization.text(MessageId::LibraryRedo);
+                if tool_button(ui, (Icon::Redo, name.as_str()), false, has_names)
                     .on_hover_text(hint)
                     .clicked()
                 {
@@ -312,14 +360,19 @@ impl LumenarkApp {
 
     /// From right to left.
     fn ui_view_buttons(&mut self, ui: &mut egui::Ui, has_names: bool) {
+        let localization = self.localization.clone();
         let has_export_name = ui.available_width() >= WIDTH_WITH_EXPORT_NAME;
         let is_shown = self.settings.show_filmstrip;
         let shortcuts = self.settings.shortcuts.clone();
-        let hint = "Show the photos of the library below";
-        let hint = shortcuts.hint(hint, ShortcutAction::ToggleFilmstrip);
+        let hint = shortcuts.localized_hint(
+            &localization,
+            MessageId::DevelopToolFilmstripHint,
+            ShortcutAction::ToggleFilmstrip,
+        );
+        let name = tool_name(&localization, "filmstrip");
         button_group(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if view_button(ui, (Icon::Filmstrip, "Filmstrip"), is_shown, has_names)
+            if view_button(ui, (Icon::Filmstrip, name.as_str()), is_shown, has_names)
                 .on_hover_text(hint)
                 .clicked()
             {
@@ -336,9 +389,9 @@ impl LumenarkApp {
             self.ui_edit_view_buttons(ui, has_names);
         });
         ui.add_enabled_ui(self.session.is_some(), |ui| {
-            let button = export_button(ui, has_export_name);
+            let button = export_button(ui, &localization, has_export_name);
             if button
-                .on_hover_text("Add the open photo to the export queue")
+                .on_hover_text(localization.text(MessageId::DevelopToolExportHint))
                 .clicked()
             {
                 self.add_open_photo_to_export();
@@ -348,32 +401,54 @@ impl LumenarkApp {
 
     /// What of the edits is shown. From right to left.
     fn ui_edit_view_buttons(&mut self, ui: &mut egui::Ui, has_names: bool) {
+        let localization = self.localization.clone();
         let shortcuts = self.settings.shortcuts.clone();
         ui.add_enabled_ui(self.session.is_some(), |ui| {
             let is_shown = self.mask_tools.show_mask;
-            let hint = "Color the mask of the selected layer red";
-            let hint = shortcuts.hint(hint, ShortcutAction::ToggleMaskOverlay);
-            if view_button(ui, (Icon::Mask, "Mask"), is_shown, has_names)
-                .on_hover_text(format!(
-                    "{hint}.\n\
-                     Layers without any changes always show it."
-                ))
+            // The complete help with its shortcut and the fixed suffix comes
+            // from one message, bound or unbound.
+            let help = match shortcuts.get(ShortcutAction::ToggleMaskOverlay) {
+                Some(binding) => {
+                    let shortcut = binding.format();
+                    let args = MessageArgs::new().with("shortcut", shortcut.as_str());
+                    localization.format(MessageId::DevelopToolMaskHelp, &args)
+                }
+                None => localization.text(MessageId::DevelopToolMaskHelpNoShortcut),
+            };
+            let name = localization.text(MessageId::DevelopToolMaskName);
+            if view_button(ui, (Icon::Mask, name.as_str()), is_shown, has_names)
+                .on_hover_text(help)
                 .clicked()
             {
                 self.mask_tools.show_mask = !is_shown;
             }
-            let hint = "Show the photo without edits";
-            let hint = shortcuts.hint(hint, ShortcutAction::ShowBefore);
-            if view_button(ui, (Icon::Before, "Before"), self.show_before, has_names)
-                .on_hover_text(hint)
-                .clicked()
+            // The before button and its hint reuse the focus mode messages.
+            let hint = shortcuts.localized_hint(
+                &localization,
+                MessageId::DevelopFocusBeforeHint,
+                ShortcutAction::ShowBefore,
+            );
+            let name = localization.text(MessageId::DevelopFocusBefore);
+            if view_button(
+                ui,
+                (Icon::Before, name.as_str()),
+                self.show_before,
+                has_names,
+            )
+            .on_hover_text(hint)
+            .clicked()
             {
                 self.toggle_before();
             }
-            let hint = "Split view: unedited left, edited right. Drag the divider";
-            let hint = shortcuts.hint(hint, ShortcutAction::ToggleCompare);
+            let hint = shortcuts.localized_hint(
+                &localization,
+                MessageId::DevelopToolCompareHint,
+                ShortcutAction::ToggleCompare,
+            );
+            // The compare name reuses the shared library message.
+            let name = localization.text(MessageId::LibraryCompare);
             let comparing = self.canvas.compare_position.is_some();
-            if view_button(ui, (Icon::Compare, "Compare"), comparing, has_names)
+            if view_button(ui, (Icon::Compare, name.as_str()), comparing, has_names)
                 .on_hover_text(hint)
                 .clicked()
             {
@@ -383,10 +458,19 @@ impl LumenarkApp {
     }
 }
 
+/// The display name of a tool bar button, from the stable key select.
+fn tool_name(localization: &Localizer, key: &str) -> String {
+    localization.format(
+        MessageId::DevelopToolName,
+        &MessageArgs::new().with("tool", key),
+    )
+}
+
 /// Usually has its name, because it does more than showing something.
-fn export_button(ui: &mut egui::Ui, has_name: bool) -> egui::Response {
+fn export_button(ui: &mut egui::Ui, localization: &Localizer, has_name: bool) -> egui::Response {
+    let name = localization.text(MessageId::DevelopToolExportName);
     button_group(ui, |ui| {
-        icon_button(ui, (Icon::Export, "Export"), Look::Normal, has_name)
+        icon_button(ui, (Icon::Export, name.as_str()), Look::Normal, has_name)
     })
 }
 
@@ -905,6 +989,7 @@ pub(crate) fn menu_icon_image() -> egui::ColorImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::localization::Localizer;
 
     #[test]
     fn menu_icon_has_three_bars() {
@@ -926,5 +1011,179 @@ mod tests {
         // And nothing outside the bars horizontally.
         assert!(!white(2, 9));
         assert!(!white(33, 9));
+    }
+
+    #[test]
+    fn tool_names_match_the_previous_english() {
+        let localization = Localizer::bootstrap();
+        for (key, expected) in [
+            ("cursor", "Cursor"),
+            ("repair", "Repair"),
+            ("gray", "Gray"),
+            ("brush", "Brush"),
+            ("linear", "Linear"),
+            ("radial", "Radial"),
+            ("brightness", "Brightness"),
+            ("color", "Color"),
+            ("wheel", "Wheel"),
+            ("subject", "Subject"),
+            ("dodge", "Dodge"),
+            ("sky", "Sky"),
+            ("filmstrip", "Filmstrip"),
+        ] {
+            assert_eq!(tool_name(&localization, key), expected, "{key}");
+        }
+        // Reused name messages keep their previous text.
+        for (id, expected) in [
+            (MessageId::DevelopPeopleName, "People"),
+            (MessageId::DevelopFocusBefore, "Before"),
+            (MessageId::LibraryCompare, "Compare"),
+            (MessageId::LibraryUndo, "Undo"),
+            (MessageId::LibraryRedo, "Redo"),
+            (MessageId::DevelopToolExportName, "Export"),
+            (MessageId::DevelopToolMaskName, "Mask"),
+            (MessageId::DevelopToolPeopleSelectLabel, "Select"),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn plain_help_messages_match_the_previous_english() {
+        let localization = Localizer::bootstrap();
+        for (id, expected) in [
+            (
+                MessageId::DevelopToolCursorHelp,
+                "Select layers and drag mask handles",
+            ),
+            (
+                MessageId::DevelopToolRepairHelp,
+                "Remove dust, blemishes, and thin lines",
+            ),
+            (
+                MessageId::DevelopToolGreyHelp,
+                "Click on something that should be neutral gray to set the white balance",
+            ),
+            (
+                MessageId::DevelopToolDodgeHelp,
+                "Dodge and burn: paint parts of the photo lighter or darker, little by little",
+            ),
+            (
+                MessageId::DevelopToolCompareHint,
+                "Split view: unedited left, edited right. Drag the divider",
+            ),
+            (
+                MessageId::DevelopToolFilmstripHint,
+                "Show the photos of the library below",
+            ),
+            (
+                MessageId::DevelopToolExportHint,
+                "Add the open photo to the export queue",
+            ),
+            // Reused hint messages.
+            (
+                MessageId::DevelopFocusBeforeHint,
+                "Show the photo without edits",
+            ),
+        ] {
+            assert_eq!(localization.text(id), expected, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn command_help_messages_are_byte_exact() {
+        let localization = Localizer::bootstrap();
+        let suffix = "\nAdds to the mask of the selected layer. If the background is selected, it creates a layer (Ctrl+Z removes it).";
+        for (id, base) in [
+            (
+                MessageId::DevelopToolLinearHelp,
+                "Drag on the photo for a gradient from one side to another.",
+            ),
+            (
+                MessageId::DevelopToolRadialHelp,
+                "Drag on the photo for a round gradient.",
+            ),
+            (
+                MessageId::DevelopToolBrightnessHelp,
+                "Click on the photo to select everything with that brightness.",
+            ),
+            (
+                MessageId::DevelopToolColorHelp,
+                "Click on the photo to select everything with that color.",
+            ),
+            (
+                MessageId::DevelopToolWheelHelp,
+                "Select a range of colors in a color wheel.",
+            ),
+            (
+                MessageId::DevelopToolSubjectHelp,
+                "Draw a box around something to select it.",
+            ),
+            (
+                MessageId::DevelopToolSkyHelp,
+                "Select the sky, without its reflections.",
+            ),
+        ] {
+            let args = MessageArgs::new().with("command", "Ctrl");
+            assert_eq!(
+                localization.format(id, &args),
+                format!("{base}{suffix}"),
+                "{id:?}"
+            );
+        }
+        // The people help says "Selecting adds" instead of "Adds".
+        let args = MessageArgs::new().with("command", "Ctrl");
+        assert_eq!(
+            localization.format(MessageId::DevelopToolPeopleHelp, &args),
+            "Retouch people, or select their hair, skin, eyes, or other parts.\nSelecting adds to the mask of the selected layer. If the background is selected, it creates a layer (Ctrl+Z removes it)."
+        );
+    }
+
+    #[test]
+    fn brush_help_covers_bound_and_unbound() {
+        let localization = Localizer::bootstrap();
+        let suffix = "\nAdds to the mask of the selected layer. If the background is selected, it creates a layer (Ctrl+Z removes it).";
+        // With a bound shortcut, byte-identical to hint(text, action) + suffix.
+        let args = MessageArgs::new()
+            .with("shortcut", "B")
+            .with("command", "Ctrl");
+        assert_eq!(
+            localization.format(MessageId::DevelopToolBrushHelp, &args),
+            format!("Paint the area that a layer changes (B).{suffix}")
+        );
+        // Without a binding, the previous hint returned the plain text.
+        let args = MessageArgs::new().with("command", "Ctrl");
+        assert_eq!(
+            localization.format(MessageId::DevelopToolBrushHelpNoShortcut, &args),
+            format!("Paint the area that a layer changes.{suffix}")
+        );
+    }
+
+    #[test]
+    fn mask_help_covers_bound_and_unbound() {
+        let localization = Localizer::bootstrap();
+        let args = MessageArgs::new().with("shortcut", "M");
+        assert_eq!(
+            localization.format(MessageId::DevelopToolMaskHelp, &args),
+            "Color the mask of the selected layer red (M).\nLayers without any changes always show it."
+        );
+        assert_eq!(
+            localization.text(MessageId::DevelopToolMaskHelpNoShortcut),
+            "Color the mask of the selected layer red.\nLayers without any changes always show it."
+        );
+    }
+
+    #[test]
+    fn shortcut_hint_format_matches_the_previous_raw_hint() {
+        let localization = Localizer::bootstrap();
+        // localized_hint formats through this wrapper, like the previous
+        // raw format!("{text} ({key})").
+        let args = MessageArgs::new()
+            .with("action", "Undo")
+            .with("shortcut", "Z");
+        assert_eq!(
+            localization.format(MessageId::ShortcutHint, &args),
+            "Undo (Z)"
+        );
     }
 }

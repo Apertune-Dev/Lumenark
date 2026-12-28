@@ -2133,6 +2133,46 @@ define_messages! {
     // raw in Rust.
     DevelopLoupeHint => "develop-loupe-hint" [],
     DevelopErrorLoupeUpdate => "develop-error-loupe-update" [TECHNICAL_DETAILS],
+
+    // The filmstrip. All counts and dimensions are raw numbers.
+    DevelopFilmstripEmpty => "develop-filmstrip-empty" [],
+    /// `position` is the raw 1-based position, `count` the raw number of photos.
+    DevelopFilmstripPosition => "develop-filmstrip-position" ["position", "count"],
+    /// `name` is the raw filename, `variant` the raw copy number.
+    DevelopFilmstripVariant => "develop-filmstrip-variant" ["name", "variant"],
+    /// `cropped` is a stable select key ("cropped"/"neutral"); `width` and
+    /// `height` are the raw pixel dimensions.
+    DevelopFilmstripSize => "develop-filmstrip-size" ["cropped", "width", "height"],
+
+    // The Develop tool bar. `tool` is a stable select key of the button name.
+    DevelopToolName => "develop-tool-name" ["tool"],
+    /// Plain help messages, combined with their shortcut by ShortcutHint.
+    DevelopToolCursorHelp => "develop-tool-cursor-help" [],
+    DevelopToolRepairHelp => "develop-tool-repair-help" [],
+    DevelopToolGreyHelp => "develop-tool-grey-help" [],
+    DevelopToolDodgeHelp => "develop-tool-dodge-help" [],
+    DevelopToolCompareHint => "develop-tool-compare-hint" [],
+    DevelopToolFilmstripHint => "develop-tool-filmstrip-hint" [],
+    DevelopToolExportHint => "develop-tool-export-hint" [],
+    DevelopToolExportName => "develop-tool-export-name" [],
+    DevelopToolMaskName => "develop-tool-mask-name" [],
+    DevelopToolPeopleSelectLabel => "develop-tool-people-select-label" [],
+    /// Help messages with the mask suffix. `command` is the raw formatted
+    /// COMMAND modifier; `shortcut` is the raw formatted key of the action.
+    /// The bound and unbound variants are separate complete messages, so no
+    /// prelocalized fragment is passed into another sentence.
+    DevelopToolBrushHelp => "develop-tool-brush-help" ["shortcut", "command"],
+    DevelopToolBrushHelpNoShortcut => "develop-tool-brush-help-no-shortcut" ["command"],
+    DevelopToolLinearHelp => "develop-tool-linear-help" ["command"],
+    DevelopToolRadialHelp => "develop-tool-radial-help" ["command"],
+    DevelopToolBrightnessHelp => "develop-tool-brightness-help" ["command"],
+    DevelopToolColorHelp => "develop-tool-color-help" ["command"],
+    DevelopToolWheelHelp => "develop-tool-wheel-help" ["command"],
+    DevelopToolSubjectHelp => "develop-tool-subject-help" ["command"],
+    DevelopToolSkyHelp => "develop-tool-sky-help" ["command"],
+    DevelopToolPeopleHelp => "develop-tool-people-help" ["command"],
+    DevelopToolMaskHelp => "develop-tool-mask-help" ["shortcut"],
+    DevelopToolMaskHelpNoShortcut => "develop-tool-mask-help-no-shortcut" [],
 }
 
 /// One named argument value of a message request.
