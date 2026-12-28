@@ -7,9 +7,10 @@
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Vec2};
 use lumenark_core::{ExportColor, OutputSharpening, SharpenPreset};
 use lumenark_services::{
-    Alignment, ContactSheetOptions, LayoutTemplate, Orientation, PaperSize, PrintBackend, PrintJob,
-    PrintPhoto, PrintSettings, PrinterInfo, RenderedPage, SingleImageOptions, page_to_print_page,
-    platform_backend, render_pages, write_pdf,
+    Alignment, ContactSheetOptions, LayoutTemplate, Orientation, PaperSize, PhotoSize,
+    PicturePackageOptions, PrintBackend, PrintJob, PrintPhoto, PrintPreset, PrintSettings,
+    PrinterInfo, RenderedPage, SingleImageOptions, builtin_print_presets, compute_placements,
+    find_print_preset, page_to_print_page, platform_backend, render_pages, write_pdf,
 };
 
 use crate::app::LumenarkApp;
@@ -17,6 +18,23 @@ use crate::toggle::ToggleUi;
 
 /// DPI for the on-screen preview. Lower than the print DPI for speed.
 const PREVIEW_DPI: f64 = 72.0;
+
+/// Dialog for saving or renaming a print preset.
+#[derive(Default)]
+pub(crate) struct PrintPresetDialog {
+    name: String,
+    /// The preset to rename. `None` saves the current settings.
+    renamed: Option<String>,
+    is_shown: bool,
+}
+
+/// What the user chose in the menu of a preset.
+enum PrintPresetAction {
+    Apply,
+    Update,
+    Rename,
+    Delete,
+}
 
 /// State of the Print module.
 pub(crate) struct PrintState {
@@ -38,6 +56,12 @@ pub(crate) struct PrintState {
     selected_printer: Option<usize>,
     /// Number of copies to print.
     copies: u32,
+    /// The preset applied last, if any.
+    preset: Option<String>,
+    /// The dialog for saving or renaming a preset.
+    preset_dialog: Option<PrintPresetDialog>,
+    /// Whether to draw margin and cell guides on the preview.
+    show_guides: bool,
 }
 
 impl PrintState {
@@ -52,6 +76,9 @@ impl PrintState {
             printers_loaded: false,
             selected_printer: None,
             copies: 1,
+            preset: None,
+            preset_dialog: None,
+            show_guides: true,
         }
     }
 
@@ -93,6 +120,10 @@ impl LumenarkApp {
 
     fn ui_print_settings(&mut self, ui: &mut egui::Ui, photos: &[PrintPhoto]) {
         let mut changed = false;
+        changed |= self.ui_print_presets(ui);
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(4.0);
         changed |= self.ui_print_layout(ui);
         changed |= self.ui_print_page_setup(ui);
         changed |= self.ui_print_output(ui);
@@ -122,6 +153,175 @@ impl LumenarkApp {
         if changed {
             self.print_state.invalidate();
         }
+    }
+
+    /// Preset chooser: built-in presets and the user's own.
+    fn ui_print_presets(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        ui.strong("Presets");
+        ui.add_space(4.0);
+
+        let current = self.print_state.settings.clone();
+
+        egui::ScrollArea::vertical()
+            .max_height(200.0)
+            .show(ui, |ui| {
+                for preset in builtin_print_presets() {
+                    let is_used = preset.is_used_in(&current);
+                    let label = ui.selectable_label(is_used, &preset.name);
+                    if label.on_hover_text(&preset.description).clicked() {
+                        self.apply_print_preset(&preset.name);
+                        changed = true;
+                    }
+                    ui.add_space(2.0);
+                }
+
+                if !self.print_presets.presets().is_empty() {
+                    ui.add_space(4.0);
+                    ui.strong("My presets");
+                    ui.add_space(4.0);
+                }
+
+                let mut chosen: Option<(String, PrintPresetAction)> = None;
+                for preset in self.print_presets.presets() {
+                    let is_last = self.print_state.preset.as_ref() == Some(&preset.name);
+                    let is_used = is_last && preset.is_used_in(&current);
+                    if let Some(action) = ui_own_print_preset(ui, preset, is_last, is_used) {
+                        chosen = Some((preset.name.clone(), action));
+                    }
+                    ui.add_space(2.0);
+                }
+                if let Some((name, action)) = chosen {
+                    changed |= self.change_print_preset(&name, &action);
+                }
+            });
+
+        ui.add_space(4.0);
+        if self.print_state.preset_dialog.is_some() {
+            changed |= self.ui_print_preset_dialog(ui);
+        } else if ui
+            .button("Save as preset…")
+            .on_hover_text("Save the current settings to use them again")
+            .clicked()
+        {
+            self.print_state.preset_dialog = Some(PrintPresetDialog::default());
+        }
+        changed
+    }
+
+    /// Copy the values of a preset into the print settings.
+    fn apply_print_preset(&mut self, name: &str) -> bool {
+        let Some(preset) = find_print_preset(&self.print_presets, name) else {
+            return false;
+        };
+        self.print_state.settings = preset.settings.clone();
+        self.print_state.preset = Some(preset.name);
+        true
+    }
+
+    fn change_print_preset(&mut self, name: &str, action: &PrintPresetAction) -> bool {
+        match action {
+            PrintPresetAction::Apply => self.apply_print_preset(name),
+            PrintPresetAction::Update => {
+                self.save_print_preset(name.to_string());
+                true
+            }
+            PrintPresetAction::Rename => {
+                self.print_state.preset_dialog = Some(PrintPresetDialog {
+                    name: name.to_string(),
+                    renamed: Some(name.to_string()),
+                    ..PrintPresetDialog::default()
+                });
+                false
+            }
+            PrintPresetAction::Delete => {
+                self.print_presets.remove(name);
+                self.print_state.preset_dialog = None;
+                match self.print_presets.save() {
+                    Ok(()) => self.show_status(format!("Deleted the print preset \"{name}\"")),
+                    Err(e) => self.show_error("Failed to save presets", &e),
+                }
+                false
+            }
+        }
+    }
+
+    /// Save the current settings as a preset, replacing one with the same name.
+    fn save_print_preset(&mut self, name: String) {
+        let preset = PrintPreset {
+            name: name.clone(),
+            description: String::new(),
+            settings: self.print_state.settings.clone(),
+        };
+        self.print_presets.upsert(preset);
+        match self.print_presets.save() {
+            Ok(()) => self.show_status(format!("Saved the print preset \"{name}\"")),
+            Err(e) => self.show_error("Failed to save presets", &e),
+        }
+        self.print_state.preset = Some(name);
+    }
+
+    fn ui_print_preset_dialog(&mut self, ui: &mut egui::Ui) -> bool {
+        let Some(dialog) = &mut self.print_state.preset_dialog else {
+            return false;
+        };
+        ui.label(match &dialog.renamed {
+            Some(name) => format!("New name of \"{name}\""),
+            None => "Name of the preset".to_string(),
+        });
+        let edit = egui::TextEdit::singleline(&mut dialog.name).desired_width(f32::INFINITY);
+        let field = ui.add(edit);
+        if !dialog.is_shown {
+            dialog.is_shown = true;
+            field.request_focus();
+        }
+        let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let is_rename = dialog.renamed.is_some();
+
+        let name = dialog.name.trim().to_string();
+        let is_builtin = builtin_print_presets().iter().any(|p| p.name == name);
+        let is_own = self.print_presets.find(&name).is_some();
+        let is_same = dialog.renamed.as_ref() == Some(&name);
+        if is_builtin || (is_rename && is_own && !is_same) {
+            ui.colored_label(ui.visuals().warn_fg_color, "Another preset has this name");
+        }
+        let is_valid = !name.is_empty() && !is_builtin && !(is_rename && is_own && !is_same);
+        let text = match (is_rename, is_own) {
+            (true, _) => "Rename",
+            (false, true) => "Replace",
+            (false, false) => "Save",
+        };
+        let (mut is_done, mut is_cancelled) = (false, false);
+        ui.horizontal(|ui| {
+            is_done = ui.add_enabled(is_valid, egui::Button::new(text)).clicked();
+            is_cancelled = ui.button("Cancel").clicked();
+        });
+        is_done |= is_entered && is_valid && !is_own;
+        if !is_done && !is_cancelled {
+            if is_entered {
+                field.request_focus();
+            }
+            return false;
+        }
+        let Some(dialog) = self.print_state.preset_dialog.take() else {
+            return false;
+        };
+        if is_cancelled {
+            return false;
+        }
+        let Some(old_name) = dialog.renamed else {
+            self.save_print_preset(name);
+            return true;
+        };
+        // Rename: remove the old, save with the new name.
+        if self.print_presets.remove(&old_name) {
+            self.save_print_preset(name.clone());
+            if self.print_state.preset.as_ref() == Some(&old_name) {
+                self.print_state.preset = Some(name.clone());
+            }
+            self.show_status(format!("Renamed the print preset to \"{name}\""));
+        }
+        true
     }
 
     /// Printer chooser and copies. Loads printers on first use.
@@ -215,6 +415,13 @@ impl LumenarkApp {
                         "Contact Sheet",
                     )
                     .changed();
+                changed |= ui
+                    .selectable_value(
+                        &mut self.print_state.settings.template,
+                        LayoutTemplate::PicturePackage(PicturePackageOptions::default()),
+                        "Picture Package",
+                    )
+                    .changed();
             });
 
         match &mut self.print_state.settings.template {
@@ -264,8 +471,63 @@ impl LumenarkApp {
                     )
                     .changed();
             }
-            LayoutTemplate::PicturePackage(_) => {
-                ui.weak("Uses the default package sizes.");
+            LayoutTemplate::PicturePackage(options) => {
+                ui.label("Cells:");
+                let mut removed = None;
+                for (index, (size, count)) in options.cells.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        let label = PhotoSize::STANDARD
+                            .iter()
+                            .find(|(_, s)| {
+                                (s.width_mm - size.width_mm).abs() < 0.1
+                                    && (s.height_mm - size.height_mm).abs() < 0.1
+                            })
+                            .map(|(name, _)| *name)
+                            .unwrap_or("Custom");
+                        egui::ComboBox::from_id_salt(format!("pkg_size_{index}"))
+                            .selected_text(format!(
+                                "{}×{} mm",
+                                size.width_mm as u32, size.height_mm as u32
+                            ))
+                            .show_ui(ui, |ui| {
+                                for (name, standard) in PhotoSize::STANDARD {
+                                    if ui.selectable_label(label == name, name).clicked() {
+                                        size.width_mm = standard.width_mm;
+                                        size.height_mm = standard.height_mm;
+                                        changed = true;
+                                    }
+                                }
+                            });
+                        changed |= ui
+                            .add(egui::DragValue::new(count).range(1..=12).prefix("× "))
+                            .changed();
+                        if ui.small_button("✕").clicked() {
+                            removed = Some(index);
+                        }
+                    });
+                }
+                if let Some(index) = removed {
+                    options.cells.remove(index);
+                    changed = true;
+                }
+                if ui.small_button("+ Add cell").clicked() {
+                    options.cells.push((
+                        PhotoSize {
+                            width_mm: 50.0,
+                            height_mm: 75.0,
+                        },
+                        1,
+                    ));
+                    changed = true;
+                }
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut options.spacing_mm)
+                            .range(0.0..=50.0)
+                            .prefix("Spacing: ")
+                            .suffix(" mm"),
+                    )
+                    .changed();
             }
         }
         changed
@@ -418,8 +680,8 @@ impl LumenarkApp {
         }
 
         let page_count = self.print_state.preview_textures.len();
-        if page_count > 1 {
-            ui.horizontal(|ui| {
+        ui.horizontal(|ui| {
+            if page_count > 1 {
                 if ui
                     .add_enabled(self.print_state.current_page > 0, egui::Button::new("←"))
                     .clicked()
@@ -440,9 +702,12 @@ impl LumenarkApp {
                 {
                     self.print_state.current_page += 1;
                 }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.toggle(&mut self.print_state.show_guides, "Guides");
             });
-            ui.add_space(4.0);
-        }
+        });
+        ui.add_space(4.0);
 
         if self.print_state.current_page >= page_count {
             self.print_state.current_page = page_count - 1;
@@ -457,11 +722,78 @@ impl LumenarkApp {
         let display_size = Vec2::new(size[0] as f32 * scale, size[1] as f32 * scale);
 
         ui.centered_and_justified(|ui| {
-            ui.add(
-                egui::Image::new(egui::load::SizedTexture::new(texture.id(), display_size))
-                    .fit_to_exact_size(display_size),
+            let (rect, _) = ui.allocate_exact_size(display_size, egui::Sense::hover());
+            ui.painter().image(
+                texture.id(),
+                rect,
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
             );
+
+            if self.print_state.show_guides {
+                let aspects: Vec<(u32, u32)> = photos.iter().map(|p| p.dimensions()).collect();
+                self.paint_print_guides(ui, rect, display_size, &aspects);
+            }
         });
+    }
+
+    /// Draw margin and cell borders on the preview.
+    fn paint_print_guides(
+        &self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        display_size: Vec2,
+        photo_aspects: &[(u32, u32)],
+    ) {
+        let settings = &self.print_state.settings;
+        let (page_w_mm, page_h_mm) = settings.setup.page_mm();
+        if page_w_mm <= 0.0 || page_h_mm <= 0.0 {
+            return;
+        }
+        let px_per_mm = display_size.x / page_w_mm as f32;
+        let guide_color = egui::Color32::from_rgba_unmultiplied(0, 120, 255, 120);
+        let margin_color = egui::Color32::from_rgba_unmultiplied(255, 80, 80, 120);
+        let painter = ui.painter();
+
+        // Margin guides (red rectangle for the printable area).
+        if let Some((left, top, width, height)) = settings.setup.printable_mm() {
+            let min = egui::pos2(
+                rect.min.x + left as f32 * px_per_mm,
+                rect.min.y + top as f32 * px_per_mm,
+            );
+            let max = egui::pos2(
+                min.x + width as f32 * px_per_mm,
+                min.y + height as f32 * px_per_mm,
+            );
+            let printable = egui::Rect::from_min_max(min, max);
+            painter.rect_stroke(
+                printable,
+                0.0,
+                egui::Stroke::new(1.0, margin_color),
+                egui::StrokeKind::Inside,
+            );
+        }
+
+        // Cell borders for the current layout.
+        let pages = compute_placements(&settings.template, &settings.setup, photo_aspects);
+        let Some(placements) = pages.first() else {
+            return;
+        };
+        for placement in placements {
+            let [x, y, w, h] = placement.rect_mm;
+            let min = egui::pos2(
+                rect.min.x + x as f32 * px_per_mm,
+                rect.min.y + y as f32 * px_per_mm,
+            );
+            let max = egui::pos2(min.x + w as f32 * px_per_mm, min.y + h as f32 * px_per_mm);
+            let cell = egui::Rect::from_min_max(min, max);
+            painter.rect_stroke(
+                cell,
+                0.0,
+                egui::Stroke::new(1.0, guide_color),
+                egui::StrokeKind::Inside,
+            );
+        }
     }
 
     /// Render preview textures at screen resolution.
@@ -579,4 +911,49 @@ fn page_to_texture(page: &RenderedPage, ctx: &egui::Context) -> Option<TextureHa
     let size = [decoded.width() as usize, decoded.height() as usize];
     let color_image = ColorImage::from_rgba_unmultiplied(size, decoded.as_raw());
     Some(ctx.load_texture("print-preview", color_image, TextureOptions::LINEAR))
+}
+
+/// `is_last` is whether the preset was applied last, and `is_used` whether the settings did not
+/// change since.
+fn ui_own_print_preset(
+    ui: &mut egui::Ui,
+    preset: &PrintPreset,
+    is_last: bool,
+    is_used: bool,
+) -> Option<PrintPresetAction> {
+    let mut action = None;
+    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.menu_button("…", |ui| {
+            let update = egui::Button::new("Update with current settings");
+            if ui.add_enabled(!is_used, update).clicked() {
+                action = Some(PrintPresetAction::Update);
+            }
+            if ui.button("Rename…").clicked() {
+                action = Some(PrintPresetAction::Rename);
+            }
+            if ui.button("Delete").clicked() {
+                action = Some(PrintPresetAction::Delete);
+            }
+        });
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            let mut text = preset.name.clone();
+            if is_last && !is_used {
+                text.insert_str(0, "* ");
+            }
+            let label = ui.add(egui::Button::selectable(is_used, text).truncate());
+            if label
+                .on_hover_text(if is_last && !is_used {
+                    "The settings changed since. Click to use the preset again."
+                } else {
+                    "Click to apply this preset"
+                })
+                .clicked()
+            {
+                action = Some(PrintPresetAction::Apply);
+            }
+        });
+    });
+    action
 }

@@ -21,7 +21,8 @@ use tracing::{error, warn};
 
 use crate::app::paths::{
     export_presets_path, import_presets_path, lens_profiles_path, looks_path, plugins_path,
-    presets_path, settings_path, settings_profiles_path, themes_path, thumbnail_path,
+    presets_path, print_presets_path, settings_path, settings_profiles_path, themes_path,
+    thumbnail_path,
 };
 use crate::assistants::{Assistants, is_edited_elsewhere};
 use crate::backup_window::BackupWindow;
@@ -202,6 +203,7 @@ pub struct LumenarkApp {
     /// Saved develop presets.
     pub(crate) preset_store: lumenark_services::PresetStore<lumenark_services::DevelopPreset>,
     pub(crate) export_presets: lumenark_services::PresetStore<lumenark_services::ExportPreset>,
+    pub(crate) print_presets: lumenark_services::PresetStore<lumenark_services::PrintPreset>,
     pub(crate) import_presets: lumenark_services::PresetStore<lumenark_services::ImportPreset>,
     pub(crate) layer_templates: LayerTemplates,
     /// The dialog for develop presets.
@@ -323,6 +325,7 @@ impl LumenarkApp {
             copied_adjustments: None,
             preset_store: lumenark_services::PresetStore::load(presets_path()),
             export_presets: lumenark_services::PresetStore::load(export_presets_path()),
+            print_presets: lumenark_services::PresetStore::load(print_presets_path()),
             import_presets: lumenark_services::PresetStore::load(import_presets_path()),
             layer_templates: LayerTemplates::load(),
             preset_window: None,
@@ -784,6 +787,7 @@ impl LumenarkApp {
         self.theme_settings = ThemeSettings::load(themes_path());
         self.preset_store = lumenark_services::PresetStore::load(presets_path());
         self.export_presets = lumenark_services::PresetStore::load(export_presets_path());
+        self.print_presets = lumenark_services::PresetStore::load(print_presets_path());
         self.import_presets = lumenark_services::PresetStore::load(import_presets_path());
         self.layer_templates = LayerTemplates::load();
         self.library.layer_templates = self.layer_templates.names();

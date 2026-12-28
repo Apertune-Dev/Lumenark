@@ -137,7 +137,7 @@ from RawTherapee, and **[AP]** are proposed as Lumenark differentiators.
 | Batch export queue | ✅ | ✅ | ✅ | ✅ | |
 | Export to folder / hard drive | ✅ | ✅ | ✅ | ✅ | |
 | Direct publish (social/media) | ❌ | ✅ | ❌ | ❌ | |
-| Print module | ❌ | ✅ | ❌ | ❌ | |
+| Print module | ❌ | ✅ | ❌ | ❌ | Lumenark: implemented (layout, presets, PDF, IPP/GDI) |
 | Slideshow module | ❌ | ✅ | ❌ | ❌ | |
 | **Export via MCP tool call [AP]** | ❌ | ❌ | ❌ | ❌ | Trigger exports from AI agent |
 

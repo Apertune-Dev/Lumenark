@@ -27,7 +27,7 @@ impl PrintPhoto {
 }
 
 /// Settings for a print job.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PrintSettings {
     pub setup: PageSetup,
     pub template: LayoutTemplate,

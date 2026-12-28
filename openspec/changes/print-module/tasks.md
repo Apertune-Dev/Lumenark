@@ -56,10 +56,13 @@
 
 ## Phase 4 — Polish
 
-- [ ] Print presets via `PresetStore` (named, stored next to export presets)
-- [ ] Caption below the photo (Single Image layout)
-- [ ] `docs/roadmap.md` status updated
-- [ ] `docs/feature-comparison.md` print module row updated
+- [x] Print presets via `PresetStore` (named, stored next to export presets) — `PrintPreset` type, 6 built-in presets, full UI with save/rename/delete
+- [x] Picture Package configuration UI — add/remove cells, choose standard sizes, set counts and spacing
+- [x] Page preview guides — margin rectangle and cell borders, toggleable
+- [ ] Caption below the photo (Single Image layout) — needs text rendering in the pipeline
+- [ ] Filmstrip of photos to print (from Library selection or open photo) — needs catalog photo loading
+- [x] `docs/roadmap.md` status updated
+- [x] `docs/feature-comparison.md` print module row updated
 
 ## Review (every phase)
 
