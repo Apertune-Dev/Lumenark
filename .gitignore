@@ -151,6 +151,7 @@ models/
 # Small ones that are built into the app
 !assets/people/*.onnx
 !assets/sky/*.onnx
+!assets/denoise/*.onnx
 
 # === Editor Config (allow shared config) ===
 !.editorconfig
