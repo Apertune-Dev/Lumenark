@@ -1675,6 +1675,102 @@ define_messages! {
     DevelopTemplateWholeStack => "develop-template-whole-stack" ["count"],
     DevelopTemplateMasksNote => "develop-template-masks-note" [],
     DevelopTemplateReplaceWarning => "develop-template-replace-warning" [],
+
+    // The lens panel. Lens names, camera names, and diagnostics are raw values
+    // and stay verbatim. Unit suffixes (" mm", "f/…") and the numeric slider
+    // formats stay raw, like the other Develop units. The `*-kind` arguments
+    // are stable select keys, so each text is one complete message.
+    DevelopLensCorrect => "develop-lens-correct" [],
+    DevelopLensCorrectHint => "develop-lens-correct-hint" [],
+    DevelopLensProfileTitle => "develop-lens-profile-title" [],
+    DevelopLensManualTitle => "develop-lens-manual-title" [],
+    DevelopLensReset => "develop-lens-reset" [],
+    DevelopLensFringesTitle => "develop-lens-fringes-title" [],
+    DevelopLensZoomHint => "develop-lens-zoom-hint" [],
+    DevelopLensAppliesHint => "develop-lens-applies-hint" [],
+    // Slider labels shared by the manual group and the profile amounts.
+    DevelopLensDistortion => "develop-lens-distortion" [],
+    DevelopLensCorners => "develop-lens-corners" [],
+    DevelopLensRedCyan => "develop-lens-red-cyan" [],
+    DevelopLensBlueYellow => "develop-lens-blue-yellow" [],
+    DevelopLensPurple => "develop-lens-purple" [],
+    DevelopLensGreen => "develop-lens-green" [],
+    DevelopLensUseProfile => "develop-lens-use-profile" [],
+    DevelopLensUseProfileHint => "develop-lens-use-profile-hint" [],
+    DevelopLensChoose => "develop-lens-choose" [],
+    /// The hover text of the Import… button, which reuses DevelopActionImport.
+    DevelopLensImportHint => "develop-lens-import-hint" [],
+    DevelopLensSourceDatabase => "develop-lens-source-database" [],
+    DevelopLensSourceDatabaseHint => "develop-lens-source-database-hint" [],
+    DevelopLensSourceEmbedded => "develop-lens-source-embedded" [],
+    /// Also the weak text below an embedded profile; same words, one message.
+    DevelopLensSourceEmbeddedHint => "develop-lens-source-embedded-hint" [],
+    /// `name` is the raw detected lens name.
+    DevelopLensFound => "develop-lens-found" ["name"],
+    DevelopLensPhotoContainsProfile => "develop-lens-photo-contains-profile" [],
+    /// `stored-kind` is "known" with the raw stored lens name in `lens`, or
+    /// "unknown" without one.
+    DevelopLensNotFound => "develop-lens-not-found" ["stored-kind", "lens"],
+    DevelopLensFinishedPhotoHint => "develop-lens-finished-photo-hint" [],
+    DevelopLensSearchHint => "develop-lens-search-hint" [],
+    /// `source` is a stable select key ("imported"/"lensfun"); `name` is the
+    /// raw lens name, shown verbatim by both branches.
+    DevelopLensChoiceName => "develop-lens-choice-name" ["source", "name"],
+    /// `found-kind` is a stable select key ("none"/"some"/"capped"); `count`
+    /// and `shown` are numeric.
+    DevelopLensSearchCount => "develop-lens-search-count" ["found-kind", "count", "shown"],
+    DevelopLensFocalLengthHint => "develop-lens-focal-length-hint" [],
+    DevelopLensApertureHint => "develop-lens-aperture-hint" [],
+    /// `profile-kind` is a stable select key ("embedded"/"database").
+    DevelopLensAmountMissingHint => "develop-lens-amount-missing-hint" ["profile-kind"],
+    DevelopLensRemoveFringes => "develop-lens-remove-fringes" [],
+    DevelopErrorLensCorrection => "develop-error-lens-correction" [TECHNICAL_DETAILS],
+    DevelopStatusLensProfileUnusable => "develop-status-lens-profile-unusable" [],
+    DevelopErrorLensProfilesImport => "develop-error-lens-profiles-import" [TECHNICAL_DETAILS],
+    /// The app-supplied filter name of the native lens-profile file dialog.
+    DevelopLensFileFilter => "develop-lens-file-filter" [],
+    DevelopStatusLensProfileAlreadyImported => "develop-status-lens-profile-already-imported" [],
+    /// The structured import report. `added` and `more` are numeric;
+    /// `renamed-shape` is a stable select key ("none"/"one"/"two"/"three"/
+    /// "more") that selects how many raw old/new name pairs the message
+    /// shows, so no renamed list is flattened into an English string.
+    DevelopStatusLensProfilesImported => "develop-status-lens-profiles-imported" ["added", "renamed-shape", "old-1", "new-1", "old-2", "new-2", "old-3", "new-3", "more"],
+
+    // The look panel. Look and profile names, camera names, and diagnostics
+    // are raw values and stay verbatim. Camera-profile presentation reuses
+    // the shared develop-profile-* messages through develop::profile_text.
+    DevelopLookProfileLabel => "develop-look-profile-label" [],
+    DevelopLookProfileLabelHint => "develop-look-profile-label-hint" [],
+    /// The raw file diagnostic is identified as technical details.
+    DevelopLookProfileNotUsed => "develop-look-profile-not-used" [TECHNICAL_DETAILS],
+    /// `camera` is the raw camera name.
+    DevelopLookDefaultForCamera => "develop-look-default-for-camera" ["camera"],
+    /// `group` is a stable select key ("color"/"film"/"cinema"/"black-white"/
+    /// "imported") of the look group, never the translated label.
+    DevelopLookGroup => "develop-look-group" ["group"],
+    DevelopLookEmptyHint => "develop-look-empty-hint" [],
+    /// The hover text of the Import… button, which reuses DevelopActionImport.
+    DevelopLookImportButtonHint => "develop-look-import-button-hint" [],
+    /// `name` is the raw look name; the raw file diagnostic is identified as
+    /// technical details.
+    DevelopLookNotUsed => "develop-look-not-used" ["name", TECHNICAL_DETAILS],
+    DevelopLookAmount => "develop-look-amount" [],
+    /// The display name of the tile that stands for the photo without a look.
+    /// The functional name of that synthetic look stays unchanged.
+    DevelopLookNone => "develop-look-none" [],
+    /// `look-kind` is "none" or "some" with the raw look name in `name`.
+    DevelopLookSectionTitle => "develop-look-section-title" ["look-kind", "name"],
+    DevelopLookRemoveFromList => "develop-look-remove-from-list" [],
+    /// `name` is the raw shown name of the imported file.
+    DevelopLookRemoveHint => "develop-look-remove-hint" ["name"],
+    DevelopErrorLookPreviews => "develop-error-look-previews" [TECHNICAL_DETAILS],
+    DevelopErrorLookListStore => "develop-error-look-list-store" [TECHNICAL_DETAILS],
+    DevelopErrorLookImport => "develop-error-look-import" [TECHNICAL_DETAILS],
+    /// The structured import status. `kind` is a stable select key
+    /// ("look"/"profile-camera"/"profile"); `name` and `camera` are raw.
+    DevelopStatusLookImported => "develop-status-look-imported" ["kind", "name", "camera"],
+    /// The app-supplied filter name of the native look file dialog.
+    DevelopLookFileFilter => "develop-look-file-filter" [],
 }
 
 /// One named argument value of a message request.

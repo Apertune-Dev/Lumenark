@@ -658,13 +658,14 @@ pub(crate) mod tests_support {
         Technical, app_message_registry,
     };
 
-    /// A partial Synthetic test catalog with reordered arguments. Messages it
-    /// does not contain fall back to English per message. It is an AI-generated
-    /// test fixture of this batch, not a production catalog.
-    /// Synthetic formatting tokens, not a natural-language translation.
-    /// The independent parent review technically validated this fixture on
-    /// 2026-12-28; native review remains unreviewed. This is not a production
-    /// catalog and creates no translation batch or rights claim.
+    /// Synthetic formatting tokens, including reordered arguments, not a
+    /// natural-language translation. Missing messages fall back to English per
+    /// message. Independent reviewer `develop-lens-review`
+    /// (child-93c6484dff4450eac8853e88) technically validated all 17 entries on
+    /// 2026-12-28 solely as formatting-test tokens, not as native-language,
+    /// rights, production, or complete branch-coverage approval.
+    /// `review = unreviewed`; this test fixture creates no translation batch or
+    /// production catalog.
     const SYNTHETIC: &str = r#"# lumenark: tag = de
 # lumenark: autonym = Synthetic
 # lumenark: script = Latn
@@ -728,6 +729,36 @@ develop-mask-doubt-hint = { $doubt ->
     [found-subject] D-found
    *[missing-subject] D-missing
 }.{ "\u000A" }D-click
+develop-status-lens-profiles-imported = L{ $added }|{ $renamed-shape }|{ $old-1 }>{ $new-1 }|{ $old-2 }>{ $new-2 }|{ $old-3 }>{ $new-3 }|M{ $more }
+develop-status-look-imported = { $kind ->
+    [look] KL:{ $name }
+    [profile-camera] PC:{ $name }@{ $camera }
+   *[profile] P:{ $name }
+}
+develop-look-section-title = { $look-kind ->
+    [none] T-none
+   *[some] T:{ $name }
+}
+develop-look-group = { $group ->
+    [color] G-color
+    [film] G-film
+    [cinema] G-cinema
+    [black-white] G-bw
+   *[imported] G-imported
+}
+develop-lens-search-count = { $found-kind ->
+    [none] F0
+    [some] F={ $count }
+   *[capped] F={ $shown }/{ $count }
+}
+develop-lens-choice-name = { $source ->
+    [imported] I:{ $name }
+   *[lensfun] L:{ $name }
+}
+develop-lens-not-found = { $stored-kind ->
+    [known] NF:{ $lens }
+   *[unknown] NF-none
+}
 "#;
 
     /// A localizer whose active catalog is the synthetic formatting fixture

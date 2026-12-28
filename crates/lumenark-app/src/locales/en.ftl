@@ -2846,3 +2846,138 @@ develop-template-only-selected = Only the selected ones ({ $count })
 develop-template-whole-stack = The whole stack ({ $count })
 develop-template-masks-note = Masks are saved as well. Subjects, people, and the sky are searched for again in every photo.
 develop-template-replace-warning = This replaces the template with the same name
+
+# The lens panel. Lens names, camera names, and diagnostics are raw values and
+# stay verbatim. Unit suffixes (" mm", "f/…") and the numeric slider formats
+# stay raw, like the other Develop units. The *-kind arguments are stable
+# select keys, so each text is one complete message whose branches a
+# translation can reword.
+develop-lens-correct = Correct the lens
+develop-lens-correct-hint = Turn off to compare. The settings are kept.
+develop-lens-profile-title = Profile
+develop-lens-manual-title = Manual
+develop-lens-reset = Reset
+develop-lens-fringes-title = Fringes at bright edges
+develop-lens-zoom-hint = Zoom to 100% to judge it.
+develop-lens-applies-hint = Applies to the whole photo, before all layers.
+# Slider labels shared by the manual group and the profile amounts.
+develop-lens-distortion = Distortion
+develop-lens-corners = Corners
+develop-lens-red-cyan = Red / Cyan
+develop-lens-blue-yellow = Blue / Yellow
+develop-lens-purple = Purple
+develop-lens-green = Green
+develop-lens-use-profile = Use lens profile
+develop-lens-use-profile-hint = From Lensfun, an imported XML profile, or the photo itself
+develop-lens-choose = Choose lens…
+# The hover text of the Import… button (develop-action-import).
+develop-lens-import-hint = Import Lensfun XML or XML.GZ lens profiles
+develop-lens-source-database = Database
+develop-lens-source-database-hint = From Lensfun, or from a profile that you imported
+develop-lens-source-embedded = From the photo
+# Also the weak text below an embedded profile; same words, one message.
+develop-lens-source-embedded-hint = Stored in the photo by the camera
+# { $name } is the raw detected lens name.
+develop-lens-found = Found: { $name }
+develop-lens-photo-contains-profile = The photo contains a profile.
+# { $stored-kind } is "known" with the raw stored lens name in { $lens }, or
+# "unknown" without one.
+develop-lens-not-found = { $stored-kind ->
+    [known] Not found for sure: { $lens }
+   *[unknown] The photo does not contain the name of the lens.
+}
+develop-lens-finished-photo-hint = Many cameras correct finished photos already. Check straight lines first.
+develop-lens-search-hint = Search, for example: 24-70 2.8
+# { $source } is a stable select key ("imported"/"lensfun"); { $name } is the
+# raw lens name, shown verbatim by both branches.
+develop-lens-choice-name = { $source ->
+    [imported] { $name } (imported)
+   *[lensfun] { $name }
+}
+# { $found-kind } is a stable select key ("none"/"some"/"capped"); { $count }
+# and { $shown } are numeric.
+develop-lens-search-count = { $found-kind ->
+    [none] No lens found
+    [some] { $count } found
+   *[capped] { $shown } of { $count } shown
+}
+develop-lens-focal-length-hint = Focal length
+develop-lens-aperture-hint = Aperture. Needed to correct dark corners
+# { $profile-kind } is a stable select key ("embedded"/"database").
+develop-lens-amount-missing-hint = { $profile-kind ->
+    [embedded] The photo does not contain this, or not in a known form
+   *[database] Not measured for this lens
+}
+develop-lens-remove-fringes = Remove color fringes
+develop-error-lens-correction = This lens correction cannot be used: { $technical-details }
+develop-status-lens-profile-unusable = This lens profile cannot be used for this photo
+develop-error-lens-profiles-import = Failed to import lens profiles: { $technical-details }
+# The app-supplied filter name of the native lens-profile file dialog.
+develop-lens-file-filter = Lensfun XML profiles
+develop-status-lens-profile-already-imported = This lens profile file is already imported
+# The structured import report. { $added } and { $more } are numeric;
+# { $renamed-shape } is a stable select key ("none"/"one"/"two"/"three"/
+# "more") that selects how many raw old/new name pairs the message shows, so
+# no renamed list is flattened into an English string. The string literals
+# keep the exact spaces and punctuation of the previous status.
+develop-status-lens-profiles-imported = Imported { $added ->
+    [one] { $added } lens profile entry
+   *[other] { $added } lens profile entries
+}{ $renamed-shape ->
+    [none] { "" }
+    [one] { "; renamed " }“{ $old-1 }” → “{ $new-1 }”
+    [two] { "; renamed " }“{ $old-1 }” → “{ $new-1 }”, “{ $old-2 }” → “{ $new-2 }”
+    [three] { "; renamed " }“{ $old-1 }” → “{ $new-1 }”, “{ $old-2 }” → “{ $new-2 }”, “{ $old-3 }” → “{ $new-3 }”
+   *[more] { "; renamed " }“{ $old-1 }” → “{ $new-1 }”, “{ $old-2 }” → “{ $new-2 }”, “{ $old-3 }” → “{ $new-3 }”, and { $more } more
+}
+
+# The look panel. Look and profile names, camera names, and diagnostics are
+# raw values and stay verbatim. Camera-profile presentation reuses the shared
+# develop-profile-* messages through develop::profile_text.
+develop-look-profile-label = Camera profile
+develop-look-profile-label-hint = How the light that the camera measured becomes colors
+# The raw file diagnostic is identified as technical details.
+develop-look-profile-not-used = ⚠ The profile is not used: { $technical-details }
+# { $camera } is the raw camera name.
+develop-look-default-for-camera = Use for new photos from { $camera }
+# { $group } is a stable select key ("color"/"film"/"cinema"/"black-white"/
+# "imported") of the look group, never the translated label.
+develop-look-group = { $group ->
+    [color] Color
+    [film] Film
+    [cinema] Cinema
+    [black-white] B&W
+   *[imported] Imported
+}
+develop-look-empty-hint = Import color tables (.cube) to use them here.
+# The hover text of the Import… button (develop-action-import).
+develop-look-import-button-hint = Color tables (.cube) and camera profiles (.dcp)
+# { $name } is the raw look name; the raw file diagnostic is identified as
+# technical details.
+develop-look-not-used = ⚠ “{ $name }” is not used: { $technical-details }
+develop-look-amount = Amount
+# The display name of the tile that stands for the photo without a look. The
+# functional name of that synthetic look stays unchanged.
+develop-look-none = None
+# { $look-kind } is "none" or "some" with the raw look name in { $name }.
+develop-look-section-title = { $look-kind ->
+    [none] Looks
+   *[some] Looks: { $name }
+}
+develop-look-remove-from-list = Remove from list
+# { $name } is the raw shown name of the imported file. This text came from a
+# Rust line-continuation literal; the whitespace is byte-identical.
+develop-look-remove-hint = Remove “{ $name }” from the list. Photos that use it stay as they are, and you can import it again
+develop-error-look-previews = Failed to show the looks: { $technical-details }
+develop-error-look-list-store = Failed to store the list of looks: { $technical-details }
+develop-error-look-import = Failed to import the look: { $technical-details }
+# The structured import status. { $kind } is a stable select key
+# ("look"/"profile-camera"/"profile"); { $name } and { $camera } are raw
+# values shown verbatim by the branches that use them.
+develop-status-look-imported = { $kind ->
+    [look] Imported the look “{ $name }”
+    [profile-camera] Imported the profile “{ $name }” for { $camera }
+   *[profile] Imported the profile “{ $name }”
+}
+# The app-supplied filter name of the native look file dialog.
+develop-look-file-filter = Looks and camera profiles

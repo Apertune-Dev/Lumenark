@@ -573,21 +573,9 @@ fn grain(ui: &mut egui::Ui, localization: &Localizer, values: &mut Grain) -> boo
     changed
 }
 
-/// A slider for a value that cannot be negative.
-///
-/// Raw-label compatibility wrapper, kept unchanged for unmigrated call sites
-/// (lens_panel.rs, look_panel.rs, crop_tool.rs, repair_tool.rs,
-/// repair_search.rs, plugin_window.rs). Migrated calls use
-/// [`strength_localized`].
-pub fn strength(ui: &mut egui::Ui, name: &str, value: &mut f32, default: f32) -> bool {
-    slider(ui, name, value, (STRENGTH_RANGE, default), 1.0, |value| {
-        format!("{value:.0}")
-    })
-}
-
-/// Localized variant of [`strength`]: the label and the reset hint come from
-/// the active catalog. `args` carries the stable select key for select
-/// messages and is empty for plain ones.
+/// A localized slider for a value that cannot be negative. The label and reset
+/// hint come from the active catalog. `args` carries the stable select key for
+/// select messages and is empty for plain ones.
 pub fn strength_localized(
     ui: &mut egui::Ui,
     localization: &Localizer,
@@ -609,20 +597,8 @@ pub fn strength_localized(
     )
 }
 
-/// Raw-label compatibility wrapper; see [`strength`].
-pub fn percentage(ui: &mut egui::Ui, name: &str, value: &mut f32) -> bool {
-    slider(
-        ui,
-        name,
-        value,
-        (ADJUSTMENT_RANGE, 0.0),
-        1.0,
-        percentage_format,
-    )
-}
-
-/// Localized variant of [`percentage`]: the label and the reset hint come from
-/// the active catalog.
+/// A localized percentage slider: the label and reset hint come from the
+/// active catalog.
 pub fn percentage_localized(
     ui: &mut egui::Ui,
     localization: &Localizer,
