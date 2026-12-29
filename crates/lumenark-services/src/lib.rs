@@ -74,10 +74,10 @@ pub use develop::{
 };
 pub use error::ServiceError;
 pub use export::{
-    BatchExportReport, ExportBatch, ExportDestination, ExportItem, ExportJob, ExportOutcome,
-    ExportPreset, ExportProgress, ExportQueueFile, ExportRun, ExportTargets, OverwritePolicy,
-    PhotoExport, StoredPhoto, StoredQueue, builtin_presets, export_image, export_image_with_policy,
-    find_export_preset, rename_export_preset, was_lossless,
+    BatchExportReport, ExportBatch, ExportDestination, ExportFiles, ExportItem, ExportJob,
+    ExportOutcome, ExportPreset, ExportProgress, ExportQueueFile, ExportRun, ExportTargets,
+    OverwritePolicy, PhotoExport, StoredPhoto, StoredQueue, builtin_presets, export_image,
+    export_image_with_policy, find_export_preset, rename_export_preset, was_lossless,
 };
 pub use hub::{
     DeletedPhotos, Exchange, FeedbackNews, HubCheck, HubConnection, HubExchange, HubSetup,
@@ -99,12 +99,13 @@ pub use import::{
 pub use library::camera_jpeg::open_camera_jpeg;
 pub use library::{
     FileSearch, FileSearchReport, FoundSimilar, KeywordPathOutcome, Library, LibraryStepKind,
-    NewTime, Pair, PairChoice, Pairs, PerceptualHashReport, SeparateReport, SimilarGroup,
-    SimilarNewPhoto, SimilarPhoto, SystemTrash, TimeChange, TrashFailure, TrashMover, TrashReport,
-    UndoneStep, add_comment, calculate_perceptual_hashes, can_use_file_of, combine_pairs,
-    comment_projection, delete_comment, delete_comment_at_revision, edit_comment,
-    edit_comment_at_revision, find_missing_files, find_pairs, find_similar_photos, list_comments,
-    missing_photos, parse_library_query, separate_pairs, sharpest_photos,
+    NewTime, Pair, PairChoice, Pairs, PerceptualHashReport, ProjectPlace, SeparateReport,
+    SimilarGroup, SimilarNewPhoto, SimilarPhoto, SystemTrash, TimeChange, TrashFailure, TrashMover,
+    TrashReport, UndoneStep, add_comment, calculate_perceptual_hashes, can_use_file_of,
+    combine_pairs, comment_projection, delete_comment, delete_comment_at_revision, edit_comment,
+    edit_comment_at_revision, export_folders_inside, find_missing_files, find_pairs,
+    find_similar_photos, list_comments, missing_photos, parse_library_query, prepare_new_files,
+    separate_pairs, sharpest_photos,
 };
 pub use lumenark_catalog::HistoryEntry;
 pub use lumenark_core::{PhotoFilter, Place, SmartRule};

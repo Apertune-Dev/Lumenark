@@ -34,6 +34,7 @@ impl Setup {
                 path: path("library"),
                 by_date: true,
                 remove_source: true,
+                project_folder: None,
             }),
             folder: Some(FolderId(7)),
             new_folder: Some("New".into()),

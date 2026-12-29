@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use lumenark_core::{FolderId, ImportJobId};
 use lumenark_services::{
-    AssistantSettings, ImportJobStore, ImportOptions, ImportSource, ImportedPhoto, ServiceError,
-    StoredImportJob, parse_keywords,
+    AssistantSettings, ImportJobStore, ImportOptions, ImportSource, ImportedPhoto, ProjectPlace,
+    ServiceError, StoredImportJob, export_folders_inside, parse_keywords, prepare_new_files,
 };
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::{ErrorData, tool, tool_router};
@@ -14,7 +14,7 @@ use rmcp::{ErrorData, tool, tool_router};
 use super::raw_audit_field;
 use crate::dto::{
     ImportFileProblem, ImportFolderRequest, ImportStartedResponse, ImportStatus,
-    ImportStatusRequest, ImportStatusResponse, ImportStopRequest,
+    ImportStatusRequest, ImportStatusResponse, ImportStopRequest, ImportStoppedResponse,
 };
 use crate::imports::state_name;
 use crate::server::{
@@ -78,15 +78,15 @@ impl LumenarkMcp {
     /// Import the photos of a folder in the background.
     #[tool(
         name = "import_folder",
-        description = "Start importing the photos of a folder on this computer into the library, and return the ID of the import at once. It runs in the background; ask import_status for its progress and result. Files stay where they are unless copy is true, which copies them to the folder that the user chose for imports in the application. Source files are never deleted. Files whose content is in the library already are skipped. One import at a time."
+        description = "Start importing the photos of a folder on this computer into the library, and return the ID of the import at once. It runs in the background; ask import_status for its progress and result. Files stay where they are unless copy is true, which copies them to the folder that the user chose for imports in the application. If the library folder is in a project with has_disk_folder, they are copied to the folder of that project instead, unless copy is false. Source files are never deleted. Files whose content is in the library already are skipped. One import at a time."
     )]
     pub(super) fn import_folder(
         &self,
         Parameters(request): Parameters<ImportFolderRequest>,
     ) -> Result<Json<ImportStartedResponse>, ErrorData> {
         let response = self.write("import_folder", &[], move |state| {
-            let options = import_options(&request, &self.app_settings()?)?;
-            if let Some(folder) = options.folder {
+            let folder = request.library_folder_id.map(FolderId);
+            if let Some(folder) = folder {
                 let folder = state.library.folders().iter().find(|f| f.id == folder);
                 match folder {
                     None => return Err(invalid("library folder not found")),
@@ -96,8 +96,21 @@ impl LumenarkMcp {
                     Some(_) => {}
                 }
             }
+            let project = state.library.project_place(&state.catalog, folder);
+            let project = project.map_err(service_error)?;
+            let options = import_options(&request, &self.app_settings()?, project.as_ref())?;
+            let source = PathBuf::from(&request.folder);
+            let left_out = if options.include_subfolders {
+                export_folders_inside(&state.catalog, &source).map_err(service_error)?
+            } else {
+                Vec::new()
+            };
             let path = state.catalog.path().to_path_buf();
             let idle = self.imports.wait_for_none()?;
+            if let Some(destination) = &options.destination {
+                prepare_new_files(&state.catalog, &destination.path).map_err(refused)?;
+            }
+            let copies = options.destination.is_some();
             let store = ImportJobStore::next_to(&path);
             let id = store.create(&options).map_err(refused)?.id;
             let started = store
@@ -112,10 +125,15 @@ impl LumenarkMcp {
                 return Err(error);
             }
             Ok(WriteSuccess::with_detail(
-                ImportStartedResponse { id: id.to_string() },
+                ImportStartedResponse {
+                    id: id.to_string(),
+                    left_out_folders: left_out
+                        .iter()
+                        .map(|folder| folder.display().to_string())
+                        .collect(),
+                },
                 format!(
-                    "id={id}; copies={}; {}",
-                    request.copy.unwrap_or(false),
+                    "id={id}; copies={copies}; {}",
                     raw_audit_field(format!("folder={:?}", request.folder)),
                 ),
             ))
@@ -131,7 +149,7 @@ impl LumenarkMcp {
     pub(super) fn import_stop(
         &self,
         Parameters(request): Parameters<ImportStopRequest>,
-    ) -> Result<Json<ImportStartedResponse>, ErrorData> {
+    ) -> Result<Json<ImportStoppedResponse>, ErrorData> {
         let response = self.write_inner("import_stop", &[], false, |_| {
             let id = parse_import_id(&request.id)?;
             if !self.imports.stop(id) {
@@ -139,7 +157,7 @@ impl LumenarkMcp {
                     "this server does not run that import; the user can stop imports of the application there",
                 ));
             }
-            let response = ImportStartedResponse { id: id.to_string() };
+            let response = ImportStoppedResponse { id: id.to_string() };
             Ok(WriteSuccess::with_detail(response, format!("id={id}")))
         })?;
         Ok(Json(response))
@@ -166,10 +184,12 @@ impl LumenarkMcp {
     }
 }
 
-/// The import that a client asks for, with the choices of the user for everything else.
+/// The import that a client asks for, with the choices of the user for everything else. Photos of a
+/// `project` with a folder on disk are copied there, as the app suggests it.
 fn import_options(
     request: &ImportFolderRequest,
     settings: &AssistantSettings,
+    project: Option<&ProjectPlace>,
 ) -> Result<ImportOptions, ErrorData> {
     let folder = PathBuf::from(&request.folder);
     if !folder.is_absolute() {
@@ -178,15 +198,17 @@ fn import_options(
     if !folder.is_dir() {
         return Err(invalid(format!("folder not found: {}", folder.display())));
     }
-    let destination = if request.copy.unwrap_or(false) {
+    let destination = if !request.copy.unwrap_or(project.is_some()) {
+        None
+    } else if let Some(project) = project {
+        Some(settings.import.project_destination(project))
+    } else {
         let destination = settings.import.destination();
         Some(destination.ok_or_else(|| {
             invalid(
                 "the user has not chosen a folder to copy photos to; they can do it in the import window of the application",
             )
         })?)
-    } else {
-        None
     };
     let keywords = request.keywords.clone().unwrap_or_default();
     if keywords.len() > MAX_KEYWORDS {

@@ -14,7 +14,7 @@ use lumenark_core::ImportJobId;
 use lumenark_core::{DevelopImportSummary, DevelopIssueKind};
 use lumenark_services::{
     AddedByImport, FailedFile, ImportJobState, ImportProgress, ImportReport, ImportScan,
-    StoredImportJob,
+    ProjectPlace, StoredImportJob,
 };
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +32,7 @@ pub mod duplicates;
 pub mod group_review;
 pub mod history;
 pub mod presets;
+pub mod project_files;
 pub mod similar;
 pub mod stacks;
 pub mod view;
@@ -60,6 +61,18 @@ pub struct ImportSettings {
     pub finds_similar: bool,
     /// Show new photos that look similar as one stack.
     pub stacks_similar: bool,
+}
+
+impl ImportSettings {
+    /// The same choices, but copying to the folder of a project. The sources stay.
+    pub(crate) fn for_project(&self, project: &ProjectPlace) -> Self {
+        Self {
+            copies_files: true,
+            destination: project.originals().display().to_string(),
+            removes_source: false,
+            ..self.clone()
+        }
+    }
 }
 
 impl Default for ImportSettings {

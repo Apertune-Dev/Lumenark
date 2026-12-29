@@ -1049,12 +1049,17 @@ pub(crate) fn flag_name(flag: Flag) -> &'static str {
 }
 
 pub(crate) fn folder_info(state: &McpState, folder: &Folder) -> FolderInfo {
+    let has_disk_folder = folder.is_project && {
+        let place = state.library.project_place(&state.catalog, Some(folder.id));
+        place.is_ok_and(|place| place.is_some())
+    };
     FolderInfo {
         id: folder.id.0,
         name: folder.name.clone(),
         parent_id: folder.parent.map(|parent| parent.0),
         is_smart: folder.rule.is_some(),
         is_project: folder.is_project,
+        has_disk_folder,
         rule: folder
             .rule
             .as_ref()

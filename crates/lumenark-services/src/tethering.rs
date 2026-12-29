@@ -106,7 +106,7 @@ impl SessionFolder {
         let name = safe_file_name(name.trim());
         let path = parent.join(&name);
         std::fs::create_dir_all(&path)?;
-        let photos = find_photos(&path, true, &ImportProgress::default())?.files;
+        let photos = find_photos(&path, true, &[], &ImportProgress::default())?.files;
         let shots: HashSet<_> = photos.iter().map(|path| path.with_extension("")).collect();
         let number = u32::try_from(shots.len()).unwrap_or(u32::MAX);
         Ok(Self {

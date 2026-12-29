@@ -304,6 +304,7 @@ define_messages! {
     ErrorFileMissing => "error-file-missing" ["path"],
     ErrorPhotoMissing => "error-photo-missing" [],
     ErrorFileChanged => "error-file-changed" ["path"],
+    ErrorProjectFolderNotFound => "error-project-folder-not-found" ["project", "path"],
     ErrorImageNotInCatalog => "error-image-not-in-catalog" ["image"],
 
     // Enlargement and progress of prints. Other parts of Print are not migrated yet.
@@ -1051,6 +1052,8 @@ define_messages! {
     ImportSelectNone => "import-select-none" [],
     ImportSimilarDisabledCamera => "import-similar-disabled-camera" [],
     ImportFolderMissing => "import-folder-missing" ["path"],
+    ImportProjectFolder => "import-project-folder" [],
+    ImportProjectFolderHint => "import-project-folder-hint" [],
     ImportCreateFolder => "import-create-folder" [],
     ImportLeaveFiles => "import-leave-files" [],
     ImportOnlyShowNewPhotos => "import-only-show-new-photos" [],
@@ -1058,6 +1061,7 @@ define_messages! {
     ImportOnlyNewPhotos => "import-only-new-photos" [],
     ImportUnreadableFolders => "import-unreadable-folders" ["count"],
     ImportWatching => "import-watching" ["folder"],
+    ImportWatchingWithoutExports => "import-watching-without-exports" ["folder"],
     ImportReportNotImported => "import-report-not-imported" [],
     ImportLookForSimilarHint => "import-look-for-similar-hint" [],
     ImportDuplicateCounts => "import-duplicate-counts" ["skip", "replace", "keep-both", "skip-kind", "replace-kind", "keep-both-kind"],
@@ -1123,6 +1127,8 @@ define_messages! {
     ImportDestinationFolder => "import-destination-folder" [],
     ImportBackToAllPhotosHint => "import-back-to-all-photos-hint" [],
     ImportUnsupportedCount => "import-unsupported-count" ["count"],
+    ImportExportsLeftOut => "import-exports-left-out" ["count"],
+    ImportExportsLeftOutHint => "import-exports-left-out-hint" [],
     ImportWatchMissingFolder => "import-watch-missing-folder" [],
     ImportNoFilterMatch => "import-no-filter-match" [],
     ImportWatchTitle => "import-watch-title" [],

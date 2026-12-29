@@ -51,6 +51,8 @@ pub use pairs::{
     Pair, PairChoice, Pairs, SeparateReport, combine_pairs, find_pairs, separate_pairs,
 };
 pub use perceptual_hashes::{PerceptualHashReport, calculate_perceptual_hashes};
+pub(crate) use project_folders::is_inside;
+pub use project_folders::{ProjectPlace, export_folders_inside, prepare_new_files};
 pub use query::parse_library_query;
 pub use sharpest_photos::sharpest_photos;
 pub use similar_photos::{

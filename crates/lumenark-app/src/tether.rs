@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::LumenarkApp;
 use crate::develop::focus_mode::show_panel;
 use crate::import::presets::NewPhotoChoice;
+use crate::import::project_files::{self, ProjectFiles};
 use crate::import::view::{FolderChoice, import_service_error, ui_folder_field_localized};
 use crate::import::watch::Presets;
 use crate::library::sidebar::NodeTree;
@@ -84,17 +85,12 @@ fn short_name_key(kind: SettingKind) -> Option<&'static str> {
 impl TetherSettings {
     /// Render all choices, for the settings.
     pub(crate) fn ui(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
-        self.ui_folder(ui, localization);
+        ui_parent_folder(ui, &mut self.folder, localization);
+        self.ui_subfolders(ui, localization);
         self.ui_pairs(ui, localization);
     }
 
-    fn ui_folder(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
-        ui_folder_field_localized(
-            ui,
-            &mut self.folder,
-            MessageId::ImportTetherFolderHint,
-            localization,
-        );
+    fn ui_subfolders(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
         let args = MessageArgs::new().with("subfolders", subfolders_key(self.subfolders));
         let selected = localization.format(MessageId::ImportTetherSubfolders, &args);
         // The combo box identity is stable, never the translated text.
@@ -120,11 +116,19 @@ impl TetherSettings {
     }
 }
 
+/// Render the choice of the folder that contains the folders of the sessions.
+fn ui_parent_folder(ui: &mut egui::Ui, folder: &mut String, localization: &Localizer) {
+    let hint = MessageId::ImportTetherFolderHint;
+    ui_folder_field_localized(ui, folder, hint, localization);
+}
+
 /// What the user chooses before a session.
 #[derive(Default)]
 struct StartDialog {
     name: String,
     library_folder: FolderChoice,
+    /// The folder around the one of the session, if it is for a project with a folder on disk.
+    project_files: ProjectFiles<String>,
     new_photos: NewPhotoChoice,
     /// Why cameras cannot be controlled.
     library_error: Option<TetherError>,
@@ -228,7 +232,7 @@ impl StartDialog {
             Some(MessageId::ImportTetherMissingLibrary)
         } else if self.name.trim().is_empty() {
             Some(MessageId::ImportTetherMissingSessionName)
-        } else if settings.folder.trim().is_empty() {
+        } else if (self.project_files.choice(&settings.folder).trim()).is_empty() {
             Some(MessageId::ImportTetherMissingFolder)
         } else if self.library_folder.has_missing_name() {
             Some(MessageId::ImportMissingFolderName)
@@ -282,12 +286,16 @@ impl StartDialog {
         ui.add(field.desired_width(f32::INFINITY));
         ui.add_space(4.0);
         ui.label(localization.text(MessageId::ImportTetherSaveFolderIn));
-        settings.ui_folder(ui, localization);
-        let folder = Path::new(settings.folder.trim());
+        let folder = self.project_files.choice_mut(&mut settings.folder);
+        ui_parent_folder(ui, folder, localization);
+        let folder = self.project_files.choice(&settings.folder);
+        self.project_files.ui_note(ui, folder, localization);
+        let folder = Path::new(folder.trim());
         let name = self.name.trim();
         if !name.is_empty() && folder.is_absolute() && folder.join(name).is_dir() {
             ui.weak(localization.text(MessageId::ImportTetherSessionExists));
         }
+        settings.ui_subfolders(ui, localization);
         settings.ui_pairs(ui, localization);
         ui.separator();
         self.library_folder.ui_localized(ui, folders, localization);
@@ -567,6 +575,12 @@ impl LumenarkApp {
             let folders = Rc::clone(&self.library.folders);
             let shows_photos = &mut self.settings.watch.shows_photos;
             let settings = &mut self.settings.tether;
+            dialog.project_files.update(
+                &self.library.library,
+                self.catalog.as_ref(),
+                dialog.library_folder.folder,
+                |project| project.originals().display().to_string(),
+            );
             match dialog.ui(ctx, settings, shows_photos, &folders, presets, localization) {
                 Some(Answer::Ok) => {
                     if let Err(e) = self.start_session(ctx)
@@ -592,7 +606,9 @@ impl LumenarkApp {
         let settings = &self.settings.tether;
         let new_photos = dialog.new_photos.clone();
         let adjustments = new_photos.adjustments(&self.preset_store)?;
-        let parent = Path::new(settings.folder.trim());
+        let parent = dialog.project_files.choice(&settings.folder);
+        let parent = Path::new(parent.trim());
+        project_files::prepare(self.catalog.as_ref(), parent)?;
         let folder = SessionFolder::create(parent, &dialog.name, settings.subfolders)?;
         let new_folder = dialog.library_folder.new_name();
         // The new folder does not exist yet.

@@ -464,6 +464,8 @@ pub struct FolderInfo {
     pub parent_id: Option<i64>,
     pub is_smart: bool,
     pub is_project: bool,
+    /// Whether this is a project with a folder on disk for new files. Only the user can choose it.
+    pub has_disk_folder: bool,
     pub rule: Option<Value>,
     pub photo_count: usize,
 }
@@ -641,8 +643,9 @@ pub struct ImportFolderRequest {
     pub folder: String,
     /// Defaults to true.
     pub include_subfolders: Option<bool>,
-    /// Copy the files to the folder that the user chose for imports in the application, which memory cards need.
-    /// Defaults to false, which leaves the files where they are.
+    /// Copy the files, which memory cards need, instead of leaving them where they are. They go to the folder of the
+    /// project if `library_folder_id` is in one that has a folder on disk, and to the folder that the user chose for
+    /// imports in the application otherwise. Defaults to true for such a project, and to false for others.
     pub copy: Option<bool>,
     /// Virtual folder of the library to add the photos to, from library_list_folders.
     pub library_folder_id: Option<i64>,
@@ -660,6 +663,15 @@ pub struct ImportStopRequest {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ImportStartedResponse {
     /// UUID of the import, for `import_status` and `import_stop`.
+    pub id: String,
+    /// Folders with exports of projects inside of the imported one. Their files are not imported.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_out_folders: Vec<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ImportStoppedResponse {
+    /// UUID of the import.
     pub id: String,
 }
 

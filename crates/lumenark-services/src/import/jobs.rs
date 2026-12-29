@@ -213,6 +213,9 @@ pub struct StoredDestination {
     pub path: StoredPath,
     pub by_date: bool,
     pub remove_source: bool,
+    /// See [`Destination`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_folder: Option<StoredPath>,
 }
 
 /// What the user chose for a file that the library may have already.
@@ -497,6 +500,7 @@ impl StoredImportOptions {
                 path: to.path.as_path().into(),
                 by_date: to.by_date,
                 remove_source: to.remove_source,
+                project_folder: to.project_folder.as_deref().map(Into::into),
             }),
             folder: options.folder,
             new_folder: options.new_folder.clone(),
@@ -555,6 +559,7 @@ impl StoredImportOptions {
                 path: to.path.0.clone(),
                 by_date: to.by_date,
                 remove_source: to.remove_source,
+                project_folder: to.project_folder.as_ref().map(|path| path.0.clone()),
             }),
             folder: self.folder,
             new_folder: self.new_folder.clone(),
@@ -638,9 +643,20 @@ impl StoredImportJob {
                 return Err(ServiceError::SourceMissing(source.clone()));
             }
         }
-        let Some(StoredDestination { path, .. }) = &self.options.destination else {
+        let Some(StoredDestination {
+            path,
+            project_folder,
+            ..
+        }) = &self.options.destination
+        else {
             return Ok(());
         };
+        // Only the user creates it.
+        if let Some(StoredPath(folder)) = project_folder
+            && !folder.is_dir()
+        {
+            return Err(ServiceError::DestinationMissing(folder.clone()));
+        }
         let is_stored = |file: &StoredImportFile| matches!(&file.state, ImportFileState::Done(result) if result.stored.is_some());
         let has_stored = files.is_some_and(|files| files.iter().any(is_stored));
         // It is created with the first start.

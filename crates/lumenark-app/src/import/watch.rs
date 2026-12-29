@@ -10,13 +10,15 @@ use lumenark_core::CustomMetadataTemplate;
 use lumenark_core::ImageId;
 use lumenark_services::{
     Destination, DevelopPreset, FailedFile, ImportOptions, ImportPreset, ImportSource, Place,
-    PresetStore, ServiceError, StartingEdits, WatchOptions, WatchUpdate, WatchedFolder,
+    PresetStore, ProjectPlace, ServiceError, StartingEdits, WatchOptions, WatchUpdate,
+    WatchedFolder, export_folders_inside,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::app::{LumenarkApp, Module};
 use crate::controls::segmented;
 use crate::import::presets::NewPhotoChoice;
+use crate::import::project_files::{self, ProjectFiles};
 use crate::import::ui_files;
 use crate::import::view::{FolderChoice, import_service_error, ui_folder_field_localized};
 use crate::library::sidebar::NodeTree;
@@ -53,6 +55,15 @@ impl Default for WatchSettings {
 }
 
 impl WatchSettings {
+    /// The same choices, but copying to the folder of a project.
+    fn for_project(&self, project: &ProjectPlace) -> Self {
+        Self {
+            copies_files: true,
+            destination: project.originals().display().to_string(),
+            ..self.clone()
+        }
+    }
+
     /// Render the choices for the folder with new photos.
     pub(crate) fn ui_source(&mut self, ui: &mut egui::Ui, localization: &Localizer) {
         ui_folder_field_localized(
@@ -104,6 +115,8 @@ impl WatchSettings {
 #[derive(Default)]
 struct WatchDialog {
     library_folder: FolderChoice,
+    /// What happens with the files, if they are for a project with a folder on disk.
+    project_files: ProjectFiles<WatchSettings>,
     new_photos: NewPhotoChoice,
     imports_existing: bool,
     /// The current start problem, retained for re-rendering.
@@ -182,9 +195,10 @@ pub(crate) type Presets<'a> = (
 
 impl WatchDialog {
     fn missing_choice(&self, settings: &WatchSettings) -> Option<MessageId> {
+        let files = self.project_files.choice(settings);
         if settings.folder.trim().is_empty() {
             Some(MessageId::ImportWatchMissingFolder)
-        } else if settings.copies_files && settings.destination.trim().is_empty() {
+        } else if files.copies_files && files.destination.trim().is_empty() {
             Some(MessageId::ImportMissingDestination)
         } else if self.library_folder.has_missing_name() {
             Some(MessageId::ImportMissingFolderName)
@@ -211,7 +225,13 @@ impl WatchDialog {
         );
         ui.separator();
         ui.strong(localization.text(MessageId::SettingsFiles));
-        settings.ui_files(ui, localization);
+        let files = self.project_files.choice_mut(settings);
+        files.ui_files(ui, localization);
+        let files = self.project_files.choice(settings);
+        if files.copies_files {
+            let destination = &files.destination;
+            self.project_files.ui_note(ui, destination, localization);
+        }
         ui.separator();
         self.library_folder.ui_localized(ui, folders, localization);
         ui.separator();
@@ -288,6 +308,12 @@ impl LumenarkApp {
         let templates = self.library.library.custom_templates();
         let presets = (&self.preset_store, &mut self.import_presets, templates);
         let localization = Arc::clone(&self.localization);
+        dialog.project_files.update(
+            &self.library.library,
+            self.catalog.as_ref(),
+            dialog.library_folder.folder,
+            |project| self.settings.watch.for_project(project),
+        );
         match dialog.ui(
             ctx,
             &mut self.settings.watch,
@@ -308,9 +334,21 @@ impl LumenarkApp {
         };
         let settings = &self.settings.watch;
         let folder = PathBuf::from(settings.folder.trim());
+        let files = dialog.project_files.choice(settings);
+        let path = PathBuf::from(files.destination.trim());
+        let copies_files = files.copies_files;
+        if copies_files && let Err(e) = project_files::prepare(self.catalog.as_ref(), &path) {
+            dialog.error = Some(import_service_error(
+                localization.as_ref(),
+                MessageId::TechnicalDetails,
+                &e,
+            ));
+            return;
+        }
         let destination = Destination {
-            path: settings.destination.trim().into(),
-            by_date: settings.by_date,
+            project_folder: dialog.project_files.folder_around(&path),
+            path,
+            by_date: files.by_date,
             remove_source: false,
         };
         let adjustments = match dialog.new_photos.adjustments(&self.preset_store) {
@@ -334,7 +372,7 @@ impl LumenarkApp {
             source: ImportSource::Folder(folder.clone()),
             include_subfolders: settings.include_subfolders,
             selection: None,
-            destination: settings.copies_files.then_some(destination),
+            destination: copies_files.then_some(destination),
             folder: dialog.library_folder.folder,
             new_folder,
             recreate_folders: false,
@@ -382,6 +420,8 @@ impl LumenarkApp {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         };
+        let has_exports = options.include_subfolders
+            && export_folders_inside(catalog, &folder).is_ok_and(|folders| !folders.is_empty());
         let watched = WatchedFolder::start(catalog, options, watch, on_change)?;
         let waker = watched.waker();
         if self.settings.watch.shows_photos {
@@ -390,7 +430,12 @@ impl LumenarkApp {
         }
         let folder_text = folder.display().to_string();
         let args = MessageArgs::new().with("folder", folder_text.as_str());
-        self.show_message(MessageId::ImportWatching, &args);
+        let message = if has_exports {
+            MessageId::ImportWatchingWithoutExports
+        } else {
+            MessageId::ImportWatching
+        };
+        self.show_message(message, &args);
         self.watch.running = Some(Running {
             watched,
             folder,
