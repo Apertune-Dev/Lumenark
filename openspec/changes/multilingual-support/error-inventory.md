@@ -3,7 +3,7 @@
 **Date:** 2026-12-29
 **Branch:** `feat/multilingual-image-errors` (stacked on `feat/multilingual-service-errors-rest`, PR #314; originally created on `feat/multilingual-error-inventory`, PR #308)
 **Base commit:** `3e1ae4964f72ac0617591ee898bd97f78420811fb82dbe9c42ea6e4e82405e28` (PR #314 tip; inventory originally based on `8298729c51a01d77128518828bb777be5eb5154b511a2c9b6afba788d3c2d84f`)
-**Status:** Inventory complete; 63 ServiceError/CatalogError variants mapped through `service_error_message` (7 in PR #308 + 20 in the first 2026-12-29 service-error increment + 36 in the second 2026-12-29 increment under the UI-only filter, revised after two independent re-reviews); 7 ImageError variants mapped through the new `image_error_message` mapper and `ServiceError::Image` delegation in the 2026-12-29 image-error increment under the UI-only filter (Raw mapped in the mapper for the follow-up Merge PR but kept on raw fallback through ServiceError::Image); full mapping row (tasks.md section 5) remains open for parent splitting.
+**Status:** Inventory complete; 63 ServiceError/CatalogError variants mapped through `service_error_message` (7 in PR #308 + 20 in the first 2026-12-29 service-error increment + 36 in the second 2026-12-29 increment under the UI-only filter, revised after two independent re-reviews); 7 ImageError variants mapped through the new `image_error_message` mapper and `ServiceError::Image` delegation in the 2026-12-29 image-error increment under the UI-only filter (Raw mapped in the mapper for the follow-up Merge PR but kept on raw fallback through ServiceError::Image); 11 MergeError variants mapped through the new `merge_error_message` mapper and `ServiceError::Merge` delegation in the 2026-12-29 merge-error increment under the UI-only filter; 12 CatalogError variants mapped through the new `catalog_error_message` mapper and `ServiceError::Catalog` delegation plus 4 CoreError variants through `CatalogError::Edits` and 2 CoreError variants through `ServiceError::Template` in the 2026-12-29 catalog-error increment under the UI-only filter (section 1.6.1); full mapping row (tasks.md section 5) remains open for parent splitting.
 
 ## Purpose
 
@@ -236,6 +236,64 @@ Tests in `app.rs` (`merge_errors_map_to_stable_messages_through_service_merge`, 
 | `CatalogError::InvalidCustomMetadata` | `error.rs:80` | M | Raw `String` payload; already mapped |
 | `CatalogError::InvalidComment` | `error.rs:83` | M | Raw `String` payload |
 | `CatalogError::Edits` | `error.rs:11` | M | Wraps `CoreError` with app-owned prefix |
+
+### 1.6.1 CatalogError/CoreError mapping status (2026-12-29 catalog-error increment, UI-only filter)
+
+Twelve CatalogError variants are mapped live through the new `catalog_error_message` mapper (app.rs) and the `ServiceError::Catalog` delegation arm in `mixed_service_error_message`, plus four CoreError variants through `CatalogError::Edits(CoreError)` (via `core_error_edits_message`) and two CoreError variants through `ServiceError::Template(CoreError)` (via `core_error_template_message`). Every live-mapped variant has a verified mapper-routed UI display path recorded below. The four already-mapped arms (`EditedElsewhere`, `NoOriginal`, `NotAllowed`, `ImageNotFound`) stay untouched before the new delegation arm in `service_error_message`. The five custom-metadata variants stay owned by `custom_metadata_error_message` and are not rewired. Mixed variants keep raw payloads as identified `technical-details`. The CoreError wrapper messages bake in the wrapper prefix ("Cannot read or write edits: " for `CatalogError::Edits`, "The template cannot be used: " for `ServiceError::Template`), mirroring the PR #305 plugin pattern, so the output stays byte-identical to the previous Display. The mapper uses stable Rust variant identity; English strings are never matched.
+
+**Included CatalogError variants (12 mapped through ServiceError::Catalog delegation):**
+
+| Variant | Origin | App UI display path (file:line) | Notes |
+|---|---|---|---|
+| `Database(rusqlite::Error)` | M | M1-M16 mapper-routed sites (e.g. `library/view.rs:446,547`; `app/opening.rs:239,297`) | Raw rusqlite diagnostic as `technical-details`; cannot be constructed in app tests (rusqlite not an app dependency), message composition verified directly |
+| `NotFound(String)` | M | `import.rs:225-227`; `import/history.rs:317-323`; `library/description_editor.rs:539`; `library/missing_files.rs:163,223`; `library/sidecar_writer.rs:244,267,279,419,450,508`; `library/similar_photos.rs:108`; `library/merge_window.rs:213`; `library/shared_projects/window.rs:380,403,844`; `export/publishing.rs:260`; `export/run.rs:545` | Raw path value as named `path` argument |
+| `UnsupportedVersion { found, supported }` | S | Same open routes as `NotFound` | Numeric args pre-formatted in Rust as `found`/`supported` |
+| `NameExists(String)` | M | `library/view.rs:547` | Raw name value as named `name` argument |
+| `EntryNotFound` (unit) | S | `library/view.rs:446,547`; `library/merge_window.rs:213` | Unit variant |
+| `InsideItself` (unit) | S | `library/view.rs:446,547` | Unit variant |
+| `SmartFolder` (unit) | S | `library/view.rs:446,547`; `library/merge_window.rs:213` | Unit variant |
+| `ProjectNesting` (unit) | S | `library/view.rs:446,547` | Unit variant |
+| `Rule(serde_json::Error)` | M | `library/view.rs:446,547`; `app/opening.rs:239,297`; `library/shared_projects/window.rs:403`; `export/publishing.rs:260` | Raw serde_json diagnostic as `technical-details` |
+| `InvalidKeyword` (unit) | S | `library/view.rs:446,547` | Unit variant |
+| `Damaged(String)` | M | `library/shared_projects/window.rs:403`; `export/publishing.rs:260` | Raw string payload as `technical-details` |
+| `InvalidComment(String)` | M | `app/opening.rs:239,297`; `library/pairs.rs:104,154`; `library/sidecar_writer.rs:450` | Raw string payload as `technical-details` |
+
+**Included CoreError variants through `CatalogError::Edits(CoreError)` (4, wrapper prefix "Cannot read or write edits: " baked in):**
+
+| Variant | Origin | App UI display path (file:line) | Notes |
+|---|---|---|---|
+| `Serialization(serde_json::Error)` | M | Catalog read/write paths: `app/opening.rs:239,297`; `develop/editor.rs:153-156,185`; `assistants.rs:154,159`; `develop/edit_presets.rs:159,222`; `develop/repair_search.rs:360`; `library/pairs.rs:58,104,154`; `library/sidecar_writer.rs:267,279,419,450`; `library/view.rs:446,547`; `library/missing_files.rs:163,223`; `library/shared_projects.rs:348`; `library/conflicts.rs:302`; `library/shared_projects/window.rs:380,403,844`; `library/removing.rs:58,100`; `library/similar_review.rs:785`; `library/merge_window.rs:213` | Raw serde_json diagnostic as `technical-details`; message: "Cannot read or write edits: Serialization error: { $technical-details }" |
+| `UnsupportedEditVersion { found, supported }` | S | Catalog read sites: `store.rs:246`, `history.rs:243`, `hub_values.rs:53` (services producers) | Numeric args pre-formatted in Rust; message: "Cannot read or write edits: Edits use format version { $found }, but this app supports up to { $supported }" |
+| `UnsupportedCaptureTimeVersion { found, supported }` | S | Capture-time write sites: `store.rs:214-215,351-352`; `descriptions.rs:78-80,200-202`; `sidecars.rs:199-201`; `undo.rs:349-355` (services producers) | Numeric args pre-formatted in Rust; message: "Cannot read or write edits: Capture-time details use version { $found }, but this app supports { $supported }" |
+| `InvalidCaptureTimeDetails(String)` | M | Same capture-time write sites as `UnsupportedCaptureTimeVersion` | Raw string payload as `technical-details`; message: "Cannot read or write edits: Invalid capture-time details: { $technical-details }" |
+
+**Included CoreError variants through `ServiceError::Template(CoreError)` (2, wrapper prefix "The template cannot be used: " baked in):**
+
+| Variant | Origin | App UI display path (file:line) | Notes |
+|---|---|---|---|
+| `Serialization(serde_json::Error)` | M | `develop/layer_templates.rs:339` (DevelopErrorTemplateSave), `:429` and `:492` (DevelopErrorAddLayers) | Raw serde_json diagnostic as `technical-details`; message: "The template cannot be used: Serialization error: { $technical-details }" |
+| `UnsupportedEditVersion { found, supported }` | S | Same `layer_templates.rs` sites (`:429`, `:492`) | Numeric args pre-formatted in Rust; message: "The template cannot be used: Edits use format version { $found }, but this app supports up to { $supported }" |
+
+**Excluded CatalogError variants (keep raw fallback, byte-identical Display/log):**
+
+| Variant | Origin | Reason excluded |
+|---|---|---|
+| `AlreadyExists(String)` | M | Fixed-ID `backup_window` bare open path only; no mapper-routed UI display path |
+| `InUse` | S | Fixed-ID backup restore path only (`backup_window.rs:819-820`→`667-669`); no mapper-routed UI display path |
+| `Io(io::Error)` | M | Fixed-ID/log-only paths; no mapper-routed UI display path |
+| `Audit(String)` | M | MCP-only producers (`mcp/server.rs`); no desktop UI display path |
+| `CustomFieldNotFound`, `CustomFieldInUse`, `CustomTemplateNotFound`, `CustomMetadataNameExists`, `InvalidCustomMetadata` | M | Stay owned by `custom_metadata_error_message` (app.rs); not rewired through the catalog delegation |
+| `EditedElsewhere`, `NoOriginal`, `NotAllowed`, `ImageNotFound` | S | Already mapped before the delegation arm in `service_error_message`; untouched |
+
+**Excluded CoreError values (keep raw fallback, byte-identical Display/log):**
+
+| Variant | Origin | Reason excluded |
+|---|---|---|
+| `InvalidCustomMetadata(String)` as CoreError | M | Flattened into `CatalogError::InvalidCustomMetadata`/`ServiceError`/`XmpError` strings before display; never arrives as a CoreError value through a mapper-routed UI path |
+| `InvalidComment(String)` as CoreError | M | Flattened into `CatalogError::InvalidComment`/`ServiceError`/`XmpError` strings before display; never arrives as a CoreError value through a mapper-routed UI path |
+| `UnsupportedCaptureTimeVersion`, `InvalidCaptureTimeDetails` through `ServiceError::Template` | S/M | No mapper-routed UI display path through the Template wrapper (producers use `CatalogError::Edits` for capture-time) |
+
+Tests in `app.rs` (`catalog_errors_map_to_stable_messages_through_service_catalog`, `catalog_edits_core_errors_map_with_wrapper_prefix`, `template_core_errors_map_with_wrapper_prefix`, `excluded_catalog_errors_keep_raw_fallback`, `excluded_core_errors_keep_raw_fallback`, `catalog_and_core_errors_keep_owned_args_for_rerender`) prove exact previous English, raw args, operation/log identity, raw fallback for exclusions, wrapper-prefix byte-identity, and owned-args re-rendering.
 
 ### 1.7 `lumenark-services` — `ServiceError` (82 variants)
 

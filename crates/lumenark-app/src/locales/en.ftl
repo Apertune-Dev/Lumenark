@@ -471,6 +471,38 @@ error-merge-no-overlap = { $name } does not overlap enough with the other photos
 error-merge-moved = The photos do not fit together. The camera may have moved to another place between them
 error-merge-write = The merged photo could not be saved: { $technical-details }
 
+# UI-displayed CatalogError variants. { $path } and { $name } are raw values;
+# { $found } and { $supported } are pre-formatted numbers; { $technical-details }
+# is the raw, untranslated diagnostic payload of a mixed variant. Only variants
+# with a verified mapper-routed UI display path are mapped; AlreadyExists,
+# InUse, Io, and Audit keep the raw fallback. The five custom-metadata variants
+# stay owned by the custom-metadata messages. CatalogError::Edits(CoreError)
+# messages bake in the "Cannot read or write edits: " wrapper prefix.
+error-catalog-database = Database error: { $technical-details }
+error-catalog-not-found = Catalog not found at path: { $path }
+error-catalog-unsupported-version = Catalog schema version { $found } is newer than supported version { $supported }
+error-catalog-name-exists = The name { $name } is already used here
+error-catalog-entry-not-found = Folder or keyword not found in catalog
+error-catalog-inside-itself = Nothing can be moved into itself
+error-catalog-smart-folder = A smart folder contains the photos that match its rule, nothing else
+error-catalog-project-nesting = A project must stay at the top level, it cannot be moved into a folder
+error-catalog-rule = Cannot read or write the rule of a smart folder: { $technical-details }
+error-catalog-invalid-keyword = A keyword needs a name without /
+error-catalog-damaged = The catalog is damaged: { $technical-details }
+error-catalog-invalid-comment = Invalid comment: { $technical-details }
+error-catalog-edits-serialization = Cannot read or write edits: Serialization error: { $technical-details }
+error-catalog-edits-unsupported-edit-version = Cannot read or write edits: Edits use format version { $found }, but this app supports up to { $supported }
+error-catalog-edits-unsupported-capture-time-version = Cannot read or write edits: Capture-time details use version { $found }, but this app supports { $supported }
+error-catalog-edits-invalid-capture-time-details = Cannot read or write edits: Invalid capture-time details: { $technical-details }
+
+# UI-displayed CoreError variants arriving through ServiceError::Template(CoreError).
+# These messages bake in the "The template cannot be used: " wrapper prefix.
+# Only Serialization and UnsupportedEditVersion have verified mapper-routed UI
+# paths (layer_templates.rs:339, :429, :492); all other inner variants keep the
+# raw fallback.
+error-template-serialization = The template cannot be used: Serialization error: { $technical-details }
+error-template-unsupported-edit-version = The template cannot be used: Edits use format version { $found }, but this app supports up to { $supported }
+
 # Enlargement and progress of prints. "Print" is the module that puts photos on
 # pages, for a printer or a PDF file. Paths and printer names are values.
 print-enlarge = Enlarge with AI
