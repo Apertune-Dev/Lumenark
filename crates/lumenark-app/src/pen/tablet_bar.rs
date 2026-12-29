@@ -9,6 +9,7 @@ use crate::app::LumenarkApp;
 use crate::controls::segmented;
 use crate::develop::mask_tools::{BrushSettings, CanvasTool};
 use crate::develop::tool_bar::Icon;
+use crate::localization::{Localizer, MessageId};
 use crate::pen;
 use crate::screens::map::ScreenMap;
 use crate::screens::second_window::{is_full_screen, viewport_id};
@@ -35,13 +36,21 @@ pub enum TabletTools {
 impl TabletTools {
     const ALL: [Self; 3] = [Self::WithPen, Self::Always, Self::Never];
 
-    fn name(self) -> &'static str {
+    /// Stable, language-neutral identity for the display message. The serde
+    /// value (the variant name) is unchanged.
+    fn key(self) -> &'static str {
         match self {
-            Self::WithPen => "When a pen is used there",
-            Self::Always => "Always",
-            Self::Never => "Never",
+            Self::WithPen => "with-pen",
+            Self::Always => "always",
+            Self::Never => "never",
         }
     }
+}
+
+/// The display label of a tools choice, from its stable key.
+fn tools_label(localization: &Localizer, tools: TabletTools) -> String {
+    let args = crate::localization::MessageArgs::new().with("tools", tools.key());
+    localization.format(MessageId::PenTabletTools, &args)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,23 +161,37 @@ impl LumenarkApp {
     }
 
     fn ui_tablet_tools(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let tool = self.mask_tools.tool;
         let is_brush = tool == CanvasTool::Brush;
         let erases = self.mask_tools.erase;
         let shortcuts = self.settings.shortcuts.clone();
-        let hint = shortcuts.hint("Move the photo", ShortcutAction::ToolCursor);
+        let hint = shortcuts.localized_hint(
+            &localization,
+            MessageId::PenTabletMovePhotoHint,
+            ShortcutAction::ToolCursor,
+        );
         if button(ui, Icon::Move, !tool.paints(), &hint) {
             self.choose_tool(CanvasTool::None);
         }
-        let hint = shortcuts.hint("Paint the mask of the layer", ShortcutAction::ToolBrush);
+        let hint = shortcuts.localized_hint(
+            &localization,
+            MessageId::PenTabletBrushHint,
+            ShortcutAction::ToolBrush,
+        );
         if button(ui, Icon::Brush, is_brush && !erases, &hint) {
             self.choose_tablet_brush(false);
         }
-        if button(ui, Icon::Eraser, is_brush && erases, "Erase from the mask") {
+        let erase_hint = localization.text(MessageId::PenTabletEraseHint);
+        if button(ui, Icon::Eraser, is_brush && erases, &erase_hint) {
             self.choose_tablet_brush(true);
         }
-        let hint = "Remove dust, blemishes, and thin lines";
-        let hint = shortcuts.hint(hint, ShortcutAction::ToolRepair);
+        // The repair hint reuses the Develop tool help: same concept and text.
+        let hint = shortcuts.localized_hint(
+            &localization,
+            MessageId::DevelopToolRepairHelp,
+            ShortcutAction::ToolRepair,
+        );
         if button(ui, Icon::Repair, tool == CanvasTool::Repair, &hint) {
             self.choose_tool(CanvasTool::Repair);
         }
@@ -182,42 +205,71 @@ impl LumenarkApp {
     }
 
     fn ui_tablet_sliders(&mut self, ui: &mut egui::Ui, length: f32) {
+        let localization = self.localization.clone();
         if self.mask_tools.tool == CanvasTool::Repair {
             let mut radius = self.repair_radius();
             let range = Slider::new(&mut radius, Repair::RADIUS_RANGE).logarithmic(true);
-            if slider(ui, "Size", length, range) {
+            if slider(
+                ui,
+                &localization.text(MessageId::PenTabletSliderSize),
+                length,
+                range,
+            ) {
                 self.set_repair_radius(radius);
             }
         } else {
             let size = &mut self.mask_tools.brush.size;
             let range = Slider::new(size, BrushSettings::SIZE_RANGE).logarithmic(true);
-            slider(ui, "Size", length, range);
+            slider(
+                ui,
+                &localization.text(MessageId::PenTabletSliderSize),
+                length,
+                range,
+            );
         }
         ui.add_enabled_ui(self.mask_tools.tool != CanvasTool::Repair, |ui| {
             let strength = &mut self.mask_tools.brush.strength;
-            slider(ui, "Strength", length, Slider::new(strength, 0.0..=1.0));
+            slider(
+                ui,
+                &localization.text(MessageId::PenTabletSliderStrength),
+                length,
+                Slider::new(strength, 0.0..=1.0),
+            );
         });
     }
 
     fn ui_tablet_steps(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let shortcuts = self.settings.shortcuts.clone();
         let is_shown = self.mask_tools.show_mask;
-        let hint = "Color the mask of the selected layer red";
-        let hint = shortcuts.hint(hint, ShortcutAction::ToggleMaskOverlay);
+        let hint = shortcuts.localized_hint(
+            &localization,
+            MessageId::PenTabletMaskHint,
+            ShortcutAction::ToggleMaskOverlay,
+        );
         if button(ui, Icon::Mask, is_shown, &hint) {
             self.mask_tools.show_mask = !is_shown;
         }
         let session = self.session.as_ref();
         let can_undo = session.is_some_and(ImageSession::can_undo);
         let can_redo = session.is_some_and(ImageSession::can_redo);
+        // Undo and redo reuse the Library labels: same concept and text.
         ui.add_enabled_ui(can_undo, |ui| {
-            let hint = shortcuts.hint("Undo", ShortcutAction::Undo);
+            let hint = shortcuts.localized_hint(
+                &localization,
+                MessageId::LibraryUndo,
+                ShortcutAction::Undo,
+            );
             if button(ui, Icon::Undo, false, &hint) {
                 self.travel(ImageSession::undo);
             }
         });
         ui.add_enabled_ui(can_redo, |ui| {
-            let hint = shortcuts.hint("Redo", ShortcutAction::Redo);
+            let hint = shortcuts.localized_hint(
+                &localization,
+                MessageId::LibraryRedo,
+                ShortcutAction::Redo,
+            );
             if button(ui, Icon::Redo, false, &hint) {
                 self.travel(ImageSession::redo);
             }
@@ -225,9 +277,16 @@ impl LumenarkApp {
     }
 
     fn ui_tablet_full_screen(&mut self, ui: &mut egui::Ui) {
+        let localization = self.localization.clone();
         let is_full = is_full_screen(ui.ctx());
         let shortcuts = &self.settings.shortcuts;
-        let hint = shortcuts.hint("Full screen", ShortcutAction::ToggleFocusMode);
+        // The full-screen hint reuses the second-window button label: same
+        // concept and text.
+        let hint = shortcuts.localized_hint(
+            &localization,
+            MessageId::ScreensSecondWindowFullScreen,
+            ShortcutAction::ToggleFocusMode,
+        );
         if button(ui, Icon::WholeWindow, is_full, &hint) {
             let command = ViewportCommand::Fullscreen(!is_full);
             ui.ctx().send_viewport_cmd(command);
@@ -259,37 +318,41 @@ impl LumenarkApp {
 
     /// Render the settings of the second window.
     pub(crate) fn ui_second_window_settings(&mut self, ui: &mut egui::Ui) {
-        ui.weak(
-            "Shows the same photo, for a tablet with a screen or any other one. The desktop has to \
-             extend the main screen, not mirror it.",
-        );
+        let localization = self.localization.clone();
+        ui.weak(localization.text(MessageId::PenSecondWindowDescription));
         ui.add_space(4.0);
         egui::Grid::new("second_window_settings")
             .num_columns(2)
             .spacing([16.0, 6.0])
             .show(ui, |ui| {
-                ui.label("Screen");
+                ui.label(localization.text(MessageId::PenSecondWindowScreen));
                 self.ui_second_screen(ui);
                 ui.end_row();
 
                 let settings = &mut self.settings.second_window;
-                ui.label("Tools");
+                ui.label(localization.text(MessageId::PenSecondWindowTools));
                 egui::ComboBox::from_id_salt("tablet_tools")
-                    .selected_text(settings.tools.name())
+                    .selected_text(tools_label(&localization, settings.tools))
                     .width(240.0)
                     .show_ui(ui, |ui| {
                         for tools in TabletTools::ALL {
-                            ui.selectable_value(&mut settings.tools, tools, tools.name());
+                            ui.selectable_value(
+                                &mut settings.tools,
+                                tools,
+                                tools_label(&localization, tools),
+                            );
                         }
                     })
                     .response
-                    .on_hover_text("Brush, eraser, and repair in the second window");
+                    .on_hover_text(localization.text(MessageId::PenSecondWindowToolsHint));
                 ui.end_row();
 
-                ui.label("Side of the tools");
+                ui.label(localization.text(MessageId::PenSecondWindowSideLabel));
                 ui.add_enabled_ui(settings.tools != TabletTools::Never, |ui| {
                     ui.horizontal(|ui| {
-                        let choices = [(false, "Left"), (true, "Right")];
+                        let left = localization.text(MessageId::PenSecondWindowSideLeft);
+                        let right = localization.text(MessageId::PenSecondWindowSideRight);
+                        let choices = [(false, left.as_str()), (true, right.as_str())];
                         segmented(ui, &mut settings.is_bar_right, &choices);
                     });
                 });
@@ -299,23 +362,132 @@ impl LumenarkApp {
         let has_screen = self.settings.second_screen.screen.is_some();
         let opens = &mut self.settings.second_screen.opens_with_app;
         ui.add_enabled_ui(has_screen, |ui| {
-            ui.toggle(opens, "Open it with the app if the screen is connected")
-                .on_disabled_hover_text("Choose a screen first");
+            ui.toggle(
+                opens,
+                localization.text(MessageId::PenSecondWindowOpenWithApp),
+            )
+            .on_disabled_hover_text(
+                localization.text(MessageId::PenSecondWindowOpenWithAppDisabled),
+            );
         });
         let settings = &mut self.settings.second_window;
-        let text = "Show the pen in the main window as well";
-        ui.toggle(&mut settings.main_shows_pen, text);
-        let text = "The main window shows the same part of the photo";
-        ui.toggle(&mut settings.main_follows, text)
-            .on_hover_text("Zooming and moving in the second window does the same in the main one");
+        ui.toggle(
+            &mut settings.main_shows_pen,
+            localization.text(MessageId::PenSecondWindowShowPen),
+        );
+        ui.toggle(
+            &mut settings.main_follows,
+            localization.text(MessageId::PenSecondWindowMainFollows),
+        )
+        .on_hover_text(localization.text(MessageId::PenSecondWindowMainFollowsHint));
         let label = if self.has_second_window() {
-            "Close the second window"
+            localization.text(MessageId::PenSecondWindowClose)
         } else {
-            "Open the second window"
+            localization.text(MessageId::PenSecondWindowOpen)
         };
         ui.add_space(4.0);
         if ui.button(label).clicked() {
             self.toggle_second_window();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::localization::MessageArgs;
+
+    #[test]
+    fn exact_english_for_the_tablet_bar_messages() {
+        let localization = Localizer::bootstrap();
+        let text = |id: MessageId| localization.text(id);
+
+        // The tools choices map through the stable key; the serde value (the
+        // variant name) is unchanged.
+        for (tools, expected) in [
+            (TabletTools::WithPen, "When a pen is used there"),
+            (TabletTools::Always, "Always"),
+            (TabletTools::Never, "Never"),
+        ] {
+            assert_eq!(tools_label(&localization, tools), expected, "{tools:?}");
+        }
+        let json = serde_json::to_string(&TabletTools::WithPen).unwrap();
+        assert_eq!(json, "\"WithPen\"");
+
+        for (id, expected) in [
+            (MessageId::PenTabletMovePhotoHint, "Move the photo"),
+            (MessageId::PenTabletBrushHint, "Paint the mask of the layer"),
+            (MessageId::PenTabletEraseHint, "Erase from the mask"),
+            (MessageId::PenTabletSliderSize, "Size"),
+            (MessageId::PenTabletSliderStrength, "Strength"),
+            (
+                MessageId::PenTabletMaskHint,
+                "Color the mask of the selected layer red",
+            ),
+            // The reused hints keep their exact shared English.
+            (
+                MessageId::DevelopToolRepairHelp,
+                "Remove dust, blemishes, and thin lines",
+            ),
+            (MessageId::LibraryUndo, "Undo"),
+            (MessageId::LibraryRedo, "Redo"),
+            (MessageId::ScreensSecondWindowFullScreen, "Full screen"),
+            (
+                MessageId::PenSecondWindowDescription,
+                "Shows the same photo, for a tablet with a screen or any other one. The desktop has to extend the main screen, not mirror it.",
+            ),
+            (MessageId::PenSecondWindowScreen, "Screen"),
+            (MessageId::PenSecondWindowTools, "Tools"),
+            (
+                MessageId::PenSecondWindowToolsHint,
+                "Brush, eraser, and repair in the second window",
+            ),
+            (MessageId::PenSecondWindowSideLabel, "Side of the tools"),
+            (MessageId::PenSecondWindowSideLeft, "Left"),
+            (MessageId::PenSecondWindowSideRight, "Right"),
+            (
+                MessageId::PenSecondWindowOpenWithApp,
+                "Open it with the app if the screen is connected",
+            ),
+            (
+                MessageId::PenSecondWindowOpenWithAppDisabled,
+                "Choose a screen first",
+            ),
+            (
+                MessageId::PenSecondWindowShowPen,
+                "Show the pen in the main window as well",
+            ),
+            (
+                MessageId::PenSecondWindowMainFollows,
+                "The main window shows the same part of the photo",
+            ),
+            (
+                MessageId::PenSecondWindowMainFollowsHint,
+                "Zooming and moving in the second window does the same in the main one",
+            ),
+            (MessageId::PenSecondWindowClose, "Close the second window"),
+            (MessageId::PenSecondWindowOpen, "Open the second window"),
+        ] {
+            assert_eq!(text(id), expected, "{id:?}");
+        }
+
+        // The localized hint wraps the action and its key as one message.
+        let mut shortcuts = crate::shortcuts::Shortcuts::default();
+        shortcuts.set(ShortcutAction::ToolCursor, None);
+        assert_eq!(
+            shortcuts.localized_hint(
+                &localization,
+                MessageId::PenTabletMovePhotoHint,
+                ShortcutAction::ToolCursor,
+            ),
+            "Move the photo"
+        );
+        let args = MessageArgs::new()
+            .with("action", "Move the photo")
+            .with("shortcut", "C");
+        assert_eq!(
+            localization.format(MessageId::ShortcutHint, &args),
+            "Move the photo (C)"
+        );
     }
 }

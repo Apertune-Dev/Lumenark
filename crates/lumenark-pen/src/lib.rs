@@ -108,6 +108,17 @@ impl PenButton {
             Self::Upper => "Upper button",
         }
     }
+
+    /// Stable, language-neutral identity for the app to map to a display
+    /// message at its boundary. This is not a translation; the app owns the
+    /// localized text. [`Self::name`] remains the legacy English value.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Tip => "tip",
+            Self::Lower => "lower",
+            Self::Upper => "upper",
+        }
+    }
 }
 
 type PenError = Box<dyn std::error::Error + Send + Sync>;

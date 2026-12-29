@@ -2731,6 +2731,108 @@ define_messages! {
     ScreensSecondWindowFullScreenHint => "screens-second-window-full-screen-hint" [],
     ScreensSecondWindowFullScreen => "screens-second-window-full-screen" [],
     ScreensSecondWindowLeaveFullScreen => "screens-second-window-leave-full-screen" [],
+
+    // Pen pressure and the Settings Pen page. PressureUse variants map through
+    // their stable `key()` at the app boundary; the services crate keeps only
+    // its neutral English `name()`. Device and tablet names stay raw.
+    /// `use` is a stable PressureUse key.
+    PenPressureUse => "pen-pressure-use" ["use"],
+    PenPressureUseHint => "pen-pressure-use-hint" [],
+    PenSettingsBrushTitle => "pen-settings-brush-title" [],
+    PenSettingsPressureChanges => "pen-settings-pressure-changes" [],
+    PenSettingsFeel => "pen-settings-feel" [],
+    PenSettingsFeelSoft => "pen-settings-feel-soft" [],
+    PenSettingsFeelFirm => "pen-settings-feel-firm" [],
+    PenSettingsFeelHint => "pen-settings-feel-hint" [],
+    PenSettingsSmallestSize => "pen-settings-smallest-size" [],
+    PenSettingsSmallestSizeHint => "pen-settings-smallest-size-hint" [],
+    PenSettingsSmallestSizeDisabled => "pen-settings-smallest-size-disabled" [],
+    PenSettingsSmallestStrength => "pen-settings-smallest-strength" [],
+    PenSettingsSmallestStrengthHint => "pen-settings-smallest-strength-hint" [],
+    PenSettingsSmallestStrengthDisabled => "pen-settings-smallest-strength-disabled" [],
+    PenSettingsSmoothStrokes => "pen-settings-smooth-strokes" [],
+    PenSettingsSmoothStrokesHint => "pen-settings-smooth-strokes-hint" [],
+    PenSettingsTryTitle => "pen-settings-try-title" [],
+    PenSettingsSecondWindowTitle => "pen-settings-second-window-title" [],
+    PenSettingsTouchTitle => "pen-settings-touch-title" [],
+    PenSettingsFingersMove => "pen-settings-fingers-move" [],
+    PenSettingsFingersMoveHint => "pen-settings-fingers-move-hint" [],
+    PenSettingsFoundTabletsTitle => "pen-settings-found-tablets-title" [],
+    PenSettingsTabletKeysTitle => "pen-settings-tablet-keys-title" [],
+
+    // The tablets and the current pen state. Device names are raw; the
+    // capability set and the pen-button names are app-owned display text.
+    /// `platform` is a stable key: windows, macos, or other.
+    PenNoTabletsHelp => "pen-no-tablets-help" ["platform"],
+    /// `capabilities` is a stable key of the reported capability set.
+    PenDeviceCapabilities => "pen-device-capabilities" ["capabilities"],
+    PenNowLabel => "pen-now-label" [],
+    PenNowAway => "pen-now-away" [],
+    PenNowTip => "pen-now-tip" [],
+    PenNowEraser => "pen-now-eraser" [],
+    /// `button` is a stable PenButton key.
+    PenButtonName => "pen-button-name" ["button"],
+    /// Held pen buttons, rendered as complete messages so Rust never joins
+    /// translated fragments. There are at most three buttons.
+    PenNowButtonsOne => "pen-now-buttons-one" ["first"],
+    PenNowButtonsTwo => "pen-now-buttons-two" ["first", "second"],
+    PenNowButtonsThree => "pen-now-buttons-three" ["first", "second", "third"],
+
+    // The field to try the pen. `percent` is pre-formatted in Rust to preserve
+    // the legacy display exactly, without locale grouping.
+    PenTrialDrawHere => "pen-trial-draw-here" [],
+    PenTrialClear => "pen-trial-clear" [],
+    PenTrialPressure => "pen-trial-pressure" ["percent"],
+    PenTrialNoPressure => "pen-trial-no-pressure" [],
+    /// `platform` is a stable key: windows, macos, or other.
+    PenNoPressureHelp => "pen-no-pressure-help" ["platform"],
+
+    // The tablet toolbar of the second window. The repair, undo, redo, and
+    // full-screen hints reuse DevelopToolRepairHelp, LibraryUndo, LibraryRedo,
+    // and ScreensSecondWindowFullScreen (same concept and exact English).
+    /// `tools` is a stable TabletTools key.
+    PenTabletTools => "pen-tablet-tools" ["tools"],
+    PenTabletMovePhotoHint => "pen-tablet-move-photo-hint" [],
+    PenTabletBrushHint => "pen-tablet-brush-hint" [],
+    PenTabletEraseHint => "pen-tablet-erase-hint" [],
+    PenTabletSliderSize => "pen-tablet-slider-size" [],
+    PenTabletSliderStrength => "pen-tablet-slider-strength" [],
+    PenTabletMaskHint => "pen-tablet-mask-hint" [],
+
+    // The second-window settings on the Pen page. Screen names stay raw.
+    PenSecondWindowDescription => "pen-second-window-description" [],
+    PenSecondWindowScreen => "pen-second-window-screen" [],
+    PenSecondWindowTools => "pen-second-window-tools" [],
+    PenSecondWindowToolsHint => "pen-second-window-tools-hint" [],
+    PenSecondWindowSideLabel => "pen-second-window-side-label" [],
+    PenSecondWindowSideLeft => "pen-second-window-side-left" [],
+    PenSecondWindowSideRight => "pen-second-window-side-right" [],
+    PenSecondWindowOpenWithApp => "pen-second-window-open-with-app" [],
+    PenSecondWindowOpenWithAppDisabled => "pen-second-window-open-with-app-disabled" [],
+    PenSecondWindowShowPen => "pen-second-window-show-pen" [],
+    PenSecondWindowMainFollows => "pen-second-window-main-follows" [],
+    PenSecondWindowMainFollowsHint => "pen-second-window-main-follows-hint" [],
+    PenSecondWindowClose => "pen-second-window-close" [],
+    PenSecondWindowOpen => "pen-second-window-open" [],
+
+    // The keys and dials of a tablet. Tablet names are raw and stay the
+    // serialization keys; only their display labels are app-owned. `number`
+    // is pre-formatted in Rust to preserve the legacy display exactly.
+    /// `use` is a stable DialUse key.
+    PenDialUse => "pen-dial-use" ["use"],
+    /// `platform` is a stable key: linux or other.
+    PenNoKeysHelp => "pen-no-keys-help" ["platform"],
+    PenTabletKeysShortcutsButton => "pen-tablet-keys-shortcuts-button" [],
+    PenTabletKeysHint => "pen-tablet-keys-hint" [],
+    /// Fallback label when the desktop reports an empty tablet name.
+    PenTabletFallbackName => "pen-tablet-fallback-name" [],
+    /// `kind` is a stable DialKind key: dial, ring, or strip.
+    PenDialKindName => "pen-dial-kind-name" ["kind"],
+    /// `kind` is a stable DialKind key; `number` is the raw 1-based count.
+    PenDialKindNameNumbered => "pen-dial-kind-name-numbered" ["kind", "number"],
+    /// `number` is the raw 1-based key number.
+    PenKeyName => "pen-key-name" ["number"],
+    PenKeyActionNothing => "pen-key-action-nothing" [],
 }
 
 /// One named argument value of a message request.

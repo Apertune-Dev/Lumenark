@@ -418,7 +418,9 @@ impl ShortcutAction {
 
     /// All legacy category identities, in the order in which they are shown.
     /// New rendering uses [`ShortcutCategory::ALL`] and keeps these values only
-    /// for compatibility and the original egui grid salts.
+    /// for compatibility, the original egui grid salts, and the consistency
+    /// tests below.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub const CATEGORIES: [&str; 7] = [
         "General",
         "Library",
@@ -617,8 +619,10 @@ impl Shortcuts {
         custom.unwrap_or_else(|| default_binding(action))
     }
 
-    /// The text with the key of the action behind it, for a tooltip.
-    /// Unmigrated call sites use this legacy formatting.
+    /// The text with the key of the action behind it, for a tooltip. This
+    /// legacy wrapper keeps the raw English formatting for owners that have
+    /// not migrated to [`Self::localized_hint`] yet.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn hint(&self, text: &str, action: ShortcutAction) -> String {
         match self.get(action) {
             Some(binding) => format!("{text} ({})", binding.format()),

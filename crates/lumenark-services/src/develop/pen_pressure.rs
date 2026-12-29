@@ -24,6 +24,18 @@ impl PressureUse {
         }
     }
 
+    /// Stable, language-neutral identity for the app to map to a display
+    /// message at its boundary. This is not a translation; the app owns the
+    /// localized text. [`Self::name`] remains the legacy English value.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Nothing => "nothing",
+            Self::Size => "size",
+            Self::Strength => "strength",
+            Self::Both => "both",
+        }
+    }
+
     pub fn changes_size(self) -> bool {
         matches!(self, Self::Size | Self::Both)
     }

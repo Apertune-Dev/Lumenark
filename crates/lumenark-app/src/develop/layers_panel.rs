@@ -1248,7 +1248,11 @@ impl LumenarkApp {
         if crate::pen::was_pressure_seen(ui.ctx()) {
             ui.horizontal(|ui| {
                 ui.label(localization.text(MessageId::DevelopLayersPenPressure));
-                crate::pen::settings::ui_pressure_use(ui, &mut self.settings.pen.pressure);
+                crate::pen::settings::ui_pressure_use(
+                    ui,
+                    &mut self.settings.pen.pressure,
+                    &localization,
+                );
             });
         }
         ui.weak(localization.text(MessageId::DevelopLayersBrushNote));

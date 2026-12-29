@@ -4393,3 +4393,148 @@ error-second-window-update = Failed to update the second window: { $technical-de
 screens-second-window-full-screen-hint = Without a frame
 screens-second-window-full-screen = Full screen
 screens-second-window-leave-full-screen = Leave full screen
+
+# Pen pressure and the Settings Pen page. { $use } is a stable PressureUse
+# key; the services crate keeps only its neutral English name, and the app
+# maps the key to this message at its boundary. Device and tablet names stay
+# raw.
+pen-pressure-use = { $use ->
+    [nothing] Nothing
+    [size] Size
+    [strength] Strength
+   *[both] Size and strength
+}
+pen-pressure-use-hint = What pressing the pen harder changes. Finished strokes stay as they are.
+pen-settings-brush-title = Brush
+pen-settings-pressure-changes = Pressure changes
+pen-settings-feel = Feel
+pen-settings-feel-soft = Soft
+pen-settings-feel-firm = Firm
+pen-settings-feel-hint = How hard you have to press. Double-click for the middle.
+pen-settings-smallest-size = Smallest size
+pen-settings-smallest-size-hint = Size of the brush with very light pressure
+pen-settings-smallest-size-disabled = Pressure does not change the size
+pen-settings-smallest-strength = Smallest strength
+pen-settings-smallest-strength-hint = Strength of the brush with very light pressure
+pen-settings-smallest-strength-disabled = Pressure does not change the strength
+pen-settings-smooth-strokes = Smooth strokes
+pen-settings-smooth-strokes-hint = Evens out a shaking hand. The line follows the pen later.
+pen-settings-try-title = Try the pen
+pen-settings-second-window-title = Second window
+pen-settings-touch-title = Touch
+pen-settings-fingers-move = Fingers move and zoom the photo
+pen-settings-fingers-move-hint = Otherwise, they paint. The palm is ignored while a pen is used.
+pen-settings-found-tablets-title = Found tablets
+pen-settings-tablet-keys-title = Keys and dial of the tablet
+
+# The tablets and the current pen state. { $platform } is a stable key:
+# windows, macos, or other. Device names are raw. { $capabilities } is a
+# stable key of the reported capability set, in the fixed order pressure,
+# tilt, eraser. { $button } is a stable PenButton key. The held-button
+# messages are complete, so Rust never joins translated fragments; there are
+# at most three buttons.
+pen-no-tablets-help = { $platform ->
+    [windows] No tablets found. Pens work like a mouse on Windows; pressure needs "Windows Ink" in the tablet driver.
+    [macos] No tablets found. On macOS, Lumenark cannot read pens yet; they work like a mouse.
+   *[other] No tablets found. On Wayland, the desktop must support the tablet protocol. On X11, pens work like a mouse. If the desktop shows no tablet in its settings, the driver may present the pen as a mouse.
+}
+pen-device-capabilities = { $capabilities ->
+    [none] no capabilities reported
+    [pressure] pressure
+    [tilt] tilt
+    [eraser] eraser
+    [pressure-tilt] pressure, tilt
+    [pressure-eraser] pressure, eraser
+    [tilt-eraser] tilt, eraser
+   *[pressure-tilt-eraser] pressure, tilt, eraser
+}
+pen-now-label = Pen now:
+pen-now-away = away
+pen-now-tip = tip
+pen-now-eraser = eraser
+pen-button-name = { $button ->
+    [tip] Tip
+    [lower] Lower button
+   *[upper] Upper button
+}
+pen-now-buttons-one = ({ $first })
+pen-now-buttons-two = ({ $first }, { $second })
+pen-now-buttons-three = ({ $first }, { $second }, { $third })
+
+# The field to try the pen. { $percent } is pre-formatted in Rust to preserve
+# the legacy display exactly, without locale grouping. { $platform } is a
+# stable key: windows, macos, or other.
+pen-trial-draw-here = Draw here. No photo changes.
+pen-trial-clear = Clear
+pen-trial-pressure = Pressure { $percent } %
+pen-trial-no-pressure = No pressure found
+pen-no-pressure-help = { $platform ->
+    [windows] This was a mouse, or a pen without pressure. For a pen, turn on "Windows Ink" in the settings of the tablet driver.
+    [macos] On macOS, Lumenark cannot read the pressure of pens yet.
+   *[other] This was a mouse, or a pen without pressure. Lumenark reads the pressure on Wayland, not on X11 yet. If the desktop shows no tablet in its settings, the driver may present the pen as a mouse.
+}
+
+# The tablet toolbar of the second window. { $tools } is a stable TabletTools
+# key. The repair, undo, redo, and full-screen hints reuse
+# develop-tool-repair-help, library-undo, library-redo, and
+# screens-second-window-full-screen (same concept and exact English).
+pen-tablet-tools = { $tools ->
+    [with-pen] When a pen is used there
+    [always] Always
+   *[never] Never
+}
+pen-tablet-move-photo-hint = Move the photo
+pen-tablet-brush-hint = Paint the mask of the layer
+pen-tablet-erase-hint = Erase from the mask
+pen-tablet-slider-size = Size
+pen-tablet-slider-strength = Strength
+pen-tablet-mask-hint = Color the mask of the selected layer red
+
+# The second-window settings on the Pen page. Screen names stay raw.
+pen-second-window-description = Shows the same photo, for a tablet with a screen or any other one. The desktop has to extend the main screen, not mirror it.
+pen-second-window-screen = Screen
+pen-second-window-tools = Tools
+pen-second-window-tools-hint = Brush, eraser, and repair in the second window
+pen-second-window-side-label = Side of the tools
+pen-second-window-side-left = Left
+pen-second-window-side-right = Right
+pen-second-window-open-with-app = Open it with the app if the screen is connected
+pen-second-window-open-with-app-disabled = Choose a screen first
+pen-second-window-show-pen = Show the pen in the main window as well
+pen-second-window-main-follows = The main window shows the same part of the photo
+pen-second-window-main-follows-hint = Zooming and moving in the second window does the same in the main one
+pen-second-window-close = Close the second window
+pen-second-window-open = Open the second window
+
+# The keys and dials of a tablet. Tablet names are raw and stay the
+# serialization keys; only their display labels are app-owned. { $use } is a
+# stable DialUse key. { $platform } is a stable key: linux or other. { $kind }
+# is a stable DialKind key: dial, ring, or strip. { $number } is pre-formatted
+# in Rust to preserve the legacy display exactly.
+pen-dial-use = { $use ->
+    [nothing] Nothing
+    [brush-size] Brush size
+    [brush-strength] Brush strength
+    [zoom] Zoom
+    [photos] Next and previous photo
+   *[history] Redo and undo
+}
+pen-no-keys-help = { $platform ->
+    [linux] The desktop reports no keys or dial. It does so on Wayland for tablets that it knows, as long as they have no other use in its settings. If a driver sends keyboard shortcuts for them, choose these in the driver, and look them up or change them here:
+   *[other] On this system, the driver of the tablet sends keyboard shortcuts for its keys and dial. Choose these in the driver, and look them up or change them here:
+}
+pen-tablet-keys-shortcuts-button = Shortcuts…
+pen-tablet-keys-hint = Press a key or turn the dial to find it here. Meanwhile, they do nothing else.
+pen-tablet-fallback-name = Tablet
+pen-dial-kind-name = { $kind ->
+    [dial] Dial
+    [ring] Ring
+   *[strip] Strip
+}
+pen-dial-kind-name-numbered = { $kind ->
+    [dial] Dial { $number }
+    [ring] Ring { $number }
+   *[strip] Strip { $number }
+}
+pen-key-name = Key { $number }
+pen-key-action-nothing = Nothing
