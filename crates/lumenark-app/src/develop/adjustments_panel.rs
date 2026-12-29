@@ -10,8 +10,10 @@ use lumenark_core::{
 };
 use lumenark_services::LightSliderKind;
 
-use crate::controls::{rail, section_localized};
-use crate::develop::color_tools::{ColorTools, black_white};
+use crate::controls::{color_rail, section_localized};
+use crate::develop::color_tools::{
+    ColorTools, all_saturation_colors, black_white, temperature_colors, tint_colors,
+};
 use crate::develop::history_format::adjustment_key;
 use crate::develop::mask_tools::CanvasTool;
 use crate::localization::{Localizer, MessageArgs, MessageId};
@@ -293,19 +295,19 @@ fn white_balance(ui: &mut egui::Ui, localization: &Localizer, values: &mut White
     });
 
     changed
-        | percentage_localized(
+        | color_percentage(
             ui,
             localization,
-            MessageId::DevelopWbTemperature,
-            &MessageArgs::new(),
+            &localization.text(MessageId::DevelopWbTemperature),
             &mut values.temperature,
+            &temperature_colors(),
         )
-        | percentage_localized(
+        | color_percentage(
             ui,
             localization,
-            MessageId::DevelopWbTint,
-            &MessageArgs::new(),
+            &localization.text(MessageId::DevelopWbTint),
             &mut values.tint,
+            &tint_colors(),
         )
 }
 
@@ -361,18 +363,19 @@ fn light(ui: &mut egui::Ui, localization: &Localizer, values: &mut Light) -> boo
 }
 
 fn color(ui: &mut egui::Ui, localization: &Localizer, values: &mut ColorStrength) -> bool {
-    percentage_localized(
+    let colors = all_saturation_colors();
+    color_percentage(
         ui,
         localization,
-        MessageId::DevelopColorVibrance,
-        &MessageArgs::new(),
+        &localization.text(MessageId::DevelopColorVibrance),
         &mut values.vibrance,
-    ) | percentage_localized(
+        &colors,
+    ) | color_percentage(
         ui,
         localization,
-        MessageId::DevelopColorSaturation,
-        &MessageArgs::new(),
+        &localization.text(MessageId::DevelopColorSaturation),
         &mut values.saturation,
+        &colors,
     )
 }
 
@@ -588,12 +591,12 @@ pub fn strength_localized(
     let hint = localization.text(MessageId::DevelopSliderResetHint);
     slider_impl(
         ui,
-        &name,
-        &hint,
+        (&name, &hint),
         value,
         (STRENGTH_RANGE, default),
         1.0,
         |value| format!("{value:.0}"),
+        &[],
     )
 }
 
@@ -610,13 +613,48 @@ pub fn percentage_localized(
     let hint = localization.text(MessageId::DevelopSliderResetHint);
     slider_impl(
         ui,
-        &name,
-        &hint,
+        (&name, &hint),
         value,
         (ADJUSTMENT_RANGE, 0.0),
         1.0,
         percentage_format,
+        &[],
     )
+}
+
+/// A [`percentage_localized`] slider whose bar shows the `colors` of its directions.
+pub fn color_percentage(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    name: &str,
+    value: &mut f32,
+    colors: &[Color32],
+) -> bool {
+    let scale = (ADJUSTMENT_RANGE, 0.0);
+    color_slider(
+        ui,
+        localization,
+        name,
+        value,
+        scale,
+        percentage_format,
+        colors,
+    )
+}
+
+/// A slider for whole numbers whose bar shows `colors`, from its lowest to its highest value.
+/// `name` is already localized.
+pub fn color_slider(
+    ui: &mut egui::Ui,
+    localization: &Localizer,
+    name: &str,
+    value: &mut f32,
+    scale: (RangeInclusive<f32>, f32),
+    format: impl Fn(f64) -> String,
+    colors: &[Color32],
+) -> bool {
+    let hint = localization.text(MessageId::DevelopSliderResetHint);
+    slider_impl(ui, (name, &hint), value, scale, 1.0, format, colors)
 }
 
 fn percentage_format(value: f64) -> String {
@@ -643,20 +681,28 @@ pub fn slider_localized(
 ) -> bool {
     let name = localization.format(id, args);
     let hint = localization.text(MessageId::DevelopSliderResetHint);
-    slider_impl(ui, &name, &hint, value, (range, default), step, format)
+    slider_impl(
+        ui,
+        (&name, &hint),
+        value,
+        (range, default),
+        step,
+        format,
+        &[],
+    )
 }
 
 /// The shared slider implementation, so the localized variants never duplicate
 /// the widget. `name` is the label and `reset_hint` its hover text; each caller
-/// supplies both.
+/// supplies both. The bar is plain without `colors`.
 fn slider_impl(
     ui: &mut egui::Ui,
-    name: &str,
-    reset_hint: &str,
+    (name, reset_hint): (&str, &str),
     value: &mut f32,
     (range, default): (RangeInclusive<f32>, f32),
     step: f64,
     format: impl Fn(f64) -> String,
+    colors: &[Color32],
 ) -> bool {
     ui.horizontal(|ui| {
         let size = vec2(LABEL_WIDTH, ui.spacing().interact_size.y);
@@ -668,7 +714,7 @@ fn slider_impl(
             })
             .inner
             .on_hover_text(reset_hint);
-        let mut changed = rail(ui, value, range, step, format);
+        let mut changed = color_rail(ui, value, range, step, format, colors);
         if label.double_clicked() {
             *value = default;
             changed = true;
