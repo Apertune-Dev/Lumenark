@@ -38,6 +38,7 @@ const MIGRATIONS: &[&str] = &[
     HUB_PROJECTS,
     HUB_FILES,
     HUB_MEMBERS,
+    PROJECT_DISK_FOLDERS,
 ];
 
 /// SQL statements to create the initial schema.
@@ -769,6 +770,14 @@ ALTER TABLE hub_projects ADD COLUMN deletes_files INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE hub_items ADD COLUMN deletes_files INTEGER NOT NULL DEFAULT 0;
 ";
 
+/// Version 28: a folder on disk for the files of a project, and the names of its subfolders. All
+/// three are set, or none.
+const PROJECT_DISK_FOLDERS: &str = "
+ALTER TABLE project_settings ADD COLUMN disk_folder TEXT;
+ALTER TABLE project_settings ADD COLUMN originals_name TEXT;
+ALTER TABLE project_settings ADD COLUMN exports_name TEXT;
+";
+
 /// One user-defined object in the actual SQLite schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaObject {
@@ -1095,7 +1104,7 @@ mod tests {
 
         migrate(&conn).unwrap();
 
-        assert_eq!(check_version(&conn).unwrap(), 27);
+        assert_eq!(check_version(&conn).unwrap(), 28);
         // The photo survives, and the new table starts empty.
         let path: String = conn
             .query_row("SELECT path FROM images WHERE id = 'id'", [], |row| {
@@ -1124,7 +1133,7 @@ mod tests {
         }
         // A second migration is a no-op, rather than trying to create the table again.
         migrate(&conn).unwrap();
-        assert_eq!(check_version(&conn).unwrap(), 27);
+        assert_eq!(check_version(&conn).unwrap(), 28);
     }
 
     #[test]

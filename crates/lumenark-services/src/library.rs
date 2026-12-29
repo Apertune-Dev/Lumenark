@@ -31,6 +31,7 @@ mod keywords;
 mod missing_files;
 pub(crate) mod pairs;
 mod perceptual_hashes;
+mod project_folders;
 mod query;
 mod sharpest_photos;
 pub(crate) mod similar_photos;

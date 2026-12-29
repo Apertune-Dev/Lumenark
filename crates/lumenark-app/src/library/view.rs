@@ -20,6 +20,7 @@ use crate::library::details::KeywordEditor;
 use crate::library::feedback::GalleryFeedback;
 use crate::library::merge_window::MergeKind;
 use crate::library::pairs::PairQuestion;
+use crate::library::project_settings::ProjectSettingsDialog;
 use crate::library::shared_projects::SharedProjects;
 use crate::library::sidebar::{Node, NodeTree};
 use crate::library::undo::ImportToUndo;
@@ -155,17 +156,6 @@ pub(crate) enum LibraryMode {
 
 /// Photos that are dragged from the grid.
 pub(crate) struct DraggedPhotos(pub Vec<ImageId>);
-
-/// Editable state of the project settings dialog. Empty strings mean "not set".
-/// Kept in the view so that edits survive between frames.
-pub(crate) struct ProjectSettingsDialog {
-    pub folder_id: FolderId,
-    pub develop_preset: String,
-    pub export_preset: String,
-    /// Whether a watermark is configured (false = none).
-    pub watermark_enabled: bool,
-    pub watermark: lumenark_core::WatermarkConfig,
-}
 
 /// Selected photos in the grid.
 #[derive(Default)]

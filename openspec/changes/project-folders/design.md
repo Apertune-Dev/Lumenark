@@ -19,7 +19,7 @@ Wedding Smith/            the folder of the project
   Exports/                exported files
 ```
 
-- The user chooses the folder in the project settings, or when creating a project. An existing folder can be used, also one
+- The user chooses the folder in the project settings. An existing folder can be used, also one
   with photos. Nothing is imported or changed in it because of that
 - `Originals` and `Exports` are suggestions. Their names are stored with the project and can be changed, so changing the
   language of the app does not create a second set. They are created when the first file goes there

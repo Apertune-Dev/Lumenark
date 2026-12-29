@@ -73,6 +73,7 @@ change something that it covers, because it also has the reasons and what was tr
 |---|---|
 | [002](002-sqlite-via-rusqlite-for-catalog.md) | The catalog is one SQLite file, used with `rusqlite` |
 | [015](015-files-on-disk-and-virtual-folders.md) | Folders in the app are virtual. Only the import puts files on disk (ADR-036 has the exception) |
+| [064](064-a-project-can-say-where-new-files-go.md) | A project can have a folder on disk for new files. It never moves files that exist, and is a setting of this computer |
 | [036](036-explicit-os-trash-is-the-only-post-import-file-move.md) | Only the explicit, confirmed action for the trash of the system moves files after the import |
 | [027](027-hybrid-metadata-the-catalog-wins-xmp-at-the-edges.md) | The catalog always wins. XMP is only read when importing or when the user asks for it, and written when exporting or if the user wants sidecars (changed by ADR-047) |
 | [047](047-versioned-foreign-develop-mappings-are-explicit-and-catalog-safe.md) | Develop settings of other applications are only applied through a versioned, documented mapping |
