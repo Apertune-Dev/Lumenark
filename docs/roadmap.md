@@ -61,7 +61,7 @@ DNG export copies the original RAW file. Mass export from the Library supports p
 - **Languages:** all texts can be translated in files, also by users. English and complete drafts in German, Finnish, French, Polish, European Portuguese, Spanish, Simplified Chinese, and Traditional Chinese are included
 
 Previews, exports, and a live histogram are rendered on the GPU, with the CPU as
-fallback. The first version for testing is 1.0.0-alpha2.
+fallback. The first version for testing is 1.0.0-alpha3.
 
 ## Milestones
 

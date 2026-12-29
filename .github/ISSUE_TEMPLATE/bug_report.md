@@ -28,7 +28,7 @@ assignees: ""
 
 - **OS:** <!-- e.g. Fedora 45, Windows 11, macOS 15 -->
 - **GPU:** <!-- e.g. NVIDIA RTX 5070, AMD RX 7900, Intel Arc, Apple M3, none -->
-- **Lumenark version:** <!-- e.g. 1.0.0-alpha2, or commit hash -->
+- **Lumenark version:** <!-- e.g. 1.0.0-alpha3, or commit hash -->
 - **Install method:** <!-- e.g. cargo install, pre-built binary, built from source -->
 
 ## Photo details (if applicable)

@@ -15,11 +15,11 @@ dist = false
 workspace = true
 
 [dependencies]
-lumenark-ai = { version = "1.0.0-alpha2", path = "../lumenark-ai" }
-lumenark-core = { version = "1.0.0-alpha2", path = "../lumenark-core" }
-lumenark-catalog = { version = "1.0.0-alpha2", path = "../lumenark-catalog" }
-lumenark-services = { version = "1.0.0-alpha2", path = "../lumenark-services" }
-lumenark-image = { version = "1.0.0-alpha2", path = "../lumenark-image" }
+lumenark-ai = { version = "1.0.0-alpha3", path = "../lumenark-ai" }
+lumenark-core = { version = "1.0.0-alpha3", path = "../lumenark-core" }
+lumenark-catalog = { version = "1.0.0-alpha3", path = "../lumenark-catalog" }
+lumenark-services = { version = "1.0.0-alpha3", path = "../lumenark-services" }
+lumenark-image = { version = "1.0.0-alpha3", path = "../lumenark-image" }
 rmcp = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
