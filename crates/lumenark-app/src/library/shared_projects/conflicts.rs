@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use eframe::egui;
 use lumenark_catalog::{SharedConflict, shared_edits};
-use lumenark_core::{SharedField, SharedValue};
+use lumenark_core::{ColorLabel, SharedField, SharedValue};
 use lumenark_services::compare_edits;
 use serde_json::Value;
 use uuid::Uuid;
@@ -94,10 +94,24 @@ fn value_text(
         }
         (SharedField::Location, _) => localization.text(MessageId::LibraryConflictValueRemoved),
         (SharedField::Color, Value::String(text)) => {
-            // The stored color name, with a capital first letter.
-            let mut letters = text.chars();
-            let first = letters.next().map(char::to_uppercase);
-            first.into_iter().flatten().chain(letters).collect()
+            // The stored color name is a canonical catalog key. It renders through
+            // the color-label message with the raw key as the argument, as in the
+            // Library filter (filter.rs). A key outside the canonical set — only
+            // reachable from a Hub peer that did not validate it, because the
+            // conflict stores the raw incoming value — keeps the raw capitalized
+            // fallback: the message's select would otherwise fall through to its
+            // default branch and show the wrong color.
+            match ColorLabel::from_name(text) {
+                Some(label) => {
+                    let args = MessageArgs::new().with("color", label.as_str());
+                    localization.format(MessageId::LibraryColorLabel, &args)
+                }
+                None => {
+                    let mut letters = text.chars();
+                    let first = letters.next().map(char::to_uppercase);
+                    first.into_iter().flatten().chain(letters).collect()
+                }
+            }
         }
         (_, Value::String(text)) => text.clone(),
         (_, value) => {
@@ -395,7 +409,22 @@ mod tests {
         assert_eq!(value_text(&SharedField::Title, None, &localization), "None");
         assert_eq!(text(SharedField::Title, "Sea".into()), "Sea");
         assert_eq!(text(SharedField::Rating, 4.into()), "4 of 5 stars");
-        assert_eq!(text(SharedField::Color, "red".into()), "Red");
+        // Every canonical color key renders through the color-label message,
+        // byte-identical to the previous manual capitalization.
+        for (key, expected) in [
+            ("red", "Red"),
+            ("orange", "Orange"),
+            ("yellow", "Yellow"),
+            ("green", "Green"),
+            ("blue", "Blue"),
+            ("purple", "Purple"),
+            ("magenta", "Magenta"),
+        ] {
+            assert_eq!(text(SharedField::Color, key.into()), expected);
+        }
+        // A key outside the canonical set keeps the raw capitalized fallback.
+        assert_eq!(text(SharedField::Color, "crimson".into()), "Crimson");
+        assert_eq!(text(SharedField::Color, "".into()), "");
         assert_eq!(text(SharedField::Flag, (-1).into()), "Rejected");
         assert_eq!(text(SharedField::Flag, 1.into()), "Picked");
         let place = json!([52.516_271_4, 13.4]);
